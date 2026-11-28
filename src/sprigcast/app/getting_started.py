@@ -676,6 +676,7 @@ class GettingStartedDialog(QDialog):
             self.go.setText("Next  →" if any(r.account for r in self.connect_rows.values()) else "Skip  →")
         else:
             self.go.setText("Next  →")
+        self.go.setAccessibleName(self.go.text().replace("→", "").strip())  # a screen reader read the arrow as "?"
         self.go.setEnabled(ready or here is not self.questions_page)
         self.skip.setText("Not now" if here is self.questions_page else "Back")
         number = steps.index(here) + 1 if here in steps else 1

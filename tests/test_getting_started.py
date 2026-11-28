@@ -76,6 +76,7 @@ def test_dialog_needs_a_show_a_shape_and_live_or_record():
     QApplication.instance() or QApplication([])
     d = gs.GettingStartedDialog(twitch_account=lambda: "sloth")
     assert not d.go.isEnabled() and d.places_box.isHidden()
+    assert d.go.text().endswith("→") and d.go.accessibleName() == "Next"  # read aloud without the arrow
     d.content["music"].click()
     d.shapes["both"].click()
     assert not d.go.isEnabled()
