@@ -298,6 +298,7 @@ def run() -> None:
 
     systems.private_settings()  # Linux and macOS: the settings folder is this user's alone
     spared = systems.spare_a_core()  # Linux drawing on the CPU: one core stays free for the window (before any drawing)
+    shrunk = systems.shrink_to_fit()  # a small screen at a large text size: drawn smaller so the window fits
     systems.mend_general_settings()  # Linux: settings saved under "general" read back under their own name
     from sprigcast.app import single_instance
 
@@ -324,6 +325,9 @@ def run() -> None:
     from sprigcast.app import crash_dump
 
     crash_dump.install(logbook.log_dir())  # a native crash leaves a small dump beside crash.log (Windows)
+    if shrunk:
+        logging.info("small screen at a large text size: SprigCast draws itself at %s of that size so its window "
+                     "fits (QT_SCALE_FACTOR)", shrunk)
     if spared:  # said so a test can tell it was set (a change made in here doesn't show in /proc)
         logging.info("drawing on the CPU would use %s threads, leaving one core for the window (LP_NUM_THREADS=%s; "
                      "a graphics driver ignores it)", spared, spared)
