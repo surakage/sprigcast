@@ -82,6 +82,7 @@ class Answers:
     record: bool = False
     shape: str = "horizontal"  # horizontal, vertical or both
     places: list[str] = field(default_factory=list)  # service keys, in PLACES order
+    tour: bool = False  # "Tour with Pip after" (only offered on a first start)
 
 
 def content_label(key: str) -> str:
@@ -343,7 +344,7 @@ class GettingStartedDialog(QDialog):
                  connect_twitch: Callable[[QWidget], tuple[str, str | None] | None] | None = None,
                  list_gear: Callable[[], Gear] | None = None,
                  can_sign_in: Callable[[str], bool] | None = None,
-                 sign_in: Callable[[str, QWidget], object] | None = None):
+                 sign_in: Callable[[str, QWidget], object] | None = None, offer_tour: bool = False):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle("Get started")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -432,6 +433,20 @@ class GettingStartedDialog(QDialog):
         self.skip.clicked.connect(self._back_or_close)
         buttons.addWidget(self.skip)
         buttons.addStretch(1)
+        # A first start asked about Pip's tour in a pop-up of its own, the fourth in a row (user 2026-11-28:
+        # "Fold them"): it is a switch here instead, and the tour starts once the set-up is done.
+        from sprigcast.app.live_stage import Switch
+
+        self.tour = Switch()
+        self.tour.setChecked(offer_tour)
+        self.tour.setAccessibleName("Tour with Pip after")
+        self.tour.setToolTip("Pip shows you around and helps you make your first bloom")
+        self.tour_label = QLabel("Tour with Pip after")
+        self.tour_label.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        for widget in (self.tour, self.tour_label):
+            widget.setVisible(offer_tour)
+            buttons.addWidget(widget)
+        buttons.addSpacing(10 if offer_tour else 0)
         self.go = QPushButton("Next  →")
         self.go.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 18px; padding: 10px 22px; }")
         self.go.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -509,7 +524,7 @@ class GettingStartedDialog(QDialog):
         grid.setColumnStretch(1, 1)
         places.addLayout(grid)
         root.addWidget(self.places_box)
-        self.places_box.hide()
+        self._dim_places(True)  # there from the start, faded until Go live is picked (see _changed)
         root.addStretch(1)
         return page
 
@@ -677,7 +692,9 @@ class GettingStartedDialog(QDialog):
             return
         here = self.pages.currentWidget()
         steps = self._steps()
-        self.places_box.setVisible(self.live.isChecked())
+        # The places are always there, faded and not clickable until Go live is picked: showing and hiding them
+        # made the whole pop-up jump taller and shorter with each pick (user 2026-11-28).
+        self._dim_places(not self.live.isChecked())
         ready = (self._picked(self.content) is not None and self._picked(self.shapes) is not None
                  and (self.live.isChecked() or self.record.isChecked()))
         if here is self.gear_page:
@@ -692,7 +709,8 @@ class GettingStartedDialog(QDialog):
         number = steps.index(here) + 1 if here in steps else 1
         self.step.setText(f"{number} of {len(steps)}")
         here.adjustSize()
-        need = here.sizeHint().height()
+        # As tall as its tallest step so far, never shorter again: the pop-up holds its size from step to step.
+        need = self._tallest = max(getattr(self, "_tallest", 0), here.sizeHint().height())
         self.pages.setFixedHeight(need)
         self.pages_scroll.setFixedHeight(need)
         self._card.layout().activate()
@@ -710,6 +728,19 @@ class GettingStartedDialog(QDialog):
         hint = self.sizeHint()
         self.resize(max(self.width(), hint.width(), self.minimumWidth()), max(hint.height(), self.minimumHeight()))
 
+    def _dim_places(self, dim: bool) -> None:
+        if dim == (not self.places_box.isEnabled()) and (self.places_box.graphicsEffect() is not None) == dim:
+            return
+        self.places_box.setEnabled(not dim)
+        if dim:
+            from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+            fade = QGraphicsOpacityEffect(self.places_box)
+            fade.setOpacity(0.4)
+            self.places_box.setGraphicsEffect(fade)
+        else:
+            self.places_box.setGraphicsEffect(None)
+
     def _place_toggled(self, key: str, on: bool) -> None:
         """Picking a place only picks it: signing in waits for its Connect on the next step."""
         account = self._account(key) if on else ""
@@ -719,7 +750,8 @@ class GettingStartedDialog(QDialog):
     def answers(self) -> Answers:
         return Answers(content=self._picked(self.content) or "other", live=self.live.isChecked(),
                        record=self.record.isChecked(), shape=self._picked(self.shapes) or "horizontal",
-                       places=[k for k in PLACES if self.places[k].isChecked()] if self.live.isChecked() else [])
+                       places=[k for k in PLACES if self.places[k].isChecked()] if self.live.isChecked() else [],
+                       tour=self.tour.isChecked() and not self.tour.isHidden())
 
     # Drag by any empty spot ------------------------------------------------------------------------------
 

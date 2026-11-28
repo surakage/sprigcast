@@ -75,13 +75,13 @@ def test_dialog_needs_a_show_a_shape_and_live_or_record():
 
     QApplication.instance() or QApplication([])
     d = gs.GettingStartedDialog(twitch_account=lambda: "sloth")
-    assert not d.go.isEnabled() and d.places_box.isHidden()
+    assert not d.go.isEnabled() and not d.places_box.isEnabled()  # places wait, faded, for Go live
     assert d.go.text().endswith("→") and d.go.accessibleName() == "Next"  # read aloud without the arrow
     d.content["music"].click()
     d.shapes["both"].click()
     assert not d.go.isEnabled()
     d.live.click()
-    assert d.go.isEnabled() and not d.places_box.isHidden()
+    assert d.go.isEnabled() and d.places_box.isEnabled()
     d.places["twitch"].click()
     d.places["kick"].click()
     assert d.places["twitch"].note == "sloth" and d.places["kick"].note == "Key next"
@@ -241,7 +241,7 @@ def test_nothing_more_opens_once_the_window_is_closing(monkeypatch):
     settings.remove(optimize.DONE)
     opened = []
 
-    def get_started():
+    def get_started(offer_tour=False):
         monkeypatch.setattr(modal, "_closing", object())  # the window's close arrived while it was open
         return None
 
@@ -291,4 +291,82 @@ def test_get_started_scrolls_its_steps_on_a_screen_too_short_for_them(monkeypatc
     d._changed()
     assert d.pages_scroll.height() == whole - 120 and d.pages.height() == whole
     assert d.sizeHint().height() <= tall - 120
+    d.close()
+
+
+def test_a_first_start_is_get_started_then_optimize_and_not_now_ends_it_there(monkeypatch):
+    """A new install showed four pop-ups in a row: Get started, Welcome, Starter kit, Pip's tour (user 2026-11-28:
+    "Fold them"). Finished, Get started is followed by Optimize alone and the tour is its switch; closed, nothing
+    else opens and a quiet note says where it lives."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app import getting_started, optimize, tour
+    from sprigcast.app.main_window import MainWindow
+
+    monkeypatch.setattr("sprigcast.app.starter.is_fresh", lambda _c: True)
+    settings = QSettings()
+
+    def window(answers):
+        for key in (getting_started.DONE, optimize.DONE, tour.OFFERED):
+            settings.remove(key)
+        opened = []
+
+        def get_started(offer_tour=False):
+            opened.append(("get started", offer_tour))
+            return answers
+
+        return opened, SimpleNamespace(
+            collection=None, open_getting_started=get_started, _remind_light=lambda: None,
+            open_optimizer=lambda **how: opened.append(("optimize", how)),
+            open_starter=lambda: opened.append("starter"),
+            _saved_note=lambda title, **more: opened.append(("note", title, more.get("link"))))
+
+    answers = getting_started.Answers(live=True, record=False, tour=True)
+    opened, w = window(answers)
+    assert MainWindow._first_run_steps(w) is answers
+    assert opened == [("get started", True), ("optimize", {"wants": (True, False)})]
+    assert settings.value(tour.OFFERED, False, type=bool)  # never asked in a pop-up of its own
+
+    opened, w = window(None)  # "Not now"
+    assert MainWindow._first_run_steps(w) is None
+    assert opened == [("get started", True), ("note", "Set up whenever you like", "Get started")]
+    assert settings.value(optimize.DONE, False, type=bool)  # not opened at the next start either
+    opened.clear()
+    assert MainWindow._first_run_steps(w) is None and opened == []  # a later start: nothing
+
+
+def test_get_started_shows_the_tour_switch_only_on_a_first_start():
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import getting_started as gs
+
+    _app = QApplication.instance() or QApplication([])
+    first = gs.GettingStartedDialog(twitch_account=lambda: None, offer_tour=True)
+    assert not first.tour.isHidden() and first.answers().tour
+    first.tour.setChecked(False)
+    assert not first.answers().tour
+    later = gs.GettingStartedDialog(twitch_account=lambda: None)  # Tools → Get started
+    assert later.tour.isHidden() and not later.answers().tour
+    first.close()
+    later.close()
+
+
+def test_get_started_keeps_its_height_whatever_is_picked():
+    """The pop-up used to grow and shrink as Go live showed and hid the places."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    d = gs.GettingStartedDialog(twitch_account=lambda: "sloth")
+    d.show()
+    app.processEvents()
+    tall = d.height()
+    assert not d.places_box.isHidden() and not d.places_box.isEnabled()
+    for step in (d.content["music"], d.shapes["both"], d.live, d.places["twitch"], d.live, d.record):
+        step.click()
+        app.processEvents()
+        assert d.height() == tall
     d.close()

@@ -196,7 +196,7 @@ def test_first_run_offers_the_wizard_once(tmp_path, monkeypatch):
         opened = []
         monkeypatch.setattr(w, "open_optimizer", lambda first_run=False: opened.append(first_run))
         monkeypatch.setattr(w, "open_starter", lambda: opened.append("starter"))
-        monkeypatch.setattr(w, "open_getting_started", lambda: opened.append("guide"))  # closed: None
+        monkeypatch.setattr(w, "open_getting_started", lambda offer_tour=False: opened.append("guide"))  # closed: None
         # A message waiting for an answer (no graphics driver) is never covered by Get started: the first-run
         # steps wait until it is answered (Windows virtual PC, test build 16, 2026-11-28).
         from PySide6.QtWidgets import QApplication
@@ -211,14 +211,14 @@ def test_first_run_offers_the_wizard_once(tmp_path, monkeypatch):
         monkeypatch.undo()
         monkeypatch.setattr(w, "open_optimizer", lambda first_run=False: opened.append(first_run))
         monkeypatch.setattr(w, "open_starter", lambda: opened.append("starter"))
-        monkeypatch.setattr(w, "open_getting_started", lambda: opened.append("guide"))
+        monkeypatch.setattr(w, "open_getting_started", lambda offer_tour=False: opened.append("guide"))
         import keyring
 
         monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
         w.first_run_optimizer()
         w.first_run_optimizer()
-        # fresh: Get started first; closed, so the wizard and the starter kit are offered as before
-        assert opened == ["guide", True, "starter"]
+        # fresh: Get started first; closed ("Not now"), so nothing else opens after it (user 2026-11-28)
+        assert opened == ["guide"]
         assert any(c.title == "Optimize for this PC" for c in w._palette_commands())
     finally:
         w.close()
