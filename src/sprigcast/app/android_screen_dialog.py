@@ -119,7 +119,7 @@ def download_adb(progress=None, cancelled=lambda: False) -> str:
 
 
 class AndroidScreenDialog(CardDialog):
-    def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, lister=None):
+    def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, lister=None, grab=None):
         super().__init__("Android Screen", parent, width=460)
         self.settings_in = {**android_screen.DEFAULTS, **settings}
         self._lister = lister or android_screen.list_phones
@@ -182,6 +182,9 @@ class AndroidScreenDialog(CardDialog):
         self._poll = QTimer(self, interval=150)
         self._poll.timeout.connect(self._fill)
         self.look()
+        from sprigcast.app.source_preview import add_preview
+
+        add_preview(self, grab, lambda: {})  # the phone's picture as saved: one USB link, so no second one
 
     def look(self) -> None:
         """Ask adb which phones are plugged in, off the window's thread."""
