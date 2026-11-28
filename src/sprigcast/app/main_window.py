@@ -723,6 +723,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.control_server import start_for
 
         self.control = start_for(self)  # Streamer.bot, Stream Deck... (Settings → Connections; off by default)
+        # A place shown "Ready" on the guess that its key is saved is drawn again once the password store said
+        # otherwise (it may be read on another thread: the redraw is posted to the window's).
+        from sprigcast.output import keys
+
+        self._key_learned = lambda: QTimer.singleShot(0, self, self._keys_learned)
+        keys.on_learned.append(self._key_learned)
         from sprigcast.app.updates import Updater
 
         # New versions from GitHub Releases (app/updates.py); never shown or installed while live or recording.
@@ -2644,6 +2650,10 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             log.info("couldn't save bloom pictures: %s", exc)
 
+    def _keys_learned(self) -> None:
+        if self.streaming is None:  # (live, the places' rows are drawn from the stream itself)
+            self._live_destinations()
+
     def _live_destinations(self, levels: dict[str, str] | None = None, notes: dict[str, str] | None = None) -> None:
         from sprigcast.app.destinations import problem
         from sprigcast.output.keys import probably_has_key
@@ -3966,6 +3976,10 @@ class MainWindow(QMainWindow):
         self.hotkeys.stop()
         self.push_key.stop()
         self.meter.stop()
+        from sprigcast.output import keys
+
+        if self._key_learned in keys.on_learned:
+            keys.on_learned.remove(self._key_learned)
         self.control.stop()
         if self.camera is not None:
             self._camera_timer.stop()

@@ -164,41 +164,70 @@ class BloomTile(QPushButton):
         return font
 
     def _lines(self, width: float) -> list[str]:
-        """The name in at most two lines for `width` (the second ends in "…" if it still doesn't fit)."""
+        """The name in at most two lines for `width` (the last ends in "…" if it still doesn't fit). A narrow tile
+        (NARROW) may take three: "🟠 Starting Soon" in two lines there was "🟠 / Startin…"."""
         metrics = QFontMetrics(self._name_font(width))
         text = self.text()
         if len(text) > self.MEASURED:  # two lines never show more: a 100,000 letter name measured letter by
             text = text[:self.MEASURED] + "…"  # letter froze the window for good (sim PC, 2026-11-28)
         if metrics.horizontalAdvance(text) <= width or not self.wrap:
             return [text]
+        most = 3 if self.width() < self.NARROW else 2
+        lines: list[str] = []
+        rest = text
+        while len(lines) < most - 1 and metrics.horizontalAdvance(rest) > width:
+            first, rest = self._split(rest, metrics, width)
+            lines.append(first)
+        return lines + [metrics.elidedText(rest, Qt.TextElideMode.ElideRight, int(width))]
+
+    @staticmethod
+    def _split(text: str, metrics: QFontMetrics, width: float) -> tuple[str, str]:
+        """(what fits on a line, the rest): by whole words, or a single long word broken where it runs out."""
         words = text.split()
         first = ""
         for i, word in enumerate(words):
             trial = f"{first} {word}".strip()
             if metrics.horizontalAdvance(trial) > width:
-                rest = " ".join(words[i:])
+                if first:
+                    return first, " ".join(words[i:])
                 break
             first = trial
-        else:
-            return [text]
-        if not first:  # one long word: break it where it runs out of room
-            low, cut = 1, len(text)  # the longest start that fits, found by halving
-            while low < cut:
-                middle = (low + cut + 1) // 2
-                if metrics.horizontalAdvance(text[:middle]) > width:
-                    cut = middle - 1
-                else:
-                    low = middle
-            first, rest = text[:cut], text[cut:]
-        return [first, metrics.elidedText(rest, Qt.TextElideMode.ElideRight, int(width))]
+        low, cut = 1, len(text)  # the longest start that fits, found by halving
+        while low < cut:
+            middle = (low + cut + 1) // 2
+            if metrics.horizontalAdvance(text[:middle]) > width:
+                cut = middle - 1
+            else:
+                low = middle
+        return text[:cut], text[cut:]
+
+    NARROW = 112  # a wrapping tile under this width gives the name the room at its edges
+
+    def _text_left(self) -> float:
+        return 28 if self.wrap and self.width() < self.NARROW else 32
 
     def _text_width(self) -> float:
-        return self.width() - 46 - self._key_width()
+        """Room for the name. A narrow wrapping tile (two shapes side by side on a 1024 x 768 screen) keeps less
+        air at its ends: "Gameplay" behind an emoji was cut to "Gamepl…" there (sim PC row 69, 2026-11-28)."""
+        edges = 36 if self.wrap and self.width() < self.NARROW else 46
+        return self.width() - edges - self._key_width()
+
+    def _tall_height(self, width: float) -> int:
+        """A two-line tile's height: TALL, or more when the name's two lines need it. An emoji makes its line
+        taller than letters do (Windows' emoji font), and "Soon" under "🟠 Starting" was cut off at the bottom of
+        a tile sized for two lines of letters (sim PC row 69)."""
+        from PySide6.QtGui import QFontMetricsF
+
+        text = "\n".join(self._lines(width))
+        need = QFontMetricsF(self._name_font(width)).boundingRect(
+            QRectF(0, 0, max(1.0, width), 1000), Qt.AlignmentFlag.AlignLeft, text).height()
+        return max(self.TALL, int(need + 0.999) + 16)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         if self.wrap:
-            height = self.TALL if len(self._lines(self._text_width())) > 1 else self.HEIGHT
+            width = self._text_width()
+            height = self._tall_height(width) if len(self._lines(width)) > 1 else self.HEIGHT
             if height != self.height():
                 self.setFixedHeight(height)
 
@@ -314,7 +343,7 @@ class BloomTile(QPushButton):
             p.setFont(small)
             p.drawText(chip, Qt.AlignmentFlag.AlignCenter, self.key)
             p.restore()
-        text_rect = QRectF(32, 0, self._text_width(), self.height())
+        text_rect = QRectF(self._text_left(), 0, self._text_width(), self.height())
         p.setFont(self._name_font(text_rect.width()))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    self._shown_text(text_rect.width()))

@@ -16,6 +16,21 @@ KEYRING_SERVICE = "SprigCast"
 # packages to pick a backend), so screens that only show "key missing" hints use probably_has_key()
 # and the credential store is first opened when a key is really needed (going live, editing keys).
 _present: dict[str, bool] = {}
+# Called (on whatever thread read the store) when a guess turned out wrong or right the other way: what showed
+# "Ready" from the guess is drawn again. Destinations said "Twitch · Ready" while Garden check, opened after the
+# store was read, said "Needs a stream key" (Dew row 71).
+on_learned: list = []
+
+
+def _learned(key_ref: str, there: bool) -> None:
+    before = _present.get(key_ref, True)
+    _present[key_ref] = there
+    if before != there:
+        for told in list(on_learned):
+            try:
+                told()
+            except Exception:
+                log.exception("keys: a listener failed")
 
 
 def probably_has_key(key_ref: str | None) -> bool:
@@ -41,7 +56,7 @@ def get_key(key_ref: str | None) -> str | None:
                                      lambda: keyring.get_password(KEYRING_SERVICE, key_ref)) or None
         except password_store.Unavailable:
             return None  # said once by password_store; the key may well be there (_present left as it was)
-        _present[key_ref] = key is not None
+        _learned(key_ref, key is not None)
         if key:
             from sprigcast.core import privacy
 
@@ -78,4 +93,4 @@ def set_key(key_ref: str, key: str) -> None:
             password_store.ask(f"removing {key_ref}", lambda: keyring.delete_password(KEYRING_SERVICE, key_ref))
         except (keyring.errors.PasswordDeleteError, keyring.errors.NoKeyringError, password_store.Unavailable):
             pass  # nothing saved, or nowhere it could have been saved
-    _present[key_ref] = bool(key)
+    _learned(key_ref, bool(key))
