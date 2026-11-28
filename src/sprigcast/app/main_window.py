@@ -4484,6 +4484,7 @@ class MainWindow(QMainWindow):
         else:
             self.prop_sprig.hide()
             self.prop_open_sprig.hide()
+            self._filters_stretch.show()  # after a sprig, Filters alone filled the whole row (tester row 78)
             self.prop_problem.hide()
             self.prop_vcam.hide()
             self.prop_name.clear()

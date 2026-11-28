@@ -213,3 +213,17 @@ def test_a_long_window_title_does_not_cut_off_the_popup(app, which):
         assert d.ok.geometry().right() < scroll.widget().width()
     finally:
         d.close()
+
+
+def test_a_new_window_capture_picks_the_app_used_last_not_a_windows_helper(app):
+    """Tester row 77: A to Z put "Windows host process (Rundll32)" first, and that was the pick."""
+    from sprigcast.app.capture_dialog import WindowCaptureDialog, first_pick
+    from sprigcast.sources.win32_enum import WindowInfo
+
+    front_to_back = [WindowInfo(1, "Windows Security", "Rundll32.exe"), WindowInfo(2, "Zed", "zed.exe"),
+                     WindowInfo(3, "Aseprite", "aseprite.exe")]
+    assert first_pick(front_to_back) == ("Zed", "zed.exe")
+    assert first_pick(front_to_back[:1]) == ("", "") and first_pick([]) == ("", "")
+    d = WindowCaptureDialog({}, front_to_back, False)
+    assert d.window.count() == 3  # the helper stays in the list: only the first pick skips it
+    assert (d.values()[0]["title"], d.values()[0]["process"]) == ("Zed", "zed.exe")

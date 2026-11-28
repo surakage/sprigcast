@@ -97,6 +97,21 @@ class DisplayCaptureDialog(CardDialog):
         return next((m for m in self.monitors if m.index == index), None)
 
 
+# Windows' own helpers that have a titled window; never the first pick for a new window capture (tester row 77:
+# "Windows host process (Rundll32)" came first in the A to Z list and was picked).
+SYSTEM_WINDOWS = frozenset({"lockapp.exe", "rundll32.exe", "searchhost.exe", "shellexperiencehost.exe",
+                            "startmenuexperiencehost.exe", "textinputhost.exe"})
+
+
+def first_pick(windows: list) -> tuple[str, str]:
+    """(title, process) for a new window capture: the window used last (the list comes front to back) that is
+    an app's and not one of Windows' helpers; ("", "") when there is none."""
+    for w in windows:
+        if w.process.lower() not in SYSTEM_WINDOWS:
+            return w.title, w.process
+    return "", ""
+
+
 class WindowCaptureDialog(CardDialog):
     """windows: win32_enum.WindowInfo list; has_sound: the capture brings its own sound now.
     list_windows: called again whenever the drop-down opens (None keeps the first list); list_own: the same with
@@ -183,6 +198,8 @@ class WindowCaptureDialog(CardDialog):
         from sprigcast.app.names import window_app, window_detail, window_name
 
         title, process = pick
+        if not title and not process:
+            title, process = first_pick(windows)
         self.windows = sorted(windows, key=lambda w: (window_app(w.title, w.process, getattr(w, "app", "")).lower(),
                                                       w.title.lower()))
         self._own = {(w.title, w.process) for w in self.windows if getattr(w, "pid", 0) == os.getpid()}
