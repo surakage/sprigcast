@@ -53,3 +53,26 @@ def test_the_start_line_names_the_encoder_used_and_its_own_preset():
     card = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(codec="h264_nvenc"))])
     assert "preset p2" in recording_start_words(card, settings)
     assert "encoder unknown" in recording_start_words(SimpleNamespace(recorders=[]), settings)
+
+
+def test_a_recording_that_gets_no_picture_tells_the_streamer_once(monkeypatch):
+    """Ten minutes of a recording wrote nothing; the timer counted and only the log said so (sim PC, 2026-11-28)."""
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6.QtWidgets")
+    import types
+
+    from sprigcast.app import main_window
+
+    said, refreshed = [], []
+    whys = iter(["no frames arrive", "no frames arrive (still, after 12 s)", "no frames arrive (still, after 22 s)"])
+    enc = types.SimpleNamespace(encode_seconds=0.0, stalls=1, check_flow=lambda now: next(whys),
+                                path=types.SimpleNamespace(name="replay-horizontal.mkv"))
+    w = types.SimpleNamespace(recording=types.SimpleNamespace(recorders=[("horizontal", enc)]), replay=None,
+                              engine=types.SimpleNamespace(refresh_outputs=lambda: refreshed.append(1)),
+                              _warn_note=lambda text, ms: said.append(text))
+    w._say_no_frames = lambda *a: main_window.MainWindow._say_no_frames(w, *a)
+    main_window.MainWindow._watch_flow(w, None)
+    assert said == [] and len(refreshed) == 1  # the first try to put it right comes first
+    main_window.MainWindow._watch_flow(w, None)
+    main_window.MainWindow._watch_flow(w, None)
+    assert len(said) == 1 and said[0].startswith("Your recording is getting no picture (nothing is being saved).")
