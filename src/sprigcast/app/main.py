@@ -297,6 +297,7 @@ def run() -> None:
     from sprigcast.core import systems
 
     systems.private_settings()  # Linux and macOS: the settings folder is this user's alone
+    systems.spare_a_core()  # Linux drawing on the CPU: one core stays free for the window (before any drawing)
     systems.mend_general_settings()  # Linux: settings saved under "general" read back under their own name
     from sprigcast.app import single_instance
 
@@ -368,7 +369,11 @@ def run() -> None:
     sys.setswitchinterval(0.001)
     from sprigcast.app import linux_desktop
 
-    linux_desktop.name_app()  # before the first window: a Linux desktop called the app "python3" otherwise
+    if linux_desktop.name_app():  # before the first window: a Linux desktop called the app "python3" otherwise
+        # And its entry in the apps list before that too (one small file, compared and left alone when right):
+        # written later, the first start's "is ready" notice still said "sprigcast" with no icon (test build 18).
+        with resources.as_file(resources.files("sprigcast.data").joinpath("logo.svg")) as logo:
+            linux_desktop.keep_entry(str(logo))
     app = QApplication(sys.argv)
     app.setApplicationName("SprigCast")
     app.setOrganizationName("Slothbloom")
@@ -382,12 +387,6 @@ def run() -> None:
     # A copy even if closing is cut short; made aside, so the window and the show don't wait for the file
     QTimer.singleShot(30_000, lambda: settings_keeper.keep_aside_soon(config_dir()))
     app.setWindowIcon(app_icon())
-    if sys.platform.startswith("linux"):
-        def _entry():  # the download's entry in the desktop's apps list, aside (a small file)
-            with resources.as_file(resources.files("sprigcast.data").joinpath("logo.svg")) as logo:
-                linux_desktop.keep_entry(str(logo))
-
-        QTimer.singleShot(5000, lambda: threading.Thread(target=_entry, name="launcher entry", daemon=True).start())
     app_at = time.perf_counter() - began
     from sprigcast.app import autostart
 
