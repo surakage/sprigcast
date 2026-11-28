@@ -240,6 +240,7 @@ class GardenCheckPage(QWidget):
             from sprigcast.app.health_page import HealthPage
 
             self._health = HealthPage(self._records, self._open_logs, fill_later=True)
+            self._health.filled.connect(self._fit_health)
             self.stack.addWidget(self._health)
         return self._health
 
@@ -249,6 +250,8 @@ class GardenCheckPage(QWidget):
         if view != "health" and not self._filled and fill:
             self.refresh()
         self.history.setText("Back to now" if view == "health" else "Last streams")
+        if view == "health":
+            self._fit_health()
 
     def refresh(self, in_parts: bool = False) -> None:
         """`in_parts`: the tiles now, the rows a tick later and the chips a tick after that (the pop-up's first
@@ -417,6 +420,31 @@ class GardenCheckPage(QWidget):
         width = max(window.width(), window.sizeHint().width())
         if window.width() < width:
             window.resize(width, window.height())
+        QTimer.singleShot(0, self, grow)
+
+    def _fit_health(self) -> None:
+        """The pop-up grows to hold Last streams once its tiles and places are in: they are made a tick after the
+        page shows, in a pop-up already sized, and were squashed to thin bars with the numbers cut in half (user
+        2026-11-28). It never shrinks here: Back to now keeps its room."""
+        window = self.window()
+        if window is self:
+            return
+
+        def grow() -> None:
+            page = self._health
+            if not shiboken6.isValid(self) or page is None or self.stack.currentWidget() is not page:
+                return
+            layout = page.layout()
+            layout.activate()
+            need = layout.totalHeightForWidth(page.width()) if layout.hasHeightForWidth() else -1
+            need = max(need, layout.totalMinimumSize().height())
+            short = need - page.height()
+            if short > 0:
+                window.resize(window.width(), window.height() + short)
+                from sprigcast.app.card import keep_on_screen
+
+                keep_on_screen(window)
+
         QTimer.singleShot(0, self, grow)
 
     def _overload_bar(self, parent: QWidget | None = None) -> QFrame:

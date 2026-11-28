@@ -126,6 +126,25 @@ def test_a_long_bloom_name_takes_two_lines_in_a_narrow_list(app):
     short.close()
 
 
+def test_a_bloom_tile_draws_a_word_smaller_before_breaking_it(app):
+    """Sim PC 2026-11-28, 1024 x 768: "Starting soon" read "Startin / g soon" where the two shapes' tiles stand
+    side by side."""
+    from PySide6.QtGui import QFontMetrics
+
+    from sprigcast.app.live_panel import BloomTile
+
+    tile = BloomTile("Starting soon")
+    tile.wrap = True
+    word = QFontMetrics(tile.font()).horizontalAdvance("Starting")
+    width = word - 2  # two pixels too narrow for the word at its usual size
+    assert tile._name_font(width).pixelSize() < tile.font().pixelSize()
+    assert tile._lines(width) == ["Starting", "soon"]
+    assert tile._name_font(word + 20).pixelSize() == tile.font().pixelSize()  # with room: its usual size
+    plain = BloomTile("Starting soon")  # a tile that doesn't wrap keeps its size and ends in "…"
+    assert plain._name_font(width).pixelSize() == plain.font().pixelSize()
+    assert tile._lines(word * 0.4)[0] != "Starting"  # far too narrow: broken as before, never drawn tiny
+
+
 def test_edit_drags_blooms_into_order_without_switching(app, tmp_path, monkeypatch):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
@@ -246,3 +265,17 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
         assert w.zoom_control.out.isVisibleTo(w.zoom_control)
     finally:
         w.close()
+
+
+def test_a_projector_keeps_its_picture_with_the_previews_off():
+    """User 2026-11-28: "when preview is set to be off when live the projector freezes"."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import watched_with_preview_off
+
+    previews = {"horizontal": object(), "vertical": object()}
+    watched = frozenset({"horizontal", "vertical", "next:horizontal", "part"})
+    assert watched_with_preview_off(watched, previews, []) == {"part"}
+    canvas = SimpleNamespace(canvas_id="horizontal", view=None)  # a projector of the canvas
+    bloom = SimpleNamespace(canvas_id="vertical", view="projector-1")  # one of a bloom: its own view, not the canvas
+    assert watched_with_preview_off(watched, previews, [canvas, bloom]) == {"horizontal", "part"}

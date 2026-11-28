@@ -344,10 +344,12 @@ def test_a_login_never_recorded_is_looked_up_off_the_window_thread_and_filled_in
     assert time.monotonic() - began < 2 and not d.use_account.isVisibleTo(d)
     gate.set()
     end = time.monotonic() + 5
-    while not recorded and time.monotonic() < end:
+    # (Its own answer is waited for: a Stream page left over from an earlier test, its lookup done meanwhile, records
+    # "" through the same call, and the wait ended on that one. CI, 2026-11-28.)
+    while "surakage" not in recorded and time.monotonic() < end:
         app.processEvents()
         time.sleep(0.01)
-    assert asked_on == [False] and recorded == ["surakage"]
+    assert asked_on == [False] and "surakage" in recorded
     assert d.twitch_label.text() == "Connected as surakage" and d.use_account.isVisibleTo(d)
     assert not d._twitch_poll.isActive()
 

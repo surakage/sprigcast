@@ -46,7 +46,7 @@ class GameCaptureDialog(CardDialog):
     list_windows: called again whenever the drop-down opens (None keeps the first list)."""
 
     def __init__(self, settings: dict[str, Any], windows: list, has_sound: bool, parent: QWidget | None = None,
-                 list_windows: Callable[[], list] | None = None):
+                 list_windows: Callable[[], list] | None = None, grab=None):
         super().__init__("Game capture", parent, width=480)
         from sprigcast.app.live_stage import Switch
         from sprigcast.app.starter import BOX_HEIGHT, combo_style
@@ -76,6 +76,9 @@ class GameCaptureDialog(CardDialog):
         self.ok = self.add_buttons("Save")
         self.capture.currentIndexChanged.connect(lambda *_: self._mode_changed())
         self._mode_changed()
+        from sprigcast.app.source_preview import add_preview
+
+        add_preview(self, grab, lambda: {**settings, **self.values()[0]})
 
     def _icon(self, w):
         path = getattr(w, "path", "")

@@ -431,6 +431,25 @@ RECORD_SHORT_SAY = 0.02  # this share of a recording left out by a busy encoder 
 RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time is said while recording
 
 
+def _with_draft(window, collection):
+    """A pop-up's preview: the leaf it is drawing rides along to the engine, never in the garden itself
+    (app/source_preview.py)."""
+    draft = getattr(window, "_draft_leaf", None)
+    if draft is None:
+        return collection
+    from sprigcast.app.source_preview import with_draft
+
+    return with_draft(collection, draft)
+
+
+def watched_with_preview_off(watched, previews, projectors) -> frozenset:
+    """The pictures the engine still copies back with the previews off: none for the window's own previews, but a
+    projector of a canvas keeps its canvas's picture. It was dropped with the preview's (same key, the canvas id),
+    so a projector froze as soon as the stream started with Preview while live: Off (user 2026-11-28)."""
+    projected = {p.canvas_id for p in projectors if p.view is None}
+    return frozenset(k for k in watched if k in projected or (k not in previews and not k.startswith("next:")))
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
@@ -3616,7 +3635,7 @@ class MainWindow(QMainWindow):
                 preview.update()
         watched = self._watched_previews()
         if off:  # Preview while live: Off. Projectors still draw (they're what you asked to see).
-            watched = frozenset(k for k in watched if k not in self.previews and not k.startswith("next:"))
+            watched = watched_with_preview_off(watched, self.previews, self.projectors)
         if watched != self.engine.previews:
             self.engine.previews = watched
         # Measured four times a second, not on every poll: it asks Qt for each preview's size and screen scale
@@ -3713,7 +3732,15 @@ class MainWindow(QMainWindow):
 
     def _send_whole(self) -> None:
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
-        self.engine.send(ReplaceCollection(self.collection.snapshot()))
+        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot())))
+
+    def _draft_grab(self, kind: str, source_id: str | None = None):
+        """The pictures for a leaf pop-up's Preview card (app/source_preview.py), or None without an engine."""
+        if getattr(self, "engine", None) is None:
+            return None
+        from sprigcast.app.source_preview import DraftGrab
+
+        return DraftGrab(self, kind, source_id)
 
     def _send_to_engine(self) -> None:
         """The collection to the engine: only the blooms on air when nothing else changed since the last send (a
@@ -3729,7 +3756,7 @@ class MainWindow(QMainWindow):
                 and {**dump, "active_scenes": None} == {**last, "active_scenes": None}:
             self.engine.send(SwitchBlooms(dict(dump["active_scenes"])))
         else:
-            self.engine.send(ReplaceCollection(type(self.collection).model_validate(dump)))
+            self.engine.send(ReplaceCollection(_with_draft(self, type(self.collection).model_validate(dump))))
         self._engine_dump = dump
 
     def _changed(self, save: bool = True) -> None:
@@ -4111,8 +4138,8 @@ class MainWindow(QMainWindow):
                 child.setIcon(0, icons.icon("sprig", theme.ACCENT))
                 child.setData(0, ROLE_ID, part.id)
                 child.setData(0, ROLE_ROW, "sprig")
-                kind = self.collection.sprig_kind(part, canvas_id, look=self._look_kind)
-                child.setData(0, ROLE_SOURCE_KIND, kind)  # what it shows: camera, chat, game...
+                kind = self._sprig_icon(part, canvas_id)
+                child.setData(0, ROLE_SOURCE_KIND, kind)
                 child.setData(0, ROLE_COLOUR, self._sprig_colour(part, canvas_id) if kind == "color" else None)
                 child.setData(0, LIB_NAME, part.name)
                 child.setData(0, LIB_TAG, "")  # no words: an unused sprig is dimmed instead
@@ -4220,7 +4247,7 @@ class MainWindow(QMainWindow):
                 part = next((s for s in self.collection.scenes if s.id == row.data(0, ROLE_ID)), None)
                 if part is None:
                     continue
-                kind = self.collection.sprig_kind(part, canvas_id, look=self._look_kind)
+                kind = self._sprig_icon(part, canvas_id)
                 colour = self._sprig_colour(part, canvas_id) if kind == "color" else None
                 if row.data(0, ROLE_SOURCE_KIND) != kind:
                     row.setData(0, ROLE_SOURCE_KIND, kind)
@@ -4298,9 +4325,20 @@ class MainWindow(QMainWindow):
         kind = self._look_kind(config)
         part = self.collection.part_of(config) if kind == PART_KIND else None
         if part is not None:
-            kind = self.collection.sprig_kind(part, canvas_id, look=self._look_kind)
+            kind = self._sprig_icon(part, canvas_id)
             return kind, self._sprig_colour(part, canvas_id) if kind == "color" else None
         return kind, config.settings.get("color") if kind == "color" else None
+
+    def _sprig_icon(self, part, canvas_id: str | None) -> str:
+        """A sprig's icon (user 2026-11-28): the stacked layers when it holds two or more leaves, its one leaf's own
+        icon when it holds just one, the + while it holds nothing. It used to be worked out from what the leaves
+        showed (a globe for two web pages, tiles for a mix), so a folder of nested scenes looked like five
+        different things."""
+        layout = self.collection.shape_for(part, canvas_id) if canvas_id else self.collection.main_part(part)
+        leaves = len(layout.items)
+        if leaves >= 2:
+            return "nested"
+        return self.collection.sprig_kind(part, canvas_id, look=self._look_kind) if leaves else "empty"
 
     def _sprig_colour(self, part, canvas_id: str | None) -> str | None:
         layout = self.collection.shape_for(part, canvas_id) if canvas_id else part
@@ -5945,8 +5983,13 @@ class MainWindow(QMainWindow):
         if not monitors:
             msgbox.information(self, "SprigCast", "Display capture is only available on Windows.")
             return None
-        dialog = DisplayCaptureDialog(settings, monitors, self)
-        return dialog.values() if modal(dialog) else None
+        grab = self._draft_grab("display_capture")
+        dialog = DisplayCaptureDialog(settings, monitors, self, grab=grab)
+        try:
+            return dialog.values() if modal(dialog) else None
+        finally:
+            if grab is not None:
+                grab.stop()
 
     def _window_dialog(self, settings: dict, has_sound: bool) -> tuple[dict, bool] | None:
         """Window capture's card: (settings, window sound on), or None when cancelled or not on Windows."""
@@ -5956,9 +5999,14 @@ class MainWindow(QMainWindow):
         if not windows and not settings.get("title"):
             msgbox.information(self, "SprigCast", "Window capture is only available on Windows.")
             return None
+        grab = self._draft_grab("window_capture")
         dialog = WindowCaptureDialog(settings, windows, has_sound, self, list_windows=list_windows,
-                                     list_own=lambda: list_windows(include_own=True))
-        return dialog.values() if modal(dialog) else None
+                                     list_own=lambda: list_windows(include_own=True), grab=grab)
+        try:
+            return dialog.values() if modal(dialog) else None
+        finally:
+            if grab is not None:
+                grab.stop()
 
     def _add_display(self, monitor=None) -> None:
         scene = self._scene()
@@ -6067,8 +6115,14 @@ class MainWindow(QMainWindow):
             return None
         source = self.engine._sources.get(source_id) if source_id else None
         modes = getattr(source, "modes_seen", None) or None
-        dialog = CameraDialog(cameras, current, self, max_fps=self._camera_max_fps(), canvas_size=self._camera_canvas_size(), modes=modes)
-        return dialog.settings() if modal(dialog) else None
+        grab = self._draft_grab("camera", source_id)
+        dialog = CameraDialog(cameras, current, self, max_fps=self._camera_max_fps(),
+                              canvas_size=self._camera_canvas_size(), modes=modes, grab=grab)
+        try:
+            return dialog.settings() if modal(dialog) else None
+        finally:
+            if grab is not None:
+                grab.stop()
 
     def _add_camera(self, device=None) -> None:
         """Add a camera: pick one and its mode, or (from + Add's list) that camera at its usual mode."""
@@ -6618,10 +6672,15 @@ class MainWindow(QMainWindow):
             from sprigcast.app.game_dialog import GameCaptureDialog
             from sprigcast.core.capture_sound import APP, capture_sound, follow_capture, set_capture_sound
 
+            grab = self._draft_grab("game_capture", config.id)
             dialog = GameCaptureDialog(config.settings, list_windows(), capture_sound(self.collection, config.id)
-                                       is not None, self, list_windows=list_windows)
-            if not modal(dialog):
-                return False
+                                       is not None, self, list_windows=list_windows, grab=grab)
+            try:
+                if not modal(dialog):
+                    return False
+            finally:
+                if grab is not None:
+                    grab.stop()
             changes, sound = dialog.values()
             config.settings = {**config.settings, **changes}
             if sound != (capture_sound(self.collection, config.id) is not None):
@@ -6656,6 +6715,7 @@ class MainWindow(QMainWindow):
             follow_capture(self.collection, config)  # its own app sound follows the new window
             self._refresh_audio()
         else:
+            leaf_grab = None  # a pop-up's view of the leaf as saved (let go when it closes)
             cls = source_class(config.kind)
             defaults = getattr(cls, "defaults", None) if cls is not None else None
             if not defaults:
@@ -6675,7 +6735,11 @@ class MainWindow(QMainWindow):
             elif config.kind == "android_screen":
                 from sprigcast.app.android_screen_dialog import AndroidScreenDialog
 
-                dialog = AndroidScreenDialog(config.settings, self)
+                if getattr(self, "engine", None) is not None:
+                    from sprigcast.app.source_preview import LeafGrab
+
+                    leaf_grab = LeafGrab(self, config.id)  # the phone's picture as SprigCast has it now
+                dialog = AndroidScreenDialog(config.settings, self, grab=leaf_grab)
             elif config.kind == "browser":
                 from sprigcast.app.web_page_dialog import WebPageDialog
 
@@ -6699,8 +6763,12 @@ class MainWindow(QMainWindow):
             else:
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
                                         collection=self.collection)
-            if not modal(dialog):
-                return False
+            try:
+                if not modal(dialog):
+                    return False
+            finally:
+                if leaf_grab is not None:
+                    leaf_grab.stop()
             old_auto = _name_from(config.settings, config.name)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
             if config.name == old_auto:  # the name followed the text, so keep it following

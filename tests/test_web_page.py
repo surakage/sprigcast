@@ -130,3 +130,29 @@ def test_interact_from_the_page_card_closes_with_it(app):
     assert window.isVisible()
     d.done(0)
     assert not window.isVisible()  # the page goes back off screen with the card
+
+
+def test_a_page_loads_again_when_its_leaf_is_shown_again():
+    """User 2026-11-28: hiding a leaf and showing it again refreshes the source, whatever "Reload when on air"
+    says. Only the leaf whose eye came back on; a video follows its own "When shown" setting."""
+    from sprigcast.render.engine import Engine
+
+    class Page:
+        def __init__(self):
+            self.reloads = 0
+
+        def reload(self):
+            self.reloads += 1
+
+    shown = _collection()
+    hidden = shown.model_copy(deep=True)
+    scene = next(s for s in hidden.scenes if any(i.source == "chat" for i in s.items))
+    next(i for i in scene.items if i.source == "chat").visible = False
+    engine = Engine.__new__(Engine)
+    engine._sources = {"alerts": Page(), "chat": Page(), "video": object()}
+    assert engine._eye_opened(shown, hidden) == set()  # hiding refreshes nothing
+    opened = engine._eye_opened(hidden, shown)
+    assert opened == {"chat"}
+    engine._refresh_shown(opened | {"video", "gone"})  # one with no reload, one that isn't there: left alone
+    assert engine._sources["chat"].reloads == 1 and engine._sources["alerts"].reloads == 0
+    assert engine._eye_opened(shown, shown) == set()

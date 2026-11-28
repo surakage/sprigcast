@@ -142,9 +142,30 @@ class BloomTile(QPushButton):
         self.setFixedHeight(self.HEIGHT)
         self.wrap = False
 
+    SMALLER = (12, 11)  # letter sizes tried before a word is broken in two
+
+    def _name_font(self, width: float) -> QFont:
+        """The name's font for `width`: a wrapping tile whose longest word doesn't fit on a line draws the name a
+        little smaller before it breaks the word ("Startin / g soon" on a 1024 x 768 screen, where the two shapes'
+        tiles stand side by side; sim PC, 2026-11-28)."""
+        key = (self.text(), int(width), self.wrap)
+        if getattr(self, "_font_for", None) == key:
+            return self._name_font_now
+        font = self.font()
+        if self.wrap and width > 0:
+            longest = max(self.text()[:self.MEASURED].split() or [""], key=len)
+            if QFontMetrics(font).horizontalAdvance(longest) > width:
+                for size in self.SMALLER:
+                    font = QFont(self.font())
+                    font.setPixelSize(size)
+                    if QFontMetrics(font).horizontalAdvance(longest) <= width:
+                        break
+        self._font_for, self._name_font_now = key, font
+        return font
+
     def _lines(self, width: float) -> list[str]:
         """The name in at most two lines for `width` (the second ends in "…" if it still doesn't fit)."""
-        metrics = QFontMetrics(self.font())
+        metrics = QFontMetrics(self._name_font(width))
         text = self.text()
         if len(text) > self.MEASURED:  # two lines never show more: a 100,000 letter name measured letter by
             text = text[:self.MEASURED] + "…"  # letter froze the window for good (sim PC, 2026-11-28)
@@ -214,7 +235,7 @@ class BloomTile(QPushButton):
 
     def changeEvent(self, event) -> None:  # noqa: N802
         if event.type() == event.Type.FontChange:
-            self._key_for = self._shown_for = self._small = self._look = None  # measure and draw again in it
+            self._key_for = self._shown_for = self._small = self._look = self._font_for = None  # measured again
         super().changeEvent(event)
 
     def _shown_text(self, width: float) -> str:
@@ -225,7 +246,8 @@ class BloomTile(QPushButton):
         if getattr(self, "_shown_for", None) != key:
             lines = self._lines(width)
             if len(lines) == 1:
-                lines = [QFontMetrics(self.font()).elidedText(lines[0], Qt.TextElideMode.ElideRight, int(width))]
+                lines = [QFontMetrics(self._name_font(width)).elidedText(lines[0], Qt.TextElideMode.ElideRight,
+                                                                         int(width))]
             self._shown_for, self._shown = key, "\n".join(lines)
         return self._shown
 
@@ -293,6 +315,7 @@ class BloomTile(QPushButton):
             p.drawText(chip, Qt.AlignmentFlag.AlignCenter, self.key)
             p.restore()
         text_rect = QRectF(32, 0, self._text_width(), self.height())
+        p.setFont(self._name_font(text_rect.width()))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    self._shown_text(text_rect.width()))
         if on_air:

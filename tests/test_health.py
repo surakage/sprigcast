@@ -94,7 +94,7 @@ def test_health_page_shows_tiles_per_place_lines_and_an_empty_state(app):
     texts = [page.tiles.itemAt(i).widget().findChildren(type(page.verdict))[0].text() for i in range(page.tiles.count())]
     assert texts == ["20 min", "900", "6", "620 MB", "4"]
     line = page.places.itemAt(0).widget().findChildren(type(page.verdict))[1].text()
-    assert "6 reconnects" in line and "dipped to 1400 of 6000 kbps" in line
+    assert "6 reconnect tries" in line and "dipped to 1400 of 6000 kbps" in line  # kept before come-backs were
     page.pick.setCurrentIndex(1)
     assert "Smooth" in page.verdict.text()
 
@@ -305,3 +305,111 @@ def test_the_live_banner_wraps_and_keeps_its_size_in_a_narrow_window(app):
     app.processEvents()
     assert card.notice.height() == 32  # wide again: one line
     card.close()
+
+
+def test_last_streams_tiles_are_never_squashed_in_the_garden_check(app):
+    """User 2026-11-28: the number tiles of Last streams were squashed to thin bars, their numbers cut in half.
+    The pop-up was sized before the tiles were made, and never grew for them."""
+    from sprigcast.app.garden_check import GardenSnapshot, garden_check_popup
+    from sprigcast.app.health import HealthRecord, PlaceHealth
+
+    rough = HealthRecord(started="2026-11-27 20:04", seconds=7380, peak_mb=1535, hitches=774,
+                         places=[PlaceHealth(name="Kick (horizontal)", frames=442800, dropped=2227, reconnects=38),
+                                 PlaceHealth(name="Twitch Enhanced (2 qualities, + vertical)", frames=442800,
+                                             dropped=3857, reconnects=39)])
+
+    def tiles(pop):
+        for _ in range(8):
+            app.processEvents()
+        page = pop.garden.page
+        return [page.tiles.itemAt(i).widget() for i in range(page.tiles.count())]
+
+    pop = garden_check_popup(lambda: GardenSnapshot(), [rough, rough], None, view="health")
+    pop.show()
+    made = tiles(pop)
+    assert len(made) == 5
+    assert all(t.height() >= t.sizeHint().height() >= 60 for t in made), [t.height() for t in made]
+    pop.close()
+
+    pop = garden_check_popup(lambda: GardenSnapshot(), [rough, rough], None)  # opened on "now", then Last streams
+    pop.show()
+    for _ in range(8):
+        app.processEvents()
+    pop.garden.show_view("health")
+    made = tiles(pop)
+    assert all(t.height() >= t.sizeHint().height() >= 60 for t in made), [t.height() for t in made]
+    pop.close()
+
+
+def test_a_streams_report_keeps_every_place_that_was_live_and_counts_real_reconnects(app):
+    """User's stream 2026-11-27: five places went live, three stopped mid-stream and were left out (6084 dropped
+    shown of about 10,045), and 77 tries over two outages read as 77 reconnects where 5 came back."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.health import HealthRecord, SessionHealth
+    from sprigcast.app.health_page import HealthPage
+
+    def place(name, **numbers):
+        return SimpleNamespace(name=name, frames=0, dropped=0, reconnects=0, **numbers)
+
+    kick, facebook, youtube = place("Kick"), place("Facebook"), place("YouTube")
+    session = SimpleNamespace(streamers=[(None, kick), (None, facebook), (None, youtube)])
+    now = [0.0]
+    watch = SessionHealth(session, clock=lambda: now[0], memory_mb=lambda: 500)
+    now[0] = 600
+    kick.frames, kick.dropped, kick.reconnects, kick.comebacks = 36000, 20, 33, 1
+    facebook.frames, facebook.dropped = 36000, 75
+    youtube.frames, youtube.dropped = 36000, 1000
+    watch.tick()
+    session.streamers = [(None, kick)]  # Facebook and YouTube stopped
+    now[0] = 700
+    watch.tick()
+    again = place("YouTube")  # YouTube switched on again: a new streamer, counting from 0
+    session.streamers = [(None, kick), (None, again)]
+    now[0] = 1200
+    again.frames, again.dropped = 30000, 231
+    kick.frames, kick.reconnects, kick.comebacks = 72000, 38, 3
+    watch.tick()
+    record = watch.record
+    by_name = {p.name: p for p in record.places}
+    assert list(by_name) == ["Kick", "Facebook", "YouTube"]  # all three, in the order they went live
+    assert by_name["Facebook"].dropped == 75 and by_name["Facebook"].stopped_after == 700
+    assert (by_name["YouTube"].frames, by_name["YouTube"].dropped) == (66000, 1231)  # both of its runs
+    assert by_name["YouTube"].stopped_after == 0 and by_name["Kick"].stopped_after == 0
+    assert record.dropped == 20 + 75 + 1231
+    assert (record.reconnects, record.comebacks) == (38, 3)  # tries, and times it came back
+
+    record = HealthRecord.from_dict(__import__("json").loads(__import__("json").dumps(
+        __import__("dataclasses").asdict(record))))  # as saved and read again
+    page = HealthPage([record])
+    tiles = {}
+    for i in range(page.tiles.count()):
+        big, small = page.tiles.itemAt(i).widget().findChildren(type(page.verdict))
+        tiles[small.text()] = (big.text(), page.tiles.itemAt(i).widget().toolTip())
+    assert tiles["Reconnects"][0] == "3" and "38 tries" in tiles["Reconnects"][1]
+    assert tiles["Dropped frames"][0] == "1326"
+    lines = [page.places.itemAt(i).widget().findChildren(type(page.verdict))[1].text() for i in range(3)]
+    assert "3 reconnects (38 tries)" in lines[0]
+    assert "stopped after 11 min" in lines[1]
+
+    old = HealthRecord.from_dict({"started": "2026-11-27 20:04", "seconds": 7380, "places": [
+        {"name": "Kick", "frames": 422202, "dropped": 2227, "reconnects": 38}]})  # kept by an earlier build
+    assert old.comebacks is None
+    page = HealthPage([old])
+    names = [page.tiles.itemAt(i).widget().findChildren(type(page.verdict))[1].text() for i in range(page.tiles.count())]
+    assert "Reconnect tries" in names and "Reconnects" not in names  # says what it has
+
+
+def test_coming_back_live_is_counted_apart_from_the_tries():
+    from types import SimpleNamespace
+
+    from sprigcast.output.stream import log_live
+
+    st = SimpleNamespace(name="Kick", reconnects=0, _url="")
+    log_live(st)
+    assert getattr(st, "comebacks", 0) == 0  # the first time live is no come-back
+    st.reconnects = 33
+    log_live(st)
+    st.reconnects = 38
+    log_live(st)
+    assert st.comebacks == 2
