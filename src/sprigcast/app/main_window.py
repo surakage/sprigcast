@@ -9472,37 +9472,49 @@ class MainWindow(QMainWindow):
             # welcome card (Windows virtual PC, test build 16, 2026-11-28). Wait until it is answered.
             QTimer.singleShot(1000, self.first_run_optimizer)
             return
-        fresh = not QSettings().value(getting_started.DONE, False, type=bool)
-        self._first_run_steps()
-        if fresh and self.isVisible():
-            tour.offer(self)  # asked once, after the set-up; Help → Take the tour with Pip any time after
+        answers = self._first_run_steps()
+        # The tour is a switch on Get started now, not a pop-up of its own after the others (user 2026-11-28).
+        if answers is not None and answers.tour and self.isVisible():
+            tour.start(self)
 
-    def _first_run_steps(self) -> None:
-        from sprigcast.app import getting_started, optimize
+    def _first_run_steps(self):
+        """A first start's pop-ups, as few as they can be (user 2026-11-28, "Fold them": a new install showed
+        four in a row). Get started, then Optimize fitted to its answers; the tour is a switch on Get started.
+        "Not now" on Get started ends it there: a quiet note says where it lives, and nothing else opens.
+        Returns Get started's answers when it was finished now, else None."""
+        from sprigcast.app import getting_started, optimize, tour
         from sprigcast.app.starter import is_fresh
 
         settings = QSettings()
         answers = None
+        asked = False
         if not settings.value(getting_started.DONE, False, type=bool):
             settings.setValue(getting_started.DONE, True)
             if is_fresh(self.collection):  # only the example blooms: a new install
-                answers = self.open_getting_started()
+                asked = True
+                offer = not settings.value(tour.OFFERED, False, type=bool)
+                settings.setValue(tour.OFFERED, True)
+                answers = self.open_getting_started(offer_tour=offer)
         from sprigcast.app import modal as modal_state
 
         # SprigCast was closed with Get started open: Optimize and the Starter kit opened one after the other
         # during the close, which then took its whole 20 s (sim PC, 2026-11-28). Optimize is offered next time.
         if modal_state.closing():
-            return
+            return None
         if settings.value(optimize.DONE, False, type=bool):
             self._remind_light()
-            return
+            return answers
         settings.setValue(optimize.DONE, True)
         if answers is not None:
             self.open_optimizer(wants=(answers.live, answers.record))
-            return
-        self.open_optimizer(first_run=True)
-        if is_fresh(self.collection) and not modal_state.closing():  # only the example blooms: offer real ones
-            self.open_starter()
+            return answers
+        if asked:  # "Not now": no Welcome, Starter kit and tour pop-ups after it. A light PC is reminded later.
+            log.info("first start: Get started closed; nothing else opened")
+            self._saved_note("Set up whenever you like", detail="Tools, then Get started", link="Get started",
+                             on_click=lambda: self._get_started_from_menu(), ms=20000)
+            return None
+        self.open_optimizer(first_run=True)  # an older install that never saw Optimize
+        return None
 
     def _get_started_from_menu(self) -> None:
         """Tools → Get started: as on a first start, Optimize follows the setup, fitted to what was picked
@@ -9513,7 +9525,7 @@ class MainWindow(QMainWindow):
         if answers is not None and not modal_state.closing():
             self.open_optimizer(wants=(answers.live, answers.record))
 
-    def open_getting_started(self):
+    def open_getting_started(self, offer_tour: bool = False):
         """Get started: what you make, live or record, which shape, where to. Sets up a garden named after
         the show, a path named after where it goes (with a place per pick), the canvases, then makes the
         blooms that fit with the gear picked in step 2. Returns the answers, or None if closed."""
@@ -9549,7 +9561,7 @@ class MainWindow(QMainWindow):
 
         dialog = gs.GettingStartedDialog(self, twitch_account=twitch_account, connect_twitch=connect_twitch,
                                          list_gear=list_gear, can_sign_in=service_signin.available,
-                                         sign_in=sign_in)
+                                         sign_in=sign_in, offer_tour=offer_tour)
         if modal(dialog) != QDialog.DialogCode.Accepted:
             log.info("get started: closed")
             return None

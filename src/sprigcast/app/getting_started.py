@@ -82,6 +82,7 @@ class Answers:
     record: bool = False
     shape: str = "horizontal"  # horizontal, vertical or both
     places: list[str] = field(default_factory=list)  # service keys, in PLACES order
+    tour: bool = False  # "Tour with Pip after" (only offered on a first start)
 
 
 def content_label(key: str) -> str:
@@ -343,7 +344,7 @@ class GettingStartedDialog(QDialog):
                  connect_twitch: Callable[[QWidget], tuple[str, str | None] | None] | None = None,
                  list_gear: Callable[[], Gear] | None = None,
                  can_sign_in: Callable[[str], bool] | None = None,
-                 sign_in: Callable[[str, QWidget], object] | None = None):
+                 sign_in: Callable[[str, QWidget], object] | None = None, offer_tour: bool = False):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle("Get started")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -432,6 +433,20 @@ class GettingStartedDialog(QDialog):
         self.skip.clicked.connect(self._back_or_close)
         buttons.addWidget(self.skip)
         buttons.addStretch(1)
+        # A first start asked about Pip's tour in a pop-up of its own, the fourth in a row (user 2026-11-28:
+        # "Fold them"): it is a switch here instead, and the tour starts once the set-up is done.
+        from sprigcast.app.live_stage import Switch
+
+        self.tour = Switch()
+        self.tour.setChecked(offer_tour)
+        self.tour.setAccessibleName("Tour with Pip after")
+        self.tour.setToolTip("Pip shows you around and helps you make your first bloom")
+        self.tour_label = QLabel("Tour with Pip after")
+        self.tour_label.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        for widget in (self.tour, self.tour_label):
+            widget.setVisible(offer_tour)
+            buttons.addWidget(widget)
+        buttons.addSpacing(10 if offer_tour else 0)
         self.go = QPushButton("Next  →")
         self.go.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 18px; padding: 10px 22px; }")
         self.go.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -719,7 +734,8 @@ class GettingStartedDialog(QDialog):
     def answers(self) -> Answers:
         return Answers(content=self._picked(self.content) or "other", live=self.live.isChecked(),
                        record=self.record.isChecked(), shape=self._picked(self.shapes) or "horizontal",
-                       places=[k for k in PLACES if self.places[k].isChecked()] if self.live.isChecked() else [])
+                       places=[k for k in PLACES if self.places[k].isChecked()] if self.live.isChecked() else [],
+                       tour=self.tour.isChecked() and not self.tour.isHidden())
 
     # Drag by any empty spot ------------------------------------------------------------------------------
 
