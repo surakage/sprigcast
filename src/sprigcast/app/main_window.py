@@ -3082,7 +3082,9 @@ class MainWindow(QMainWindow):
         for preview in self.previews.values():
             preview.safe_zones = choice
             preview.update()
-        self.safe_zone_button.setText(f"Safe zones: {choice}")
+        self._safe_zones_choice = choice
+        self.safe_zone_button.setText("Safe zones" if getattr(self, "_header_is_short", False)
+                                      else f"Safe zones: {choice}")
         if choice in self.zone_actions:
             self.zone_actions[choice].setChecked(True)
         QSettings().setValue("preview/safe_zones", choice)
@@ -7530,14 +7532,21 @@ class MainWindow(QMainWindow):
             zoom.out.setVisible(not short)
             zoom.inn.setVisible(not short)
         self.live_side.live.setMinimumWidth(120 if short else 150)
+        # The Vertical tab's two extra buttons: the choice stays in the menu's tick.
+        self.safe_zone_button.setText("Safe zones" if short else f"Safe zones: {getattr(self, '_safe_zones_choice', '')}")
 
     def _header_tight(self, tight: int) -> None:
         """Past short, where the words are wider than we planned for (another text engine, an odd scaling): the
-        shape tabs give up side padding (1), then their marks (2). Both names stay whole."""
+        shape tabs give up side padding and Link shows its mark alone (1), then the tabs give up their marks and
+        the garden chip its path (2), then the chip shows its leaf alone (3). Both tab names stay whole."""
         if tight == getattr(self, "_header_is_tight", 0):
             return
         self._header_is_tight = tight
         self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if tight else 16))
+        self.link_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if tight
+                                            else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.gardens.chip_brief = max(0, tight - 1)
+        self.gardens.refresh_chip()
         short = getattr(self, "_header_is_short", False)
         for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
             self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, short, bare=tight >= 2))
@@ -7552,7 +7561,7 @@ class MainWindow(QMainWindow):
         try:
             if not hasattr(self, "_header_parts"):  # innermost first
                 self._header_parts = list(reversed(bar.findChildren(QWidget)))
-            for level in range(9):
+            for level in range(10):
                 self._header_level = level
                 self.live_side.garden.set_compact(min(level, 6) - 1)
                 # Then tighter gaps, then the logo without its name.

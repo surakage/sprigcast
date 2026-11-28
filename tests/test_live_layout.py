@@ -6,7 +6,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
@@ -324,5 +324,28 @@ def test_the_header_measures_each_step_as_it_stands(app, tmp_path, monkeypatch):
             app.processEvents()
         assert w._header_level == 6 and not getattr(w, "_header_is_tight", 0), w._header_level
         assert "▭" in w.canvas_tabs.tabText(0)
+    finally:
+        w.close()
+
+
+def test_the_vertical_tabs_extra_buttons_fit_a_1024_wide_screen(app, tmp_path, monkeypatch):
+    """Vertical adds Link and Safe zones to Build's header: at 1008 wide they pushed Search and Settings off the
+    end. Safe zones drops its choice, Link shows its mark, the garden chip shortens: everything stays on."""
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("build")
+        w.resize(1008, 688)
+        w.canvas_tabs.setCurrentIndex(1)
+        for _ in range(10):
+            app.processEvents()
+        assert w.link_button.isVisible() and w.safe_zone_button.text() == "Safe zones"
+        assert w.mode_bar.sizeHint().width() <= w.width(), (w.mode_bar.sizeHint().width(), w._header_level)
+        assert w.canvas_tabs.width() >= w.canvas_tabs.sizeHint().width()
+        w.resize(1900, 860)
+        for _ in range(10):
+            app.processEvents()
+        assert w.safe_zone_button.text().startswith("Safe zones: ") and "·" in w.gardens.chip.text()
+        assert w.link_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
     finally:
         w.close()
