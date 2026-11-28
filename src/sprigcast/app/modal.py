@@ -103,6 +103,11 @@ def _main_window():
     return next((w for w in QApplication.topLevelWidgets() if hasattr(type(w), "request_close")), None)
 
 
+def closing() -> bool:
+    """True while the main window waits for its pop-ups to close so it can close: nothing new should open."""
+    return _closing is not None
+
+
 def close_main_after(dialog, window) -> None:
     """The main window's × was clicked while `dialog` was open: cancel every pop-up, inner first, then close the
     window the usual way once the last one has really returned (PC, 2026-11-20: Windows drops that click while

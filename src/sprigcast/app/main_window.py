@@ -142,6 +142,10 @@ from sprigcast.core.events import (
     SwitchBlooms,
 )
 from sprigcast.core import awake
+# Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
+# update that load held the window for 4 s (PC, 2026-11-28).
+from sprigcast.core import workers as _workers_now  # noqa: F401
+from sprigcast.output import preflight as _preflight_now  # noqa: F401
 from sprigcast.core.capture_sound import CAPTURE_KINDS
 from sprigcast.core.edit import cover
 from sprigcast.core.scene import (
@@ -9336,6 +9340,12 @@ class MainWindow(QMainWindow):
             settings.setValue(getting_started.DONE, True)
             if is_fresh(self.collection):  # only the example blooms: a new install
                 answers = self.open_getting_started()
+        from sprigcast.app import modal as modal_state
+
+        # SprigCast was closed with Get started open: Optimize and the Starter kit opened one after the other
+        # during the close, which then took its whole 20 s (sim PC, 2026-11-28). Optimize is offered next time.
+        if modal_state.closing():
+            return
         if settings.value(optimize.DONE, False, type=bool):
             self._remind_light()
             return
@@ -9344,7 +9354,7 @@ class MainWindow(QMainWindow):
             self.open_optimizer(wants=(answers.live, answers.record))
             return
         self.open_optimizer(first_run=True)
-        if is_fresh(self.collection):  # only the example blooms: offer to make real ones
+        if is_fresh(self.collection) and not modal_state.closing():  # only the example blooms: offer real ones
             self.open_starter()
 
     def open_getting_started(self):

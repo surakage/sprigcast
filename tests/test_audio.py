@@ -269,3 +269,28 @@ def test_asking_windows_for_the_default_is_harmless_elsewhere():
 
     if sys.platform != "win32":
         assert default_device.default_endpoint(render=True) is None
+
+
+def test_a_device_that_keeps_failing_is_said_once(fake_pyaudio, monkeypatch, caplog):
+    """A PC with no microphone logged "audio failed: Invalid device info" every 2 s (sim PC, 2026-11-28)."""
+    import logging
+
+    from sprigcast.sources import audio
+
+    monkeypatch.setattr(audio, "RETRY_SECONDS", 0.02)
+    tries = []
+
+    def fail(self, pa, pa_mod):
+        tries.append(1)
+        raise OSError(-9996, "Invalid device info")
+
+    monkeypatch.setattr(audio._WasapiSource, "_find", fail)
+    src = create_source("audio_input", "mic", {"device": "default"})
+    with caplog.at_level(logging.INFO, logger=audio.log.name):
+        src.start()
+        try:
+            assert wait_for(lambda: len(tries) >= 4)
+        finally:
+            src.stop()
+    said = [r for r in caplog.records if "audio failed" in r.getMessage()]
+    assert len(said) == 1 and "said once" in said[0].getMessage() and src.status.startswith("error:")
