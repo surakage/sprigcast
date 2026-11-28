@@ -242,7 +242,12 @@ def test_a_sprigs_icon_follows_its_leaves(tmp_path, monkeypatch):
 
         assert icon_kind() == "empty"
         w._add_item(SourceConfig(id="cam", kind="camera", name="Facecam", settings={"name": "Facecam", "path": ""}))
-        assert icon_kind() == "nested"  # every sprig wears the one sprig icon (user 2026-11-28), not its leaf's
+        assert icon_kind() == "camera"  # one leaf: that leaf's own icon
+        w._add_item(SourceConfig(id="cam2", kind="camera", name="Second cam", settings={"name": "Second", "path": ""}))
+        assert icon_kind() == "nested"  # two or more leaves: the stacked layers, whatever they are (user 2026-11-28)
+        w.source_list.setCurrentRow(0)
+        w._remove_item()
+        assert icon_kind() == "camera"  # back to one leaf
         w.source_list.setCurrentRow(0)
         w._remove_item()
         assert icon_kind() == "empty"

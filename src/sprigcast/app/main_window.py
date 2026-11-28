@@ -4113,7 +4113,7 @@ class MainWindow(QMainWindow):
                 child.setData(0, ROLE_ROW, "sprig")
                 kind = self._sprig_icon(part, canvas_id)
                 child.setData(0, ROLE_SOURCE_KIND, kind)
-                child.setData(0, ROLE_COLOUR, None)
+                child.setData(0, ROLE_COLOUR, self._sprig_colour(part, canvas_id) if kind == "color" else None)
                 child.setData(0, LIB_NAME, part.name)
                 child.setData(0, LIB_TAG, "")  # no words: an unused sprig is dimmed instead
                 child.setData(0, ROLE_UNUSED, not uses)
@@ -4220,7 +4220,8 @@ class MainWindow(QMainWindow):
                 part = next((s for s in self.collection.scenes if s.id == row.data(0, ROLE_ID)), None)
                 if part is None:
                     continue
-                kind, colour = self._sprig_icon(part, canvas_id), None
+                kind = self._sprig_icon(part, canvas_id)
+                colour = self._sprig_colour(part, canvas_id) if kind == "color" else None
                 if row.data(0, ROLE_SOURCE_KIND) != kind:
                     row.setData(0, ROLE_SOURCE_KIND, kind)
                 if row.data(0, ROLE_COLOUR) != colour:
@@ -4297,14 +4298,20 @@ class MainWindow(QMainWindow):
         kind = self._look_kind(config)
         part = self.collection.part_of(config) if kind == PART_KIND else None
         if part is not None:
-            return self._sprig_icon(part, canvas_id), None
+            kind = self._sprig_icon(part, canvas_id)
+            return kind, self._sprig_colour(part, canvas_id) if kind == "color" else None
         return kind, config.settings.get("color") if kind == "color" else None
 
     def _sprig_icon(self, part, canvas_id: str | None) -> str:
-        """Every sprig wears the one sprig icon (the stacked layers), or the + while it holds nothing. They used
-        to show what they held (a globe for a web page, tiles for a mix...), so a folder of nested scenes looked
-        like five different things (user 2026-11-28)."""
-        return "empty" if self.collection.sprig_kind(part, canvas_id) == "empty" else "nested"
+        """A sprig's icon (user 2026-11-28): the stacked layers when it holds two or more leaves, its one leaf's own
+        icon when it holds just one, the + while it holds nothing. It used to be worked out from what the leaves
+        showed (a globe for two web pages, tiles for a mix), so a folder of nested scenes looked like five
+        different things."""
+        layout = self.collection.shape_for(part, canvas_id) if canvas_id else self.collection.main_part(part)
+        leaves = len(layout.items)
+        if leaves >= 2:
+            return "nested"
+        return self.collection.sprig_kind(part, canvas_id, look=self._look_kind) if leaves else "empty"
 
     def _sprig_colour(self, part, canvas_id: str | None) -> str | None:
         layout = self.collection.shape_for(part, canvas_id) if canvas_id else part
