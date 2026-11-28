@@ -714,6 +714,8 @@ class Streamer(Recorder):
                 return
             except Exception as exc:
                 message = self.redact(str(exc) or exc.__class__.__name__)
+                if ended_with_the_stream(self, message):
+                    return
                 log.warning("stream %s dropped: %s", self.name, message)
                 if time.monotonic() - began > 60:
                     delay = RETRY_FIRST  # it had been running fine: start the backoff again
@@ -730,6 +732,21 @@ class Streamer(Recorder):
                     self.status = "stopped"
                     return
                 delay = after
+
+
+ENCODER_STOPPED = "the encoder stopped"  # the engine's words when a place's link ends because its encoder did
+STOP_FOLLOWS_S = 1.0
+
+
+def ended_with_the_stream(st, message: str) -> bool:
+    """A place whose encoder was closed a moment before its own stop arrived: at every normal stop the places
+    sharing an encoder logged "dropped: the encoder stopped", which read like a failure, and counted a
+    reconnect try (the user's stream, 2026-11-28). True when the stop does follow: said plainly, not counted."""
+    if ENCODER_STOPPED not in message or not st._stop.wait(STOP_FOLLOWS_S):
+        return False
+    log.info("stream %s ended with the stream (its encoder closed first)", st.name)
+    st.status = "stopped"
+    return True
 
 
 def log_live(st) -> None:

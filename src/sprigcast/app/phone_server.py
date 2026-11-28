@@ -32,6 +32,7 @@ import logging
 import secrets
 import _ssl
 import socket
+import socketserver
 import ssl
 import sys
 import threading
@@ -164,7 +165,11 @@ class _Server(ThreadingHTTPServer):
     def server_bind(self) -> None:
         if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        # Not HTTPServer's own bind: it asks the network for this PC's full name (socket.getfqdn), which held
+        # the window for 1.5 s on the user's PC (2026-11-28). Nothing here reads that name.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = str(host), port
 
     def process_request_thread(self, request, client_address) -> None:
         try:

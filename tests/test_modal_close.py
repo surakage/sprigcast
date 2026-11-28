@@ -68,3 +68,20 @@ def test_closing_waits_for_nested_pop_ups_opened_through_modal(app):
         app.processEvents()
     assert seen == [("inner", 0), ("asked while open", 0), ("outer", 0), ("asked after outer", 0)]
     assert window.asked == 1 and not window.isVisible() and m._closing is None and m._depth == 0
+
+
+def test_it_is_still_closing_right_after_the_last_pop_up_returns(app):
+    """Closed with Get started open: its exec() returned, the first-run steps went on in the same turn, saw
+    nothing closing and opened Optimize and the Starter kit into a window on its way out (build 22, Dew's
+    row 44). It says closing until the window itself has been asked, and not after."""
+    from sprigcast.app import modal as m
+
+    window = Window()
+    window.show()
+    dialog = QDialog(window)
+    QTimer.singleShot(0, lambda: m.close_main_after(dialog, window))
+    m.modal(dialog)
+    assert m.closing() and window.asked == 0  # the turn the first-run steps carry on in
+    for _ in range(5):
+        app.processEvents()
+    assert window.asked == 1 and not m.closing()

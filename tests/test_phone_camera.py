@@ -458,3 +458,22 @@ def test_the_cleared_word_waits_for_a_picture_on_this_connection():
     """26t (2026-11-26): "picture cleared" was logged as a phone connected, 62 ms before its first picture."""
     page = phone_server.VIEW_PAGE
     assert "cleared: cleared && seen" in page and "seen = cleared = false;" in page
+
+
+def test_starting_the_phone_page_never_asks_the_network_for_this_pcs_name(monkeypatch):
+    """HTTPServer's own bind calls socket.getfqdn, a name lookup: 1.5 s of frozen window on the user's PC
+    (Dew's row 57). The page's server binds without it."""
+    import socket
+    from http.server import BaseHTTPRequestHandler
+
+    from sprigcast.app import phone_server
+
+    def asked(*_args):
+        raise AssertionError("looked the PC's name up on the network")
+
+    monkeypatch.setattr(socket, "getfqdn", asked)
+    server = phone_server._Server(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    try:
+        assert server.server_port == server.server_address[1] > 0 and server.server_name == "127.0.0.1"
+    finally:
+        server.server_close()

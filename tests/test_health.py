@@ -116,6 +116,7 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         assert card.notice.isVisible() and "try 2" in card.notice.text()
         card.set_notice("")
         assert not card.notice.isVisible()
+        w.meter_timer.stop()  # the numbers below are ours: on a slow run the 2 s sample replaced them mid-test
         w.last_resources = {"cpu": 4.6, "ram_mb": 209}
         w._refresh_garden()
         assert side.garden.numbers.text() == "CPU 4.6%  ·  209 MB  ·  0 dropped" and side.garden.level == "good"
