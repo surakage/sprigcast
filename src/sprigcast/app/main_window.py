@@ -9073,6 +9073,23 @@ class MainWindow(QMainWindow):
                 refresh = getattr(self.engine, "refresh_outputs", None)
                 if refresh is not None:
                     refresh()
+            self._say_no_frames(enc, kind, why, streamers)
+
+    def _say_no_frames(self, enc, kind: str, why: str, streamers) -> None:
+        """Tell the streamer, once per stall, when it has gone on past the first try to put it right: a recording
+        ran ten minutes writing nothing, with the timer counting and only the log saying so (sim PC, 2026-11-28)."""
+        if "still, after" not in why or getattr(enc, "_no_frames_said", None) == enc.stalls:
+            return
+        recording = any(enc is e for _, e in getattr(self.recording, "recorders", None) or [])
+        streaming = any(enc is (getattr(st, "shared", None) or st) for _, st in streamers or [])
+        if not (recording or streaming):
+            return  # the Clip button's buffer: the log has it
+        enc._no_frames_said = enc.stalls
+        what = "recording and stream" if recording and streaming else "recording" if recording else "stream"
+        doing = "saved or sent" if recording and streaming else "saved" if recording else "sent"
+        self._warn_note(f"Your {what} is getting no picture (nothing is being {doing}). Stop it and start it "
+                        "again. If it keeps happening, restart SprigCast and send us a report from the Help menu.",
+                        30000)
 
     def _watch_encoders(self) -> None:
         """Every meter tick: is each running encoder keeping up? (Garden check offers a lighter one if not.)"""
