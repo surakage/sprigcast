@@ -549,9 +549,15 @@ def pc_target(p: PcProfile, encodes: int = 1) -> Target:
     if p.x264_ms_720 is None:
         return Target((720, 30), CPU_PRESET, True)
     budget = CPU_BUDGET_WEAK if weak else CPU_BUDGET
+    small = p.threads <= 4 or 0 < p.memory_gb < 9 or p.older
     preset = CPU_PRESET if weak else "p3"  # superfast or veryfast
     speed = p.x264_ms_720 * (0.7 if weak else 1.0)  # superfast is about a third less work than veryfast
     for step in LADDER:
+        # A small PC stops at 720p30 here as it does with a graphics-card encoder: the speed test times the encode
+        # alone, not drawing 60 pictures a second beside it. A 4 thread, 4 GB virtual PC on fast cores was offered
+        # 720p60 at 4500 kbps on both canvases (sim PC, 2026-11-28). (CPU encoding alone doesn't make a PC small.)
+        if small and (step[0] > 720 or step[1] > 30):
+            continue
         if _cpu_cost(speed, step) * encodes <= budget:
             return Target(step, preset, weak or step[0] < 1080 or step[1] < 60)
     return Target(LADDER[-1], CPU_PRESET, True)

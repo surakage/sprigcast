@@ -626,3 +626,14 @@ def test_on_a_short_screen_the_suggestions_scroll_and_the_buttons_stay_on_it(mon
     assert w.height() <= 520 and w.minimumHeight() <= 520  # the pages scroll instead
     assert w.scroll.verticalScrollBar().maximum() > 0
     w.close()
+
+
+def test_a_small_pc_that_encodes_on_fast_cores_still_stops_at_720p30():
+    """A 4 thread, 4 GB virtual PC on a fast host timed x264 quickly and was offered 720p60 at 4500 kbps (sim PC,
+    2026-11-28): the timing is the encode alone. A PC with room that encodes on the CPU keeps what it measured."""
+    small = optimize.PcProfile(threads=4, memory_gb=4.0, codec="libx264", x264_ms_720=2.0)
+    assert optimize.target(small, encodes=2).step == (720, 30)
+    little_memory = optimize.PcProfile(threads=8, memory_gb=4.0, codec="libx264", x264_ms_720=1.0)
+    assert optimize.target(little_memory, encodes=1).step == (720, 30)
+    roomy = optimize.PcProfile(threads=16, memory_gb=32.0, codec="libx264", x264_ms_720=1.0)
+    assert optimize.target(roomy, encodes=1).step == (1080, 60)
