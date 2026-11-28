@@ -375,7 +375,10 @@ class GardenControl:
         chip = getattr(self, "chip", None)
         if chip is not None:
             garden, path = self.shelf.garden().name, self.shelf.path().name
-            chip.setText(f"{garden}  ·  {path}".replace("&", "&&"))
+            brief = getattr(self, "chip_brief", 0)  # a tight header: the garden alone (1), then the leaf alone (2)
+            chip.setText("" if brief >= 2 else (garden if brief else f"{garden}  ·  {path}").replace("&", "&&"))
+            chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if brief >= 2
+                                    else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             chip.setToolTip(f"{cap(COLLECTION)}: {garden}\n{cap(PROFILE)}: {path}")
 
     def _fill_chip(self, menu: QMenu) -> None:

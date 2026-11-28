@@ -338,3 +338,23 @@ def test_a_sound_leaving_a_type_goes_back_to_its_own():
     d = SoundTypeDialog(types, sounds, "Mic", homes={"mic": "Voice"})
     d.ticks["mic"].setChecked(False)
     assert d.result_types()[1] == {"mic": "Voice"}
+
+
+def test_the_volume_bar_stands_off_its_strip():
+    """The fader's track was drawn in the strip's own color: nothing to see but the knob (user 2026-11-28).
+    It is a sunken well with an edge that reads on the strip."""
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import theme
+    from sprigcast.app.sound_strips import Fader
+
+    QApplication.instance() or QApplication([])
+    fader = Fader(0.0)
+    fader.resize(34, 160)
+    image = fader.grab().toImage()
+    middle, low = image.pixelColor(17, 130).name(), 130
+    edges = [image.pixelColor(x, low).name() for x in (13, 14, 20, 21)]
+    assert theme.contrast(middle, theme.RAISED) >= 1.3, middle
+    assert max(theme.contrast(edge, theme.RAISED) for edge in edges) >= 1.8, edges
+    assert QColor(middle) != QColor(theme.RAISED)

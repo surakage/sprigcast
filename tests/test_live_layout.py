@@ -6,7 +6,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
@@ -279,3 +279,73 @@ def test_a_projector_keeps_its_picture_with_the_previews_off():
     canvas = SimpleNamespace(canvas_id="horizontal", view=None)  # a projector of the canvas
     bloom = SimpleNamespace(canvas_id="vertical", view="projector-1")  # one of a bloom: its own view, not the canvas
     assert watched_with_preview_off(watched, previews, [canvas, bloom]) == {"horizontal", "part"}
+
+
+def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, tmp_path, monkeypatch):
+    """On a 1366x768 laptop at 125% the words came out wider than the header had planned for: the tab bar
+    squeezed and its scroll arrows covered "Vertical" (Dew's row 48). The tabs never scroll now; a header
+    that is still too wide when short takes padding off the tabs, then their marks."""
+    from sprigcast.app import main_window
+
+    plain = main_window.canvas_tab_text
+    monkeypatch.setattr(main_window, "canvas_tab_text",
+                        lambda canvas, short=False, bare=False: plain(canvas, short, bare) + ("" if bare else "  wide"))
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("build")
+        w.resize(1008, 688)
+        for _ in range(10):
+            app.processEvents()
+        tabs = w.canvas_tabs
+        assert not tabs.usesScrollButtons()
+        assert w._header_is_short and w._header_is_tight
+        assert tabs.width() >= tabs.sizeHint().width(), (tabs.width(), tabs.sizeHint().width())
+        assert w.mode_bar.sizeHint().width() <= w.width()
+        if w._header_is_tight >= 2:
+            assert [tabs.tabText(i) for i in range(tabs.count())] == ["Horizontal", "Vertical"]
+        w.resize(1440, 860)
+        for _ in range(10):
+            app.processEvents()
+        assert not w._header_is_tight and "×" in tabs.tabText(0) and "▭" in tabs.tabText(0)
+    finally:
+        w.close()
+
+
+def test_the_header_measures_each_step_as_it_stands(app, tmp_path, monkeypatch):
+    """Short is enough at 1008 wide with our own words: the header is measured with the zoom's − and + already
+    gone, so it does not go on to the tight steps on a stale width."""
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("build")
+        w.resize(1008, 688)
+        for _ in range(10):
+            app.processEvents()
+        assert w._header_level == 6 and not getattr(w, "_header_is_tight", 0), w._header_level
+        assert "▭" in w.canvas_tabs.tabText(0)
+    finally:
+        w.close()
+
+
+def test_the_vertical_tabs_extra_buttons_fit_a_1024_wide_screen(app, tmp_path, monkeypatch):
+    """Vertical adds Link and Safe zones to Build's header: at 1008 wide they pushed Search and Settings off the
+    end. Safe zones drops its choice, Link shows its mark, the garden chip shortens: everything stays on."""
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("build")
+        w.resize(1008, 688)
+        w.canvas_tabs.setCurrentIndex(1)
+        for _ in range(10):
+            app.processEvents()
+        assert w.link_button.isVisible() and w.safe_zone_button.text() == "Safe zones"
+        assert w.mode_bar.sizeHint().width() <= w.width(), (w.mode_bar.sizeHint().width(), w._header_level)
+        assert w.canvas_tabs.width() >= w.canvas_tabs.sizeHint().width()
+        w.resize(1900, 860)
+        for _ in range(10):
+            app.processEvents()
+        assert w.safe_zone_button.text().startswith("Safe zones: ") and "·" in w.gardens.chip.text()
+        assert w.link_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+    finally:
+        w.close()

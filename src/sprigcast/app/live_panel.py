@@ -407,6 +407,7 @@ class LivePanel(QWidget):
         font.setPixelSize(16)
         font.setWeight(font.Weight.DemiBold)
         title.setFont(font)
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")  # as bright as its neighbors' titles
         top.addWidget(title)
         top.addStretch(1)
         # How blooms change: a pill with the transition's name; the window fills its menu.
