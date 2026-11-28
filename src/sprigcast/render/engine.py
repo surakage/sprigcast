@@ -283,6 +283,7 @@ class Engine:
         self._preview_at: dict[str, float] = {}
         self.preview_fps = PREVIEW_FPS  # 15 with Preview while live: Light (Settings → General → This PC)
         self.readbacks = 0  # canvases copied from the GPU, for Stats
+        self.late_ticks = 0  # frames not drawn in time so far (as in Stats.dropped_ticks)
         self.wait_free = True  # copy outputs and small previews back a tick late instead of waiting on the GPU
         # Sources nothing on screen shows rest: "not_cameras" (cameras stay ready, they take a second
         # to open), "all", or "off". Set by the UI from Settings → General.
@@ -906,6 +907,7 @@ class Engine:
                     pace_before = pace
                     if engine_fps is not None:  # the frames the stream gets: the engine's, not this thread's ticks
                         shown_fps, avg_ms = engine_fps, engine_ms
+                    self.late_ticks = dropped  # for a recording's own count (RecordingSession.missed)
                     self.events.put(Stats(fps=shown_fps, render_ms=avg_ms, dropped_ticks=dropped,
                                            readbacks=(self.readbacks - readbacks_at) / (now - stats_at)))
                     readbacks_at = self.readbacks
