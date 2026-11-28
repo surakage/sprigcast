@@ -88,6 +88,7 @@ def _keep_on_screen(dialog) -> None:
 
 _depth = 0  # pop-ups open through modal() right now (one opened from another counts twice)
 _closing = None  # the main window, once its × was clicked while a pop-up was up
+_going = None  # the same window between its last pop-up closing and its own close being asked
 
 
 WM_CLOSE = 0x0010
@@ -105,7 +106,7 @@ def _main_window():
 
 def closing() -> bool:
     """True while the main window waits for its pop-ups to close so it can close: nothing new should open."""
-    return _closing is not None
+    return _closing is not None or _going is not None
 
 
 def close_main_after(dialog, window) -> None:
@@ -146,7 +147,7 @@ def _cancel_all(dialog, left: int = 10) -> None:
 
 def _close_when_free(left: int = 50) -> None:
     """Close the window from the top level: once no pop-up is up, a turn of the window's own loop later."""
-    global _closing
+    global _closing, _going
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
@@ -163,7 +164,22 @@ def _close_when_free(left: int = 50) -> None:
     from shiboken6 import isValid
 
     if isValid(window):
-        QTimer.singleShot(0, window.request_close)
+        # Still "closing" until the window has really been asked: Get started returned here, the first-run steps
+        # went on in the same turn, saw nothing closing and opened Optimize and the Starter kit into a window
+        # on its way out, and the close ran into its 20 s limit (sim PC, build 22).
+        _going = window
+        QTimer.singleShot(0, lambda: _close_now(window))
+
+
+def _close_now(window) -> None:
+    global _going
+    from shiboken6 import isValid
+
+    try:
+        if isValid(window):
+            window.request_close()
+    finally:
+        _going = None  # asked: it closed, went to the tray, or stayed because the streamer said no
 
 
 class _CloseWatch:

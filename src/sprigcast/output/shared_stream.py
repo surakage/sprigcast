@@ -35,6 +35,7 @@ from sprigcast.output.stream import (
     RETRY_FIRST,
     SEND_TIMEOUT,
     SEVERITY,
+    ended_with_the_stream,
     log_live,
     plain_reason,
     REFUSED_SAY,
@@ -788,6 +789,8 @@ class StreamLink:
                 return
             except Exception as exc:
                 message = self.redact(str(exc) or exc.__class__.__name__)
+                if ended_with_the_stream(self, message):
+                    return
                 log.warning("stream %s dropped: %s", self.name, message)
                 if time.monotonic() - began > 60:
                     delay = RETRY_FIRST

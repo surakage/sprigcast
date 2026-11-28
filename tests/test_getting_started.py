@@ -251,3 +251,20 @@ def test_nothing_more_opens_once_the_window_is_closing(monkeypatch):
     monkeypatch.setattr("sprigcast.app.starter.is_fresh", lambda _c: True)
     MainWindow._first_run_steps(window)
     assert opened == [] and not settings.value(optimize.DONE, False, type=bool)
+
+
+def test_get_started_from_the_menu_goes_on_to_optimize_like_a_first_start(monkeypatch):
+    """After "Not now" on the first start, Tools → Get started set things up and never offered Optimize
+    (Dew's row 61). It follows now, fitted to the answers; not when Get started was closed."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+
+    opened = []
+    answers = SimpleNamespace(live=True, record=False)
+    window = SimpleNamespace(open_getting_started=lambda: answers, open_optimizer=lambda **kw: opened.append(kw))
+    MainWindow._get_started_from_menu(window)
+    assert opened == [{"wants": (True, False)}]
+    window.open_getting_started = lambda: None
+    MainWindow._get_started_from_menu(window)
+    assert len(opened) == 1

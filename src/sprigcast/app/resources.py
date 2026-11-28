@@ -128,7 +128,10 @@ def windows_private_working_set() -> int | None:
         counters = Counters(cb=ctypes.sizeof(Counters))
         if not get_info(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
             return None  # older Windows without the EX2 layout
-        return int(counters.PrivateWorkingSetSize)
+        # Windows 10 22H2 takes the EX2 layout and leaves its new numbers at zero: the status bar said
+        # "RAM 0 MB" there and the memory warning could never fire (sim PC, build 22). The whole working set
+        # is the next best number that is just as quick to read.
+        return int(counters.PrivateWorkingSetSize) or int(counters.WorkingSetSize) or None
     except (AttributeError, OSError):
         return None
 
