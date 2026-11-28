@@ -114,3 +114,19 @@ def test_soak_flag_and_trend(monkeypatch):
     assert abs(memcheck.trend(flat)) < 1
     leak = [(t, 200.0 + t / 360) for t in range(0, 600)]  # +10 MB per hour
     assert memcheck.trend(leak) == pytest.approx(10.0)
+
+
+def test_a_window_drawn_at_a_part_scale_gets_freetype_text(monkeypatch):
+    """At QT_SCALE_FACTOR 0.943 (a 1366x768 laptop) Windows' own text engines split words: "Default m ic",
+    "bloom s" (Dew's row 60). FreeType spaces them right; whole scales keep the lighter GDI engine."""
+    from sprigcast.app import theme
+
+    assert [theme.font_engine_for(s) for s in ("", "1", "1.0", "0.943", "0.745", "nonsense")] == [
+        "gdi", "gdi", "gdi", "freetype", "freetype", "gdi"]
+    monkeypatch.setattr(theme.sys, "platform", "win32")
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
+    monkeypatch.delenv(theme.FONT_ENGINE, raising=False)
+    monkeypatch.setenv("QT_SCALE_FACTOR", "0.943")
+    theme.use_light_font_engine()
+    assert os.environ["QT_QPA_PLATFORM"] == "windows:fontengine=freetype"
+    monkeypatch.delenv("QT_QPA_PLATFORM")

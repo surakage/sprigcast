@@ -675,7 +675,18 @@ def use_light_font_engine() -> None:
         return
     if os.environ.get(FONT_ENGINE, "").strip().lower() == "directwrite":
         return
-    os.environ["QT_QPA_PLATFORM"] = "windows:fontengine=gdi"
+    os.environ["QT_QPA_PLATFORM"] = f"windows:fontengine={font_engine_for(os.environ.get('QT_SCALE_FACTOR', ''))}"
+
+
+def font_engine_for(scale: str) -> str:
+    """GDI, except when SprigCast draws itself at a part scale to fit a small screen (QT_SCALE_FACTOR 0.943 on a
+    1366x768 laptop): there Windows' own engines space letters for whole pixels and words came apart ("Default
+    m ic", "bloom s": sim PC, build 22). FreeType spaces them right at any scale, a touch softer."""
+    try:
+        whole = not scale.strip() or float(scale) == 1.0
+    except ValueError:
+        whole = True
+    return "gdi" if whole else "freetype"
 
 
 def _set_symbol_fallbacks(app: QApplication) -> None:
