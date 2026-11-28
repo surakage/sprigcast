@@ -790,6 +790,12 @@ def _encoder_wanted(p: PcProfile, t: Target, enc: EncoderSettings) -> dict:
     if t.light:
         wanted["multipass"] = "disabled"
     wanted["preset"] = t.preset  # on x264: p2 superfast, p3 veryfast
+    if not p.hardware:
+        # x264 follows its own "CPU usage preset" first (output/recorder.py), so the lighter one has to be set
+        # there too: Optimize said "superfast" and the recording still ran veryfast (sim PC, 2026-11-28).
+        from sprigcast.output.recorder import X264_PRESETS
+
+        wanted["x264_preset"] = X264_PRESETS[t.preset]
     return {k: v for k, v in wanted.items() if getattr(enc, k) != v}
 
 

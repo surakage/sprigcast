@@ -326,8 +326,8 @@ def run() -> None:
 
     crash_dump.install(logbook.log_dir())  # a native crash leaves a small dump beside crash.log (Windows)
     if shrunk:
-        logging.info("small screen at a large text size: SprigCast draws itself at %s of that size so its window "
-                     "fits (QT_SCALE_FACTOR)", shrunk)
+        logging.info("small screen: SprigCast draws itself at %s of the screen's text size so its window fits "
+                     "(QT_SCALE_FACTOR)", shrunk)
     if spared:  # said so a test can tell it was set (a change made in here doesn't show in /proc)
         logging.info("drawing on the CPU would use %s threads, leaving one core for the window (LP_NUM_THREADS=%s; "
                      "a graphics driver ignores it)", spared, spared)

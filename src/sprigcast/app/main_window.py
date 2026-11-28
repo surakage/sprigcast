@@ -7279,6 +7279,7 @@ class MainWindow(QMainWindow):
                         f", {eased} left out while the encoder was behind" if eased else "",
                         f", {missed} not drawn in time (this PC drew slower than the frame rate; these counts "
                         "overlap)" if missed else "",
+                        "; no picture reached the file, so nothing was saved" if missing >= 0.995 else
                         f"; about {missing:.0%} of the recording's frames are missing from the file"
                         if missing >= 0.01 and (eased or missed or session.dropped) else "",
                         f"; errors: {errors}" if errors else "")
@@ -7324,8 +7325,14 @@ class MainWindow(QMainWindow):
             # 2026-11-28).
             self._rec_note_for = session
             log.warning("recording: %s", "; ".join(notes))
-            self._warn_note("This recording is missing frames (your PC is behind). " + "; ".join(notes)
-                            + ". A smaller size or a lower frame rate in Settings helps.", 12000)
+            if getattr(session, "wrote_nothing", lambda: False)():
+                # Not a slow PC: nothing at all reaches the file. "Your PC is behind, pick a smaller size" sent
+                # the person after the wrong cause (a virtual graphics device, sim PC, 2026-11-28).
+                self._warn_note("This recording is getting no picture, so nothing is being saved. Stop it and "
+                                "start it again. If it happens again, restart SprigCast.", 15000)
+            else:
+                self._warn_note("This recording is missing frames (your PC is behind). " + "; ".join(notes)
+                                + ". A smaller size or a lower frame rate in Settings helps.", 12000)
         watch = getattr(self, "_space_watch", None)
         if watch is not None:
             if seconds % 15 == 0 and seconds != getattr(self, "_space_checked", -1):  # a disk check every 15 s
