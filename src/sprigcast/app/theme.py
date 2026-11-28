@@ -155,14 +155,26 @@ THEMES = {
     "orchid": "Dusk Orchid",
     "autumn": "Autumn Leaf",
     "stone": "River Stone",
+    "morning": "Morning Canopy",
+    "clearpond": "Clear Pond",
+    "spring": "Spring Orchid",
+    "meadow": "Golden Meadow",
+    "pale": "Pale Stone",
     "system": "System (Windows default)",
 }
+# The light themes: each its own theme with its own name, drawn pale with dark text. A theme is in one mode only.
+THEME_MODES = {"morning": "light", "clearpond": "light", "spring": "light", "meadow": "light", "pale": "light"}
 THEME_LOOKS: dict[str, dict[str, tuple[float, float] | None]] = {
     "slothbloom": {"neutral": None, "accent": None},
     "moonlit": {"neutral": (218.0, 1.6), "accent": (190.0, 1.2)},  # deep blue water, an aqua accent
     "orchid": {"neutral": (266.0, 1.5), "accent": (262.0, 1.4)},  # dusk violet, a lavender accent
     "autumn": {"neutral": (26.0, 1.3), "accent": (32.0, 1.5)},  # warm bark, an amber accent
     "stone": {"neutral": (215.0, 0.3), "accent": None},  # near-grey stone, Night Canopy's green accent
+    "morning": {"neutral": None, "accent": None},  # pale greens, a deep green accent
+    "clearpond": {"neutral": (212.0, 1.4), "accent": (200.0, 1.2)},  # pale blue water, a deep blue accent
+    "spring": {"neutral": (270.0, 1.3), "accent": (268.0, 1.3)},  # pale lilac, a violet accent
+    "meadow": {"neutral": (40.0, 1.3), "accent": (30.0, 1.5)},  # warm cream, an amber accent
+    "pale": {"neutral": (215.0, 0.3), "accent": None},  # quiet pale greys, a deep green accent
 }
 THEME_ABOUT = {
     "slothbloom": "Deep greens, a green accent",
@@ -170,6 +182,11 @@ THEME_ABOUT = {
     "orchid": "Dusk violets, a lavender accent",
     "autumn": "Warm bark, an amber accent",
     "stone": "Quiet greys, a green accent",
+    "morning": "Pale greens, a deep green accent",
+    "clearpond": "Pale blues, a deep blue accent",
+    "spring": "Pale lilacs, a violet accent",
+    "meadow": "Warm creams, an amber accent",
+    "pale": "Pale greys, a deep green accent",
 }
 
 
@@ -214,6 +231,30 @@ def tint(color: str, look: dict[str, tuple[float, float] | None]) -> str:
     return out
 
 
+MODES = {"dark": "Dark", "light": "Light"}  # Appearance's switch: each mode has its own themes, never shared
+LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE")  # Live's pink is the same in every theme and mode
+
+
+def mode_of(theme_name: str) -> str:
+    """ "light" or "dark": the list a theme belongs to."""
+    return THEME_MODES.get(theme_name, "dark")
+
+
+def daylight(color: str) -> str:
+    """A dark theme's color for the light mode: same hue, its lightness turned over (deep surfaces become pale
+    ones, pale text becomes dark text), a little less so at the ends so white isn't glaring and text isn't
+    pure black."""
+    import colorsys
+
+    if not (isinstance(color, str) and len(color) == 7 and color.startswith("#")):
+        return color
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(color))
+    turned = 0.06 + (1.0 - light) * 0.91
+    if sat >= 0.25 and 0.3 < light < 0.8:  # accents and marks: deeper, so they read on a pale surface
+        turned = min(turned, 0.36)
+    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, turned, min(1.0, sat * 0.9)))
+
+
 def chosen_theme() -> str:
     if os.environ.get("SPRIGCAST_THEME", "").lower() == "system":
         return "system"
@@ -234,17 +275,22 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     what this run is drawn with)."""
     look = THEME_LOOKS.get(theme_name) or THEME_LOOKS["slothbloom"]
     colors = {**_NIGHT_CANOPY, **PRESET_COLORS.get(preset, {})}
-    return {name: tint(value, look) for name, value in colors.items()}
+    out = {name: tint(value, look) for name, value in colors.items()}
+    if mode_of(theme_name) == "light":
+        out = {name: value if name in LIGHT_KEEPS else daylight(value) for name, value in out.items()}
+    return out
 
 
 def _themed(name: str, color: str) -> str:
     """A color named further down this file, written in Night Canopy's greens: in the theme this run uses."""
     _NIGHT_CANOPY[name] = color
-    return tint(color, THEME_LOOKS[theme_in_use])
+    out = tint(color, THEME_LOOKS[theme_in_use])
+    return daylight(out) if mode_in_use == "light" and name not in LIGHT_KEEPS else out
 
 
 _chosen = chosen_theme()
 theme_in_use = _chosen if _chosen in THEME_LOOKS else "slothbloom"  # the colors this run is drawn with
+mode_in_use = mode_of(theme_in_use)
 colors_in_use = chosen_colors()  # what this run is drawn with (Settings compares it to what's saved)
 text_size_in_use: str | None = None  # set when the theme is first applied
 globals().update(palette(theme_in_use, colors_in_use))
