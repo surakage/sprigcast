@@ -116,16 +116,20 @@ class Fader(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         top, bottom = self._span()
         cx = self.width() / 2
-        bar = QRectF(cx - 3, top, 6, bottom - top)
-        p.setBrush(QColor(theme.RAISED))
-        p.drawRoundedRect(bar, 3, 3)
+        bar = QRectF(cx - 4, top, 8, bottom - top)
+        # A sunken well with its own edge: the track was the strip's own color and could not be seen
+        # (user 2026-11-28, "bar is hard to distinguish").
+        p.setPen(QPen(QColor(theme.BUTTON_EDGE), 1))
+        p.setBrush(QColor(theme.FIELD))
+        p.drawRoundedRect(bar, 4, 4)
+        p.setPen(Qt.PenStyle.NoPen)
         if self.level > 0 and not self.muted:
             colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
             p.setBrush(QColor(colour))
-            h = max(6.0, bar.height() * self.level)
-            p.drawRoundedRect(QRectF(bar.x(), bar.bottom() - h, 6, h), 3, 3)
+            h = max(8.0, bar.height() * self.level)
+            p.drawRoundedRect(QRectF(bar.x(), bar.bottom() - h, bar.width(), h), 4, 4)
         zero = self._y(0.0)  # a quiet tick at 0 dB
-        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1.5))
+        p.setPen(QPen(QColor(theme.MUTED), 1.5))
         p.drawLine(QPointF(cx + 7, zero), QPointF(cx + 11, zero))
         p.setPen(QPen(QColor(theme.ACCENT if not self.muted else theme.MUTED), 2))
         p.setBrush(QColor(theme.TEXT_BRIGHT if not self.muted else theme.RAISED_HOVER))
