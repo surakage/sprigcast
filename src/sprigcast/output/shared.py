@@ -415,6 +415,7 @@ class SharedRecording:
         self._dropped_before = {cid: enc.dropped for cid, enc in encoders}
         self._eased_before = {cid: enc.eased + getattr(enc, "gaps", 0) for cid, enc in encoders}
         self._late_at_start = int(getattr(getattr(pool, "engine", None), "late_ticks", 0) or 0)
+        self._frames_before = {cid: int(getattr(enc, "frames", 0) or 0) for cid, enc in encoders}
 
     @classmethod
     def start(cls, pool: EncoderPool, canvases: list, folder: Path, bitrate_kbps: int, container: str = "mkv",
@@ -511,6 +512,15 @@ class SharedRecording:
         """Dropped and left-out frames as a share of the frames this recording should hold (0 to 1)."""
         due = sum(max(1.0, self.elapsed * getattr(enc, "fps", 30)) for _, enc in self.recorders) or 1.0
         return min(1.0, max(0, self.dropped + self.eased) / due)
+
+    def missing_share(self) -> float:
+        """The share of the frames this recording should hold that its files don't (0 to 1), from what was really
+        written. The counts of dropped, left-out and undrawn frames overlap and each misses some: a recording said
+        "39% missing" while its file held 15% of its frames (sim PC, 2026-11-28)."""
+        due = sum(max(1.0, self.elapsed * getattr(enc, "fps", 30)) for _, enc in self.recorders) or 1.0
+        written = sum(max(0, int(getattr(enc, "frames", 0) or 0) - self._frames_before.get(cid, 0))
+                      for cid, enc in self.recorders)
+        return min(1.0, max(0.0, 1.0 - written / due))
 
     @property
     def missed(self) -> int:
