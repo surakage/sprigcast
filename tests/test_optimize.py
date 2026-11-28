@@ -637,3 +637,16 @@ def test_a_small_pc_that_encodes_on_fast_cores_still_stops_at_720p30():
     assert optimize.target(little_memory, encodes=1).step == (720, 30)
     roomy = optimize.PcProfile(threads=16, memory_gb=32.0, codec="libx264", x264_ms_720=1.0)
     assert optimize.target(roomy, encodes=1).step == (1080, 60)
+
+
+def test_a_lighter_cpu_preset_reaches_the_setting_x264_follows():
+    """Optimize said "superfast preset" and set only the graphics-card preset: the recording still ran veryfast,
+    because x264 follows its own CPU usage preset first (sim PC, 2026-11-28)."""
+    from sprigcast.core.scene import EncoderSettings
+
+    small = optimize.PcProfile(threads=4, memory_gb=4.0, codec="libx264", x264_ms_720=2.0)
+    enc = EncoderSettings()
+    wanted = optimize._encoder_wanted(small, optimize.target(small, 2), enc)
+    assert wanted["preset"] == "p2" and wanted["x264_preset"] == "superfast"
+    card = optimize.PcProfile(threads=16, memory_gb=32.0, codec="h264_nvenc")
+    assert "x264_preset" not in optimize._encoder_wanted(card, optimize.target(card, 2), enc)
