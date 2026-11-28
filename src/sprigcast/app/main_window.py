@@ -385,6 +385,19 @@ def keep_scroll(view, value: int) -> None:
     if bar.value() != value:
         QTimer.singleShot(0, view, lambda: bar.setValue(value))
 
+def recording_start_words(session, settings) -> str:
+    """What a recording starts with, for the log: the encoder really used and the preset that belongs to it. The
+    line said "preset p2" (a graphics-card preset) for a recording made on the CPU (sim PC, 2026-11-28)."""
+    recorders = getattr(session, "recorders", None) or []
+    codec = getattr(recorders[0][1], "codec", "") if recorders else ""
+    enc = settings.encoder
+    preset = enc.x264_preset if codec == "libx264" else enc.preset
+    size = f"{settings.short_side}p" if settings.short_side else "canvas"
+    return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
+            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset})")
+
+
+RECORD_SHORT_SAY = 0.02  # this share of a recording left out by a busy encoder is said while recording
 RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time is said while recording
 
 
@@ -6947,10 +6960,7 @@ class MainWindow(QMainWindow):
         plugin_hooks.output_changed("record", getattr(self.recording, "started_at", time.monotonic()))
         if settings.source_record:
             self._start_source_record(canvases)
-        log.info("recording started: %s, %d kbps, %s, size %s, encoder %s preset %s",
-                 ", ".join(c.id for c in canvases), settings.bitrate_kbps, settings.container,
-                 f"{settings.short_side}p" if settings.short_side else "canvas", settings.encoder.rate_control,
-                 settings.encoder.preset)
+        log.info("recording started: %s, %s", ", ".join(c.id for c in canvases), recording_start_words(self.recording, settings))
         self._chapters_marked = 0
         self.live_side.set_recording(True)
         self._refresh_recording_status()
@@ -7195,7 +7205,9 @@ class MainWindow(QMainWindow):
         eased = int(getattr(session, "eased", 0))
         missed = int(getattr(session, "missed", 0))
         log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s; memory: %s",
-                        session.elapsed, names or "no files", session.dropped, f", {eased} eased" if eased else "",
+                        session.elapsed, names or "no files", session.dropped,
+                        f", {eased} left out while the encoder was behind ({session.short_share():.0%} of the "
+                        "recording is missing)" if eased else "",
                         f", {missed} not drawn in time ({session.missed_share():.0%} of the recording: this PC "
                         "drew slower than the frame rate)" if missed else "",
                         f"; errors: {errors}" if errors else "")
@@ -7227,7 +7239,10 @@ class MainWindow(QMainWindow):
         codec = codec_short(session.recorders[0][1].codec) if session.recorders else codec_short(pick_codec())
         dropped = session.dropped
         text = f"{'❚❚ PAUSED' if getattr(session, 'paused', False) else '● REC'} {clock}  ·  {codec}"
-        notes = [f"{dropped} frames dropped: encoder busy"] if dropped else []
+        short = dropped  # with what was left out on purpose once that is more than a moment's worth
+        if getattr(session, "short_share", lambda: 0.0)() >= RECORD_SHORT_SAY:
+            short += int(getattr(session, "eased", 0))
+        notes = [f"{short} frames left out: the encoder is behind"] if short else []
         if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
             # The PC draws slower than the frame rate: the file is the right length but not as smooth.
             notes.append(f"{session.missed} frames not drawn in time: this PC is behind")

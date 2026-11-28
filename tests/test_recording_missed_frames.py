@@ -21,3 +21,35 @@ def test_missed_frames_are_the_engines_late_ticks_since_the_recording_began():
 def test_an_engine_without_the_count_reads_as_none_missed():
     session = RecordingSession(SimpleNamespace(), [("horizontal", SimpleNamespace(fps=60, dropped=2))])
     assert session.missed == 0 and session.missed_share() == 0.0 and session.dropped == 2
+
+
+def test_the_shared_recording_counts_them_too():
+    """Recordings run through SharedRecording: build 18 still said only "100 frames dropped" for a file that was
+    364 frames short, because the counts had gone on the session class that isn't used (sim PC, 2026-11-28)."""
+    from pathlib import Path
+
+    from sprigcast.output.shared import SharedRecording
+
+    engine = SimpleNamespace(late_ticks=5)
+    encoder = SimpleNamespace(fps=30, dropped=7, eased=3, gaps=1, error=None)
+    session = SharedRecording(SimpleNamespace(engine=engine), [("horizontal", encoder)], [Path("a.mkv")])
+    assert (session.dropped, session.eased, session.missed) == (0, 0, 0)
+    session.started_at -= 46
+    encoder.dropped, encoder.eased, encoder.gaps, engine.late_ticks = 107, 153, 115, 65
+    assert (session.dropped, session.eased, session.missed) == (100, 264, 60)
+    assert 0.25 < session.short_share() < 0.28  # 364 of about 1,380
+    assert 0.04 < session.missed_share() < 0.05
+
+
+def test_the_start_line_names_the_encoder_used_and_its_own_preset():
+    from sprigcast.app.main_window import recording_start_words
+    from sprigcast.core.scene import EncoderSettings
+
+    settings = SimpleNamespace(bitrate_kbps=8000, container="mkv", short_side=480,
+                               encoder=EncoderSettings(rate_control="vbr", preset="p2", x264_preset="superfast"))
+    cpu = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(codec="libx264"))])
+    words = recording_start_words(cpu, settings)
+    assert "preset superfast" in words and "p2" not in words and "up to 8000 kbps, mkv, size 480p" in words
+    card = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(codec="h264_nvenc"))])
+    assert "preset p2" in recording_start_words(card, settings)
+    assert "encoder unknown" in recording_start_words(SimpleNamespace(recorders=[]), settings)

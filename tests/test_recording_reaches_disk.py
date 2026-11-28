@@ -5,7 +5,8 @@ import shutil
 import av
 import numpy as np
 
-from sprigcast.output.recorder import CONTAINERS, MKV_CLUSTER_MS, muxing_options
+from sprigcast.output.recorder import CONTAINERS, muxing_options
+from sprigcast.output.replay import MKV_CLUSTER_MS
 from sprigcast.output.replay import FRAGMENTED
 
 
