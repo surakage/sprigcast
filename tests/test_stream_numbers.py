@@ -108,3 +108,37 @@ def test_youtube_goes_over_rtmps():
     from sprigcast.output import stream
 
     assert stream.SERVICES["youtube"].server.startswith("rtmps://a.rtmps.youtube.com:443/")
+
+
+def test_a_goodbye_that_cant_be_sent_is_information_not_an_error(caplog):
+    """Switching a place off while live logged "ERROR libav.tls: Failed to send close message" (Dew's row 58)."""
+    import logging
+
+    from sprigcast.app.logbook import quiet_live_flv
+
+    quiet_live_flv()
+    tls = logging.getLogger("libav.tls")
+    with caplog.at_level(logging.INFO):
+        tls.error("Failed to send close message")
+        tls.error("something else")
+    levels = {r.getMessage().split(" (")[0]: r.levelname for r in caplog.records}
+    assert levels == {"Failed to send close message": "INFO", "something else": "ERROR"}
+
+
+def test_a_place_whose_encoder_closed_at_a_normal_stop_is_not_a_drop(caplog, monkeypatch):
+    """At every normal stop the places sharing an encoder logged "dropped: the encoder stopped" and counted a
+    reconnect try (Dew's row 56). When the stop follows it is an ending; when it doesn't, it is still a drop."""
+    import logging
+    import threading
+    import types
+
+    from sprigcast.output import stream
+
+    monkeypatch.setattr(stream, "STOP_FOLLOWS_S", 0.01)
+    place = types.SimpleNamespace(name="Facebook (horizontal)", _stop=threading.Event(), status="live")
+    assert not stream.ended_with_the_stream(place, "the encoder stopped")  # nobody stopped it: a real drop
+    place._stop.set()
+    assert not stream.ended_with_the_stream(place, "Connection reset by peer")
+    with caplog.at_level(logging.INFO):
+        assert stream.ended_with_the_stream(place, "the encoder stopped")
+    assert place.status == "stopped" and "ended with the stream" in caplog.text and "dropped" not in caplog.text

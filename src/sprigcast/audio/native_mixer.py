@@ -960,11 +960,13 @@ class NativeMixer:
     def _levels(self, sounds) -> None:
         meters = {}
         followed = self.followed
-        short, loud = {}, {}
+        short, loud, bursts = {}, {}, set()
         for source, sound in sounds:
             peak, rms, level, underruns = self._engine.levels(sound.id)
             name = getattr(source, "name", None) or getattr(source, "id", "?")
             short[name], loud[name] = underruns, peak
+            if getattr(source, "label", "") == "Browser":
+                bursts.add(name)
             sid = getattr(source, "id", None)
             if sid is None:
                 continue
@@ -977,7 +979,7 @@ class NativeMixer:
         meters["duck"] = (duck_db, duck_db)
         self._meters = meters
         self._level_log.feed(meters)
-        self._note_short(short, loud=loud)
+        self._note_short(short, loud=loud, bursts=bursts)
         try:
             self.report(meters)
         except Exception as exc:  # noqa: BLE001
@@ -987,7 +989,8 @@ class NativeMixer:
     SHORT_AT_LEAST = 3  # a sound ran dry at least this often in that time (one now and then is a pause)
     SHORT_SILENT_DB = -60.0  # a sound never louder than this in that time: a gap in silence isn't heard
 
-    def _note_short(self, totals: dict, now: float | None = None, loud: dict | None = None) -> str | None:
+    def _note_short(self, totals: dict, now: float | None = None, loud: dict | None = None,
+                    bursts: frozenset | set = frozenset()) -> str | None:
         """Sounds that ran dry (the mixer needed their next block and it hadn't come: a gap you hear) are logged
         every SHORT_EVERY_S with how often. Live on the PC (2026-11-21) viewers heard choppy voice and the log
         had nothing about sound."""
@@ -1012,6 +1015,17 @@ class NativeMixer:
                         and (loud is None or loudest.get(n, 0.0) > self.SHORT_SILENT_DB)), key=lambda nc: -nc[1])
         window.clear()
         loudest.clear()
+        if not worst:
+            return None
+        # A web page's sound comes in bursts (an alert, a stinger): it runs dry when each one ends, and when the
+        # page is shown or hidden. Five pages "ran dry (gaps you hear)" at every Be Right Back switch and the
+        # streamer heard nothing (2026-11-28), so those are said apart, as information, without that claim.
+        pages = [(n, c) for n, c in worst if n in bursts]
+        worst = [(n, c) for n, c in worst if n not in bursts]
+        if pages:
+            log.info("web page sound stopped and started in the last %.0f s: %s (normal when a page's sound ends, "
+                     "or the page is shown or hidden; a gap only if it was heard mid-sound)", self.SHORT_EVERY_S,
+                     ", ".join(f"{name} {count} times" for name, count in pages))
         if not worst:
             return None
         line = (f"sound ran dry (gaps you hear) in the last {self.SHORT_EVERY_S:.0f} s: "

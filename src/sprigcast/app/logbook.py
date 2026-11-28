@@ -282,7 +282,22 @@ class X264KeyQuiet(logging.Filter):
         return True
 
 
+class TlsCloseQuiet(logging.Filter):
+    """A place switched off or stopped while live: FFmpeg can't say goodbye on a connection it is already closing
+    ("Failed to send close message"). Logged as an ERROR it read like a failure on a normal switch-off (the
+    user's stream, 2026-11-28): it is information."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno >= logging.WARNING and "Failed to send close message" in str(record.msg):
+            record.levelno, record.levelname = logging.INFO, "INFO"
+            record.msg = f"{record.msg} (normal when a place is switched off or the stream stops)"
+        return True
+
+
 def quiet_live_flv() -> None:
+    tls = logging.getLogger("libav.tls")
+    if not any(isinstance(f, TlsCloseQuiet) for f in tls.filters):
+        tls.addFilter(TlsCloseQuiet())
     for name in ("libav.flv", "libav.aac"):
         logger = logging.getLogger(name)
         if not any(isinstance(f, LiveFlvQuiet) for f in logger.filters):
