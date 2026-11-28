@@ -7282,6 +7282,14 @@ class MainWindow(QMainWindow):
             # The PC draws slower than the frame rate: the file is the right length but not as smooth.
             notes.append(f"{session.missed} frames not drawn in time: this PC is behind")
         warn = bool(notes)
+        if notes and getattr(self, "_rec_note_for", None) is not session:
+            # Said once per recording as a note over the window, in every mode: the running count sits in Live's
+            # side column, and in Build only the timer showed while 28% of a recording went missing (sim PC,
+            # 2026-11-28).
+            self._rec_note_for = session
+            log.warning("recording: %s", "; ".join(notes))
+            self._warn_note("This recording is missing frames (your PC is behind). " + "; ".join(notes)
+                            + ". A smaller size or a lower frame rate in Settings helps.", 12000)
         watch = getattr(self, "_space_watch", None)
         if watch is not None:
             if seconds % 15 == 0 and seconds != getattr(self, "_space_checked", -1):  # a disk check every 15 s
