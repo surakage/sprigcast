@@ -524,7 +524,7 @@ class GettingStartedDialog(QDialog):
         grid.setColumnStretch(1, 1)
         places.addLayout(grid)
         root.addWidget(self.places_box)
-        self.places_box.hide()
+        self._dim_places(True)  # there from the start, faded until Go live is picked (see _changed)
         root.addStretch(1)
         return page
 
@@ -692,7 +692,9 @@ class GettingStartedDialog(QDialog):
             return
         here = self.pages.currentWidget()
         steps = self._steps()
-        self.places_box.setVisible(self.live.isChecked())
+        # The places are always there, faded and not clickable until Go live is picked: showing and hiding them
+        # made the whole pop-up jump taller and shorter with each pick (user 2026-11-28).
+        self._dim_places(not self.live.isChecked())
         ready = (self._picked(self.content) is not None and self._picked(self.shapes) is not None
                  and (self.live.isChecked() or self.record.isChecked()))
         if here is self.gear_page:
@@ -707,7 +709,8 @@ class GettingStartedDialog(QDialog):
         number = steps.index(here) + 1 if here in steps else 1
         self.step.setText(f"{number} of {len(steps)}")
         here.adjustSize()
-        need = here.sizeHint().height()
+        # As tall as its tallest step so far, never shorter again: the pop-up holds its size from step to step.
+        need = self._tallest = max(getattr(self, "_tallest", 0), here.sizeHint().height())
         self.pages.setFixedHeight(need)
         self.pages_scroll.setFixedHeight(need)
         self._card.layout().activate()
@@ -724,6 +727,19 @@ class GettingStartedDialog(QDialog):
         self.layout().activate()
         hint = self.sizeHint()
         self.resize(max(self.width(), hint.width(), self.minimumWidth()), max(hint.height(), self.minimumHeight()))
+
+    def _dim_places(self, dim: bool) -> None:
+        if dim == (not self.places_box.isEnabled()) and (self.places_box.graphicsEffect() is not None) == dim:
+            return
+        self.places_box.setEnabled(not dim)
+        if dim:
+            from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+            fade = QGraphicsOpacityEffect(self.places_box)
+            fade.setOpacity(0.4)
+            self.places_box.setGraphicsEffect(fade)
+        else:
+            self.places_box.setGraphicsEffect(None)
 
     def _place_toggled(self, key: str, on: bool) -> None:
         """Picking a place only picks it: signing in waits for its Connect on the next step."""

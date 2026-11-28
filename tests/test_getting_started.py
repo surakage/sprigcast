@@ -75,13 +75,13 @@ def test_dialog_needs_a_show_a_shape_and_live_or_record():
 
     QApplication.instance() or QApplication([])
     d = gs.GettingStartedDialog(twitch_account=lambda: "sloth")
-    assert not d.go.isEnabled() and d.places_box.isHidden()
+    assert not d.go.isEnabled() and not d.places_box.isEnabled()  # places wait, faded, for Go live
     assert d.go.text().endswith("→") and d.go.accessibleName() == "Next"  # read aloud without the arrow
     d.content["music"].click()
     d.shapes["both"].click()
     assert not d.go.isEnabled()
     d.live.click()
-    assert d.go.isEnabled() and not d.places_box.isHidden()
+    assert d.go.isEnabled() and d.places_box.isEnabled()
     d.places["twitch"].click()
     d.places["kick"].click()
     assert d.places["twitch"].note == "sloth" and d.places["kick"].note == "Key next"
@@ -352,3 +352,21 @@ def test_get_started_shows_the_tour_switch_only_on_a_first_start():
     assert later.tour.isHidden() and not later.answers().tour
     first.close()
     later.close()
+
+
+def test_get_started_keeps_its_height_whatever_is_picked():
+    """The pop-up used to grow and shrink as Go live showed and hid the places."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    d = gs.GettingStartedDialog(twitch_account=lambda: "sloth")
+    d.show()
+    app.processEvents()
+    tall = d.height()
+    assert not d.places_box.isHidden() and not d.places_box.isEnabled()
+    for step in (d.content["music"], d.shapes["both"], d.live, d.places["twitch"], d.live, d.record):
+        step.click()
+        app.processEvents()
+        assert d.height() == tall
+    d.close()
