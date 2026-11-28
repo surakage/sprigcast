@@ -337,6 +337,12 @@ def fit_window(rect: tuple[int, int, int, int], free: tuple[int, int, int, int])
     return x, y, width, height
 
 
+def canvas_tab_text(canvas, short: bool = False) -> str:
+    """A shape tab's words in Build's header: "▭  Horizontal   1920 × 1080", or without the size when short."""
+    mark = "▯" if canvas.height > canvas.width else "▭"
+    return f"{mark}  {canvas.id.capitalize()}" + ("" if short else f"   {canvas.width} × {canvas.height}")
+
+
 def first_place(size: tuple[int, int], free: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
     """Where a window of this size goes on its first start: in the middle of the screen's free area, made
     smaller when the area is (fit_window)."""
@@ -522,8 +528,7 @@ class MainWindow(QMainWindow):
             f"#shapeTabs::tab:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border: none; }}"
         )
         for canvas in collection.canvases:
-            mark = "▯" if canvas.height > canvas.width else "▭"
-            self.canvas_tabs.addTab(f"{mark}  {canvas.id.capitalize()}   {canvas.width} × {canvas.height}")
+            self.canvas_tabs.addTab(canvas_tab_text(canvas))
             self.canvas_tabs.setTabToolTip(self.canvas_tabs.count() - 1,
                                            f"Build the {canvas.id} {SHOWS} ({canvas.width}×{canvas.height}). "
                                            f"Sound and {PARTS} are shared by both shapes.")
@@ -2871,14 +2876,18 @@ class MainWindow(QMainWindow):
             if getattr(self, "_side_parts", None):
                 return  # recording: the clock stays (see _side_status)
         self.mode_clock.setTextFormat(Qt.TextFormat.PlainText)
-        self.mode_clock.setText(text)
+        short = not live and getattr(self, "_header_is_short", False)
+        self.mode_clock.setText(text.split("  ·  ")[0] if short else text)
+        if not live:
+            self.mode_clock.setToolTip(text if short and "  ·  " in text else "")
         font = self.mode_clock.font()
         font.setPixelSize(16 if live else 13)
         font.setWeight(font.Weight.DemiBold if live else font.Weight.Normal)
         self.mode_clock.setFont(font)
         self.mode_clock.setStyleSheet(f"color: {theme.LIVE_TEXT if live else theme.MUTED}; padding-left: 6px;")
         self._hold_clock_width()
-        QTimer.singleShot(0, self, self._fit_header)
+        if not getattr(self, "_fitting", False):  # (asked by the fit itself: _header_short)
+            QTimer.singleShot(0, self, self._fit_header)
 
     def start_in_live(self) -> None:
         """SprigCast opens on Live (Destinations, Go live) every time, whatever screen it closed on: after an
@@ -7394,6 +7403,21 @@ class MainWindow(QMainWindow):
             label.setText(text)
         label.setMinimumWidth(width)
 
+    def _header_short(self, short: bool) -> None:
+        """The header's last saving on a narrow window (both are in tooltips and on the Destinations card)."""
+        if short == getattr(self, "_header_is_short", False):
+            return
+        self._header_is_short = short
+        for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
+            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, short))
+        if self.streaming is None and not getattr(self, "_side_parts", None):
+            self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
+        zoom = getattr(self, "zoom_control", None)
+        if zoom is not None:  # − and + rest: the wheel, Ctrl+- and Ctrl+=, and the % menu still zoom
+            zoom.out.setVisible(not short)
+            zoom.inn.setVisible(not short)
+        self.live_side.live.setMinimumWidth(120 if short else 150)
+
     def _fit_header(self) -> None:
         """Keep Garden check, Record and Go live on screen: on a narrow window the header drops, in turn,
         the note beside the clock, the Garden check's numbers, then its name (the leaf and bars stay)."""
@@ -7402,7 +7426,7 @@ class MainWindow(QMainWindow):
             return
         self._fitting = True
         try:
-            for level in range(6):
+            for level in range(7):
                 self._header_level = level
                 self.live_side.garden.set_compact(level - 1)
                 # Then tighter gaps, then the logo without its name.
@@ -7410,9 +7434,11 @@ class MainWindow(QMainWindow):
                 if getattr(self, "_bar_spacing", 18) != spacing:
                     self._bar_spacing = spacing
                     bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.CHROME}; border: none;"
-                                      f" padding: 10px 18px; spacing: {spacing}px; }}")
+                                      f" padding: 10px {spacing}px; spacing: {spacing}px; }}")
                     bar.ensurePolished()
                 self.brand_name.setVisible(level < 5)
+                # Last, for a 1024-wide screen: the shape tabs without their sizes, "Offline" without its note.
+                self._header_short(level >= 6)
                 if getattr(self, "_side_parts", None) and hasattr(self, "_clock_html"):
                     self.mode_clock.setText(self._clock_html + ("" if level >= 1 else self._clock_details))
                     self._hold_clock_width()
