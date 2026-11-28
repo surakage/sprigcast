@@ -723,6 +723,13 @@ class MainWindow(QMainWindow):
         from sprigcast.app.control_server import start_for
 
         self.control = start_for(self)  # Streamer.bot, Stream Deck... (Settings → Connections; off by default)
+        # Seeds (Tools → Seeds): small scripts in a helper of their own, which only runs while one is switched on.
+        # None in safe mode (one may be what went wrong) and without a settings folder (tests).
+        self.seeds = None
+        if self.plugins_dir is not None and not safe_mode.on():
+            from sprigcast.scripting.host import ScriptHost
+
+            self.seeds = ScriptHost(self.plugins_dir.parent / "seeds", self.control, self)
         from sprigcast.app.updates import Updater
 
         # New versions from GitHub Releases (app/updates.py); never shown or installed while live or recording.
@@ -3246,6 +3253,7 @@ class MainWindow(QMainWindow):
         tools_menu.addSeparator()
         tools_menu.addAction("Hotkeys…").triggered.connect(lambda: self.open_hotkeys())
         tools_menu.addAction("Plugin store…").triggered.connect(lambda: self.open_plugin_store())
+        tools_menu.addAction("Seeds…").triggered.connect(lambda: self.open_seeds())
         tools_menu.addAction("Check for updates…").triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
         self._plugin_tool_actions: list = []
@@ -3966,6 +3974,8 @@ class MainWindow(QMainWindow):
         self.hotkeys.stop()
         self.push_key.stop()
         self.meter.stop()
+        if self.seeds is not None:
+            self.seeds.shutdown()
         self.control.stop()
         if self.camera is not None:
             self._camera_timer.stop()
@@ -8380,6 +8390,15 @@ class MainWindow(QMainWindow):
         window.changed.connect(self._send_whole)
         modal(window)
         self._plugin_updates()  # an Update pressed while on air waits until the stream and recording stop
+
+    def open_seeds(self) -> None:
+        """Tools → Seeds."""
+        if self.seeds is None:
+            self.statusBar().showMessage("Seeds are off in safe mode.", 8000)
+            return
+        from sprigcast.app.seeds_window import SeedsWindow
+
+        modal(SeedsWindow(self.seeds, self.collection, self))
 
     def restart_app(self) -> None:
         """Close and start again (Settings' Restart now, for canvas changes). Never while live or recording."""
