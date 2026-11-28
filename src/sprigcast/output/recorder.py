@@ -52,6 +52,25 @@ WRITER_OPEN_S = 10.0  # the writer's encoder and file opening (a graphics card's
 WRITER_FINISH_S = 30.0  # what's queued written and the file closed, at stop
 CONTAINERS = {"mkv": "matroska", "mp4": "mp4", "flv": "flv"}
 
+MKV_CLUSTER_MS = 1000  # an MKV's packets reach the file this often (see muxing_options)
+
+
+def muxing_options(container_kind: str) -> dict[str, str]:
+    """How a recording's file is written so that a crash, a power cut or a session that ends under SprigCast
+    loses a moment, not the recording. Every packet goes to the file as it is written. An MKV gathers its
+    packets into clusters first and by default holds one for 5 s or 5 MB: signing out of a Linux desktop while
+    recording left files that stopped up to 5 s early (sim PC, 2026-11-28). Now a cluster is a second at most.
+    An MP4 is written in fragments (output/replay.py)."""
+    options = {"flush_packets": "1"}
+    if container_kind == "mkv":
+        options["cluster_time_limit"] = str(MKV_CLUSTER_MS)
+    elif container_kind == "mp4":
+        from sprigcast.output.replay import FRAGMENTED
+
+        options["movflags"] = FRAGMENTED
+    return options
+
+
 TRACK_TITLES = {"stream": "Stream", "recording": "Everything", "vod": "VOD-safe", "voice": "Voice", "clips": "Clips",
                 "track4": "Track 4", "track5": "Track 5"}
 
@@ -998,15 +1017,11 @@ class Recorder:
         import av
 
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        from sprigcast.output.replay import FRAGMENTED
-
         # An MP4 in fragments survives a crash (see PacketFile); naming.finish_mp4() makes it plain afterwards.
         # Every packet goes to the file as it is written, in MKV and FLV too: a recording of a still picture
         # had 0 bytes on disk after 45 s (FFmpeg held it all in memory), so a crash or power cut left an empty
         # file (sim PC, 2026-11-28). Windows still gathers the small writes before they reach the disk.
-        options = {"flush_packets": "1"}
-        if self.container_kind == "mp4":
-            options["movflags"] = FRAGMENTED
+        options = muxing_options(self.container_kind)
         return av.open(str(self.path), "w", format=CONTAINERS[self.container_kind], options=options)
 
     @staticmethod
@@ -1199,7 +1214,6 @@ class Recorder:
         """The whole recording through the engine's writer. False when the writer couldn't start (before any
         frame was taken): the caller records through PyAV instead. Raises when it fails later."""
         from sprigcast import sprigcore
-        from sprigcast.output.replay import FRAGMENTED
 
         packets = self.packets_mode
         if packets:
@@ -1208,9 +1222,7 @@ class Recorder:
         else:
             target = str(self.path)
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            muxing = {"flush_packets": "1"}  # as in _open_container: nothing waits in memory
-            if self.container_kind == "mp4":
-                muxing["movflags"] = FRAGMENTED
+            muxing = muxing_options(self.container_kind)  # as in _open_container: nothing waits in memory
         titles = [self.track_titles.get(t, t.title()) for t in self.tracks] if len(self.tracks) > 1 else None
         device = self._card_device()
         if self.uses_direct() and device is None:
@@ -1696,6 +1708,7 @@ class RecordingSession:
         self.engine = engine
         self.recorders = recorders  # (canvas id, recorder)
         self.started_at = time.monotonic()
+        self._late_at_start = int(getattr(engine, "late_ticks", 0) or 0)
 
     @classmethod
     def start(
@@ -1732,6 +1745,18 @@ class RecordingSession:
     @property
     def dropped(self) -> int:
         return sum(rec.dropped for _, rec in self.recorders)
+
+    @property
+    def missed(self) -> int:
+        """Frames the PC was too slow to draw while this recorded (the picture before stayed that much longer).
+        Not the encoder's doing, so not in `dropped`: a PC drawing with its CPU recorded 733 frames in 45 s at
+        30 fps and the log said "0 frames dropped" (sim PC, 2026-11-28)."""
+        return max(0, int(getattr(self.engine, "late_ticks", 0) or 0) - self._late_at_start)
+
+    def missed_share(self) -> float:
+        """`missed` as a share of the frames this recording should hold (0 to 1)."""
+        fps = max((rec.fps for _, rec in self.recorders), default=30)
+        return min(1.0, self.missed / max(1.0, self.elapsed * fps))
 
     @property
     def errors(self) -> list[str]:

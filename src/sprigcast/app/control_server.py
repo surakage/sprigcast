@@ -437,9 +437,8 @@ class WindowHost:
 
             if getattr(self, "_process", None) is None:
                 self._process = psutil.Process()
-                self._process.cpu_percent()  # the first reading is always 0: it starts the count
             out["memoryUsage"] = self._process.memory_info().rss / (1024 * 1024)
-            out["cpuUsage"] = self._process.cpu_percent() / (psutil.cpu_count() or 1)  # of the whole PC, like OBS
+            out["cpuUsage"] = cpu_share(self._process) / (psutil.cpu_count() or 1)  # of the whole PC, like OBS
             out["availableDiskSpace"] = psutil.disk_usage(out["recordDirectory"]).free / (1024 * 1024)
         except Exception:
             pass
@@ -1230,3 +1229,24 @@ def apply_settings(server: ControlServer, window: MainWindow | None = None) -> N
             server._running = None
     else:
         server._running = None
+
+
+_cpu_before: tuple[float, float] | None = None  # (when, CPU seconds used) at the last stats reading
+
+
+def cpu_share(process, now: float | None = None) -> float:
+    """This process's CPU use in % of one core since the last reading; the first reading is since it started.
+    Kept for the whole app, not per connection: a client that connects, asks once and leaves always got 0.0
+    (psutil's own first reading is 0 by design; sim PC, 2026-11-28)."""
+    global _cpu_before
+    import time
+
+    times = process.cpu_times()
+    used = times.user + times.system
+    now = time.time() if now is None else now
+    before = _cpu_before or (process.create_time(), 0.0)
+    if now - before[0] < 0.2 and _cpu_before is not None:
+        return getattr(cpu_share, "last", 0.0)  # asked again at once: the reading just given
+    _cpu_before = (now, used)
+    cpu_share.last = max(0.0, 100.0 * (used - before[1]) / max(1e-3, now - before[0]))
+    return cpu_share.last

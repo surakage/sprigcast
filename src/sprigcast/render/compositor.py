@@ -1871,7 +1871,9 @@ def graphics_message(version: str, renderer: str, detail: str = "") -> str:
     """What to tell the user when OpenGL 3.3 can't start, from what the driver says it offers."""
     name = (renderer or "").strip()
     if not name or any(word in name for word in ("GDI Generic", "Basic Render", "Basic Display")):
-        return ("SprigCast can't start its graphics: Windows is running without a graphics driver"
+        from sprigcast.core.systems import name as system_name
+
+        return (f"SprigCast can't start its graphics: {system_name()} is running without a graphics driver"
                 + (f" ({name})" if name else "") + ".\n\nInstall the graphics driver from your PC maker's support "
                 "page, or from Intel, AMD or NVIDIA, then open SprigCast again.")
     found = gl_version(version)

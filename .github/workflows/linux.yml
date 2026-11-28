@@ -50,7 +50,9 @@ jobs:
         run: |
           uv sync --frozen
           set -o pipefail
-          ls tests/test_*.py | xargs -n 20 uv run --frozen pytest -q -p no:cacheprovider 2>&1 | tee tests.txt
+          # A test that hangs prints where every thread is after 5 minutes (a run was cancelled at the 30 minute
+          # limit with nothing to say which test it was, 2026-11-28).
+          ls tests/test_*.py | xargs -n 20 uv run --frozen pytest -q -p no:cacheprovider -o faulthandler_timeout=300 2>&1 | tee tests.txt
       - name: What failed, in one place
         if: failure()
         run: grep -E "^(FAILED|ERROR) " tests.txt || true
