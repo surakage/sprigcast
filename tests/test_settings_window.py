@@ -968,19 +968,52 @@ def test_themes_turn_the_hue_and_keep_everything_as_readable():
     from sprigcast.app import theme
 
     canopy = theme.palette("slothbloom")
-    assert canopy["ACCENT"] == "#4fd88f" and canopy["BG"] == "#0e1311"  # Night Canopy is untouched
+    assert canopy["ACCENT"] == "#4fd88f" and canopy["BG"] == "#0a0e0c"  # Night Canopy is untouched
     pairs = [("TEXT", "BG"), ("ACCENT_TEXT", "ACCENT"), ("BUTTON_EDGE", "PANEL"), ("LABEL", "SECTION"),
              ("FIELD_EDGE", "SECTION"), ("SELECT_TEXT", "SELECT_BG"), ("MUTED", "PANEL")]
     for name in theme.THEME_LOOKS:
         assert name in theme.THEMES and name in theme.THEME_ABOUT
         colors = theme.palette(name)
         assert set(colors) == set(canopy)
-        for kept in ("LIVE", "LIVE_HOVER", "LIVE_EDGE", "WARN", "BAD"):  # pink is for Live; warnings never move
+        for kept in ("LIVE", "LIVE_HOVER", "LIVE_EDGE"):  # pink is for Live, in every theme and mode
+            assert colors[kept] == canopy[kept], (name, kept)
+        if theme.mode_of(name) == "light":
+            continue  # their own floors: test_light_themes_are_their_own_list_and_read_well
+        for kept in ("WARN", "BAD"):  # warnings never move
             assert colors[kept] == canopy[kept], (name, kept)
         for a, b in pairs:
             assert abs(theme.contrast(colors[a], colors[b]) - theme.contrast(canopy[a], canopy[b])) < 0.25, (name, a, b)
     assert theme.palette("moonlit")["ACCENT"] != canopy["ACCENT"] and theme.palette("stone")["ACCENT"] == canopy["ACCENT"]
     assert theme.palette("moonlit", "colorblind")["ACCENT"] == theme.PRESET_COLORS["colorblind"]["ACCENT"]
+
+
+def test_light_themes_are_their_own_list_and_read_well():
+    """User 2026-11-28: a Light / Dark switch, each with its own themes that never overlap; and "need better
+    contrast to tell things apart so it does not just blend into one ... for both dark and light"."""
+    from sprigcast.app import theme
+
+    light = [name for name in theme.THEME_LOOKS if theme.mode_of(name) == "light"]
+    dark = [name for name in theme.THEMES if theme.mode_of(name) == "dark"]
+    assert len(light) == 5 and "slothbloom" in dark and not set(light) & set(dark)
+    assert set(light) | set(dark) | {"system"} == set(theme.THEMES)
+    assert theme.mode_of("system") == "light"  # Windows' own pale look is listed with the light ones
+    text = [("TEXT", "BG"), ("TEXT", "PANEL"), ("TEXT", "RAISED"), ("MUTED", "PANEL"), ("MUTED", "RAISED"),
+            ("MUTED", "BG"), ("LABEL", "SECTION"), ("ACCENT_TEXT", "ACCENT"), ("ACCENT_TEXT", "ACCENT_HOVER"),
+            ("ACCENT", "PANEL"), ("WARN", "PANEL"), ("BAD", "PANEL"), ("INFO", "PANEL"), ("SELECT_TEXT", "SELECT_BG")]
+    for name in light:
+        colors = theme.palette(name)
+        assert theme.luminance(colors["PANEL"]) > 0.8 > 0.2 > theme.luminance(colors["TEXT"]), name
+        for a, b in text:
+            assert theme.contrast(colors[a], colors[b]) >= 4.5, (name, a, b, theme.contrast(colors[a], colors[b]))
+        assert theme.contrast(colors["FIELD_EDGE"], colors["FIELD"]) >= 3.0, name
+        # A card never blends into the window, nor a strip into its card: an edge both can be told from.
+        assert theme.contrast(colors["CARD_EDGE"], colors["PANEL"]) >= 1.9, name
+        assert theme.contrast(colors["CARD_EDGE"], colors["BG"]) >= 1.5, name
+        assert theme.contrast(colors["ACCENT"], "#000000") > 2.5, name  # a color, never near black
+    for name in dark:
+        colors = theme.palette(name)
+        assert theme.contrast(colors["CARD_EDGE"], colors["PANEL"]) >= 1.5, name
+        assert theme.contrast(colors["CARD_EDGE"], colors["BG"]) >= 1.7, name
 
 
 def test_appearance_picks_a_theme_from_its_tile_and_previews_it(app):
@@ -1005,6 +1038,43 @@ def test_appearance_picks_a_theme_from_its_tile_and_previews_it(app):
     assert QSettings().value(theme.THEME_KEY) == "orchid" and theme.theme_in_use == "slothbloom"
     assert appearance_waiting() and w.restart_note.isVisible() and "Theme" in w.restart_note.text()
     w.close()
+
+
+def test_appearance_switches_between_the_light_and_the_dark_themes(app):
+    """User 2026-11-28: "a light and dark mode switch in appearance that shows light mode themes when on and dark
+    mode themes when switched so each have separate theme list and never overlaps"."""
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app import theme
+
+    w = _window(_collection(), tab="Appearance")
+    w.show()
+    app.processEvents()
+
+    def showing():
+        return {key for key, tile in w.theme_tiles.items() if tile.isVisibleTo(w)}
+
+    dark = {key for key in theme.THEMES if theme.mode_of(key) == "dark"}
+    light = set(theme.THEMES) - dark
+    assert w.theme_mode.value() == "dark" and showing() == dark
+    w.theme_tiles["orchid"].click()
+    w.theme_mode.buttons["light"].click()
+    app.processEvents()
+    assert showing() == light and theme.mode_of(w.theme.currentData()) == "light"  # a light theme is picked
+    assert w.color_preview.theme_name == w.theme.currentData()
+    w.theme_tiles["meadow"].click()
+    w.theme_mode.buttons["dark"].click()
+    app.processEvents()
+    assert showing() == dark and w.theme.currentData() == "orchid"  # the one last picked in Dark
+    w.theme_mode.buttons["light"].click()
+    assert w.theme.currentData() == "meadow"
+    assert w.apply() and QSettings().value(theme.THEME_KEY) == "meadow"
+    w.close()
+    again = _window(_collection(), tab="Appearance")  # opens on the list the saved theme is in
+    again.show()
+    app.processEvents()
+    assert again.theme_mode.value() == "light" and again.theme_tiles["meadow"].isChecked()
+    again.close()
 
 
 def test_saving_settings_keeps_a_frame_rate_optimize_queued(app):

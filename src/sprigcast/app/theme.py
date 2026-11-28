@@ -104,10 +104,22 @@ TYPE_COLOR_NAMES: dict[str, dict[str, str]] = {  # what each swatch is called un
 }
 
 
-def type_colors(preset: str | None = None) -> dict[str, str]:
-    """Sound type colors for a color preset (default: the one this run is drawn with)."""
+_TYPE_COLORS: dict[tuple[str, str], dict[str, str]] = {}
+
+
+def type_colors(preset: str | None = None, theme_name: str | None = None) -> dict[str, str]:
+    """Sound type colors for a color preset and a theme (default: the ones this run is drawn with). A light theme
+    gets them deeper, hue kept: made for dark cards, they were too pale to read on a near-white one."""
     preset = colors_in_use if preset is None else preset
-    return dict(TYPE_COLOR_SETS.get(preset, TYPE_COLOR_SETS["default"]))
+    theme_name = theme_in_use if theme_name is None else theme_name
+    key = (preset, theme_name)
+    if key not in _TYPE_COLORS:
+        colors = dict(TYPE_COLOR_SETS.get(preset, TYPE_COLOR_SETS["default"]))
+        if mode_of(theme_name) == "light":
+            on = palette(theme_name, preset)["RAISED_HOVER"]  # the deepest surface they are drawn on
+            colors = {name: deepened(color, on, 3.2) for name, color in colors.items()}
+        _TYPE_COLORS[key] = colors
+    return dict(_TYPE_COLORS[key])
 
 
 def type_color_names(preset: str | None = None) -> dict[str, str]:
@@ -164,7 +176,10 @@ THEMES = {
     "system": "System (Windows default)",
 }
 # The light themes: each its own theme with its own name, drawn pale with dark text. A theme is in one mode only.
-THEME_MODES = {"morning": "light", "clearpond": "light", "spring": "light", "meadow": "light", "pale": "light"}
+# Which list a theme is in (Settings → Appearance → Light / Dark); the ones not named are dark. Windows' own look is
+# pale grey, so "system" is listed with the light ones.
+THEME_MODES = {"morning": "light", "clearpond": "light", "spring": "light", "meadow": "light", "pale": "light",
+               "system": "light"}
 THEME_LOOKS: dict[str, dict[str, tuple[float, float] | None]] = {
     "slothbloom": {"neutral": None, "accent": None},
     "moonlit": {"neutral": (218.0, 1.6), "accent": (190.0, 1.2)},  # deep blue water, an aqua accent
@@ -298,7 +313,65 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     colors = {**_NIGHT_CANOPY, **PRESET_COLORS.get(preset, {})}
     out = {name: tint(value, look) for name, value in colors.items()}
     if mode_of(theme_name) == "light":
-        out = {name: in_light(name, value) for name, value in out.items()}
+        out = readable_in_light({name: in_light(name, value) for name, value in out.items()})
+    return out
+
+
+# Light mode: (what is read, what it is read on, the least contrast). Text reads at 4.5 or better and an edge that
+# marks a field at 3 (WCAG's own lines), whatever the theme's hue: yellow and green are far brighter than blue or
+# purple at one lightness, so turning the lightness over alone left Morning Canopy's button text at 3.5.
+LIGHT_READS = (("MUTED", "RAISED", 4.5), ("MUTED", "BG", 4.5), ("LABEL", "BG", 7.0), ("WARN", "RAISED", 4.5),
+               ("BAD", "RAISED", 4.5), ("INFO", "RAISED", 4.5), ("ACCENT", "RAISED", 4.5), ("ACCENT_HOVER", "RAISED", 5.0),
+               ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 7.0), ("FIELD_EDGE", "SECTION", 3.0),
+               ("FIELD_EDGE", "FIELD", 3.0), ("BUTTON_EDGE", "PANEL", 2.2), ("CARD_EDGE", "PANEL", 1.9),
+               ("CARD_EDGE", "BG", 1.5))
+LIGHT_ACCENT = 0.48  # the accent's lightness in light mode before LIGHT_READS deepens it: a color, never near black
+
+
+def deepened(color: str, on: str, least: float) -> str:
+    """`color` made darker, hue kept, until it reads on `on` with at least `least` contrast."""
+    import colorsys
+
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(color))
+    for _ in range(60):
+        if contrast(color, on) >= least or light <= 0.02:
+            break
+        light = max(0.0, light - 0.01)
+        color = "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
+    return color
+
+
+_INKS: dict[tuple[str, str, float], str] = {}
+
+
+def ink_on(color: str, on: str, least: float = 3.0) -> str:
+    """A fixed color (a leaf kind's, a sound type's, a folder's) as it is drawn on `on` in this run: itself in a
+    dark theme; in a light one deep enough to read there, hue kept. Worked out once per pair."""
+    if mode_in_use != "light":
+        return color
+    key = (color, on, least)
+    if key not in _INKS:
+        _INKS[key] = deepened(color, on, least)
+    return _INKS[key]
+
+
+def readable_in_light(colors: dict[str, str]) -> dict[str, str]:
+    """A light palette with every pair in LIGHT_READS readable; the big buttons' text is white on the accent."""
+    import colorsys
+
+    out = dict(colors)
+    for name in ("ACCENT", "ACCENT_HOVER", "ACCENT_DARK"):
+        if name in out:
+            hue, _light, sat = colorsys.rgb_to_hls(*_rgb(out[name]))
+            out[name] = "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(
+                hue, LIGHT_ACCENT - (0.04 if name == "ACCENT_HOVER" else 0.0), max(sat, 0.5)))
+    for name, on, least in LIGHT_READS:
+        if name in out and on in out:
+            out[name] = deepened(out[name], out[on], least)
+    if "ACCENT_TEXT" in out:
+        out["ACCENT_TEXT"] = "#ffffff"
+        out["ACCENT"] = deepened(out["ACCENT"], "#ffffff", 4.6)
+        out["ACCENT_HOVER"] = deepened(out.get("ACCENT_HOVER", out["ACCENT"]), "#ffffff", 5.2)
     return out
 
 
@@ -306,7 +379,13 @@ def _themed(name: str, color: str) -> str:
     """A color named further down this file, written in Night Canopy's greens: in the theme this run uses."""
     _NIGHT_CANOPY[name] = color
     out = tint(color, THEME_LOOKS[theme_in_use])
-    return in_light(name, out) if mode_in_use == "light" else out
+    if mode_in_use != "light":
+        return out
+    out = in_light(name, out)
+    for read, on, least in LIGHT_READS:  # the same floor as the palette's own names
+        if read == name and on in globals():
+            out = deepened(out, globals()[on], least)
+    return out
 
 
 _chosen = chosen_theme()

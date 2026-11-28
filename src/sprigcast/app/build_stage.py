@@ -256,7 +256,7 @@ def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
     p.setPen(QPen(_mix(tint, under, 0.42), 1))
     p.setBrush(glow)
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
-    ink = tint
+    ink = QColor(theme.ink_on(tint.name(), chip.name()))  # (a light theme: deep enough to read on its pale chip)
     pen = QPen(ink, 1.5)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)

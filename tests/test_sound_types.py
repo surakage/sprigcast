@@ -252,7 +252,7 @@ def test_type_colors_read_on_every_theme_and_preset():
         assert set(theme.type_color_names(preset)) == set(colors)
         for name in theme.THEME_LOOKS:
             surfaces = theme.palette(name, preset)
-            for key, color in colors.items():
+            for key, color in theme.type_colors(preset, name).items():  # (a light theme's are deeper)
                 for surface in ("PANEL", "CARD", "SECTION", "RAISED", "CHROME"):
                     assert theme.contrast(color, surfaces[surface]) >= 3.0, (preset, name, key, surface)
 

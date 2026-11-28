@@ -1102,6 +1102,8 @@ class SettingsWindow(QDialog):
 
         show_mode(self.theme_mode.value() or "dark", pick=False)
         self.theme_mode.picked.connect(show_mode)
+        self.theme.currentIndexChanged.connect(  # coming back to a mode brings back the theme last picked in it
+            lambda *_: last_in.__setitem__(theme.mode_of(self.theme.currentData()), self.theme.currentData()))
         self.color_preview = LookPreview(self.theme.currentData(), theme.chosen_colors(), theme.chosen_text_size())
         box.addWidget(self.color_preview)
 
