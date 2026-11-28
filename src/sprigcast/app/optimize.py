@@ -78,14 +78,17 @@ class PcProfile:
     def facts(self):
         from sprigcast.app import lowend
 
-        return lowend.PcFacts(self.threads, self.memory_gb, self.codec, self.cpu_name, tuple(self.extra.get("gpus", ())))
+        return lowend.PcFacts(self.threads, self.memory_gb, self.codec, self.cpu_name,
+                              tuple(self.extra.get("gpus", ())), str(self.extra.get("renderer", "")))
 
     @property
     def older(self) -> bool:
         """A PC from about 2015 or before, like a 2013 all-in-one: older CPU or older built-in graphics."""
         from sprigcast.app import lowend
 
-        return bool(lowend.older_reasons(self.facts))
+        # (A PC whose CPU draws the picture too, with no graphics driver, is planned like one: one canvas. On a
+        # 4 thread virtual PC both canvases were kept and it drew 16 of 30 frames; sim PC, 2026-11-28.)
+        return bool(lowend.older_reasons(self.facts)) or bool(lowend.software_drawing(self.facts.renderer))
 
 
 @dataclass
@@ -181,7 +184,17 @@ def _check_graphics(p: PcProfile) -> str:
         p.extra["gpus"] = gpu_names()
     except Exception:
         p.extra["gpus"] = ()
-    return ", ".join(short_gpu(g) for g in p.extra["gpus"]) or "Couldn't tell"
+    found = ", ".join(short_gpu(g) for g in p.extra["gpus"]) or "Couldn't tell"
+    try:  # what really draws: with no graphics driver it is the CPU, whatever card is fitted
+        from sprigcast.app.lowend import software_drawing
+        from sprigcast.render import compositor
+
+        p.extra["renderer"] = compositor.RENDERER
+        if software_drawing(compositor.RENDERER):
+            return f"No graphics driver: the CPU draws the picture ({software_drawing(compositor.RENDERER)})"
+    except Exception:
+        pass
+    return found
 
 
 def _check_encoder(p: PcProfile) -> str:
