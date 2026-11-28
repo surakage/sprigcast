@@ -480,6 +480,25 @@ def audio_kind(index: int) -> str:
 
 FRAGMENTED = "frag_keyframe+empty_moov+default_base_moof"
 
+MKV_CLUSTER_MS = 1000  # an MKV's packets reach the file this often (see muxing_options)
+
+
+def muxing_options(container_kind: str) -> dict[str, str]:
+    """How a recording's file is written so that a crash, a power cut or a session that ends under SprigCast
+    loses a moment, not the recording. Every packet goes to the file as it is written. An MKV gathers its
+    packets into clusters first and by default holds one for 5 s or 5 MB: signing out of a Linux desktop while
+    recording left files that stopped up to 5 s early (sim PC, 2026-11-28). Now a cluster is a second at most.
+    An MP4 is written in fragments (FRAGMENTED).
+    Every path that writes a recording uses this: the one that copies an encoder's packets into the file had
+    no options for MKV at all, and files still stopped 3 to 5 s early (sim PC, test build 18)."""
+    options = {"flush_packets": "1"}
+    if container_kind == "mkv":
+        options["cluster_time_limit"] = str(MKV_CLUSTER_MS)
+    elif container_kind == "mp4":
+        options["movflags"] = FRAGMENTED
+    return options
+
+
 
 class PacketFile:
     """A video file written from already-encoded packets, with time 0 at `zero` seconds.
@@ -496,7 +515,7 @@ class PacketFile:
         # crash_safe (recordings): an MP4 is written in fragments, each playable as soon as it's written, so
         # a crash or power cut leaves a file that plays up to that moment. finish_mp4() makes it a plain MP4
         # once it's closed properly. MKV plays after a crash anyway.
-        options = {"movflags": FRAGMENTED, "flush_packets": "1"} if crash_safe and container == "mp4" else {}
+        options = muxing_options(container) if crash_safe else {}
         self._out = av.open(str(path), "w", format=CONTAINERS[container], options=options)
         video_t, *audio_t = templates
         self._streams = {"video": self._out.add_stream_from_template(video_t)}
