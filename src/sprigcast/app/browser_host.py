@@ -292,6 +292,30 @@ def _console_page_class():
                 elif self.console_error is not None and level == QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel:
                     self.console_error(message)
 
+            # A page's alert / confirm / prompt / file picker is never shown: Qt would open a box that nobody
+            # sees and wait inside it, the page stuck behind it, and taking the source away while it waited
+            # stopped the whole helper (free(): invalid size, Dew's row 53). Each answers at once, as "no".
+            def _no_box(self, kind: str) -> None:
+                if kind not in self._boxes_told:
+                    self._boxes_told.add(kind)
+                    log.info("a web page asked for %s: web sources answer no and carry on", kind)
+
+            def javaScriptAlert(self, url, message):  # Qt's name
+                self._no_box("an alert box")
+
+            def javaScriptConfirm(self, url, message):  # Qt's name
+                self._no_box("a confirm box")
+                return False
+
+            def javaScriptPrompt(self, url, message, default):  # Qt's name
+                self._no_box("a prompt box")
+                return False, ""
+
+            def chooseFiles(self, mode, old, accepted):  # Qt's name
+                self._no_box("a file picker")
+                return []
+
+        ConsolePage._boxes_told = set()
         _ConsolePage = ConsolePage
     return _ConsolePage
 

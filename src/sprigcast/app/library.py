@@ -293,7 +293,7 @@ class LibraryTree(QTreeWidget):
         """Each heading and what's under it sit on their own rounded card (Blooms, then Sprigs)."""
         p = QPainter(self.viewport())
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
+        p.setPen(QColor(theme.CARD_EDGE))  # the edge every card wears, so cards never blend into the window
         p.setBrush(QColor(theme.PANEL))
         root = self.invisibleRootItem()
         for i in range(root.childCount()):
@@ -308,7 +308,7 @@ class LibraryTree(QTreeWidget):
                     break
                 last = kids[-1]
             bottom = self.visualItemRect(last).bottom()
-            card = QRectF(0, top.y() + HEAD_GAP, self.viewport().width(), bottom - top.y() - HEAD_GAP + 8)
+            card = QRectF(0.5, top.y() + HEAD_GAP + 0.5, self.viewport().width() - 1, bottom - top.y() - HEAD_GAP + 7)
             p.drawRoundedRect(card, 22, 22)
         p.end()
         super().paintEvent(event)
@@ -383,7 +383,8 @@ class Library(QWidget):
         self.search.setPlaceholderText("⌕  Find a bloom or sprig")
         self.search.setClearButtonEnabled(True)
         self.search.setStyleSheet(
-            f"QLineEdit {{ background: {theme.PANEL}; border: none; border-radius: 16px; padding: 9px 14px;"
+            f"QLineEdit {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 16px;"
+            f" padding: 8px 13px;"
             f" color: {theme.TEXT}; }}"
             f"QLineEdit:focus {{ background: {theme.RAISED}; }}")
         layout.addWidget(self.search)

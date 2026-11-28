@@ -116,16 +116,20 @@ class Fader(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         top, bottom = self._span()
         cx = self.width() / 2
-        bar = QRectF(cx - 3, top, 6, bottom - top)
-        p.setBrush(QColor(theme.RAISED))
-        p.drawRoundedRect(bar, 3, 3)
+        bar = QRectF(cx - 4, top, 8, bottom - top)
+        # A sunken well with its own edge: the track was the strip's own color and could not be seen
+        # (user 2026-11-28, "bar is hard to distinguish").
+        p.setPen(QPen(QColor(theme.BUTTON_EDGE), 1))
+        p.setBrush(QColor(theme.FIELD))
+        p.drawRoundedRect(bar, 4, 4)
+        p.setPen(Qt.PenStyle.NoPen)
         if self.level > 0 and not self.muted:
             colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
             p.setBrush(QColor(colour))
-            h = max(6.0, bar.height() * self.level)
-            p.drawRoundedRect(QRectF(bar.x(), bar.bottom() - h, 6, h), 3, 3)
+            h = max(8.0, bar.height() * self.level)
+            p.drawRoundedRect(QRectF(bar.x(), bar.bottom() - h, bar.width(), h), 4, 4)
         zero = self._y(0.0)  # a quiet tick at 0 dB
-        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1.5))
+        p.setPen(QPen(QColor(theme.MUTED), 1.5))
         p.drawLine(QPointF(cx + 7, zero), QPointF(cx + 11, zero))
         p.setPen(QPen(QColor(theme.ACCENT if not self.muted else theme.MUTED), 2))
         p.setBrush(QColor(theme.TEXT_BRIGHT if not self.muted else theme.RAISED_HOVER))
@@ -251,8 +255,8 @@ class Strip(QFrame):
         if getattr(self, "_selected", None) == on:
             return  # a new stylesheet re-polishes the whole strip: only when the ring really changes
         self._selected = on
-        edge = theme.ACCENT if on else theme.CARD
-        self.setStyleSheet(f"#soundStrip {{ background: {theme.SELECT_BG if on else theme.CARD};"
+        edge = theme.ACCENT if on else theme.CARD_EDGE
+        self.setStyleSheet(f"#soundStrip {{ background: {theme.SELECT_BG if on else theme.RAISED};"
                            f" border: 1px solid {edge}; border-top: 3px solid {group_colour(self.group)};"
                            " border-radius: 18px; }")
 
@@ -381,14 +385,14 @@ class SoundStrips(QFrame):
         self.on_rename = on_rename  # (sound id, new name): double-clicking a strip's name
         self.on_types = on_types or (lambda _name: None)  # None: New type; a name: Edit that type
         self.setObjectName("soundCard")
-        self.setStyleSheet(f"#soundCard {{ background: {theme.PANEL}; border-radius: 24px; }}")
+        self.setStyleSheet(f"#soundCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 24px; }}")
         self.on_change, self.on_open = on_change, on_open
         self.on_menu = on_menu or (lambda _sid, _at: None)  # (sound id, or None for + Add; where)
         self.selected: str | None = None
         self.strips: dict[str, Strip] = {}
         self._shape: tuple = ()
         col = QVBoxLayout(self)
-        col.setContentsMargins(18, 12, 14, 14)
+        col.setContentsMargins(17, 11, 13, 13)  # with the card's 1 px edge: 18, 12, 14, 14 as before
         col.setSpacing(10)
         self.toggle = QPushButton()
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)

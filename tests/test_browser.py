@@ -501,3 +501,47 @@ def test_a_page_that_didnt_load_tries_again_on_its_own(monkeypatch):
     import inspect
 
     assert "(A.ErrorPageEnabled, False)" in inspect.getsource(browser_host)  # never Chromium's error page
+
+
+def test_a_page_that_asks_for_an_alert_carries_on_and_can_be_taken_away(tmp_path, caplog):
+    """A page's alert() opened a box nobody could see and waited in it; removing the source while it waited
+    stopped the whole helper on Linux (Dew's row 53). The boxes answer at once now: the page goes on to draw,
+    and closing it is plain."""
+    import logging
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox")
+    pytest.importorskip("PySide6.QtWebEngineWidgets")
+    from PySide6.QtCore import QCoreApplication, Qt
+    from PySide6.QtWidgets import QApplication
+
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+    app = QApplication.instance() or QApplication([])
+    _skip_if_offscreen_windows(app)
+    from sprigcast.app import browser_host
+
+    getattr(browser_host._console_page_class(), "_boxes_told", set()).clear()
+    page = tmp_path / "asks.html"
+    page.write_text("<body><script>alert('hello'); var yes = confirm('sure?'); var typed = prompt('name?', 'x');"
+                    "if (yes === false && typed === null) document.body.innerHTML ="
+                    " \"<div style='width:50px;height:40px;background:rgb(255,0,0)'></div>\";</script></body>")
+    host = browser_host.start_host()
+    assert host is not None
+    try:
+        with caplog.at_level(logging.INFO, logger="sprigcast"):
+            host.open("asks", {"file": str(page), "width": 200, "height": 100, "fps": 30, "css": browser.DEFAULT_CSS})
+            drew, deadline = False, time.monotonic() + 20
+            while time.monotonic() < deadline and not drew:
+                app.processEvents()
+                got = host.take("asks")
+                drew = got is not None and got[10, 10, 0] == 255
+                time.sleep(0.02)
+        assert drew, "the page stayed behind its alert"
+        assert app.activeModalWidget() is None
+        told = [r.getMessage() for r in caplog.records if "asked for" in r.getMessage()]
+        assert len(told) == 3 and "hello" not in " ".join(told)  # once per kind, never the page's words
+        host.close("asks")
+        app.processEvents()
+        assert "asks" not in host.pages
+    finally:
+        host.shutdown()
