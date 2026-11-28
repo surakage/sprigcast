@@ -126,6 +126,25 @@ def test_a_long_bloom_name_takes_two_lines_in_a_narrow_list(app):
     short.close()
 
 
+def test_a_bloom_tile_draws_a_word_smaller_before_breaking_it(app):
+    """Sim PC 2026-11-28, 1024 x 768: "Starting soon" read "Startin / g soon" where the two shapes' tiles stand
+    side by side."""
+    from PySide6.QtGui import QFontMetrics
+
+    from sprigcast.app.live_panel import BloomTile
+
+    tile = BloomTile("Starting soon")
+    tile.wrap = True
+    word = QFontMetrics(tile.font()).horizontalAdvance("Starting")
+    width = word - 2  # two pixels too narrow for the word at its usual size
+    assert tile._name_font(width).pixelSize() < tile.font().pixelSize()
+    assert tile._lines(width) == ["Starting", "soon"]
+    assert tile._name_font(word + 20).pixelSize() == tile.font().pixelSize()  # with room: its usual size
+    plain = BloomTile("Starting soon")  # a tile that doesn't wrap keeps its size and ends in "…"
+    assert plain._name_font(width).pixelSize() == plain.font().pixelSize()
+    assert tile._lines(word * 0.4)[0] != "Starting"  # far too narrow: broken as before, never drawn tiny
+
+
 def test_edit_drags_blooms_into_order_without_switching(app, tmp_path, monkeypatch):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
