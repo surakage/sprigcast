@@ -553,6 +553,9 @@ class ControlServer(QObject):
         self.tcp: QTcpServer | None = None
         self.web_door = False  # plain web links (/api/<action>); Settings → Connections
         self.sessions: dict[QWebSocket, Session | NativeSession] = {}
+        # Inside SprigCast (the scripts' helper, scripting/host.py): called with every SprigCast API event, with no
+        # door open and no connection. Events are worked out while there is a listener or a connected app.
+        self.local_listeners: list[Callable[[str, dict[str, Any]], None]] = []
         self._labels: dict[QWebSocket, tuple[str, float]] = {}  # who each app says it is, and since when (the log)
         self.password = ""
         self.obs_door = True  # also accept apps made for OBS (Settings → Connections)
@@ -916,7 +919,7 @@ class ControlServer(QObject):
                          code, _CONNECT_LOG.skipped("gone"))
         try:
             socket.deleteLater()
-            if not self.sessions:
+            if not self.sessions and not self.local_listeners:
                 self.watch.stop()
         except RuntimeError:  # Qt already freed it (the app is closing): nothing left to tidy
             return
@@ -1074,8 +1077,9 @@ class ControlServer(QObject):
         self.ready = True
         if self._obs():
             self.api.changes()
-        if self._natives():
+        if self._natives() or self.local_listeners:
             self.native.changes()
+            self.watch.start()
         held, self._held = self.__dict__.get("_held", []), []
         if held:
             log.info("control: answering %d request(s) asked while SprigCast was starting", len(held))
@@ -1087,7 +1091,7 @@ class ControlServer(QObject):
     def soon(self) -> None:
         """Something may have changed: compare once the current work is done (many edits, one look)."""
         self._edited = True
-        if self.sessions and not self._notify_queued:
+        if (self.sessions or self.local_listeners) and not self._notify_queued:
             self._notify_queued = True
             # Each full look writes every source's settings out to compare: a burst of requests from many pages,
             # each with its own look, held the window up while live (PC 2026-11-21). One look per SOON_GAP_S.
@@ -1110,7 +1114,7 @@ class ControlServer(QObject):
             if self._obs():
                 for event_type, intent, data in self.api.changes():
                     self.broadcast(event_type, intent, data)
-            if self._natives():
+            if self._natives() or self.local_listeners:
                 for name, data in self.native.changes(full):
                     self.native_broadcast(name, data)
         except Exception:
@@ -1129,6 +1133,28 @@ class ControlServer(QObject):
             message = session.event(name, data)
             if message is not None:
                 socket.sendTextMessage(message)
+        for listener in list(self.local_listeners):
+            try:
+                listener(name, data)
+            except Exception:
+                log.exception("control: a listener inside SprigCast failed on %s", name)
+
+    def listen(self, listener: Callable[[str, dict[str, Any]], None]) -> None:
+        """Call listener(name, data) with every SprigCast API event from now on (on the window's thread)."""
+        if listener in self.local_listeners:
+            return
+        first = not self.local_listeners and not self._natives()
+        self.local_listeners.append(listener)
+        if self.ready:
+            if first:
+                self.native.changes()  # start comparing from now
+            self.watch.start()
+
+    def unlisten(self, listener: Callable[[str, dict[str, Any]], None]) -> None:
+        if listener in self.local_listeners:
+            self.local_listeners.remove(listener)
+        if not self.sessions and not self.local_listeners:
+            self.watch.stop()
 
     def wants_meters(self) -> bool:
         return any(s.wants(Sub.INPUT_VOLUME_METERS) for _, s in self._obs()) or \

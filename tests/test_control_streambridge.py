@@ -609,7 +609,8 @@ def test_a_paired_app_that_sends_no_name_leaves_under_its_paired_name(caplog, mo
     server = SimpleNamespace(
         sessions={socket: session}, _labels={socket: (cs.NAMELESS, time.monotonic())}, _signed_in=set(),
         pairing=SimpleNamespace(devices=[SimpleNamespace(name="Streamer.bot", key="k1")], seen=lambda key: None),
-        local_key="", watch=SimpleNamespace(stop=lambda: None), on_clients_changed=lambda n: None)
+        local_key="", watch=SimpleNamespace(stop=lambda: None), on_clients_changed=lambda n: None,
+        local_listeners=[])
     server._mark_seen = lambda s, leaving=False: None
     server._who = lambda sock: cs.ControlServer._who(server, sock)
     monkeypatch.setattr(cs, "_CONNECT_LOG", SimpleNamespace(allow=lambda what: True, skipped=lambda what: ""))
