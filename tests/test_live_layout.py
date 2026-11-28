@@ -279,3 +279,50 @@ def test_a_projector_keeps_its_picture_with_the_previews_off():
     canvas = SimpleNamespace(canvas_id="horizontal", view=None)  # a projector of the canvas
     bloom = SimpleNamespace(canvas_id="vertical", view="projector-1")  # one of a bloom: its own view, not the canvas
     assert watched_with_preview_off(watched, previews, [canvas, bloom]) == {"horizontal", "part"}
+
+
+def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, tmp_path, monkeypatch):
+    """On a 1366x768 laptop at 125% the words came out wider than the header had planned for: the tab bar
+    squeezed and its scroll arrows covered "Vertical" (Dew's row 48). The tabs never scroll now; a header
+    that is still too wide when short takes padding off the tabs, then their marks."""
+    from sprigcast.app import main_window
+
+    plain = main_window.canvas_tab_text
+    monkeypatch.setattr(main_window, "canvas_tab_text",
+                        lambda canvas, short=False, bare=False: plain(canvas, short, bare) + ("" if bare else "  wide"))
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("build")
+        w.resize(1008, 688)
+        for _ in range(10):
+            app.processEvents()
+        tabs = w.canvas_tabs
+        assert not tabs.usesScrollButtons()
+        assert w._header_is_short and w._header_is_tight
+        assert tabs.width() >= tabs.sizeHint().width(), (tabs.width(), tabs.sizeHint().width())
+        assert w.mode_bar.sizeHint().width() <= w.width()
+        if w._header_is_tight >= 2:
+            assert [tabs.tabText(i) for i in range(tabs.count())] == ["Horizontal", "Vertical"]
+        w.resize(1440, 860)
+        for _ in range(10):
+            app.processEvents()
+        assert not w._header_is_tight and "×" in tabs.tabText(0) and "▭" in tabs.tabText(0)
+    finally:
+        w.close()
+
+
+def test_the_header_measures_each_step_as_it_stands(app, tmp_path, monkeypatch):
+    """Short is enough at 1008 wide with our own words: the header is measured with the zoom's − and + already
+    gone, so it does not go on to the tight steps on a stale width."""
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("build")
+        w.resize(1008, 688)
+        for _ in range(10):
+            app.processEvents()
+        assert w._header_level == 6 and not getattr(w, "_header_is_tight", 0), w._header_level
+        assert "▭" in w.canvas_tabs.tabText(0)
+    finally:
+        w.close()

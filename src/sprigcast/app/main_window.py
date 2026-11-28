@@ -341,10 +341,22 @@ def fit_window(rect: tuple[int, int, int, int], free: tuple[int, int, int, int])
     return x, y, width, height
 
 
-def canvas_tab_text(canvas, short: bool = False) -> str:
-    """A shape tab's words in Build's header: "▭  Horizontal   1920 × 1080", or without the size when short."""
+def canvas_tab_text(canvas, short: bool = False, bare: bool = False) -> str:
+    """A shape tab's words in Build's header: "▭  Horizontal   1920 × 1080", without the size when short, and
+    the name alone when bare."""
+    if bare:
+        return canvas.id.capitalize()
     mark = "▯" if canvas.height > canvas.width else "▭"
     return f"{mark}  {canvas.id.capitalize()}" + ("" if short else f"   {canvas.width} × {canvas.height}")
+
+
+def shape_tabs_style(padding: int = 16) -> str:
+    """The look of Build's shape tabs; the padding beside the words is the first thing a tight header gives up."""
+    return ("#shapeTabs { background: transparent; }"
+            f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 4px 2px; height: 30px; border: none;"
+            f" border-radius: 15px; background: transparent; color: {theme.MUTED}; font-weight: 600; }}"
+            f"#shapeTabs::tab:hover {{ color: {theme.TEXT}; }}"
+            f"#shapeTabs::tab:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border: none; }}")
 
 
 def first_place(size: tuple[int, int], free: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
@@ -550,13 +562,11 @@ class MainWindow(QMainWindow):
         self.canvas_tabs.setDrawBase(False)
         self.canvas_tabs.setExpanding(False)
         self.canvas_tabs.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.canvas_tabs.setStyleSheet(
-            "#shapeTabs { background: transparent; }"
-            f"#shapeTabs::tab {{ padding: 0px 16px; margin: 4px 2px; height: 30px; border: none; border-radius: 15px;"
-            f" background: transparent; color: {theme.MUTED}; font-weight: 600; }}"
-            f"#shapeTabs::tab:hover {{ color: {theme.TEXT}; }}"
-            f"#shapeTabs::tab:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border: none; }}"
-        )
+        # Never the tab bar's own scroll arrows: they covered "Vertical" on a 1366x768 laptop at 125% (the header
+        # makes room for both tabs: _fit_header).
+        self.canvas_tabs.setUsesScrollButtons(False)
+        self.canvas_tabs.setElideMode(Qt.TextElideMode.ElideNone)
+        self.canvas_tabs.setStyleSheet(shape_tabs_style())
         for canvas in collection.canvases:
             self.canvas_tabs.addTab(canvas_tab_text(canvas))
             self.canvas_tabs.setTabToolTip(self.canvas_tabs.count() - 1,
@@ -2814,6 +2824,7 @@ class MainWindow(QMainWindow):
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         bar.addWidget(spacer)
         tools = QWidget()
+        self._header_tools = tools
         tools_row = QHBoxLayout(tools)
         tools_row.setContentsMargins(0, 0, 0, 0)
         tools_row.setSpacing(8)
@@ -7511,7 +7522,7 @@ class MainWindow(QMainWindow):
             return
         self._header_is_short = short
         for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
-            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, short))
+            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, short, bare=getattr(self, "_header_is_tight", 0) >= 2))
         if self.streaming is None and not getattr(self, "_side_parts", None):
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
         zoom = getattr(self, "zoom_control", None)
@@ -7519,6 +7530,17 @@ class MainWindow(QMainWindow):
             zoom.out.setVisible(not short)
             zoom.inn.setVisible(not short)
         self.live_side.live.setMinimumWidth(120 if short else 150)
+
+    def _header_tight(self, tight: int) -> None:
+        """Past short, where the words are wider than we planned for (another text engine, an odd scaling): the
+        shape tabs give up side padding (1), then their marks (2). Both names stay whole."""
+        if tight == getattr(self, "_header_is_tight", 0):
+            return
+        self._header_is_tight = tight
+        self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if tight else 16))
+        short = getattr(self, "_header_is_short", False)
+        for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
+            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, short, bare=tight >= 2))
 
     def _fit_header(self) -> None:
         """Keep Garden check, Record and Go live on screen: on a narrow window the header drops, in turn,
@@ -7528,9 +7550,11 @@ class MainWindow(QMainWindow):
             return
         self._fitting = True
         try:
-            for level in range(7):
+            if not hasattr(self, "_header_parts"):  # innermost first
+                self._header_parts = list(reversed(bar.findChildren(QWidget)))
+            for level in range(9):
                 self._header_level = level
-                self.live_side.garden.set_compact(level - 1)
+                self.live_side.garden.set_compact(min(level, 6) - 1)
                 # Then tighter gaps, then the logo without its name.
                 spacing = 10 if level >= 4 else 18
                 if getattr(self, "_bar_spacing", 18) != spacing:
@@ -7541,10 +7565,15 @@ class MainWindow(QMainWindow):
                 self.brand_name.setVisible(level < 5)
                 # Last, for a 1024-wide screen: the shape tabs without their sizes, "Offline" without its note.
                 self._header_short(level >= 6)
+                self._header_tight(level - 6 if level > 6 else 0)
                 if getattr(self, "_side_parts", None) and hasattr(self, "_clock_html"):
                     self.mode_clock.setText(self._clock_html + ("" if level >= 1 else self._clock_details))
                     self._hold_clock_width()
                 bar.layout().invalidate()
+                # Measure what this level really takes: Qt's own notice of a part just hidden or reworded lands
+                # after this pass, and a stale width sent the header further down than it had to go.
+                for widget in self._header_parts:
+                    widget.updateGeometry()
                 if bar.sizeHint().width() <= self.width():
                     break
             bar.layout().activate()  # lay it out now, so nothing stays tucked away from a narrower moment
