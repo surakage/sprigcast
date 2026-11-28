@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
@@ -52,10 +52,14 @@ def _tile(value: str, label: str, level: str = "") -> QWidget:
     small.setObjectName("healthSmall")
     box.addWidget(big)
     box.addWidget(small)
+    # Never squashed to a bar with its number cut in half when the window is short for it (user 2026-11-28).
+    tile.setMinimumHeight(max(62, box.sizeHint().height()))
     return tile
 
 
 class HealthPage(QWidget):
+    filled = Signal()  # a stream's tiles and places were just put in: the window may need to grow for them
+
     def __init__(self, records: list[HealthRecord], open_logs: Callable[[], None] | None = None,
                  parent: QWidget | None = None, fill_later: bool = False):
         """fill_later: the verdict, tiles and places a tick after the page is made (and shown)."""
@@ -147,6 +151,7 @@ class HealthPage(QWidget):
             holder.setLayout(row)
             row.setContentsMargins(4, 0, 4, 0)
             self.places.addWidget(holder)
+        self.filled.emit()
 
 
 def health_popup(records: list[HealthRecord], parent: QWidget | None = None,

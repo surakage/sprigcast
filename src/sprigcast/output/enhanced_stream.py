@@ -736,7 +736,7 @@ class EnhancedStreamer(Streamer):
                 packet = tagged
             out.append(packet)
         if track.index == 0:
-            self.frames = track.frames
+            self.frames = track.frames_before + track.frames  # with what earlier connections sent (see reset)
         self._mux(container, out)
 
 
