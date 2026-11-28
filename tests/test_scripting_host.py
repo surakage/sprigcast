@@ -146,3 +146,33 @@ def test_a_script_that_never_comes_back_is_left_out_when_the_helper_starts_again
         assert host.notes[-1][1:] == ("Steady", "fine") and stuck.state == "wilted"
     finally:
         host.shutdown()
+
+
+def test_the_server_hands_events_to_listeners_inside_sprigcast_with_no_app_connected(app):
+    """ControlServer.listen: the Seeds' helper hears events with every door closed, and a listener that raises
+    doesn't stop the others. The watch for changes runs only while someone listens."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import control_server as cs
+
+    looks, heard, watch = [], [], []
+    server = cs.ControlServer.__new__(cs.ControlServer)
+    server.sessions, server.local_listeners, server.ready = {}, [], True
+    server._notify_queued, server._edited = False, False
+    server.native = SimpleNamespace(changes=lambda full=True: looks.append(full) or [("bloom.shown", {"bloom": "Main"})])
+    server.watch = SimpleNamespace(start=lambda: watch.append("start"), stop=lambda: watch.append("stop"))
+
+    def broken(name, data):
+        raise RuntimeError("no")
+
+    server.notify()
+    assert not looks  # nobody listens: nothing is worked out
+    server.listen(broken)
+    server.listen(lambda name, data: heard.append((name, data)))
+    assert looks == [True] and watch == ["start", "start"]  # compared from now on
+    server.notify()
+    assert heard == [("bloom.shown", {"bloom": "Main"})]
+    server.unlisten(broken)
+    assert watch[-1] == "start"
+    server.unlisten(server.local_listeners[0])
+    assert watch[-1] == "stop" and not server.local_listeners
