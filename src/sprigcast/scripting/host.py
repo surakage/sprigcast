@@ -25,7 +25,7 @@ from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 
 log = logging.getLogger(__name__)
 
-ON_KEY, VALUES_KEY = "scripts/on", "scripts/values"
+ON_KEY, VALUES_KEY, FIELDS_KEY = "scripts/on", "scripts/values", "scripts/fields"
 NOTES_KEPT = 200
 RESTART_MS = 1500
 RESTARTS_ALLOWED = 4  # within RESTART_WINDOW_S; more than that and the helper is left stopped
@@ -41,6 +41,22 @@ def helper_command() -> list[str]:
 def title_from(stem: str) -> str:
     """bloom_rotator -> Bloom Rotator: a script's name until it has said its own."""
     return " ".join(w.capitalize() for w in stem.replace("-", "_").split("_") if w) or stem
+
+
+def named_in(path: Path) -> tuple[str, str]:
+    """(title, about) from a script's first docstring line ("Bloom Rotator: switches blooms on a timer"), read
+    without running it. ("", "") when it has none or can't be read."""
+    import ast
+
+    try:
+        if path.stat().st_size > 512_000:
+            return "", ""
+        doc = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or ""
+    except (OSError, ValueError, SyntaxError):
+        return "", ""
+    first = doc.strip().splitlines()[0] if doc.strip() else ""
+    title, _, about = first.partition(":")
+    return title.strip(), about.strip().rstrip(".")
 
 
 @dataclass
@@ -91,6 +107,13 @@ class ScriptHost(QObject):
             return {}
         return got if isinstance(got, dict) else {}
 
+    def _saved_fields(self, sid: str) -> list[dict[str, Any]]:
+        try:
+            got = json.loads(str(self.settings.value(f"{FIELDS_KEY}/{sid}", "[]") or "[]"))
+        except (ValueError, TypeError):
+            return []
+        return [f for f in got if isinstance(f, dict) and "key" in f] if isinstance(got, list) else []
+
     def refresh(self) -> None:
         """Read the folder again: new files appear (off), removed ones go (and stop)."""
         try:
@@ -105,7 +128,13 @@ class ScriptHost(QObject):
                 self._send({"op": "unload", "id": sid})
         for sid, path in found.items():
             if sid not in self.entries:
-                self.entries[sid] = Entry(sid, path, title_from(sid), on=sid in on, values=self._saved_values(sid))
+                entry = self.entries[sid] = Entry(sid, path, title_from(sid), on=sid in on,
+                                                  values=self._saved_values(sid))
+                entry.fields = self._saved_fields(sid)  # as it last declared them: shown while it rests
+            entry = self.entries[sid]
+            if entry.state != "growing":  # (a running one has said its own)
+                title, about = named_in(path)
+                entry.title, entry.about = title or title_from(sid), about
         self._match()
         self.changed.emit()
 
@@ -248,11 +277,12 @@ class ScriptHost(QObject):
             return
         if op == "about":
             entry.title = str(message.get("title") or entry.title)
-            entry.about = str(message.get("about") or "")
+            entry.about = str(message.get("about") or entry.about)
             fields = message.get("settings")
             entry.fields = [f for f in fields if isinstance(f, dict) and "key" in f] if isinstance(fields, list) else []
             for f in entry.fields:
                 entry.values.setdefault(f["key"], f.get("default"))
+            self.settings.setValue(f"{FIELDS_KEY}/{entry.id}", json.dumps(entry.fields, default=str))
             self.changed.emit()
         elif op == "state":
             entry.state = "wilted" if message.get("state") == "wilted" else "growing"

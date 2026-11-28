@@ -80,7 +80,7 @@ def test_nothing_runs_until_a_script_is_switched_on_and_it_stops_with_the_last_o
         assert host.proc is None and not control.listeners  # no helper, no events worked out
         host.set_on("bloom_rotator", True)
         entry = host.entries["bloom_rotator"]
-        _until(app, lambda: entry.about)
+        _until(app, lambda: entry.fields)
         assert entry.about == "switches between blooms on a timer" and entry.fields[0]["key"] == "every"
         assert entry.values == {"every": 30} and entry.state == "growing" and len(control.listeners) == 1
         control.listeners[0]("go", {"bloom": "Gameplay"})
