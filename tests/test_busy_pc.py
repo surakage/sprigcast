@@ -185,3 +185,57 @@ def test_parts_of_windows_nobody_can_close_are_never_blamed():
     assert "audiodg" not in text and "dwm" not in text and "Preview off" in text
     text = busy_pc.busy_message(["Memory Compression", "svchost", "Discord"], 90, 95)
     assert "Discord is using it too" in text and "svchost" not in text
+
+
+def test_frames_the_engine_leaves_undrawn_ease_the_previews_too(monkeypatch):
+    """A tester's Radeon R2, 2026-11-28: the engine left 14 of every 30 frames undrawn for an hour so the card could
+    catch up. That kept the card's load under "pinned", so the previews stayed at full speed the whole stream."""
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6.QtWidgets")
+    import types
+
+    from sprigcast.app import main_window
+
+    clock = [0.0]
+    monkeypatch.setattr(main_window.time, "monotonic", lambda: clock[0])
+    w = types.SimpleNamespace()
+
+    def ease(gpu, undrawn):
+        main_window.MainWindow._ease_previews(w, gpu, undrawn)
+
+    for t in range(0, 12, 2):
+        clock[0] = float(t)
+        ease(60.0, 0.45)  # the card's own number looks fine
+    assert w._previews_eased and not getattr(w, "_previews_slow", False)
+    for t in range(12, 34, 2):
+        clock[0] = float(t)
+        ease(60.0, 0.30)
+    assert w._previews_slow  # still behind at 15 a second: a few a second
+    for t in range(34, 100, 2):
+        clock[0] = float(t)
+        ease(40.0, 0.0)
+    assert w._previews_eased  # a minute's calm isn't enough after that: it would go back and forth
+    for t in range(100, 340, 2):
+        clock[0] = float(t)
+        ease(40.0, 0.0)
+    assert not w._previews_eased and not w._previews_slow
+
+
+def test_the_share_of_frames_left_undrawn_is_counted_between_looks(monkeypatch):
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6.QtWidgets")
+    import types
+
+    from sprigcast.app import main_window
+
+    clock = [0.0]
+    monkeypatch.setattr(main_window.time, "monotonic", lambda: clock[0])
+    canvas = types.SimpleNamespace(enabled=True, fps=30)
+    w = types.SimpleNamespace(engine=types.SimpleNamespace(late_ticks=1000),
+                              collection=types.SimpleNamespace(canvases=[canvas]))
+    share = lambda: main_window.MainWindow._undrawn_share(w)  # noqa: E731
+    assert share() == 0.0  # the first look: nothing to compare with
+    clock[0], w.engine.late_ticks = 2.0, 1028
+    assert abs(share() - 28 / 60) < 1e-9
+    clock[0] = 4.0
+    assert share() == 0.0
