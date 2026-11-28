@@ -519,3 +519,32 @@ def test_a_failed_check_says_why_and_where_to_get_it_by_hand():
     offline = u.trouble(OSError("nope"), release, fallback="The download didn't finish.")
     assert offline.startswith("The download didn't finish. Check your connection")
     assert offline.endswith("sprigcast.slothbloom.com.") and "github" not in offline.lower()
+
+
+def test_no_automatic_check_is_made_while_live_or_recording(qt, monkeypatch):
+    """User 2026-11-28: nothing is asked for an update while live or recording; it is asked once both are off.
+    A check you ask for yourself is still made."""
+    import threading
+
+    updater, state, _shown, _ = _updater(qt, monkeypatch, busy=True)
+    asked = []
+
+    class NoThread:
+        def __init__(self, target=None, args=(), **more):
+            asked.append(args)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(threading, "Thread", NoThread)
+    updater.check(manual=False, at_start=True)  # the check at start, or the timed one
+    assert asked == [] and not updater._checking
+    updater._show_waiting()
+    assert asked == []  # still live
+    state["busy"] = False
+    updater._show_waiting()
+    assert asked == [(False,)]  # made now that the stream is over
+    updater._checking = False
+    state["busy"] = True
+    updater.check(manual=True)
+    assert asked[-1] == (True,)  # asked for by hand: made even while live
