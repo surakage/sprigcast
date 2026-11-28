@@ -62,10 +62,6 @@ def test_the_start_line_names_the_encoder_used_and_its_own_preset():
 
 def test_a_recording_missing_frames_says_so_once_over_the_window(monkeypatch):
     """In Build only the timer showed while 28% of a recording went missing (sim PC, 2026-11-28)."""
-
-
-def test_a_recording_that_gets_no_picture_tells_the_streamer_once(monkeypatch):
-    """Ten minutes of a recording wrote nothing; the timer counted and only the log said so (sim PC, 2026-11-28)."""
     pytest = __import__("pytest")
     pytest.importorskip("PySide6.QtWidgets")
     import types
@@ -89,7 +85,19 @@ def test_a_recording_that_gets_no_picture_tells_the_streamer_once(monkeypatch):
                                            "dropped": 0})
     main_window.MainWindow._refresh_recording_status(w)
     assert len(said) == 1  # a recording that keeps up says nothing
+    # Nothing at all reaches the file: not "your PC is behind, pick a smaller size" (sim PC, 2026-11-28).
+    w.recording = types.SimpleNamespace(**{**vars(session), "wrote_nothing": lambda: True})
+    main_window.MainWindow._refresh_recording_status(w)
+    assert len(said) == 2 and said[1].startswith("This recording is getting no picture, so nothing is being saved.")
 
+
+def test_a_recording_that_gets_no_picture_tells_the_streamer_once(monkeypatch):
+    """Ten minutes of a recording wrote nothing; the timer counted and only the log said so (sim PC, 2026-11-28)."""
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6.QtWidgets")
+    import types
+
+    from sprigcast.app import main_window
 
     said, refreshed = [], []
     whys = iter(["no frames arrive", "no frames arrive (still, after 12 s)", "no frames arrive (still, after 22 s)"])
@@ -122,6 +130,9 @@ def test_the_missing_share_comes_from_what_was_really_written():
     assert 0.84 < session.missing_share() < 0.86  # what the file is really short of
     encoder.frames = 500 + 46 * 60 + 30
     assert session.missing_share() == 0.0
+    assert not session.wrote_nothing()
+    encoder.frames = 500  # nothing since it began
+    assert session.wrote_nothing() and session.missing_share() == 1.0
 
 
 def test_a_recording_started_before_the_restart_is_told_the_new_canvas_waits(monkeypatch):

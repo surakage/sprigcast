@@ -123,22 +123,25 @@ def spare_a_core(environ=None, cores: int | None = None) -> str | None:
 
 
 # The least room the main window needs on a screen, frame and title bar included (its narrow layout:
-# app/build_stage.py and app/live_stage.py set_narrow), in the screen's own scaled pixels.
-WINDOW_NEEDS = (1024, 700)
+# app/build_stage.py and app/live_stage.py set_narrow), in the screen's own scaled pixels. Measured on Windows:
+# with its fonts the window is 731 tall inside, 32 below the screen's top, with 8 of frame under it. (700 was
+# guessed from a test without Windows' fonts: at 1366x768 the status bar sat behind the taskbar; 2026-11-28.)
+WINDOW_NEEDS = (1024, 772)
+SMALLEST_DRAWN = 0.9  # never drawn smaller than this share of the screen's real pixels: text must stay readable
 
 
 def fit_scale(work: tuple[float, float], scale: float, needs: tuple[int, int] = WINDOW_NEEDS) -> float | None:
-    """How much smaller SprigCast draws itself so its window fits a small screen set to a large text size, or None
-    to leave it alone. work: the screen's free area as the scaled pixels Windows gives the app; scale: the
-    screen's scaling (1.25 for 125%).
+    """How much smaller SprigCast draws itself so its window fits a small screen, or None to leave it alone.
+    work: the screen's free area as the scaled pixels Windows gives the app; scale: the screen's scaling (1.25
+    for 125%).
 
     A 1366x768 laptop at 125% has 1093x574 of those, too short for the window, though the screen itself has the
-    pixels (user 2026-11-28: "shrink on 125% laptops"). Never smaller than real size: a screen at 100% that is
-    too small stays as it is."""
-    if scale <= 1.0 or work[0] <= 0 or work[1] <= 0:
+    pixels (user 2026-11-28: "shrink on 125% laptops"). A 768-high screen at 100% has 728 free and the window
+    needs 772, so there it is drawn a little under real size (0.94), never under SMALLEST_DRAWN of it."""
+    if scale <= 0 or work[0] <= 0 or work[1] <= 0:
         return None
     wanted = min(1.0, work[0] / needs[0], work[1] / needs[1])
-    wanted = max(wanted, 1.0 / scale)
+    wanted = max(wanted, SMALLEST_DRAWN / scale)
     return None if wanted >= 0.995 else round(wanted, 3)
 
 

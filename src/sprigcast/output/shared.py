@@ -522,6 +522,11 @@ class SharedRecording:
                       for cid, enc in self.recorders)
         return min(1.0, max(0.0, 1.0 - written / due))
 
+    def wrote_nothing(self) -> bool:
+        """No frame has reached any of this recording's files (after the first seconds: no picture is arriving)."""
+        return self.elapsed >= 10 and not any(
+            int(getattr(enc, "frames", 0) or 0) - self._frames_before.get(cid, 0) > 0 for cid, enc in self.recorders)
+
     @property
     def missed(self) -> int:
         """Frames the PC was too slow to draw while this recorded: the picture before stayed that much longer.

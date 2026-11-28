@@ -107,11 +107,13 @@ def test_a_small_screen_at_a_large_text_size_is_drawn_smaller_to_fit():
     """A 1366x768 laptop at 125% has 1093x574 scaled pixels free: too short for the window (user 2026-11-28)."""
     from sprigcast.core import systems
 
-    factor = systems.fit_scale((1093, 574), 1.25)
-    assert factor is not None and 0.8 <= factor < 0.83 and 574 / factor >= systems.WINDOW_NEEDS[1] - 1
+    factor = systems.fit_scale((1093, 574), 1.25)  # 1366x768 at 125%, taskbar taken off
+    assert factor is not None and 0.74 <= factor < 0.75 and 574 / factor >= systems.WINDOW_NEEDS[1] - 1
     assert systems.fit_scale((1536, 824), 1.25) is None  # a 1920x1080 screen at 125%: room enough
-    assert systems.fit_scale((1024, 728), 1.0) is None  # at 100% nothing is made smaller than real size
-    assert systems.fit_scale((683, 344), 2.0) == 0.5  # never below the screen's real pixels
+    # A 768-high screen at 100% has 728 free: the status bar sat behind the taskbar (sim PC, 2026-11-28).
+    assert systems.fit_scale((1366, 728), 1.0) == systems.fit_scale((1024, 728), 1.0) == 0.943
+    assert systems.fit_scale((1920, 1040), 1.0) is None
+    assert systems.fit_scale((683, 344), 2.0) == 0.45  # never under 0.9 of the screen's real pixels
     env = {}
     assert systems.shrink_to_fit(env, ((1093, 574), 1.25), "win32") == env["QT_SCALE_FACTOR"]
     assert systems.shrink_to_fit({"QT_SCALE_FACTOR": "1"}, ((1093, 574), 1.25), "win32") is None  # the user's own
