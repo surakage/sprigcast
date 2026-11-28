@@ -332,6 +332,14 @@ def fit_window(rect: tuple[int, int, int, int], free: tuple[int, int, int, int])
     return x, y, width, height
 
 
+def first_place(size: tuple[int, int], free: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """Where a window of this size goes on its first start: in the middle of the screen's free area, made
+    smaller when the area is (fit_window)."""
+    width, height = size
+    fx, fy, fw, fh = free
+    return fit_window((fx + (fw - width) // 2, fy + (fh - height) // 2, width, height), free)
+
+
 ADD_ICON_KINDS = {"media:video": "media", "media:sound": "sound_file", "browser:phone": "phone"}  # + Add's chips for the two file entries
 BLANK_TIPS = {
     "Android Screen": "An Android phone's screen over its USB cable, for mobile games",
@@ -917,6 +925,10 @@ class MainWindow(QMainWindow):
                 self.setGeometry(*fit_window(normal.getRect(), screen.availableGeometry().getRect()))
                 if maximized:
                     self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
+        elif (screen := QGuiApplication.primaryScreen()) is not None:
+            # A first start: the window as designed (1440x860), or as much of it as the screen has free. On a
+            # 768-pixel-high screen its status bar sat under the taskbar (virtual PC test, 2026-11-28).
+            self.setGeometry(*first_place((self.width(), self.height()), screen.availableGeometry().getRect()))
         if settings.value("window/mode", "build") == "live":
             self._set_mode("live")
         self.panels.set_mode(self.mode)
