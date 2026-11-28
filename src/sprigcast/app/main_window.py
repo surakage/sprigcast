@@ -3239,7 +3239,7 @@ class MainWindow(QMainWindow):
         self.gardens.build_menus(bar)
 
         tools_menu = bar.addMenu("&Tools")
-        tools_menu.addAction("Get started…").triggered.connect(lambda: self.open_getting_started())
+        tools_menu.addAction("Get started…").triggered.connect(lambda: self._get_started_from_menu())
         doctor_action = tools_menu.addAction("Stream doctor…")
         doctor_action.setShortcut(QKeySequence("Ctrl+Shift+D"))
         doctor_action.triggered.connect(lambda: self._open_doctor())
@@ -9469,6 +9469,15 @@ class MainWindow(QMainWindow):
         self.open_optimizer(first_run=True)
         if is_fresh(self.collection) and not modal_state.closing():  # only the example blooms: offer real ones
             self.open_starter()
+
+    def _get_started_from_menu(self) -> None:
+        """Tools → Get started: as on a first start, Optimize follows the setup, fitted to what was picked
+        (after "Not now" on the first start the menu set things up and never offered it: sim PC, build 22)."""
+        from sprigcast.app import modal as modal_state
+
+        answers = self.open_getting_started()
+        if answers is not None and not modal_state.closing():
+            self.open_optimizer(wants=(answers.live, answers.record))
 
     def open_getting_started(self):
         """Get started: what you make, live or record, which shape, where to. Sets up a garden named after
