@@ -53,6 +53,11 @@ def test_the_start_line_names_the_encoder_used_and_its_own_preset():
     card = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(codec="h264_nvenc"))])
     assert "preset p2" in recording_start_words(card, settings)
     assert "encoder unknown" in recording_start_words(SimpleNamespace(recorders=[]), settings)
+    # The files' real sizes, and the canvas's own when the file is smaller (Dew, build 20: "size canvas" for 720p files).
+    both = SimpleNamespace(recorders=[
+        ("horizontal", SimpleNamespace(codec="h264_nvenc", width=1920, height=1080, out_width=1280, out_height=720)),
+        ("vertical", SimpleNamespace(codec="h264_nvenc", width=720, height=1280, out_width=720, out_height=1280))])
+    assert "size 1280x720 (canvas 1920x1080) and 720x1280, encoder" in recording_start_words(both, settings)
 
 
 def test_a_recording_missing_frames_says_so_once_over_the_window(monkeypatch):

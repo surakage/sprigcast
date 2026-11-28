@@ -405,7 +405,14 @@ def recording_start_words(session, settings) -> str:
     codec = getattr(recorders[0][1], "codec", "") if recorders else ""
     enc = settings.encoder
     preset = enc.x264_preset if codec == "libx264" else enc.preset
-    size = f"{settings.short_side}p" if settings.short_side else "canvas"
+    # The files' real sizes: "size canvas" hid that a 1920x1080 canvas set to send 720p records 1280x720 (2026-11-28).
+    sizes = []
+    for _, rec in recorders:
+        out = (getattr(rec, "out_width", 0), getattr(rec, "out_height", 0))
+        if all(out):
+            full = (getattr(rec, "width", 0), getattr(rec, "height", 0))
+            sizes.append(f"{out[0]}x{out[1]}" + (f" (canvas {full[0]}x{full[1]})" if all(full) and full != out else ""))
+    size = " and ".join(sizes) or (f"{settings.short_side}p" if settings.short_side else "each canvas's output size")
     return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
             f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset})")
 
