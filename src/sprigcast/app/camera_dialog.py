@@ -50,7 +50,7 @@ def _field(label: str, box: QWidget) -> QVBoxLayout:
 class CameraDialog(CardDialog):
     def __init__(self, cameras: list[CameraDevice], current: dict[str, Any] | None = None,
                  parent: QWidget | None = None, *, max_fps: int = 60, modes: list | None = None,
-                 canvas_size: tuple[int, int] | None = None):
+                 canvas_size: tuple[int, int] | None = None, grab=None):
         """max_fps: the canvas frame rate (a camera faster than that only costs more); modes: what the
         chosen camera said it offers, when it's already open (see CameraSource.modes_seen)."""
         super().__init__("Camera", parent, width=480)
@@ -170,6 +170,9 @@ class CameraDialog(CardDialog):
         self._fill_custom()
         self._show_custom()
         self._explain()
+        from sprigcast.app.source_preview import add_preview
+
+        add_preview(self, grab, lambda: {**current, **self.settings()}, beside=True)
 
     # The device's own mode (Custom device mode) -------------------------------------------------------------
     def _listed(self) -> list:

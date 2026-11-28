@@ -621,8 +621,10 @@ class EngineGrab:
         if self._tapped != source_id:
             self._tap(source_id)
         if not raw:
-            source = self.collection.source(source_id)
-            self._send_looks(source_id, filters if filters is not None else (source.filters if source else []))
+            if filters is None:  # (looked up only then: a pop-up's draft leaf isn't in the garden)
+                source = next((s for s in self.collection.sources if s.id == source_id), None)
+                filters = source.filters if source else []
+            self._send_looks(source_id, filters)
         back(self._picture(self.BEFORE if raw else self.AFTER))
 
     def _picture(self, name: str):
