@@ -470,6 +470,11 @@ def test_a_long_wait_says_what_sprigcast_and_the_disks_did_meanwhile(monkeypatch
     assert said == ("; in the 12 s before, SprigCast used 0.4 s of CPU; the disks read 212 MB, wrote 3 MB and were "
                     "busy 11.0 s")
     assert pacing.work_meanwhile(112.0, cpu=20.4, disk=None).startswith("; in the 12 s before")
+    # A wait of the window's own that began before the newest note is compared with the note before it ("in the
+    # 0 s before" for a 4 s wait, 2026-11-28).
+    pacing.note_work(111.0)
+    assert pacing.work_meanwhile(112.0, cpu=20.4, since=108.0).startswith("; in the 12 s before")
+    assert pacing.work_meanwhile(112.0, cpu=20.4, since=111.5).startswith("; in the 1 s before")
 
 
 def test_the_stream_reports_writer_waiting_for_a_line_is_not_called_busy():

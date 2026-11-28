@@ -805,7 +805,7 @@ def ui_beat() -> None:
     elif _ui["where"] is not None:
         took = 1000 * (now - _ui["since"])
         log.info("the window didn't answer for %.0f ms; it was at %s%s", took, _ui["where"],
-                 work_meanwhile() if took >= LONG_WAIT_MS else "")
+                 work_meanwhile(since=_ui["since"]) if took >= LONG_WAIT_MS else "")
         _ui["where"] = None
     _ui["beat"], _ui["ident"] = now, threading.get_ident()
     _ui["beats"] = _ui.get("beats", 0) + 1
@@ -982,20 +982,27 @@ def note_work(now: float, every: float = WORK_NOTE_S) -> None:
     """Remember what SprigCast and the disks have done so far (at most once every WORK_NOTE_S)."""
     if now - _work["at"] < every:
         return
+    _work["earlier"] = (_work["at"], _work["cpu"], _work["disk"])  # for a wait that began before this note
     _work.update(at=now, cpu=time.process_time(), disk=_disk_counts())
 
 
-def work_meanwhile(now: float | None = None, cpu=None, disk=None) -> str:
+def work_meanwhile(now: float | None = None, cpu=None, disk=None, since: float | None = None) -> str:
     """"; in the 12 s before, SprigCast used 0.4 s of CPU; the disks read 212 MB, wrote 3 MB and were busy 11.0 s":
     what happened since the last note (from just before the wait, to a few seconds). Empty when unknown."""
     try:
         now = time.perf_counter() if now is None else now
         cpu = time.process_time() if cpu is None else cpu
         disk = _disk_counts() if disk is None else disk
-        if _work["at"] == float("-inf"):
+        at, cpu_then, before = _work["at"], _work["cpu"], _work["disk"]
+        # The window's own wait goes on while the watch keeps noting: a 4 s wait was told with "in the 0 s
+        # before" (2026-11-28). When the newest note fell inside the wait (`since`: when it began), the one
+        # before it is the one to compare with.
+        earlier = _work.get("earlier")
+        if since is not None and at > since and earlier is not None and earlier[0] != float("-inf"):
+            at, cpu_then, before = earlier
+        if at == float("-inf"):
             return ""
-        text = f"; in the {max(0.0, now - _work['at']):.0f} s before, SprigCast used {max(0.0, cpu - _work['cpu']):.1f} s of CPU"
-        before = _work["disk"]
+        text = f"; in the {max(0.0, now - at):.0f} s before, SprigCast used {max(0.0, cpu - cpu_then):.1f} s of CPU"
         if disk is not None and before is not None:
             text += (f"; the disks read {max(0, disk[0] - before[0]) / 1e6:,.0f} MB, wrote "
                      f"{max(0, disk[1] - before[1]) / 1e6:,.0f} MB and were busy {max(0.0, disk[2] - before[2]):.1f} s")

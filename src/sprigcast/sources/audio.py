@@ -311,6 +311,7 @@ class _WasapiSource(Source):
         import soxr
 
         rescan = False
+        failed_with = None  # the last failure said in the log
         while not self._stop.is_set():
             self._restart.clear()
             if self._engine_has_it:  # the engine captures it: nothing open here until it hands it back
@@ -331,6 +332,7 @@ class _WasapiSource(Source):
                     self._restart.wait(RETRY_SECONDS)
                     continue
                 rescan = False
+                failed_with = None
                 self.status = f"capturing {str(info['name']).replace(' [Loopback]', '')}"
                 if channels > 2:
                     self.status += f" ({channels} channels mixed to stereo)"
@@ -352,7 +354,10 @@ class _WasapiSource(Source):
                     self._restart.wait(0.5)
             except Exception as exc:  # unplugged mid-open, exclusive mode, unsupported format, driver errors
                 self.status = f"error: {exc}"
-                log.info("%s: audio failed: %s", self.id, exc)
+                # Said once per reason: a PC with no microphone logged the same line every 2 s (sim PC, 2026-11-28).
+                if str(exc) != failed_with:
+                    failed_with = str(exc)
+                    log.info("%s: audio failed: %s (trying again every %g s; said once)", self.id, exc, RETRY_SECONDS)
                 rescan = True
             finally:
                 if stream is not None:
