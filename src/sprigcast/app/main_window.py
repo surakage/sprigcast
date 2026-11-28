@@ -4930,6 +4930,7 @@ class MainWindow(QMainWindow):
             self.selected_scene_id = scene_id
             self._refresh_sources()
             self._show_part_editor()
+            self._refresh_build_bar()  # the Leaves heading names what was just picked, not the pick before it
 
     def _list_let_go(self) -> None:
         """A click on the list ended without a drag: now open the row it picked."""
