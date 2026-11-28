@@ -268,3 +268,27 @@ def test_get_started_from_the_menu_goes_on_to_optimize_like_a_first_start(monkey
     window.open_getting_started = lambda: None
     MainWindow._get_started_from_menu(window)
     assert len(opened) == 1
+
+
+def test_get_started_scrolls_its_steps_on_a_screen_too_short_for_them(monkeypatch):
+    """With every row the card is 745 px tall, more than a 768-high screen has free where SprigCast doesn't draw
+    itself smaller: the steps scroll there, and Next stays on the card. A roomy screen shows them whole."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import card
+    from sprigcast.app import getting_started as gs
+
+    _app = QApplication.instance() or QApplication([])
+    d = gs.GettingStartedDialog(twitch_account=lambda: None)
+    d.live.setChecked(True)
+    d._changed()
+    whole = d.pages.height()
+    assert d.pages_scroll.height() == whole  # (the test screen has room)
+    tall = d.sizeHint().height()
+    monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1024, tall - 120))
+    d._changed()
+    assert d.pages_scroll.height() == whole - 120 and d.pages.height() == whole
+    assert d.sizeHint().height() <= tall - 120
+    d.close()

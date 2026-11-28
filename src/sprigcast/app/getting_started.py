@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -412,7 +413,16 @@ class GettingStartedDialog(QDialog):
         self.gear_page = QWidget()
         self.gear_page.setStyleSheet("background: transparent;")
         self.pages.addWidget(self.gear_page)
-        root.addWidget(self.pages)
+        # The steps scroll only where the screen is too short for the tallest one (745 px with every row: more
+        # than a 768-high screen has free outside Windows, where SprigCast doesn't draw itself smaller).
+        self.pages_scroll = QScrollArea()
+        self.pages_scroll.setWidgetResizable(True)
+        self.pages_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.pages_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.pages_scroll.setStyleSheet("QScrollArea { background: transparent; }")
+        self.pages_scroll.viewport().setStyleSheet("background: transparent")
+        self.pages_scroll.setWidget(self.pages)
+        root.addWidget(self.pages_scroll)
 
         root.addSpacing(10)
         buttons = QHBoxLayout()
@@ -682,7 +692,17 @@ class GettingStartedDialog(QDialog):
         number = steps.index(here) + 1 if here in steps else 1
         self.step.setText(f"{number} of {len(steps)}")
         here.adjustSize()
-        self.pages.setFixedHeight(here.sizeHint().height())
+        need = here.sizeHint().height()
+        self.pages.setFixedHeight(need)
+        self.pages_scroll.setFixedHeight(need)
+        self._card.layout().activate()
+        self.layout().activate()
+        from sprigcast.app.card import screen_room
+
+        room = screen_room(self)
+        around = self.sizeHint().height() - need  # the card's own parts and the shadow around it
+        if room is not None and not room.isEmpty() and need + around > room.height():
+            self.pages_scroll.setFixedHeight(max(200, room.height() - around))
         # Taller or shorter as rows come and go, never narrower: adjustSize() shrank the card (and every chip
         # with it) to its smallest width on the first pick (PC, 2026-11-19).
         self._card.layout().activate()  # the new step's rows count before the card is sized to them
