@@ -214,3 +214,35 @@ def test_a_huge_one_word_name_is_laid_out_at_once(app):
     short.resize(140, BloomTile.HEIGHT)
     first, rest = short._lines(short._text_width())
     assert first and (first + rest.rstrip("…")).startswith(first) and "Supercalifragilistic".startswith(first[:10])
+
+
+def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app, tmp_path, monkeypatch):
+    """A 1024x768 screen leaves 1008x688 inside the window's frame: Build and Live each fit in that with a
+    narrow layout (user 2026-11-28), and a wider window looks as it always did."""
+    from sprigcast.app import build_stage, live_stage
+
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        for mode in ("build", "live"):
+            w._set_mode(mode)
+            w.resize(1008, 688)
+            for _ in range(10):
+                app.processEvents()
+            assert (w.width(), w.height()) == (1008, 688), (mode, w.size(), w.minimumSizeHint())
+            assert (w.build_stage if mode == "build" else w.live_stage).narrow
+        assert w.build_stage.rail_panel.width() == build_stage.NARROW_LEFT
+        assert w.live_side.width() == live_stage.NARROW_SIDE and w.live_side.add_place.text() == "+"
+        assert w._header_is_short and "×" not in w.canvas_tabs.tabText(0)
+        assert not w.zoom_control.out.isVisibleTo(w.zoom_control)
+        for mode in ("live", "build"):  # a stage hears of the new size when it is the one showing
+            w._set_mode(mode)
+            w.resize(1440, 860)
+            for _ in range(10):
+                app.processEvents()
+            assert not (w.build_stage if mode == "build" else w.live_stage).narrow
+        assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == "+ Add"
+        assert not w._header_is_short and "×" in w.canvas_tabs.tabText(0)
+        assert w.zoom_control.out.isVisibleTo(w.zoom_control)
+    finally:
+        w.close()
