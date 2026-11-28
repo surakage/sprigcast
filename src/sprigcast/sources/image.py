@@ -75,6 +75,7 @@ def image_size(path: Path) -> tuple[int, int] | None:
 MOST_PIXELS = 4096 * 4096  # 67 MB as RGBA; a 4K canvas is 8.3 million pixels
 REFUSE_PIXELS = 100_000_000
 _refused: set[str] = set()  # said once per file
+_missing_said: set[tuple[str, str]] = set()  # (path, reason): said once
 
 
 def fit_pixels(width: int, height: int) -> tuple[int, int]:
@@ -178,6 +179,31 @@ class ImageSource(Source):
 
             self._decoding = workers.picture(load_rgba, self._path(), name="picture decode")
 
+    def why_missing(self) -> str:
+        """Why the picture can't be shown, as the Sources list and the Control API word it."""
+        name = str(self.settings.get("path", "") or "").strip()
+        if not name:
+            return "no picture picked"
+        path = self._path()
+        if not path.is_file():
+            return "file not found"
+        size = image_size(path)
+        if size is not None and size[0] * size[1] > REFUSE_PIXELS:
+            return f"too large to load ({size[0]:,} x {size[1]:,}): use a copy under 10,000 pixels a side"
+        return "can't be read as a picture"
+
+    def _say_missing(self) -> None:
+        """The reason goes in the source's state, and in the log once per file and reason: a 12,000 x 12,000
+        picture showed the checker with state "ok" and nothing in the log (sim PC, 2026-11-28)."""
+        self.status = why = self.why_missing()
+        said = (str(self.settings.get("path", "")), why)
+        if said not in _missing_said:
+            _missing_said.add(said)
+            import logging
+
+            logging.getLogger(__name__).warning("picture source %s shows the missing-picture pattern: %s",
+                                                self.id, why)
+
     def sleep(self) -> None:
         self._decoding = None  # a decode still running is let go when it ends
 
@@ -209,7 +235,10 @@ class ImageSource(Source):
             frame = load_rgba(self._path())
         self._pending = False
         if frame is None:
+            self._say_missing()
             frame = _missing()
+        else:
+            self.status = "ok"
         shape = (frame.shape[1], frame.shape[0])
         if fit_pixels(*self._size) != shape:  # (a picture held smaller keeps its own size: its place in the bloom)
             self._size = shape

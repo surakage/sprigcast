@@ -53,3 +53,89 @@ def test_the_start_line_names_the_encoder_used_and_its_own_preset():
     card = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(codec="h264_nvenc"))])
     assert "preset p2" in recording_start_words(card, settings)
     assert "encoder unknown" in recording_start_words(SimpleNamespace(recorders=[]), settings)
+    # The files' real sizes, and the canvas's own when the file is smaller (Dew, build 20: "size canvas" for 720p files).
+    both = SimpleNamespace(recorders=[
+        ("horizontal", SimpleNamespace(codec="h264_nvenc", width=1920, height=1080, out_width=1280, out_height=720)),
+        ("vertical", SimpleNamespace(codec="h264_nvenc", width=720, height=1280, out_width=720, out_height=1280))])
+    assert "size 1280x720 (canvas 1920x1080) and 720x1280, encoder" in recording_start_words(both, settings)
+
+
+def test_a_recording_missing_frames_says_so_once_over_the_window(monkeypatch):
+    """In Build only the timer showed while 28% of a recording went missing (sim PC, 2026-11-28)."""
+
+
+def test_a_recording_that_gets_no_picture_tells_the_streamer_once(monkeypatch):
+    """Ten minutes of a recording wrote nothing; the timer counted and only the log said so (sim PC, 2026-11-28)."""
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6.QtWidgets")
+    import types
+
+    from sprigcast.app import main_window
+
+    said, side = [], []
+    recorder = types.SimpleNamespace(codec="libx264")
+    session = types.SimpleNamespace(errors=[], elapsed=47.0, recorders=[("horizontal", recorder)], dropped=71,
+                                    eased=322, missed=376, short_share=lambda: 0.28, missed_share=lambda: 0.27)
+    w = types.SimpleNamespace(
+        recording=session, _space_watch=None,
+        live_panel=types.SimpleNamespace(set_recording=lambda text: None),
+        mode_clock=types.SimpleNamespace(setToolTip=lambda text: None),
+        _side_status=lambda *a: side.append(a), _warn_note=lambda text, ms: said.append(text))
+    main_window.MainWindow._refresh_recording_status(w)
+    main_window.MainWindow._refresh_recording_status(w)
+    assert len(said) == 1 and "393 frames left out" in said[0] and "376 frames not drawn in time" in said[0]
+    assert len(side) == 2 and side[0][3] is True
+    w.recording = types.SimpleNamespace(**{**vars(session), "short_share": lambda: 0.0, "missed_share": lambda: 0.0,
+                                           "dropped": 0})
+    main_window.MainWindow._refresh_recording_status(w)
+    assert len(said) == 1  # a recording that keeps up says nothing
+
+
+    said, refreshed = [], []
+    whys = iter(["no frames arrive", "no frames arrive (still, after 12 s)", "no frames arrive (still, after 22 s)"])
+    enc = types.SimpleNamespace(encode_seconds=0.0, stalls=1, check_flow=lambda now: next(whys),
+                                path=types.SimpleNamespace(name="replay-horizontal.mkv"))
+    w = types.SimpleNamespace(recording=types.SimpleNamespace(recorders=[("horizontal", enc)]), replay=None,
+                              engine=types.SimpleNamespace(refresh_outputs=lambda: refreshed.append(1)),
+                              _warn_note=lambda text, ms: said.append(text))
+    w._say_no_frames = lambda *a: main_window.MainWindow._say_no_frames(w, *a)
+    main_window.MainWindow._watch_flow(w, None)
+    assert said == [] and len(refreshed) == 1  # the first try to put it right comes first
+    main_window.MainWindow._watch_flow(w, None)
+    main_window.MainWindow._watch_flow(w, None)
+    assert len(said) == 1 and said[0].startswith("Your recording is getting no picture (nothing is being saved).")
+
+
+def test_the_missing_share_comes_from_what_was_really_written():
+    """A stop line said "39% of the recording is missing" for a file holding 423 of about 2,760 frames: the counts
+    overlap and each misses some, so the share is taken from the frames written (sim PC, 2026-11-28)."""
+    from pathlib import Path
+
+    from sprigcast.output.shared import SharedRecording
+
+    encoder = SimpleNamespace(fps=60, dropped=0, eased=0, gaps=0, error=None, frames=500)  # (already running: clips)
+    session = SharedRecording(SimpleNamespace(engine=SimpleNamespace(late_ticks=0)), [("horizontal", encoder)],
+                              [Path("a.mkv")])
+    session.started_at -= 46
+    encoder.frames, encoder.dropped, encoder.eased = 923, 97, 1002
+    assert 0.39 < session.short_share() < 0.41  # what the old line said
+    assert 0.84 < session.missing_share() < 0.86  # what the file is really short of
+    encoder.frames = 500 + 46 * 60 + 30
+    assert session.missing_share() == 0.0
+
+
+def test_a_recording_started_before_the_restart_is_told_the_new_canvas_waits(monkeypatch):
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6.QtWidgets")
+    import types
+
+    from sprigcast.app import main_window, settings_window
+
+    said = []
+    w = types.SimpleNamespace(_warn_note=lambda text, ms: said.append(text))
+    monkeypatch.setattr(settings_window, "pending_video", lambda: {})
+    main_window.MainWindow._remind_pending_video(w, "recording")
+    assert said == []
+    monkeypatch.setattr(settings_window, "pending_video", lambda: {"horizontal": {"fps": 30}})
+    main_window.MainWindow._remind_pending_video(w, "recording")
+    assert len(said) == 1 and said[0].startswith("Your new canvas settings start after a restart (this recording")

@@ -405,7 +405,14 @@ def recording_start_words(session, settings) -> str:
     codec = getattr(recorders[0][1], "codec", "") if recorders else ""
     enc = settings.encoder
     preset = enc.x264_preset if codec == "libx264" else enc.preset
-    size = f"{settings.short_side}p" if settings.short_side else "canvas"
+    # The files' real sizes: "size canvas" hid that a 1920x1080 canvas set to send 720p records 1280x720 (2026-11-28).
+    sizes = []
+    for _, rec in recorders:
+        out = (getattr(rec, "out_width", 0), getattr(rec, "out_height", 0))
+        if all(out):
+            full = (getattr(rec, "width", 0), getattr(rec, "height", 0))
+            sizes.append(f"{out[0]}x{out[1]}" + (f" (canvas {full[0]}x{full[1]})" if all(full) and full != out else ""))
+    size = " and ".join(sizes) or (f"{settings.short_side}p" if settings.short_side else "each canvas's output size")
     return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
             f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset})")
 
@@ -6949,6 +6956,19 @@ class MainWindow(QMainWindow):
         else:
             self._stop_recording()
 
+    def _remind_pending_video(self, what: str) -> None:
+        """A canvas size or frame rate picked in Optimize or Settings starts at the next start of SprigCast. A
+        recording or stream begun before that still uses the old, heavier one: say so (a light PC recorded at
+        1920x1080, 60 a second right after Optimize had picked 30, and lost most of its frames; sim PC,
+        2026-11-28)."""
+        from sprigcast.app.settings_window import pending_video
+
+        if not pending_video():
+            return
+        log.info("%s started with canvas changes still waiting for a restart", what)
+        self._warn_note(f"Your new canvas settings start after a restart (this {what} uses the old ones). Stop, "
+                        "then restart SprigCast from Settings to use them.", 15000)
+
     def _start_recording(self, remote: bool = False, force: bool = False) -> dict:
         """Start recording. From an app (remote) nothing waits on a pop-up: a problem or the low-space warning
         comes back in the answer ({"problem"} / {"warnings"}), and force records anyway."""
@@ -7002,6 +7022,7 @@ class MainWindow(QMainWindow):
         if space:
             log.warning("recording: %s", space)
             self.statusBar().showMessage(space, 20000)
+        self._remind_pending_video("recording")
         return {"started": True, "warnings": warnings}
 
     # Replay buffer ---------------------------------------------------------------------
@@ -7239,12 +7260,14 @@ class MainWindow(QMainWindow):
 
         eased = int(getattr(session, "eased", 0))
         missed = int(getattr(session, "missed", 0))
-        log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s; memory: %s",
+        missing = float(getattr(session, "missing_share", lambda: 0.0)())
+        log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s%s; memory: %s",
                         session.elapsed, names or "no files", session.dropped,
-                        f", {eased} left out while the encoder was behind ({session.short_share():.0%} of the "
-                        "recording is missing)" if eased else "",
-                        f", {missed} not drawn in time (this PC drew slower than the frame rate; where the "
-                        "encoder was behind too, these are the same missing frames, not more)" if missed else "",
+                        f", {eased} left out while the encoder was behind" if eased else "",
+                        f", {missed} not drawn in time (this PC drew slower than the frame rate; these counts "
+                        "overlap)" if missed else "",
+                        f"; about {missing:.0%} of the recording's frames are missing from the file"
+                        if missing >= 0.01 and (eased or missed or session.dropped) else "",
                         f"; errors: {errors}" if errors else "")
         self._rest_soon()
         from sprigcast.output.naming import finish_later
@@ -7282,6 +7305,14 @@ class MainWindow(QMainWindow):
             # The PC draws slower than the frame rate: the file is the right length but not as smooth.
             notes.append(f"{session.missed} frames not drawn in time: this PC is behind")
         warn = bool(notes)
+        if notes and getattr(self, "_rec_note_for", None) is not session:
+            # Said once per recording as a note over the window, in every mode: the running count sits in Live's
+            # side column, and in Build only the timer showed while 28% of a recording went missing (sim PC,
+            # 2026-11-28).
+            self._rec_note_for = session
+            log.warning("recording: %s", "; ".join(notes))
+            self._warn_note("This recording is missing frames (your PC is behind). " + "; ".join(notes)
+                            + ". A smaller size or a lower frame rate in Settings helps.", 12000)
         watch = getattr(self, "_space_watch", None)
         if watch is not None:
             if seconds % 15 == 0 and seconds != getattr(self, "_space_checked", -1):  # a disk check every 15 s
@@ -7596,6 +7627,7 @@ class MainWindow(QMainWindow):
         self._refresh_stream_status()
         self._record_with_stream()
         self._replay_with_stream()
+        self._remind_pending_video("stream")
         return {"started": True, "warnings": warnings}
 
     def _replay_with_stream(self) -> None:
@@ -9065,6 +9097,23 @@ class MainWindow(QMainWindow):
                 refresh = getattr(self.engine, "refresh_outputs", None)
                 if refresh is not None:
                     refresh()
+            self._say_no_frames(enc, kind, why, streamers)
+
+    def _say_no_frames(self, enc, kind: str, why: str, streamers) -> None:
+        """Tell the streamer, once per stall, when it has gone on past the first try to put it right: a recording
+        ran ten minutes writing nothing, with the timer counting and only the log saying so (sim PC, 2026-11-28)."""
+        if "still, after" not in why or getattr(enc, "_no_frames_said", None) == enc.stalls:
+            return
+        recording = any(enc is e for _, e in getattr(self.recording, "recorders", None) or [])
+        streaming = any(enc is (getattr(st, "shared", None) or st) for _, st in streamers or [])
+        if not (recording or streaming):
+            return  # the Clip button's buffer: the log has it
+        enc._no_frames_said = enc.stalls
+        what = "recording and stream" if recording and streaming else "recording" if recording else "stream"
+        doing = "saved or sent" if recording and streaming else "saved" if recording else "sent"
+        self._warn_note(f"Your {what} is getting no picture (nothing is being {doing}). Stop it and start it "
+                        "again. If it keeps happening, restart SprigCast and send us a report from the Help menu.",
+                        30000)
 
     def _watch_encoders(self) -> None:
         """Every meter tick: is each running encoder keeping up? (Garden check offers a lighter one if not.)"""
