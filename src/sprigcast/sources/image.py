@@ -68,12 +68,54 @@ def image_size(path: Path) -> tuple[int, int] | None:
         return None
 
 
-def load_rgba(path: Path) -> np.ndarray | None:
-    """The picture as H x W x 4 RGBA bytes, or None if it can't be read."""
-    try:
-        from PySide6.QtGui import QImage
+# A huge picture is held at a size a PC can carry. A 12,000 x 12,000 PNG took 1.9 GB while it was decoded and
+# kept 600 MB, and SprigCast was ended for memory on a 2.3 GB PC (sim PC, 2026-11-28). Above MOST_PIXELS it is
+# scaled down as it is read (it still fills the same place in the bloom: the source keeps the file's own size);
+# above REFUSE_PIXELS it isn't read at all, because even reading it once needs more than a small PC has.
+MOST_PIXELS = 4096 * 4096  # 67 MB as RGBA; a 4K canvas is 8.3 million pixels
+REFUSE_PIXELS = 100_000_000
+_refused: set[str] = set()  # said once per file
 
-        image = _reader(path).read()
+
+def fit_pixels(width: int, height: int) -> tuple[int, int]:
+    """The size a picture of width x height is held at: its own, or scaled to MOST_PIXELS with its shape."""
+    if width <= 0 or height <= 0 or width * height <= MOST_PIXELS:
+        return width, height
+    scale = (MOST_PIXELS / (width * height)) ** 0.5
+    return max(1, int(width * scale)), max(1, int(height * scale))
+
+
+def too_large(path: Path, size: tuple[int, int] | None) -> bool:
+    """Whether the picture is past REFUSE_PIXELS; the log says so once, with what to do."""
+    if size is None or size[0] * size[1] <= REFUSE_PIXELS:
+        return False
+    if str(path) not in _refused:
+        _refused.add(str(path))
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "picture %s is %d x %d (%d megapixels): too large to load. Save a copy under 10,000 pixels a side "
+            "and use that", path.name, size[0], size[1], size[0] * size[1] // 1_000_000)
+    return True
+
+
+def load_rgba(path: Path) -> np.ndarray | None:
+    """The picture as H x W x 4 RGBA bytes (scaled to MOST_PIXELS if it is larger), or None if it can't be read
+    or is too large to load."""
+    size = image_size(path)
+    if too_large(path, size):
+        return None
+    held = fit_pixels(*size) if size is not None else None
+    scaled = held is not None and held != size
+    try:
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QImage, QImageIOHandler
+
+        reader = _reader(path)
+        if scaled:
+            turned = reader.transformation() & QImageIOHandler.Transformation.TransformationRotate90
+            reader.setScaledSize(QSize(held[1], held[0]) if turned else QSize(*held))  # in the file's own turn
+        image = reader.read()
         if not image.isNull():
             image = image.convertToFormat(QImage.Format.Format_RGBA8888)
             w, h = image.width(), image.height()
@@ -85,6 +127,9 @@ def load_rgba(path: Path) -> np.ndarray | None:
         from PIL import Image  # formats Qt has no plugin for
 
         with Image.open(path) as img:
+            if scaled:
+                img.draft("RGB", held)  # a JPEG is decoded smaller to begin with
+                img = img.resize(held)
             return np.asarray(img.convert("RGBA"), dtype=np.uint8).copy()
     except (ImportError, OSError, ValueError):
         return None
@@ -165,5 +210,7 @@ class ImageSource(Source):
         self._pending = False
         if frame is None:
             frame = _missing()
-        self._size = (frame.shape[1], frame.shape[0])
+        shape = (frame.shape[1], frame.shape[0])
+        if fit_pixels(*self._size) != shape:  # (a picture held smaller keeps its own size: its place in the bloom)
+            self._size = shape
         return frame  # the GPU texture keeps the pixels; no copy stays in RAM
