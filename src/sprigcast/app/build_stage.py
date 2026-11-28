@@ -456,7 +456,7 @@ class InsideDelegate(QStyledItemDelegate):
         font.setWeight(QFont.Weight.DemiBold if sprig or selected else QFont.Weight.Normal)
         p.setFont(font)
         metrics = QFontMetrics(font)
-        kind = index.data(ROLE_KIND) or ("scene" if sprig else "")
+        kind = index.data(ROLE_KIND) or ("nested" if sprig else "")
         if kind:
             paint_kind_icon(p, QRectF(x, top.center().y() - ICON / 2, ICON, ICON), kind, index.data(ROLE_SWATCH),
                             selected, sprig=sprig)
@@ -493,7 +493,7 @@ class InsideDelegate(QStyledItemDelegate):
             p.setPen(QPen(QColor(theme.EDGE_STRONG), 2))
             p.drawLine(int(indent), int(y), int(indent), int(y + CHILD_H))
             tx = indent + 12
-            child_kind = look[0] if look else ("scene" if child_sprig else "")
+            child_kind = look[0] if look else ("nested" if child_sprig else "")
             if child_kind:  # what each thing inside is, at a glance
                 paint_kind_icon(p, QRectF(tx, y + CHILD_H / 2 - 9, 18, 18), child_kind, look[1] if len(look) > 1 else None,
                                 selected, sprig=child_sprig)

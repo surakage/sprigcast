@@ -242,7 +242,7 @@ def test_a_sprigs_icon_follows_its_leaves(tmp_path, monkeypatch):
 
         assert icon_kind() == "empty"
         w._add_item(SourceConfig(id="cam", kind="camera", name="Facecam", settings={"name": "Facecam", "path": ""}))
-        assert icon_kind() == "camera"
+        assert icon_kind() == "nested"  # every sprig wears the one sprig icon (user 2026-11-28), not its leaf's
         w.source_list.setCurrentRow(0)
         w._remove_item()
         assert icon_kind() == "empty"
