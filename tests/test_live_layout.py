@@ -265,3 +265,17 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
         assert w.zoom_control.out.isVisibleTo(w.zoom_control)
     finally:
         w.close()
+
+
+def test_a_projector_keeps_its_picture_with_the_previews_off():
+    """User 2026-11-28: "when preview is set to be off when live the projector freezes"."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import watched_with_preview_off
+
+    previews = {"horizontal": object(), "vertical": object()}
+    watched = frozenset({"horizontal", "vertical", "next:horizontal", "part"})
+    assert watched_with_preview_off(watched, previews, []) == {"part"}
+    canvas = SimpleNamespace(canvas_id="horizontal", view=None)  # a projector of the canvas
+    bloom = SimpleNamespace(canvas_id="vertical", view="projector-1")  # one of a bloom: its own view, not the canvas
+    assert watched_with_preview_off(watched, previews, [canvas, bloom]) == {"horizontal", "part"}

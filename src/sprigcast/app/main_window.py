@@ -431,6 +431,14 @@ RECORD_SHORT_SAY = 0.02  # this share of a recording left out by a busy encoder 
 RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time is said while recording
 
 
+def watched_with_preview_off(watched, previews, projectors) -> frozenset:
+    """The pictures the engine still copies back with the previews off: none for the window's own previews, but a
+    projector of a canvas keeps its canvas's picture. It was dropped with the preview's (same key, the canvas id),
+    so a projector froze as soon as the stream started with Preview while live: Off (user 2026-11-28)."""
+    projected = {p.canvas_id for p in projectors if p.view is None}
+    return frozenset(k for k in watched if k in projected or (k not in previews and not k.startswith("next:")))
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
@@ -3616,7 +3624,7 @@ class MainWindow(QMainWindow):
                 preview.update()
         watched = self._watched_previews()
         if off:  # Preview while live: Off. Projectors still draw (they're what you asked to see).
-            watched = frozenset(k for k in watched if k not in self.previews and not k.startswith("next:"))
+            watched = watched_with_preview_off(watched, self.previews, self.projectors)
         if watched != self.engine.previews:
             self.engine.previews = watched
         # Measured four times a second, not on every poll: it asks Qt for each preview's size and screen scale
