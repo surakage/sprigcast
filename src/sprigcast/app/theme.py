@@ -17,15 +17,16 @@ from PySide6.QtWidgets import QApplication
 
 # Night Canopy: near-neutral deep greens, hairline edges, one green accent for actions and
 # selection, and pink kept for the things that matter on stream: Live and Recording.
-BG = "#0e1311"  # window background
+BG = "#0a0e0c"  # window background (deeper than the cards on it, so each card stands off it: user 2026-11-28)
 CHROME = "#0b0f0d"  # menu bar, toolbars, status bar and wells (meters, text boxes)
-PANEL = "#151c19"  # docks, lists, cards and pop-ups
-RAISED = "#1c2420"  # buttons
+PANEL = "#161e1a"  # docks, lists, cards and pop-ups
+RAISED = "#212b26"  # buttons, and a card on a card (a sound strip)
 RAISED_HOVER = "#232d28"
 PRESSED = "#18201c"
 CARD = "#19221e"  # a soft card on a pop-up (pop-ups are PANEL)
 EDGE = "#1f2825"  # hairline borders
 EDGE_STRONG = "#2b3631"  # borders that must read (inputs, pop-up frames)
+CARD_EDGE = "#34423b"  # the edge every card on the main window wears, so cards never blend into one
 HIGHLIGHT = "#28322d"  # the faint lit top edge on raised things
 TEXT = "#e6ede8"
 TEXT_BRIGHT = "#f2f7f3"
@@ -103,10 +104,22 @@ TYPE_COLOR_NAMES: dict[str, dict[str, str]] = {  # what each swatch is called un
 }
 
 
-def type_colors(preset: str | None = None) -> dict[str, str]:
-    """Sound type colors for a color preset (default: the one this run is drawn with)."""
+_TYPE_COLORS: dict[tuple[str, str], dict[str, str]] = {}
+
+
+def type_colors(preset: str | None = None, theme_name: str | None = None) -> dict[str, str]:
+    """Sound type colors for a color preset and a theme (default: the ones this run is drawn with). A light theme
+    gets them deeper, hue kept: made for dark cards, they were too pale to read on a near-white one."""
     preset = colors_in_use if preset is None else preset
-    return dict(TYPE_COLOR_SETS.get(preset, TYPE_COLOR_SETS["default"]))
+    theme_name = theme_in_use if theme_name is None else theme_name
+    key = (preset, theme_name)
+    if key not in _TYPE_COLORS:
+        colors = dict(TYPE_COLOR_SETS.get(preset, TYPE_COLOR_SETS["default"]))
+        if mode_of(theme_name) == "light":
+            on = palette(theme_name, preset)["RAISED_HOVER"]  # the deepest surface they are drawn on
+            colors = {name: deepened(color, on, 3.2) for name, color in colors.items()}
+        _TYPE_COLORS[key] = colors
+    return dict(_TYPE_COLORS[key])
 
 
 def type_color_names(preset: str | None = None) -> dict[str, str]:
@@ -155,14 +168,29 @@ THEMES = {
     "orchid": "Dusk Orchid",
     "autumn": "Autumn Leaf",
     "stone": "River Stone",
+    "morning": "Morning Canopy",
+    "clearpond": "Clear Pond",
+    "spring": "Spring Orchid",
+    "meadow": "Golden Meadow",
+    "pale": "Pale Stone",
     "system": "System (Windows default)",
 }
+# The light themes: each its own theme with its own name, drawn pale with dark text. A theme is in one mode only.
+# Which list a theme is in (Settings → Appearance → Light / Dark); the ones not named are dark. Windows' own look is
+# pale grey, so "system" is listed with the light ones.
+THEME_MODES = {"morning": "light", "clearpond": "light", "spring": "light", "meadow": "light", "pale": "light",
+               "system": "light"}
 THEME_LOOKS: dict[str, dict[str, tuple[float, float] | None]] = {
     "slothbloom": {"neutral": None, "accent": None},
     "moonlit": {"neutral": (218.0, 1.6), "accent": (190.0, 1.2)},  # deep blue water, an aqua accent
     "orchid": {"neutral": (266.0, 1.5), "accent": (262.0, 1.4)},  # dusk violet, a lavender accent
     "autumn": {"neutral": (26.0, 1.3), "accent": (32.0, 1.5)},  # warm bark, an amber accent
     "stone": {"neutral": (215.0, 0.3), "accent": None},  # near-grey stone, Night Canopy's green accent
+    "morning": {"neutral": None, "accent": None},  # pale greens, a deep green accent
+    "clearpond": {"neutral": (212.0, 1.4), "accent": (200.0, 1.2)},  # pale blue water, a deep blue accent
+    "spring": {"neutral": (270.0, 1.3), "accent": (268.0, 1.3)},  # pale lilac, a violet accent
+    "meadow": {"neutral": (40.0, 1.3), "accent": (30.0, 1.5)},  # warm cream, an amber accent
+    "pale": {"neutral": (215.0, 0.3), "accent": None},  # quiet pale greys, a deep green accent
 }
 THEME_ABOUT = {
     "slothbloom": "Deep greens, a green accent",
@@ -170,6 +198,11 @@ THEME_ABOUT = {
     "orchid": "Dusk violets, a lavender accent",
     "autumn": "Warm bark, an amber accent",
     "stone": "Quiet greys, a green accent",
+    "morning": "Pale greens, a deep green accent",
+    "clearpond": "Pale blues, a deep blue accent",
+    "spring": "Pale lilacs, a violet accent",
+    "meadow": "Warm creams, an amber accent",
+    "pale": "Pale greys, a deep green accent",
 }
 
 
@@ -214,6 +247,50 @@ def tint(color: str, look: dict[str, tuple[float, float] | None]) -> str:
     return out
 
 
+MODES = {"dark": "Dark", "light": "Light"}  # Appearance's switch: each mode has its own themes, never shared
+LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE")  # Live's pink is the same in every theme and mode
+
+
+def mode_of(theme_name: str) -> str:
+    """ "light" or "dark": the list a theme belongs to."""
+    return THEME_MODES.get(theme_name, "dark")
+
+
+# Light mode's surfaces, by how light each is (its hue stays the theme's): a tinted window, near-white cards on
+# it, and edges dark enough to see, so no two neighbours blend into one (user 2026-11-28).
+LIGHT_SURFACES = {"BG": 0.875, "CHROME": 0.93, "PANEL": 0.975, "CARD": 0.945, "RAISED": 0.915, "RAISED_HOVER": 0.88,
+                  "PRESSED": 0.895, "SECTION": 0.96, "FIELD": 0.99, "EDGE": 0.84, "EDGE_STRONG": 0.74,
+                  "CARD_EDGE": 0.70, "SECTION_EDGE": 0.72, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
+
+
+def in_light(name: str, color: str) -> str:
+    """A dark theme's color, by name, as the light mode draws it."""
+    import colorsys
+
+    if name in LIGHT_KEEPS:
+        return color
+    if name in LIGHT_SURFACES and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
+        hue, _light, sat = colorsys.rgb_to_hls(*_rgb(color))
+        return "#%02x%02x%02x" % tuple(round(c * 255) for c in
+                                       colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], min(1.0, sat * 1.6)))
+    return daylight(color)
+
+
+def daylight(color: str) -> str:
+    """A dark theme's color for the light mode: same hue, its lightness turned over (deep surfaces become pale
+    ones, pale text becomes dark text), a little less so at the ends so white isn't glaring and text isn't
+    pure black."""
+    import colorsys
+
+    if not (isinstance(color, str) and len(color) == 7 and color.startswith("#")):
+        return color
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(color))
+    turned = 0.06 + (1.0 - light) * 0.91
+    if sat >= 0.25 and 0.3 < light < 0.8:  # accents and marks: deeper, so they read on a pale surface
+        turned = min(turned, 0.36)
+    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, turned, min(1.0, sat * 0.9)))
+
+
 def chosen_theme() -> str:
     if os.environ.get("SPRIGCAST_THEME", "").lower() == "system":
         return "system"
@@ -234,17 +311,86 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     what this run is drawn with)."""
     look = THEME_LOOKS.get(theme_name) or THEME_LOOKS["slothbloom"]
     colors = {**_NIGHT_CANOPY, **PRESET_COLORS.get(preset, {})}
-    return {name: tint(value, look) for name, value in colors.items()}
+    out = {name: tint(value, look) for name, value in colors.items()}
+    if mode_of(theme_name) == "light":
+        out = readable_in_light({name: in_light(name, value) for name, value in out.items()})
+    return out
+
+
+# Light mode: (what is read, what it is read on, the least contrast). Text reads at 4.5 or better and an edge that
+# marks a field at 3 (WCAG's own lines), whatever the theme's hue: yellow and green are far brighter than blue or
+# purple at one lightness, so turning the lightness over alone left Morning Canopy's button text at 3.5.
+LIGHT_READS = (("MUTED", "RAISED", 4.5), ("MUTED", "BG", 4.5), ("LABEL", "BG", 7.0), ("WARN", "RAISED", 4.5),
+               ("BAD", "RAISED", 4.5), ("INFO", "RAISED", 4.5), ("ACCENT", "RAISED", 4.5), ("ACCENT_HOVER", "RAISED", 5.0),
+               ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 7.0), ("FIELD_EDGE", "SECTION", 3.0),
+               ("FIELD_EDGE", "FIELD", 3.0), ("BUTTON_EDGE", "PANEL", 2.2), ("CARD_EDGE", "PANEL", 1.9),
+               ("CARD_EDGE", "BG", 1.5))
+LIGHT_ACCENT = 0.48  # the accent's lightness in light mode before LIGHT_READS deepens it: a color, never near black
+
+
+def deepened(color: str, on: str, least: float) -> str:
+    """`color` made darker, hue kept, until it reads on `on` with at least `least` contrast."""
+    import colorsys
+
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(color))
+    for _ in range(60):
+        if contrast(color, on) >= least or light <= 0.02:
+            break
+        light = max(0.0, light - 0.01)
+        color = "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
+    return color
+
+
+_INKS: dict[tuple[str, str, float], str] = {}
+
+
+def ink_on(color: str, on: str, least: float = 3.0) -> str:
+    """A fixed color (a leaf kind's, a sound type's, a folder's) as it is drawn on `on` in this run: itself in a
+    dark theme; in a light one deep enough to read there, hue kept. Worked out once per pair."""
+    if mode_in_use != "light":
+        return color
+    key = (color, on, least)
+    if key not in _INKS:
+        _INKS[key] = deepened(color, on, least)
+    return _INKS[key]
+
+
+def readable_in_light(colors: dict[str, str]) -> dict[str, str]:
+    """A light palette with every pair in LIGHT_READS readable; the big buttons' text is white on the accent."""
+    import colorsys
+
+    out = dict(colors)
+    for name in ("ACCENT", "ACCENT_HOVER", "ACCENT_DARK"):
+        if name in out:
+            hue, _light, sat = colorsys.rgb_to_hls(*_rgb(out[name]))
+            out[name] = "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(
+                hue, LIGHT_ACCENT - (0.04 if name == "ACCENT_HOVER" else 0.0), max(sat, 0.5)))
+    for name, on, least in LIGHT_READS:
+        if name in out and on in out:
+            out[name] = deepened(out[name], out[on], least)
+    if "ACCENT_TEXT" in out:
+        out["ACCENT_TEXT"] = "#ffffff"
+        out["ACCENT"] = deepened(out["ACCENT"], "#ffffff", 4.6)
+        out["ACCENT_HOVER"] = deepened(out.get("ACCENT_HOVER", out["ACCENT"]), "#ffffff", 5.2)
+    return out
 
 
 def _themed(name: str, color: str) -> str:
     """A color named further down this file, written in Night Canopy's greens: in the theme this run uses."""
     _NIGHT_CANOPY[name] = color
-    return tint(color, THEME_LOOKS[theme_in_use])
+    out = tint(color, THEME_LOOKS[theme_in_use])
+    if mode_in_use != "light":
+        return out
+    out = in_light(name, out)
+    for read, on, least in LIGHT_READS:  # the same floor as the palette's own names
+        if read == name and on in globals():
+            out = deepened(out, globals()[on], least)
+    return out
 
 
 _chosen = chosen_theme()
 theme_in_use = _chosen if _chosen in THEME_LOOKS else "slothbloom"  # the colors this run is drawn with
+mode_in_use = mode_of(theme_in_use)
 colors_in_use = chosen_colors()  # what this run is drawn with (Settings compares it to what's saved)
 text_size_in_use: str | None = None  # set when the theme is first applied
 globals().update(palette(theme_in_use, colors_in_use))

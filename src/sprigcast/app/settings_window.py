@@ -1068,6 +1068,13 @@ class SettingsWindow(QDialog):
         self.theme.setCurrentIndex(max(0, self.theme.findData(chosen_theme())))
         self.theme.hide()
         box.addWidget(self.theme)
+        # Dark or Light: each has its own themes, and only that list shows (user 2026-11-28).
+        self.theme_mode = Segmented(list(theme.MODES.items()), theme.mode_of(self.theme.currentData()))
+        mode_row = QHBoxLayout()
+        mode_row.setContentsMargins(0, 0, 0, 0)
+        mode_row.addWidget(self.theme_mode)
+        mode_row.addStretch(1)
+        box.addLayout(mode_row)
         tiles = QGridLayout()
         tiles.setContentsMargins(0, 0, 0, 0)
         tiles.setSpacing(10)
@@ -1076,16 +1083,33 @@ class SettingsWindow(QDialog):
             tile = ThemeTile(key, label, theme.chosen_colors())
             tile.setChecked(key == self.theme.currentData())
             tile.clicked.connect(lambda _=False, k=key: self.theme.setCurrentIndex(self.theme.findData(k)))
-            tiles.addWidget(tile, i // 6, i % 6)
             self.theme_tiles[key] = tile
         for column in range(6):
             tiles.setColumnStretch(column, 1)
         box.addLayout(tiles)
+        last_in: dict[str, str] = {theme.mode_of(self.theme.currentData()): self.theme.currentData()}
+
+        def show_mode(mode: str, pick: bool = True) -> None:
+            shown = [key for key in self.theme_tiles if theme.mode_of(key) == mode]
+            for tile in self.theme_tiles.values():
+                tiles.removeWidget(tile)
+                tile.hide()
+            for i, key in enumerate(shown):
+                tiles.addWidget(self.theme_tiles[key], i // 6, i % 6)
+                self.theme_tiles[key].show()
+            if pick and theme.mode_of(self.theme.currentData()) != mode:  # the theme last picked in this mode
+                self.theme.setCurrentIndex(self.theme.findData(last_in.get(mode, shown[0])))
+
+        show_mode(self.theme_mode.value() or "dark", pick=False)
+        self.theme_mode.picked.connect(show_mode)
+        self.theme.currentIndexChanged.connect(  # coming back to a mode brings back the theme last picked in it
+            lambda *_: last_in.__setitem__(theme.mode_of(self.theme.currentData()), self.theme.currentData()))
         self.color_preview = LookPreview(self.theme.currentData(), theme.chosen_colors(), theme.chosen_text_size())
         box.addWidget(self.color_preview)
 
         def theme_picked() -> None:
             key = self.theme.currentData()
+            last_in[theme.mode_of(key)] = key
             for name, tile in self.theme_tiles.items():
                 tile.setChecked(name == key)
             self.color_preview.show_theme(key)

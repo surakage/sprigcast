@@ -86,7 +86,7 @@ def _card(name: str) -> QFrame:
     """A rounded panel card, like the canvas's."""
     card = QFrame()
     card.setObjectName(name)
-    card.setStyleSheet(f"#{name} {{ background: {theme.PANEL}; border: none; border-radius: 24px; }}")
+    card.setStyleSheet(f"#{name} {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 24px; }}")
     return card
 
 
@@ -124,11 +124,11 @@ class BuildStage(QWidget):
         bar.hide()  # Build's top bar says where you are now (the shape tabs); the list shows the bloom
         self.card = QFrame()
         self.card.setObjectName("buildCard")
-        self.card.setStyleSheet(f"#buildCard {{ background: {theme.PANEL}; border: none; border-radius: 28px; }}"
+        self.card.setStyleSheet(f"#buildCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 28px; }}"
                                 "#buildCard QSplitter::handle { background: transparent; }")
         self.card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(14, 14, 14, 14)
+        card_layout.setContentsMargins(13, 13, 13, 13)  # with the card's 1 px edge: 14 as before
         self.card_slot = card_layout
         middle.addWidget(self.card, 1)
         self.below_card = middle  # Sound's strips go under the canvas
@@ -256,7 +256,7 @@ def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
     p.setPen(QPen(_mix(tint, under, 0.42), 1))
     p.setBrush(glow)
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
-    ink = tint
+    ink = QColor(theme.ink_on(tint.name(), chip.name()))  # (a light theme: deep enough to read on its pale chip)
     pen = QPen(ink, 1.5)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
