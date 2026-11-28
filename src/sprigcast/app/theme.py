@@ -17,15 +17,16 @@ from PySide6.QtWidgets import QApplication
 
 # Night Canopy: near-neutral deep greens, hairline edges, one green accent for actions and
 # selection, and pink kept for the things that matter on stream: Live and Recording.
-BG = "#0e1311"  # window background
+BG = "#0a0e0c"  # window background (deeper than the cards on it, so each card stands off it: user 2026-11-28)
 CHROME = "#0b0f0d"  # menu bar, toolbars, status bar and wells (meters, text boxes)
-PANEL = "#151c19"  # docks, lists, cards and pop-ups
-RAISED = "#1c2420"  # buttons
+PANEL = "#161e1a"  # docks, lists, cards and pop-ups
+RAISED = "#212b26"  # buttons, and a card on a card (a sound strip)
 RAISED_HOVER = "#232d28"
 PRESSED = "#18201c"
 CARD = "#19221e"  # a soft card on a pop-up (pop-ups are PANEL)
 EDGE = "#1f2825"  # hairline borders
 EDGE_STRONG = "#2b3631"  # borders that must read (inputs, pop-up frames)
+CARD_EDGE = "#34423b"  # the edge every card on the main window wears, so cards never blend into one
 HIGHLIGHT = "#28322d"  # the faint lit top edge on raised things
 TEXT = "#e6ede8"
 TEXT_BRIGHT = "#f2f7f3"
@@ -240,6 +241,26 @@ def mode_of(theme_name: str) -> str:
     return THEME_MODES.get(theme_name, "dark")
 
 
+# Light mode's surfaces, by how light each is (its hue stays the theme's): a tinted window, near-white cards on
+# it, and edges dark enough to see, so no two neighbours blend into one (user 2026-11-28).
+LIGHT_SURFACES = {"BG": 0.875, "CHROME": 0.93, "PANEL": 0.975, "CARD": 0.945, "RAISED": 0.915, "RAISED_HOVER": 0.88,
+                  "PRESSED": 0.895, "SECTION": 0.96, "FIELD": 0.99, "EDGE": 0.84, "EDGE_STRONG": 0.74,
+                  "CARD_EDGE": 0.70, "SECTION_EDGE": 0.72, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
+
+
+def in_light(name: str, color: str) -> str:
+    """A dark theme's color, by name, as the light mode draws it."""
+    import colorsys
+
+    if name in LIGHT_KEEPS:
+        return color
+    if name in LIGHT_SURFACES and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
+        hue, _light, sat = colorsys.rgb_to_hls(*_rgb(color))
+        return "#%02x%02x%02x" % tuple(round(c * 255) for c in
+                                       colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], min(1.0, sat * 1.6)))
+    return daylight(color)
+
+
 def daylight(color: str) -> str:
     """A dark theme's color for the light mode: same hue, its lightness turned over (deep surfaces become pale
     ones, pale text becomes dark text), a little less so at the ends so white isn't glaring and text isn't
@@ -277,7 +298,7 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     colors = {**_NIGHT_CANOPY, **PRESET_COLORS.get(preset, {})}
     out = {name: tint(value, look) for name, value in colors.items()}
     if mode_of(theme_name) == "light":
-        out = {name: value if name in LIGHT_KEEPS else daylight(value) for name, value in out.items()}
+        out = {name: in_light(name, value) for name, value in out.items()}
     return out
 
 
@@ -285,7 +306,7 @@ def _themed(name: str, color: str) -> str:
     """A color named further down this file, written in Night Canopy's greens: in the theme this run uses."""
     _NIGHT_CANOPY[name] = color
     out = tint(color, THEME_LOOKS[theme_in_use])
-    return daylight(out) if mode_in_use == "light" and name not in LIGHT_KEEPS else out
+    return in_light(name, out) if mode_in_use == "light" else out
 
 
 _chosen = chosen_theme()

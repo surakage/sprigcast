@@ -251,8 +251,8 @@ class Strip(QFrame):
         if getattr(self, "_selected", None) == on:
             return  # a new stylesheet re-polishes the whole strip: only when the ring really changes
         self._selected = on
-        edge = theme.ACCENT if on else theme.CARD
-        self.setStyleSheet(f"#soundStrip {{ background: {theme.SELECT_BG if on else theme.CARD};"
+        edge = theme.ACCENT if on else theme.CARD_EDGE
+        self.setStyleSheet(f"#soundStrip {{ background: {theme.SELECT_BG if on else theme.RAISED};"
                            f" border: 1px solid {edge}; border-top: 3px solid {group_colour(self.group)};"
                            " border-radius: 18px; }")
 
@@ -381,7 +381,7 @@ class SoundStrips(QFrame):
         self.on_rename = on_rename  # (sound id, new name): double-clicking a strip's name
         self.on_types = on_types or (lambda _name: None)  # None: New type; a name: Edit that type
         self.setObjectName("soundCard")
-        self.setStyleSheet(f"#soundCard {{ background: {theme.PANEL}; border-radius: 24px; }}")
+        self.setStyleSheet(f"#soundCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 24px; }}")
         self.on_change, self.on_open = on_change, on_open
         self.on_menu = on_menu or (lambda _sid, _at: None)  # (sound id, or None for + Add; where)
         self.selected: str | None = None
