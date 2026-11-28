@@ -114,17 +114,26 @@ class HealthPage(QWidget):
         self.verdict.setText(f'<span style="color:{LEVEL_COLOURS[level]}">●</span>&nbsp;&nbsp;{line}')
         while self.tiles.count():
             self.tiles.takeAt(0).widget().deleteLater()
+        came_back = r.comebacks
         tiles = [
             (duration(r.seconds), "Length", ""),
             (f"{r.dropped}", "Dropped frames", "bad" if r.dropped else "good"),
-            (f"{r.reconnects}", "Reconnects", "bad" if r.reconnects else "good"),
+            # Come-backs, not tries: 77 tries over two outages were 5 reconnects (user's stream, 2026-11-27). A
+            # stream kept before come-backs were counted says what it has: tries.
+            (f"{r.reconnects if came_back is None else came_back}",
+             "Reconnect tries" if came_back is None else "Reconnects", "bad" if r.reconnects else "good"),
             (f"{r.peak_mb} MB" if r.peak_mb else "–", "Peak memory", ""),
             (f"{r.hitches}", "Hitches", "warning" if r.hitches else "good"),
         ]
         for i, (value, label, lv) in enumerate(tiles):
             tile = _tile(value, label, lv)
-            tile.setToolTip({"Hitches": "Seconds where SprigCast drew a frame late (a tiny stutter)",
-                             "Peak memory": "The most memory SprigCast used during the stream"}.get(label, ""))
+            tile.setToolTip({
+                "Dropped frames": "Frames that never reached a place, over every place that was live",
+                "Hitches": "Seconds with more than one frame drawn late (a tiny stutter)",
+                "Peak memory": "The most memory SprigCast held during the stream, shared memory included",
+                "Reconnects": f"Times a place came back after dropping ({r.reconnects} tries in all)",
+                "Reconnect tries": "Every try to get back while a place was down",
+            }.get(label, ""))
             # five tiles: three, then two (the last one wider) so the grid has no hole
             self.tiles.addWidget(tile, i // 3, i % 3, 1, 2 if i == len(tiles) - 1 and i % 3 == 1 else 1)
         while self.places.count():
@@ -134,8 +143,12 @@ class HealthPage(QWidget):
         for p in r.places:
             share = "under 0.1%" if p.dropped_pct < 0.1 else f"{p.dropped_pct:.1f}%"
             bits = [f"{p.dropped} dropped" + (f" ({share})" if p.dropped else "")]
-            if p.reconnects:
-                bits.append(f"{p.reconnects} reconnects")
+            if p.reconnects and p.comebacks >= 0:
+                bits.append(f"{p.comebacks} reconnect{'' if p.comebacks == 1 else 's'} ({p.reconnects} tries)")
+            elif p.reconnects:
+                bits.append(f"{p.reconnects} reconnect tries")
+            if p.stopped_after:
+                bits.append(f"stopped after {duration(p.stopped_after)}")
             if p.steps_down:
                 bits.append(f"bitrate dipped to {p.lowest_kbps} of {p.target_kbps} kbps")
             row = QHBoxLayout()

@@ -8,8 +8,9 @@
 - Tools → Check for updates… and the Check now button in Settings ask right away.
 - A rounded pop-up shows the new version and what's new. Update now downloads and checks the installer,
   closes SprigCast and lets Setup put the new version in and start it again.
-- Never while live or recording: an update found then waits until both are off, and Update now becomes
-  "When I close", which installs as SprigCast quits.
+- Never while live or recording: no automatic check is made then (it is made once both are off), an update
+  found earlier waits until both are off, and Update now becomes "When I close", which installs as SprigCast
+  quits. A check you ask for yourself is still made.
 """
 
 from __future__ import annotations
@@ -321,6 +322,13 @@ class Updater(QObject):
             if not at_start and time.time() - last < check_every_s() - 60:
                 log.info("update check: not due yet (the last one was %.0f min ago)", (time.time() - last) / 60)
                 return
+            if self.busy():
+                # Live or recording: nothing is asked of the internet for an update at all (user 2026-11-28).
+                # The check is made once both are off. Asking yourself (Tools, Settings) still checks.
+                log.info("update check: not made while live or recording; it is made once both are off")
+                self._missed = True
+                self._busy_timer.start()
+                return
         self._checking = True
         settings.setValue(LAST_CHECK, time.time())
         if manual and hasattr(self.window, "statusBar"):
@@ -359,6 +367,11 @@ class Updater(QObject):
         self.show_prompt(release)
 
     def _show_waiting(self) -> None:
+        if getattr(self, "_missed", False) and not self.busy():
+            self._missed = False
+            if self._waiting is None:
+                self._busy_timer.stop()
+            self.check(manual=False, at_start=True)  # the check that waited for the stream to end
         if self._waiting is None or self.busy() or self._dialog is not None:
             return
         release, self._waiting = self._waiting, None
