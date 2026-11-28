@@ -1758,4 +1758,7 @@ def test_a_picture_for_the_window_only_is_taken_when_due_and_the_ticks_between_r
     for i in range(120):
         engine._tick(fake, 11.0 + i / 60)
     assert 26 <= len(got) - start <= 34, len(got) - start  # about 15 a second, not 60
+    # Each is a Frame, as every other tap gets: handed the engine's own (bytes, time) pair, the Filters window
+    # failed with "'tuple' object has no attribute 'data'" and showed no picture (a tester's PC, 2026-11-28).
+    assert all((f.width, f.height, f.fmt) == (64, 36, "nv12") and len(f.data) == 64 * 36 * 3 // 2 for f in got)
     assert engine.rested_ticks >= 60, engine.rested_ticks

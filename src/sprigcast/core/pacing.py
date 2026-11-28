@@ -596,7 +596,8 @@ STALL_EVERY_S = 10.0
 # nothing reads a running thread's stack without holding Python's lock any more, except the exit guard below when
 # SprigCast is ending anyway. (thread_stacks holds the lock while the lines are written: no thread runs Python then.)
 STALL_DUMPS_ENV = ("SPRIGCAST_STALL_DUMPS", "SPRIGCAST_STALL_DUMP_MS")  # no longer read: said once at start
-_IDLE_CALLS = {"wait", "sleep", "get", "select", "_wait_for_tstate_lock", "join", "acquire", "run_forever",
+_IDLE_CALLS = {"_write_lines",  # (the stream report's writer waiting for a line: it was in every stall line)
+               "wait", "sleep", "get", "select", "_wait_for_tstate_lock", "join", "acquire", "run_forever",
                "_run_once", "_poll", "accept", "recv", "read", "readinto", "wait_for", "exec", "_worker"}
 
 
@@ -664,7 +665,9 @@ def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
                 last = now
                 if late >= STALL_MS and now - logged >= STALL_EVERY_S:
                     logged = now
-                    log.info("everything waited %.0f ms; busy then: %s%s", late, busy_stacks(me), memory_pressure())
+                    log.info("everything waited %.0f ms; busy then: %s%s%s", late, busy_stacks(me), memory_pressure(),
+                             work_meanwhile(now) if late >= LONG_WAIT_MS else "")
+                note_work(now)
                 _check_window(now)
                 _check_busy(now)
             except Exception:  # noqa: BLE001
@@ -800,7 +803,9 @@ def ui_beat() -> None:
                      _ui["where"] or "(too short to catch where)")
         _ui["where"] = None
     elif _ui["where"] is not None:
-        log.info("the window didn't answer for %.0f ms; it was at %s", 1000 * (now - _ui["since"]), _ui["where"])
+        took = 1000 * (now - _ui["since"])
+        log.info("the window didn't answer for %.0f ms; it was at %s%s", took, _ui["where"],
+                 work_meanwhile() if took >= LONG_WAIT_MS else "")
         _ui["where"] = None
     _ui["beat"], _ui["ident"] = now, threading.get_ident()
     _ui["beats"] = _ui.get("beats", 0) + 1
@@ -950,6 +955,53 @@ def thread_names(threads=None) -> str:
 
 
 _faults_seen: tuple[float, int] | None = None  # (time, this process's page faults) at the last memory_pressure
+
+
+# A wait of seconds is either SprigCast working (Python's lock held by a long step) or SprigCast waiting for
+# the PC (its pages or files coming off a hard drive, a driver). The stacks can't tell: they are read after the
+# wait. What SprigCast and the disk did meanwhile can: little CPU and a busy disk is the PC, a second of CPU for
+# each second waited is SprigCast (a 4 GB PC with a hard drive waited 7 to 12 s three times in an hour's stream:
+# a tester, 2026-11-28). Noted every WORK_NOTE_S by the stall watch, so the count starts just before the wait.
+LONG_WAIT_MS = 1000.0
+WORK_NOTE_S = 5.0
+_work: dict = {"at": float("-inf"), "cpu": 0.0, "disk": None}
+
+
+def _disk_counts():
+    """(bytes read, bytes written, seconds the disks spent on it) since the PC started, or None."""
+    try:
+        import psutil
+
+        io = psutil.disk_io_counters()
+        return (io.read_bytes, io.write_bytes, (io.read_time + io.write_time) / 1000.0) if io is not None else None
+    except Exception:  # noqa: BLE001 (a diagnostic: never in the way)
+        return None
+
+
+def note_work(now: float, every: float = WORK_NOTE_S) -> None:
+    """Remember what SprigCast and the disks have done so far (at most once every WORK_NOTE_S)."""
+    if now - _work["at"] < every:
+        return
+    _work.update(at=now, cpu=time.process_time(), disk=_disk_counts())
+
+
+def work_meanwhile(now: float | None = None, cpu=None, disk=None) -> str:
+    """"; in the 12 s before, SprigCast used 0.4 s of CPU; the disks read 212 MB, wrote 3 MB and were busy 11.0 s":
+    what happened since the last note (from just before the wait, to a few seconds). Empty when unknown."""
+    try:
+        now = time.perf_counter() if now is None else now
+        cpu = time.process_time() if cpu is None else cpu
+        disk = _disk_counts() if disk is None else disk
+        if _work["at"] == float("-inf"):
+            return ""
+        text = f"; in the {max(0.0, now - _work['at']):.0f} s before, SprigCast used {max(0.0, cpu - _work['cpu']):.1f} s of CPU"
+        before = _work["disk"]
+        if disk is not None and before is not None:
+            text += (f"; the disks read {max(0, disk[0] - before[0]) / 1e6:,.0f} MB, wrote "
+                     f"{max(0, disk[1] - before[1]) / 1e6:,.0f} MB and were busy {max(0.0, disk[2] - before[2]):.1f} s")
+        return text
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def memory_pressure() -> str:
