@@ -323,6 +323,25 @@ def window_at() -> str:
     return _told(thread_stacks().get(ident, []), 3) if ident is not None else ""
 
 
+def watch_slow_step(what: str, after_s: float = 5.0, every_s: float = 10.0, tell=None):
+    """Say where the calling thread is while one long step of it runs: a line after `after_s` and then every
+    `every_s` until the returned function is called. For start-up steps before the window exists, which the stall
+    watch can't see (it beats from the window): 99 s went into making the window on a test PC with nothing in the
+    log to say where (sim PC row 73, 2026-11-28). Costs nothing when the step is quick."""
+    ident, began, done = threading.get_ident(), time.perf_counter(), threading.Event()
+    tell = tell or (lambda line: log.info("%s", line))
+
+    def run() -> None:
+        wait = after_s
+        while not done.wait(wait):
+            wait = every_s
+            at = _told(thread_stacks().get(ident, []), 10)
+            tell(f"start-up: still {what} after {time.perf_counter() - began:.0f} s; it is at {at or 'unknown'}")
+
+    threading.Thread(target=run, name="sprigcast-slow-step", daemon=True).start()
+    return done.set
+
+
 THREADS_MOVED = 20  # log the thread count when it moved this much since the last line
 THREADS_EVERY_S = 600.0  # and every 10 minutes anyway
 _threads_logged: tuple[float, int] | None = None

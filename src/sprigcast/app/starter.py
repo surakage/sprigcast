@@ -429,10 +429,18 @@ class StarterDialog(QDialog):
         extras.addLayout(extras_row)
         root.addWidget(extras_card)
 
+        # The line and the buttons stay under the scrolling part: on a screen too short for it all, "Not now" and
+        # "Make my blooms" scrolled away with the rows (sim PC row 74, 1366 x 768 at 125 %).
+        foot = self.foot = QWidget()
+        foot.setObjectName("starterFoot")
+        foot.setStyleSheet("#starterFoot { background: transparent; }")
+        foot_rows = QVBoxLayout(foot)
+        foot_rows.setContentsMargins(26, 4, 22, 0)
+        foot_rows.setSpacing(12)
         line = QFrame()
         line.setFixedHeight(1)
         line.setStyleSheet(f"background: {theme.EDGE_STRONG};")
-        root.addWidget(line)
+        foot_rows.addWidget(line)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         skip = QPushButton("Not now")
@@ -445,7 +453,12 @@ class StarterDialog(QDialog):
         for b in (skip, go):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             buttons.addWidget(b)
-        root.addLayout(buttons)
+        foot_rows.addLayout(buttons)
+        holder.setSpacing(6)
+        holder.addWidget(foot)
+        foot.setFixedHeight(foot.sizeHint().height())
+        scroll.chrome += foot.height() + holder.spacing()  # the scrolling part leaves the buttons their room
+        self._scroll = scroll
         self._count()
 
     def _desktop_section(self, style: str, speakers: list[str], running: list[str]) -> QFrame:

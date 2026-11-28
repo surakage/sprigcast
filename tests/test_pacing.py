@@ -361,3 +361,30 @@ def test_no_collection_holds_automatic_collection_and_gives_it_back():
             assert not gc.isenabled()
         assert not gc.isenabled()
     assert gc.isenabled()
+
+
+def test_a_slow_start_up_step_says_where_it_is_and_a_quick_one_says_nothing():
+    """Sim PC row 73: 99 s of making the window with nothing in the log to say where."""
+    import time
+
+    from sprigcast.core import pacing
+
+    said = []
+    done = pacing.watch_slow_step("making the window", after_s=0.05, every_s=0.05, tell=said.append)
+
+    def slow_part():
+        end = time.perf_counter() + 0.4
+        while time.perf_counter() < end and len(said) < 2:
+            time.sleep(0.01)
+
+    slow_part()
+    done()
+    assert len(said) >= 2 and said[0].startswith("start-up: still making the window after 0 s; it is at ")
+    assert "slow_part" in said[0]
+    count = len(said)
+    time.sleep(0.15)
+    assert len(said) == count  # stopped
+    quick = []
+    pacing.watch_slow_step("making the window", after_s=5.0, tell=quick.append)()
+    time.sleep(0.05)
+    assert not quick

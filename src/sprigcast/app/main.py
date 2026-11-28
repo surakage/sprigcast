@@ -518,7 +518,13 @@ def run() -> None:
     except OSError as exc:
         logging.warning("could not save the path: %s", exc)
     garden_at = time.perf_counter() - began
-    window = MainWindow(collection, scenes_path, plugins_dir, shelf=shelf)
+    from sprigcast.core import pacing as _pacing
+
+    made = _pacing.watch_slow_step("making the window")  # says where it is if this takes over 5 s
+    try:
+        window = MainWindow(collection, scenes_path, plugins_dir, shelf=shelf)
+    finally:
+        made()
     window_at = time.perf_counter() - began
     window._disk_free_gb(window._recordings_folder())  # measured now on a worker, ready for Garden check
     window.start_in_live()  # always opens on Live, not the screen it closed on
