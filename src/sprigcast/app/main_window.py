@@ -7208,8 +7208,8 @@ class MainWindow(QMainWindow):
                         session.elapsed, names or "no files", session.dropped,
                         f", {eased} left out while the encoder was behind ({session.short_share():.0%} of the "
                         "recording is missing)" if eased else "",
-                        f", {missed} not drawn in time ({session.missed_share():.0%} of the recording: this PC "
-                        "drew slower than the frame rate)" if missed else "",
+                        f", {missed} not drawn in time (this PC drew slower than the frame rate; where the "
+                        "encoder was behind too, these are the same missing frames, not more)" if missed else "",
                         f"; errors: {errors}" if errors else "")
         self._rest_soon()
         from sprigcast.output.naming import finish_later
