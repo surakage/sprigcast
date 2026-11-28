@@ -164,7 +164,7 @@ class FileTap:
         if (writer is None or not getattr(writer, "packets", False) or not hasattr(writer, "file")
                 or os.environ.get("SPRIGCAST_NO_NATIVE_FILE")):
             return False
-        from sprigcast.output.replay import CONTAINERS, FRAGMENTED
+        from sprigcast.output.replay import CONTAINERS, muxing_options
 
         container = self.file_container or self.container_kind
         kinds = self.audio_kinds(*self.file_tracks) or ("audio",)
@@ -172,7 +172,7 @@ class FileTap:
             self.file_path.parent.mkdir(parents=True, exist_ok=True)
             self._engine_file = writer.file(
                 self.file_path, CONTAINERS[container],
-                {"movflags": FRAGMENTED, "flush_packets": "1"} if container == "mp4" else None,  # crash safe
+                muxing_options(container),  # crash safe: nothing waits in memory
                 tracks=tuple(0 if kind == "audio" else int(kind[5:]) for kind in kinds),
                 split_seconds=self.split_seconds, split_bytes=self.split_bytes)
         except Exception as exc:  # noqa: BLE001 - written from here instead
@@ -413,7 +413,8 @@ class SharedRecording:
         self._paths = paths
         self.started_at = time.monotonic()
         self._dropped_before = {cid: enc.dropped for cid, enc in encoders}
-        self._eased_before = {cid: enc.eased for cid, enc in encoders}
+        self._eased_before = {cid: enc.eased + getattr(enc, "gaps", 0) for cid, enc in encoders}
+        self._late_at_start = int(getattr(getattr(pool, "engine", None), "late_ticks", 0) or 0)
 
     @classmethod
     def start(cls, pool: EncoderPool, canvases: list, folder: Path, bitrate_kbps: int, container: str = "mkv",
@@ -501,8 +502,26 @@ class SharedRecording:
 
     @property
     def eased(self) -> int:
-        """Frames left out on purpose while the encoder caught up (half frame rate for a while)."""
-        return sum(getattr(enc, "eased", 0) - self._eased_before.get(cid, 0) for cid, enc in self.recorders)
+        """Frames left out on purpose while the encoder caught up (half frame rate for a while), and frame slots
+        left empty for the same reason. With `dropped`, what the file is short of."""
+        return sum(getattr(enc, "eased", 0) + getattr(enc, "gaps", 0) - self._eased_before.get(cid, 0)
+                   for cid, enc in self.recorders)
+
+    def short_share(self) -> float:
+        """Dropped and left-out frames as a share of the frames this recording should hold (0 to 1)."""
+        due = sum(max(1.0, self.elapsed * getattr(enc, "fps", 30)) for _, enc in self.recorders) or 1.0
+        return min(1.0, max(0, self.dropped + self.eased) / due)
+
+    @property
+    def missed(self) -> int:
+        """Frames the PC was too slow to draw while this recorded: the picture before stayed that much longer.
+        Not the encoder's doing, so not in `dropped` (see RecordingSession.missed)."""
+        late = int(getattr(getattr(self.pool, "engine", None), "late_ticks", 0) or 0)
+        return max(0, late - self._late_at_start)
+
+    def missed_share(self) -> float:
+        fps = max((getattr(enc, "fps", 30) for _, enc in self.recorders), default=30)
+        return min(1.0, self.missed / max(1.0, self.elapsed * fps))
 
     @property
     def errors(self) -> list[str]:

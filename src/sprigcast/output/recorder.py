@@ -52,23 +52,11 @@ WRITER_OPEN_S = 10.0  # the writer's encoder and file opening (a graphics card's
 WRITER_FINISH_S = 30.0  # what's queued written and the file closed, at stop
 CONTAINERS = {"mkv": "matroska", "mp4": "mp4", "flv": "flv"}
 
-MKV_CLUSTER_MS = 1000  # an MKV's packets reach the file this often (see muxing_options)
-
-
 def muxing_options(container_kind: str) -> dict[str, str]:
-    """How a recording's file is written so that a crash, a power cut or a session that ends under SprigCast
-    loses a moment, not the recording. Every packet goes to the file as it is written. An MKV gathers its
-    packets into clusters first and by default holds one for 5 s or 5 MB: signing out of a Linux desktop while
-    recording left files that stopped up to 5 s early (sim PC, 2026-11-28). Now a cluster is a second at most.
-    An MP4 is written in fragments (output/replay.py)."""
-    options = {"flush_packets": "1"}
-    if container_kind == "mkv":
-        options["cluster_time_limit"] = str(MKV_CLUSTER_MS)
-    elif container_kind == "mp4":
-        from sprigcast.output.replay import FRAGMENTED
+    """How a recording's file is written (output/replay.py muxing_options)."""
+    from sprigcast.output.replay import muxing_options as options
 
-        options["movflags"] = FRAGMENTED
-    return options
+    return options(container_kind)
 
 
 TRACK_TITLES = {"stream": "Stream", "recording": "Everything", "vod": "VOD-safe", "voice": "Voice", "clips": "Clips",
@@ -823,11 +811,13 @@ class Recorder:
             # as a gap, as before.
             for missing in range(before + 1, pts):
                 if self._video.qsize() >= VIDEO_QUEUE // 2:
+                    self.gaps += pts - missing  # left as a gap: counted, so the file's missing frames add up
                     break  # the encoder is busy: a repeat must never push out a real frame
                 try:
                     self._video.put_nowait((missing, last))
                     self.repeated += 1
                 except queue.Full:
+                    self.gaps += pts - missing
                     break
         elif last is not None and before >= 0 and max(1, self.fps // 2) < pts - before <= FILL_LONG_S * self.fps \
                 and not self._opening and getattr(self, "_easing_since", None) is None:
@@ -864,6 +854,7 @@ class Recorder:
                 self.dropped += 1
 
     repeated = 0  # missed ticks filled with the picture before (see push_frame)
+    gaps = 0  # missed ticks left empty because the encoder was busy (see push_frame)
     eases = True  # recordings and clips ease off when the encoder falls behind; streams have their own steering
 
     def _ease(self, now: float) -> bool:
@@ -1745,6 +1736,18 @@ class RecordingSession:
     @property
     def dropped(self) -> int:
         return sum(rec.dropped for _, rec in self.recorders)
+
+    @property
+    def eased(self) -> int:
+        """Frames left out on purpose while the encoder was behind (every other frame), and slots left empty
+        for the same reason. With `dropped`, what the file is short of: a 46 s recording said "100 frames
+        dropped" and nothing of the 264 more that were left out (sim PC, 2026-11-28)."""
+        return sum(int(getattr(rec, "eased", 0)) + int(getattr(rec, "gaps", 0)) for _, rec in self.recorders)
+
+    def short_share(self) -> float:
+        """Dropped and left-out frames as a share of the frames this recording should hold (0 to 1)."""
+        due = sum(max(1.0, self.elapsed * getattr(rec, "fps", 30)) for _, rec in self.recorders) or 1.0
+        return min(1.0, (self.dropped + self.eased) / due)
 
     @property
     def missed(self) -> int:
