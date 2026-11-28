@@ -453,3 +453,26 @@ def test_a_long_window_stall_is_said_while_it_lasts(check_window, caplog):
         assert pacing._ui["long"] == pacing.UI_LONG_STALL_S
     finally:
         pacing._ui.update(beat=None, ident=None, where=None, clock=time.perf_counter)
+
+
+def test_a_long_wait_says_what_sprigcast_and_the_disks_did_meanwhile(monkeypatch):
+    """Little CPU and busy disks: the PC was bringing pages back. Lots of CPU: SprigCast's own step was long."""
+    from sprigcast.core import pacing
+
+    monkeypatch.setattr(pacing, "_work", {"at": float("-inf"), "cpu": 0.0, "disk": None})
+    assert pacing.work_meanwhile(5.0) == ""  # nothing noted yet: nothing to compare with
+    monkeypatch.setattr(pacing, "_disk_counts", lambda: (1_000_000_000, 50_000_000, 100.0))
+    monkeypatch.setattr(pacing.time, "process_time", lambda: 20.0)
+    pacing.note_work(100.0)
+    pacing.note_work(102.0)  # too soon: the first note stays
+    assert pacing._work["at"] == 100.0
+    said = pacing.work_meanwhile(112.0, cpu=20.4, disk=(1_212_000_000, 53_000_000, 111.0))
+    assert said == ("; in the 12 s before, SprigCast used 0.4 s of CPU; the disks read 212 MB, wrote 3 MB and were "
+                    "busy 11.0 s")
+    assert pacing.work_meanwhile(112.0, cpu=20.4, disk=None).startswith("; in the 12 s before")
+
+
+def test_the_stream_reports_writer_waiting_for_a_line_is_not_called_busy():
+    from sprigcast.core import pacing
+
+    assert "_write_lines" in pacing._IDLE_CALLS

@@ -2261,7 +2261,12 @@ class Engine:
                     continue
                 self._lazy_due[callback] = due = self._tick_now + every
                 self._next_preview = min(self._next_preview, due)
-                frames = native.take_outputs(canvas.id, key) if key not in made else made[key]
+                # As a Frame, like the ones below: the engine's own are (bytes, time) pairs, and the Filters
+                # window's taker failed on one ("'tuple' object has no attribute 'data'", a tester's PC, 2026-11-28).
+                frames = made[key] if key in made else [
+                    frame if key[1] or isinstance(frame, Frame)
+                    else Frame(canvas.id, key[0][0], key[0][1], frame[0], frame[1], "nv12")
+                    for frame in native.take_outputs(canvas.id, key)[-1:]]
                 let_go = getattr(native, "lost", 0) if key not in made else 0
                 forgive = getattr(native, "forgive", None)
                 if let_go and forgive is not None and not any(

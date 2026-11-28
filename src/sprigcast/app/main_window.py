@@ -209,6 +209,11 @@ def _hybrid() -> bool:
 PREVIEW_EASE_PCT, PREVIEW_EASE_AFTER_S = 90.0, 10.0  # a card this busy this long: previews at 15 a second
 PREVIEW_CALM_PCT, PREVIEW_CALM_AFTER_S = 70.0, 30.0  # and back to 30 once it stays under this
 PREVIEW_SLOW_PCT, PREVIEW_SLOW_AFTER_S, PREVIEW_SLOW_FPS = 97.0, 20.0, 5  # still pinned at 15: a few a second
+# The engine leaves frames undrawn so a card that is behind can catch up, which also keeps the card's load number
+# under "pinned": the previews then never eased, while 14 of every 30 frames went undrawn for a whole hour's
+# stream (a Radeon R2, a tester, 2026-11-28). This share of frames undrawn counts as busy, like a pinned card.
+PREVIEW_EASE_UNDRAWN, PREVIEW_CALM_UNDRAWN = 0.10, 0.02
+PREVIEW_CALM_AFTER_BEHIND_S = 300.0  # eased for that: back to 30 only after a long calm, or it goes back and forth
 
 
 # Kinds that have their own button or dock; everything else with a `label` goes under + → Plugins.
@@ -3415,7 +3420,19 @@ class MainWindow(QMainWindow):
         self._warned_ram = bool(warning)
         self._check_busy_pc()
 
-    def _ease_previews(self, gpu: float | None) -> None:
+    def _undrawn_share(self) -> float:
+        """The share of the stream's frames the engine left undrawn since the last look (0 to 1)."""
+        from sprigcast.core.scene import drawing_fps
+
+        now, late = time.monotonic(), int(getattr(self.engine, "late_ticks", 0) or 0)
+        before = getattr(self, "_undrawn_seen", None)
+        self._undrawn_seen = (now, late)
+        if before is None or now <= before[0] or late < before[1]:
+            return 0.0
+        frames = (now - before[0]) * max(1, drawing_fps(self.collection.canvases))
+        return min(1.0, (late - before[1]) / frames)
+
+    def _ease_previews(self, gpu: float | None, undrawn: float = 0.0) -> None:
         """A graphics card that stays pinned gets the previews at 15 a second until it calms down: on a hybrid
         laptop each preview frame also crosses to the chip the screen is on (CRGPlays, 2026-11-27: the card was
         pinned at 100% and the render thread waited on it 593 times while SprigCast's own frame work took 2 ms).
@@ -3424,13 +3441,16 @@ class MainWindow(QMainWindow):
         A card still pinned with the previews at 15 gets them at PREVIEW_SLOW_FPS: what it can draw goes to the
         stream first (Mikedog151's Radeon R2 with a capture card, 2026-11-27: 97-100% for half an hour at 15)."""
         now = time.monotonic()
-        pinned = gpu is not None and gpu >= PREVIEW_SLOW_PCT
+        behind = undrawn >= PREVIEW_EASE_UNDRAWN  # the engine is leaving frames undrawn for the card
+        pinned = (gpu is not None and gpu >= PREVIEW_SLOW_PCT) or behind
         if not pinned:
             self._gpu_pinned_since = None
         elif getattr(self, "_gpu_pinned_since", None) is None:
             self._gpu_pinned_since = now
-        hot = gpu is not None and gpu >= PREVIEW_EASE_PCT
-        calm = gpu is None or gpu < PREVIEW_CALM_PCT
+        hot = (gpu is not None and gpu >= PREVIEW_EASE_PCT) or behind
+        calm = (gpu is None or gpu < PREVIEW_CALM_PCT) and undrawn < PREVIEW_CALM_UNDRAWN
+        why = (f"graphics card behind ({100 * undrawn:.0f}% of frames not drawn)" if behind
+               else f"graphics card at {gpu or 0:.0f}%")
         if not hot:
             self._gpu_hot_since = None
         elif getattr(self, "_gpu_hot_since", None) is None:
@@ -3444,16 +3464,19 @@ class MainWindow(QMainWindow):
             from sprigcast.app import gpu_usage
 
             self._previews_eased = True
-            log.info("graphics card at %.0f%% for %.0f s: previews at 15 a second until it calms down; by card: %s",
-                     gpu, PREVIEW_EASE_AFTER_S, gpu_usage.cards_line() or "unknown")
-        elif eased and calm and now - self._gpu_calm_since >= PREVIEW_CALM_AFTER_S:
-            self._previews_eased = self._previews_slow = False
+            self._eased_behind = behind
+            log.info("%s for %.0f s: previews at 15 a second until it calms down; by card: %s",
+                     why, PREVIEW_EASE_AFTER_S, gpu_usage.cards_line() or "unknown")
+        elif eased and calm and now - self._gpu_calm_since >= (
+                PREVIEW_CALM_AFTER_BEHIND_S if getattr(self, "_eased_behind", False) else PREVIEW_CALM_AFTER_S):
+            self._previews_eased = self._previews_slow = self._eased_behind = False
             log.info("graphics card calm again: previews back to 30 a second")
         elif eased and pinned and not getattr(self, "_previews_slow", False) \
                 and now - self._gpu_pinned_since >= PREVIEW_SLOW_AFTER_S:
             self._previews_slow = True
-            log.info("graphics card still at %.0f%% with the previews at 15 a second: previews at %d a second until "
-                     "it calms down", gpu, PREVIEW_SLOW_FPS)
+            self._eased_behind = self._eased_behind or behind
+            log.info("still %s with the previews at 15 a second: previews at %d a second until it calms down",
+                     why, PREVIEW_SLOW_FPS)
 
     def _check_busy_pc(self) -> None:
         """When the whole PC stays busy, name the other apps using it (looked up off the UI thread)."""
@@ -3471,7 +3494,7 @@ class MainWindow(QMainWindow):
         except Exception:
             cpu = None
         gpu = self.meter.gpu_pct
-        self._ease_previews(gpu)
+        self._ease_previews(gpu, self._undrawn_share())
         watch = getattr(self, "_busy_watch", None)
         if watch is None:
             watch = self._busy_watch = busy_pc.BusyWatch()
