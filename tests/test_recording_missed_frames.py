@@ -53,3 +53,30 @@ def test_the_start_line_names_the_encoder_used_and_its_own_preset():
     card = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(codec="h264_nvenc"))])
     assert "preset p2" in recording_start_words(card, settings)
     assert "encoder unknown" in recording_start_words(SimpleNamespace(recorders=[]), settings)
+
+
+def test_a_recording_missing_frames_says_so_once_over_the_window(monkeypatch):
+    """In Build only the timer showed while 28% of a recording went missing (sim PC, 2026-11-28)."""
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6.QtWidgets")
+    import types
+
+    from sprigcast.app import main_window
+
+    said, side = [], []
+    recorder = types.SimpleNamespace(codec="libx264")
+    session = types.SimpleNamespace(errors=[], elapsed=47.0, recorders=[("horizontal", recorder)], dropped=71,
+                                    eased=322, missed=376, short_share=lambda: 0.28, missed_share=lambda: 0.27)
+    w = types.SimpleNamespace(
+        recording=session, _space_watch=None,
+        live_panel=types.SimpleNamespace(set_recording=lambda text: None),
+        mode_clock=types.SimpleNamespace(setToolTip=lambda text: None),
+        _side_status=lambda *a: side.append(a), _warn_note=lambda text, ms: said.append(text))
+    main_window.MainWindow._refresh_recording_status(w)
+    main_window.MainWindow._refresh_recording_status(w)
+    assert len(said) == 1 and "393 frames left out" in said[0] and "376 frames not drawn in time" in said[0]
+    assert len(side) == 2 and side[0][3] is True
+    w.recording = types.SimpleNamespace(**{**vars(session), "short_share": lambda: 0.0, "missed_share": lambda: 0.0,
+                                           "dropped": 0})
+    main_window.MainWindow._refresh_recording_status(w)
+    assert len(said) == 1  # a recording that keeps up says nothing

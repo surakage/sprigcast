@@ -53,3 +53,26 @@ def test_a_picture_too_large_to_read_is_refused_and_said_once(tmp_path, monkeypa
     source = image.ImageSource("image-2", {"path": str(path)})
     frame = source.video_frame()
     assert frame.shape[:2] == image._MISSING[::-1] and isinstance(frame, np.ndarray)
+
+
+def test_a_picture_that_cant_be_shown_says_why_in_its_state_and_the_log(tmp_path, monkeypatch, caplog):
+    """The checker pattern with state "ok" and nothing in the log said nothing (sim PC, 2026-11-28)."""
+    monkeypatch.setattr(image, "REFUSE_PIXELS", 300 * 300)
+    monkeypatch.setattr(image, "DECODE_ASIDE", False)
+    monkeypatch.setattr(image, "_refused", set())
+    monkeypatch.setattr(image, "_missing_said", set())
+    path = _picture(tmp_path / "huge.png", 400, 400)
+    with caplog.at_level(logging.WARNING, logger="sprigcast.sources.image"):
+        source = image.ImageSource("image-3", {"path": str(path)})
+        source.video_frame()
+        assert source.status.startswith("too large to load (400 x 400)")
+        gone = image.ImageSource("image-4", {"path": str(tmp_path / "gone.png")})
+        gone.video_frame()
+        assert gone.status == "file not found"
+        gone.wake()
+        gone.video_frame()  # said once
+    assert caplog.text.count("picture source image-3 shows the missing-picture pattern: too large") == 1
+    assert caplog.text.count("picture source image-4") == 1
+    small = image.ImageSource("image-5", {"path": str(_picture(tmp_path / "small.png", 40, 30))})
+    small.video_frame()
+    assert small.status == "ok"
