@@ -38,6 +38,11 @@ from sprigcast.app import icons, platform_logos, theme
 SIDE_WIDTH = 360  # Chat beside the canvases, Destinations under it
 BOTTOM_HEIGHT = 300  # the Blooms | Sound | Transitions row under the canvas
 GAP = 20
+# A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
+# width give up room so the canvases keep theirs. NARROW_UNDER is the stage's width where that starts.
+NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 300
+NARROW_LEAST = {"blooms": 200, "blooms_wide": 250, "sound": 205, "transitions": 190}
+NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide screen leaves 1008)
 
 
 class Switch(QCheckBox):
@@ -614,7 +619,7 @@ class LiveSide(QWidget):
         self._places: list[Destination] = []
         self._levels: dict[str, str] = {}
         self.setFixedWidth(SIDE_WIDTH)
-        root = QVBoxLayout(self)
+        root = self.root_box = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(GAP)
         # Chat (and any other Live panels) on top, as tall as the canvas; the Go live card at the bottom,
@@ -667,7 +672,7 @@ class LiveSide(QWidget):
         bar_box = QVBoxLayout(self.stage_bar)
         bar_box.setContentsMargins(0, 0, 0, 0)
         bar_box.setSpacing(6)
-        bar = QHBoxLayout()
+        bar = self.bar_row = QHBoxLayout()
         bar.setSpacing(12)
         bar_box.addLayout(bar)
         self.on_view: Callable[[str], None] = lambda _view: None
@@ -703,7 +708,7 @@ class LiveSide(QWidget):
         bar_box.addWidget(self.camera_note)
         self.set_camera(False)
         self.set_clip(False, 30)
-        top = QHBoxLayout()
+        top = self.where_top = QHBoxLayout()
         top.addWidget(heading("Destinations"), 1)
         self.add_place = QPushButton("+ Add")
         self.add_place.setStyleSheet(theme.LINK_STYLE)
@@ -1246,10 +1251,11 @@ class LiveStage(QWidget):
         self.setObjectName("liveStage")
         self.setStyleSheet(f"#liveStage {{ background: {theme.CHROME}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        root = QVBoxLayout(self)
+        root = self.root_box = QVBoxLayout(self)
         root.setContentsMargins(GAP, 8, GAP, GAP)  # one gap size around and between every card
         root.setSpacing(GAP)
-        top = QHBoxLayout()
+        self.narrow, self._blooms_wide = False, False
+        top = self.top_row = QHBoxLayout()
         top.setSpacing(GAP)
         self.card = StageCard()
         self.card.root.addWidget(side.stage_bar, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -1279,10 +1285,47 @@ class LiveStage(QWidget):
 
     def set_blooms_wide(self, wide: bool) -> None:
         """Two bloom columns (both canvases) need more room than one; Sound takes what's left."""
+        self._blooms_wide = wide
         self.bottom_row.setStretch(0, 7 if wide else 3)
-        self.blooms_card.setMinimumWidth(360 if wide else 200)  # two lists side by side need a little more
+        self._set_least()
+
+    def _set_least(self) -> None:
+        """Each bottom card's least width, for the layout in use."""
+        if self.narrow:
+            least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide else "blooms"],
+                     self.side.sound_card: NARROW_LEAST["sound"], self.transitions_card: NARROW_LEAST["transitions"]}
+        else:  # two lists side by side need a little more
+            least = {**self.least, self.blooms_card: 360 if self._blooms_wide else 200}
+        for card, width in least.items():
+            card.setMinimumWidth(width)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """As narrow as the narrow layout goes: the window can then be made that small, and set_narrow follows."""
+        hint = super().minimumSizeHint()
+        return hint if self.narrow else QSize(min(hint.width(), NARROW_MIN_WIDTH), hint.height())
+
+    def set_narrow(self, narrow: bool) -> None:
+        if narrow == self.narrow:
+            return
+        self.narrow = narrow
+        gap, side = (NARROW_GAP, NARROW_SIDE) if narrow else (GAP, SIDE_WIDTH)
+        self.root_box.setContentsMargins(gap, 8, gap, gap)
+        for box in (self.root_box, self.top_row, self.bottom_row, self.side.root_box):
+            box.setSpacing(gap)
+        self.side.setFixedWidth(side)
+        self.side.where_card.setFixedWidth(side)
+        pad = 10 if narrow else 24
+        self.card.root.setContentsMargins(pad, 24 if not narrow else 14, pad, 18 if not narrow else 12)
+        self.side.bar_row.setSpacing(6 if narrow else 12)
+        # Destinations' title and its three buttons in the narrower card: "+ Add" as "+", and a little less edge.
+        self.side.add_place.setText("+" if narrow else "+ Add")
+        edge = 14 if narrow else 18
+        self.side.where_card.layout().setContentsMargins(edge, 16, edge, 18)
+        self.side.where_top.setSpacing(4 if narrow else -1)
+        self._set_least()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self.set_narrow(self.width() < NARROW_UNDER)
         # About a third of the screen, so a small laptop screen still has a canvas worth looking at.
         self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, int(self.height() * 0.32))))

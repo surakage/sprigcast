@@ -47,6 +47,9 @@ from sprigcast.app.library import SPRIG_MIME
 from sprigcast.app.live_stage import heading
 
 LEFT_WIDTH = 290
+# A window too narrow for those (a 1024x768 screen, user 2026-11-28): the side columns and the gaps give up room,
+# so the canvas and Sound keep theirs. NARROW_UNDER is the stage's width where that starts.
+NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 216, 284, 12
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
 
 
@@ -105,9 +108,10 @@ class BuildStage(QWidget):
         self.setObjectName("buildStage")
         self.setStyleSheet(f"#buildStage {{ background: {theme.CHROME}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        body = QHBoxLayout(self)
+        body = self.body = QHBoxLayout(self)
         body.setContentsMargins(20, 6, 20, 16)
         body.setSpacing(22)
+        self.narrow = False
         self.bar = bar
         # Left: every bloom and sprig.
         self.rail_panel, self.rail = column(LEFT_WIDTH)
@@ -174,6 +178,29 @@ class BuildStage(QWidget):
         self.right_stack.addWidget(self.right_panel)
         self.right_stack.addWidget(self.sound_page)
         body.addWidget(self.right_stack)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """As narrow as the narrow layout goes: the window can then be made that small, and set_narrow follows."""
+        hint = super().minimumSizeHint()
+        if self.narrow:
+            return hint
+        saved = 2 * (20 - NARROW_GAP) + 2 * (22 - NARROW_GAP) + LEFT_WIDTH - NARROW_LEFT + RIGHT_WIDTH - NARROW_RIGHT
+        return QSize(hint.width() - saved, hint.height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.set_narrow(self.width() < NARROW_UNDER)
+
+    def set_narrow(self, narrow: bool) -> None:
+        if narrow == self.narrow:
+            return
+        self.narrow = narrow
+        gap = NARROW_GAP if narrow else 20
+        self.body.setContentsMargins(gap, 6, gap, 16 if not narrow else gap)
+        self.body.setSpacing(NARROW_GAP if narrow else 22)
+        self.rail_panel.setFixedWidth(NARROW_LEFT if narrow else LEFT_WIDTH)
+        for panel in (self.right_panel, self.right_stack):
+            panel.setFixedWidth(NARROW_RIGHT if narrow else RIGHT_WIDTH)
 
 
 # Inside: the bloom's contents, sprigs shown open ---------------------------------------------

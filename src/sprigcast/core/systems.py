@@ -120,3 +120,67 @@ def spare_a_core(environ=None, cores: int | None = None) -> str | None:
         return None
     env["LP_NUM_THREADS"] = str(cores - 1)
     return env["LP_NUM_THREADS"]
+
+
+# The least room the main window needs on a screen, frame and title bar included (its narrow layout:
+# app/build_stage.py and app/live_stage.py set_narrow), in the screen's own scaled pixels.
+WINDOW_NEEDS = (1024, 700)
+
+
+def fit_scale(work: tuple[float, float], scale: float, needs: tuple[int, int] = WINDOW_NEEDS) -> float | None:
+    """How much smaller SprigCast draws itself so its window fits a small screen set to a large text size, or None
+    to leave it alone. work: the screen's free area as the scaled pixels Windows gives the app; scale: the
+    screen's scaling (1.25 for 125%).
+
+    A 1366x768 laptop at 125% has 1093x574 of those, too short for the window, though the screen itself has the
+    pixels (user 2026-11-28: "shrink on 125% laptops"). Never smaller than real size: a screen at 100% that is
+    too small stays as it is."""
+    if scale <= 1.0 or work[0] <= 0 or work[1] <= 0:
+        return None
+    wanted = min(1.0, work[0] / needs[0], work[1] / needs[1])
+    wanted = max(wanted, 1.0 / scale)
+    return None if wanted >= 0.995 else round(wanted, 3)
+
+
+def _windows_screen() -> tuple[tuple[float, float], float] | None:
+    """The main screen's free area and scaling as fit_scale wants them (Windows), or None when unknown."""
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        user32 = ctypes.windll.user32
+        dpi = float(user32.GetDpiForSystem()) / 96.0  # 1.0 while this process isn't scaling-aware yet
+        rect = wintypes.RECT()
+        if not user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):  # SPI_GETWORKAREA
+            return None
+        across = float(user32.GetSystemMetrics(0))  # SM_CXSCREEN, in the same pixels as the work area
+        hdc = user32.GetDC(None)
+        try:
+            real = float(ctypes.windll.gdi32.GetDeviceCaps(hdc, 118)) or across  # DESKTOPHORZRES: the real pixels
+        finally:
+            user32.ReleaseDC(None, hdc)
+        if dpi <= 0 or across <= 0:
+            return None
+        scale = real / (across / dpi)  # the screen's real pixels over the scaled ones
+        return ((rect.right - rect.left) / dpi, (rect.bottom - rect.top) / dpi), scale
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def shrink_to_fit(environ=None, screen=None, platform: str | None = None) -> str | None:
+    """Before the app is made: on a small screen set to a large text size, ask Qt to draw SprigCast smaller so the
+    whole window fits (QT_SCALE_FACTOR; a value already set is left alone). Returns what was set, or None."""
+    import os
+    import sys
+
+    env = os.environ if environ is None else environ
+    if (platform or sys.platform) != "win32" or env.get("QT_SCALE_FACTOR"):
+        return None
+    screen = screen if screen is not None else _windows_screen()
+    if screen is None:
+        return None
+    factor = fit_scale(*screen)
+    if factor is None:
+        return None
+    env["QT_SCALE_FACTOR"] = f"{factor:g}"
+    return env["QT_SCALE_FACTOR"]
