@@ -305,3 +305,37 @@ def test_the_live_banner_wraps_and_keeps_its_size_in_a_narrow_window(app):
     app.processEvents()
     assert card.notice.height() == 32  # wide again: one line
     card.close()
+
+
+def test_last_streams_tiles_are_never_squashed_in_the_garden_check(app):
+    """User 2026-11-28: the number tiles of Last streams were squashed to thin bars, their numbers cut in half.
+    The pop-up was sized before the tiles were made, and never grew for them."""
+    from sprigcast.app.garden_check import GardenSnapshot, garden_check_popup
+    from sprigcast.app.health import HealthRecord, PlaceHealth
+
+    rough = HealthRecord(started="2026-11-27 20:04", seconds=7380, peak_mb=1535, hitches=774,
+                         places=[PlaceHealth(name="Kick (horizontal)", frames=442800, dropped=2227, reconnects=38),
+                                 PlaceHealth(name="Twitch Enhanced (2 qualities, + vertical)", frames=442800,
+                                             dropped=3857, reconnects=39)])
+
+    def tiles(pop):
+        for _ in range(8):
+            app.processEvents()
+        page = pop.garden.page
+        return [page.tiles.itemAt(i).widget() for i in range(page.tiles.count())]
+
+    pop = garden_check_popup(lambda: GardenSnapshot(), [rough, rough], None, view="health")
+    pop.show()
+    made = tiles(pop)
+    assert len(made) == 5
+    assert all(t.height() >= t.sizeHint().height() >= 60 for t in made), [t.height() for t in made]
+    pop.close()
+
+    pop = garden_check_popup(lambda: GardenSnapshot(), [rough, rough], None)  # opened on "now", then Last streams
+    pop.show()
+    for _ in range(8):
+        app.processEvents()
+    pop.garden.show_view("health")
+    made = tiles(pop)
+    assert all(t.height() >= t.sizeHint().height() >= 60 for t in made), [t.height() for t in made]
+    pop.close()
