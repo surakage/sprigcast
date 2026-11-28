@@ -224,3 +224,30 @@ def test_a_capture_card_fills_the_gaming_bloom():
     assert "display_capture" not in kinds  # the card, not the screen
     assert any(x.name == "Capture card" for x in c.sources)
     assert any(x.kind == "audio_input" and x.settings["device"] == "Game Capture HD60 X" for x in c.sources)
+
+
+def test_nothing_more_opens_once_the_window_is_closing(monkeypatch):
+    """SprigCast closed with Get started open: Optimize and the Starter kit then opened during the close, which
+    took its whole 20 s (sim PC, 2026-11-28). Optimize is left to be offered at the next start."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app import getting_started, modal, optimize
+    from sprigcast.app.main_window import MainWindow
+
+    settings = QSettings()
+    settings.remove(getting_started.DONE)
+    settings.remove(optimize.DONE)
+    opened = []
+
+    def get_started():
+        monkeypatch.setattr(modal, "_closing", object())  # the window's close arrived while it was open
+        return None
+
+    window = SimpleNamespace(collection=None, open_getting_started=get_started,
+                             open_optimizer=lambda **_: opened.append("optimize"),
+                             open_starter=lambda: opened.append("starter"), _remind_light=lambda: None)
+    monkeypatch.setattr("sprigcast.app.starter.is_fresh", lambda _c: True)
+    MainWindow._first_run_steps(window)
+    assert opened == [] and not settings.value(optimize.DONE, False, type=bool)
