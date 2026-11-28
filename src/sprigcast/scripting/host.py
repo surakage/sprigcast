@@ -288,7 +288,9 @@ class ScriptHost(QObject):
             entry.state = "wilted" if message.get("state") == "wilted" else "growing"
             entry.error = str(message.get("error") or "") if entry.state == "wilted" else ""
             if entry.state == "wilted":
-                log.info("scripts: one stopped (%s)", "it never came back" if message.get("hung") else "a mistake in it")
+                why = ("it never came back" if message.get("hung")
+                       else "too much memory" if message.get("big") else "a mistake in it")
+                log.info("scripts: %s stopped (%s)", entry.file.name, why)  # the file's name, never what's in it
                 self._note(entry, entry.error)
                 self._send({"op": "unload", "id": entry.id})
             self.changed.emit()

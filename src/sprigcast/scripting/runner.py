@@ -89,6 +89,8 @@ class Script:
         self.timers: list[tuple[float, int, Callable, Any]] = []  # (when, order, fn, every or None)
         self._order = itertools.count()
         self.busy_since: float | None = None
+        self.ran = False  # since the watch last looked (see serve): it ran, so memory that grew may be its
+        self.grew = 0.0  # MB the helper grew while this script was running
         self.stopped = False
         self._answers: dict[int, tuple[threading.Event, list]] = {}
         self._n = itertools.count(1)
@@ -143,6 +145,7 @@ class Script:
 
     def _call(self, fn: Callable, *args: Any) -> None:
         self.busy_since = time.monotonic()
+        self.ran = self.ran or fn != self._heard  # an event it has no function for isn't its running
         try:
             fn(*args)
         finally:
@@ -189,6 +192,7 @@ class Script:
 
     def _heard(self, name: str, data: dict[str, Any]) -> None:
         for fn in self.handlers.get(name, []) + (self.handlers.get(name.split(".", 1)[0], []) if "." in name else []):
+            self.ran = True
             fn(data)
 
     def changed(self, settings: dict[str, Any]) -> None:
@@ -291,7 +295,22 @@ class _Notes:
         pass
 
 
-def serve(stdin=None, stdout=None, hang_s: float = HANG_S, leave: Callable[[int], None] = os._exit) -> None:
+MEMORY_MB = 400.0  # the helper may grow this far; past it the Seed that grew it most is stopped (tester row 79:
+# a Seed that kept 20 MB twice a second took the helper to 5 GB with nothing said, enough to starve a 4 GB PC)
+
+
+def memory_mb() -> float:
+    """The helper's size now, or 0 when it can't be read."""
+    try:
+        import psutil
+
+        return psutil.Process().memory_info().rss / 1_048_576
+    except Exception:  # noqa: BLE001 (no psutil here, or the read was refused: no guard then)
+        return 0.0
+
+
+def serve(stdin=None, stdout=None, hang_s: float = HANG_S, leave: Callable[[int], None] = os._exit,
+          memory_mb: Callable[[], float] = memory_mb, memory_cap: float = MEMORY_MB) -> None:
     stdin = stdin or sys.stdin.buffer
     out = stdout or sys.stdout.buffer
     lock = threading.Lock()
@@ -310,8 +329,27 @@ def serve(stdin=None, stdout=None, hang_s: float = HANG_S, leave: Callable[[int]
     scripts: dict[str, Script] = {}
     over = threading.Event()
 
+    def too_big(size: float, before: float) -> bool:
+        """Who grew the helper since the last look; past the cap, the one that grew it most is stopped."""
+        running = [s for s in scripts.values() if not s.stopped]
+        for script in running:
+            if (script.ran or script.busy_since is not None) and size > before:
+                script.grew += size - before
+            script.ran = False
+        if size <= memory_cap or not running:
+            return False
+        worst = max(running, key=lambda s: s.grew)
+        send({"op": "state", "seed": worst.id, "state": "wilted", "big": True,
+              "error": f"Stopped: Seeds were using over {memory_cap:g} MB of memory, and this one grew the most"})
+        leave(4)
+        return True
+
     def watch() -> None:
+        size = memory_mb()
         while not over.wait(0.5):
+            before, size = size, memory_mb()
+            if too_big(size, before):
+                return
             now = time.monotonic()
             for script in list(scripts.values()):
                 since = script.busy_since
