@@ -388,7 +388,7 @@ class SoundStrips(QFrame):
         self.strips: dict[str, Strip] = {}
         self._shape: tuple = ()
         col = QVBoxLayout(self)
-        col.setContentsMargins(18, 12, 14, 14)
+        col.setContentsMargins(17, 11, 13, 13)  # with the card's 1 px edge: 18, 12, 14, 14 as before
         col.setSpacing(10)
         self.toggle = QPushButton()
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)

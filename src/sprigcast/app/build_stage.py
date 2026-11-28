@@ -128,7 +128,7 @@ class BuildStage(QWidget):
                                 "#buildCard QSplitter::handle { background: transparent; }")
         self.card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(14, 14, 14, 14)
+        card_layout.setContentsMargins(13, 13, 13, 13)  # with the card's 1 px edge: 14 as before
         self.card_slot = card_layout
         middle.addWidget(self.card, 1)
         self.below_card = middle  # Sound's strips go under the canvas
