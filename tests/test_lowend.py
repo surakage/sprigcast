@@ -123,3 +123,21 @@ def test_a_pc_whose_cpu_does_the_drawing_gets_light_settings():
     assert lowend.software_drawing("Microsoft Basic Render Driver") and lowend.software_drawing("SwiftShader")
     assert not lowend.software_drawing("NVIDIA GeForce RTX 5060 Ti/PCIe/SSE2")
     assert not lowend.software_drawing("Mesa Intel(R) UHD Graphics 620 (KBL GT2)")
+
+
+def test_optimize_plans_one_canvas_and_says_why_when_the_cpu_draws(monkeypatch):
+    """Optimize kept both canvases on a PC without a graphics driver and never named it (sim PC, 2026-11-28)."""
+    from sprigcast.app import optimize
+    from sprigcast.render import compositor
+
+    monkeypatch.setattr(compositor, "RENDERER", "llvmpipe (LLVM 17.0.6, 256 bits)")
+    monkeypatch.setattr(optimize, "gpu_names", lambda: (), raising=False)
+    profile = optimize.PcProfile(threads=4, memory_gb=8.0, codec="libx264")
+    said = optimize._check_graphics(profile)
+    assert "the CPU draws the picture (llvmpipe)" in said
+    assert profile.facts.renderer.startswith("llvmpipe") and profile.older
+    assert any("the CPU draws the picture too" in reason for reason in profile.weak_reasons)
+    monkeypatch.setattr(compositor, "RENDERER", "NVIDIA GeForce RTX 5060 Ti/PCIe/SSE2")
+    fine = optimize.PcProfile(threads=16, memory_gb=32.0, codec="h264_nvenc")
+    optimize._check_graphics(fine)
+    assert not fine.older and not fine.weak_reasons

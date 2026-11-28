@@ -385,6 +385,9 @@ def keep_scroll(view, value: int) -> None:
     if bar.value() != value:
         QTimer.singleShot(0, view, lambda: bar.setValue(value))
 
+RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time is said while recording
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
@@ -7190,8 +7193,11 @@ class MainWindow(QMainWindow):
         from sprigcast.core.pacing import log_with_memory
 
         eased = int(getattr(session, "eased", 0))
-        log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s; memory: %s", session.elapsed,
-                        names or "no files", session.dropped, f", {eased} eased" if eased else "",
+        missed = int(getattr(session, "missed", 0))
+        log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s; memory: %s",
+                        session.elapsed, names or "no files", session.dropped, f", {eased} eased" if eased else "",
+                        f", {missed} not drawn in time ({session.missed_share():.0%} of the recording: this PC "
+                        "drew slower than the frame rate)" if missed else "",
                         f"; errors: {errors}" if errors else "")
         self._rest_soon()
         from sprigcast.output.naming import finish_later
@@ -7222,6 +7228,9 @@ class MainWindow(QMainWindow):
         dropped = session.dropped
         text = f"{'❚❚ PAUSED' if getattr(session, 'paused', False) else '● REC'} {clock}  ·  {codec}"
         notes = [f"{dropped} frames dropped: encoder busy"] if dropped else []
+        if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
+            # The PC draws slower than the frame rate: the file is the right length but not as smooth.
+            notes.append(f"{session.missed} frames not drawn in time: this PC is behind")
         warn = bool(notes)
         watch = getattr(self, "_space_watch", None)
         if watch is not None:
