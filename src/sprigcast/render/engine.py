@@ -1030,6 +1030,7 @@ class Engine:
                         command = ReplaceCollection(command.collection.model_copy(
                             update={"active_scenes": dict(newer.active_scenes)}))
                 went_on_air = self._went_on_air(self._collection, command.collection)
+                eye_opened = self._eye_opened(self._collection, command.collection)
                 self._start_transitions(self._collection, command.collection)
                 self._start_state_fades(self._collection, command.collection)
                 self._collection = command.collection
@@ -1038,6 +1039,7 @@ class Engine:
                     self.frames.setdefault(canvas.id, Mailbox())
                 self._sync_sources(compositor)
                 self._reload_on_air(went_on_air)
+                self._refresh_shown(eye_opened - went_on_air)
                 for settings in settings_after:
                     self._update_settings(settings)
 
@@ -1102,6 +1104,34 @@ class Engine:
         if old.active_scenes == new.active_scenes:
             return set()
         return self._on_air_sources(new) - self._on_air_sources(old)
+
+    @staticmethod
+    def _eye_opened(old: SceneCollection, new: SceneCollection) -> set[str]:
+        """Sources whose leaf was just shown again: in some bloom or sprig its eye was off and is on now."""
+        before = {scene.id: scene for scene in old.scenes}
+        opened: set[str] = set()
+        for scene in new.scenes:
+            was = before.get(scene.id)
+            if was is None:
+                continue
+            seen = {item.source for item in was.items if item.visible}
+            hidden = {item.source for item in was.items} - seen
+            opened.update(item.source for item in scene.items if item.visible and item.source in hidden)
+        return opened
+
+    def _refresh_shown(self, source_ids: set[str]) -> None:
+        """Hiding a leaf and showing it again starts its source afresh (user 2026-11-28): a web page loads again,
+        whatever "Reload when on air" says. (A video already starts over or carries on by its own "When shown"
+        setting, and a page that was put to sleep while hidden loads anew as it wakes.)"""
+        for source_id in source_ids:
+            source = self._sources.get(source_id)
+            reload = getattr(source, "reload", None)
+            if reload is None:
+                continue
+            try:
+                reload()
+            except Exception as exc:  # a plugin's source: never stop the render loop for it
+                log.warning("source %s reload failed: %s", source_id, exc)
 
     def _reload_on_air(self, source_ids: set[str]) -> None:
         """Web pages with "Reload when on air" load again as their bloom goes on air."""

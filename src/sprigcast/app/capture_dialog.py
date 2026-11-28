@@ -57,7 +57,8 @@ def _combo(box: QComboBox) -> QComboBox:
 class DisplayCaptureDialog(CardDialog):
     """monitors: win32_enum.MonitorInfo list."""
 
-    def __init__(self, settings: dict[str, Any], monitors: list, parent: QWidget | None = None):
+    def __init__(self, settings: dict[str, Any], monitors: list, parent: QWidget | None = None, grab=None):
+        """grab: the Preview card's pictures (app/source_preview.py DraftGrab), None for no preview."""
         super().__init__("Screen capture", parent, width=480)
         from sprigcast.app.live_stage import Switch
 
@@ -82,6 +83,9 @@ class DisplayCaptureDialog(CardDialog):
         self.show_own.setAccessibleName("Show SprigCast")
         options.addLayout(_row("Show SprigCast", self.show_own))
         self.ok = self.add_buttons("Save")
+        from sprigcast.app.source_preview import add_preview
+
+        add_preview(self, grab, lambda: {**settings, **self.values()})
 
     def values(self) -> dict[str, Any]:
         return {"monitor": int(self.screen.currentData() or 1), "cursor": self.cursor.isChecked(),
@@ -99,7 +103,8 @@ class WindowCaptureDialog(CardDialog):
     SprigCast's own windows too, used while Show SprigCast is on."""
 
     def __init__(self, settings: dict[str, Any], windows: list, has_sound: bool, parent: QWidget | None = None,
-                 list_windows: Callable[[], list] | None = None, list_own: Callable[[], list] | None = None):
+                 list_windows: Callable[[], list] | None = None, list_own: Callable[[], list] | None = None,
+                 grab=None):
         super().__init__("Window capture", parent, width=480)
         from sprigcast.app.live_stage import Switch
 
@@ -149,6 +154,9 @@ class WindowCaptureDialog(CardDialog):
         self.ok = self.add_buttons("Save")
         self.ok.setEnabled(self.window.count() > 0)
         self._show_popups_row()
+        from sprigcast.app.source_preview import add_preview
+
+        add_preview(self, grab, lambda: {**settings, **self.values()[0]} if self.window.count() else None)
 
     def picked_own(self) -> bool:
         """The picked window is one of SprigCast's own."""
