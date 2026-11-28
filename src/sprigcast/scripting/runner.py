@@ -158,7 +158,7 @@ class Script:
             doc = (space.get("__doc__") or "").strip().splitlines()
             first = doc[0].strip() if doc else ""
             title, _, about = first.partition(":")
-            self.send({"op": "about", "seed": self.id, "title": title.strip() or Path(self.file).stem,
+            self.send({"op": "about", "seed": self.id, "title": title.strip(),
                        "about": about.strip().rstrip("."), "settings": self.fields})
             self.send({"op": "state", "seed": self.id, "state": "growing"})
             while not self.stopped:
@@ -185,8 +185,11 @@ class Script:
             self.send({"op": "state", "seed": self.id, "state": "wilted", "error": plain_error(exc, self.file)})
 
     def event(self, name: str, data: dict[str, Any]) -> None:
-        for fn in self.handlers.get(name, []) + self.handlers.get(name.split(".", 1)[0], []):
-            self.todo.put((fn, data))
+        self.todo.put((self._heard, name, data))  # looked up on its own thread: its file may still be running
+
+    def _heard(self, name: str, data: dict[str, Any]) -> None:
+        for fn in self.handlers.get(name, []) + (self.handlers.get(name.split(".", 1)[0], []) if "." in name else []):
+            fn(data)
 
     def changed(self, settings: dict[str, Any]) -> None:
         self.values.update(settings)
