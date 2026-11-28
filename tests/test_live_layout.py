@@ -373,3 +373,53 @@ def test_leaves_heading_names_the_bloom_just_picked(app, tmp_path, monkeypatch):
             assert w.build_stage.inside_note.text() == scene.name
     finally:
         w.close()
+
+
+def test_destinations_is_drawn_again_when_the_password_store_says_a_key_is_not_there(app, tmp_path, monkeypatch):
+    """Dew row 71: Destinations said "Twitch · Ready" (the guess that a named key is saved) while Garden check,
+    opened after the store was read, said "Needs a stream key"."""
+    from sprigcast.output import keys
+
+    monkeypatch.setattr(keys, "_present", {})
+    w = _window(tmp_path, monkeypatch)
+    try:
+        drawn = []
+        monkeypatch.setattr(w, "_live_destinations", lambda *a, **k: drawn.append(1))
+        assert keys.probably_has_key("twitch/one")
+        keys._learned("twitch/one", True)  # as guessed: nothing to draw again
+        app.processEvents()
+        assert not drawn
+        keys._learned("twitch/one", False)
+        assert not keys.probably_has_key("twitch/one")
+        app.processEvents()
+        assert drawn == [1]
+        keys._learned("twitch/one", False)
+        app.processEvents()
+        assert drawn == [1]
+    finally:
+        w.close()
+    assert w._key_learned not in keys.on_learned
+
+
+def test_a_narrow_bloom_tile_shows_the_whole_name_on_three_lines_and_is_tall_enough_for_them(app):
+    """Sim PC row 69: "Soon" was cut off at the bottom of a two-line tile, and on a 1024 x 768 screen (two shapes
+    side by side, tiles 98 wide) a name behind an emoji was "🟠 / Startin…"."""
+    from PySide6.QtGui import QFontMetricsF
+
+    from sprigcast.app.live_panel import BloomTile
+
+    tile = BloomTile("★ Starting Soon")
+    tile.wrap = True
+    tile.show()
+    tile.resize(98, BloomTile.HEIGHT)
+    width = tile._text_width()
+    lines = tile._lines(width)
+    assert lines == ["★", "Starting", "Soon"] and "…" not in tile._shown_text(width)
+    needed = QFontMetricsF(tile._name_font(width)).lineSpacing() * 3
+    assert tile.height() >= needed + 8 and tile.height() > BloomTile.TALL
+    from PySide6.QtGui import QFontMetrics
+
+    two = max(BloomTile.NARROW, QFontMetrics(tile.font()).horizontalAdvance("★ Starting") + 46 + 4)
+    tile.resize(two, tile.height())  # wider: two lines again, at the two-line height
+    assert tile._lines(tile._text_width()) == ["★ Starting", "Soon"] and tile.height() == BloomTile.TALL
+    tile.close()
