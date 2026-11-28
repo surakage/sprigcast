@@ -59,6 +59,7 @@ HEAD_GAP = 20  # room above each heading: the gap between the Blooms and Sprigs 
 HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 34, 34
 CARD_PAD = 12  # rows sit this far inside their card
 SWATCH = (34, 20)
+SWATCH_FROM = 210  # rows narrower than this draw no swatch: see swatch_fits
 PLUS = 26  # the round + on a heading
 INDENT = 14
 
@@ -76,6 +77,13 @@ def heading_item(title: str, note: str, folder_key: str) -> QTreeWidgetItem:
 def plus_rect(rect) -> QRectF:
     r = QRectF(rect)
     return QRectF(r.right() - PLUS - 6, r.center().y() - PLUS / 2, PLUS, PLUS)
+
+
+def swatch_fits(row_width: float) -> bool:
+    """Whether bloom rows have room for their small picture. In the narrow library of a small window (a 1024x768
+    screen) they don't: the picture left names cut to "Starting ..." and "Gam..." (Dew row 64), so there the
+    names get its room."""
+    return row_width >= SWATCH_FROM
 
 
 def _row_rect(option) -> QRectF:
@@ -140,9 +148,10 @@ class LibraryDelegate(QStyledItemDelegate):
             x += 17
             font.setWeight(QFont.Weight.Bold)
         elif row == "bloom":
-            self._paint_swatch(p, QRectF(x, mid - SWATCH[1] / 2, *SWATCH), index.data(ROLE_COLOUR),
-                               index.data(ROLE_THUMB))
-            x += SWATCH[0] + 10
+            if swatch_fits(full.width()):
+                self._paint_swatch(p, QRectF(x, mid - SWATCH[1] / 2, *SWATCH), index.data(ROLE_COLOUR),
+                                   index.data(ROLE_THUMB))
+                x += SWATCH[0] + 10
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         elif row == "sound":

@@ -394,3 +394,11 @@ def test_a_sprig_folder_sorts_a_to_z_or_z_to_a(tmp_path, monkeypatch):
         assert "Sort A–Z" not in [a.text() for a in bloom_menu.actions()]
     finally:
         w.close()
+
+
+def test_bloom_rows_give_their_picture_room_to_the_name_in_a_narrow_library():
+    """Dew row 64: at 1024x768 the library column is 204 px wide and names were cut to "Starting ..."."""
+    from sprigcast.app import library
+
+    assert not library.swatch_fits(204 - 2 * library.CARD_PAD)  # the narrow library of a small window
+    assert library.swatch_fits(278 - 2 * library.CARD_PAD)  # the usual one keeps its pictures
