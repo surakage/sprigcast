@@ -519,3 +519,35 @@ def test_a_failed_check_says_why_and_where_to_get_it_by_hand():
     offline = u.trouble(OSError("nope"), release, fallback="The download didn't finish.")
     assert offline.startswith("The download didn't finish. Check your connection")
     assert offline.endswith("sprigcast.slothbloom.com.") and "github" not in offline.lower()
+
+
+def test_no_automatic_check_is_made_while_live_or_recording(qt, monkeypatch):
+    """User 2026-11-28: no check every few hours while live or recording; it is made once both are off. The check
+    when SprigCast opens and one you ask for yourself are still made."""
+    import threading
+
+    updater, state, _shown, _ = _updater(qt, monkeypatch, busy=True)
+    asked = []
+
+    class NoThread:
+        def __init__(self, target=None, args=(), **more):
+            asked.append(args)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(threading, "Thread", NoThread)
+    updater.check(manual=False, timed=True)  # one of the checks every few hours
+    assert asked == [] and not updater._checking
+    updater._show_waiting()
+    assert asked == []  # still live
+    state["busy"] = False
+    updater._show_waiting()
+    assert asked == [(False,)]  # made now that the stream is over
+    updater._checking = False
+    state["busy"] = True
+    updater.check(manual=True)
+    assert asked[-1] == (True,) and len(asked) == 2  # asked for by hand: made even while live
+    updater._checking = False
+    updater.check(manual=False, at_start=True)
+    assert len(asked) == 3  # the check when SprigCast opens is made as always

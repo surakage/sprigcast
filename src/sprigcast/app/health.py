@@ -27,6 +27,8 @@ class PlaceHealth:
     lowest_kbps: int = 0  # auto-pilot's lowest bitrate; 0 when it never stepped down
     target_kbps: int = 0
     steps_down: int = 0
+    comebacks: int = -1  # times it came back live after dropping (`reconnects` counts every try); -1: not kept then
+    stopped_after: int = 0  # seconds into the stream when it stopped for good; 0: it ran to the end
 
     @property
     def dropped_pct(self) -> float:
@@ -49,6 +51,13 @@ class HealthRecord:
     @property
     def reconnects(self) -> int:
         return sum(p.reconnects for p in self.places)
+
+    @property
+    def comebacks(self) -> int | None:
+        """Times places came back live after dropping, or None for a stream kept before these were counted."""
+        if any(p.comebacks < 0 for p in self.places):
+            return None
+        return sum(p.comebacks for p in self.places)
 
     def verdict(self) -> tuple[str, str]:
         """(level, one short line) for the top of the page."""
@@ -74,18 +83,42 @@ class SessionHealth:
         self.record = HealthRecord(started=f"{(now or datetime.now()):%Y-%m-%d %H:%M}")
         self._late_before: int | None = None
         self._memory_mb = memory_mb or _memory_mb
+        # Every place that was live at any time, in the order first seen: name -> [its streamer, its numbers now,
+        # what earlier streamers of that name had counted]. The report listed only the places live at the end, so
+        # three of five and 3,961 of 10,045 dropped frames were missing (user's stream, 2026-11-27).
+        self._seen: dict[str, list] = {}
 
     def tick(self) -> None:
         self.record.seconds = int(self.clock() - self._started)
-        places = []
+        live = set()
         for _, st in self.session.streamers:
             pilot = getattr(st, "autopilot", None)
-            places.append(PlaceHealth(
+            now = PlaceHealth(
                 name=st.name, frames=int(getattr(st, "frames", 0)), dropped=int(getattr(st, "dropped", 0)),
                 reconnects=int(getattr(st, "reconnects", 0)),
                 lowest_kbps=pilot.lowest_kbps if pilot is not None and pilot.steps_down else 0,
                 target_kbps=pilot.target_kbps if pilot is not None else int(getattr(st, "bitrate_kbps", 0) or 0),
-                steps_down=pilot.steps_down if pilot is not None else 0))
+                steps_down=pilot.steps_down if pilot is not None else 0,
+                comebacks=int(getattr(st, "comebacks", 0)))
+            live.add(st.name)
+            entry = self._seen.get(st.name)
+            if entry is None:
+                self._seen[st.name] = [st, now, None]
+            else:
+                if entry[0] is not st:  # switched off and on again: a new streamer, counting from 0
+                    entry[2] = _sum(entry[2], entry[1])
+                    entry[0] = st
+                entry[1] = now
+        places = []
+        for name, (_st, now, before) in self._seen.items():
+            place = _sum(before, now)
+            if name not in live:
+                if not now.stopped_after:
+                    now.stopped_after = max(1, self.record.seconds)
+                place.stopped_after = now.stopped_after
+            else:
+                now.stopped_after = 0
+            places.append(place)
         self.record.places = places
         mb = self._memory_mb()
         if mb:
@@ -107,6 +140,18 @@ class SessionHealth:
         self.tick()
         save(settings, self.record)
         return self.record
+
+
+def _sum(before: PlaceHealth | None, now: PlaceHealth) -> PlaceHealth:
+    """A place's numbers with what its earlier streamers in this stream had counted."""
+    if before is None:
+        return PlaceHealth(**asdict(now))
+    lows = [k for k in (before.lowest_kbps, now.lowest_kbps) if k]
+    return PlaceHealth(
+        name=now.name, frames=before.frames + now.frames, dropped=before.dropped + now.dropped,
+        reconnects=before.reconnects + now.reconnects, lowest_kbps=min(lows) if lows else 0,
+        target_kbps=now.target_kbps or before.target_kbps, steps_down=before.steps_down + now.steps_down,
+        comebacks=max(0, before.comebacks) + max(0, now.comebacks))
 
 
 def _memory_mb() -> float:

@@ -737,6 +737,9 @@ def log_live(st) -> None:
     which server it went to and how far away that is (looked up on a thread of its own)."""
     if st.reconnects:
         st.back_live_at = time.monotonic()  # Live says "Back live" for a moment (app/health.py notice)
+        # Times it came back, beside `reconnects`, which counts every try: an outage of six minutes was 33 tries and
+        # one come-back, and the stream's report said "77 reconnects" for 5 (user's stream, 2026-11-27).
+        st.comebacks = int(getattr(st, "comebacks", 0)) + 1
         log.info("stream %s back live after %d reconnect%s", st.name, st.reconnects,
                  "" if st.reconnects == 1 else "s")
     else:

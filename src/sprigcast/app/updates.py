@@ -8,8 +8,9 @@
 - Tools → Check for updates… and the Check now button in Settings ask right away.
 - A rounded pop-up shows the new version and what's new. Update now downloads and checks the installer,
   closes SprigCast and lets Setup put the new version in and start it again.
-- Never while live or recording: an update found then waits until both are off, and Update now becomes
-  "When I close", which installs as SprigCast quits.
+- Never while live or recording: the checks every few hours aren't made then (the one that came due is made
+  once both are off), an update found earlier waits until both are off, and Update now becomes "When I close",
+  which installs as SprigCast quits. The check when SprigCast opens and one you ask for yourself are still made.
 """
 
 from __future__ import annotations
@@ -287,7 +288,7 @@ class Updater(QObject):
         self.progressed.connect(self._on_progress)
         self.downloaded.connect(self._on_downloaded)
         self._timer = QTimer(self)
-        self._timer.timeout.connect(lambda: self.check(manual=False))
+        self._timer.timeout.connect(lambda: self.check(manual=False, timed=True))
         self._busy_timer = QTimer(self, interval=BUSY_RETRY_MS)
         self._busy_timer.timeout.connect(self._show_waiting)
 
@@ -306,7 +307,8 @@ class Updater(QObject):
 
     # Checking --------------------------------------------------------------------
 
-    def check(self, manual: bool = True, at_start: bool = False) -> None:
+    def check(self, manual: bool = True, at_start: bool = False, timed: bool = False) -> None:
+        """timed: one of the checks every few hours (not the one when SprigCast opens, nor one asked for)."""
         if self._checking or self._dialog is not None:
             if manual and self._dialog is not None:
                 self._dialog.raise_()
@@ -320,6 +322,14 @@ class Updater(QObject):
             last = settings.value(LAST_CHECK, 0.0, type=float)
             if not at_start and time.time() - last < check_every_s() - 60:
                 log.info("update check: not due yet (the last one was %.0f min ago)", (time.time() - last) / 60)
+                return
+            if timed and self.busy():
+                # Live or recording: the checks every few hours aren't made (user 2026-11-28); the one that came
+                # due is made once both are off. The check when SprigCast opens and one you ask for yourself
+                # (Tools, Settings) are made as always.
+                log.info("update check: not made while live or recording; it is made once both are off")
+                self._missed = True
+                self._busy_timer.start()
                 return
         self._checking = True
         settings.setValue(LAST_CHECK, time.time())
@@ -359,6 +369,11 @@ class Updater(QObject):
         self.show_prompt(release)
 
     def _show_waiting(self) -> None:
+        if getattr(self, "_missed", False) and not self.busy():
+            self._missed = False
+            if self._waiting is None:
+                self._busy_timer.stop()
+            self.check(manual=False, at_start=True)  # the check that waited for the stream to end
         if self._waiting is None or self.busy() or self._dialog is not None:
             return
         release, self._waiting = self._waiting, None
