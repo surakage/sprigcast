@@ -102,3 +102,21 @@ def private_settings(folder: Path | None = None) -> bool:
 
         logging.getLogger(__name__).warning("settings folder %s couldn't be made private: %s", folder, exc)
         return False
+
+
+def spare_a_core(environ=None, cores: int | None = None) -> str | None:
+    """Linux without a graphics driver: Mesa draws on the CPU with one thread per core, and the window's own
+    thread then waits its turn behind them. After Get started the window didn't answer for 5.7 s while one
+    frame took 930 ms to draw, and the desktop offered to force quit SprigCast (sim PC, 2026-11-28). Mesa is
+    asked to leave one core free (LP_NUM_THREADS; read when drawing starts, ignored by real graphics drivers).
+    A value already set is left alone. Returns what was set, or None."""
+    import os
+
+    env = os.environ if environ is None else environ
+    if not is_linux() or env.get("LP_NUM_THREADS"):
+        return None
+    cores = cores if cores is not None else (os.cpu_count() or 1)
+    if cores < 2:
+        return None
+    env["LP_NUM_THREADS"] = str(cores - 1)
+    return env["LP_NUM_THREADS"]

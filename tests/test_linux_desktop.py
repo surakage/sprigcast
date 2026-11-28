@@ -62,3 +62,15 @@ def test_the_app_names_its_entry_and_the_launcher_says_where_it_is(monkeypatch):
         QGuiApplication.setDesktopFileName(before)
     script = open(os.path.join(os.path.dirname(__file__), "..", "packaging", "build_unix.sh")).read()
     assert f'{linux_desktop.LAUNCHER_ENV}="$here/SprigCast" exec' in script
+
+
+def test_cpu_drawing_leaves_a_core_for_the_window(monkeypatch):
+    """Mesa's CPU drawing took every core and the window didn't answer for 5.7 s (sim PC, 2026-11-28)."""
+    monkeypatch.setattr(systems, "is_linux", lambda: True)
+    env = {}
+    assert systems.spare_a_core(env, cores=4) == "3" and env == {"LP_NUM_THREADS": "3"}
+    assert systems.spare_a_core({"LP_NUM_THREADS": "8"}, cores=4) is None  # someone chose: left alone
+    assert systems.spare_a_core({}, cores=1) is None
+    monkeypatch.setattr(systems, "is_linux", lambda: False)
+    env = {}
+    assert systems.spare_a_core(env, cores=8) is None and env == {}
