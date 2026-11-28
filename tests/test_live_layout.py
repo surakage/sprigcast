@@ -349,3 +349,27 @@ def test_the_vertical_tabs_extra_buttons_fit_a_1024_wide_screen(app, tmp_path, m
         assert w.link_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
     finally:
         w.close()
+
+
+def test_leaves_heading_names_the_bloom_just_picked(app, tmp_path, monkeypatch):
+    """Dew row 62: the Leaves heading kept the bloom picked before and caught up one click later."""
+    from PySide6.QtWidgets import QTreeWidgetItemIterator
+
+    from sprigcast.app.main_window import ROLE_ID
+
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("build")
+        shows = [s for s in w.collection.scenes if s.kind == "show" and s.canvas == w.build_canvas]
+        assert len(shows) >= 2
+        for scene in (shows[1], shows[0], shows[1]):
+            rows = QTreeWidgetItemIterator(w.scene_tree)
+            while rows.value() is not None and rows.value().data(0, ROLE_ID) != scene.id:
+                rows += 1
+            w.scene_tree.clearSelection()
+            rows.value().setSelected(True)
+            assert w.selected_scene_id == scene.id
+            assert w.build_stage.inside_note.text() == scene.name
+    finally:
+        w.close()
