@@ -19,43 +19,43 @@ from PySide6.QtWidgets import QApplication
 # selection, and pink kept for the things that matter on stream: Live and Recording.
 BG = "#0a0e0c"  # window background (deeper than the cards on it, so each card stands off it: user 2026-11-28)
 CHROME = "#0b0f0d"  # menu bar, toolbars, status bar and wells (meters, text boxes)
-PANEL = "#161e1a"  # docks, lists, cards and pop-ups
-RAISED = "#212b26"  # buttons, and a card on a card (a sound strip)
-RAISED_HOVER = "#232d28"
-PRESSED = "#18201c"
-CARD = "#19221e"  # a soft card on a pop-up (pop-ups are PANEL)
-EDGE = "#1f2825"  # hairline borders
-EDGE_STRONG = "#2b3631"  # borders that must read (inputs, pop-up frames)
-CARD_EDGE = "#34423b"  # the edge every card on the main window wears, so cards never blend into one
-HIGHLIGHT = "#28322d"  # the faint lit top edge on raised things
+PANEL = "#1a241f"  # docks, lists, cards and pop-ups
+RAISED = "#26322c"  # buttons, and a card on a card (a sound strip)
+RAISED_HOVER = "#2a3730"
+PRESSED = "#1b2420"
+CARD = "#1d2722"  # a soft card on a pop-up (pop-ups are PANEL)
+EDGE = "#2a3630"  # hairline borders
+EDGE_STRONG = "#3a4841"  # borders that must read (inputs, pop-up frames)
+CARD_EDGE = "#52655b"  # the edge every card on the main window wears, so cards never blend into one
+HIGHLIGHT = "#33403a"  # the faint lit top edge on raised things
 TEXT = "#e6ede8"
 TEXT_BRIGHT = "#f2f7f3"
-MUTED = "#8b9a92"
+MUTED = "#a2b0a8"
 ACCENT = "#4fd88f"  # actions, focus and selection
 ACCENT_HOVER = "#6be3a3"
 ACCENT_TEXT = "#07130d"  # text on an ACCENT fill
-SELECT_BG = "#1d3428"  # ACCENT at 13% over PANEL
+SELECT_BG = "#214030"  # ACCENT at 13% over PANEL
 SELECT_TEXT = "#bff3d6"
 LIVE = "#f0477f"  # on air and recording only
 LIVE_HOVER = "#f4699a"
 LIVE_EDGE = "#c2305f"
 # Buttons: one look everywhere, a lighter fill with a visible rounded edge and a faintly lit top, so a
 # button always reads as a button on any surface (BG, CHROME, PANEL, CARD or RAISED). See button_style().
-BUTTON = "#2a3731"
-BUTTON_HOVER = "#34433c"
-BUTTON_PRESSED = "#222d28"
-BUTTON_EDGE = "#4a5a52"  # about 2.2:1 against PANEL and CARD, where RAISED and EDGE_STRONG were 1.1-1.4:1
-BUTTON_EDGE_HOVER = "#62766c"
-BUTTON_TOP = "#5a6b62"  # the lit top edge
-BUTTON_OFF_EDGE = "#36433d"  # a disabled button keeps its shape, just quieter
+BUTTON = "#2e3c35"
+BUTTON_HOVER = "#384840"
+BUTTON_PRESSED = "#25302b"
+BUTTON_EDGE = "#566860"  # about 2.6:1 against PANEL and CARD
+BUTTON_EDGE_HOVER = "#6e8479"
+BUTTON_TOP = "#64776d"  # the lit top edge
+BUTTON_OFF_EDGE = "#3e4c45"  # a disabled button keeps its shape, just quieter
 # Titled sections (Settings and other pop-ups): a card that stands off the window, fields that sink into
 # it, labels bright enough to read at a glance. Contrast: card 2.0:1 on BG, field edge 3.2:1 on the card,
 # labels 9.5:1 on the card.
-SECTION = "#1d2823"
-SECTION_EDGE = "#3b4b43"
+SECTION = "#202c26"
+SECTION_EDGE = "#465850"
 FIELD = CHROME
-FIELD_EDGE = "#62776c"
-LABEL = "#c3cfc8"
+FIELD_EDGE = "#6f867a"
+LABEL = "#d2dcd6"
 SECTION_TITLE_PX = 15
 WARN = "#e6c55a"
 # Level bars (0..1 of -60..0 dBFS, following the peak): yellow above -18 dB, pink above -3 dB (about to clip).
