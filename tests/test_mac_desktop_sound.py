@@ -1,0 +1,104 @@
+"""A Mac's desktop sound through SprigCast's Core Audio tap helper (sources/mac_desktop_sound.py): the helper's
+float stereo comes into the source's buffer at 48 kHz, SprigCast's own pid is left out, and its problems are
+passed on once."""
+
+import os
+import stat
+import sys
+import time
+
+import numpy as np
+
+from sprigcast.core import systems
+from sprigcast.sources import audio, mac_desktop_sound
+
+FAKE = '''#!{python}
+import struct, sys
+args = sys.argv[1:]
+open({seen!r}, "w").write(" ".join(args))
+code = {code}
+if code:
+    sys.stderr.write("error: desktop sound needs macOS 14.2 or newer\\n"); sys.exit(code)
+sys.stderr.write("format 44100 2\\n"); sys.stderr.flush()
+sys.stdout.buffer.write(struct.pack("<8820f", *([0.5, -0.5] * 4410))); sys.stdout.flush()
+sys.stdin.read()  # until SprigCast closes it
+'''
+
+
+def _helper(tmp_path, monkeypatch, code=0):
+    path = tmp_path / "SprigCastDesktopAudio"
+    seen = tmp_path / "args.txt"
+    path.write_text(FAKE.format(python=sys.executable, seen=str(seen), code=code))
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv(mac_desktop_sound.ENV, str(path))
+    return seen
+
+
+def _wait(check, seconds=10.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not check():
+        time.sleep(0.05)
+    return check()
+
+
+def test_the_format_line():
+    assert mac_desktop_sound.parse_format("format 48000 2") == 48000
+    assert mac_desktop_sound.parse_format("format 44100.0 2") == 44100
+    assert mac_desktop_sound.parse_format("error: no process tap (-1)") is None
+
+
+def test_the_helper_is_found_inside_the_app(tmp_path, monkeypatch):
+    contents = tmp_path / "SprigCast.app" / "Contents"
+    (contents / "Resources" / "python" / "bin").mkdir(parents=True)
+    (contents / "MacOS").mkdir()
+    (contents / "MacOS" / "SprigCastDesktopAudio").write_text("")
+    monkeypatch.delenv(mac_desktop_sound.ENV, raising=False)
+    monkeypatch.setattr(sys, "executable", str(contents / "Resources" / "python" / "bin" / "python3.12"))
+    assert mac_desktop_sound.helper_path() == contents / "MacOS" / "SprigCastDesktopAudio"
+
+
+def test_the_default_leaves_sprigcast_out_on_a_mac(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert audio.leaves_out_sprigcast({"device": "default"})
+    assert not audio.leaves_out_sprigcast({"device": "BlackHole 2ch"})  # a loopback driver, read like a mic
+    assert "desktop sound" not in systems.start_line().lower()
+
+
+def test_the_mac_sound_fills_the_buffer_at_48khz(tmp_path, monkeypatch):
+    seen = _helper(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    source = audio.DesktopAudioSource("desk", {"device": "default"})
+    source.start()
+    try:
+        assert _wait(lambda: len(source.ring) >= 4000), source.status
+        assert source.status == "capturing everything but SprigCast"
+        block = source.read_block(2000)
+        assert block.shape == (2000, 2)
+        assert np.allclose(block[200:1800, 0], 0.5, atol=0.02) and np.allclose(block[200:1800, 1], -0.5, atol=0.02)
+        assert seen.read_text() == f"--exclude-pid {os.getpid()}"
+    finally:
+        source.stop()
+    assert source._thread is not None and not source._thread.is_alive()
+
+
+def test_an_old_mac_is_told_once(tmp_path, monkeypatch, caplog):
+    _helper(tmp_path, monkeypatch, code=2)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    source = audio.DesktopAudioSource("desk", {"device": "default"})
+    with caplog.at_level("INFO"):
+        source.start()
+        assert _wait(lambda: not source._thread.is_alive())
+    source.stop()
+    assert source.status == "desktop sound needs macOS 14.2 or newer"
+    assert sum("14.2" in r.getMessage() for r in caplog.records) >= 1
+
+
+def test_a_missing_helper_says_so(tmp_path, monkeypatch):
+    monkeypatch.setenv(mac_desktop_sound.ENV, str(tmp_path / "nothing"))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    source = audio.DesktopAudioSource("desk", {"device": "default"})
+    source.start()
+    try:
+        assert _wait(lambda: "missing" in source.status)
+    finally:
+        source.stop()

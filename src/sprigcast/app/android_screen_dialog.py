@@ -1,7 +1,8 @@
-"""The Android Screen leaf's pop-up: which phone, how big, and how to switch on USB debugging."""
+"""The Phone Screen leaf's pop-up: which phone, how big, and how to switch on USB debugging."""
 
 from __future__ import annotations
 
+import sys
 import threading
 from typing import Any
 
@@ -16,6 +17,8 @@ from sprigcast.core.lang import tr
 BITRATES = ((4000, "4 Mbps"), (8000, "8 Mbps"), (12000, "12 Mbps"), (16000, "16 Mbps"))
 HOW_TO = ("Turn on USB debugging once: in Settings, open About phone and tap Build number 7 times. Then in "
           "Developer options, turn on USB debugging. Plug in the phone and tap Allow.")
+HOW_TO_MAC = ("iPhone or iPad: plug it in, unlock it and tap Trust. Android: turn on USB debugging once (Settings, "
+              "About phone, tap Build number 7 times, then Developer options), plug it in and tap Allow.")
 
 
 def _row(label: str, widget: QWidget) -> QHBoxLayout:
@@ -36,7 +39,7 @@ class AdbDownloadCard(CardDialog):
         super().__init__("Google's adb tool", parent, width=440)
         self._download = download or download_adb
         box = self.section()
-        text = QLabel(tr("Android Screen needs Google's adb tool (about 7\u00a0MB). Download it from Google?"))
+        text = QLabel(tr("Android phones need Google's adb tool (about 7\u00a0MB). Download it from Google?"))
         text.setWordWrap(True)
         text.setStyleSheet(f"color: {theme.TEXT}; background: transparent; padding: 2px 4px;")
         box.addWidget(text)
@@ -120,7 +123,7 @@ def download_adb(progress=None, cancelled=lambda: False) -> str:
 
 class AndroidScreenDialog(CardDialog):
     def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, lister=None, grab=None):
-        super().__init__("Android Screen", parent, width=460)
+        super().__init__("Phone Screen", parent, width=460)
         self.settings_in = {**android_screen.DEFAULTS, **settings}
         self._lister = lister or android_screen.list_phones
         self._found: list | None = None
@@ -174,7 +177,7 @@ class AndroidScreenDialog(CardDialog):
         self.sound.setAccessibleName(tr("Phone sound"))
         sound.addLayout(_row(tr("Phone sound"), self.sound))
 
-        self.note = QLabel(tr(HOW_TO))
+        self.note = QLabel(tr(HOW_TO_MAC if sys.platform == "darwin" else HOW_TO))
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
         self.body.addWidget(self.note)
@@ -195,7 +198,10 @@ class AndroidScreenDialog(CardDialog):
 
         def work() -> None:  # finding adb too: it walks the disk (0.7-1.1 s on the window's thread, 2026-11-27)
             adb = android_screen.find_adb() if ours else "given"
-            self._found = (self._lister(adb) if ours else self._lister()) if adb else ["no adb"]
+            found = (self._lister(adb) if ours else self._lister()) if adb else ["no adb"]
+            if ours and not adb:  # a Mac's iPhones need no adb
+                found = android_screen.list_iphones() or found
+            self._found = found
 
         threading.Thread(target=work, name="android phones", daemon=True).start()
         self._poll.start()
@@ -208,7 +214,7 @@ class AndroidScreenDialog(CardDialog):
         found, self._found = self._found, None
         self.phone.clear()
         if found == ["no adb"]:
-            self.status.setText(tr("Android Screen needs Google's adb tool to reach the phone."))
+            self.status.setText(tr("Android phones need Google's adb tool to reach the phone."))
             if not self._asked:
                 self._asked = True
                 QTimer.singleShot(0, self, self._offer_adb)

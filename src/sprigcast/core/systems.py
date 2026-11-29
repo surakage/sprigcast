@@ -73,8 +73,9 @@ def log_dir() -> Path | None:
 
 def start_line() -> str:
     """One line for the log at start, so a report from a Linux PC or a Mac says what to expect."""
-    missing = [("Desktop sound" if what == "Microphone and desktop sound" and is_mac() else what) for what in NOT_YET]
-    return f"{name()}: not built yet here: " + "; ".join(sorted(missing))  # a Mac has cameras and mics (avfoundation)
+    # A Mac has cameras, mics (sources/avfoundation.py) and desktop sound (sources/mac_desktop_sound.py)
+    missing = [what for what in NOT_YET if not (is_mac() and what == "Microphone and desktop sound")]
+    return f"{name()}: not built yet here: " + "; ".join(sorted(missing))
 
 
 def mend_general_settings(settings=None) -> int:

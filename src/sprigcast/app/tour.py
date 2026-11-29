@@ -167,7 +167,7 @@ def stops() -> list[Stop]:
         Stop(tr("Build"), tr("Add your screen"), tr("Try it: press + Add again and pick Display Capture for your screen, or Game "
              "Capture for a game."), _attr("add_button"), mode="build", done=_grew(_leaf_count, "screen")),
         Stop(tr("Build"), tr("Your phone"), tr("+ Add has Phone Camera, your phone's camera over Wi-Fi with a code to scan, "
-             "and Android Screen, an Android phone's screen over USB for mobile games."), _attr("add_button"),
+             "and Phone Screen, your phone's screen over USB for mobile games."), _attr("add_button"),
              mode="build"),
         Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level, mute and settings."),
              _attr("sound_strips"), mode="build"),

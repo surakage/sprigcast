@@ -224,7 +224,7 @@ KIND_NAMES = {"display_capture": "screen", "window_capture": "window", "game_cap
               "image": "picture", "text": "text", "browser": "web page", "chat": "chat", "audio_input": "mic",
               "audio_output": "desktop sound", "app_audio": "app sound", "scene": "sprig", "media": "video",
               "capture_card": "capture card", "phone": "phone camera",
-              "android_screen": "Android screen"}
+              "android_screen": "Phone screen"}
 
 
 KIND_TINTS = {  # each kind its own colour, so a list reads at a glance (pink stays for Live and Recording)

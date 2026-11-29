@@ -918,6 +918,11 @@ class _Feed:
         w, h, fps = self._mode()
         self.open_errors = []
         container = avfoundation.open_camera(device.name, w, h, fps, self.open_errors)
+        if container is None and avfoundation.is_phone_screen(device.name):
+            log.info("%s: the iPhone screen didn't open (unlocked? trusted this Mac?): %s", self.id,
+                     self.open_errors[:2])
+            self.status = "iPhone not available: plug it in, unlock it and tap Trust This Computer"
+            return None
         if container is None:
             log.info("%s: the Mac camera %r didn't open (if macOS hasn't been allowed to share it, turn SprigCast on "
                      "in System Settings, Privacy & Security, Camera): %s", self.id, device.name, self.open_errors[:2])

@@ -40,7 +40,7 @@ def test_a_mac_lists_its_cameras_and_mics(monkeypatch):
     monkeypatch.setattr(avfoundation, "list_devices", lambda fresh=False: avfoundation.parse_listing(LISTING))
     assert [c.name for c in camera.list_cameras()] == ["FaceTime HD Camera", "Suraruisuh's iPhone Camera"]
     assert [d.name for d in audio.list_audio_devices(loopback=False)] == ["MacBook Pro Microphone", "BlackHole 2ch"]
-    assert audio.list_audio_devices(loopback=True) == []  # desktop sound comes later
+    assert [d.name for d in audio.list_audio_devices(loopback=True)] == ["BlackHole 2ch"]  # + the default (helper)
 
 
 def test_a_mac_mic_fills_the_buffer_at_48khz(monkeypatch):
@@ -115,3 +115,78 @@ def test_a_mac_lists_without_loading_opencv(monkeypatch):
     monkeypatch.setattr(avfoundation, "list_devices", lambda fresh=False: ([], []))
     monkeypatch.setattr(camera, "_cv2", lambda: (_ for _ in ()).throw(AssertionError("OpenCV loaded")))
     assert camera.list_cameras() == []
+
+
+def test_an_iphone_screen_is_told_from_its_camera():
+    """iPhone Screen (user 2026-11-29): the phone's screen over USB is named after the phone; Continuity Camera's
+    device ends in "Camera" and stays a camera."""
+    assert avfoundation.is_phone_screen("Sam's iPhone")
+    assert avfoundation.is_phone_screen("iPad Pro")
+    assert not avfoundation.is_phone_screen("Sam's iPhone Camera")
+    assert not avfoundation.is_phone_screen("Sam's iPhone Desk View Camera")
+    assert not avfoundation.is_phone_screen("FaceTime HD Camera")
+
+
+def test_an_iphone_screen_asks_only_a_frame_rate():
+    assert avfoundation.phone_modes(60) == [{"framerate": "60"}, {"framerate": "30"}]
+
+
+def test_phone_screen_lists_iphones_on_a_mac(monkeypatch):
+    """One Phone Screen for either phone (user 2026-11-29): a Mac's iPhones are listed beside Android phones."""
+    from sprigcast.sources import android_screen
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(avfoundation, "phone_screens", lambda: ["Sam's iPhone"])
+    monkeypatch.setattr(android_screen, "_run", lambda args, timeout=5.0: "List of devices attached\n"
+                        "R58M123 device usb:1 model:Galaxy_S21\n")
+    phones = android_screen.list_phones("adb")
+    assert [p["model"] for p in phones] == ["Galaxy S21", "Sam's iPhone"]
+    assert phones[1]["serial"] == android_screen.IPHONE + "Sam's iPhone" and phones[1]["state"] == "device"
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert android_screen.list_phones("adb") == phones[:1]
+
+
+def test_phone_screen_shows_an_iphone(monkeypatch):
+    import av
+
+    from sprigcast.sources import android_screen
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(avfoundation, "phone_screens", lambda: ["Sam's iPhone"])
+    frames = []
+    for _ in range(3):
+        frame = av.VideoFrame(1170, 2532, "yuv420p")
+        for plane in frame.planes:
+            plane.update(bytes(plane.buffer_size))
+        frames.append(frame)
+
+    class Packet:
+        def __init__(self, frame):
+            self.frame = frame
+
+        def decode(self):
+            return [self.frame]
+
+    class Container:
+        streams = type("S", (), {"video": [type("V", (), {"codec_context": type("C", (), {"thread_count": 0})()})()],
+                                 "audio": []})()
+        closed = False
+
+        def demux(self, stream):
+            return [Packet(f) for f in frames]
+
+        def close(self):
+            Container.closed = True
+
+    asked = []
+    monkeypatch.setattr(avfoundation, "open_camera", lambda name, w, h, fps, errors=None: asked.append(name) or Container())
+    leaf = android_screen.AndroidScreenSource("phone", {**android_screen.DEFAULTS, "serial": "", "longest": 1280,
+                                                        "trim": False})
+    assert leaf._iphone() == "Sam's iPhone"
+    leaf._stop.set()  # one pass, no retry wait
+    leaf._stop.clear()
+    leaf._stop.wait = lambda t=None: None
+    leaf._run_iphone("Sam's iPhone")
+    assert asked == ["Sam's iPhone"] and Container.closed
+    assert leaf._waiting and leaf._waiting[-1][4] == (592, 1280)  # fit into Size on its long side, shape kept
+    assert "iPhone" in leaf.sound_note
