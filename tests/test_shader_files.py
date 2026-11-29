@@ -216,3 +216,31 @@ def test_a_file_the_card_will_not_take_leaves_the_picture_alone_and_says_why(com
     img = _draw(compositor, VideoEffects(shader=str(path), active=True))
     assert tuple(img[4, 8]) == (255, 0, 0, 255)
     assert "can't read yet" in compositor.load_errors[str(path)]
+
+
+def test_a_shader_too_slow_to_draw_live_is_switched_off_until_its_file_changes(compositor, tmp_path, monkeypatch):
+    """A very long loop per pixel held every frame, and the window, for 10 to 70 s (Dew's row 98, 2026-11-28)."""
+    import os
+
+    from sprigcast.render import compositor as comp
+
+    path = tmp_path / "slow.shader"
+    path.write_text("float4 mainImage(VertData v_in) : TARGET { return float4(0.0, 1.0, 0.0, 1.0); }\n")
+    fx = VideoEffects(shader=str(path), active=True)
+    assert tuple(_draw(compositor, fx)[4, 8]) == (0, 255, 0, 255)  # quick: drawn
+    assert str(path) not in compositor.load_errors
+    path.write_text("float4 mainImage(VertData v_in) : TARGET { return float4(0.0, 0.0, 1.0, 1.0); }\n")
+    os.utime(path, (1, 1))  # the file changed: read and timed again
+    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", -1.0)  # every frame counts as too slow
+    assert tuple(_draw(compositor, fx)[4, 8]) == (255, 0, 0, 255)  # the picture as it is
+    assert "too slow" in compositor.load_errors[str(path)]
+    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", 1.0)
+    assert tuple(_draw(compositor, fx)[4, 8]) == (255, 0, 0, 255)  # stays off: not tried again every frame
+    os.utime(path, (2, 2))
+    assert tuple(_draw(compositor, fx)[4, 8]) == (0, 0, 255, 255)  # changed again: tried again, and quick
+    assert str(path) not in compositor.load_errors
+    for frame in range(comp.SHADER_TIMED_FRAMES + 2):
+        compositor.time = 1.0 + frame  # a new frame each time
+        _draw(compositor, fx)
+    compositor.time = 0.0
+    assert compositor._shader_timed[str(path)][1] == comp.SHADER_TIMED_FRAMES  # then no more waiting on the card
