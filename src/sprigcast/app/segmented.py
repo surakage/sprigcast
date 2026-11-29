@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QPushButton, QWidget
 
 from sprigcast.app import theme
@@ -20,12 +21,25 @@ def segmented_style() -> str:
     return (
         f"QFrame#segmented {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE}; border-radius: 12px; }}"
         f"QFrame#segmented QPushButton {{ background: transparent; color: {t.LABEL}; border: none;"
-        f" border-radius: 9px; padding: 5px 14px; min-height: 18px; font-weight: 500; }}"
+        f" border-radius: 9px; padding: 5px {PAD_X}px; min-height: 18px; font-weight: 500; }}"
         f"QFrame#segmented QPushButton:hover {{ color: {t.TEXT_BRIGHT}; background: {t.RAISED}; }}"
         f"QFrame#segmented QPushButton:checked {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT};"
         f" font-weight: 600; }}"
         f"QFrame#segmented QPushButton:disabled {{ color: {t.MUTED}; }}"
     )
+
+
+LIT_WEIGHT = QFont.Weight.DemiBold  # the lit button's text (font-weight 600 above)
+PAD_X = 14
+
+
+def room_for_bold(button: QPushButton) -> None:
+    """Wide enough for its text once lit: the lit one is bolder, and its size was worked out from the plain
+    weight, so "250 ms" lost its edges when picked (user, test build 23, Settings → Audio → Let go after)."""
+    font = QFont(button.font())
+    font.setWeight(LIT_WEIGHT)
+    need = QFontMetrics(font).horizontalAdvance(button.text().replace("&&", "&")) + 2 * PAD_X + 4
+    button.setMinimumWidth(need)
 
 
 class Segmented(QFrame):
@@ -52,6 +66,7 @@ class Segmented(QFrame):
             button.setAutoDefault(False)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _=False, d=data: self._clicked(d))
+            room_for_bold(button)
             self.group.addButton(button)
             row.addWidget(button)
             self.buttons[data] = button
