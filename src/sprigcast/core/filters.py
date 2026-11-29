@@ -47,9 +47,12 @@ class Field:
     choices: tuple[tuple[str, str], ...] = ()  # (value, label) for a drop-down
     file_types: str = ""  # a "...file" field: the file dialog's filter, like "LUT (*.cube)"
     show_when: tuple[str, tuple[str, ...]] | None = None  # (other key, its values) for the row to show
+    hidden: bool = False  # kept with the filter but not shown (a VST plugin's own saved settings)
 
     @property
     def kind(self) -> str:
+        if self.key.endswith("_action"):
+            return "action"  # a button (FilterKind.act does what it says); nothing is saved
         if self.key.endswith("sound_id"):
             return "sound"  # one of SprigCast's sounds, picked from a list
         if self.choices:
@@ -80,6 +83,11 @@ class FilterKind:
     # Fields that depend on the filter's own settings (the settings of the shader file picked in Prism): called
     # with the saved settings, returns the fields to show after `fields`.
     more: Callable[[dict], list[Field]] | None = None
+    # Called with the filter about twice a second while the Filters window shows it: a note for its title, and
+    # settings that changed outside the window (turned in a VST plugin's own window), or None.
+    watch: Callable[[Any], tuple[str, dict | None]] | None = None
+    # An "..._action" field's button was pressed: called with the filter and the field's key; returns a note.
+    act: Callable[[Any, str], str] | None = None
 
     @property
     def defaults(self) -> dict[str, Any]:
@@ -182,6 +190,8 @@ def settings_for(kind: str, settings: dict[str, Any]) -> dict[str, Any]:
         return dict(settings)
     out = {}
     for field in (info.fields if info.more is None else fields_for(kind, settings)):
+        if field.kind == "action":
+            continue
         value = settings.get(field.key, field.default)
         if value is not field.default and setting_problem(field, value, ranged=False):
             if (kind, field.key) not in _told_bad:
@@ -1190,14 +1200,19 @@ class EchoReducer(AudioFilter):
 class AudioChain:
     """A source's enabled audio filters, run in list order. Rebuilt by the engine when they change."""
 
-    def __init__(self, filters):
+    def __init__(self, filters, role: str = "live"):
+        """role: "live" for the sound itself, "draft" for the Filters window's preview (a VST filter runs its own
+        copy of the plugin for each)."""
         self.signature = _signature(filters)
+        self.role = role
         self.processors: list[AudioFilter] = []
         for flt in filters:
             info = _KINDS.get(flt.kind)
             if not flt.enabled or info is None or info.media != "audio" or info.processor is None:
                 continue
-            self.processors.append(info.processor(settings_for(flt.kind, flt.settings)))
+            proc = info.processor(settings_for(flt.kind, flt.settings))
+            proc.filter_id, proc.role = flt.id, role
+            self.processors.append(proc)
 
     def matches(self, filters) -> bool:
         return self.signature == _signature(filters)
@@ -1212,6 +1227,7 @@ class AudioChain:
             return False
         for proc, flt in zip(self.processors, wanted):
             proc.settings = settings_for(flt.kind, flt.settings)
+            proc.filter_id = flt.id
         self.signature = _signature(filters)
         return True
 
@@ -1223,3 +1239,8 @@ class AudioChain:
 
 def _signature(filters) -> tuple:
     return tuple((f.id, f.kind, f.enabled, tuple(sorted(f.settings.items()))) for f in filters)
+
+
+from sprigcast.core import vst as _vst  # noqa: E402 (VST plugins: a filter of their own, run by a helper)
+
+_vst.register()
