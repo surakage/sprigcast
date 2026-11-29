@@ -80,6 +80,19 @@ class GradientSource(Source):
                 "width": 1920, "height": 1080}
     choices = {"shape": SHAPES}
     placeholders = {"middle_color": "None"}
+    ranges = {"angle": (0, 360, 1, "°")}
+    preview = True  # the pop-up shows it live as it is set
+    fills_canvas = True  # a new one starts the size of the canvas
+    looks = {  # ready-made ones to start from (A-Z)
+        "Canopy": {"shape": "straight", "start_color": "#3fcf8e", "middle_color": "", "end_color": "#1d2a55", "angle": 90},
+        "Dusk": {"shape": "straight", "start_color": "#b388ff", "middle_color": "", "end_color": "#0c1512", "angle": 90},
+        "Fade": {"shape": "straight", "start_color": "#00000000", "middle_color": "", "end_color": "#000000cc",
+                 "angle": 90},
+        "Ocean": {"shape": "straight", "start_color": "#4cc9f0", "middle_color": "", "end_color": "#1d2a55", "angle": 45},
+        "Spotlight": {"shape": "round", "start_color": "#ffd23f", "middle_color": "#ff8c42", "end_color": "#1a0f2e"},
+        "Sunset": {"shape": "straight", "start_color": "#ffd23f", "middle_color": "#ff5fa2", "end_color": "#3a1d6b",
+                   "angle": 90},
+    }
     stretched = True  # its picture is a small one shown at `size` (render/engine.py tells the engine)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):

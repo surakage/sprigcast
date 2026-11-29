@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
-    QColorDialog,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -5718,7 +5717,9 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None:
             return
-        color = QColorDialog.getColor(QColor(theme.ACCENT), self, "Color", QColorDialog.ColorDialogOption.ShowAlphaChannel)
+        from sprigcast.app.color_picker import pick_color
+
+        color = pick_color(theme.ACCENT, self, "Color")
         if not color.isValid():
             return
         canvas = self.collection.canvas(scene.canvas)
@@ -5824,6 +5825,7 @@ class MainWindow(QMainWindow):
         if fills and {"width", "height"} <= set(defaults):
             canvas = self.collection.canvas(self._scene().canvas)
             defaults.update(width=canvas.width, height=canvas.height)
+        form_grab = self._draft_grab(kind) if getattr(cls, "preview", False) else None  # its live Preview card
         if kind == "browser":
             from sprigcast.app.web_page_dialog import WebPageDialog
 
@@ -5835,9 +5837,14 @@ class MainWindow(QMainWindow):
         elif kind == "pngtuber":
             dialog = self._pngtuber_dialog(f"New {name}", defaults, None, primary="Add")
         else:
-            dialog = SettingsDialog(f"New {name}", defaults, defaults, self, cls=cls, collection=self.collection)
-        if not modal(dialog):
-            return
+            dialog = SettingsDialog(f"New {name}", defaults, defaults, self, cls=cls, collection=self.collection,
+                                    grab=form_grab)
+        try:
+            if not modal(dialog):
+                return
+        finally:
+            if form_grab is not None:
+                form_grab.stop()
         settings = dialog.values()
         scene = self._scene()
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name),
@@ -6801,8 +6808,10 @@ class MainWindow(QMainWindow):
             elif config.kind == "pngtuber":
                 dialog = self._pngtuber_dialog(config.name, config.settings, config.id)
             else:
+                if getattr(cls, "preview", False):
+                    leaf_grab = self._draft_grab(config.kind)  # its live Preview card: a draft beside the leaf
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
-                                        collection=self.collection)
+                                        collection=self.collection, grab=leaf_grab)
             try:
                 if not modal(dialog):
                     return False
