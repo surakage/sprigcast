@@ -266,9 +266,21 @@ _video("color_key", "Colorcut", [
     Field("similarity", "Similarity", 80, 1, 1000, 1),
     Field("smoothness", "Smoothness", 50, 1, 1000, 1),
 ])
+BLUR_KINDS = {"blur": 0, "motion": 1, "frosted": 2}  # the compositors' blur_kind
+BLUR_AREAS = {"all": 0, "box": 1, "round": 2}  # the compositors' area shape; negative = everywhere but there
+_IN_AREA = ("area", ("box", "round"))
 _video("blur", "Mist", [
-    Field("mode", "Type", "blur", choices=(("blur", "Blur"), ("pixelate", "Pixelate"))),
+    Field("mode", "Type", "blur", choices=(("blur", "Blur"), ("frosted", "Frosted"), ("motion", "Motion"),
+                                           ("pixelate", "Pixelate"))),
     Field("size", "Size", 8.0, 0.0, 64.0, 0.5, " px"),
+    Field("angle", "Angle", 0, 0, 360, 1, "°", show_when=("mode", ("motion",))),
+    Field("area", "Area", "all", choices=(("all", "Everything"), ("box", "Box"), ("round", "Round"))),
+    Field("side", "Where", "inside", choices=(("inside", "Inside"), ("outside", "Outside")), show_when=_IN_AREA),
+    Field("area_x", "X", 50, 0, 100, 1, "%", show_when=_IN_AREA),
+    Field("area_y", "Y", 50, 0, 100, 1, "%", show_when=_IN_AREA),
+    Field("area_width", "Width", 40, 1, 100, 1, "%", show_when=_IN_AREA),
+    Field("area_height", "Height", 40, 1, 100, 1, "%", show_when=_IN_AREA),
+    Field("area_edge", "Edge", 10, 0, 100, 1, "%", show_when=_IN_AREA),
 ])
 _video("shadow", "Shadow", [
     Field("color", "Color", "#000000"),
@@ -405,6 +417,11 @@ class VideoEffects:
     mask: str = ""  # shape "image": the picture's path
     blur: float = 0.0  # source pixels: a soft blur radius
     pixelate: float = 0.0  # source pixels: block size
+    blur_kind: int = 0  # BLUR_KINDS: an even blur, a smear along blur_angle, or frosted glass
+    blur_angle: float = 0.0  # degrees, counterclockwise from pointing right (motion)
+    # Where blur or pixelate works: (BLUR_AREAS shape, negative = everywhere but there; center x, y; half width,
+    # half height; soft edge), all as shares of the picture. Shape 0 = the whole picture.
+    blur_area: tuple[float, float, float, float, float, float] = (0.0, 0.5, 0.5, 0.2, 0.2, 0.1)
     halos: tuple[Halo, ...] = ()  # shadow, glow and stroke, drawn behind in this order
     blackout: float = 0.0  # 0 .. 1 toward black (Hide it plugin)
     spin: tuple[float, float, int] = (0.0, 0.0, 0)  # (turns, seconds, run): a barrel roll (Barrel Roll plugin)
@@ -581,6 +598,11 @@ def video_effects(filters) -> VideoEffects:
         return VideoEffects()
 
 
+def _share(percent) -> float:
+    """A 0..100 slider as 0..1."""
+    return max(0.0, min(1.0, float(percent) / 100.0))
+
+
 def _video_effects(filters) -> VideoEffects:
     fx = VideoEffects()
     halos: dict[str, Halo] = {}
@@ -616,6 +638,13 @@ def _video_effects(filters) -> VideoEffects:
                 fx.pixelate = max(1.0, size)
             else:
                 fx.blur = size
+                fx.blur_kind = BLUR_KINDS.get(s["mode"], 0)
+                fx.blur_angle = float(s["angle"]) % 360.0
+            shape = BLUR_AREAS.get(s["area"], 0)
+            fx.blur_area = (float(-shape if s["side"] == "outside" else shape),
+                            _share(s["area_x"]), _share(s["area_y"]),
+                            max(0.005, _share(s["area_width"]) / 2), max(0.005, _share(s["area_height"]) / 2),
+                            _share(s["area_edge"]))
         elif flt.kind in ("shadow", "glow", "stroke"):
             halo = _halo(flt.kind, s)
             if halo is None:
