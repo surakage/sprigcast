@@ -625,6 +625,8 @@ def _video_effects(filters) -> VideoEffects:
     halos: dict[str, Halo] = {}
     for flt in filters:
         if not flt.enabled:
+            if flt.kind == "hang":
+                _hand_hung.pop(id(flt), None)  # switched off: switched on again, its time starts again
             continue
         s = settings_for(flt.kind, flt.settings)
         if flt.kind == "color_correction":
@@ -703,6 +705,8 @@ def _video_effects(filters) -> VideoEffects:
                     continue
             elif flt.kind == "hang":  # folded in after the rest, onto any Tilt: see _hung
                 until = float(flt.settings.get("until", 0) or 0)
+                if not until and "until" not in flt.settings:
+                    until = _hang_by_hand(flt)
                 if until and time.time() >= until:
                     continue  # saved hanging when SprigCast closed, and its time is long up
                 hung = str(s.get("how", "upside_down"))
@@ -744,6 +748,24 @@ def _video_effects(filters) -> VideoEffects:
 
 
 HANG_WAYS = ("sideways", "upside_down", "both")
+
+
+_hand_hung: dict[int, tuple[object, float]] = {}  # id(filter) -> (the filter, when it flips back)
+
+
+def _hang_by_hand(flt) -> float:
+    """A Hang switched on in the Filters window (never started by a redeem, a hotkey or hang.start) flips back
+    after its "Flip back after" too: it stayed upside down for good, through two restarts (Dew's row 105).
+    The time runs from the first frame it's drawn; 0 seconds hangs until it's switched off. 0 when it never ends."""
+    secs = float(flt.settings.get("seconds", 30.0) or 0)
+    if secs <= 0:
+        return 0.0
+    known = _hand_hung.get(id(flt))
+    if known is None or known[0] is not flt:
+        if len(_hand_hung) > 256:
+            _hand_hung.clear()
+        known = _hand_hung[id(flt)] = (flt, time.time() + secs)
+    return known[1]
 
 
 def _hung(tilt, how: str) -> tuple[float, float, float, float, float]:

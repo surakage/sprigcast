@@ -8371,6 +8371,11 @@ class MainWindow(QMainWindow):
         window.optimize_requested.connect(lambda: QTimer.singleShot(0, self, self.open_optimizer))
         window.restart_requested.connect(lambda: QTimer.singleShot(0, self, self.restart_app))
         modal(window)
+        from sprigcast.app.settings_window import language_waiting
+
+        if saved and language_waiting():  # saved and closed: said here, with the way to do it (Dew's row 107)
+            self._saved_note(tr("Language changes after a restart"), link="Restart now",
+                             on_click=lambda: QTimer.singleShot(0, self, self.restart_app), ms=20000)
         return bool(saved)
 
     WARM_SETTINGS_MS = 2_000  # the off-screen Settings is let go this long after it's shown
