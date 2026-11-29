@@ -67,6 +67,16 @@ def cpu_name() -> str:
                 return str(winreg.QueryValueEx(k, "ProcessorNameString")[0]).strip()
         except OSError:
             pass
+    if sys.platform == "darwin":  # platform.processor() says only "i386" or "arm" there
+        try:
+            import subprocess
+
+            name = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                                  timeout=2).stdout.strip()
+            if name:
+                return name  # "Intel(R) Core(TM) i7-8850H CPU @ 2.60GHz", "Apple M1"
+        except Exception:  # noqa: BLE001
+            pass
     return platform.processor() or ""
 
 
@@ -461,11 +471,13 @@ TIER_SETTING = "general/pc_tier"
 
 def tier(facts: PcFacts) -> str:
     """"light" for a weak or older PC, "best" for one with room to spare, else "balanced"."""
-    from sprigcast.output.recorder import is_hardware
+    from sprigcast.output.recorder import is_hardware, streams_here
 
     if weak_reasons(facts):
         return "light"
-    if facts.threads >= 12 and facts.memory_gb >= 15 and is_hardware(facts.codec):
+    # An Intel Mac records on its graphics chip but streams with x264 on the CPU (recorder.streams_here), in a
+    # laptop that slows down when it runs hot (the user's 2018 MacBook Pro): never the heaviest settings there.
+    if facts.threads >= 12 and facts.memory_gb >= 15 and is_hardware(facts.codec) and streams_here(facts.codec):
         return "best"
     return "balanced"
 
