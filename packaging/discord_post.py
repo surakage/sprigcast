@@ -151,7 +151,7 @@ def message(kind: str, tag: str, installer: Path, label: str | None) -> dict:
     return {"username": "SprigCast", "embeds": [embed], "allowed_mentions": {"parse": []}}
 
 
-def send(webhook: str, payload: dict) -> None:
+def send(webhook: str, payload: dict) -> dict:
     request = urllib.request.Request(webhook + ("&" if "?" in webhook else "?") + "wait=true",
                                      data=json.dumps(payload).encode(), method="POST",
                                      headers={"Content-Type": "application/json",
@@ -159,6 +159,11 @@ def send(webhook: str, payload: dict) -> None:
     with urllib.request.urlopen(request, timeout=20) as response:
         if response.status >= 300:
             raise RuntimeError(f"Discord answered {response.status}")
+        # With ?wait=true Discord answers with the message it made: where it went, so a missing post can be found.
+        try:
+            return json.loads(response.read() or b"{}")
+        except ValueError:
+            return {}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -178,8 +183,8 @@ def main(argv: list[str] | None = None) -> int:
     if not webhook:
         print(f"{name} isn't set, so nothing was posted to Discord")
         return 0
-    send(webhook, payload)
-    print("Posted to Discord")
+    made = send(webhook, payload)
+    print(f"Posted to Discord: channel {made.get('channel_id', '?')}, message {made.get('id', '?')}")
     return 0
 
 
