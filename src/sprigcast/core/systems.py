@@ -7,9 +7,12 @@ from here. Nothing in this file changes what SprigCast does on Windows.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 # Not built yet off Windows, in the words a source's status and the start-up line use. Taken out as each lands.
 NOT_YET = ("Microphone and desktop sound", "Screen, window and game capture", "Sound from one app",
@@ -114,6 +117,47 @@ def private_settings(folder: Path | None = None) -> bool:
         import logging
 
         logging.getLogger(__name__).warning("settings folder %s couldn't be made private: %s", folder, exc)
+        return False
+
+
+# NSActivityUserInitiated (with idle system sleep allowed: a stream keeps the Mac awake on its own, see core/awake)
+# | NSActivityLatencyCritical. Without it macOS's App Nap and timer coalescing hold a background or battery-powered
+# app's timers back, and the render ticks come late (the user's 2018 MacBook Pro showed "Struggling" at a 3.9 ms
+# render time, 2026-11-29). OBS asks for the same on a Mac.
+_MAC_ACTIVITY = (0x00FFFFFF & ~(1 << 20)) | 0xFF00000000
+_mac_activity = None  # macOS hands back a token: the request lasts while it's held
+
+
+def stay_on_time_on_mac(platform: str | None = None) -> bool:
+    """Ask macOS not to nap or delay SprigCast. True when asked (a Mac), False elsewhere or if it couldn't."""
+    global _mac_activity
+    if (platform or sys.platform) != "darwin" or _mac_activity is not None:
+        return False
+    try:
+        import ctypes
+        import ctypes.util
+
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        ctypes.cdll.LoadLibrary(ctypes.util.find_library("Foundation"))
+        objc.objc_getClass.restype = objc.sel_registerName.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
+        send_activity = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint64,
+                                         ctypes.c_void_p)(("objc_msgSend", objc))
+        string = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)(
+            ("objc_msgSend", objc))
+        info = send(objc.objc_getClass(b"NSProcessInfo"), objc.sel_registerName(b"processInfo"))
+        reason = string(objc.objc_getClass(b"NSString"), objc.sel_registerName(b"stringWithUTF8String:"),
+                        b"Streaming and recording")
+        token = send_activity(info, objc.sel_registerName(b"beginActivityWithOptions:reason:"), _MAC_ACTIVITY, reason)
+        if not token:
+            return False
+        send(token, objc.sel_registerName(b"retain"))
+        _mac_activity = token
+        log.info("macOS: asked not to nap or delay SprigCast")
+        return True
+    except Exception as exc:  # noqa: BLE001 (only timing: SprigCast runs without it)
+        log.warning("macOS: couldn't ask not to nap: %s", exc)
         return False
 
 

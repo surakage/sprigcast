@@ -66,8 +66,18 @@ class PcProfile:
 
     @property
     def used_codec(self) -> str:
-        """The encoder Optimize plans for: x264 where the CPU should encode, else the one found."""
-        return "libx264" if self.cpu_encodes else self.codec
+        """The encoder Optimize plans for: x264 where the CPU should encode, else the one found. An Intel Mac
+        records on Apple's encoder but streams with x264 (recorder.streams_here), so it's planned as x264."""
+        from sprigcast.output.recorder import streams_here
+
+        return "libx264" if self.cpu_encodes or not streams_here(self.codec) else self.codec
+
+    @property
+    def intel_mac(self) -> bool:
+        """Apple's encoder found, but it can't stream here: an Intel Mac, a laptop that slows down when it runs hot."""
+        from sprigcast.output.recorder import family, streams_here
+
+        return family(self.codec) == "videotoolbox" and not streams_here(self.codec)
 
     @property
     def weak_reasons(self) -> list[str]:
@@ -561,6 +571,10 @@ def pc_target(p: PcProfile, encodes: int = 1) -> Target:
         # alone, not drawing 60 pictures a second beside it. A 4 thread, 4 GB virtual PC on fast cores was offered
         # 720p60 at 4500 kbps on both canvases (sim PC, 2026-11-28). (CPU encoding alone doesn't make a PC small.)
         if small and (step[0] > 720 or step[1] > 30):
+            continue
+        # An Intel Mac streams with x264 in a laptop that slows down as it heats up: 720p at most. The speed test
+        # put the user's 2018 MacBook Pro (6 cores) at 1080p60, 70% full before any game (2026-11-29).
+        if p.intel_mac and step[0] > 720:
             continue
         if _cpu_cost(speed, step) * encodes <= budget:
             return Target(step, preset, weak or step[0] < 1080 or step[1] < 60)
