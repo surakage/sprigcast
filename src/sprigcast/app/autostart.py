@@ -6,11 +6,16 @@ runs SprigCast.exe (the launcher next to the bundled Python, no console window) 
 a copy run from source uses pythonw.exe with ``-m sprigcast.app.main --minimized``. Either way a Windows
 start never puts a window in front of you.
 
+A Mac starts it with a LaunchAgent (~/Library/LaunchAgents/com.slothbloom.sprigcast.plist, which System Settings
+lists under Login Items), and Linux with an autostart entry (~/.config/autostart/sprigcast.desktop, the
+freedesktop way every desktop follows). Both run the app's own launcher with --minimized.
+
 "Start minimised" is a setting for every start, picked in Settings → General.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -20,8 +25,52 @@ MINIMIZED_FLAG = "--minimized"
 START_MINIMIZED = "general/start_minimized"
 
 
+MAC_LABEL = "com.slothbloom.sprigcast"
+
+
 def supported() -> bool:
-    return sys.platform == "win32"
+    return sys.platform in ("win32", "darwin") or sys.platform.startswith("linux")
+
+
+def entry_file() -> Path | None:
+    """Where a Mac or Linux keeps the start-at-sign-in entry (None on Windows: the registry)."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "LaunchAgents" / f"{MAC_LABEL}.plist"
+    if sys.platform.startswith("linux"):
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        return base / "autostart" / "sprigcast.desktop"
+    return None
+
+
+def unix_command() -> list[str]:
+    """What a Mac or Linux runs at sign-in: the app's launcher (SprigCast.app/Contents/MacOS/SprigCast, or the
+    Linux download's SprigCast next to its python folder), or this Python from a source copy."""
+    exe = Path(sys.executable)
+    try:
+        home = exe.resolve().parents[2]  # .../python/bin/python3.12 -> the folder holding python/
+    except IndexError:
+        home = exe.parent
+    for launcher in (home.parent / "MacOS" / "SprigCast", home / "SprigCast"):
+        if launcher.is_file() and os.access(launcher, os.X_OK):
+            return [str(launcher), MINIMIZED_FLAG]
+    return [str(exe), "-m", "sprigcast.app.main", MINIMIZED_FLAG]
+
+
+def entry_text(argv: list[str]) -> str:
+    """The LaunchAgent plist (Mac) or .desktop entry (Linux) that runs argv at sign-in."""
+    if sys.platform == "darwin":
+        from html import escape
+
+        args = "".join(f"<string>{escape(a)}</string>" for a in argv)
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+                '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+                f'<plist version="1.0"><dict><key>Label</key><string>{MAC_LABEL}</string>'
+                f'<key>ProgramArguments</key><array>{args}</array>'
+                '<key>RunAtLoad</key><true/><key>ProcessType</key><string>Interactive</string></dict></plist>\n')
+    quoted = " ".join('"' + a.replace("\\", "\\\\").replace('"', '\\"') + '"' for a in argv)
+    return ("[Desktop Entry]\nType=Application\nName=SprigCast\n"
+            f"Exec={quoted}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n")
 
 
 def command() -> str:
@@ -51,6 +100,10 @@ def enabled(fresh: bool = False) -> bool:
         return False
     if _known is not None and not fresh:
         return _known
+    entry = entry_file()
+    if entry is not None:
+        _known = entry.is_file()
+        return _known
     import winreg
 
     try:
@@ -66,9 +119,19 @@ def set_enabled(on: bool) -> None:
     """Add or remove the Run entry. Raises OSError if Windows refuses."""
     if not supported():
         return
+    global _known
+    entry = entry_file()
+    if entry is not None:
+        _known = None
+        if on:
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            entry.write_text(entry_text(unix_command()), encoding="utf-8")
+        elif entry.exists():
+            entry.unlink()
+        _known = bool(on)
+        return
     import winreg
 
-    global _known
     _known = None  # read again next time, should this fail part way
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
         if on:

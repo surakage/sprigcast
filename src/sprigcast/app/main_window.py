@@ -329,6 +329,15 @@ BLANK_KINDS = {
     "Phone Camera": "browser:phone", "Phone Screen": "android_screen", "Text": "text",
     "Video Capture": "camera", "Video File": "media:video", "Window Capture": "window_capture",
 }
+def kind_here(kind: str) -> bool:
+    """Whether + Add offers this kind on this system (user 2026-11-29: only what works here is shown)."""
+    if kind in ("display_capture", "window_capture"):
+        return systems.has("screen_capture")
+    if kind == "game_capture":
+        return systems.has("game_capture")
+    return True
+
+
 def fit_window(rect: tuple[int, int, int, int], free: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
     """A window's inside (x, y, width, height) made to fit a screen's free area with its frame and title bar:
     no bigger than the area, and wholly on it. Windows refuses a window whose frame is larger than that."""
@@ -838,9 +847,9 @@ class MainWindow(QMainWindow):
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
 
     def _fill_app_sound_menu(self, menu: QMenu) -> None:
-        from sprigcast.sources.app_audio import SOUND_TYPES
+        from sprigcast.sources.app_audio import sound_types
 
-        for kind in SOUND_TYPES:
+        for kind in sound_types():
             action = menu.addAction(literal(tr(kind.name)))
             action.setToolTip(tr(kind.hint))
             action.triggered.connect(lambda _=False, k=kind.key: self._add_app_sound(k))
@@ -1115,7 +1124,7 @@ class MainWindow(QMainWindow):
         # Sounds are not here (user, 2026-11-20): the + on the Sound card adds them, and a sound's inspector
         # changes its mic, device, apps or file.
         entries = [(label, kind) for label, kind in BLANK_KINDS.items()
-                   if kind not in self.AUDIO_KINDS and kind != "media:sound"] + [("Mirror", None)]
+                   if kind not in self.AUDIO_KINDS and kind != "media:sound" and kind_here(kind)] + [("Mirror", None)]
         for label, kind in sorted(entries, key=lambda e: e[0].lower()):
             sub = menu.addMenu(tr(label))
             sub.setToolTipsVisible(True)
@@ -2466,7 +2475,8 @@ class MainWindow(QMainWindow):
                                   self._edit_destination, self._on_stream_toggled, self._place_action,
                                   lambda: self._open_settings(), self._on_sound_changed,
                                   lambda sid: self._open_filters(sid, "audio"), self._set_mic_first,
-                                  self._toggle_camera, self._camera_settings)
+                                  *((self._toggle_camera, self._camera_settings) if systems.has("virtual_camera")
+                                    else (None, None)))
         self.live_side.on_pause = lambda: self.pause_recording(None)
         self.live_side.sound.on_settings = lambda: self._open_settings("Audio/Sounds")
         self.live_side.on_health = lambda: self._open_health()

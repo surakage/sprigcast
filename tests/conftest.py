@@ -170,3 +170,13 @@ def _text_drawn_in_place(monkeypatch):
     monkeypatch.setattr(text, "DRAW_ASIDE", False)
     monkeypatch.setattr(image, "DECODE_ASIDE", False)  # likewise a picture shown again (test_sources checks it)
     monkeypatch.setattr(painted, "DRAW_ASIDE", False)  # and clock cards (test_text_plugins checks the lane)
+
+
+@pytest.fixture(autouse=True)
+def _every_feature_offered(monkeypatch):
+    """Tests run on Linux but test every feature: each system's own list (core/systems.has) is tested where a
+    test patches it back (tests/test_platform_only.py)."""
+    from sprigcast.core import systems
+
+    monkeypatch.setattr(systems, "has", lambda feature: True)
+    monkeypatch.setattr(systems, "runs_here", lambda made_for: True)

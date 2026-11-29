@@ -28,6 +28,7 @@ import threading
 import time
 
 from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import systems
 from sprigcast.core.filters import MOVE_EASINGS, Field, ease, register_filter
 from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, output_since, place_on_air,
                                     place_targets, register_hotkeys, register_level_watcher, target_by_id)
@@ -95,15 +96,16 @@ register_filter("move_sound", "Sound move", "video", [
     Field("loud", "Reacts above", -30.0, -60.0, 0.0, 1.0, " dB"),
 ])(None)
 
-register_filter("move_camera", "Camera move", "video", [
-    Field("use_pan", "Pan", False),
-    Field("pan", "Pan to", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_pan", (True,))),
-    Field("use_tilt", "Tilt", False),
-    Field("tilt", "Tilt to", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_tilt", (True,))),
-    Field("use_zoom", "Zoom", True),
-    Field("zoom", "Zoom to", 50.0, 0.0, 100.0, 1.0, "%", show_when=("use_zoom", (True,))),
-    *_timing(),
-])(None)
+if systems.has("camera_controls"):  # Windows' camera controls (DirectShow): offered only there
+    register_filter("move_camera", "Camera move", "video", [
+        Field("use_pan", "Pan", False),
+        Field("pan", "Pan to", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_pan", (True,))),
+        Field("use_tilt", "Tilt", False),
+        Field("tilt", "Tilt to", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_tilt", (True,))),
+        Field("use_zoom", "Zoom", True),
+        Field("zoom", "Zoom to", 50.0, 0.0, 100.0, 1.0, "%", show_when=("use_zoom", (True,))),
+        *_timing(),
+    ])(None)
 
 KINDS = ("move", "move_value", "move_camera")  # the ones that play (a sound move reacts by itself)
 _NAMES = {"move": "Move", "move_value": "Move value", "move_camera": "Camera move"}

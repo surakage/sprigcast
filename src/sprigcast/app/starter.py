@@ -378,7 +378,11 @@ class StarterDialog(QDialog):
             self.screen.addItem(tr(monitor.label), monitor)
         if monitors:
             self.screen.setCurrentIndex(1 + next((i for i, m in enumerate(monitors) if m.primary), 0))
-        form.addRow(_row_label("Screen (for Gaming)", self.screen), self.screen)
+        if systems.has("screen_capture"):
+            form.addRow(_row_label("Screen (for Gaming)", self.screen), self.screen)
+        else:  # no screen capture on this system yet: not asked (user 2026-11-29)
+            self.screen.setCurrentIndex(0)
+            self.screen.hide()
         self.mic = QComboBox()
         self.mic.setStyleSheet(style)
         self.mic.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -466,7 +470,7 @@ class StarterDialog(QDialog):
     def _desktop_section(self, style: str, speakers: list[str], running: list[str]) -> QFrame:
         """Desktop sound: one row per type (Games, Music, ...) with its own on/off and apps, or all in one."""
         from sprigcast.app.live_stage import Switch
-        from sprigcast.sources.app_audio import SOUND_TYPES
+        from sprigcast.sources.app_audio import sound_types
         from sprigcast.sources.audio import is_mixer_app_device
 
         card, body = _section(tr("Desktop sound"))
@@ -489,7 +493,7 @@ class StarterDialog(QDialog):
         grid.setVerticalSpacing(6)
         grid.setColumnStretch(2, 1)
         self.type_rows: dict[str, tuple] = {}
-        for i, kind in enumerate(SOUND_TYPES):
+        for i, kind in enumerate(sound_types()):
             switch = Switch()
             switch.setChecked(True)
             switch.setCursor(Qt.CursorShape.PointingHandCursor)

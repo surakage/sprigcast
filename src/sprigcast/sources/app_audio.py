@@ -87,6 +87,13 @@ def plain_app(name: str) -> str:
     low = str(name).strip().lower()
     return low[:-4] if low.endswith(".exe") else low
 
+
+def sound_types() -> tuple[SoundType, ...]:
+    """The kinds offered here: "the full-screen game in front" is Windows' (elsewhere pick the game by name)."""
+    from sprigcast.core import systems
+
+    return tuple(t for t in SOUND_TYPES if not t.auto_game or systems.has("game_capture"))
+
 # Never treated as "the game in front": the desktop, SprigCast and the other kinds' apps.
 NOT_GAMES = {"explorer.exe", "sprigcast.exe", "python.exe", "pythonw.exe", "searchhost.exe",
              "shellexperiencehost.exe", "startmenuexperiencehost.exe", "applicationframehost.exe",
