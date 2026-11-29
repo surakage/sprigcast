@@ -118,3 +118,59 @@ def test_a_small_screen_at_a_large_text_size_is_drawn_smaller_to_fit():
     assert systems.shrink_to_fit(env, ((1093, 574), 1.25), "win32") == env["QT_SCALE_FACTOR"]
     assert systems.shrink_to_fit({"QT_SCALE_FACTOR": "1"}, ((1093, 574), 1.25), "win32") is None  # the user's own
     assert systems.shrink_to_fit({}, ((1093, 574), 1.25), "linux") is None
+
+
+def test_a_small_scaled_screen_on_linux_is_fitted_once_qt_knows_the_screen():
+    """Ubuntu test PC, 2026-11-28: 1920x1080 at 150% and 200% gave SprigCast 1280x720 and 960x540, and the window
+    ran off every edge. Linux can only say how big the screen is once the app is made."""
+    from sprigcast.core import systems
+
+    class Area:
+        def __init__(self, w, h):
+            self.w, self.h = w, h
+
+        def width(self):
+            return self.w
+
+        def height(self):
+            return self.h
+
+    class Screen:
+        def __init__(self, w, h, ratio):
+            self.area, self.ratio = Area(w, h), ratio
+
+        def availableGeometry(self):  # noqa: N802 (Qt's name)
+            return self.area
+
+        def devicePixelRatio(self):  # noqa: N802
+            return self.ratio
+
+    env = {}
+    factor = systems.shrink_after_start(Screen(1280, 720, 1.5), env, "linux")
+    assert factor == env["QT_SCALE_FACTOR"] and 720 / float(factor) >= systems.WINDOW_NEEDS[1] - 1
+    twice = systems.shrink_after_start(Screen(960, 540, 2.0), {}, "linux")
+    assert 540 / float(twice) >= systems.WINDOW_NEEDS[1] - 1 and 960 / float(twice) >= systems.WINDOW_NEEDS[0]
+    assert float(twice) * 2.0 >= systems.SMALLEST_DRAWN  # still at least 0.9 of the screen's real pixels
+    assert systems.shrink_after_start(Screen(1920, 1048, 1.0), {}, "linux") is None  # room enough
+    assert systems.shrink_after_start(Screen(1280, 720, 1.5), {"QT_SCALE_FACTOR": "1"}, "linux") is None  # the user's own
+    assert systems.shrink_after_start(Screen(1280, 720, 1.5), {}, "win32") is None  # Windows fitted before the app
+    assert systems.shrink_after_start(None, {}, "linux") is None
+    assert systems.shrink_after_start(Screen(1280, 720, 1.5), {}, "darwin") is not None
+
+
+def test_the_app_made_again_draws_at_the_fitted_scale():
+    """Qt reads the scale when an app is made, so main.py lets the first one go and makes another."""
+    import subprocess
+    import sys
+
+    code = ("import os, sys\n"
+            "from PySide6.QtWidgets import QApplication\n"
+            "app = QApplication(sys.argv)\n"
+            "before = app.primaryScreen().devicePixelRatio()\n"
+            "os.environ['QT_SCALE_FACTOR'] = '0.8'\n"
+            "app.shutdown(); del app\n"
+            "app = QApplication(sys.argv)\n"
+            "print(before, app.primaryScreen().devicePixelRatio())\n")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
+                         env={**__import__("os").environ, "QT_QPA_PLATFORM": "offscreen", "QT_SCALE_FACTOR": ""})
+    assert out.stdout.split() == ["1.0", "0.8"], out.stderr[-400:]

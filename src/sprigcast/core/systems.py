@@ -187,3 +187,26 @@ def shrink_to_fit(environ=None, screen=None, platform: str | None = None) -> str
         return None
     env["QT_SCALE_FACTOR"] = f"{factor:g}"
     return env["QT_SCALE_FACTOR"]
+
+
+def shrink_after_start(screen, environ=None, platform: str | None = None) -> str | None:
+    """Linux and macOS: the same fit as shrink_to_fit, asked of the screen Qt found (there is no way to ask
+    before the app is made, as Windows allows). `screen` is the app's main QScreen. Returns the QT_SCALE_FACTOR
+    that was set, or None; when it returns one the caller makes the app again, which is when Qt reads it.
+    A 1920x1080 screen at 150% or 200% on GNOME gave SprigCast 1280x720 or 960x540 and its window ran off
+    every edge, with Go live and the first-start buttons out of reach (Ubuntu test PC, 2026-11-28)."""
+    import os
+    import sys
+
+    env = os.environ if environ is None else environ
+    if (platform or sys.platform) == "win32" or env.get("QT_SCALE_FACTOR") or screen is None:
+        return None
+    try:
+        area = screen.availableGeometry()
+        factor = fit_scale((float(area.width()), float(area.height())), float(screen.devicePixelRatio()))
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        return None
+    if factor is None:
+        return None
+    env["QT_SCALE_FACTOR"] = f"{factor:g}"
+    return env["QT_SCALE_FACTOR"]
