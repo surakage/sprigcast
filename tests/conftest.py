@@ -179,3 +179,4 @@ def _every_feature_offered(monkeypatch):
     from sprigcast.core import systems
 
     monkeypatch.setattr(systems, "has", lambda feature: True)
+    monkeypatch.setattr(systems, "runs_here", lambda made_for: True)

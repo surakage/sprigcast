@@ -22,6 +22,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from sprigcast.core import systems as _systems
 from sprigcast.plugins import PluginReport, load_plugin_file
 
 log = logging.getLogger(__name__)
@@ -106,8 +107,7 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
         head = read_header(path)
         if head is None or head["id"] in RETIRED:  # a retired plugin's file left by an older install
             continue
-        systems = head.get("systems")
-        if systems and not any(sys.platform.startswith(str(s)) for s in systems):
+        if not _systems.runs_here(head.get("systems")):
             continue  # made for other systems: not offered here (user 2026-11-29)
         out.append(StorePlugin(id=str(head["id"]), name=str(head.get("name", head["id"])),
                                version=int(head.get("version", 1)), about=str(head.get("about", "")),
@@ -202,7 +202,6 @@ def remove(plugins_dir: Path, plugin_id: str, report: PluginReport | None = None
     from sprigcast.core.source import unregister_module
 
     unregister_module(f"sprigcast_plugin_{plugin_id}")  # leaves the + → Plugins menu now
-    import sys
 
     sys.modules.pop(f"sprigcast_plugin_{plugin_id}", None)  # its hotkeys and menu entries go quiet too
     from sprigcast.core.filters import unregister_filters

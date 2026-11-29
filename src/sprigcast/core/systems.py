@@ -47,6 +47,12 @@ def has(feature: str) -> bool:
     return sys.platform == "win32" or feature not in windows_only
 
 
+def runs_here(made_for) -> bool:
+    """Whether a plugin made for `made_for` (its "systems" header: "win32", "darwin", "linux") runs here.
+    No list means every system."""
+    return not made_for or any(sys.platform.startswith(str(s)) for s in made_for)
+
+
 def is_mac() -> bool:
     return sys.platform == "darwin"
 

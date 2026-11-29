@@ -5,12 +5,13 @@ import sys
 
 from sprigcast.core import systems
 
-REAL_HAS = systems.has  # taken when the file loads: conftest offers everything during each test
+REAL_HAS, REAL_RUNS_HERE = systems.has, systems.runs_here  # taken when the file loads: conftest offers everything during each test
 
 
 def _as(monkeypatch, platform):
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setattr(systems, "has", REAL_HAS)
+    monkeypatch.setattr(systems, "runs_here", REAL_RUNS_HERE)
 
 
 def test_windows_has_everything_and_others_only_theirs(monkeypatch):
@@ -42,9 +43,9 @@ def test_windows_only_store_plugins_arent_offered_elsewhere(monkeypatch):
     from sprigcast import plugin_store
 
     plugin_store._headers.clear()
-    monkeypatch.setattr(sys, "platform", "linux")
+    _as(monkeypatch, "linux")
     assert "now_playing" not in [p.id for p in plugin_store.catalog()]
-    monkeypatch.setattr(sys, "platform", "win32")
+    _as(monkeypatch, "win32")
     assert "now_playing" in [p.id for p in plugin_store.catalog()]
 
 
