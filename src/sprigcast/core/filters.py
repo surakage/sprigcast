@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from dataclasses import dataclass, field
 from collections.abc import Callable
 from typing import Any, Literal
@@ -363,7 +364,7 @@ _KINDS[BACKGROUND] = FilterKind(BACKGROUND, "Backdrop", "video", [
 NATIVE_DRAWN.add(BACKGROUND)  # its After picture in the Filters window comes from the native engine
 
 
-PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound", "shader", "tilt")  # drawn by the GPU, offered by plugins
+PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound", "shader", "tilt", "hang")  # drawn by the GPU, offered by plugins
 
 
 def parse_color(text: str) -> tuple[float, float, float]:
@@ -605,6 +606,7 @@ def _share(percent) -> float:
 
 def _video_effects(filters) -> VideoEffects:
     fx = VideoEffects()
+    hung = ""  # the Hang plugin: "sideways", "upside_down" or "both"
     halos: dict[str, Halo] = {}
     for flt in filters:
         if not flt.enabled:
@@ -684,6 +686,11 @@ def _video_effects(filters) -> VideoEffects:
                            max(0.0, min(100.0, float(s.get("depth", 50.0)))), float(s.get("spin", 0.0)))
                 if not leans(fx.tilt):
                     continue
+            elif flt.kind == "hang":  # folded in after the rest, onto any Tilt: see _hung
+                until = float(flt.settings.get("until", 0) or 0)
+                if until and time.time() >= until:
+                    continue  # saved hanging when SprigCast closed, and its time is long up
+                hung = str(s.get("how", "upside_down"))
             elif flt.kind in ("move", "move_sound"):  # a sound move's bounce is drawn as a short move
                 if flt.settings.get("from"):
                     fx.move = move_of(flt.settings)
@@ -716,7 +723,24 @@ def _video_effects(filters) -> VideoEffects:
             continue
         fx.active = True
     fx.halos = tuple(halos[k] for k in ("shadow", "glow", "stroke") if k in halos)
+    if hung in HANG_WAYS:
+        fx.tilt = _hung(fx.tilt, hung)
     return fx
+
+
+HANG_WAYS = ("sideways", "upside_down", "both")
+
+
+def _hung(tilt, how: str) -> tuple[float, float, float, float, float]:
+    """The Hang plugin's flip, as half a turn in depth (the engines' Tilt, so neither engine needs anything new):
+    turned 180° about the upright line is the mirror image, leaned 180° is upside down, both is turned round.
+    Seen flat (depth 0) unless a Tilt says otherwise; a Tilt on the same picture still leans it."""
+    lean, turn, roll, depth, spin = tilt if leans(tilt) else (0.0, 0.0, 0.0, 0.0, 0.0)
+    if how != "sideways":
+        lean += 180.0
+    if how != "upside_down":
+        turn += 180.0
+    return lean, turn, roll, depth, spin
 
 
 def _halo(kind: str, s: dict[str, Any]) -> Halo | None:
