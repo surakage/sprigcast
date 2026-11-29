@@ -37,6 +37,7 @@ def test_words_and_folders_per_system(monkeypatch):
     assert systems.not_yet("Virtual camera") == "unavailable: Virtual camera isn't on Linux yet"
     line = systems.start_line()
     assert line.startswith("Linux: not built yet here: ") and all(part in line for part in systems.NOT_YET)
+    assert "Microphone" not in line and "Sound from one app" not in line
     assert systems.log_dir() == systems.state_dir() / "Logs"
     monkeypatch.setattr(sys, "platform", "darwin")
     assert systems.not_yet("Virtual camera") == "unavailable: Virtual camera isn't on macOS yet"

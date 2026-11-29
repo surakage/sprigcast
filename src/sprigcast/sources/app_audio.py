@@ -16,7 +16,10 @@ Settings:
                when Elgato Wave Link already sorts sound into channels
     volume_db, muted  as for every sound
 
-Everything here is plain data except `_ProcessCapture`, the WASAPI part, which only runs on Windows.
+Everything here is plain data except `_ProcessCapture`, the WASAPI part, which only runs on Windows. A Mac
+taps the app's processes with Core Audio (sources/mac_desktop_sound.AppCapture, macOS 14.2+) and Linux reads
+the app's own sound streams from PulseAudio or PipeWire (sources/pulse.AppCapture). App names are matched
+without ".exe" and case, so "spotify.exe" on Windows is "Spotify" on a Mac and "spotify" on Linux.
 """
 
 from __future__ import annotations
@@ -69,7 +72,20 @@ SOUND_TYPES: tuple[SoundType, ...] = (
               ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe",
                "librewolf.exe", "zen.exe")),
 )
+# The same apps' names on a Mac and Linux where they differ from Windows' (matched without .exe and case)
+_ELSEWHERE = {"music": ("music", "rhythmbox", "audacious", "strawberry", "lollypop", "spotify-launcher"),
+              "voice": ("zoom.us", "teamspeak", "teamspeak3", "webcord"),
+              "browser": ("google chrome", "google chrome helper", "microsoft edge", "brave browser", "safari",
+                          "chromium", "chromium-browser", "opera", "vivaldi-bin", "firefox-esr")}
+SOUND_TYPES = tuple(SoundType(t.key, t.name, t.hint, t.apps + _ELSEWHERE.get(t.key, ()), t.auto_game)
+                    for t in SOUND_TYPES)
 TYPES = {t.key: t for t in SOUND_TYPES}
+
+
+def plain_app(name: str) -> str:
+    """An app's name as it's matched: lower case, without ".exe"."""
+    low = str(name).strip().lower()
+    return low[:-4] if low.endswith(".exe") else low
 
 # Never treated as "the game in front": the desktop, SprigCast and the other kinds' apps.
 NOT_GAMES = {"explorer.exe", "sprigcast.exe", "python.exe", "pythonw.exe", "searchhost.exe",
@@ -80,12 +96,12 @@ for _t in SOUND_TYPES:
 
 
 def wanted_apps(settings: dict[str, Any]) -> set[str]:
-    """The exe names (lower case) this sound catches."""
-    apps = [str(a).lower() for a in settings.get("apps") or [] if str(a).strip()]
+    """The app names this sound catches (plain_app: lower case, no ".exe")."""
+    apps = [plain_app(a) for a in settings.get("apps") or [] if str(a).strip()]
     if apps:
         return set(apps)
     kind = TYPES.get(str(settings.get("preset", "")))
-    return set(kind.apps) if kind else set()
+    return {plain_app(a) for a in kind.apps} if kind else set()
 
 
 def wanted_pids(settings: dict[str, Any]) -> set[int]:
@@ -130,10 +146,11 @@ def root_processes(processes: list[tuple[int, int, str]], names: set[str]) -> di
 
     `processes` is (pid, parent pid, exe name) for everything running.
     """
-    by_pid = {pid: name.lower() for pid, _parent, name in processes}
+    names = {plain_app(n) for n in names}
+    by_pid = {pid: plain_app(name) for pid, _parent, name in processes}
     roots = {}
     for pid, parent, name in processes:
-        lower = name.lower()
+        lower = plain_app(name)
         if lower in names and by_pid.get(parent) not in names:
             roots[pid] = name
     return roots
@@ -230,10 +247,52 @@ def _toolhelp_processes() -> list[tuple[int, int, str]]:
     return out
 
 
+def tree(processes: list[tuple[int, int, str]], root: int) -> set[int]:
+    """A process and everything it started (its children's children too)."""
+    children: dict[int, list[int]] = {}
+    for pid, parent, _name in processes:
+        children.setdefault(parent, []).append(pid)
+    found, todo = set(), [root]
+    while todo:
+        pid = todo.pop()
+        if pid in found:
+            continue
+        found.add(pid)
+        todo.extend(children.get(pid, ()))
+    return found
+
+
+def _other_apps() -> list[str]:
+    """A Mac's apps (what runs from an .app bundle) or Linux's apps playing sound now, for "pick an app"."""
+    names: dict[str, str] = {}
+    if sys.platform.startswith("linux"):
+        from sprigcast.sources import pulse
+
+        by_pid = {pid: name for pid, _parent, name in running_processes()}
+        for stream in pulse.app_streams():
+            name = by_pid.get(int(stream["pid"])) or str(stream["app"])
+            if name and int(stream["pid"]) != os.getpid():
+                names[name.lower()] = name
+    else:
+        import psutil
+
+        for proc in psutil.process_iter(["pid", "name", "exe"]):
+            exe = str(proc.info.get("exe") or "")
+            name = str(proc.info.get("name") or "")
+            if ".app/Contents/MacOS/" in exe and "Helper" not in name and proc.info["pid"] != os.getpid() \
+                    and "/System/" not in exe:
+                names[name.lower()] = name
+    return sorted(names.values(), key=str.lower)
+
+
 def running_apps() -> list[str]:
     """Exe names of apps with a window open now (Windows), for "pick an app"; sorted, no duplicates."""
     if sys.platform != "win32":
-        return []
+        try:
+            return _other_apps()
+        except Exception as exc:  # noqa: BLE001
+            log.info("apps couldn't be listed: %s", exc)
+            return []
     import ctypes
     from ctypes import wintypes
 
@@ -403,10 +462,17 @@ class AppAudioSource(Source):
         return found
 
     def _run(self) -> None:
-        if windows_build() < 19041:
-            self.status = "unavailable: needs Windows 10 (2004) or newer"
-            return
-        _com_init()
+        if sys.platform == "win32":
+            if windows_build() < 19041:
+                self.status = "unavailable: needs Windows 10 (2004) or newer"
+                return
+            _com_init()
+        elif sys.platform.startswith("linux"):
+            from sprigcast.sources import pulse
+
+            if not pulse.available():
+                self.status = "unavailable: " + pulse.NEEDS
+                return
         try:
             while not self._stop.is_set():
                 self._rescan.clear()
@@ -442,7 +508,7 @@ class AppAudioSource(Source):
             if failed is not None and now < failed[0]:
                 continue  # it refused lately: asking Windows again every scan cost handles each time
             try:
-                capture = _ProcessCapture(pid, name, self.id)
+                capture = _open_capture(pid, name, self.id)
             except Exception as exc:  # the app closed meanwhile, or Windows refused
                 wait = min(RETRY_MAX_S, (failed[1] * 2) if failed else RETRY_FIRST_S)
                 self._failed[pid] = (now + wait, wait)
@@ -465,6 +531,19 @@ class AppAudioSource(Source):
             captures, self._captures = list(self._captures.values()), {}
         for capture in captures:
             capture.close()
+
+
+def _open_capture(pid: int, name: str, owner: str):
+    """One app's sound, the way this system has: Windows' process loopback, a Mac's Core Audio tap or Linux's
+    sound streams. Mac and Linux take the app's whole process tree (Windows does that by itself)."""
+    if sys.platform == "win32":
+        return _ProcessCapture(pid, name, owner)
+    pids = tree(running_processes(), pid)
+    if sys.platform == "darwin":
+        from sprigcast.sources.mac_desktop_sound import AppCapture
+    else:
+        from sprigcast.sources.pulse import AppCapture
+    return AppCapture(pids, name, owner)
 
 
 # --- Windows: process loopback through WASAPI (ctypes COM) ---------------------------------------

@@ -2,6 +2,8 @@
 // process tap (macOS 14.2 and newer). SprigCast's own sound is left out, as on Windows, so what you listen to
 // through SprigCast never comes back into the stream.
 //
+// With --include-pid N (one or more), it is one app's sound instead (Application Audio): only those processes.
+//
 // SprigCast starts it and reads its output:
 //   stdout: the sound, 32-bit float, two channels side by side (L R L R ...)
 //   stderr: one line "format <sample rate> <channels>" once it runs, then only problems
@@ -77,14 +79,24 @@ int main(int argc, char **argv) {
             return 2;
         }
         // --exclude-pid N: a process whose sound is left out (SprigCast itself)
+        // --include-pid N: only these processes' sound (one app and the processes it started)
         NSMutableArray<NSNumber *> *excluded = [NSMutableArray array];
+        NSMutableArray<NSNumber *> *included = [NSMutableArray array];
+        BOOL only = NO;
         for (int i = 1; i + 1 < argc; i++) {
-            if (strcmp(argv[i], "--exclude-pid") == 0) {
-                AudioObjectID object = process_object((pid_t)atoi(argv[++i]));
-                if (object != kAudioObjectUnknown) [excluded addObject:@(object)];
-            }
+            BOOL exclude = strcmp(argv[i], "--exclude-pid") == 0, include = strcmp(argv[i], "--include-pid") == 0;
+            if (!exclude && !include) continue;
+            AudioObjectID object = process_object((pid_t)atoi(argv[++i]));
+            only = only || include;
+            if (object != kAudioObjectUnknown) [(include ? included : excluded) addObject:@(object)];
         }
-        CATapDescription *description = [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excluded];
+        if (only && included.count == 0) {
+            say(@"error: that app plays no sound yet");
+            return 8;
+        }
+        CATapDescription *description =
+            only ? [[CATapDescription alloc] initStereoMixdownOfProcesses:included]
+                 : [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excluded];
         description.privateTap = YES;
         description.muteBehavior = CATapUnmuted;  // the Mac still plays everything as before
         OSStatus status = AudioHardwareCreateProcessTap(description, &tap);
