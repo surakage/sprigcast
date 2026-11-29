@@ -270,6 +270,11 @@ class _WasapiSource(Source):
     def read_block(self, n: int) -> np.ndarray:
         return self.ring.read(n)
 
+    @property
+    def engine_reads_here(self) -> bool:
+        """The engine reads sound devices itself only on Windows (WASAPI); elsewhere Python captures them."""
+        return sys.platform == "win32"
+
     def native_capture(self) -> tuple[str, bool]:
         """(device name or "" for the Windows default, desktop sound?) for the engine to capture itself."""
         if sys.platform != "win32":
