@@ -275,6 +275,7 @@ jobs:
     uses: ./.github/workflows/desktop-builds.yml
     with:
       tester_tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tester_tag || github.ref_name }}
+    secrets: inherit  # the Apple signing certificate and notary key, for the Mac download
 
   others-to-release:
     needs: [build, others]

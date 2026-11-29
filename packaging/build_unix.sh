@@ -5,7 +5,8 @@
 #
 # Needs: uv on PATH. Output, in packaging/out:
 #   Linux:  SprigCast-<version>-linux-<arch>.tar.gz    (unpack, run SprigCast/SprigCast)
-#   macOS:  SprigCast-<version>-macos-<arch>.zip       (unpack, open SprigCast.app; not signed: a test build)
+#   macOS:  SprigCast-<version>-macos-<arch>.zip       (unpack, open SprigCast.app; signed and notarized when
+#           MACOS_SIGN_IDENTITY and the notary key are set, see macos_sign.sh, else signed ad hoc)
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -107,22 +108,28 @@ else
   app="$build/SprigCast.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   mv "$build/python" "$app/Contents/Resources/python"
-  cat > "$app/Contents/MacOS/SprigCast" <<'SH'
-#!/bin/sh
-# Starts SprigCast with the Python inside this app.
-here="$(cd "$(dirname "$0")/../Resources" && pwd)"
-exec "$here/python/bin/python3.12" -m sprigcast.app.main "$@"
-SH
-  chmod +x "$app/Contents/MacOS/SprigCast"
+  # The app's main program: a small native launcher, so Apple can sign and notarize it (macos_sign.sh).
+  clang -O2 -Wall -mmacosx-version-min=11.0 -o "$app/Contents/MacOS/SprigCast" "$here/unix/macos_launcher.c"
   sed -e "s/@VERSION@/$version/g" -e "s/@SHOWN@/$shown/g" "$here/unix/Info.plist" > "$app/Contents/Info.plist"
   cp "$app/Contents/Resources/python/LICENSE.txt" "$app/Contents/Resources/LICENSE.txt"
-  # Not signed by a developer account (a test build): signed "ad hoc" so Apple chips will run it at all.
-  codesign --force --deep --sign - "$app" >/dev/null 2>&1 || echo "codesign: the app is left unsigned"
+  if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+    # Signed with the Developer ID certificate, and notarized when the notary key is there (macos_sign.sh).
+    "$here/macos_sign.sh" "$app"
+  else
+    # No developer certificate here: signed "ad hoc" so Apple chips will run it at all.
+    codesign --force --deep --sign - "$app" >/dev/null 2>&1 || echo "codesign: the app is left unsigned"
+  fi
   name="SprigCast-$version-macos-$arch.zip"
   mkdir "$build/pack"
   mv "$app" "$build/pack/SprigCast.app"
   app="$build/pack/SprigCast.app"
-  cp "$here/unix/README-macos.txt" "$build/pack/README.txt"
+  if xcrun stapler validate "$app" >/dev/null 2>&1; then
+    # Notarized: macOS opens it like any app, so the "Open Anyway" steps are left out.
+    awk '/^Open it the first time/{skip=1} /^Send us what you find/{skip=0} !skip' \
+      "$here/unix/README-macos.txt" > "$build/pack/README.txt"
+  else
+    cp "$here/unix/README-macos.txt" "$build/pack/README.txt"
+  fi
   ditto -c -k --sequesterRsrc "$build/pack" "$out/$name"  # ditto keeps the links and the signature a Mac app needs
   launcher="$app/Contents/MacOS/SprigCast"
 fi
