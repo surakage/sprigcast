@@ -341,7 +341,7 @@ NUMBER_STYLE = (
 
 # Each filter's icon (app/icons.py), drawn sharp at every Windows scale.
 KIND_ICONS = {
-    "barrel_roll": "spin", "shader": "prism", "tilt": "tilt", "blackout": "curtain", "blur": "mist", "chroma_key": "greenscreen",
+    "barrel_roll": "spin", "shader": "prism", "tilt": "tilt", "hang": "hang", "blackout": "curtain", "blur": "mist", "chroma_key": "greenscreen",
     "color_correction": "tone", "color_key": "colorcut", "lut": "mood", "freeze": "freeze", "glow": "glow",
     "luma_key": "lightcut", "pixelate": "mosaic", "scroll": "drift", "shadow": "shadow", "shape": "frame",
     "sharpen": "crisp", "stroke": "outline", "background_effect": "backdrop",
@@ -420,7 +420,7 @@ KIND_GROUPS = {
     "background_effect": "Cut out", "chroma_key": "Cut out", "color_key": "Cut out", "luma_key": "Cut out",
     "sharpen": "Look", "shape": "Look", "glow": "Look", "blur": "Look", "pixelate": "Look", "stroke": "Look",
     "shadow": "Look",
-    "shader": "Look", "blackout": "Motion", "scroll": "Motion", "freeze": "Motion", "barrel_roll": "Motion", "tilt": "Motion",
+    "shader": "Look", "blackout": "Motion", "scroll": "Motion", "freeze": "Motion", "barrel_roll": "Motion", "tilt": "Motion", "hang": "Motion",
 }
 GROUP_ORDER = ("Color", "Cut out", "Look", "Motion", "More")
 
