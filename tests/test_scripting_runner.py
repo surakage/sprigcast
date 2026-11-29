@@ -189,19 +189,22 @@ def s():
     h.quit()
 
 
-def test_the_seed_that_grows_the_helper_past_its_cap_is_the_one_stopped(tmp_path):
-    """Tester row 79: a Seed that kept 20 MB twice a second took the helper to 5 GB with nothing said."""
-    size = [50.0]
-    quiet = _seed(tmp_path, "import seed\n")
+def test_the_seed_that_keeps_the_memory_is_the_one_stopped_not_one_that_was_only_running(tmp_path):
+    """Tester rows 79 and 84: a Seed that kept 20 MB twice a second took the helper to 5 GB with nothing said;
+    then the first guard blamed whoever was running when the size was read, two innocent Seeds first."""
+    size = [60.0]  # over half the cap from the start: the counting begins at the first look
     (tmp_path / "hog").mkdir()
-    hog = _seed(tmp_path / "hog", "import seed, time\n\n@seed.on('go')\ndef f(data):\n    time.sleep(1.5)\n")
+    flood = _seed(tmp_path, "import seed\n\n@seed.on('go')\ndef f(data):\n    sum(range(2000))\n")
+    hog = _seed(tmp_path / "hog", "import seed\nkept = []\n\n@seed.on('go')\ndef f(data):\n"
+                                  "    kept.append(bytearray(3_000_000))\n")
     h = Helper(memory_mb=lambda: size[0], memory_cap=100.0)
-    h.send(op="load", id="quiet", file=quiet)
+    h.send(op="load", id="flood", file=flood)  # first in line: the old guess stopped this one
     h.send(op="load", id="hog", file=hog)
     h.until(lambda m: m.get("seed") == "hog" and m.get("state") == "growing")
-    time.sleep(0.7)  # a look with nothing growing: nobody is blamed
-    h.send(op="event", name="go", data={})
-    time.sleep(0.2)
+    time.sleep(0.8)
+    for _ in range(5):
+        h.send(op="event", name="go", data={})
+    time.sleep(0.3)
     size[0] = 500.0
     big = h.until(lambda m: m.get("big"))
     assert big["seed"] == "hog" and big["state"] == "wilted" and "100 MB" in big["error"]
