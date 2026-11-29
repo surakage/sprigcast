@@ -83,6 +83,7 @@ except seed.Error as why:
 ### Good to know
 
 - A function should finish quickly. One that is busy for over 10 seconds is taken for stuck and its Seed wilts.
+- Seeds share 400 MB of memory. Past that, the Seed that grew it most wilts and the others start again.
   Use `@seed.every` and `seed.after` instead of `time.sleep` in a loop.
 - Timers run no faster than ten times a second.
 - A Seed can use Python's standard library and what SprigCast ships with. Other packages from pip aren't there.

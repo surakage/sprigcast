@@ -223,3 +223,14 @@ def test_a_scan_or_a_heavy_program_is_said_plainly():
     assert headline(findings) == "1 thing to check"
     quiet = examine(_checkup(busy_apps=[("Windows Defender", 3.0), ("Chrome", 9.0)]))
     assert not any(f.area == "PC" for f in quiet) and not any(f.area == "PC" for f in examine(_checkup()))
+
+
+def test_a_broken_source_is_named_in_plain_words_with_its_whole_title():
+    """Tester row 83: "Mic isn't working (error" was the title, with "[Errno -9996]" in the line under it."""
+    from sprigcast.app.doctor import Finding, plain_why
+
+    assert plain_why("error: [Errno -9996] Invalid device info") == "the device can't be opened"
+    assert plain_why("camera not found, retrying") == "camera not found, retrying"
+    assert plain_why("unavailable: needs a driver: none found.") == "needs a driver, none found"
+    f = Finding("bad", "Sources", f"Mic isn't working ({plain_why('error: [Errno 5] Access is denied')}): check it.")
+    assert f.title == "Mic isn't working (Access is denied)"

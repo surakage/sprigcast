@@ -9,7 +9,7 @@ from sprigcast.scripting import runner
 
 
 class Helper:
-    def __init__(self, hang_s=runner.HANG_S):
+    def __init__(self, hang_s=runner.HANG_S, **more):
         to_r, self._to_w = os.pipe()
         self._from_r, from_w = os.pipe()
         self.left = []
@@ -17,7 +17,8 @@ class Helper:
         self.out = os.fdopen(self._from_r, "rb")
         self.seen = []
         args = (os.fdopen(to_r, "rb"), os.fdopen(from_w, "wb"), hang_s, self.left.append)
-        self.thread = threading.Thread(target=runner.serve, args=args, daemon=True)
+        more.setdefault("memory_mb", lambda: 0.0)  # here the helper is a thread of the test run: not its size to cap
+        self.thread = threading.Thread(target=runner.serve, args=args, kwargs=more, daemon=True)
         self.thread.start()
 
     def send(self, **message):
@@ -186,3 +187,25 @@ def s():
     h.send(op="unload", id="a")
     assert h.until(lambda m: m["op"] == "note")["text"] == "bye"
     h.quit()
+
+
+def test_the_seed_that_grows_the_helper_past_its_cap_is_the_one_stopped(tmp_path):
+    """Tester row 79: a Seed that kept 20 MB twice a second took the helper to 5 GB with nothing said."""
+    size = [50.0]
+    quiet = _seed(tmp_path, "import seed\n")
+    (tmp_path / "hog").mkdir()
+    hog = _seed(tmp_path / "hog", "import seed, time\n\n@seed.on('go')\ndef f(data):\n    time.sleep(1.5)\n")
+    h = Helper(memory_mb=lambda: size[0], memory_cap=100.0)
+    h.send(op="load", id="quiet", file=quiet)
+    h.send(op="load", id="hog", file=hog)
+    h.until(lambda m: m.get("seed") == "hog" and m.get("state") == "growing")
+    time.sleep(0.7)  # a look with nothing growing: nobody is blamed
+    h.send(op="event", name="go", data={})
+    time.sleep(0.2)
+    size[0] = 500.0
+    big = h.until(lambda m: m.get("big"))
+    assert big["seed"] == "hog" and big["state"] == "wilted" and "100 MB" in big["error"]
+    deadline = time.monotonic() + 2
+    while not h.left and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert h.left == [4]  # the helper leaves, as that memory can't be handed back; the others start again
