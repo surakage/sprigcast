@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWi
 
 from sprigcast.app import theme
 from sprigcast.app.open_folder import open_folder
+from sprigcast.core.lang import tr
 
 ART_FOLDER = Path(__file__).with_name("art")
 _pictures: dict[str, QPixmap] = {}
@@ -180,14 +181,14 @@ class EmptyState(QWidget):
         col.setSpacing(14)
         self.sloth = NappingSloth(scale)
         col.addWidget(self.sloth, 0, Qt.AlignmentFlag.AlignHCenter)
-        self.label = QLabel(text)
+        self.label = QLabel(tr(text))
         self.label.setWordWrap(True)
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.label.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         col.addWidget(self.label)
         self.button = None
         if action and on_action is not None:
-            self.button = QPushButton(action)
+            self.button = QPushButton(tr(action))
             self.button.setStyleSheet(theme.LINK_STYLE)
             self.button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.button.clicked.connect(on_action)
@@ -195,7 +196,7 @@ class EmptyState(QWidget):
         self.setMinimumHeight(self.sizeHint().height())  # never squeezed so the picture overlaps the words
 
     def set_text(self, text: str) -> None:
-        self.label.setText(text)
+        self.label.setText(tr(text))
 
 
 class LiveCheer(QWidget):
@@ -226,7 +227,7 @@ class LiveCheer(QWidget):
         words = QVBoxLayout()
         words.setSpacing(4)
         words.addStretch(1)
-        self.title = QLabel("You're live!")
+        self.title = QLabel(tr("You're live!"))
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 700;"
                                  " background: transparent;")
         self.where = QLabel("")
@@ -256,8 +257,8 @@ class LiveCheer(QWidget):
     def _card(self, live: bool, title: str, line: str) -> None:
         self.picture.setVisible(live)
         self.still.setVisible(not live)
-        self.title.setText(title)
-        self.where.setText(line)
+        self.title.setText(tr(title))
+        self.where.setText(tr(line))
         self.where.setVisible(bool(line))
         for w in (self, self.title, self.where):
             w.ensurePolished()  # sized with the 18 px bold title, not the plain font it has before it's styled
@@ -389,7 +390,7 @@ class SavedNote(QWidget):
         self.detail.hide()
         words.addWidget(self.detail)
         row.addLayout(words, 1)
-        self.open = QLabel("Open folder")
+        self.open = QLabel(tr("Open folder"))
         self.open.setStyleSheet(f"color: {theme.ACCENT}; background: transparent;")
         row.addWidget(self.open)
         self.folder = None
@@ -410,8 +411,8 @@ class SavedNote(QWidget):
         self.tick.setText("!" if warn else "\u2713")
         self.tick.setStyleSheet(f"background: {theme.WARN if warn else theme.ACCENT}; color: {theme.ACCENT_TEXT};"
                                 " border-radius: 14px; font-size: 16px; font-weight: 800;")
-        self.title.setText(title)
-        self.detail.setText(detail)
+        self.title.setText(tr(title))
+        self.detail.setText(tr(detail))
         self.detail.setVisible(bool(detail))
         self.folder = folder
         self.on_click = on_click

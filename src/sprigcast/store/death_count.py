@@ -35,6 +35,7 @@ from sprigcast.control.native import ApiError, commit_settings, register_action,
 from sprigcast.core import drawn, painted
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -541,9 +542,9 @@ def _cut(p, box, text: str, QColor, Qt, size: float) -> None:
     """Text cut into stone: a dark groove with a light edge under it."""
     edge = max(1.0, size / 40)
     p.setPen(QColor(236, 230, 212, 150))
-    p.drawText(box.translated(edge, edge), int(Qt.AlignmentFlag.AlignCenter), text)
+    p.drawText(box.translated(edge, edge), int(Qt.AlignmentFlag.AlignCenter), tr(text))
     p.setPen(QColor(58, 54, 47, 235))
-    p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), text)
+    p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), tr(text))
 
 
 # The count ----------------------------------------------------------------------------------------

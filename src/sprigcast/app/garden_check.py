@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD, "idle": theme.MUTED}
 MOODS = {  # level -> (the line under the title, the sloth picture)
@@ -80,7 +81,7 @@ def _tile(label: str, parent: QWidget | None = None) -> tuple[QFrame, QLabel]:
     box.setContentsMargins(14, 10, 14, 12)
     box.setSpacing(2)
     tile.setMinimumHeight(62)  # never squashed to a bar when the pop-up is short
-    small = QLabel(label, tile)
+    small = QLabel(tr(label), tile)
     small.setObjectName("tileName")
     big = QLabel("–", tile)
     big.setObjectName("tileValue")
@@ -91,7 +92,7 @@ def _tile(label: str, parent: QWidget | None = None) -> tuple[QFrame, QLabel]:
 
 
 def _section(text: str, parent: QWidget | None = None) -> QLabel:
-    label = QLabel(text, parent)
+    label = QLabel(tr(text), parent)
     label.setObjectName("gardenSection")  # styled by the page (ROW_STYLE)
     return label
 
@@ -103,7 +104,7 @@ def _card(title: str, parent: QWidget) -> tuple[QFrame, QVBoxLayout]:
     box = QVBoxLayout(card)
     box.setContentsMargins(16, 12, 16, 14)
     box.setSpacing(8)
-    box.addWidget(_section(title, card))
+    box.addWidget(_section(tr(title), card))
     return card, box
 
 
@@ -153,7 +154,7 @@ class GardenCheckPage(QWidget):
         head.addWidget(self.sloth)
         words = QVBoxLayout()
         words.setSpacing(2)
-        title = QLabel("Garden check", self)
+        title = QLabel(tr("Garden check"), self)
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 22px; font-weight: 700; background: transparent;")
         self.mood = QLabel("", self)
         self.mood.setObjectName("gardenMood")
@@ -166,8 +167,8 @@ class GardenCheckPage(QWidget):
 
         # The same × as every other pop-up (transitions_panel.cross_button), made as the page's child (see _tile).
         self.close_button = theme.make_cross(QPushButton(self), 30, extra=LIFT)
-        self.close_button.setToolTip("Close")
-        self.close_button.setAccessibleName("Close")
+        self.close_button.setToolTip(tr("Close"))
+        self.close_button.setAccessibleName(tr("Close"))
         head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
         root.addLayout(head)
 
@@ -186,21 +187,21 @@ class GardenCheckPage(QWidget):
             grid.addWidget(tile, i // 4, i % 4)
             self.values[key] = value
         body.addLayout(grid)
-        health, health_box = _card("Stream health", now)
+        health, health_box = _card(tr("Stream health"), now)
         self._health_card = health  # the rows are made as its children
         self.rows = QVBoxLayout()
         self.rows.setSpacing(0)
         health_box.addLayout(self.rows)
         health_box.addWidget(self._overload_bar(health))
         body.addWidget(health)
-        checked, checked_box = _card("Things we checked", now)
+        checked, checked_box = _card(tr("Things we checked"), now)
         self._checked = checked
         from sprigcast.app.live_panel import FlowLayout
 
         self.checks = FlowLayout(spacing=8)  # wraps like words: a second row never lands on the first
         checked_box.addLayout(self.checks)
         body.addWidget(checked)
-        shared, self._copies_box = _card("Copies that can share one page", now)
+        shared, self._copies_box = _card(tr("Copies that can share one page"), now)
         self._copies_card = shared
         shared.hide()
         body.addWidget(shared)
@@ -212,19 +213,19 @@ class GardenCheckPage(QWidget):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.history = QPushButton("Last streams", self)
+        self.history = QPushButton(tr("Last streams"), self)
         self.history.setStyleSheet(theme.LINK_STYLE)
         self.history.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.history.setToolTip("Dropped frames, reconnects, peak memory and hitches from your last few streams")
+        self.history.setToolTip(tr("Dropped frames, reconnects, peak memory and hitches from your last few streams"))
         self.history.clicked.connect(lambda: self.show_view("health" if self.stack.currentIndex() == 0 else "now"))
         buttons.addWidget(self.history)
         buttons.addStretch(1)
-        self.again = QPushButton("Check again", self)
+        self.again = QPushButton(tr("Check again"), self)
         self.again.setStyleSheet(theme.PILL_STYLE)
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.again.clicked.connect(self.refresh)
         buttons.addWidget(self.again)
-        self.done = QPushButton("Done", self)
+        self.done = QPushButton(tr("Done"), self)
         self.done.setStyleSheet(theme.PRIMARY_STYLE)
         self.done.setCursor(Qt.CursorShape.PointingHandCursor)
         buttons.addWidget(self.done)
@@ -249,7 +250,7 @@ class GardenCheckPage(QWidget):
         self.stack.setCurrentWidget(self.page if view == "health" else self.stack.widget(0))
         if view != "health" and not self._filled and fill:
             self.refresh()
-        self.history.setText("Back to now" if view == "health" else "Last streams")
+        self.history.setText((tr("Back to now") if view == "health" else tr("Last streams")))
         if view == "health":
             self._fit_health()
 
@@ -269,7 +270,7 @@ class GardenCheckPage(QWidget):
         line, picture = MOODS[level]
         if getattr(self, "_level", None) != level:  # once a second: restyle only when the mood changes
             self._level = level
-            self.mood.setText(line)
+            self.mood.setText(tr(line))
             _restyle(self.mood, "level", level)  # coloured by the page's style (ROW_STYLE)
             self.sloth.set_art(picture)
 
@@ -282,7 +283,7 @@ class GardenCheckPage(QWidget):
             shown[key] = (text, tone)
             label = self.values[key]
             if was[0] != text:
-                label.setText(text)
+                label.setText(tr(text))
             if was[1] != tone:  # re-polishes: only when the colour changes
                 _restyle(label, "tone", tone)
 
@@ -328,11 +329,11 @@ class GardenCheckPage(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
         for i, (name, detail, row_level, word) in enumerate(s.rows):
-            row = self._row(name, detail, row_level, word, first=i == 0, parent=self._health_card)
+            row = self._row(name, tr(detail), row_level, word, first=i == 0, parent=self._health_card)
             self._row_parts.append(row.parts)
             self.rows.addWidget(row)  # shown with the rest when the layout next runs: once, not once per row
         if not s.rows:
-            none = QLabel("No places to stream yet.", self._health_card)
+            none = QLabel(tr("No places to stream yet."), self._health_card)
             none.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 6px 0;")
             self.rows.addWidget(none)
 
@@ -348,7 +349,7 @@ class GardenCheckPage(QWidget):
             chip = QLabel(("✓  " if ok else "!  " if ok is False else "–  ") + label, self._checked)
             chip.setObjectName("checkChip")  # styled by the page (ROW_STYLE), not a style sheet of its own
             chip.setProperty("state", "ok" if ok else "warn" if ok is False else "quiet")
-            chip.setToolTip(tip)
+            chip.setToolTip(tr(tip))
             self.checks.addWidget(chip)
         self._make_copies()
         self._fit()
@@ -374,12 +375,12 @@ class GardenCheckPage(QWidget):
             line.setSpacing(10)
             what = QLabel(name, row)
             what.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-            same = QLabel(f"Same page as {original}", row)
+            same = QLabel(tr("Same page as {original}", original=original), row)
             same.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
-            button = QPushButton("Share", row)
+            button = QPushButton(tr("Share"), row)
             button.setStyleSheet(theme.SMALL_PILL_STYLE)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setAccessibleName(f"Share {name}")
+            button.setAccessibleName(tr("Share {name}", name=name))
             button.clicked.connect(lambda _=False, c=copy_id: self._share(c))
             line.addWidget(what)
             line.addWidget(same, 1)
@@ -459,10 +460,10 @@ class GardenCheckPage(QWidget):
         self.overload_text.setWordWrap(True)
         self.overload_text.setStyleSheet(f"color: {theme.WARN}; font-weight: 600; background: transparent;")
         line.addWidget(self.overload_text, 1)
-        self.lighter = QPushButton("Make it lighter", bar)
+        self.lighter = QPushButton(tr("Make it lighter"), bar)
         self.lighter.setStyleSheet(theme.PILL_STYLE)
         self.lighter.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.lighter.setToolTip("A faster encoder preset, with no look-ahead or B-frames")
+        self.lighter.setToolTip(tr("A faster encoder preset, with no look-ahead or B-frames"))
         self.lighter.clicked.connect(self._lighter_clicked)
         line.addWidget(self.lighter)
         self._lightened = ""  # what the tap did: shown instead of the warning from then on
@@ -473,7 +474,7 @@ class GardenCheckPage(QWidget):
         if self._lightened:
             return
         if self.overload_text.text() != text:
-            self.overload_text.setText(text)
+            self.overload_text.setText(tr(text))
         self.lighter.setVisible(self.make_lighter is not None)
         self.overload_bar.setVisible(bool(text))
 
@@ -481,7 +482,7 @@ class GardenCheckPage(QWidget):
         if self.make_lighter is None:
             return
         self._lightened = self.make_lighter() or "Already as light as it goes."
-        self.overload_text.setText(self._lightened)
+        self.overload_text.setText(tr(self._lightened))
         self.overload_text.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 600; background: transparent;")
         self.lighter.hide()
         self.overload_bar.show()
@@ -512,7 +513,7 @@ class GardenCheckPage(QWidget):
         info = Elided(detail, row)  # one line: a long one (reconnects, auto-pilot) ends in "…", the whole of it on hover
         info.setObjectName("healthInfo")
         info.setMinimumWidth(0)
-        state = QLabel(word, row)
+        state = QLabel(tr(word), row)
         state.setObjectName("healthState")
         state.setProperty("level", level)
         line.addWidget(dot)
@@ -532,9 +533,9 @@ class GardenCheckPage(QWidget):
         if name != old[0]:
             title.setText(name)
         if detail != old[1]:
-            info.setText(detail)
+            info.setText(tr(detail))
         if word != old[3]:
-            state.setText(word)
+            state.setText(tr(word))
         if level != old[2]:
             level = level if level in LEVEL_COLOURS else "idle"
             _restyle(dot, "level", level)
@@ -574,14 +575,14 @@ def garden_check_popup(snapshot: Callable[[], GardenSnapshot], records: list, pa
     """The pop-up, refreshed once a second while it's open. `view`: "now" or "health" (the last streams)."""
     from sprigcast.app.transitions_panel import PopUp
 
-    pop = PopUp("Garden check", parent, bare=True)  # the page has its own title (with the sloth) and buttons
+    pop = PopUp(tr("Garden check"), parent, bare=True)  # the page has its own title (with the sloth) and buttons
     # Filled a tick after it's put in the pop-up: its rows made in the same go as the pop-up were 75-101 ms of the
     # open on the PC while live (2026-11-18), and the pop-up's style reached every row as it was put in.
     # Made as the stack's child from the start: made on its own and put in after, Qt went through every tile and
     # label again to hand them the pop-up's look (62 ms in add_tab on the PC while live, 2026-11-19).
     pop.garden = GardenCheckPage(snapshot, records, open_logs, make_lighter=make_lighter, fill=False,
                                  parent=pop.stack, copies=copies, share=share)
-    pop.add_tab("garden", "Garden check", pop.garden)
+    pop.add_tab("garden", tr("Garden check"), pop.garden)
     pop.show_tab("garden")
     pop.garden.done.clicked.connect(pop.accept)
     pop.garden.close_button.clicked.connect(pop.accept)

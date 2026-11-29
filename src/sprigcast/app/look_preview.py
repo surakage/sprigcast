@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy, QWidget
 
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 # The System theme is Windows' own look, which SprigCast doesn't draw: a plain light window stands for it.
 SYSTEM_COLORS = {
@@ -65,7 +66,7 @@ def paint_look(p: QPainter, box: QRectF, colors: dict[str, str], base: QFont, sc
             font.setWeight(QFont.Weight.DemiBold if picked else QFont.Weight.Normal)
             p.setFont(font)
             p.setPen(ink)
-            p.drawText(row.adjusted(u * 0.7, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
+            p.drawText(row.adjusted(u * 0.7, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tr(name))
             p.setPen(Qt.PenStyle.NoPen)
         else:
             p.setBrush(ink)
@@ -87,13 +88,13 @@ def paint_look(p: QPainter, box: QRectF, colors: dict[str, str], base: QFont, sc
         font.setWeight(QFont.Weight.DemiBold)
         p.setFont(font)
         p.setPen(c("TEXT_BRIGHT"))
-        p.drawText(title, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "Going live")
+        p.drawText(title, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tr("Going live"))
         font.setWeight(QFont.Weight.Normal)
         font.setPixelSize(max(8, round(u * 0.78 * scale)))
         p.setFont(font)
         p.setPen(c("MUTED"))
         p.drawText(QRectF(inner.left(), inner.top() + u * 1.6, inner.width(), u * 1.2),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "Sloth cam, game and chat are ready.")
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tr("Sloth cam, game and chat are ready."))
         p.setPen(Qt.PenStyle.NoPen)
     else:
         p.setBrush(c("TEXT"))
@@ -119,7 +120,7 @@ def paint_look(p: QPainter, box: QRectF, colors: dict[str, str], base: QFont, sc
             font.setWeight(QFont.Weight.DemiBold)
             p.setFont(font)
             p.setPen(text)
-            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, name)
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, tr(name))
         else:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(text)
@@ -136,7 +137,7 @@ def paint_look(p: QPainter, box: QRectF, colors: dict[str, str], base: QFont, sc
         font.setPixelSize(max(8, round(u * 0.78 * scale)))
         p.setFont(font)
         p.setPen(c("TEXT"))
-        p.drawText(field.adjusted(u * 0.7, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "Stream title")
+        p.drawText(field.adjusted(u * 0.7, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tr("Stream title"))
     meter = QRectF(field.right() + u, field.center().y() - u * 0.3, inner.right() - field.right() - u, u * 0.6)
     p.setPen(Qt.PenStyle.NoPen)
     clip = QPainterPath()
@@ -203,12 +204,12 @@ class ThemeTile(QAbstractButton):
         self.colors = colors_for(theme_name, preset)
         self.setCheckable(True)
         self.setAutoExclusive(True)
-        self.setAccessibleName(f"{label} theme")  # each its own: all six were announced as "Theme" (2026-11-20)
+        self.setAccessibleName(tr("{label} theme", label=label))  # each its own: all six were announced as "Theme" (2026-11-20)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumSize(92, 108)
         self.setMaximumSize(150, 108)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setToolTip(theme.THEME_ABOUT.get(theme_name, "Windows' own look"))
+        self.setToolTip(tr(theme.THEME_ABOUT.get(theme_name, "Windows' own look")))
 
     def show_preset(self, preset: str) -> None:
         self.colors = colors_for(self.theme_name, preset)

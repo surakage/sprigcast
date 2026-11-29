@@ -49,6 +49,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog, combo
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
+from sprigcast.core.lang import tr
 
 CHIP = theme.button_style(15, "7px 14px")
 CHIP_ON = (f"QPushButton {{ background: {theme.SELECT_BG}; color: {theme.TEXT_BRIGHT}; border: 1px solid "
@@ -77,11 +78,11 @@ def tuber_module():
 
 
 def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
-    return card_section(title, 12)
+    return card_section(tr(title), 12)
 
 
 def _label(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
     label.setFixedWidth(LABEL_W)
     return label
@@ -90,7 +91,7 @@ def _label(text: str) -> QLabel:
 def _row(label: str, *widgets, stretch: bool = False) -> QHBoxLayout:
     row = QHBoxLayout()
     row.setSpacing(10)
-    row.addWidget(_label(label))
+    row.addWidget(_label(tr(label)))
     for w in widgets:
         row.addWidget(w, 1 if isinstance(w, (QSlider, QLineEdit, QComboBox)) else 0)
     if stretch:
@@ -269,8 +270,8 @@ class Tile(QAbstractButton):
         self.path: Path | None = None  # picked here
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(78, 100)
-        self.setToolTip(f"{label} picture: click to pick one")
-        self.setAccessibleName(f"{label} picture")
+        self.setToolTip(tr("{label} picture: click to pick one", label=label))
+        self.setAccessibleName(tr("{label} picture", label=label))
         self.name = label
         self.picture: QPixmap | None = None
         self.want: tuple | None = None  # the picture asked for (it's made on a worker)
@@ -329,17 +330,17 @@ class PngtuberDialog(CardDialog):
         self.outfit = str(self.s.get("outfit") or "")
 
         # Pictures -------------------------------------------------------------------------------
-        pictures, box = _section("Pictures")
+        pictures, box = _section(tr("Pictures"))
         self.folder = QLineEdit(str(self.s.get("folder") or ""))
-        self.folder.setPlaceholderText("Sloth (built in)")
+        self.folder.setPlaceholderText(tr("Sloth (built in)"))
         self.folder.setStyleSheet(FIELD_STYLE)
         self.folder.setMinimumHeight(34)
         self.folder.editingFinished.connect(self._show_pictures)
-        browse = QPushButton("Browse…")
+        browse = QPushButton(tr("Browse…"))
         browse.setStyleSheet(CHIP)
         browse.setCursor(Qt.CursorShape.PointingHandCursor)
         browse.clicked.connect(self._browse_folder)
-        box.addLayout(_row("Folder", self.folder, browse))
+        box.addLayout(_row(tr("Folder"), self.folder, browse))
         self.face_row = QHBoxLayout()
         self.face_row.setSpacing(8)
         box.addLayout(self.face_row)
@@ -360,15 +361,15 @@ class PngtuberDialog(CardDialog):
         self.body.addWidget(pictures)
 
         # Voice ------------------------------------------------------------------------------------
-        voice, box = _section("Voice")
+        voice, box = _section(tr("Voice"))
         self.listen = combo()
         for value, label in listen_choices or [("auto", "Auto (your mic)")]:
-            self.listen.addItem(label, value)
+            self.listen.addItem(tr(label), value)
         at = self.listen.findData(self.s.get("listen_to", "auto"))
         self.listen.setCurrentIndex(max(0, at))
-        box.addLayout(_row("Mic", self.listen))
+        box.addLayout(_row(tr("Mic"), tr(self.listen)))
         self.meter = Meter(level or (lambda: None))
-        box.addLayout(_row("Level", self.meter))
+        box.addLayout(_row(tr("Level"), self.meter))
         self.talk_at = ValueSlider(-60, -5, float(self.s.get("talk_at", -38.0)), 1, lambda v: f"{v:.0f} dB")
         self.yell_at = ValueSlider(-40, 0, float(self.s.get("yell_at", -12.0)), 1, lambda v: f"{v:.0f} dB")
         self.hold = ValueSlider(0, 0.5, float(self.s.get("hold", 0.08)), 0.01, lambda v: f"{v:.2f} s")
@@ -377,29 +378,29 @@ class PngtuberDialog(CardDialog):
                                lambda v: _nap_text(NAPS[int(v)]))
         for slider in (self.talk_at, self.yell_at):
             slider.changed.connect(self._marks)
-        box.addLayout(_row("Talks above", self.talk_at))
-        box.addLayout(_row("Yells above", self.yell_at))
-        box.addLayout(_row("Hold", self.hold))
-        box.addLayout(_row("Naps after", self.nap))
+        box.addLayout(_row(tr("Talks above"), tr(self.talk_at)))
+        box.addLayout(_row(tr("Yells above"), tr(self.yell_at)))
+        box.addLayout(_row(tr("Hold"), tr(self.hold)))
+        box.addLayout(_row(tr("Naps after"), tr(self.nap)))
         self._marks()
         self.body.addWidget(voice)
 
         # Motion -----------------------------------------------------------------------------------
-        motion, box = _section("Motion")
+        motion, box = _section(tr("Motion"))
         style = str(self.s.get("bounce_style") or ("hop" if self.s.get("bounce", True) else "off"))
         self.style_buttons: dict[str, QPushButton] = {}
         chips = []
         for key, label in (("hop", "Hop"), ("squash", "Squash"), ("off", "Off")):
-            chip = QPushButton(label)
+            chip = QPushButton(tr(label))
             chip.setCheckable(True)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.clicked.connect(lambda _=False, k=key: self._pick_style(k))
             self.style_buttons[key] = chip
             chips.append(chip)
-        box.addLayout(_row("Bounce", *chips, stretch=True))
+        box.addLayout(_row(tr("Bounce"), *chips, stretch=True))
         self.strength = ValueSlider(25, 200, round(float(self.s.get("bounce_strength", 1.0)) * 100), 5,
                                     lambda v: f"{v:.0f}%")
-        box.addLayout(_row("Strength", self.strength))
+        box.addLayout(_row(tr("Strength"), tr(self.strength)))
         self._pick_style(style if style in self.style_buttons else "hop")
         switches = QHBoxLayout()
         switches.setSpacing(10)
@@ -408,36 +409,36 @@ class PngtuberDialog(CardDialog):
         self.shake.setChecked(bool(self.s.get("shake", True)))
         self.blink.setChecked(bool(self.s.get("blink", True)))
         for text, switch in (("Idle sway", self.sway), ("Shake on yell", self.shake), ("Blink", self.blink)):
-            switch.setAccessibleName(text)
-            label = QLabel(text)
+            switch.setAccessibleName(tr(text))
+            label = QLabel(tr(text))
             label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
             switches.addWidget(label)
             switches.addWidget(switch)
             switches.addSpacing(14)
         switches.addStretch(1)
         holder = QHBoxLayout()
-        holder.addWidget(_label("Moves"))
+        holder.addWidget(_label(tr("Moves")))
         holder.addLayout(switches, 1)
         box.addLayout(holder)
         if react is not None:
             tries = []
             for key, label in (("hop", "Hop"), ("sparkle", "Sparkle"), ("shake", "Shake")):
-                b = QPushButton(label)
+                b = QPushButton(tr(label))
                 b.setStyleSheet(CHIP)
                 b.setCursor(Qt.CursorShape.PointingHandCursor)
                 b.clicked.connect(lambda _=False, k=key: react(k))
                 tries.append(b)
-            box.addLayout(_row("Try", *tries, stretch=True))
+            box.addLayout(_row(tr("Try"), *tries, stretch=True))
         self.body.addWidget(motion)
 
-        self.ok = self.add_buttons(primary)
+        self.ok = self.add_buttons(tr(primary))
         self._show_pictures()
         self._show_outfits()
 
     # Pictures ---------------------------------------------------------------------------------------
 
     def _browse_folder(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Your PNGtuber's folder", self.folder.text())
+        path = QFileDialog.getExistingDirectory(self, tr("Your PNGtuber's folder"), self.folder.text())
         if path:
             self.folder.setText(path)
             self._show_pictures()
@@ -445,7 +446,7 @@ class PngtuberDialog(CardDialog):
     def _pick_picture(self, tile: Tile) -> None:
         start = str(tile.path.parent) if tile.path else self.folder.text()
         name = tile.name if self.editing == self.default else f"{self.editing.title()} {tile.name.lower()}"
-        path, _ = QFileDialog.getOpenFileName(self, f"{name} picture", start, PICTURE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, tr("{name} picture", name=name), start, tr(PICTURE_FILTER))
         if path:
             self.picks.setdefault(self.editing, {})[tile.state] = Path(path)
             self._show_pictures()
@@ -483,7 +484,7 @@ class PngtuberDialog(CardDialog):
         """Default, then each expression (the folder's and those made here), then + Add expression."""
         pngtuber = tuber_module()
         _clear(self.face_row)
-        self.face_row.addWidget(_label("Expressions"))
+        self.face_row.addWidget(_label(tr("Expressions")))
         names = pngtuber.expression_order(set(found) | {n for n in self.picks if n != self.default} | {self.default})
         self.face_chips: dict[str, QPushButton] = {}
         for name in names:
@@ -491,14 +492,14 @@ class PngtuberDialog(CardDialog):
             chip.setStyleSheet(CHIP_ON if name == self.editing else CHIP)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             mine = name != self.default and name in self.picks
-            chip.setToolTip("Its pictures · right-click to remove" if mine else "Its pictures")
+            chip.setToolTip((tr("Its pictures · right-click to remove") if mine else tr("Its pictures")))
             chip.clicked.connect(lambda _=False, n=name: self._edit(n))
             if mine:
                 chip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
                 chip.customContextMenuRequested.connect(lambda _p, n=name: self._remove_face(n))
             self.face_row.addWidget(chip)
             self.face_chips[name] = chip
-        add = QPushButton("+ Add expression")
+        add = QPushButton(tr("+ Add expression"))
         add.setStyleSheet(CHIP)
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.clicked.connect(self._add_face)
@@ -510,7 +511,7 @@ class PngtuberDialog(CardDialog):
         self._show_pictures()
 
     def _add_face(self) -> None:
-        name = self._ask_name("Add expression", "Expression name", "") if self._ask_name else None
+        name = self._ask_name(tr("Add expression"), "Expression name", "") if self._ask_name else None
         name = (name or "").strip().lower()
         if not name:
             return
@@ -528,18 +529,18 @@ class PngtuberDialog(CardDialog):
 
     def _show_outfits(self) -> None:
         _clear(self.outfit_row)
-        self.outfit_row.addWidget(_label("Outfits"))
+        self.outfit_row.addWidget(_label(tr("Outfits")))
         for outfit in self.outfits:
             name = str(outfit.get("name", ""))
             chip = QPushButton(name)
             chip.setStyleSheet(CHIP_ON if name == self.outfit else CHIP)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
-            chip.setToolTip("Wear this outfit · right-click to remove it")
+            chip.setToolTip(tr("Wear this outfit · right-click to remove it"))
             chip.clicked.connect(lambda _=False, o=outfit: self._wear(o))
             chip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             chip.customContextMenuRequested.connect(lambda _p, o=outfit: self._forget(o))
             self.outfit_row.addWidget(chip)
-        save = QPushButton("+ Save as outfit")
+        save = QPushButton(tr("+ Save as outfit"))
         save.setStyleSheet(CHIP)
         save.setCursor(Qt.CursorShape.PointingHandCursor)
         save.clicked.connect(self._save_outfit)
@@ -561,7 +562,7 @@ class PngtuberDialog(CardDialog):
     def _save_outfit(self) -> None:
         pngtuber = tuber_module()
 
-        name = self._ask_name("Save as outfit", "Outfit name", pngtuber.outfit_name_for(self._pictures_now())) \
+        name = self._ask_name(tr("Save as outfit"), "Outfit name", pngtuber.outfit_name_for(self._pictures_now())) \
             if self._ask_name else None
         if not name:
             return

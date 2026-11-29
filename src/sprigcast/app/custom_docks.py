@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 SETTINGS_KEY = "docks/custom"
@@ -175,7 +176,7 @@ class WebDockBody(QWidget):
         self._attached_to = None  # the top window the view was last set into
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self.placeholder = QLabel("Loading…")
+        self.placeholder = QLabel(tr("Loading…"))
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setStyleSheet(f"color: {theme.MUTED}")
         self._layout.addWidget(self.placeholder)
@@ -187,7 +188,7 @@ class WebDockBody(QWidget):
             from PySide6.QtWebEngineCore import QWebEnginePage
             from PySide6.QtWebEngineWidgets import QWebEngineView
         except ImportError:
-            self.placeholder.setText("Web docks need Qt WebEngine, which isn't installed.")
+            self.placeholder.setText(tr("Web docks need Qt WebEngine, which isn't installed."))
             return
         if own_window():
             from PySide6.QtGui import QWindow
@@ -287,35 +288,36 @@ class CustomDocksDialog(CardDialog):
         self.list.setStyleSheet(LIST_STYLE)
         self.list.setFixedHeight(190)
         self.list.currentRowChanged.connect(self._show)
-        panels, panels_box = section("Panels", 10)
+        panels, panels_box = section(tr("Panels"), 10)
         panels_box.addWidget(self.list)
         body.addWidget(panels, 1)
-        details, details_box = section("Panel", 10)
+        details, details_box = section(tr("Panel"), 10)
         form = _form()
         details_box.addLayout(form)
         details_box.addStretch(1)
         self.preset = combo()
-        self.preset.addItems(list(PRESETS))
-        self.preset.currentTextChanged.connect(self._preset_changed)
+        for preset in PRESETS:
+            self.preset.addItem(tr(preset), preset)  # shown in the chosen language, kept by its English name
+        self.preset.currentIndexChanged.connect(lambda _i: self._preset_changed(self.preset.currentData()))
         self.channel = QLineEdit()
-        self.channel.setPlaceholderText("Your Twitch name")
+        self.channel.setPlaceholderText(tr("Your Twitch name"))
         self.channel.textEdited.connect(self._channel_edited)
         self.name = QLineEdit()
         self.name.textEdited.connect(self._edited)
         self.url = QLineEdit()
-        self.url.setPlaceholderText("https://…")
+        self.url.setPlaceholderText(tr("https://…"))
         self.url.textEdited.connect(self._edited)
-        form.addRow(_name("Page"), self.preset)
-        form.addRow(_name("Channel"), self.channel)
-        form.addRow(_name("Panel name"), self.name)
-        form.addRow(_name("URL"), self.url)
+        form.addRow(_name(tr("Page")), self.preset)
+        form.addRow(_name(tr("Channel")), self.channel)
+        form.addRow(_name(tr("Panel name")), self.name)
+        form.addRow(_name(tr("URL")), self.url)
         body.addWidget(details, 2)
         root.addLayout(body)
         row = QHBoxLayout()
         row.setSpacing(8)
-        add = QPushButton("+ Add panel")
+        add = QPushButton(tr("+ Add panel"))
         add.clicked.connect(self._add)
-        self.remove = QPushButton("Remove")
+        self.remove = QPushButton(tr("Remove"))
         self.remove.clicked.connect(self._remove)
         for button in (add, self.remove):
             button.setStyleSheet(theme.button_style(15, "7px 14px"))
@@ -323,7 +325,7 @@ class CustomDocksDialog(CardDialog):
             row.addWidget(button)
         row.addStretch(1)
         panels_box.addLayout(row)
-        self.ok = self.add_buttons("Save")
+        self.ok = self.add_buttons(tr("Save"))
         self._loading = False
         self._refill()
 
@@ -350,20 +352,20 @@ class CustomDocksDialog(CardDialog):
         self._loading = True
         self.name.setText(dock.name)
         self.url.setText(dock.url)
-        self.preset.setCurrentText("Custom page")
+        self.preset.setCurrentIndex(self.preset.findData("Custom page"))
         for label, (_, pattern) in PRESETS.items():
             m = re.fullmatch(re.escape(pattern).replace(re.escape("{channel}"), "([^/]+)"), dock.url) if pattern else None
             if m:
-                self.preset.setCurrentText(label)
+                self.preset.setCurrentIndex(self.preset.findData(label))
                 self.channel.setText(m.group(1))
                 break
-        self.channel.setEnabled(self.preset.currentText() != "Custom page")
+        self.channel.setEnabled(self.preset.currentData() != "Custom page")
         self._loading = False
 
     def _add(self) -> None:
         self.docks.append(CustomDock(uuid.uuid4().hex[:8], "Activity", ""))
         self._refill(len(self.docks) - 1)
-        self.preset.setCurrentText("Twitch activity feed")
+        self.preset.setCurrentIndex(self.preset.findData("Twitch activity feed"))
         self._preset_changed("Twitch activity feed")
         self.channel.setFocus()
 
@@ -384,8 +386,8 @@ class CustomDocksDialog(CardDialog):
         self._edited()
 
     def _channel_edited(self) -> None:
-        if self.preset.currentText() != "Custom page":
-            self.url.setText(preset_url(self.preset.currentText(), self.channel.text()))
+        if self.preset.currentData() != "Custom page":
+            self.url.setText(preset_url(self.preset.currentData(), self.channel.text()))
         self._edited()
 
     def _edited(self) -> None:

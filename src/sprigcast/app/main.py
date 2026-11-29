@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 from sprigcast import __version__
 from sprigcast.core.scene import SceneCollection
+from sprigcast.core.lang import tr
 
 
 def config_dir() -> Path:
@@ -386,6 +387,9 @@ def run() -> None:
     app.setApplicationName("SprigCast")
     app.setOrganizationName("Slothbloom")
     app.setApplicationVersion(__version__)
+    from sprigcast.core import lang
+
+    lang.use_for_qt(app)
     from sprigcast.app import settings_keeper
 
     settings_keeper.restore(config_dir())  # any setting gone missing comes back from the copy (see there)
@@ -494,7 +498,7 @@ def run() -> None:
         from sprigcast.app import message as msgbox
 
         stop_starting()
-        msgbox.critical(None, "SprigCast", f"Could not load scenes:\n{exc}")
+        msgbox.critical(None, tr("SprigCast"), tr("Could not load scenes:\n{exc}", exc=exc))
         sys.exit(1)
 
     from sprigcast.app.settings_window import apply_pending_video
@@ -545,11 +549,10 @@ def run() -> None:
         from sprigcast.app import message as msgbox
 
         QTimer.singleShot(1500, lambda: msgbox.warning(
-            window, "SprigCast", f"{shelf.garden().name} couldn't be read, {opened}.\n"
-                                 f"The old file is kept as:\n{scenes_path.with_suffix('.broken.json')}"))
+            window, tr("SprigCast"), tr("{name} couldn't be read, {opened}.\nThe old file is kept as:\n{value}", name=shelf.garden().name, opened=opened, value=scenes_path.with_suffix('.broken.json'))))
     window.plugin_report = plugins
     if safe:
-        window.setWindowTitle(f"{window.windowTitle()} (safe mode)")
+        window.setWindowTitle(tr("{value} (safe mode)", value=window.windowTitle()))
     autostart.refresh()
     # Said each start: the tester's PC took close to a minute and nothing told where (2026-11-22)
     logging.info("start-up: window up after %.1f s (app made at %.1f s, garden loaded at %.1f s, window made at "
@@ -568,13 +571,13 @@ def run() -> None:
             if safe_mode.unattended():  # nobody answered the safe mode question: no card waiting over the window
                 logging.info("report: crash card not shown: nobody answered the safe mode question (it's in the "
                              "log; Help → Report a problem sends it)")
-                window.statusBar().showMessage("SprigCast closed unexpectedly last time. Help → Report a problem "
-                                               "sends a report.", 60_000)
+                window.statusBar().showMessage(tr("SprigCast closed unexpectedly last time. Help → Report a problem "
+                                               "sends a report."), 60_000)
             elif share_reports.covers("crash"):  # Share logs automatically: send it, no card (user 2026-11-27)
                 logging.info("report: crash report sent automatically (Share logs automatically is on)")
                 problem_report.send_report(window, "", True, crashed, show_result=False)
-                window.statusBar().showMessage("SprigCast closed unexpectedly last time. Its log was sent to help "
-                                               "fix it.", 30_000)
+                window.statusBar().showMessage(tr("SprigCast closed unexpectedly last time. Its log was sent to help "
+                                               "fix it."), 30_000)
             else:
                 QTimer.singleShot(1200, lambda: problem_report.ask(window, crashed))  # what happened? send it?
     from PySide6.QtCore import QTimer
@@ -638,7 +641,7 @@ def run() -> None:
     engine_warning.install(window)  # says when the old engine draws on a PC that could run the new one
     if plugins.failed:
         names = ", ".join(plugins.failed)
-        window.statusBar().showMessage(f"Some plugins failed to load: {names} (details in the console)", 20000)
+        window.statusBar().showMessage(tr("Some plugins failed to load: {names} (details in the console)", names=names), 20000)
     pacing.use_exit_guard()  # closing can't hang for ever (pacing.exit_guard)
     from sprigcast.app import unix_signals
 

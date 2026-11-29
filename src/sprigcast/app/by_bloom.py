@@ -34,6 +34,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.scene import PER_BLOOM, PER_BLOOM_KEYS, PER_BLOOM_ON
+from sprigcast.core.lang import tr
 
 CHIP = theme.button_style(15, "7px 14px")
 LABEL_WIDTH = 132
@@ -48,14 +49,14 @@ def section(title: str) -> tuple[QFrame, QVBoxLayout]:
     box = QVBoxLayout(frame)
     box.setContentsMargins(18, 14, 18, 16)
     box.setSpacing(12)
-    heading = QLabel(title)
+    heading = QLabel(tr(title))
     heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
     box.addWidget(heading)
     return frame, box
 
 
 def name_label(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
     label.setFixedWidth(LABEL_WIDTH)
     return label
@@ -70,7 +71,7 @@ def pick_colour(parent: QWidget, current: str) -> str | None:
     """The colour picker: "#rrggbbaa", or None when closed."""
     from sprigcast.app.color_picker import pick_color
 
-    colour = pick_color(str(current or "#000000"), parent, "Color")
+    colour = pick_color(str(current or "#000000"), parent, tr("Color"))
     if not colour.isValid():
         return None
     return f"#{colour.red():02x}{colour.green():02x}{colour.blue():02x}{colour.alpha():02x}"
@@ -91,7 +92,7 @@ class ByBloom(QFrame):
         box = QVBoxLayout(self)
         box.setContentsMargins(18, 14, 18, 16)
         box.setSpacing(12)
-        heading = QLabel("Color per bloom" if kind == "color" else "File per bloom")
+        heading = QLabel((tr("Color per bloom") if kind == "color" else tr("File per bloom")))
         heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         box.addWidget(heading)
         line = QHBoxLayout()
@@ -107,7 +108,7 @@ class ByBloom(QFrame):
         self.list = QVBoxLayout()
         self.list.setSpacing(8)
         box.addLayout(self.list)
-        self.add = QPushButton("+ Add bloom")
+        self.add = QPushButton(tr("+ Add bloom"))
         self.add.setStyleSheet(CHIP)
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.clicked.connect(self._add_menu)
@@ -159,16 +160,16 @@ class ByBloom(QFrame):
             choose = choose_colour
         else:
             path = QLineEdit(value)
-            path.setPlaceholderText("Main file")
+            path.setPlaceholderText(tr("Main file"))
             path.setStyleSheet(FIELD_STYLE)
             path.setMinimumHeight(34)
             path.setCursorPosition(0)
-            button = QPushButton("Choose…")
+            button = QPushButton(tr("Choose…"))
             button.setStyleSheet(CHIP)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 
             def choose_file() -> None:
-                picked, _ = QFileDialog.getOpenFileName(self, "Choose a file", path.text(), self.file_filter)
+                picked, _ = QFileDialog.getOpenFileName(self, tr("Choose a file"), path.text(), tr(self.file_filter))
                 if picked:
                     path.setText(picked)
                     path.setCursorPosition(0)
@@ -180,7 +181,7 @@ class ByBloom(QFrame):
             choose = choose_file
         remove = theme.make_cross(QPushButton(), 30)
         remove.setCursor(Qt.CursorShape.PointingHandCursor)
-        remove.setToolTip("Use the main one here")
+        remove.setToolTip(tr("Use the main one here"))
         remove.clicked.connect(lambda: self._remove(bloom))
         line.addWidget(remove)
         self.list.addWidget(row)
@@ -210,8 +211,8 @@ class PictureCard:
 
     def __new__(cls, kind: str, title: str, settings: dict[str, Any], blooms: list[tuple[str, str]],
                 parent: QWidget | None = None):
-        dialog = CardDialog(title, parent, width=540)
-        main, box = section("Color" if kind == "color" else "File")
+        dialog = CardDialog(tr(title), parent, width=540)
+        main, box = section((tr("Color") if kind == "color" else tr("File")))
         row = QHBoxLayout()
         row.setSpacing(8)
         if kind == "color":
@@ -233,12 +234,12 @@ class PictureCard:
             path = dialog.line_edit("Pick an image")
             path.setText(str(settings.get("path", "") or ""))
             path.setCursorPosition(0)
-            button = QPushButton("Choose…")
+            button = QPushButton(tr("Choose…"))
             button.setStyleSheet(CHIP)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 
             def choose() -> None:
-                picked, _ = QFileDialog.getOpenFileName(dialog, "Choose image", path.text(), IMAGE_FILTER)
+                picked, _ = QFileDialog.getOpenFileName(dialog, tr("Choose image"), path.text(), tr(IMAGE_FILTER))
                 if picked:
                     path.setText(picked)
                     path.setCursorPosition(0)
@@ -251,7 +252,7 @@ class PictureCard:
         dialog.body.addWidget(main)
         per = ByBloom(kind, blooms, settings)
         dialog.body.addWidget(per)
-        dialog.yes = dialog.add_buttons("Save")
+        dialog.yes = dialog.add_buttons(tr("Save"))
         dialog.values = lambda: {**read(), **per.values()}
         dialog.by_bloom = per
         return dialog

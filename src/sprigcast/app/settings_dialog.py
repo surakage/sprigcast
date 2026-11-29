@@ -43,6 +43,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label
 from sprigcast.app.card import section as card_section
 from sprigcast.core import style
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -149,7 +150,7 @@ def _paged() -> QWidget:
 
 def _name(text: str) -> QLabel:
     """A field's name, level with the middle of a one-line box (and the first line of a bigger one)."""
-    label = field_label(text)
+    label = field_label(tr(text))
     label.setStyleSheet(label.styleSheet() + " padding-top: 9px;")
     label.setMinimumHeight(BOX_HEIGHT)
     label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
@@ -190,8 +191,8 @@ class SettingsDialog(CardDialog):
             form, style_form = _form(), _form()
             page.layout().itemAt(0).widget().layout().addLayout(form)
             style_page.layout().itemAt(0).widget().layout().addLayout(style_form)
-            tabs.addTab(page, "Settings")
-            tabs.addTab(style_page, "Style")
+            tabs.addTab(page, tr("Settings"))
+            tabs.addTab(style_page, tr("Style"))
             outer.addWidget(tabs)
         else:
             form = _form()
@@ -217,33 +218,33 @@ class SettingsDialog(CardDialog):
         if secrets_after not in defaults:
             self._add_secrets(form)
         if styled:
-            reset = QPushButton("Reset style")
+            reset = QPushButton(tr("Reset style"))
             reset.setStyleSheet(theme.button_style(16, "7px 16px"))
             reset.setAutoDefault(False)
             reset.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # Enter never resets the style: it means OK
             reset.clicked.connect(lambda: self._reset_style(styled))
             style_form.addRow("", reset)
         if "text" in defaults:
-            tip = QLabel("{time}, {time12} and {date} show a live clock. A file's text replaces Text when set.")
+            tip = QLabel(tr("{time}, {time12} and {date} show a live clock. A file's text replaces Text when set."))
             tip.setWordWrap(True)
             tip.setStyleSheet(f"color: {theme.MUTED}")
             form.addRow("", tip)
         if "css" in defaults and "url" in defaults:
-            tip = QLabel("A local file is used instead of the URL when set. With Sound in the Sound card, the page's "
+            tip = QLabel(tr("A local file is used instead of the URL when set. With Sound in the Sound card, the page's "
                          "sound gets its own volume, mute and ducking there; off, it plays on your desktop audio. "
-                         "Keep running when hidden keeps alerts connected while another bloom is on.")
+                         "Keep running when hidden keeps alerts connected while another bloom is on."))
             tip.setWordWrap(True)
             tip.setStyleSheet(f"color: {theme.MUTED}")
             form.addRow("", tip)
         if "hide_after" in defaults and "bubble_color" in defaults:  # the chat source
-            tip = QLabel("Shows the chats you picked in the Chat panel (⋯ → Channels…). Hide after 0 keeps "
-                         "messages up. A color ending in 00 is see-through.")
+            tip = QLabel(tr("Shows the chats you picked in the Chat panel (⋯ → Channels…). Hide after 0 keeps "
+                         "messages up. A color ending in 00 is see-through."))
             tip.setWordWrap(True)
             tip.setStyleSheet(f"color: {theme.MUTED}")
             form.addRow("", tip)
         if self.looks:
             self._add_looks()
-        self.ok = self.add_buttons("Save")
+        self.ok = self.add_buttons(tr("Save"))
         if grab is not None and getattr(cls, "preview", False):
             from sprigcast.app.source_preview import add_preview
 
@@ -257,7 +258,7 @@ class SettingsDialog(CardDialog):
         """Ready-made choices on a card of their own, above the settings: a click fills the form in."""
         from sprigcast.app.card import section
 
-        frame, box = section("Looks")
+        frame, box = section(tr("Looks"))
         grid = QGridLayout()
         grid.setSpacing(8)
         self.look_buttons: dict[str, QPushButton] = {}
@@ -320,9 +321,9 @@ class SettingsDialog(CardDialog):
         if key == "font" and isinstance(default, str) and not default.lower().endswith((".ttf", ".otf")):
             box = combo()  # a short list, typed names work too (a full font list is slow to open)
             box.setEditable(True)
-            box.addItem("SprigCast's own", "")
+            box.addItem(tr("SprigCast's own"), "")
             for family in style.FONTS[1:]:
-                box.addItem(family, family)
+                box.addItem(tr(family), family)
             index = box.findData(value)
             if index >= 0:
                 box.setCurrentIndex(index)
@@ -404,21 +405,21 @@ class SettingsDialog(CardDialog):
             edit.setFixedHeight(110 if key == "custom_look" else 80)
             if key == "custom_look":
                 edit.setTabChangesFocus(True)  # Tab goes on to the next box, as everywhere else in the form
-                edit.setPlaceholderText("text: #fff8e7\ncard: #10201880\ncorners: leaf\nhide: date")
+                edit.setPlaceholderText(tr("text: #fff8e7\ncard: #10201880\ncorners: leaf\nhide: date"))
             self.fields[key] = edit
             return edit
         edit = QLineEdit(str(value))
         if key in self.placeholders:
-            edit.setPlaceholderText(self.placeholders[key])
+            edit.setPlaceholderText(tr(self.placeholders[key]))
         self.fields[key] = edit
         if key.endswith("color"):
             return self._color_row(edit, optional=default == "")
         if key in ("file", "path"):
-            return self._with_button(edit, "Browse…", lambda: self._pick_file(edit))
+            return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit))
         if key.endswith("_picture"):
-            return self._with_button(edit, "Browse…", lambda: self._pick_file(edit, PICTURE_FILES))
+            return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, PICTURE_FILES))
         if key == "folder":
-            return self._with_button(edit, "Browse…", lambda: self._pick_folder(edit))
+            return self._with_button(edit, tr("Browse…"), lambda: self._pick_folder(edit))
         return edit
 
     @staticmethod
@@ -428,7 +429,7 @@ class SettingsDialog(CardDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         layout.addWidget(edit, 1)
-        button = QPushButton(text)
+        button = QPushButton(tr(text))
         button.setStyleSheet(theme.button_style(16, "7px 14px"))
         button.setAutoDefault(False)  # Enter means OK, not Pick… or Browse…
         button.clicked.connect(slot)
@@ -444,14 +445,14 @@ class SettingsDialog(CardDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         swatch = Swatch(edit.text(), 34, width=56)
-        swatch.setToolTip("Pick a color")
+        swatch.setToolTip(tr("Pick a color"))
         swatch.clicked.connect(lambda: self._pick_color(edit))
         edit.textChanged.connect(lambda text: swatch.show_color(color_of(text) if text.strip() else QColor()))
         swatch.show_color(color_of(edit.text()) if edit.text().strip() else QColor())
         layout.addWidget(swatch)
         layout.addWidget(edit, 1)
         if optional:
-            clear = QPushButton("Clear")
+            clear = QPushButton(tr("Clear"))
             clear.setStyleSheet(theme.button_style(16, "7px 14px"))
             clear.setAutoDefault(False)
             clear.clicked.connect(edit.clear)
@@ -462,19 +463,19 @@ class SettingsDialog(CardDialog):
         from sprigcast.app.color_picker import color_of, hex_of, pick_color
 
         current = color_of(edit.text())
-        color = pick_color(current if current.isValid() else "#ffffff", self, "Color")
+        color = pick_color(current if current.isValid() else "#ffffff", self, tr("Color"))
         if color.isValid():
             edit.setText(hex_of(color))
 
     def _pick_file(self, edit: QLineEdit, types: str = "") -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Choose file", edit.text(), types)
+        path, _ = QFileDialog.getOpenFileName(self, tr("Choose file"), edit.text(), tr(types))
         if path:
             edit.setText(path)
 
     def _pick_folder(self, edit: QLineEdit) -> None:
         from PySide6.QtWidgets import QFileDialog
 
-        path = QFileDialog.getExistingDirectory(self, "Choose folder", edit.text())
+        path = QFileDialog.getExistingDirectory(self, tr("Choose folder"), edit.text())
         if path:
             edit.setText(path)
 

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo, section
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -139,7 +140,7 @@ class LiveView(QWidget):
         self.image: QImage | None = None
         self._waiting = False
         self.setFixedHeight(self.HEIGHT)
-        self.setAccessibleName("What SprigCast shows")
+        self.setAccessibleName(tr("What SprigCast shows"))
         self.bridge = _Grabbed()
         self.bridge.got.connect(self._take)
         self.timer = QTimer(self, interval=max(self.EVERY_MS, int(getattr(grab, "every_ms", 0) or 0)))
@@ -206,7 +207,7 @@ class LiveView(QWidget):
         else:
             p.setPen(QColor(theme.MUTED))
             p.drawText(box.adjusted(16, 16, -16, -16), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                       "No picture yet" if self.fetch is not None else "Shows here while SprigCast runs")
+                       (tr("No picture yet") if self.fetch is not None else tr("Shows here while SprigCast runs")))
         p.end()
 
 
@@ -235,7 +236,7 @@ class PhoneDialog(CardDialog):
         columns.addLayout(right, 1)
         self.body.addLayout(columns)
 
-        frame, scan = section("Scan with your phone")
+        frame, scan = section(tr("Scan with your phone"))
         frame.setFixedWidth(330)
         left.addWidget(frame)
         holder = QHBoxLayout()
@@ -252,21 +253,21 @@ class PhoneDialog(CardDialog):
         self.address.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.address.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 8px;")
         scan.addWidget(self.address)
-        self.copy = QPushButton("Copy address")
+        self.copy = QPushButton(tr("Copy address"))
         self.copy.setStyleSheet(theme.button_style(17, "9px 18px"))
         self.copy.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy.setAutoDefault(False)
         self.copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(url))
         scan.addWidget(self.copy, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        frame, pair = section("Then enter this code")
+        frame, pair = section(tr("Then enter this code"))
         frame.setFixedWidth(330)
         left.addWidget(frame)
         self.pin = QLabel()
         self.pin.setObjectName("phonePin")
         self.pin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.pin.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.pin.setAccessibleName("Pairing code")
+        self.pin.setAccessibleName(tr("Pairing code"))
         font = self.pin.font()
         font.setFamilies(["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "monospace"])
         font.setPixelSize(34)
@@ -278,12 +279,12 @@ class PhoneDialog(CardDialog):
         pair.addWidget(self.pin)
         left.addStretch(1)
 
-        frame, show = section("What SprigCast shows")
+        frame, show = section(tr("What SprigCast shows"))
         right.addWidget(frame)
         self.view = LiveView(str(source_id), grab)
         show.addWidget(self.view)
 
-        frame, state = section("Phone")
+        frame, state = section(tr("Phone"))
         right.addWidget(frame)
         row = QHBoxLayout()
         row.setContentsMargins(2, 0, 2, 0)
@@ -294,7 +295,7 @@ class PhoneDialog(CardDialog):
         row.addWidget(self.dot)
         row.addSpacing(8)
         row.addWidget(self.status, 1)
-        self.forget = QPushButton("Forget phones")
+        self.forget = QPushButton(tr("Forget phones"))
         self.forget.setStyleSheet(theme.button_style(17, "7px 16px"))
         self.forget.setCursor(Qt.CursorShape.PointingHandCursor)
         self.forget.setAutoDefault(False)
@@ -303,10 +304,10 @@ class PhoneDialog(CardDialog):
         state.addLayout(row)
         shape_row = QHBoxLayout()
         shape_row.setContentsMargins(2, 0, 2, 0)
-        label = QLabel("Shape")
+        label = QLabel(tr("Shape"))
         label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         self.shape = combo(10)
-        self.shape.addItem("Follow the phone", None)
+        self.shape.addItem(tr("Follow the phone"), None)
         for name, size in SHAPES:
             self.shape.addItem(name, size)
         portrait = int(settings.get("height", 720)) > int(settings.get("width", 1280))
@@ -315,8 +316,8 @@ class PhoneDialog(CardDialog):
         shape_row.addWidget(label, 1)
         shape_row.addWidget(self.shape)
         state.addLayout(shape_row)
-        self.note = QLabel("Use the same Wi-Fi as this PC. The first time, your phone warns that the connection "
-                           "isn't private: tap Show details (or Advanced), then visit the page.")
+        self.note = QLabel(tr("Use the same Wi-Fi as this PC. The first time, your phone warns that the connection "
+                           "isn't private: tap Show details (or Advanced), then visit the page."))
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
         right.addWidget(self.note)
@@ -329,9 +330,9 @@ class PhoneDialog(CardDialog):
             self.qr.hide()
             self.copy.hide()
             self.pin.parentWidget().hide()
-            self.address.setText("Connect this PC to your home network (Wi-Fi or a cable) to use a phone.")
+            self.address.setText(tr("Connect this PC to your home network (Wi-Fi or a cable) to use a phone."))
 
-        self.add_buttons("Done")
+        self.add_buttons(tr("Done"))
         self._look()
         self._timer = QTimer(self, interval=1000)
         self._timer.timeout.connect(self._look)
@@ -342,7 +343,7 @@ class PhoneDialog(CardDialog):
         on = srv.connected(self.code)
         colour = theme.ACCENT if on else theme.MUTED
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
-        self.status.setText("Connected and sending" if on else "Waiting for your phone")
+        self.status.setText((tr("Connected and sending") if on else tr("Waiting for your phone")))
         self.pin.setText(_pin_text(srv.pin(self.code)))  # a new one after too many wrong tries
         self.forget.setVisible(srv.paired(self.code))
 

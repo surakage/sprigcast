@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from sprigcast import __version__, short_version, test_build, update
 from sprigcast.app.modal import modal
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 PROGRESS_EVERY_S = 0.25  # download progress shown at most this often
@@ -129,13 +130,13 @@ class UpdatePrompt(QWidget):
         words = QVBoxLayout()
         words.setSpacing(4)
         words.addStretch(1)
-        title = QLabel(f"SprigCast {release.label} is ready")
+        title = QLabel(tr("SprigCast {label} is ready", label=release.label))
         title.setObjectName("updateTitle")
         title.setWordWrap(True)
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 20px; font-weight: 700;")
         words.addWidget(title)
         size = f" · {_mb(release.installer_size)} download" if release.installer_size else ""
-        sub = QLabel(f"You have {this_build()}{size}")
+        sub = QLabel(tr("You have {value}{size}", value=this_build(), size=size))
         sub.setStyleSheet(theme.MUTED_STYLE)
         words.addWidget(sub)
         words.addStretch(1)
@@ -180,11 +181,11 @@ class UpdatePrompt(QWidget):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.skip_button = QPushButton("Skip this version")
+        self.skip_button = QPushButton(tr("Skip this version"))
         self.skip_button.setStyleSheet(theme.LINK_STYLE)
         buttons.addWidget(self.skip_button)
         buttons.addStretch(1)
-        self.later_button = QPushButton("Later")
+        self.later_button = QPushButton(tr("Later"))
         self.later_button.setStyleSheet(theme.PILL_STYLE)
         buttons.addWidget(self.later_button)
         self.go_button = QPushButton()
@@ -205,16 +206,16 @@ class UpdatePrompt(QWidget):
 
     def set_mode(self, busy: bool, installed: bool) -> None:
         if not installed:
-            self.go_button.setText("Open download page")
+            self.go_button.setText(tr("Open download page"))
         elif busy:
-            self.go_button.setText("When I close")
-            self.go_button.setToolTip("You're live or recording: it installs once you close SprigCast.")
+            self.go_button.setText(tr("When I close"))
+            self.go_button.setToolTip(tr("You're live or recording: it installs once you close SprigCast."))
         else:
-            self.go_button.setText("Update now")
+            self.go_button.setText(tr("Update now"))
             self.go_button.setToolTip("")
 
     def show_status(self, text: str, progress: tuple[int, int] | None = None) -> None:
-        self.status.setText(text)
+        self.status.setText(tr(text))
         self.status.show()
         self._room_for_status()
         if progress is None:
@@ -246,9 +247,9 @@ class UpdatePrompt(QWidget):
             button.setEnabled(not on)
         if on:  # the main button says what's happening (it's greyed out meanwhile)
             self._go_text = self.go_button.text()
-            self.go_button.setText("Downloading…")
+            self.go_button.setText(tr("Downloading…"))
         elif getattr(self, "_go_text", None):
-            self.go_button.setText(self._go_text)
+            self.go_button.setText(tr(self._go_text))
 
 
 def fit_to(dialog: QWidget, page: QWidget) -> None:
@@ -334,7 +335,7 @@ class Updater(QObject):
         self._checking = True
         settings.setValue(LAST_CHECK, time.time())
         if manual and hasattr(self.window, "statusBar"):
-            self.window.statusBar().showMessage("Checking for updates…", 4000)
+            self.window.statusBar().showMessage(tr("Checking for updates…"), 4000)
         threading.Thread(target=self._check_worker, args=(manual,), name="update-check", daemon=True).start()
 
     def _check_worker(self, manual: bool) -> None:
@@ -385,7 +386,7 @@ class Updater(QObject):
     def _popup(self, title: str):
         from sprigcast.app.transitions_panel import PopUp
 
-        dialog = PopUp(title, self.window)
+        dialog = PopUp(tr(title), self.window)
         dialog.done_button.hide()
         return dialog
 
@@ -394,22 +395,22 @@ class Updater(QObject):
         from sprigcast.app.empty import ArtPicture
 
         dialog = self._popup("Updates")
-        page, inside = section(title)  # its own card, the brand look (user 2026-11-27: on brand, less gap)
+        page, inside = section(tr(title))  # its own card, the brand look (user 2026-11-27: on brand, less gap)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(14)
         row.addWidget(ArtPicture("happy" if "up to date" in title else "trouble", 72),
                       0, Qt.AlignmentFlag.AlignTop)
-        line = QLabel(text)
+        line = QLabel(tr(text))
         line.setObjectName("updateMessage")
         line.setWordWrap(True)
         line.setStyleSheet(theme.MUTED_STYLE)
         row.addWidget(line, 1, Qt.AlignmentFlag.AlignVCenter)
         inside.addLayout(row)
         page.setMinimumWidth(400)
-        dialog.add_tab("updates", "Updates", page)
+        dialog.add_tab("updates", tr("Updates"), page)
         dialog.done_button.show()
-        dialog.done_button.setText("OK")
+        dialog.done_button.setText(tr("OK"))
         self._dialog = dialog
         try:
             modal(dialog)
@@ -419,7 +420,7 @@ class Updater(QObject):
     def show_prompt(self, release: update.Release) -> None:
         dialog = self._popup("Update")
         prompt = UpdatePrompt(release, self.busy(), self.installed)
-        dialog.add_tab("update", "Update", prompt)
+        dialog.add_tab("update", tr("Update"), prompt)
         fit_to(dialog, prompt)
         prompt.later_button.clicked.connect(dialog.reject)
         prompt.skip_button.clicked.connect(lambda: (QSettings().setValue(SKIPPED, release.skip_id), dialog.reject()))
@@ -444,7 +445,7 @@ class Updater(QObject):
         self._cancel = False
         if self._prompt is not None:
             self._prompt.working(True)
-            self._prompt.show_status("Downloading…", (0, release.installer_size))
+            self._prompt.show_status(tr("Downloading…"), (0, release.installer_size))
         self._download_thread = threading.Thread(target=self._download_worker, args=(release,),
                                                  name="update-download", daemon=True)
         self._download_thread.start()
@@ -478,38 +479,38 @@ class Updater(QObject):
         self._progress_at = now
         if self._prompt is not None:
             text = f"Downloading… {_mb(done)} of {_mb(total)}" if total else f"Downloading… {_mb(done)}"
-            self._prompt.show_status(text, (done, total))
+            self._prompt.show_status(tr(text), (done, total))
 
     def _on_downloaded(self, path: str, problem: str) -> None:
         if problem:
             log.warning("update not installed: %s", problem)
             if self._prompt is not None:
                 self._prompt.working(False)
-                self._prompt.show_status(problem)
+                self._prompt.show_status(tr(problem))
             return
         self.pending = Path(path)
         log.info("update: %s downloaded and checked", self.pending.name)
         if self.restart and not self.busy():
             if self._prompt is not None:
-                self._prompt.show_status("Restarting to update…")
-                self._prompt.go_button.setText("Restarting…")
+                self._prompt.show_status(tr("Restarting to update…"))
+                self._prompt.go_button.setText(tr("Restarting…"))
             QTimer.singleShot(600, self._restart_now)
             return
         self.restart = False  # went live while it downloaded: install on quit instead
         if self._prompt is not None:
-            self._prompt.show_status("Ready. It installs when you close SprigCast.")
-            self._prompt.go_button.setText("OK")
+            self._prompt.show_status(tr("Ready. It installs when you close SprigCast."))
+            self._prompt.go_button.setText(tr("OK"))
             self._prompt.go_button.setEnabled(True)
             self._prompt.go_button.clicked.disconnect()
             self._prompt.go_button.clicked.connect(self._dialog.accept)
         elif hasattr(self.window, "statusBar"):
-            self.window.statusBar().showMessage("Update ready: it installs when you close SprigCast.", 15000)
+            self.window.statusBar().showMessage(tr("Update ready: it installs when you close SprigCast."), 15000)
 
     def _restart_now(self) -> None:
         if self.busy():  # went live in the last moment: never cut a stream short
             self.restart = False
             if self._prompt is not None:
-                self._prompt.show_status("Ready. It installs when you close SprigCast.")
+                self._prompt.show_status(tr("Ready. It installs when you close SprigCast."))
             return
         if self._dialog is not None:
             self._dialog.accept()

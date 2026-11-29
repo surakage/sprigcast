@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.core.lang import tr
 
 RECENT_KEY = "palette/recent"
 RECENT_MAX = 8
@@ -132,7 +133,7 @@ class CommandPalette(QDialog):
         layout.setSpacing(8)
         self.search = QLineEdit()
         self.search.setObjectName("paletteSearch")
-        self.search.setPlaceholderText("Type a command, scene or setting…")
+        self.search.setPlaceholderText(tr("Type a command, scene or setting…"))
         self.search.textChanged.connect(self._filter)
         self.search.installEventFilter(self)
         layout.addWidget(self.search)
@@ -144,7 +145,7 @@ class CommandPalette(QDialog):
         self.list.itemActivated.connect(lambda item: self._run(item))
         self.list.itemClicked.connect(lambda item: self._run(item))
         layout.addWidget(self.list)
-        self.hint = QLabel("↑↓ to move  ·  Enter to run  ·  Esc to close")
+        self.hint = QLabel(tr("↑↓ to move  ·  Enter to run  ·  Esc to close"))
         self.hint.setObjectName("paletteHint")
         layout.addWidget(self.hint)
         self.setFixedWidth(600)
@@ -215,13 +216,13 @@ class CommandPalette(QDialog):
         self.list.clear()
         matches = rank(self.commands, text, self.recent)
         for command in matches[:60]:
-            item = QListWidgetItem(command.title)
+            item = QListWidgetItem(tr(command.title))
             item.setData(Qt.ItemDataRole.UserRole, command)
             item.setData(RECENT_ROLE, command.key in self.recent and not text.strip())
             item.setSizeHint(QSize(0, ROW_HEIGHT))
             self.list.addItem(item)
         if not matches:
-            item = QListWidgetItem("Nothing matches")
+            item = QListWidgetItem(tr("Nothing matches"))
             item.setFlags(Qt.ItemFlag.NoItemFlags)
             item.setSizeHint(QSize(0, ROW_HEIGHT))
             self.list.addItem(item)
@@ -281,9 +282,9 @@ class _RowPainter(QStyledItemDelegate):
         if index.data(RECENT_ROLE):
             painter.setFont(small)
             painter.setPen(QColor(theme.MUTED))
-            width = QFontMetrics(small).horizontalAdvance("recent")
+            width = QFontMetrics(small).horizontalAdvance(tr("recent"))
             painter.drawText(QRectF(right - 8 - width, rect.top(), width, rect.height()),
-                             Qt.AlignmentFlag.AlignVCenter, "recent")
+                             Qt.AlignmentFlag.AlignVCenter, tr("recent"))
             right -= width + 8
         title_font = QFont(font)
         title_font.setPointSizeF(font.pointSizeF() * 1.05)
@@ -294,7 +295,7 @@ class _RowPainter(QStyledItemDelegate):
         room = right - 12 - x
         title = QFontMetrics(title_font).elidedText(title, Qt.TextElideMode.ElideRight, room)
         painter.setPen(QColor(theme.SELECT_TEXT if selected else theme.TEXT))
-        painter.drawText(QRectF(x, rect.top(), room, rect.height()), Qt.AlignmentFlag.AlignVCenter, title)
+        painter.drawText(QRectF(x, rect.top(), room, rect.height()), Qt.AlignmentFlag.AlignVCenter, tr(title))
         painter.restore()
 
     @staticmethod
@@ -308,5 +309,5 @@ class _RowPainter(QStyledItemDelegate):
         painter.drawRoundedRect(box, height / 2, height / 2)
         painter.setFont(font)
         painter.setPen(ink)
-        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, tr(text))
         return int(box.left())

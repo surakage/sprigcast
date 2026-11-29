@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBox
 
 from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog, field_label
+from sprigcast.core.lang import tr
 
 RECENT_KEY = "colors/recent"
 RECENT_MOST = 8
@@ -94,7 +95,7 @@ class Square(QWidget):
         self.setFixedHeight(180)
         self.setMinimumWidth(280)
         self.setCursor(Qt.CursorShape.CrossCursor)
-        self.setAccessibleName("Color and brightness")
+        self.setAccessibleName(tr("Color and brightness"))
 
     def set(self, hue: float, s: float, v: float) -> None:
         self.hue, self.s, self.v = hue, s, v
@@ -240,7 +241,7 @@ class Swatch(QPushButton):
 
     def show_color(self, color: QColor) -> None:
         self.color = QColor(color)
-        self.setToolTip(hex_of(self.color) if self.color.isValid() else "None")
+        self.setToolTip((hex_of(self.color) if self.color.isValid() else tr("None")))
         self.setAccessibleName("Color " + (hex_of(self.color) if self.color.isValid() else "none"))
         self.update()
 
@@ -305,14 +306,14 @@ class ColorPicker(CardDialog):
         row = QHBoxLayout()
         row.setSpacing(12)
         self.now = Swatch(start, 34, was=start)
-        self.now.setToolTip("Before and now. Click to go back to the color before.")
+        self.now.setToolTip(tr("Before and now. Click to go back to the color before."))
         self.now.clicked.connect(lambda: self._show(self._was))
         row.addWidget(self.now)
         self.hex = QLineEdit()
         self.hex.setStyleSheet(FIELD_STYLE)
         self.hex.setMinimumHeight(34)
         self.hex.setMaxLength(9)
-        self.hex.setAccessibleName("Color code")
+        self.hex.setAccessibleName(tr("Color code"))
         self.hex.textEdited.connect(self._typed)
         row.addWidget(self.hex, 1)
         box.addLayout(row)
@@ -322,7 +323,7 @@ class ColorPicker(CardDialog):
         self.recent_row = self._swatch_row("Recent", recent())
         picks.addLayout(self.recent_row)
 
-        self.ok = self.add_buttons("Choose")
+        self.ok = self.add_buttons(tr("Choose"))
         self._refresh()
 
     def _named(self, name: str, *widgets: QWidget) -> QHBoxLayout:
@@ -347,7 +348,7 @@ class ColorPicker(CardDialog):
             swatch.clicked.connect(lambda _=False, c=text: self._show(color_of(c)))
             row.addWidget(swatch)
         if not colors:
-            none = QLabel("Colors you choose show here")
+            none = QLabel(tr("Colors you choose show here"))
             none.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
             row.addWidget(none)
         row.addStretch(1)
@@ -379,7 +380,7 @@ class ColorPicker(CardDialog):
         self.square.set(self.hue, self.s, self.v)
         self.hue_bar.set(self.hue)
         self.opacity_bar.set(self.a, color)
-        self.opacity_note.setText(f"{round(self.a * 100)}%")
+        self.opacity_note.setText(tr("{value}%", value=round(self.a * 100)))
         self.now.show_color(color)
         if not self._typing:
             self.hex.setText(self.text())

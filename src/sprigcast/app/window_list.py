@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QLineEdit, 
                                QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout)
 
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 APP_ROLE = Qt.ItemDataRole.UserRole + 1  # the app's name ("Firefox")
 DETAIL_ROLE = Qt.ItemDataRole.UserRole + 2  # which window ("YouTube"), "" when the title is only the app's name
@@ -114,15 +115,15 @@ class WindowListPopup(QFrame):
             from sprigcast.app.place_picker import FIELD_STYLE
 
             self.search = QLineEdit()
-            self.search.setPlaceholderText("Search")
-            self.search.setAccessibleName("Search windows")
+            self.search.setPlaceholderText(tr("Search"))
+            self.search.setAccessibleName(tr("Search windows"))
             self.search.setClearButtonEnabled(True)
             self.search.setStyleSheet(FIELD_STYLE)
             self.search.textChanged.connect(self._filter)
             self.search.returnPressed.connect(self._pick_current)
             body.addWidget(self.search)
         self.list = QListWidget()
-        self.list.setAccessibleName("Windows")
+        self.list.setAccessibleName(tr("Windows"))
         self.list.setFrameShape(QFrame.Shape.NoFrame)
         self.list.setStyleSheet("QListWidget { background: transparent; border: none; outline: none; }")
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

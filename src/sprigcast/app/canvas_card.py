@@ -16,6 +16,7 @@ from sprigcast.app import icons, theme
 from sprigcast.app.card import keep_on_screen
 from sprigcast.app.live_panel import FlowLayout
 from sprigcast.app.live_stage import Switch
+from sprigcast.core.lang import tr
 
 WIDTH = 330
 
@@ -60,7 +61,7 @@ def _label_row(icon: str, text: str) -> tuple[QWidget, QHBoxLayout]:
     glyph = QLabel()
     glyph.setPixmap(icons.icon(icon, theme.MUTED).pixmap(18, 18))
     line.addWidget(glyph)
-    name = QLabel(text)
+    name = QLabel(tr(text))
     name.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
     line.addWidget(name)
     line.addStretch(1)
@@ -94,12 +95,12 @@ class CanvasCard(QFrame):
                               " letter-spacing: 1px; padding: 2px 12px 6px 12px;")
         body.addWidget(heading)
 
-        row, line = _label_row("eye", "Preview")
+        row, line = _label_row("eye", tr("Preview"))
         self.preview = Switch()
         self.preview.setChecked(preview_on)
         self.preview.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.preview.setToolTip("Off leaves more of the graphics card for the stream. Build and projectors keep "
-                                "drawing.")
+        self.preview.setToolTip(tr("Off leaves more of the graphics card for the stream. Build and projectors keep "
+                                "drawing."))
         self.preview.toggled.connect(on_preview)
         line.addWidget(self.preview)
         body.addWidget(row)
@@ -107,7 +108,7 @@ class CanvasCard(QFrame):
         body.addWidget(_divider())
         body.addSpacing(4)
 
-        row, _line = _label_row("monitor", "Projector")
+        row, _line = _label_row("monitor", tr("Projector"))
         body.addWidget(row)
         self.screen_buttons: list[QPushButton] = []
         chips = QWidget()
@@ -115,12 +116,12 @@ class CanvasCard(QFrame):
         flow = FlowLayout(chips, spacing=8)
         for screen in screens:
             button = self._chip(screen.label, "Main" if screen.main else "")
-            button.setToolTip(f"Full screen, {screen.size}. Press Esc to close it.")
+            button.setToolTip(tr("Full screen, {size}. Press Esc to close it.", size=screen.size))
             button.clicked.connect(self._then_close(screen.open))
             self.screen_buttons.append(button)
             flow.addWidget(button)
         self.window_button = self._chip("Window")
-        self.window_button.setToolTip("In its own window")
+        self.window_button.setToolTip(tr("In its own window"))
         self.window_button.clicked.connect(self._then_close(open_window))
         flow.addWidget(self.window_button)
         body.addWidget(_inset(chips))
@@ -130,8 +131,8 @@ class CanvasCard(QFrame):
             choices, current, pick = zones
             body.addWidget(_divider())
             body.addSpacing(4)
-            row, _line = _label_row("panel", "Safe zones")
-            row.setToolTip("Where TikTok, Shorts and Reels draw over your stream (only you see these)")
+            row, _line = _label_row("panel", tr("Safe zones"))
+            row.setToolTip(tr("Where TikTok, Shorts and Reels draw over your stream (only you see these)"))
             body.addWidget(row)
             holder = QWidget()
             holder.setStyleSheet("background: transparent;")
@@ -149,11 +150,11 @@ class CanvasCard(QFrame):
         body.addSpacing(4)
         self.fit_button = None
         if fit is not None:
-            self.fit_button = self._row("search", "Fit to view", "Ctrl+0")
+            self.fit_button = self._row("search", tr("Fit to view"), "Ctrl+0")
             self.fit_button.clicked.connect(self._then_close(fit))
             body.addWidget(self.fit_button)
-        self.canvas_button = self._row("gear", "Canvas…")
-        self.canvas_button.setToolTip("Size and frame rate (Settings → Video)")
+        self.canvas_button = self._row("gear", tr("Canvas…"))
+        self.canvas_button.setToolTip(tr("Size and frame rate (Settings → Video)"))
         self.canvas_button.clicked.connect(self._then_close(open_canvas))
         body.addWidget(self.canvas_button)
 
@@ -164,12 +165,12 @@ class CanvasCard(QFrame):
         inside = QHBoxLayout(button)
         inside.setContentsMargins(14, 8, 14, 8)
         inside.setSpacing(8)
-        name = QLabel(text)
+        name = QLabel(tr(text))
         name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         name.setStyleSheet(f"background: transparent; color: {theme.TEXT}; font-weight: 600; border: none;")
         inside.addWidget(name)
         if tag:
-            small = QLabel(tag)
+            small = QLabel(tr(tag))
             small.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             small.setStyleSheet(f"background: transparent; color: {theme.LABEL}; font-size: 11px;"
                                 f" border: 1px solid {theme.SECTION_EDGE}; border-radius: 8px; padding: 1px 7px;")
@@ -180,13 +181,13 @@ class CanvasCard(QFrame):
         return button
 
     def _row(self, icon: str, text: str, hint: str = "") -> QPushButton:
-        button = QPushButton(f"  {text}")
+        button = QPushButton(tr("  {text}", text=text))
         button.setIcon(icons.icon(icon, theme.MUTED))
         button.setIconSize(QSize(18, 18))
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setStyleSheet(_row_style())
         if hint:
-            button.setToolTip(hint)
+            button.setToolTip(tr(hint))
         return button
 
     def _then_close(self, action: Callable[[], None]) -> Callable[..., None]:

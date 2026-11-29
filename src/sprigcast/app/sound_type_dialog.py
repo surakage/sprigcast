@@ -35,6 +35,7 @@ from sprigcast.app.card import CardDialog, field_label
 from sprigcast.app.card import section as card_section
 from sprigcast.app.labels import literal
 from sprigcast.app.sound_card import GROUP_COLOURS, TYPE_COLORS
+from sprigcast.core.lang import tr
 
 
 class _Swatch(QAbstractButton):
@@ -121,15 +122,15 @@ class SoundTypeDialog(CardDialog):
 
         # Two titled cards, as in Settings: the type itself, then its sounds as pills that wrap (no sideways
         # scrolling; a long list scrolls down only, and Find narrows it).
-        about, box = card_section("Name and color", 10)
-        box.addWidget(field_label("Name"))
+        about, box = card_section(tr("Name and color"), 10)
+        box.addWidget(field_label(tr("Name")))
         self.name = self.line_edit("Background, Friends, Ads…")
         self.name.setText(editing or "")
         self.name.setMaxLength(24)
-        self.name.setAccessibleName("Name")
+        self.name.setAccessibleName(tr("Name"))
         box.addWidget(self.name)
         box.addSpacing(4)
-        box.addWidget(field_label("Color"))
+        box.addWidget(field_label(tr("Color")))
         swatches = QHBoxLayout()
         swatches.setSpacing(6)
         self.colors = QButtonGroup(self)  # one color picked at a time
@@ -148,12 +149,12 @@ class SoundTypeDialog(CardDialog):
         box.addLayout(swatches)
         self.body.addWidget(about)
 
-        sounds_card, box = card_section("Sounds", 12)
+        sounds_card, box = card_section(tr("Sounds"), 12)
         top = QHBoxLayout()
         top.setSpacing(10)
         self.find = self.line_edit("Find a sound")
         self.find.setClearButtonEnabled(True)
-        self.find.setAccessibleName("Find a sound")
+        self.find.setAccessibleName(tr("Find a sound"))
         self.find.textChanged.connect(lambda _t: self._filter())
         top.addWidget(self.find, 1)
         self.picked = QLabel()
@@ -179,7 +180,7 @@ class SoundTypeDialog(CardDialog):
         self.grid.setColumnStretch(0, 1)
         self.grid.setColumnStretch(1, 1)
         self.ticks: dict[str, QPushButton] = {}
-        self.none_found = QLabel("No sound matches.")
+        self.none_found = QLabel(tr("No sound matches."))
         self.none_found.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.none_found.hide()
         scroll = QScrollArea()
@@ -206,9 +207,9 @@ class SoundTypeDialog(CardDialog):
         self._lay_out()
         self._count()
 
-        self.ok = self.add_buttons("Save" if editing else "Add")
+        self.ok = self.add_buttons((tr("Save") if editing else tr("Add")))
         if editing:
-            remove = QPushButton("Remove type")
+            remove = QPushButton(tr("Remove type"))
             remove.setStyleSheet(theme.LINK_STYLE)
             remove.setCursor(Qt.CursorShape.PointingHandCursor)
             remove.setEnabled(len(self.types) > 1)  # there's always one type to put sounds in
@@ -219,7 +220,7 @@ class SoundTypeDialog(CardDialog):
 
     def _count(self) -> None:
         n = sum(p.isChecked() for p in self.ticks.values())
-        self.picked.setText(f"{n} picked" if n else "")
+        self.picked.setText((tr("{n} picked", n=n) if n else ""))
 
     def _lay_out(self) -> None:
         """The pills Find lets through, two to a row with no gaps."""
@@ -252,7 +253,7 @@ class SoundTypeDialog(CardDialog):
         name = self.chosen_name()
         taken = {t["name"].casefold() for t in self.types if t["name"] != self.editing}
         self.ok.setEnabled(bool(name) and name.casefold() not in taken)
-        self.ok.setToolTip("A type has that name" if name and name.casefold() in taken else "")
+        self.ok.setToolTip((tr("A type has that name") if name and name.casefold() in taken else ""))
 
     def result_types(self) -> tuple[list[dict], dict[str, str]]:
         """The new list of types, and {sound id: its new type} for the sounds that move."""

@@ -51,6 +51,7 @@ from sprigcast.core.gardens import (
     missing_files,
     replace_file,
 )
+from sprigcast.core.lang import tr
 
 if TYPE_CHECKING:
     from sprigcast.app.main_window import MainWindow
@@ -217,8 +218,7 @@ class GardenControl:
             from shiboken6 import isValid
 
             if problems and isValid(w):  # the window may have closed meanwhile
-                w.statusBar().showMessage(f"{len(problems)} missing file(s) in {name}: {cap(COLLECTIONS)} → "
-                                          "Missing files…", 15000)
+                w.statusBar().showMessage(tr("{value} missing file(s) in {name}: {value2} → Missing files…", value=len(problems), name=name, value2=cap(COLLECTIONS)), 15000)
         found.done.connect(say, Qt.ConnectionType.QueuedConnection)
         self._found = found  # kept until the next switch: the connection lives with it
         workers.run(lambda paths=wanted_files(w.collection): found.done.emit(absent(paths)), name="missing files")
@@ -270,27 +270,27 @@ class GardenControl:
 
     def _build(self, menu: QMenu, kind: str, entries) -> None:
         menu.clear()
-        menu.addAction("New…").triggered.connect(lambda: self._ask_new(kind, copy=False))
-        menu.addAction("Duplicate…").triggered.connect(lambda: self._ask_new(kind, copy=True))
-        menu.addAction("Rename…").triggered.connect(lambda: self._ask_rename(kind))
-        remove = menu.addAction("Remove")
+        menu.addAction(tr("New…")).triggered.connect(lambda: self._ask_new(kind, copy=False))
+        menu.addAction(tr("Duplicate…")).triggered.connect(lambda: self._ask_new(kind, copy=True))
+        menu.addAction(tr("Rename…")).triggered.connect(lambda: self._ask_rename(kind))
+        remove = menu.addAction(tr("Remove"))
         remove.setEnabled(len(entries) > 1)
         remove.triggered.connect(lambda: self._ask_remove(kind))
         menu.addSeparator()
         if kind == "path":
-            menu.addAction("Import…").triggered.connect(lambda: self._import(kind))
-            menu.addAction("Export…").triggered.connect(lambda: self._export(kind))
+            menu.addAction(tr("Import…")).triggered.connect(lambda: self._import(kind))
+            menu.addAction(tr("Export…")).triggered.connect(lambda: self._export(kind))
             return
-        self.fill_imports(menu.addMenu("Import"))
-        exports = menu.addMenu("Export")
-        exports.addAction(f"Just the {COLLECTION}…").triggered.connect(lambda: self._export(kind))
-        exports.addAction("With its files…").triggered.connect(lambda: self._export_pack())
-        menu.addAction("Missing files…").triggered.connect(lambda: self.show_missing())
-        menu.addAction("Show file").triggered.connect(lambda: self.w._show_garden_file())
+        self.fill_imports(menu.addMenu(tr("Import")))
+        exports = menu.addMenu(tr("Export"))
+        exports.addAction(tr("Just the {COLLECTION}…", COLLECTION=COLLECTION)).triggered.connect(lambda: self._export(kind))
+        exports.addAction(tr("With its files…")).triggered.connect(lambda: self._export_pack())
+        menu.addAction(tr("Missing files…")).triggered.connect(lambda: self.show_missing())
+        menu.addAction(tr("Show file")).triggered.connect(lambda: self.w._show_garden_file())
 
     def fill_imports(self, imports: QMenu, kind: str = "garden") -> None:
         """From a file…, then the scene collections OBS and Streamlabs keep on this PC, by app."""
-        imports.addAction("From a file…").triggered.connect(lambda: self._import(kind))
+        imports.addAction(tr("From a file…")).triggered.connect(lambda: self._import(kind))
         for app, files in self._other_apps().items():
             names = convert.streamlabs_names(files[0].parent) if app == "streamlabs" else {}
             if names:  # files the manifest doesn't list are collections Streamlabs deleted
@@ -334,12 +334,12 @@ class GardenControl:
 
     def _report(self, problem: str | None) -> None:
         if problem:
-            msgbox.information(self.w, "SprigCast", problem)
+            msgbox.information(self.w, tr("SprigCast"), tr(problem))
 
     def _pick(self, kind: str, entry_id: str) -> None:
         if kind == "garden" and self.w.streaming is not None:
             name = self.shelf.find("garden", entry_id).name
-            answer = msgbox.question(self.w, "SprigCast", f"You're live. Switch to {name} now?")
+            answer = msgbox.question(self.w, tr("SprigCast"), tr("You're live. Switch to {name} now?", name=name))
             if answer != QMessageBox.StandardButton.Yes:
                 return
         self._report(self.switch(kind, entry_id))
@@ -349,7 +349,7 @@ class GardenControl:
         kind, _, entry_id = action.partition(":")
         problem = self.blocked() or self.switch(kind, entry_id)
         if problem:
-            self.w.statusBar().showMessage(problem, 6000)
+            self.w.statusBar().showMessage(tr(problem), 6000)
 
     # The chip in the header: which garden and path are in use, and a quick way to switch ------
 
@@ -379,7 +379,7 @@ class GardenControl:
             chip.setText("" if brief >= 2 else (garden if brief else f"{garden}  ·  {path}").replace("&", "&&"))
             chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if brief >= 2
                                     else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            chip.setToolTip(f"{cap(COLLECTION)}: {garden}\n{cap(PROFILE)}: {path}")
+            chip.setToolTip(tr("{value}: {garden}\n{value2}: {path}", value=cap(COLLECTION), garden=garden, value2=cap(PROFILE), path=path))
 
     def _fill_chip(self, menu: QMenu) -> None:
         menu.clear()
@@ -396,14 +396,14 @@ class GardenControl:
                 action.triggered.connect(lambda _=False, k=kind, e=entry.id: self._pick(k, e))
 
     def _ask_name(self, title: str, text: str = "") -> str | None:
-        name, ok = popups.ask_text(self.w, title, "Name", text)
+        name, ok = popups.ask_text(self.w, tr(title), tr("Name"), text)
         return name if ok and name.strip() else None
 
     def _ask_new(self, kind: str, copy: bool) -> None:
         word = WORDS[kind][0]
         current = self.shelf.garden() if kind == "garden" else self.shelf.path()
         title = f"Duplicate {current.name}" if copy else f"New {word}"
-        name = self._ask_name(title, f"{current.name} copy" if copy else "")
+        name = self._ask_name(tr(title), f"{current.name} copy" if copy else "")
         if name is None:
             return
         try:
@@ -415,7 +415,7 @@ class GardenControl:
 
     def _ask_rename(self, kind: str) -> None:
         current = self.shelf.garden() if kind == "garden" else self.shelf.path()
-        name = self._ask_name(f"Rename {WORDS[kind][0]}", current.name)
+        name = self._ask_name(tr("Rename {value}", value=WORDS[kind][0]), current.name)
         if name is not None:
             self._report(self.do(kind, "rename", current.id, name))
 
@@ -431,7 +431,7 @@ class GardenControl:
         if at is None or at < 0:
             return
         entry = others[at]
-        answer = msgbox.question(self.w, "SprigCast", f"Remove {entry.name}?")
+        answer = msgbox.question(self.w, tr("SprigCast"), tr("Remove {name}?", name=entry.name))
         if answer == QMessageBox.StandardButton.Yes:
             self._report(self.do(kind, "remove", entry.id))
 
@@ -446,7 +446,7 @@ class GardenControl:
     def _import(self, kind: str) -> None:
         types = f"SprigCast, OBS, Streamlabs or Meld (*.json *{pack.PACK_SUFFIX} *{convert.OVERLAY_SUFFIX})" if kind == "garden" \
             else "SprigCast (*.json)"
-        path, _ = QFileDialog.getOpenFileName(self.w, f"Import {WORDS[kind][0]}", str(self._exports()), types)
+        path, _ = QFileDialog.getOpenFileName(self.w, tr("Import {value}", value=WORDS[kind][0]), str(self._exports()), tr(types))
         if not path:
             return
         if kind == "garden":
@@ -456,7 +456,7 @@ class GardenControl:
         except ShelfError as exc:
             return self._report(str(exc))
         self._changed()
-        self.w.statusBar().showMessage(f"Added {entry.name} to {WORDS[kind][1]}.", 6000)
+        self.w.statusBar().showMessage(tr("Added {name} to {value}.", name=entry.name, value=WORDS[kind][1]), 6000)
 
     def _audio_names(self) -> list[str]:
         try:
@@ -507,9 +507,9 @@ class GardenControl:
         self._changed()
         self.last_notes = notes
         if self.w.streaming is not None and msgbox.question(
-                self.w, "SprigCast", f"Added {entry.name}. You're live: switch to it now?") \
+                self.w, tr("SprigCast"), tr("Added {name}. You're live: switch to it now?", name=entry.name)) \
                 != QMessageBox.StandardButton.Yes:
-            self.w.statusBar().showMessage(f"Added {entry.name} to {COLLECTIONS}.", 8000)
+            self.w.statusBar().showMessage(tr("Added {name} to {COLLECTIONS}.", name=entry.name, COLLECTIONS=COLLECTIONS), 8000)
         else:
             problem = self.switch("garden", entry.id)
             if problem:
@@ -525,7 +525,7 @@ class GardenControl:
     def _export(self, kind: str) -> None:
         current = self.shelf.garden() if kind == "garden" else self.shelf.path()
         start = self._exports() / f"{file_name(current.name)}.json"
-        path, _ = QFileDialog.getSaveFileName(self.w, f"Export {current.name}", str(start), "SprigCast (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self.w, tr("Export {name}", name=current.name), str(start), tr("SprigCast (*.json)"))
         if not path:
             return
         target = Path(path)
@@ -538,7 +538,7 @@ class GardenControl:
             return self._report(str(exc))
         except OSError as exc:
             return self._report(f"Couldn't save it: {exc.strerror or exc}")
-        self.w.statusBar().showMessage(f"Exported {current.name} to {target}", 8000)
+        self.w.statusBar().showMessage(tr("Exported {name} to {target}", name=current.name, target=target), 8000)
 
     def _media(self) -> Path:
         return pack.media_folder(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)))
@@ -568,8 +568,8 @@ class GardenControl:
     def _export_pack(self) -> None:
         current = self.shelf.garden()
         start = self._exports() / f"{file_name(current.name)}{pack.PACK_SUFFIX}"
-        path, _ = QFileDialog.getSaveFileName(self.w, f"Export {current.name} with files", str(start),
-                                              f"SprigCast with files (*{pack.PACK_SUFFIX})")
+        path, _ = QFileDialog.getSaveFileName(self.w, tr("Export {name} with files", name=current.name), str(start),
+                                              tr("SprigCast with files (*{PACK_SUFFIX})", PACK_SUFFIX=pack.PACK_SUFFIX))
         if not path:
             return
         target = Path(path)
@@ -586,7 +586,7 @@ class GardenControl:
             return self._report(f"Couldn't save it: {exc.strerror or exc}")
         if left_out:
             modal(ImportNotes(self.w, current.name, [f"Not found, left out: {f}" for f in left_out]))
-        self.w.statusBar().showMessage(f"Exported {current.name} to {target}", 8000)
+        self.w.statusBar().showMessage(tr("Exported {name} to {target}", name=current.name, target=target), 8000)
 
     # Missing files ------------------------------------------------------------------------------
 
@@ -612,11 +612,11 @@ class MissingFiles(popups.CardDialog):
         self.rows_box.setContentsMargins(0, 0, 0, 0)
         self.rows_box.setSpacing(8)
         self.box.addWidget(self.rows)
-        close = QPushButton("Done")
+        close = QPushButton(tr("Done"))
         close.setStyleSheet(popups.PRIMARY_PILL)
         close.setDefault(True)
         close.clicked.connect(self.accept)
-        self.look = QPushButton("Look in a folder…")
+        self.look = QPushButton(tr("Look in a folder…"))
         self.look.setStyleSheet(theme.button_style(17, "9px 18px"))
         self.look.setAutoDefault(False)
         self.look.clicked.connect(self.look_in_folder)
@@ -634,7 +634,7 @@ class MissingFiles(popups.CardDialog):
         from sprigcast.core.gardens import absent, wanted_files
 
         if not self.rows_box.count():
-            self.rows_box.addWidget(QLabel("Looking for the files…"))
+            self.rows_box.addWidget(QLabel(tr("Looking for the files…")))
         found = _Found()  # no parent: the worker may finish after this window closed
         found.done.connect(self._show_missing, Qt.ConnectionType.QueuedConnection)
         self.looked = workers.run(lambda paths=wanted_files(self.w.collection): found.done.emit(absent(paths)),
@@ -648,14 +648,14 @@ class MissingFiles(popups.CardDialog):
         if hasattr(self, "look"):
             self.look.setVisible(bool(missing))
         if not missing:
-            self.rows_box.addWidget(QLabel("Every file is there."))
+            self.rows_box.addWidget(QLabel(tr("Every file is there.")))
             return
         for value in missing:
             row = QHBoxLayout()
             label = QLabel(Path(value).name or value)
-            label.setToolTip(value)
+            label.setToolTip(tr(value))
             row.addWidget(label, 1)
-            find = QPushButton("Find…")
+            find = QPushButton(tr("Find…"))
             find.setStyleSheet(theme.button_style(15, "6px 14px"))
             find.setAutoDefault(False)
             find.clicked.connect(lambda _=False, v=value: self.locate(v))
@@ -667,7 +667,7 @@ class MissingFiles(popups.CardDialog):
 
     def look_in_folder(self) -> None:
         """Find every missing file at once in a folder you pick (e.g. the drive they moved to)."""
-        folder = QFileDialog.getExistingDirectory(self, "Look in a folder", str(Path.home()))
+        folder = QFileDialog.getExistingDirectory(self, tr("Look in a folder"), str(Path.home()))
         if not folder:
             return
         missing = missing_files(self.w.collection)
@@ -679,13 +679,13 @@ class MissingFiles(popups.CardDialog):
         if changed:
             self.w._changed()
             self.w._refresh_sources()
-        self.w.statusBar().showMessage(f"Found {len(found)} file(s)." if found else "None of them are in that folder.",
+        self.w.statusBar().showMessage((tr("Found {value} file(s).", value=len(found)) if found else tr("None of them are in that folder.")),
                                        6000)
         self.fill()
 
     def locate(self, old: str) -> None:
         start = Path(old).parent if Path(old).parent.exists() else Path.home()
-        new, _ = QFileDialog.getOpenFileName(self, f"Find {Path(old).name}", str(start))
+        new, _ = QFileDialog.getOpenFileName(self, tr("Find {name}", name=Path(old).name), str(start))
         if not new:
             return
         if replace_file(self.w.collection, old, new):
@@ -703,7 +703,7 @@ class _Progress:
     def __enter__(self):
         if QApplication.instance() is not None:
             self.bar = QProgressDialog(self.label, "", 0, 1000, self.window)
-            self.bar.setWindowTitle("SprigCast")
+            self.bar.setWindowTitle(tr("SprigCast"))
             self.bar.setCancelButton(None)
             self.bar.setMinimumDuration(400)
             self.bar.setWindowModality(Qt.WindowModality.WindowModal)
@@ -807,18 +807,18 @@ class ImportNotes(popups.CardDialog):
         self.opened: list[str] = []
         self.added: list[str] = []
         if plugins:  # first: adding these makes what waits on them work, with no second import
-            box = self.section("Add these plugins", spacing=8)
+            box = self.section(tr("Add these plugins"), spacing=8)
             for plugin, names in plugins:
                 box.addLayout(self._plugin_row(plugin, names))
         for title, lines in report_groups(notes):
-            box = self.section(title, spacing=8)
+            box = self.section(tr(title), spacing=8)
             for line in lines[:REPORT_SHOWN]:
-                box.addLayout(self._row(line, by_name.get(line.split(":", 1)[0].strip())))
+                box.addLayout(self._row(tr(line), by_name.get(line.split(":", 1)[0].strip())))
             if len(lines) > REPORT_SHOWN:
-                more = QLabel(f"…and {len(lines) - REPORT_SHOWN} more")
+                more = QLabel(tr("…and {value} more", value=len(lines) - REPORT_SHOWN))
                 more.setStyleSheet(f"color: {theme.MUTED}")
                 box.addWidget(more)
-        done = QPushButton("Done")
+        done = QPushButton(tr("Done"))
         done.setStyleSheet(popups.PRIMARY_PILL)
         done.setDefault(True)
         done.clicked.connect(self.accept)
@@ -831,11 +831,11 @@ class ImportNotes(popups.CardDialog):
         row = QHBoxLayout()
         row.setSpacing(10)
         shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-        text = QLabel(f"<b>{plugin.name}</b> for {shown}")
+        text = QLabel(tr("<b>{name}</b> for {shown}", name=plugin.name, shown=shown))
         text.setStyleSheet(f"color: {theme.TEXT}")
         text.setWordWrap(True)
         row.addWidget(text, 1)
-        button = QPushButton("Add")
+        button = QPushButton(tr("Add"))
         button.setStyleSheet(popups.PRIMARY_PILL.replace("border-radius: 17px; padding: 9px 22px", "border-radius: 14px; padding: 6px 18px"))
         button.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -843,10 +843,10 @@ class ImportNotes(popups.CardDialog):
             error = add_store_plugin(self.window_, plugin)
             if error is None:
                 self.added.append(plugin.id)
-                b.setText("✓ Added")
+                b.setText(tr("✓ Added"))
                 b.setEnabled(False)
             else:
-                b.setText("Try again")
+                b.setText(tr("Try again"))
                 b.setToolTip(error)
         button.clicked.connect(go)
         row.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
@@ -855,20 +855,20 @@ class ImportNotes(popups.CardDialog):
     def _row(self, line: str, source_id: str | None) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setSpacing(10)
-        text = QLabel(line)
+        text = QLabel(tr(line))
         text.setStyleSheet(f"color: {theme.TEXT}")
         text.setWordWrap(True)
         text.setTextInteractionFlags(text.textInteractionFlags() | Qt.TextInteractionFlag.TextSelectableByMouse)
         row.addWidget(text, 1)
         if source_id is not None:
-            button = QPushButton("Open")
+            button = QPushButton(tr("Open"))
             button.setStyleSheet(theme.button_style(14, "6px 16px"))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 
             def go(_=False, b=button, sid=source_id) -> None:
                 if open_source(self.window_, sid):
                     self.opened.append(sid)
-                    b.setText("✓ Opened")
+                    b.setText(tr("✓ Opened"))
             button.clicked.connect(go)
             row.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
         return row

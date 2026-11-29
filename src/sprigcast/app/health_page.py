@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QPush
 
 from sprigcast.app import theme
 from sprigcast.app.health import HealthRecord, duration
+from sprigcast.core.lang import tr
 
 LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD}
 
@@ -44,11 +45,11 @@ def _tile(value: str, label: str, level: str = "") -> QWidget:
     box = QVBoxLayout(tile)
     box.setContentsMargins(16, 12, 16, 12)
     box.setSpacing(2)
-    big = QLabel(value)
+    big = QLabel(tr(value))
     big.setObjectName("healthBig")
     if level:
         big.setProperty("level", level)
-    small = QLabel(label)
+    small = QLabel(tr(label))
     small.setObjectName("healthSmall")
     box.addWidget(big)
     box.addWidget(small)
@@ -71,7 +72,7 @@ class HealthPage(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(14)
         if not records:
-            empty = QLabel("No streams yet. Go live and this fills in when you end.")
+            empty = QLabel(tr("No streams yet. Go live and this fills in when you end."))
             empty.setObjectName("healthNote")
             box.addWidget(empty)
             return
@@ -92,10 +93,10 @@ class HealthPage(QWidget):
         self.places.setSpacing(6)
         box.addLayout(self.places)
         if open_logs is not None:
-            more = QPushButton("Open the full report")
+            more = QPushButton(tr("Open the full report"))
             more.setStyleSheet(theme.LINK_STYLE)
             more.setCursor(Qt.CursorShape.PointingHandCursor)
-            more.setToolTip("Every 5 seconds of the stream, in the Logs folder")
+            more.setToolTip(tr("Every 5 seconds of the stream, in the Logs folder"))
             more.clicked.connect(open_logs)
             box.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
         self.pick.currentIndexChanged.connect(self.show_record)
@@ -111,7 +112,7 @@ class HealthPage(QWidget):
     def show_record(self, index: int) -> None:
         r = self.records[index]
         level, line = r.verdict()
-        self.verdict.setText(f'<span style="color:{LEVEL_COLOURS[level]}">●</span>&nbsp;&nbsp;{line}')
+        self.verdict.setText(tr("<span style=\"color:{value}\">●</span>&nbsp;&nbsp;{line}", value=LEVEL_COLOURS[level], line=line))
         while self.tiles.count():
             self.tiles.takeAt(0).widget().deleteLater()
         came_back = r.comebacks
@@ -171,9 +172,9 @@ def health_popup(records: list[HealthRecord], parent: QWidget | None = None,
                  open_logs: Callable[[], None] | None = None):
     from sprigcast.app.transitions_panel import PopUp
 
-    pop = PopUp("Stream health", parent)
+    pop = PopUp(tr("Stream health"), parent)
     pop.page = HealthPage(records, open_logs)
-    pop.add_tab("health", "Health", pop.page)
+    pop.add_tab("health", tr("Health"), pop.page)
     pop.show_tab("health")
     return pop
 

@@ -17,6 +17,7 @@ from sprigcast.app.card import CardDialog
 from sprigcast.app.card import section as card_section
 from sprigcast.app.labels import literal
 from sprigcast.core.scene import AudioSettings, SceneCollection
+from sprigcast.core.lang import tr
 
 AUDIO_KINDS = ("audio_input", "audio_output", "app_audio", "media")
 
@@ -50,9 +51,9 @@ class DuckingDialog(CardDialog):
         audio = collection.audio
         self.enabled = Switch()
         self.enabled.setChecked(audio.ducking)
-        self.enabled.setAccessibleName("Lower other sounds while I talk")
+        self.enabled.setAccessibleName(tr("Lower other sounds while I talk"))
 
-        voices, voice_box = card_section("Voices (these do the lowering)", 8)
+        voices, voice_box = card_section(tr("Voices (these do the lowering)"), 8)
         self.voice_boxes: dict[str, QCheckBox] = {}
         sources = [s for s in collection.sources if s.kind in AUDIO_KINDS]
         for source in sources:
@@ -61,25 +62,25 @@ class DuckingDialog(CardDialog):
             self.voice_boxes[source.id] = box
             voice_box.addWidget(box)
         if not sources:
-            voice_box.addWidget(QLabel("No audio sources yet."))
+            voice_box.addWidget(QLabel(tr("No audio sources yet.")))
 
-        sound, sound_box = card_section("How it sounds")
+        sound, sound_box = card_section(tr("How it sounds"))
         form = QFormLayout()
         sound_box.addLayout(form)
         form.setHorizontalSpacing(16)
         form.setVerticalSpacing(10)
         row, self.amount = _slider(3, 30, -audio.duck_amount_db, "−{} dB", "Lower others by")
-        form.addRow("Lower others by", row)
+        form.addRow(tr("Lower others by"), row)
         row, self.threshold = _slider(-60, -10, audio.duck_threshold_db, "{} dB", "Talk sensitivity")
-        self.threshold.setToolTip("Lower = reacts to quieter speech. Raise it if background noise sets it off.")
-        form.addRow("Talk sensitivity", row)
+        self.threshold.setToolTip(tr("Lower = reacts to quieter speech. Raise it if background noise sets it off."))
+        form.addRow(tr("Talk sensitivity"), row)
         row, self.attack = _slider(50, 1000, audio.duck_attack_ms, "{} ms", "Fade down")
-        form.addRow("Fade down", row)
+        form.addRow(tr("Fade down"), row)
         row, self.release = _slider(200, 3000, audio.duck_release_ms, "{} ms", "Come back")
-        form.addRow("Come back", row)
+        form.addRow(tr("Come back"), row)
         row, self.hold = _slider(0, 2000, audio.duck_hold_ms, "{} ms", "Wait before")
-        self.hold.setToolTip("How long to wait after you stop talking, so it doesn't bounce between words")
-        form.addRow("Wait before", row)
+        self.hold.setToolTip(tr("How long to wait after you stop talking, so it doesn't bounce between words"))
+        form.addRow(tr("Wait before"), row)
 
         # Off: the voices and how it sounds can't be changed, and look it (PC 2026-11-20: the ticks looked
         # live but didn't respond).
@@ -96,10 +97,10 @@ class DuckingDialog(CardDialog):
 
         self.enabled.toggled.connect(toggle)
         toggle(audio.ducking)
-        self.section().addLayout(_row("Lower other sounds while I talk", self.enabled))
+        self.section().addLayout(_row(tr("Lower other sounds while I talk"), tr(self.enabled)))
         self.body.addWidget(voices)
         self.body.addWidget(sound)
-        self.ok = self.add_buttons("Save")
+        self.ok = self.add_buttons(tr("Save"))
 
     def settings(self, keep: AudioSettings | None = None) -> AudioSettings:
         """The ducking options, on top of the rest of the audio settings (track names, sound types...)."""

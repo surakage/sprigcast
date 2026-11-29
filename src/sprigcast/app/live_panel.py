@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, theme
 from sprigcast.app.terms import PARTS, cap
 from sprigcast.core.scene import SceneCollection
+from sprigcast.core.lang import tr
 
 BUTTON_HEIGHT = 30
 BUTTON_WIDTH = (96, 190)  # each button fits its name between these, then wraps onto the next line
@@ -107,7 +108,7 @@ def _compact(button: QPushButton, text: str) -> QPushButton:
     """A small button sized to its name (long names are shortened, the full name is in the tooltip)."""
     metrics = QFontMetrics(button.font())
     shown = metrics.elidedText(text, Qt.TextElideMode.ElideRight, BUTTON_WIDTH[1] - 24)
-    button.setText(shown)
+    button.setText(tr(shown))
     if shown != text:
         button.setToolTip(text + ("\n" + button.toolTip() if button.toolTip() else ""))
     width = min(BUTTON_WIDTH[1], max(BUTTON_WIDTH[0], metrics.horizontalAdvance(shown) + 28))
@@ -425,13 +426,13 @@ class LivePanel(QWidget):
         root.setSpacing(10)
         # The on-air clock and REC line live in the window's header and Live's side column now;
         # these stay (hidden) so older callers and plugins can still set them.
-        self.clock = QLabel("Offline")
+        self.clock = QLabel(tr("Offline"))
         self.rec = QLabel("")
         self.clock.setVisible(False)
         self.rec.setVisible(False)
         top = QHBoxLayout()
         top.setContentsMargins(4, 0, 0, 0)
-        title = QLabel("Blooms")
+        title = QLabel(tr("Blooms"))
         font = title.font()
         font.setPixelSize(16)
         font.setWeight(font.Weight.DemiBold)
@@ -440,15 +441,15 @@ class LivePanel(QWidget):
         top.addWidget(title)
         top.addStretch(1)
         # How blooms change: a pill with the transition's name; the window fills its menu.
-        self.transition_chip = QPushButton("Fade")
-        self.transition_chip.setToolTip("How blooms change on air")
+        self.transition_chip = QPushButton(tr("Fade"))
+        self.transition_chip.setToolTip(tr("How blooms change on air"))
         self.transition_chip.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.transition_chip.setCursor(Qt.CursorShape.PointingHandCursor)
         top.addWidget(self.transition_chip)
-        self.edit_button = QPushButton("Edit")
+        self.edit_button = QPushButton(tr("Edit"))
         self.edit_button.setStyleSheet(theme.LINK_STYLE)
         self.edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.edit_button.setToolTip("Drag blooms to change their order")
+        self.edit_button.setToolTip(tr("Drag blooms to change their order"))
         self.edit_button.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit_button)
         top.addSpacing(12)
@@ -563,7 +564,7 @@ class LivePanel(QWidget):
                 column.addLayout(head)
             for folder, group in groups:
                 if folder is not None and len(groups) > 1:  # one Live folder needs no heading
-                    heading = QLabel(f"●  {folder.name}")
+                    heading = QLabel(tr("●  {name}", name=folder.name))
                     heading.setStyleSheet(f"color: {folder.colour}; font-weight: bold; margin: 4px 0 0 4px;")
                     column.addWidget(heading)
                 self._add_list(column, group, folder.colour if folder is not None else None)
@@ -577,7 +578,7 @@ class LivePanel(QWidget):
         parts = [p for p in collection.parts() if p.states]
         if not parts:
             return
-        title = QLabel(f"{cap(PARTS)}")
+        title = QLabel(tr("{value}", value=cap(PARTS)))
         title.setStyleSheet(theme.MUTED_STYLE + "; margin-top: 6px;")
         self.rows.addWidget(title)
         for part in parts:
@@ -596,7 +597,7 @@ class LivePanel(QWidget):
             for state in [None, *(s.name for s in part.states)]:
                 button = QPushButton()
                 button.setCheckable(True)
-                button.setToolTip("Switches with a quick fade, on every bloom that uses it")
+                button.setToolTip(tr("Switches with a quick fade, on every bloom that uses it"))
                 _compact(button, "As built" if state is None else state)
                 button.clicked.connect(lambda _=False, pid=part.id, st=state: self.on_state(pid, st))
                 self.state_buttons[(part.id, state)] = button
@@ -647,10 +648,10 @@ class LivePanel(QWidget):
             else:
                 button = BloomTile(scene.name + ("  ⇄" if scene.linked_to else ""), tint)
             if scene.linked_to:
-                button.setToolTip(f"{scene.name}\nLinked: switches together with its partner on the other canvas")
+                button.setToolTip(tr("{name}\nLinked: switches together with its partner on the other canvas", name=scene.name))
             else:
                 partners = [s.name for s in self._collection.scenes if s.linked_to == scene.id]
-                button.setToolTip(scene.name + (f"\nAlso switches: {', '.join(partners)}" if partners else ""))
+                button.setToolTip(scene.name + (tr("\nAlso switches: {names}", names=", ".join(partners)) if partners else ""))
             button.set_thumb(self.thumbs.get(scene.id))
             from sprigcast.app.hotkeys import SCENE_PREFIX
 
@@ -660,7 +661,7 @@ class LivePanel(QWidget):
                 combo = combo or str(len(self.number_order))
             button.set_key(combo)
             if combo:
-                button.setToolTip(button.toolTip() + f"\nKey: {combo}")
+                button.setToolTip(button.toolTip() + tr("\nKey: {combo}", combo=combo))
             button.clicked.connect(lambda _=False, sid=scene.id: self.on_scene(sid))
             button.on_hover = lambda on, sid=scene.id: self.on_peek(sid if on else None)
             button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -778,8 +779,8 @@ class LivePanel(QWidget):
         return menu
 
     def set_clock(self, text: str, live: bool) -> None:
-        self.clock.setText(text)
+        self.clock.setText(tr(text))
         self.clock.setStyleSheet(f"color: {theme.LIVE}" if live else "")
 
     def set_recording(self, text: str) -> None:
-        self.rec.setText(text)
+        self.rec.setText(tr(text))

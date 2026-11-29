@@ -32,6 +32,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
+from sprigcast.core.lang import tr
 from sprigcast.output.keys import get_key, set_key
 
 log = logging.getLogger(__name__)
@@ -191,7 +192,7 @@ def twitch_can_edit() -> bool:
 def save_tokens(service: str, reply: dict, name: str) -> None:
     """Keep a sign-in (the helper's answer) for Stream details. Raises DetailsError without a refresh token."""
     if not reply.get("refresh_token"):
-        raise DetailsError(f"{LABELS[service]} didn't let SprigCast stay signed in. Sign in again.")
+        raise DetailsError(tr("{label} didn't let SprigCast stay signed in. Sign in again.", label=LABELS[service]))
     tokens = {"access_token": reply["access_token"], "refresh_token": reply["refresh_token"],
               "expires_at": time.time() + int(reply.get("expires_in") or 3600) - 60, "account": name,
               "scope": str(reply.get("scope") or "")}  # what the sign-in allowed (Kick: chat and moderation)
@@ -244,11 +245,11 @@ def _tokens(service: str) -> dict:
     raw = get_key(TOKEN_REF[service])
     if not raw:
         _remember(service, "")
-        raise NeedsSignIn(f"Sign in to {LABELS[service]} to change your stream details.")
+        raise NeedsSignIn(tr("Sign in to {label} to change your stream details.", label=LABELS[service]))
     try:
         return json.loads(raw)
     except ValueError as exc:
-        raise NeedsSignIn(f"Sign in to {LABELS[service]} again.") from exc
+        raise NeedsSignIn(tr("Sign in to {label} again.", label=LABELS[service])) from exc
 
 
 def _refresh(service: str, old: dict) -> dict:
@@ -271,8 +272,8 @@ def _refresh(service: str, old: dict) -> dict:
             if status in (400, 401):  # the sign-in ran out or was taken back: sign in again
                 set_key(TOKEN_REF[service], "")
                 _remember(service, "")
-                raise NeedsSignIn(f"Your {LABELS[service]} sign-in ran out. Sign in again.")
-            raise DetailsError(f"Couldn't renew the {LABELS[service]} sign-in right now. Try again in a minute.")
+                raise NeedsSignIn(tr("Your {label} sign-in ran out. Sign in again.", label=LABELS[service]))
+            raise DetailsError(tr("Couldn't renew the {label} sign-in right now. Try again in a minute.", label=LABELS[service]))
         reply.setdefault("refresh_token", latest.get("refresh_token", ""))  # Google keeps the same one
         if not reply.get("scope"):
             reply["scope"] = latest.get("scope", "")
@@ -353,7 +354,7 @@ def _worded(who: str, code: int, reason: str) -> DetailsError:
     if "quotaexceeded" in low.replace(" ", ""):
         return DetailsError("YouTube's daily limit for SprigCast is used up. Try again tomorrow.")
     if code == 403:
-        return NeedsSignIn(f"{who} said no. Sign in again and allow every permission it asks for.")
+        return NeedsSignIn(tr("{who} said no. Sign in again and allow every permission it asks for.", who=who))
     if code == 429:
         return DetailsError(f"{who} asked SprigCast to slow down. Try again in a minute.")
     text = reason.strip().rstrip(".")
@@ -370,7 +371,7 @@ def _with_token(service: str, call):
         try:
             return call(tokens["access_token"])
         except PermissionError as exc:
-            raise NeedsSignIn(f"Sign in to {LABELS[service]} again.") from exc
+            raise NeedsSignIn(tr("Sign in to {label} again.", label=LABELS[service])) from exc
 
 
 # Twitch ------------------------------------------------------------------------------------------------
@@ -383,7 +384,7 @@ def _twitch(call):
     cid = twitch_auth.client_id()
     tokens = twitch_auth._load()
     if not tokens:
-        raise NeedsSignIn("Sign in to Twitch to change your stream details.")
+        raise NeedsSignIn(tr("Sign in to {label} to change your stream details.", label="Twitch"))
     if TWITCH_SCOPE not in (tokens.get("scope") or []):
         raise NeedsSignIn("Sign in to Twitch again once (Settings → Stream), so SprigCast may change your stream details.")
     try:

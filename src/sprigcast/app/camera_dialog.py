@@ -22,6 +22,7 @@ from sprigcast.sources.camera import (
     mode_cost,
     plain_mode,
 )
+from sprigcast.core.lang import tr
 
 RATES = (60, 30, 15)
 
@@ -42,7 +43,7 @@ def _field(label: str, box: QWidget) -> QVBoxLayout:
     """A label over its drop-down."""
     col = QVBoxLayout()
     col.setSpacing(6)
-    col.addWidget(field_label(label))
+    col.addWidget(field_label(tr(label)))
     col.addWidget(box)
     return col
 
@@ -70,8 +71,8 @@ class CameraDialog(CardDialog):
         self.device.setCurrentIndex(index)
         if modes and cameras:
             self._modes[self._key(cameras[index])] = list(modes)
-        picture = self.section("Picture")
-        picture.addLayout(_field("Device", self.device))
+        picture = self.section(tr("Picture"))
+        picture.addLayout(_field(tr("Device"), self.device))
 
         self.size = combo(8)
         for w, h in SIZES:
@@ -82,7 +83,7 @@ class CameraDialog(CardDialog):
         self.rate = combo(6)
         rates = [r for r in RATES if r <= max_fps] or [min(RATES)]
         for r in rates:  # faster than the canvas only costs more: those frames are never shown
-            self.rate.addItem(f"{r} fps", r)
+            self.rate.addItem(tr("{r} fps", r=r), r)
         card = "width" not in current and is_capture_card(cameras[index].name) if cameras else False
         if card and (1920, 1080) in SIZES:  # a console or second PC: full HD, filling the canvas
             self.size.setCurrentIndex(SIZES.index(card_size(canvas_size)))
@@ -91,16 +92,16 @@ class CameraDialog(CardDialog):
                                        if min(30, max(rates)) in rates else 0))
         pair = QHBoxLayout()
         pair.setSpacing(12)
-        pair.addLayout(_field("Size", self.size), 1)
-        pair.addLayout(_field("Frame rate", self.rate), 1)
+        pair.addLayout(_field(tr("Size"), self.size), 1)
+        pair.addLayout(_field(tr("Frame rate"), self.rate), 1)
         picture.addLayout(pair)
 
         # What the device itself is asked for, as it lists it (a capture card fed 1440p, a camera's MJPEG): off,
         # SprigCast picks from the device's list for the size and rate above.
         self.custom = Switch()
         self.custom.setChecked(current.get("capture_mode") == "custom")
-        mode = self.section("Device mode")
-        mode.addLayout(_row("Custom device mode", self.custom))
+        mode = self.section(tr("Device mode"))
+        mode.addLayout(_row(tr("Custom device mode"), self.custom))
         self.device_size = combo(4)
         self.device_rate = combo(4)
         self.device_format = combo(4)
@@ -108,9 +109,9 @@ class CameraDialog(CardDialog):
         trio = QHBoxLayout(self.custom_box)
         trio.setContentsMargins(0, 0, 0, 0)
         trio.setSpacing(12)
-        trio.addLayout(_field("Device size", self.device_size), 5)
-        trio.addLayout(_field("Device rate", self.device_rate), 4)
-        trio.addLayout(_field("Format", self.device_format), 4)
+        trio.addLayout(_field(tr("Device size"), self.device_size), 5)
+        trio.addLayout(_field(tr("Device rate"), self.device_rate), 4)
+        trio.addLayout(_field(tr("Format"), self.device_format), 4)
         mode.addWidget(self.custom_box)
         self._custom_wanted = (tuple(current.get("capture_size") or ()), current.get("capture_fps"),
                                current.get("capture_format"))
@@ -121,14 +122,14 @@ class CameraDialog(CardDialog):
         self.device_size.currentIndexChanged.connect(self._fill_rates)
 
         self.pause = Switch()
-        self.pause.setToolTip("Frees the camera and its memory while no bloom on screen shows it.\n"
-                              "It takes a second to come back.")
+        self.pause.setToolTip(tr("Frees the camera and its memory while no bloom on screen shows it.\n"
+                              "It takes a second to come back."))
         self.pause.setChecked(bool(current.get("pause_off_screen", True)))
-        options = self.section("Options")
-        options.addLayout(_row("Pause when not on screen", self.pause))
+        options = self.section(tr("Options"))
+        options.addLayout(_row(tr("Pause when not on screen"), tr(self.pause)))
         self.mirror = Switch()
         self.mirror.setChecked(bool(current.get("mirror", False)))
-        options.addLayout(_row("Mirror", self.mirror))
+        options.addLayout(_row(tr("Mirror"), tr(self.mirror)))
         # Held back to meet a voice that arrives late through other apps (Wave Link, NVIDIA Broadcast, Voicemod:
         # about 0.4 s on the PC, 2026-11-25). A sound's own Delay can only make the sound later.
         self.delay = QSpinBox()
@@ -137,8 +138,8 @@ class CameraDialog(CardDialog):
         self.delay.setSingleStep(10)
         self.delay.setSuffix(" ms")
         self.delay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delay.setAccessibleName("Video delay")
-        self.delay.setToolTip("Holds the picture back to line it up with a voice that arrives late")
+        self.delay.setAccessibleName(tr("Video delay"))
+        self.delay.setToolTip(tr("Holds the picture back to line it up with a voice that arrives late"))
         self.delay.setStyleSheet(
             f"QSpinBox#videoDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
             f" border-radius: 12px; padding: 6px 14px; color: {theme.TEXT}; }}"
@@ -147,21 +148,21 @@ class CameraDialog(CardDialog):
             " width: 0px; height: 0px; border: none; }")
         self.delay.setFixedWidth(104)
         self.delay.setValue(round(delay_of(current) * 1000))
-        options.addLayout(_row("Video delay", self.delay))
+        options.addLayout(_row(tr("Video delay"), tr(self.delay)))
 
         self.note = QLabel()
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
         picture.addWidget(self.note)
-        self.lighter = QPushButton("Find a lighter camera")
+        self.lighter = QPushButton(tr("Find a lighter camera"))
         self.lighter.setStyleSheet(theme.button_style(17, "8px 16px"))
         self.lighter.setCursor(Qt.CursorShape.PointingHandCursor)
         self.lighter.setAutoDefault(False)
-        self.lighter.setToolTip("Checks what your other cameras offer at this size and frame rate")
+        self.lighter.setToolTip(tr("Checks what your other cameras offer at this size and frame rate"))
         self.lighter.clicked.connect(self._find_lighter)
         picture.addWidget(self.lighter, 0, Qt.AlignmentFlag.AlignLeft)
         self.lighter.setVisible(len(cameras) > 1)
-        self.ok = self.add_buttons("Save")
+        self.ok = self.add_buttons(tr("Save"))
 
         for box in (self.device, self.size, self.rate):
             box.currentIndexChanged.connect(self._explain)
@@ -190,7 +191,7 @@ class CameraDialog(CardDialog):
         for w, h in sizes:
             self.device_size.addItem(f"{w} x {h}", (w, h))
         if not sizes and len(want) == 2:
-            self.device_size.addItem(f"{want[0]} x {want[1]}", tuple(want))
+            self.device_size.addItem(tr("{value} x {value2}", value=want[0], value2=want[1]), tuple(want))
         at = next((i for i in range(self.device_size.count()) if self.device_size.itemData(i) == want), 0)
         self.device_size.setCurrentIndex(at)
         self.device_size.blockSignals(False)
@@ -205,10 +206,10 @@ class CameraDialog(CardDialog):
         _, want_fps, want_fmt = self._custom_wanted
         self.device_rate.clear()
         for r in rates:
-            self.device_rate.addItem(f"{r} fps", r)
+            self.device_rate.addItem(tr("{r} fps", r=r), r)
         self.device_rate.setCurrentIndex(next((i for i, r in enumerate(rates) if r == want_fps), 0))
         self.device_format.clear()
-        self.device_format.addItem("Automatic", "")
+        self.device_format.addItem(tr("Automatic"), "")
         for f in formats:
             self.device_format.addItem(FORMAT_NAMES.get(f, f.upper()), f)
         self.device_format.setCurrentIndex(next((i for i in range(self.device_format.count())
@@ -228,8 +229,8 @@ class CameraDialog(CardDialog):
     def _retitle(self) -> None:
         """A capture card (Elgato HD60 X...) is called what it is, not a camera."""
         title = "Video capture" if self._is_card() else "Camera"
-        self.heading.setText(title)
-        self.setWindowTitle(title)
+        self.heading.setText(tr(title))
+        self.setWindowTitle(tr(title))
         self.lighter.setVisible(len(self.cameras) > 1 and not self._is_card())
 
     @staticmethod
@@ -241,7 +242,7 @@ class CameraDialog(CardDialog):
         return w, h, int(self.rate.currentData())
 
     def _say(self, text: str) -> None:
-        self.note.setText(text)
+        self.note.setText(tr(text))
         self.note.setVisible(bool(text))
 
     def _explain(self) -> None:
@@ -258,7 +259,7 @@ class CameraDialog(CardDialog):
             if fmt:
                 mode["vcodec" if fmt == "mjpeg" else "pixel_format"] = fmt
             shrink = f", and SprigCast shrinks it to {w} x {h}" if tuple(size) != (w, h) else ""
-            self._say(f"The {noun} is asked for {plain_mode(mode)}{shrink}.")
+            self._say(tr("The {noun} is asked for {value}{shrink}.", noun=noun, value=plain_mode(mode), shrink=shrink))
             return
         modes = self._modes.get(self._key(self.device_choice()))
         self._say(describe_mode(modes, *self._ask(), noun=noun) if modes else "")

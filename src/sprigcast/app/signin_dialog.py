@@ -20,6 +20,7 @@ from sprigcast.app.card import CardDialog
 from sprigcast.output import service_signin
 from sprigcast.output.oauth_loopback import Cancelled, SignInError
 from sprigcast.output.stream import SERVICES
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -67,18 +68,18 @@ class SignInDialog(CardDialog):
         self._thread: threading.Thread | None = None
         self._start_error: str | None = None
         layout = self.body
-        self.message = QLabel(f"Finish signing in to {label} in your browser.")
+        self.message = QLabel(tr("Finish signing in to {label} in your browser.", label=label))
         self.message.setWordWrap(True)
         self.message.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         layout.addWidget(self.message)
-        self.hint = QLabel(hint)
+        self.hint = QLabel(tr(hint))
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         layout.addWidget(self.hint)
         self.hint.setVisible(bool(hint))
         row = QHBoxLayout()
         row.addStretch(1)
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setStyleSheet(theme.button_style(17, "9px 18px"))
         self.cancel_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cancel_button.clicked.connect(self.reject)
@@ -97,8 +98,7 @@ class SignInDialog(CardDialog):
         opened = (open_url or open_in_browser)(flow.url)
         log.info("sign-in: %s browser %s", service, "opened" if opened is not False else "didn't open")
         if opened is False:
-            self.message.setText(f"Your browser didn't open. Cancel and paste the {label} stream key instead."
-                                 if hint else "Your browser didn't open. Cancel and try again.")
+            self.message.setText((tr("Your browser didn't open. Cancel and paste the {label} stream key instead.", label=label) if hint else tr("Your browser didn't open. Cancel and try again.")))
         self._thread = threading.Thread(target=_work, args=(flow.finish, self._cancel, self._job),
                                         name=f"{service}-sign-in", daemon=True)
         self._thread.start()
@@ -110,10 +110,10 @@ class SignInDialog(CardDialog):
         return self._job.error or self._start_error
 
     def _show_error(self, text: str) -> None:
-        self.message.setText(text)
+        self.message.setText(tr(text))
         self.message.setStyleSheet(f"color: {theme.WARN}; background: transparent;")
         self.hint.hide()
-        self.cancel_button.setText("Close")
+        self.cancel_button.setText(tr("Close"))
 
     def _check(self) -> None:
         """On the UI thread: pick up the worker's answer once it's done."""

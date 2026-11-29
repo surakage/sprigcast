@@ -45,6 +45,7 @@ from sprigcast.core import cards, painted
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -320,7 +321,7 @@ def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> 
     GUARD.start(settings, now, None if minutes is None else minutes * 60.0)
     bloom = find_bloom(api, settings.get("break_bloom", ""), ("break", "brb"))
     if bloom is None:
-        _note(api, "Break started", "Name your Break bloom in Break & End Guard to switch to it.")
+        _note(api, tr("Break started"), "Name your Break bloom in Break & End Guard to switch to it.")
     else:
         _back.clear()
         _back.update(api.col.active_scenes)
@@ -355,11 +356,11 @@ def look_now(api) -> None:
         what = event[0]
         try:
             if what == "break_soon":
-                _note(api, f"A break starts in {round(event[1] / 60)} minutes",
+                _note(api, tr("A break starts in {value} minutes", value=round(event[1] / 60)),
                       "Your Break bloom goes on air, then SprigCast puts things back.", "Not now",
                       lambda: GUARD.later(ASK_AGAIN_S, time.monotonic()))
             elif what == "ask_break":
-                _note(api, "Time for a break?", f"{round(break_s(settings) / 60)} minutes on your Break bloom.",
+                _note(api, tr("Time for a break?"), f"{round(break_s(settings) / 60)} minutes on your Break bloom.",
                       "Take a break", lambda: begin_break(api, _settings(api) or settings))
             elif what == "break_start":
                 begin_break(api, settings, break_s(settings) / 60)
@@ -368,7 +369,7 @@ def look_now(api) -> None:
             elif what == "break_over":
                 finish_break(api, settings, put_back=False)
             elif what == "end_soon":
-                _note(api, "Almost time to end", f"Your stream limit is in {round(event[1] / 60)} minutes.",
+                _note(api, tr("Almost time to end"), f"Your stream limit is in {round(event[1] / 60)} minutes.",
                       "One more hour", lambda: GUARD.later(3600, time.monotonic(), end=True), ms=30000)
             elif what == "end":
                 _event(api, "stream.limit", {})
@@ -376,7 +377,7 @@ def look_now(api) -> None:
                     if settings.get("auto_end", False) else None
                 if bloom is not None:
                     api.bloom_show({"bloom": bloom.id})
-                _note(api, "Time to end the stream", "You reached your stream limit.", "One more hour",
+                _note(api, tr("Time to end the stream"), "You reached your stream limit.", "One more hour",
                       lambda: GUARD.later(3600, time.monotonic(), end=True), ms=60000)
         except ApiError as exc:
             log.info("break guard: %s", exc.message)

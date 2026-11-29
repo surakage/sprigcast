@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 try:
     import psutil
@@ -27,7 +28,7 @@ def _row(label: str, value: str, warn: bool = False) -> str:
 class StatsPanel(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.label = QLabel("Waiting for the renderer…")
+        self.label = QLabel(tr("Waiting for the renderer…"))
         self.label.setTextFormat(Qt.TextFormat.RichText)
         self.label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -45,40 +46,39 @@ class StatsPanel(QWidget):
         """engine_stats: the last Stats event (or None). outputs: (label, Recorder or Streamer)."""
         rows = []
         if engine_stats is not None:
-            rows.append(_row("Render", f"{engine_stats.fps:.0f} fps, {engine_stats.render_ms:.1f} ms per tick"))
-            rows.append(_row("Late render ticks", str(engine_stats.dropped_ticks), engine_stats.dropped_ticks > 0))
-            rows.append(_row("GPU → CPU copies", f"{getattr(engine_stats, 'readbacks', 0):.0f} per second "
-                             "(previews you can see + outputs)"))
+            rows.append(_row(tr("Render"), tr("{fps} fps, {render_ms} ms per tick", fps=format(engine_stats.fps, '.0f'), render_ms=format(engine_stats.render_ms, '.1f'))))
+            rows.append(_row(tr("Late render ticks"), str(engine_stats.dropped_ticks), engine_stats.dropped_ticks > 0))
+            rows.append(_row(tr("GPU → CPU copies"), tr("{value} per second (previews you can see + outputs)", value=format(getattr(engine_stats, 'readbacks', 0), '.0f'))))
         if self._process is not None:
             cpu = self._process.cpu_percent() / max(1, psutil.cpu_count() or 1)
-            rows.append(_row("SprigCast CPU", f"{cpu:.0f}% of the whole PC"))
+            rows.append(_row(tr("SprigCast CPU"), tr("{cpu}% of the whole PC", cpu=format(cpu, '.0f'))))
             from sprigcast.app.resources import memory_text
 
-            rows.append(_row("SprigCast memory", memory_text(self._process)))
-            rows.append(_row("PC CPU", f"{psutil.cpu_percent():.0f}%"))
+            rows.append(_row(tr("SprigCast memory"), memory_text(self._process)))
+            rows.append(_row(tr("PC CPU"), tr("{value}%", value=format(psutil.cpu_percent(), '.0f'))))
         try:
             folder = recordings_folder if recordings_folder.exists() else recordings_folder.anchor or Path.home()
             free = shutil.disk_usage(folder).free / 1e9
-            rows.append(_row("Free space for recordings", f"{free:.1f} GB", free < 10))
+            rows.append(_row(tr("Free space for recordings"), tr("{free} GB", free=format(free, '.1f')), free < 10))
         except OSError:
             pass
         for label, job in outputs:
             st = job.stats()
             rows.append(f"<tr><td colspan=2 style='padding-top:8px'><b>{html.escape(label)}</b></td></tr>")
-            rows.append(_row("Picture", f"{st['size']} at {st['fps']} fps"))
-            rows.append(_row("Frames sent / dropped",
-                             f"{st['frames']} / {st['dropped']} ({st['dropped_pct']:.1f}%)", st["dropped_pct"] > 1))
-            rows.append(_row("Encoding per frame", f"{st['encode_ms']:.1f} ms of {st['budget_ms']:.1f} ms",
+            rows.append(_row(tr("Picture"), tr("{value} at {value2} fps", value=st['size'], value2=st['fps'])))
+            rows.append(_row(tr("Frames sent / dropped"),
+                             tr("{value} / {value2} ({value3}%)", value=st['frames'], value2=st['dropped'], value3=format(st['dropped_pct'], '.1f')), st["dropped_pct"] > 1))
+            rows.append(_row(tr("Encoding per frame"), tr("{value} ms of {value2} ms", value=format(st['encode_ms'], '.1f'), value2=format(st['budget_ms'], '.1f')),
                              st["encode_ms"] > 0.6 * st["budget_ms"]))
-            rows.append(_row("Waiting on file/network", f"{st['network_pct']:.0f}% of the time, longest {st['longest_stall_s']:.2f} s",
+            rows.append(_row(tr("Waiting on file/network"), tr("{value}% of the time, longest {value2} s", value=format(st['network_pct'], '.0f'), value2=format(st['longest_stall_s'], '.2f')),
                              st["longest_stall_s"] > 1.0))
-            rows.append(_row("Data written", f"{st['megabytes']:.0f} MB"))
+            rows.append(_row(tr("Data written"), tr("{value} MB", value=format(st['megabytes'], '.0f'))))
             pilot = getattr(job, "autopilot", None)
             if pilot is not None:
-                rows.append(_row("Auto-pilot bitrate", f"{pilot.current_kbps} of {pilot.target_kbps} kbps"
+                rows.append(_row(tr("Auto-pilot bitrate"), f"{pilot.current_kbps} of {pilot.target_kbps} kbps"
                                  + (f", lowered {pilot.steps_down}×" if pilot.steps_down else ""), pilot.lowered))
             if "backlog_s" in st and label.startswith("Stream"):
-                rows.append(_row("Send buffer", f"{st['backlog_s']:.1f} s waiting to upload", st["backlog_s"] > 1.0))
+                rows.append(_row(tr("Send buffer"), tr("{value} s waiting to upload", value=format(st['backlog_s'], '.1f')), st["backlog_s"] > 1.0))
         if not outputs:
             rows.append(f"<tr><td colspan=2 style='padding-top:8px; color:{theme.MUTED}'>Not streaming or recording.</td></tr>")
         self.label.setText("<table>" + "".join(rows) + "</table>")
@@ -93,7 +93,7 @@ class StatsStrip(QWidget):
         from PySide6.QtWidgets import QFrame, QHBoxLayout
 
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Click for all the numbers (Ctrl+Shift+S)")
+        self.setToolTip(tr("Click for all the numbers (Ctrl+Shift+S)"))
         row = QHBoxLayout(self)
         row.setContentsMargins(8, 0, 4, 0)
         row.setSpacing(14)

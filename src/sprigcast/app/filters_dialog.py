@@ -65,6 +65,7 @@ from sprigcast.core.filters import (
     switch,
 )
 from sprigcast.core.scene import Filter, SourceConfig, canvas_shared, new_filter_id
+from sprigcast.core.lang import tr
 
 
 def _unshown(flt: Filter) -> dict:
@@ -169,9 +170,9 @@ class FilterForm(QWidget):
         form.setVerticalSpacing(14)
         for f in fields:
             self.rows[f.key] = self._widget(f, values.get(f.key, f.default))
-            label = QLabel(f.label)
+            label = QLabel(tr(f.label))
             label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")  # the theme's text, not Qt's dark
-            form.addRow(label, self.rows[f.key])
+            form.addRow(tr(label), self.rows[f.key])
         self.changed.connect(self._show_rows)
         self._show_rows()
 
@@ -196,7 +197,7 @@ class FilterForm(QWidget):
             combo.setObjectName("filterPick")
             choices = f.choices if kind == "choice" else [("", "Pick a sound"), *self.sounds]
             for data, label in choices:
-                combo.addItem(label, data)
+                combo.addItem(tr(label), data)
             combo.setCurrentIndex(max(0, combo.findData(value)))
             combo.currentIndexChanged.connect(self.changed)
             self.getters[f.key] = combo.currentData
@@ -208,14 +209,14 @@ class FilterForm(QWidget):
 
             def show(text: str) -> None:
                 button.setProperty("color", text)
-                button.setText(text)
+                button.setText(tr(text))
                 fg = "#000" if QColor(text[:7]).lightness() > 128 else "#fff"
                 button.setStyleSheet(f"background: {text[:7]}; color: {fg}; padding: 4px;")
 
             def pick() -> None:
                 from sprigcast.app.color_picker import pick_color
 
-                color = pick_color(str(button.property("color"))[:7], self, f.label, alpha=False)
+                color = pick_color(str(button.property("color"))[:7], self, tr(f.label), alpha=False)
                 if color.isValid():
                     show(color.name())
                     self.changed.emit()
@@ -247,7 +248,7 @@ class FilterForm(QWidget):
         row.setSpacing(8)
         name = QLabel()
         name.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
-        choose = QPushButton("Choose…")
+        choose = QPushButton(tr("Choose…"))
         choose.setStyleSheet(RAISED_PILL)
         choose.setCursor(Qt.CursorShape.PointingHandCursor)
         row.addWidget(name, 1)
@@ -261,16 +262,16 @@ class FilterForm(QWidget):
 
         def show(path: str) -> None:
             box.setProperty("path", path)
-            name.setText(Path(path).name if path else "Nothing picked yet")
+            name.setText((Path(path).name if path else tr("Nothing picked yet")))
             name.setToolTip(path)
             problem = file_problem(path)
-            note.setText(problem)
+            note.setText(tr(problem))
             note.setVisible(bool(problem))
 
         def pick() -> None:
             current = str(box.property("path") or "")
             start = str(Path(current).parent) if current else str(looks_folder() if f.key == "file" else Path.home())
-            path, _ = QFileDialog.getOpenFileName(self, f.label, start, f.file_types or "All files (*)")
+            path, _ = QFileDialog.getOpenFileName(self, tr(f.label), start, f.file_types or tr("All files (*)"))
             if path:
                 show(path)
                 self.changed.emit()
@@ -465,7 +466,7 @@ class AddPicker(QFrame):
         from sprigcast.app import icons
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search")
+        self.search.setPlaceholderText(tr("Search"))
         self.search.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.search.textChanged.connect(self._narrow)
         self.search.returnPressed.connect(self._first)
@@ -493,7 +494,7 @@ class AddPicker(QFrame):
             group = KIND_GROUPS.get(info.kind, "More") if media == "video" else "Sound"
             grouped.setdefault(group, []).append(info)
         for group in [g for g in (*GROUP_ORDER, "Sound") if g in grouped]:
-            heading = QLabel(group)
+            heading = QLabel(tr(group))
             col.addWidget(heading)
             grid = QGridLayout()
             grid.setSpacing(8)
@@ -513,7 +514,7 @@ class AddPicker(QFrame):
                 tile.setProperty("words", f"{info.label} {OLD_LABELS.get(info.kind, '')} {group}".lower())
                 if media == "video" and info.kind in used:
                     tile.setEnabled(False)
-                    tile.setToolTip("Already added")
+                    tile.setToolTip(tr("Already added"))
                 tile.clicked.connect(lambda _=False, kind=info.kind: self._pick(kind))
                 grid.addWidget(tile, n // 4, n % 4)
                 buttons.append(tile)
@@ -725,7 +726,7 @@ class BeforeAfter(QWidget):
         self.setFixedHeight(self.HEIGHT)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.SizeHorCursor)
-        self.setAccessibleName("Before and after")
+        self.setAccessibleName(tr("Before and after"))
         self.bridge = _Grabbed()
         self.bridge.got.connect(self._take)
         self.timer = QTimer(self)
@@ -826,7 +827,7 @@ class BeforeAfter(QWidget):
                 p.restore()
         if self.before is None and self.after is None:
             p.setPen(QColor(theme.MUTED))
-            p.drawText(box, Qt.AlignmentFlag.AlignCenter, "No picture yet")
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, tr("No picture yet"))
         # the split, its round handle, and the two chips
         p.setPen(QPen(QColor(theme.TEXT_BRIGHT), 2))
         p.drawLine(QPointF(split_x, box.top()), QPointF(split_x, box.bottom()))
@@ -845,7 +846,7 @@ class BeforeAfter(QWidget):
             p.setBrush(QColor(0, 0, 0, 150))
             p.drawRoundedRect(chip, 13, 13)
             p.setPen(QColor(theme.TEXT_BRIGHT))
-            p.drawText(chip, Qt.AlignmentFlag.AlignCenter, text)
+            p.drawText(chip, Qt.AlignmentFlag.AlignCenter, tr(text))
         p.end()
 
     def _move_split(self, x: float) -> None:
@@ -957,7 +958,7 @@ class SoundView(QWidget):
         self.preview = preview
         self.selected = selected
         self.setFixedHeight(self.HEIGHT)
-        self.setAccessibleName("Sound before and after")
+        self.setAccessibleName(tr("Sound before and after"))
         self._held = [DB_LOW, DB_LOW]  # meter peaks, falling slowly
         self.panel = QWidget(self)
         self.panel.setFixedHeight(self.PANEL_HEIGHT)
@@ -965,16 +966,16 @@ class SoundView(QWidget):
         self.meters = QWidget(self)
         self.meters.setFixedHeight(40)
         self.meters.paintEvent = self._paint_meters  # type: ignore[method-assign]
-        listen = QLabel("Listen")
+        listen = QLabel(tr("Listen"))
         listen.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 600;")
         self.listen_buttons: dict[str, QPushButton] = {}
         switch_row = QHBoxLayout()
         switch_row.setSpacing(0)
         for mode, text in (("off", "Off"), ("before", "Before"), ("after", "After")):
-            b = QPushButton(text)
+            b = QPushButton(tr(text))
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setAccessibleName(f"Listen {text.lower()}" if mode != "off" else "Listen off")
+            b.setAccessibleName((tr("Listen {value}", value=text.lower()) if mode != "off" else tr("Listen off")))
             first, last = mode == "off", mode == "after"
             radius = f"border-top-left-radius: {15 if first else 0}px; border-bottom-left-radius: {15 if first else 0}px;" \
                      f" border-top-right-radius: {15 if last else 0}px; border-bottom-right-radius: {15 if last else 0}px;"
@@ -1069,7 +1070,7 @@ class SoundView(QWidget):
             p.drawEllipse(QPointF(chip.left() + 15, chip.center().y()), 4, 4)
             text_box = chip.adjusted(14, 0, 0, 0)
         p.setPen(QColor(theme.TEXT_BRIGHT))
-        p.drawText(text_box, Qt.AlignmentFlag.AlignCenter, text)
+        p.drawText(text_box, Qt.AlignmentFlag.AlignCenter, tr(text))
         return chip
 
     def _paint_panel(self, event) -> None:
@@ -1150,7 +1151,7 @@ class SoundView(QWidget):
         p.setFont(small)
         for label, frac in (("100 Hz", 0.093), ("1 kHz", 0.47), ("10 kHz", 0.85)):
             p.drawText(QRectF(box.left() + frac * box.width() - 30, box.bottom() - 16, 60, 16),
-                       Qt.AlignmentFlag.AlignCenter, label)
+                       Qt.AlignmentFlag.AlignCenter, tr(label))
 
     def _paint_curve(self, p: QPainter, box: QRectF, flt: Filter, levels) -> None:
         side = min(box.width(), box.height())
@@ -1201,8 +1202,8 @@ class SoundView(QWidget):
         small.setPointSizeF(max(7.0, small.pointSizeF() - 1.5))
         p.setFont(small)
         p.drawText(QRectF(area.left(), area.bottom() - 16, area.width() - 4, 16),
-                   Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "In")
-        p.drawText(QRectF(area.left() + 4, area.top(), 40, 16), Qt.AlignmentFlag.AlignLeft, "Out")
+                   Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, tr("In"))
+        p.drawText(QRectF(area.left() + 4, area.top(), 40, 16), Qt.AlignmentFlag.AlignLeft, tr("Out"))
 
     def _paint_meters(self, _event) -> None:
         _before, _after, levels = self.preview.snapshot()
@@ -1221,7 +1222,7 @@ class SoundView(QWidget):
             line = QRectF(box.left(), y, box.width(), box.height() / 2)
             p.setPen(QColor(theme.LABEL))
             p.drawText(QRectF(line.left(), line.top(), label_w, line.height()),
-                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tr(name))
             track = QRectF(line.left() + label_w, line.center().y() - 3, line.width() - label_w - number_w - 8, 6)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.TRACK))
@@ -1237,7 +1238,7 @@ class SoundView(QWidget):
             p.setPen(QColor(theme.TEXT))
             shown = "−∞ dB" if level <= DB_LOW else f"{level:.0f} dB".replace("-", "−")
             p.drawText(QRectF(track.right() + 8, line.top(), number_w, line.height()),
-                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, shown)
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, tr(shown))
         p.end()
 
 
@@ -1290,7 +1291,7 @@ class FiltersDialog(CardWindow):
         picture = grab is not None and self.media == "video"
         sound = self.media == "audio"
         live_sound = sound and hear is not None
-        super().__init__(f"Filters for “{source.name}”", parent,
+        super().__init__(tr("Filters for “{name}”", name=source.name), parent,
                          (920, 640) if picture else (920, 690) if live_sound else (820, 540))
         edge = QColor(theme.ACCENT)
         edge.setAlpha(80)  # a soft green edge, so the window stands off whatever is behind it
@@ -1337,14 +1338,14 @@ class FiltersDialog(CardWindow):
         from sprigcast.app.audio_page import _pick_style
 
         # Header: what this is, whose filters, and a close button (a frameless window has no title bar ×).
-        heading = QLabel("Filters")
+        heading = QLabel(tr("Filters"))
         heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 17px; font-weight: 650; background: transparent;")
         whose = QLabel(source.name)
         whose.setStyleSheet(f"color: {theme.MUTED}; font-size: 15px; background: transparent;")
         close = QPushButton()
         close.setIcon(icons.icon("close", theme.MUTED, 18))
-        close.setToolTip("Close")
-        close.setAccessibleName("Close")
+        close.setToolTip(tr("Close"))
+        close.setAccessibleName(tr("Close"))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.setStyleSheet(
             f"QPushButton {{ background: transparent; border: none; border-radius: 15px; min-width: 30px;"
@@ -1383,18 +1384,18 @@ class FiltersDialog(CardWindow):
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._list_menu)
         self._picker: AddPicker | None = None  # made on first use: one less pop-up to build as the window opens
-        self.add_button = add = QPushButton("Add filter")
+        self.add_button = add = QPushButton(tr("Add filter"))
         add.setIcon(icons.icon("plus", theme.TEXT, 16))
         add.setStyleSheet(RAISED_PILL)
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.clicked.connect(self._open_picker)
-        self.empty = QLabel("No filters yet")
+        self.empty = QLabel(tr("No filters yet"))
         self.empty.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)  # Paste into an empty list too
         self.empty.customContextMenuRequested.connect(
             lambda pos: self._list_menu(self.list.viewport().mapFromGlobal(self.empty.mapToGlobal(pos))))
-        self.same = QCheckBox("Same on both canvases")
+        self.same = QCheckBox(tr("Same on both canvases"))
         self.same.setCursor(Qt.CursorShape.PointingHandCursor)
         self.same.setVisible(self.collection is not None or self.canvas_col is not None)
         if self.canvas_col is not None:
@@ -1430,21 +1431,21 @@ class FiltersDialog(CardWindow):
         self.form_area.setFrameShape(QScrollArea.Shape.NoFrame)
         self.form_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.form_area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
-        self.reset_button = QPushButton("Defaults")
+        self.reset_button = QPushButton(tr("Defaults"))
         self.reset_button.setStyleSheet(RAISED_PILL)
-        self.reset_button.setToolTip("Put this filter's settings back to their defaults")
+        self.reset_button.setToolTip(tr("Put this filter's settings back to their defaults"))
         self.reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_button.clicked.connect(self._reset)
-        self.remove_button = QPushButton("Remove")
+        self.remove_button = QPushButton(tr("Remove"))
         self.remove_button.setIcon(icons.icon("trash", theme.TEXT, 15))
         self.remove_button.setStyleSheet(RAISED_PILL)
-        self.remove_button.setToolTip("Remove this filter")
-        self.remove_button.setAccessibleName("Remove the selected filter")
+        self.remove_button.setToolTip(tr("Remove this filter"))
+        self.remove_button.setAccessibleName(tr("Remove the selected filter"))
         self.remove_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove_button.clicked.connect(self._remove)
-        self.save_look_button = QPushButton("Save as look…")
+        self.save_look_button = QPushButton(tr("Save as look…"))
         self.save_look_button.setStyleSheet(RAISED_PILL)
-        self.save_look_button.setToolTip("Save these color settings as a .cube LUT you can use anywhere")
+        self.save_look_button.setToolTip(tr("Save these color settings as a .cube LUT you can use anywhere"))
         self.save_look_button.clicked.connect(self._save_look)
         self.save_look_button.hide()
         self.settings_box = card = QWidget()  # the right side: picture, name, settings, buttons
@@ -1493,13 +1494,13 @@ class FiltersDialog(CardWindow):
         root.setSpacing(16)
         root.addLayout(header)
         root.addLayout(body, 1)
-        self.apply_button = QPushButton("Apply")
+        self.apply_button = QPushButton(tr("Apply"))
         self.apply_button.setStyleSheet(theme.PRIMARY_STYLE)
         self.apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self.apply)
         if self.preview_first:
-            cancel = QPushButton("Cancel")
+            cancel = QPushButton(tr("Cancel"))
             cancel.setStyleSheet(RAISED_PILL)
             cancel.setCursor(Qt.CursorShape.PointingHandCursor)
             cancel.clicked.connect(self.reject)
@@ -1566,7 +1567,7 @@ class FiltersDialog(CardWindow):
             item.setData(Qt.ItemDataRole.UserRole + 1, flt.kind)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if flt.enabled else Qt.CheckState.Unchecked)
-            item.setToolTip("Drag to reorder" if self.media == "audio" else "")
+            item.setToolTip((tr("Drag to reorder") if self.media == "audio" else ""))
             self.list.addItem(item)
         self.list.blockSignals(False)
         self.empty.setVisible(not shown)
@@ -1617,7 +1618,7 @@ class FiltersDialog(CardWindow):
         flt = self._current()
         if flt is None:
             return False
-        text, ok = popups.ask_text(self, "Rename filter", "Filter name", shown_name(flt.kind, flt.name), "Rename")
+        text, ok = popups.ask_text(self, tr("Rename filter"), tr("Filter name"), shown_name(flt.kind, flt.name), "Rename")
         text = text.strip()
         if not ok or not text or text == shown_name(flt.kind, flt.name):
             return False
@@ -1658,7 +1659,7 @@ class FiltersDialog(CardWindow):
         menu = QMenu(self)
 
         def entry(text: str, keys: str, slot) -> None:
-            action = menu.addAction(text)
+            action = menu.addAction(tr(text))
             action.setShortcut(QKeySequence(keys))
             action.setShortcutVisibleInContextMenu(True)
             action.triggered.connect(lambda _=False: slot())
@@ -1700,7 +1701,7 @@ class FiltersDialog(CardWindow):
 
     def _set_title(self, text: str) -> None:
         """The picked filter's name (and a plugin's note), over its settings."""
-        self.title.setText(text)
+        self.title.setText(tr(text))
 
     def _dragged(self, *_args) -> None:
         """A filter was dragged to a new place: the list's order is the new order (the other kind keeps its
@@ -1758,7 +1759,7 @@ class FiltersDialog(CardWindow):
             else:
                 from sprigcast.app.empty import EmptyState
 
-                empty = EmptyState("Add a filter to start")
+                empty = EmptyState(tr("Add a filter to start"))
             self.form_area.setWidget(empty)
             self.form = None
             return
@@ -1767,7 +1768,7 @@ class FiltersDialog(CardWindow):
         self._set_title(info.label if info else flt.kind)
         self._show_status()
         if info is None:
-            self.form_area.setWidget(QLabel(f"The {flt.kind!r} filter comes from a plugin that isn't loaded."))
+            self.form_area.setWidget(QLabel(tr("The {kind} filter comes from a plugin that isn't loaded.", kind=repr(flt.kind))))
             self.form = None
             return
         fields = fields_for(flt.kind, flt.settings)
@@ -1812,8 +1813,8 @@ class FiltersDialog(CardWindow):
 
             folder = looks_folder()
             folder.mkdir(parents=True, exist_ok=True)
-            path, _ = QFileDialog.getSaveFileName(self, "Save as look", str(folder / f"{self.source.name} look.cube"),
-                                                  "LUT (*.cube)")
+            path, _ = QFileDialog.getSaveFileName(self, tr("Save as look"), str(folder / f"{self.source.name} look.cube"),
+                                                  tr("LUT (*.cube)"))
             if not path:
                 return None
         if not path.lower().endswith(".cube"):

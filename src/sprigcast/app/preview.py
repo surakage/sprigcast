@@ -17,6 +17,7 @@ from sprigcast.app import safe_zones, theme
 from sprigcast.app.terms import PART, a
 from sprigcast.core import edit
 from sprigcast.core.scene import Scene, SceneItem
+from sprigcast.core.lang import tr
 
 HANDLE_PX = 8  # handle size on screen
 ZOOM_MIN, ZOOM_MAX = 0.25, 8.0  # Build canvas zoom, 1 = fits
@@ -301,7 +302,7 @@ class Preview(QWidget):
             p.fillRect(rect, QColor("#000000"))
             p.setPen(QColor(theme.MUTED))
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                       "Preview off" if self.paused else self.empty_text)
+                       (tr("Preview off") if self.paused else tr(self.empty_text)))
         else:
             if self.transparent:
                 self._paint_checker(p, rect)
@@ -323,14 +324,14 @@ class Preview(QWidget):
                 p.setBrush(QColor(0, 0, 0, 150))
                 p.drawRoundedRect(chip, 11, 11)
                 p.setPen(QColor(theme.TEXT))
-                p.drawText(chip, Qt.AlignmentFlag.AlignCenter, text)
+                p.drawText(chip, Qt.AlignmentFlag.AlignCenter, tr(text))
                 p.restore()
         elif self.live_look:  # the title starts where the canvas does, and never runs past it
             left = max(8.0, rect.x() + 2)
             label = p.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, int(max(60.0, rect.width() - 4)))
-            p.drawText(int(left), 17, label)
+            p.drawText(int(left), 17, tr(label))
         else:
-            p.drawText(8, 17, label)
+            p.drawText(8, 17, tr(label))
         if self.live_look:
             if self.ring:
                 p.setPen(QPen(QColor(self.ring), 2))
@@ -374,7 +375,7 @@ class Preview(QWidget):
                 p.drawRoundedRect(rect.adjusted(2, 2, -2, -2), 12, 12)
             text = {"out": "−", "in": "+"}.get(key, ("Fit" if self.zoom_locked else f"{self.pixel_scale() * 100:.0f}%"))
             p.setPen(QColor(theme.TEXT if key != "fit" or self.zoom != 1.0 else theme.MUTED))
-            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, tr(text))
         p.restore()
 
     def _scaling_menu(self, at, above: bool = True) -> None:
@@ -383,24 +384,24 @@ class Preview(QWidget):
 
         menu = QMenu(self)
         aw, ah = self.aspect
-        fit = menu.addAction("Fit to window")
+        fit = menu.addAction(tr("Fit to window"))
         fit.setCheckable(True)
         fit.setChecked(self.zoom == 1.0 and self.pan.isNull() and not self.zoom_locked)
         fit.triggered.connect(lambda: (self.set_zoom_locked(False), self.fit_view()))
-        lock = menu.addAction("Fit and lock")
+        lock = menu.addAction(tr("Fit and lock"))
         lock.setCheckable(True)
         lock.setChecked(self.zoom_locked)
         lock.triggered.connect(lambda on: self.set_zoom_locked(on))
         menu.addSeparator()
-        real = menu.addAction(f"Canvas ({aw} x {ah})")
+        real = menu.addAction(tr("Canvas ({aw} x {ah})", aw=aw, ah=ah))
         real.triggered.connect(lambda: (self.set_zoom_locked(False), self.set_pixel_scale(1.0)))
         out = self.output_size() if callable(self.output_size) else None
         if out and tuple(out) != (aw, ah):
-            action = menu.addAction(f"Output ({out[0]} x {out[1]})")
+            action = menu.addAction(tr("Output ({value} x {value2})", value=out[0], value2=out[1]))
             action.triggered.connect(lambda: (self.set_zoom_locked(False), self.set_pixel_scale(out[0] / aw)))
         menu.addSeparator()
-        menu.addAction("Zoom in\tCtrl+=").triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
-        menu.addAction("Zoom out\tCtrl+-").triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(0.8)))
+        menu.addAction(tr("Zoom in\tCtrl+=")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
+        menu.addAction(tr("Zoom out\tCtrl+-")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(0.8)))
         menu.exec(at - QPoint(0, menu.sizeHint().height() + 6) if above else at)
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
         self.zoom_changed.emit()
@@ -457,7 +458,7 @@ class Preview(QWidget):
         icons.paint_icon(p, QRectF(card.center().x() - 11, card.y() + 16, 22, 22), "sprig", theme.ACCENT)
         p.setFont(big)
         p.setPen(QColor(theme.TEXT_BRIGHT))
-        p.drawText(QRectF(card.x() + 12, card.y() + 44, card.width() - 24, 24), Qt.AlignmentFlag.AlignCenter, title)
+        p.drawText(QRectF(card.x() + 12, card.y() + 44, card.width() - 24, 24), Qt.AlignmentFlag.AlignCenter, tr(title))
         p.setFont(small)
         p.setPen(QColor(theme.MUTED))
         p.drawText(QRectF(card.x() + 12, card.y() + 70, card.width() - 24, 22), Qt.AlignmentFlag.AlignCenter,
@@ -497,7 +498,7 @@ class Preview(QWidget):
                     p.setFont(font)
                     p.drawText(QRectF(box.left() + 4, top + mark + 4, box.width() - 8, text_h),
                                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
-                               f"Browser · {size[0]}×{size[1]}\nAdd a link in Sources")
+                               tr("Browser · {value}×{value2}\nAdd a link in Sources", value=size[0], value2=size[1]))
             p.restore()
 
     def _paint_safe_zones(self, p: QPainter) -> None:
@@ -519,7 +520,7 @@ class Preview(QWidget):
             if box.width() > 40 and box.height() > 12:
                 p.setPen(QColor(255, 220, 235))
                 p.drawText(box.adjusted(3, 2, -3, -2), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
-                           | Qt.TextFlag.TextWordWrap, label)
+                           | Qt.TextFlag.TextWordWrap, tr(label))
         clear = safe_zones.clear_area(self.safe_zones, w, h)
         if clear is not None:
             x, y, cw, ch = clear
@@ -951,7 +952,7 @@ class Preview(QWidget):
                 self.setCursor(shapes[corner])
                 tip = "Drag to resize · hold Alt to crop · Shift flips aspect lock"
                 if self.toolTip() != tip:
-                    self.setToolTip(tip)
+                    self.setToolTip(tr(tip))
                 return
         index = edit.hit_test(self.scene.items, self.sizes, point)
         if index is not None:
@@ -961,4 +962,4 @@ class Preview(QWidget):
         name = self.part_names.get(self.scene.items[index].source) if index is not None else None
         hint = f"{name}: {a(PART)}. Double-click to edit it here." if name and self.inner is None else ""
         if hint != self.toolTip():
-            self.setToolTip(hint)
+            self.setToolTip(tr(hint))

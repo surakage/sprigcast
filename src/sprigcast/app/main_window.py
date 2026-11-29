@@ -170,6 +170,7 @@ from sprigcast.sources.audio import list_audio_devices
 from sprigcast.sources.camera import is_capture_card, list_cameras
 from sprigcast.sources.media import file_filter as media_file_filter, is_sound_file
 from sprigcast.sources.win32_enum import list_monitors, list_windows
+from sprigcast.core.lang import tr
 
 REACH_EVERY_MS = 300_000  # offline on Live: how often each place's server is tried (output/preflight.py)
 LEARNED_AFTER = 5  # sessions before Build's hints stop showing
@@ -246,8 +247,8 @@ def _toolbar(*entries) -> QWidget:
             continue
         text, tip, target = entry
         b = QToolButton()
-        b.setText(text)
-        b.setToolTip(tip)
+        b.setText(tr(text))
+        b.setToolTip(tr(tip))
         b.setAutoRaise(True)
         b.setMinimumSize(30, 28)
         if len(text) <= 2:  # symbol buttons (+ − ⚙ ▲ ▼) read better a bit larger
@@ -266,7 +267,7 @@ def _toolbar(*entries) -> QWidget:
 
 
 def _button(text: str, slot) -> QPushButton:
-    b = FitButton(text)
+    b = FitButton(tr(text))
     b.clicked.connect(slot)
     return b
 
@@ -571,8 +572,7 @@ class MainWindow(QMainWindow):
         for canvas in collection.canvases:
             self.canvas_tabs.addTab(canvas_tab_text(canvas))
             self.canvas_tabs.setTabToolTip(self.canvas_tabs.count() - 1,
-                                           f"Build the {canvas.id} {SHOWS} ({canvas.width}×{canvas.height}). "
-                                           f"Sound and {PARTS} are shared by both shapes.")
+                                           tr("Build the {id} {SHOWS} ({width}×{height}). Sound and {PARTS} are shared by both shapes.", id=canvas.id, SHOWS=SHOWS, width=canvas.width, height=canvas.height, PARTS=PARTS))
         self.canvas_tabs.setCurrentIndex(canvas_ids.index(self.build_canvas))
         self.canvas_tabs.currentChanged.connect(self._on_canvas_tab)
         canvas_page = QWidget()
@@ -585,8 +585,8 @@ class MainWindow(QMainWindow):
         tabs_row.addStretch(1)
         # Safe zones: where TikTok / Shorts / Reels draw their own buttons over a vertical stream.
         self.safe_zone_button = QToolButton()
-        self.safe_zone_button.setToolTip("Show where TikTok, YouTube Shorts and Reels put their buttons and captions, "
-                                         "so faces and text stay clear of them. Approximate; not on the stream.")
+        self.safe_zone_button.setToolTip(tr("Show where TikTok, YouTube Shorts and Reels put their buttons and captions, "
+                                         "so faces and text stay clear of them. Approximate; not on the stream."))
         self.safe_zone_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         zone_menu = QMenu(self)
         zone_group = QActionGroup(self)
@@ -595,7 +595,7 @@ class MainWindow(QMainWindow):
         if saved_zone not in safe_zones.CHOICES:
             saved_zone = safe_zones.ALL
         for choice in safe_zones.CHOICES:
-            action = zone_menu.addAction(choice)
+            action = zone_menu.addAction(tr(choice))
             action.setCheckable(True)
             action.setChecked(choice == saved_zone)
             zone_group.addAction(action)
@@ -616,10 +616,10 @@ class MainWindow(QMainWindow):
         self.center.currentChanged.connect(lambda _i: self._zoom_moved())
         # Build's screen (build_stage.py) holds the canvases; Live's screen is added by _build_live_stage.
         self.new_menu = QMenu(self)
-        self.new_menu.addAction(f"New {SHOW}…").triggered.connect(lambda: self._add_scene())
-        self.new_menu.addAction("New folder…").triggered.connect(lambda: self._add_folder())
-        self.new_menu.addAction(f"New {PART}…").triggered.connect(lambda: self._add_part())
-        self.new_menu.addAction(f"New {PART} folder…").triggered.connect(lambda: self._add_folder(holds="part"))
+        self.new_menu.addAction(tr("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
+        self.new_menu.addAction(tr("New folder…")).triggered.connect(lambda: self._add_folder())
+        self.new_menu.addAction(tr("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+        self.new_menu.addAction(tr("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
         self.scene_tree = LibraryTree()  # every bloom and sprig, on Build's left (app/library.py)
         self.library = Library(self.scene_tree)
         self.build_bar = BuildBar()
@@ -654,13 +654,13 @@ class MainWindow(QMainWindow):
         self._last_stats = None
         self.peak_watch = doctor.PeakWatch()
         self._last_levels: tuple[float, dict] = (0.0, {})  # (when, {sound id: (peak, rms)}): Settings meters
-        self.status = QLabel("Starting renderer…")
+        self.status = QLabel(tr("Starting renderer…"))
         self.meter = ResourceMeter(gpu=not os.environ.get("SPRIGCAST_NO_GPU_METER"))
         self._warned_ram = False
         self.meter_label = QLabel("")
         self._meter_tip = ("What SprigCast uses right now: its share of the whole CPU, its memory, "
                            "and how busy the graphics card is (all apps)")
-        self.meter_label.setToolTip(self._meter_tip)
+        self.meter_label.setToolTip(tr(self._meter_tip))
         self.stats_strip = StatsStrip(self.status, self.meter_label, self.stats_panel)
         self.stats_strip.on_open = self._refresh_stats_panel
         self.statusBar().addPermanentWidget(self.stats_strip)
@@ -773,11 +773,11 @@ class MainWindow(QMainWindow):
         self.scene_tree.itemExpanded.connect(lambda item: self._folder_expanded(item, True))
         self.scene_tree.itemCollapsed.connect(lambda item: self._folder_expanded(item, False))
         add_menu = QMenu(self)
-        add_menu.addAction(f"New {SHOW}…").triggered.connect(self._add_scene)
-        add_menu.addAction("New folder…").triggered.connect(self._add_folder)
-        add_menu.addAction(f"New {PART}…").triggered.connect(self._add_part)
+        add_menu.addAction(tr("New {SHOW}…", SHOW=SHOW)).triggered.connect(self._add_scene)
+        add_menu.addAction(tr("New folder…")).triggered.connect(self._add_folder)
+        add_menu.addAction(tr("New {PART}…", PART=PART)).triggered.connect(self._add_part)
         add_menu.addSeparator()
-        add_menu.addAction("Starter kit…").triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
+        add_menu.addAction(tr("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
         bar = _toolbar(
             ("+", f"Add {a(SHOW)} (a scene you switch to on air) or {a(PART)} (a reusable piece for {SHOWS})", add_menu),
             ("−", "Remove the selected scene", self._remove_scene),
@@ -788,7 +788,7 @@ class MainWindow(QMainWindow):
         self.link_menu = QMenu(self)
         self.link_menu.aboutToShow.connect(lambda: self._fill_link_menu(self.link_menu))
         self.link_button = QToolButton()
-        self.link_button.setText("Link")
+        self.link_button.setText(tr("Link"))
         self.link_button.setIcon(icons.icon("swap", theme.LABEL, 16))
         self.link_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.link_button.setAutoRaise(True)
@@ -800,10 +800,10 @@ class MainWindow(QMainWindow):
 
     def _fill_add_sound_menu(self, menu: QMenu) -> None:
         """+ beside Sound (under the canvas): A to Z."""
-        self._fill_app_sound_menu(menu.addMenu("Application Audio"))  # the names + Add uses (user, 2026-11-20)
-        menu.addAction("Audio File…").triggered.connect(lambda: self._add_media(sound=True))
-        menu.addAction("Audio Input…").triggered.connect(lambda: self._add_audio("audio_input"))
-        menu.addAction("Audio Output…").triggered.connect(lambda: self._add_audio("audio_output"))
+        self._fill_app_sound_menu(menu.addMenu(tr("Application Audio")))  # the names + Add uses (user, 2026-11-20)
+        menu.addAction(tr("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
+        menu.addAction(tr("Audio Input…")).triggered.connect(lambda: self._add_audio("audio_input"))
+        menu.addAction(tr("Audio Output…")).triggered.connect(lambda: self._add_audio("audio_output"))
 
     def _sound_strip_menu(self, source_id: str | None, at) -> None:
         """Right-click a sound strip (or the + beside Sound)."""
@@ -822,14 +822,14 @@ class MainWindow(QMainWindow):
         if key == SOUND_ROOT:
             self._fill_add_sound_menu(menu)
         elif key == PART_ROOT:
-            menu.addAction(f"New {PART}…").triggered.connect(lambda: self._add_part())
-            menu.addAction(f"New {PART} folder…").triggered.connect(lambda: self._add_folder(holds="part"))
+            menu.addAction(tr("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+            menu.addAction(tr("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
         else:
-            menu.addAction(f"New {SHOW}…").triggered.connect(lambda: self._add_scene())
-            menu.addAction(f"New {SHOW} folder…").triggered.connect(lambda: self._add_folder())
+            menu.addAction(tr("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
+            menu.addAction(tr("New {SHOW} folder…", SHOW=SHOW)).triggered.connect(lambda: self._add_folder())
             menu.addSeparator()
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
-            menu.addAction("Starter kit…").triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
+            menu.addAction(tr("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(QCursor.pos())
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
@@ -838,8 +838,8 @@ class MainWindow(QMainWindow):
         from sprigcast.sources.app_audio import SOUND_TYPES
 
         for kind in SOUND_TYPES:
-            action = menu.addAction(literal(kind.name))
-            action.setToolTip(kind.hint)
+            action = menu.addAction(literal(tr(kind.name)))
+            action.setToolTip(tr(kind.hint))
             action.triggered.connect(lambda _=False, k=kind.key: self._add_app_sound(k))
 
     def _build_chat_panel(self) -> None:
@@ -906,12 +906,12 @@ class MainWindow(QMainWindow):
 
         card = self.live_stage.transitions_card
         title = QHBoxLayout()
-        title.addWidget(heading("Transitions"), 1)
+        title.addWidget(heading(tr("Transitions")), 1)
         gear = QPushButton()
         gear.setIcon(icons.icon("gear", theme.MUTED, 16))
         gear.setStyleSheet(theme.LINK_STYLE)
         gear.setCursor(Qt.CursorShape.PointingHandCursor)
-        gear.setToolTip("Direction, edge, wipe image, stinger clips and sound")
+        gear.setToolTip(tr("Direction, edge, wipe image, stinger clips and sound"))
         gear.clicked.connect(lambda: self.live_transitions.open_settings())
         title.addWidget(gear)
         card.layout().addLayout(title)
@@ -932,7 +932,7 @@ class MainWindow(QMainWindow):
 
         chip = getattr(getattr(self, "live_panel", None), "transition_chip", None)
         if chip is not None:
-            chip.setText(f"{summary(self.collection.transition)}  ▾")
+            chip.setText(tr("{value}  ▾", value=summary(self.collection.transition)))
 
     def _build_transition_menu(self) -> None:
         """The Live chip's menu: pick a transition in one click, or open the panel for its settings."""
@@ -944,12 +944,12 @@ class MainWindow(QMainWindow):
         menu = QMenu(chip)
         picks = {}
         for kind, label, tip in KINDS:
-            action = menu.addAction(label, lambda k=kind: self.transitions_panel.set_kind(k))
-            action.setToolTip(tip)
+            action = menu.addAction(tr(label), lambda k=kind: self.transitions_panel.set_kind(k))
+            action.setToolTip(tr(tip))
             action.setCheckable(True)
             picks[kind] = action
         menu.addSeparator()
-        menu.addAction("Settings…", self._show_transitions_panel)
+        menu.addAction(tr("Settings…"), self._show_transitions_panel)
         menu.aboutToShow.connect(lambda: [a.setChecked(k == self.collection.transition.kind) for k, a in picks.items()])
         chip.setMenu(menu)
         self._show_transition_chip()
@@ -1026,16 +1026,16 @@ class MainWindow(QMainWindow):
         self.source_list.setStyleSheet(
             "#insideList { background: transparent; border: none; }"
             "#insideList::item, #insideList::item:hover, #insideList::item:selected { background: transparent; }")
-        add = self.add_button = QPushButton("+ Add")  # (the tour points at it)
+        add = self.add_button = QPushButton(tr("+ Add"))  # (the tour points at it)
         add.setStyleSheet(theme.SMALL_PILL_STYLE)
         add.setCursor(Qt.CursorShape.PointingHandCursor)
-        add.setToolTip("Add a camera, screen, window, image, text, sound or sprig")
+        add.setToolTip(tr("Add a camera, screen, window, image, text, sound or sprig"))
         add.setMenu(self.add_source_menu)
         self.build_stage.add_slot.addWidget(add)
         self.build_stage.left.addWidget(self.source_list, 1)
         from sprigcast.app.empty import EmptyState
 
-        self.inside_empty = EmptyState("Nothing here yet. Add a camera, screen, text or sprig.", "+ Add something",
+        self.inside_empty = EmptyState(tr("Nothing here yet. Add a camera, screen, text or sprig."), tr("+ Add something"),
                                        lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8)
         self.inside_empty.hide()
         self.build_stage.left.addWidget(self.inside_empty)
@@ -1046,7 +1046,7 @@ class MainWindow(QMainWindow):
         self._fill_sprig_picks(menu, parts)
         if menu.actions():
             menu.addSeparator()
-        menu.addAction(f"New {PART}…").triggered.connect(lambda: self._add_part())
+        menu.addAction(tr("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
 
     def _fill_sprig_picks(self, menu: QMenu, parts: list[Scene]) -> None:
         """The sprigs made for the shape you're editing (user, 2026-11-20: Horizontal lists only horizontal
@@ -1083,7 +1083,7 @@ class MainWindow(QMainWindow):
         parts_menu = menu.addMenu(icons.icon("sprig", theme.ACCENT), cap(PART))
         self._fill_sprig_picks(parts_menu, parts)
         if not parts_menu.actions():
-            parts_menu.addAction(f"No {PARTS} yet: + beside {cap(PARTS)} on the left").setEnabled(False)
+            parts_menu.addAction(tr("No {PARTS} yet: + beside {value} on the left", PARTS=PARTS, value=cap(PARTS))).setEnabled(False)
         menu.addSeparator()
 
         def mirrors(sub: QMenu) -> None:
@@ -1095,7 +1095,7 @@ class MainWindow(QMainWindow):
                 sub.addAction(literal(config.name)).triggered.connect(
                     lambda _=False, sid=config.id: self._add_mirror(sid))
             if not seen:
-                sub.addAction("Nothing to mirror yet").setEnabled(False)
+                sub.addAction(tr("Nothing to mirror yet")).setEnabled(False)
 
         # A to Z (sprigs stay on top: they're SprigCast's own). Each kind opens to New… (adds the leaf and opens
         # its picker straight away) and the leaves of that kind you already have (user, 2026-11-20, from a
@@ -1107,7 +1107,7 @@ class MainWindow(QMainWindow):
         entries = [(label, kind) for label, kind in BLANK_KINDS.items()
                    if kind not in self.AUDIO_KINDS and kind != "media:sound"] + [("Mirror", None)]
         for label, kind in sorted(entries, key=lambda e: e[0].lower()):
-            sub = menu.addMenu(label)
+            sub = menu.addMenu(tr(label))
             sub.setToolTipsVisible(True)
             sub.menuAction().setToolTip(BLANK_TIPS.get(label, ""))
             if kind is None:
@@ -1118,7 +1118,7 @@ class MainWindow(QMainWindow):
                 sub.aboutToShow.connect(lambda s=sub, k=kind, n=label: (s.clear(), self._fill_add_kind_menu(s, k, n)))
         menu.setToolTipsVisible(True)
         menu.addSeparator()
-        plugins = menu.addMenu(icons.icon("plug", theme.TEXT, 16), "Plugins")
+        plugins = menu.addMenu(icons.icon("plug", theme.TEXT, 16), tr("Plugins"))
         self.more_menu = plugins
         plugins.aboutToShow.connect(self._fill_more_menu)  # store plugins can arrive while SprigCast runs
         self._fill_more_menu()
@@ -1161,7 +1161,7 @@ class MainWindow(QMainWindow):
             self._fill_projector_menu(self._pop_out_menu(menu), canvas_id)
             if self.mode != "live":
                 self._snap_menu(menu)
-                menu.addAction("Canvas size and frame rate…").triggered.connect(
+                menu.addAction(tr("Canvas size and frame rate…")).triggered.connect(
                     lambda: QTimer.singleShot(0, self, lambda: self._open_settings("Video")))  # once the menu is gone
         return menu
 
@@ -1172,15 +1172,15 @@ class MainWindow(QMainWindow):
         from sprigcast.app.preview import snap_settings
 
         now = snap_settings()
-        snap = menu.addMenu("Snapping")
+        snap = menu.addMenu(tr("Snapping"))
         snap.setToolTipsVisible(True)
 
         def tick(label: str, key: str, on: bool, tip: str = "") -> None:
-            act = snap.addAction(label)
+            act = snap.addAction(tr(label))
             act.setCheckable(True)
             act.setChecked(on)
             if tip:
-                act.setToolTip(tip)
+                act.setToolTip(tr(tip))
             act.toggled.connect(lambda checked, k=key: QSettings().setValue(k, checked))
 
         tick("Snap", "editing/snap", now["enabled"], "Hold Ctrl while dragging to place a source without snapping")
@@ -1189,9 +1189,9 @@ class MainWindow(QMainWindow):
         tick("To other sources", "editing/snap_sources", now["sources"])
         tick("To the center", "editing/snap_center", now["center"])
         snap.addSeparator()
-        reach = snap.addMenu("Sensitivity")
+        reach = snap.addMenu(tr("Sensitivity"))
         for px in self.SNAP_DISTANCES:
-            act = reach.addAction(f"{px} px")
+            act = reach.addAction(tr("{px} px", px=px))
             act.setCheckable(True)
             act.setChecked(abs(now["distance"] - px) < 0.5)
             act.triggered.connect(lambda _=False, v=px: QSettings().setValue("editing/snap_distance", float(v)))
@@ -1206,22 +1206,22 @@ class MainWindow(QMainWindow):
         self._fill_projector_menu(self._pop_out_menu(menu), canvas_id)
         preview = self.previews.get(canvas_id)
         if preview is not None and preview.zoom > 1.0:
-            menu.addAction("Fit to view  (Ctrl+0)").triggered.connect(preview.fit_view)
+            menu.addAction(tr("Fit to view  (Ctrl+0)")).triggered.connect(preview.fit_view)
         if canvas is not None and canvas.height > canvas.width:  # the vertical apps' buttons and captions
             menu.addSeparator()
-            zones = menu.addMenu(icons.icon("panel", theme.MUTED), "Safe zones")
-            zones.setToolTip("Where TikTok, Shorts and Reels draw over your stream (only you see these)")
+            zones = menu.addMenu(icons.icon("panel", theme.MUTED), tr("Safe zones"))
+            zones.setToolTip(tr("Where TikTok, Shorts and Reels draw over your stream (only you see these)"))
             current = QSettings().value("live/safe_zones", "Off")
             for choice in safe_zones.CHOICES:
-                act = zones.addAction(choice)
+                act = zones.addAction(tr(choice))
                 act.setCheckable(True)
                 act.setChecked(choice == current)
                 act.triggered.connect(lambda _=False, c=choice: self._set_live_safe_zones(c))
         menu.addSeparator()
         self._preview_live_menu(menu)
         size = f": {canvas.width}×{canvas.height}, {canvas.fps} fps" if canvas is not None else ""
-        settings = menu.addAction(icons.icon("gear", theme.MUTED), "Canvas…")  # one word: the size was clipped
-        settings.setToolTip(f"Size and frame rate{size} (Settings → Video)")
+        settings = menu.addAction(icons.icon("gear", theme.MUTED), tr("Canvas…"))  # one word: the size was clipped
+        settings.setToolTip(tr("Size and frame rate{size} (Settings → Video)", size=size))
         # Settings opens once the menu has closed, not inside the menu's own loop (CRGPlays, 2026-11-27: the
         # preview's right-click held the window 2 s while Settings came up inside it).
         settings.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: self._open_settings("Video")))
@@ -1254,10 +1254,10 @@ class MainWindow(QMainWindow):
         live (Smooth, Light, Off) is its own setting."""
         from sprigcast.app.settings_window import preview_on
 
-        act = menu.addAction("Preview")  # no icon: its tick shows on or off
+        act = menu.addAction(tr("Preview"))  # no icon: its tick shows on or off
         act.setCheckable(True)
         act.setChecked(preview_on())
-        act.setToolTip("Off leaves more of the graphics card for the stream; Build and projectors keep drawing")
+        act.setToolTip(tr("Off leaves more of the graphics card for the stream; Build and projectors keep drawing"))
         act.toggled.connect(self._set_preview_shown)
         return act
 
@@ -1280,13 +1280,13 @@ class MainWindow(QMainWindow):
         menu.setToolTipsVisible(True)
         for i, screen in enumerate(QGuiApplication.screens()):
             act = menu.addAction(icons.icon("monitor", theme.MUTED), screen_label(i, screen))
-            act.setToolTip("Fills that screen. Press Esc to close it.")
+            act.setToolTip(tr("Fills that screen. Press Esc to close it."))
             act.triggered.connect(lambda _=False, sc=screen: self.open_projector(canvas_id, sc, kind, ref))
-        menu.addAction(icons.icon("panel", theme.MUTED), "In a window").triggered.connect(
+        menu.addAction(icons.icon("panel", theme.MUTED), tr("In a window")).triggered.connect(
             lambda: self.open_projector(canvas_id, None, kind, ref))
         if any(p.target == target for p in self.projectors):
             menu.addSeparator()
-            menu.addAction("Close projectors").triggered.connect(
+            menu.addAction(tr("Close projectors")).triggered.connect(
                 lambda: [p.close() for p in list(self.projectors) if p.target == target])
 
     def _live_bloom_menu(self, menu: QMenu, scene_id: str) -> None:
@@ -1298,11 +1298,11 @@ class MainWindow(QMainWindow):
         scene = next((sc for sc in self.collection.scenes if sc.id == scene_id), None)
         if scene is None:
             return
-        into = menu.addMenu(icons.icon("leaf", theme.MUTED), "Comes in with")
+        into = menu.addMenu(icons.icon("leaf", theme.MUTED), tr("Comes in with"))
         into.setToolTipsVisible(True)
         rule = next((r for r in self.collection.transition_rules
                      if r.from_scene == ANY and r.to_scene == scene_id), None)
-        usual = into.addAction(f"Usual ({self.collection.transition.kind.capitalize()})")
+        usual = into.addAction(tr("Usual ({value})", value=self.collection.transition.kind.capitalize()))
         usual.setCheckable(True)
         usual.setChecked(rule is None)
         usual.triggered.connect(lambda: self._bloom_transition(scene_id, None))
@@ -1310,22 +1310,22 @@ class MainWindow(QMainWindow):
         for kind, label, tip in KINDS:
             if kind == "stinger":  # needs a clip: set it up in the rules
                 continue
-            act = into.addAction(label)
-            act.setToolTip(tip)
+            act = into.addAction(tr(label))
+            act.setToolTip(tr(tip))
             act.setCheckable(True)
             act.setChecked(rule is not None and rule.transition.kind == kind)
             act.triggered.connect(lambda _=False, k=kind: self._bloom_transition(scene_id, k))
         into.addSeparator()
         more = getattr(self, "live_transitions", None)
         if more is not None:
-            into.addAction("More, like a stinger…").triggered.connect(more.open_rules)
-        shot = menu.addAction(icons.icon("camera", theme.MUTED), "Save screenshot")
-        shot.setToolTip("A PNG of this bloom, on air or not, in your Screenshots folder")
+            into.addAction(tr("More, like a stinger…")).triggered.connect(more.open_rules)
+        shot = menu.addAction(icons.icon("camera", theme.MUTED), tr("Save screenshot"))
+        shot.setToolTip(tr("A PNG of this bloom, on air or not, in your Screenshots folder"))
         shot.triggered.connect(lambda: self._bloom_screenshot(scene_id))
         self._projector_menu(menu, "bloom", scene_id)
         menu.addSeparator()
-        menu.addAction("Rename…").triggered.connect(lambda: self._rename_bloom(scene_id))
-        menu.addAction(icons.icon("key", theme.MUTED), "Set a key…").triggered.connect(
+        menu.addAction(tr("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
+        menu.addAction(icons.icon("key", theme.MUTED), tr("Set a key…")).triggered.connect(
             lambda: self.open_hotkeys())
 
     def _bloom_transition(self, scene_id: str, kind: str | None) -> None:
@@ -1364,9 +1364,9 @@ class MainWindow(QMainWindow):
         finally:
             self.engine.set_view("screenshot", None)
         if path is None:
-            self._say("Couldn't take a screenshot: nothing is drawing.")
+            self._say(tr("Couldn't take a screenshot: nothing is drawing."))
             return
-        self._say(f"Screenshot saved to {path}")
+        self._say(tr("Screenshot saved to {path}", path=path))
         self._tidy_saves()
 
     def _rename_bloom(self, scene_id: str) -> None:
@@ -1374,7 +1374,7 @@ class MainWindow(QMainWindow):
         if scene is None:
             return
         what = cap(SHOW) if scene.kind == "show" else cap(PART)
-        name, ok = popups.ask_text(self, "Rename", f"{what} name", scene.name, "Rename")
+        name, ok = popups.ask_text(self, tr("Rename"), tr("{what} name", what=what), scene.name, "Rename")
         if ok and name.strip() and name.strip() != scene.name:
             scene.name = name.strip()
             self._changed()
@@ -1383,8 +1383,8 @@ class MainWindow(QMainWindow):
     def _pop_out_menu(self, menu: QMenu) -> QMenu:
         """ "Projector" (user, 2026-11-20: one professional word, not "Pop out"): show it big on another screen,
         or in its own window."""
-        sub = menu.addMenu(icons.icon("monitor", theme.MUTED), "Projector")
-        sub.menuAction().setToolTip("Show it on its own: full screen on a monitor, or in a window")
+        sub = menu.addMenu(icons.icon("monitor", theme.MUTED), tr("Projector"))
+        sub.menuAction().setToolTip(tr("Show it on its own: full screen on a monitor, or in a window"))
         return sub
 
     def _projector_menu(self, menu: QMenu, kind: str, ref: str) -> None:
@@ -1460,14 +1460,14 @@ class MainWindow(QMainWindow):
             self._capture_sound_row(menu, group, capture_id, value, text, current)
         for title, names in lists:
             menu.addSeparator()
-            note = menu.addAction(title)
+            note = menu.addAction(tr(title))
             note.setEnabled(False)
             for value in names:
                 name = value[len(INPUT):] if value.startswith(INPUT) else value
                 self._capture_sound_row(menu, group, capture_id, value, device_label(name), current)
 
     def _capture_sound_row(self, menu, group, capture_id: str, value, text: str, current) -> None:
-        act = menu.addAction(text)
+        act = menu.addAction(tr(text))
         act.setCheckable(True)
         act.setChecked(value == current)
         group.addAction(act)
@@ -1492,7 +1492,7 @@ class MainWindow(QMainWindow):
         if found:
             self._set_capture_sound(config.id, INPUT + found)
         elif is_capture_card(device):
-            self.statusBar().showMessage("For this card's sound, right-click it and pick Sound.", 12000)
+            self.statusBar().showMessage(tr("For this card's sound, right-click it and pick Sound."), 12000)
 
     def _set_capture_sound(self, capture_id: str, choice: str | None) -> None:
         from sprigcast.core.capture_sound import set_capture_sound
@@ -1502,17 +1502,17 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_audio()
         if sound is not None:
-            self.statusBar().showMessage(f"{sound.name!r} is in Sound now, with its own volume and tracks.", 6000)
+            self.statusBar().showMessage(tr("{name} is in Sound now, with its own volume and tracks.", name=repr(sound.name)), 6000)
 
     def _add_copy_paste(self, menu: QMenu, on_item: bool) -> None:
         acts = self.item_actions
         if on_item:
-            menu.addAction(acts["copy"])
+            menu.addAction(tr(acts["copy"]))
         acts["paste"].setEnabled(bool(self._leaf_clipboard))
         if self._leaf_clipboard:  # nothing copied yet: no Paste row making the menu longer
-            menu.addAction(acts["paste"])
+            menu.addAction(tr(acts["paste"]))
         if on_item:
-            menu.addAction(acts["duplicate"])  # one step, no Copy first (Ctrl+Shift+V pastes copies as their own)
+            menu.addAction(tr(acts["duplicate"]))  # one step, no Copy first (Ctrl+Shift+V pastes copies as their own)
 
     def _add_filter_copy_paste(self, menu: QMenu, item: SceneItem | None) -> None:
         """Copy filters when the leaf has some; Paste filters once copied ones fit it (picture or sound)."""
@@ -1522,31 +1522,31 @@ class MainWindow(QMainWindow):
         if config is None:
             return
         if config.filters:
-            menu.addAction(self.item_actions["copy_filters"])
+            menu.addAction(tr(self.item_actions["copy_filters"]))
         if pasteable(self._filter_medias(config)):
-            menu.addAction(self.item_actions["paste_filters"])
+            menu.addAction(tr(self.item_actions["paste_filters"]))
 
     def _source_menu(self, on_item: bool) -> QMenu:
         menu = QMenu(self)
         if not on_item:
             self._fill_add_source_menu()
-            menu.addMenu(self.add_source_menu).setText("Add")
+            menu.addMenu(tr(self.add_source_menu)).setText(tr("Add"))
             if self._leaf_clipboard:
                 menu.addSeparator()
                 self._add_copy_paste(menu, False)
         else:
             item = self._item()
             if item is not None and self.collection.source(item.source).kind == PART_KIND:
-                menu.addAction(f"Open {PART}").triggered.connect(self._open_part_item)
+                menu.addAction(tr("Open {PART}", PART=PART)).triggered.connect(self._open_part_item)
                 self._fill_tweaks_menu(menu.addMenu("Just in this " + SHOW), item.source)
             if item is not None and self.collection.source(item.source).kind in CAPTURE_KINDS:
-                self._fill_capture_sound_menu(menu.addMenu("Sound"), item.source)
+                self._fill_capture_sound_menu(menu.addMenu(tr("Sound")), item.source)
             if item is not None and self.collection.source(item.source).kind == "camera":
-                self._fill_swap_camera_menu(menu.addMenu("Swap camera"), item.source)
+                self._fill_swap_camera_menu(menu.addMenu(tr("Swap camera")), item.source)
             if item is not None and self.collection.source(item.source).kind == "browser" and self.browser_host:
-                menu.addAction("Refresh page").triggered.connect(
+                menu.addAction(tr("Refresh page")).triggered.connect(
                     lambda _=False, sid=item.source: self.browser_host.reload(sid))
-                menu.addAction("Interact…").triggered.connect(
+                menu.addAction(tr("Interact…")).triggered.connect(
                     lambda _=False, sid=item.source: self._interact(sid))
             if item is not None and self.collection.source(item.source).kind == "media":
                 self._fill_media_menu(menu, item.source)
@@ -1556,36 +1556,36 @@ class MainWindow(QMainWindow):
                 menu.addSeparator()
             acts = self.item_actions
             for key in ("settings", "filters", "rename"):
-                menu.addAction(acts[key])
+                menu.addAction(tr(acts[key]))
             menu.addSeparator()
             self._add_copy_paste(menu, True)
             self._add_filter_copy_paste(menu, item)
             menu.addSeparator()
-            transform = menu.addMenu("Transform")
+            transform = menu.addMenu(tr("Transform"))
             for key in ("fit", "fill", "stretch", "center"):
-                transform.addAction(acts[key])
+                transform.addAction(tr(acts[key]))
             transform.addSeparator()
             for key in ("reset", "uncrop"):
-                transform.addAction(acts[key])
+                transform.addAction(tr(acts[key]))
             transform.addSeparator()
-            hint = transform.addAction("Crop: hold Alt and drag a side")
+            hint = transform.addAction(tr("Crop: hold Alt and drag a side"))
             hint.setEnabled(False)
-            order = menu.addMenu("Order")
+            order = menu.addMenu(tr("Order"))
             for key in ("front", "up", "down", "back"):
-                order.addAction(acts[key])
-            acts["hide"].setText("Show" if item is not None and not item.visible else "Hide")
+                order.addAction(tr(acts[key]))
+            acts["hide"].setText((tr("Show") if item is not None and not item.visible else tr("Hide")))
             acts["lock"].setCheckable(True)
             acts["lock"].setChecked(bool(item and item.locked))
-            menu.addAction(acts["hide"])
-            menu.addAction(acts["lock"])
+            menu.addAction(tr(acts["hide"]))
+            menu.addAction(tr(acts["lock"]))
             visual = item is not None and self.collection.source(item.source).kind not in self.AUDIO_KINDS
             # No filters or effects listed here (Shape, Color look, Pixelate, Black out, Freeze...): Filters…
             # opens them all (user, 2026-11-20). A plugin's own actions on its source (Add a minute...) stay.
             if item is not None:
                 self._fill_plugin_menu(menu, item.source)
             menu.addSeparator()
-            turn = menu.addAction("Group…")  # one word (user 2026-11-26); it asks the new sprig's name
-            turn.setToolTip(f"Move the selected sources into a new reusable {PART}, right where they are")
+            turn = menu.addAction(tr("Group…"))  # one word (user 2026-11-26); it asks the new sprig's name
+            turn.setToolTip(tr("Move the selected sources into a new reusable {PART}, right where they are", PART=PART))
             turn.triggered.connect(self._turn_into_part)
             if visual:
                 if self.collection.source(item.source).kind == PART_KIND:
@@ -1594,7 +1594,7 @@ class MainWindow(QMainWindow):
                 else:
                     self._projector_menu(menu, "source", item.source)
             menu.addSeparator()
-            menu.addAction(acts["remove"])
+            menu.addAction(tr(acts["remove"]))
         return menu
 
     def _scene_context_menu(self, pos) -> None:
@@ -1620,16 +1620,16 @@ class MainWindow(QMainWindow):
         if under is not None and self._scene() is not None:
             scene = self._scene()
             if scene.kind == "show":
-                menu.addAction("Duplicate").triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
-                self._fill_move_menu(menu.addMenu("Move to folder"), scene)
+                menu.addAction(tr("Duplicate")).triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
+                self._fill_move_menu(menu.addMenu(tr("Move to folder")), scene)
                 if self.collection.overlay:  # there is an Overlay: this bloom can leave it out
-                    keeps = menu.addAction("Overlay")
+                    keeps = menu.addAction(tr("Overlay"))
                     keeps.setCheckable(True)
                     keeps.setChecked(scene.overlay)
-                    keeps.setToolTip(f"Draw the Overlay on top of this {SHOW}")
+                    keeps.setToolTip(tr("Draw the Overlay on top of this {SHOW}", SHOW=SHOW))
                     keeps.triggered.connect(lambda on, sid=scene.id: self._keep_overlay(sid, on))
                 if scene.canvas != self.collection.canvases[0].id:
-                    link = menu.addMenu(icons.icon("link"), "Switch together with")
+                    link = menu.addMenu(icons.icon("link"), tr("Switch together with"))
                     self._fill_link_menu(link)
             else:
                 part = self.collection.main_part(scene)
@@ -1637,32 +1637,32 @@ class MainWindow(QMainWindow):
                     show = self.collection.active_scene(canvas.id)
                     if show is None:
                         continue
-                    action = menu.addAction(f"Add to “{literal(show.name)}”  ({canvas.id})")
+                    action = menu.addAction(tr("Add to “{value}”  ({id})", value=literal(show.name), id=canvas.id))
                     if self.collection.contains(part, show.id):
                         action.setEnabled(False)
                     action.triggered.connect(lambda _=False, pid=part.id, sid=show.id: self._add_part_source(pid, sid))
                 menu.addSeparator()
-                states = menu.addAction("Live states…" + (f"  ({len(part.states)})" if part.states else ""))
-                states.setToolTip(f"Looks for this {PART} that you switch between in Live, like “Alert showing”")
+                states = menu.addAction(tr("Live states…") + (f"  ({len(part.states)})" if part.states else ""))
+                states.setToolTip(tr("Looks for this {PART} that you switch between in Live, like “Alert showing”", PART=PART))
                 states.triggered.connect(lambda _=False, pid=part.id: self._edit_states(pid))
-                on_top = menu.addAction("Overlay")
+                on_top = menu.addAction(tr("Overlay"))
                 on_top.setCheckable(True)
                 on_top.setChecked(self.collection.overlay == part.id)
-                on_top.setToolTip(f"Draw this {PART} on top of every {SHOW}")
+                on_top.setToolTip(tr("Draw this {PART} on top of every {SHOW}", PART=PART, SHOW=SHOW))
                 on_top.triggered.connect(lambda on, pid=part.id: self._set_overlay(pid if on else None))
-                self._fill_move_menu(menu.addMenu("Move to folder"), part)
+                self._fill_move_menu(menu.addMenu(tr("Move to folder")), part)
                 menu.addSeparator()
             self._projector_menu(menu, "bloom", scene.id)
             menu.addSeparator()
-            menu.addAction("Rename…").triggered.connect(self._rename_scene)
-            menu.addAction("Remove").triggered.connect(self._remove_scene)
+            menu.addAction(tr("Rename…")).triggered.connect(self._rename_scene)
+            menu.addAction(tr("Remove")).triggered.connect(self._remove_scene)
             menu.addSeparator()
-        new = menu.addMenu("New")
+        new = menu.addMenu(tr("New"))
         new.addAction(cap(SHOW)).triggered.connect(lambda: self._add_scene())
-        new.addAction(f"{cap(SHOW)} folder").triggered.connect(lambda: self._add_folder())
+        new.addAction(tr("{value} folder", value=cap(SHOW))).triggered.connect(lambda: self._add_folder())
         new.addSeparator()
         new.addAction(cap(PART)).triggered.connect(lambda: self._add_part())
-        new.addAction(f"{cap(PART)} folder").triggered.connect(lambda: self._add_folder(holds="part"))
+        new.addAction(tr("{value} folder", value=cap(PART))).triggered.connect(lambda: self._add_folder(holds="part"))
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(self.scene_tree.viewport().mapToGlobal(pos))
         menu.deleteLater()
@@ -1678,29 +1678,29 @@ class MainWindow(QMainWindow):
         # Windows open once the menu has closed: one opened inside the menu's own loop showed Windows' UI Automation
         # an empty pane (PC 2026-11-21: the Filters window had no parts, and + Add filter listed nothing).
         later = lambda f: QTimer.singleShot(0, self, f)  # noqa: E731
-        menu.addAction("Rename…").triggered.connect(lambda _=False: later(lambda: self._rename_sound(source_id)))
+        menu.addAction(tr("Rename…")).triggered.connect(lambda _=False: later(lambda: self._rename_sound(source_id)))
         muted = bool(config.settings.get("muted", False))
-        menu.addAction("Unmute" if muted else "Mute").triggered.connect(
+        menu.addAction((tr("Unmute") if muted else tr("Mute"))).triggered.connect(
             lambda _=False: self._build_tune_changed(source_id, {"muted": not muted}))
-        self._fill_plays_in_menu(menu.addMenu("Plays in"), source_id)
-        self._fill_type_menu(menu.addMenu("Type"), source_id)
+        self._fill_plays_in_menu(menu.addMenu(tr("Plays in")), source_id)
+        self._fill_type_menu(menu.addMenu(tr("Type")), source_id)
         menu.addSeparator()
         # Opens the sound's page on the right. Left out while that page is already open (user 2026-11-20: picked
         # then, it seemed to do nothing).
         if not (self.selected_sound_id == source_id and self.build_stage.right_stack.currentIndex() == 1):
-            menu.addAction("Volume and sound…").triggered.connect(lambda _=False: self._select_sound(source_id))
-        menu.addAction("Filters…").triggered.connect(
+            menu.addAction(tr("Volume and sound…")).triggered.connect(lambda _=False: self._select_sound(source_id))
+        menu.addAction(tr("Filters…")).triggered.connect(
             lambda _=False: later(lambda: self._open_filters(source_id, "audio")))
-        menu.addAction("Tracks and sync…").triggered.connect(
+        menu.addAction(tr("Tracks and sync…")).triggered.connect(
             lambda _=False: later(lambda: self._open_settings("Audio/Sounds")))
         if config.kind == "media":
-            self._fill_media_menu(menu.addMenu("Playback"), source_id)
+            self._fill_media_menu(menu.addMenu(tr("Playback")), source_id)
         menu.addSeparator()
-        remove = menu.addAction("Remove")
+        remove = menu.addAction(tr("Remove"))
         placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
         if placed:
             remove.setEnabled(False)
-            remove.setToolTip(f"It's in {self._names(placed)}: remove it there")
+            remove.setToolTip(tr("It's in {value}: remove it there", value=self._names(placed)))
         else:
             remove.triggered.connect(lambda _=False: self._remove_sound(source_id))
 
@@ -1708,13 +1708,13 @@ class MainWindow(QMainWindow):
         """Put a sound in one of your types (the Sound card's groups and Build's Type filter), or a new one."""
         now = self._sound_item(self.collection.source(source_id)).group
         for group in GROUPS:
-            action = menu.addAction(group)
+            action = menu.addAction(tr(group))
             action.setCheckable(True)
             action.setChecked(group == now)
             action.triggered.connect(lambda _=False, g=group: self._build_tune_changed(source_id, {"group": g}))
         menu.addSeparator()
         # After the menu has closed: a window opened from inside a closing menu could swallow the click.
-        menu.addAction("New type…").triggered.connect(
+        menu.addAction(tr("New type…")).triggered.connect(
             lambda _=False: QTimer.singleShot(0, self, lambda: self._edit_sound_type(None, source_id)))
 
     def _edit_sound_type(self, name: str | None, ticked: str | None = None) -> None:
@@ -1750,7 +1750,7 @@ class MainWindow(QMainWindow):
         """Tick the blooms a sound plays in. None ticked (or Every bloom) means it plays everywhere."""
         config = self.collection.source(source_id)
         picked = set(self.collection.sound_blooms(config))
-        every = menu.addAction(f"Every {SHOW}")
+        every = menu.addAction(tr("Every {SHOW}", SHOW=SHOW))
         every.setCheckable(True)
         every.setChecked(not picked)
         every.triggered.connect(lambda _=False: self._set_sound_blooms(source_id, []))
@@ -1759,7 +1759,7 @@ class MainWindow(QMainWindow):
         first = self.collection.canvases[0].id
         for bloom in self.collection.bloom_choices():
             label = bloom.name if not several or bloom.canvas == first else f"{bloom.name}  ({bloom.canvas})"
-            action = menu.addAction(label)
+            action = menu.addAction(tr(label))
             action.setCheckable(True)
             action.setChecked(bloom.id in picked)
             action.triggered.connect(lambda on, b=bloom.id: self._set_sound_blooms(
@@ -1801,7 +1801,7 @@ class MainWindow(QMainWindow):
 
     def _rename_sound(self, source_id: str) -> None:
         config = self.collection.source(source_id)
-        name, ok = popups.ask_text(self, "Rename sound", "Name", config.name, "Rename")
+        name, ok = popups.ask_text(self, tr("Rename sound"), tr("Name"), config.name, "Rename")
         if ok:
             self._set_sound_name(source_id, name)
 
@@ -1836,29 +1836,29 @@ class MainWindow(QMainWindow):
     def _folder_menu(self, menu: QMenu, folder) -> None:
         sprigs = folder.holds == "part"
         add = self._add_part if sprigs else self._add_scene
-        menu.addAction(f"New {PART if sprigs else SHOW} here…").triggered.connect(
+        menu.addAction(tr("New {value} here…", value=PART if sprigs else SHOW)).triggered.connect(
             lambda: (setattr(self, "selected_folder_id", folder.id), add()))
         menu.addSeparator()
         if not sprigs:
-            live = menu.addAction("Show in Live")
+            live = menu.addAction(tr("Show in Live"))
             live.setCheckable(True)
             live.setChecked(folder.live)
-            live.setToolTip(f"Its {SHOWS} become the buttons in Live mode")
+            live.setToolTip(tr("Its {SHOWS} become the buttons in Live mode", SHOWS=SHOWS))
             live.toggled.connect(lambda on: self._set_folder_live(folder.id, on))
-        menu.addAction("Rename…").triggered.connect(lambda: self._rename_folder(folder.id))
+        menu.addAction(tr("Rename…")).triggered.connect(lambda: self._rename_folder(folder.id))
         if sprigs:  # user, 2026-11-20: "organize your sprig folders in alphabetic order either a-z or z-a"
             menu.addSeparator()
-            menu.addAction("Sort A–Z").triggered.connect(lambda: self._sort_folder(folder.id, False))
-            menu.addAction("Sort Z–A").triggered.connect(lambda: self._sort_folder(folder.id, True))
+            menu.addAction(tr("Sort A–Z")).triggered.connect(lambda: self._sort_folder(folder.id, False))
+            menu.addAction(tr("Sort Z–A")).triggered.connect(lambda: self._sort_folder(folder.id, True))
         menu.addSeparator()
         menu.addAction(colour_row(menu, folder.colour, lambda c: self._recolour_folder(folder.id, c)))
         menu.addSeparator()
-        remove = menu.addAction("Remove folder")
-        remove.setToolTip(f"Its {PARTS if sprigs else SHOWS} stay, out of the folder")
+        remove = menu.addAction(tr("Remove folder"))
+        remove.setToolTip(tr("Its {value} stay, out of the folder", value=PARTS if sprigs else SHOWS))
         remove.triggered.connect(lambda: self._remove_folder(folder.id))
 
     def _fill_move_menu(self, menu: QMenu, scene: Scene) -> None:
-        loose = menu.addAction("No folder")
+        loose = menu.addAction(tr("No folder"))
         loose.setCheckable(True)
         loose.setChecked(scene.folder is None)
         loose.triggered.connect(lambda: self._move_to_folder(scene.id, None))
@@ -1871,12 +1871,12 @@ class MainWindow(QMainWindow):
             action.setChecked(scene.folder == folder.id)
             action.triggered.connect(lambda _=False, fid=folder.id: self._move_to_folder(scene.id, fid))
         menu.addSeparator()
-        menu.addAction("New folder…").triggered.connect(lambda: self._add_folder(move=scene.id, holds=scene.kind))
+        menu.addAction(tr("New folder…")).triggered.connect(lambda: self._add_folder(move=scene.id, holds=scene.kind))
 
     def _add_folder(self, move: str | None = None, holds: str = "show") -> None:
         example = "Browser Scenes" if holds == "part" else f"Main {cap(SHOWS)}"
         title = f"New {PART} folder" if holds == "part" else "New folder"
-        name, ok = popups.ask_text(self, title, "Folder name", primary="Add", placeholder=example)
+        name, ok = popups.ask_text(self, tr(title), tr("Folder name"), primary="Add", placeholder=example)
         if not ok or not name.strip():
             return
         folder = self.collection.add_folder(self.build_canvas, name.strip(), holds=holds)
@@ -1891,7 +1891,7 @@ class MainWindow(QMainWindow):
 
     def _rename_folder(self, folder_id: str) -> None:
         folder = self.collection.folder(folder_id)
-        name, ok = popups.ask_text(self, "Rename folder", "Folder name", folder.name, "Rename")
+        name, ok = popups.ask_text(self, tr("Rename folder"), tr("Folder name"), folder.name, "Rename")
         if ok and name.strip():
             folder.name = name.strip()
             self._changed()
@@ -2058,7 +2058,7 @@ class MainWindow(QMainWindow):
         if item is None:
             return
         config = self.collection.source(item.source)
-        name, ok = popups.ask_text(self, "Rename source", "Name", config.name, "Rename")
+        name, ok = popups.ask_text(self, tr("Rename source"), tr("Name"), config.name, "Rename")
         if ok and name.strip():
             config.name = name.strip()
             self._changed()
@@ -2127,7 +2127,7 @@ class MainWindow(QMainWindow):
         top = QVBoxLayout()
         top.setSpacing(2)
         self.prop_name = QLineEdit()
-        self.prop_name.setPlaceholderText("Pick something to change it")
+        self.prop_name.setPlaceholderText(tr("Pick something to change it"))
         self.prop_name.setStyleSheet(
             f"QLineEdit {{ background: transparent; border: none; padding: 2px 0; color: {theme.TEXT_BRIGHT};"
             f" font-size: 17px; font-weight: 600; }} QLineEdit:focus {{ background: {theme.PANEL}; }}")
@@ -2148,7 +2148,7 @@ class MainWindow(QMainWindow):
         self.prop_problem_text.setWordWrap(True)
         self.prop_problem_text.setStyleSheet(f"color: {theme.WARN};")
         problem_box.addWidget(self.prop_problem_text)
-        self.prop_fix = QPushButton("Fix")
+        self.prop_fix = QPushButton(tr("Fix"))
         self.prop_fix.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.prop_fix.setCursor(Qt.CursorShape.PointingHandCursor)
         self.prop_fix.clicked.connect(self._fix_problem)
@@ -2163,15 +2163,15 @@ class MainWindow(QMainWindow):
         vcam_box = QVBoxLayout(self.prop_vcam)
         vcam_box.setContentsMargins(14, 12, 12, 12)
         vcam_box.setSpacing(10)
-        vcam_text = QLabel("Virtual cameras use extra GPU. Your real camera is much lighter.")
+        vcam_text = QLabel(tr("Virtual cameras use extra GPU. Your real camera is much lighter."))
         vcam_text.setWordWrap(True)
         vcam_box.addWidget(vcam_text)
         vcam_row = QHBoxLayout()
         vcam_row.setSpacing(8)
-        self.prop_vcam_use = QPushButton("Use the real camera")
+        self.prop_vcam_use = QPushButton(tr("Use the real camera"))
         self.prop_vcam_use.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 15px; padding: 7px 14px; }")
         self.prop_vcam_use.clicked.connect(self._use_real_camera)
-        vcam_hide = QPushButton("Hide")
+        vcam_hide = QPushButton(tr("Hide"))
         vcam_hide.setStyleSheet(theme.LINK_STYLE + f"QPushButton {{ color: {theme.SELECT_TEXT}; }}")
         vcam_hide.clicked.connect(self._hide_vcam_tip)
         for button in (self.prop_vcam_use, vcam_hide):
@@ -2191,11 +2191,11 @@ class MainWindow(QMainWindow):
         actions = QHBoxLayout()  # Open sprig (sprigs only) and Filters, side by side
         actions.setContentsMargins(0, 12, 0, 0)
         actions.setSpacing(8)
-        self.prop_open_sprig = QPushButton(f"Open {PART}")
+        self.prop_open_sprig = QPushButton(tr("Open {PART}", PART=PART))
         self.prop_open_sprig.setIcon(icons.icon("sprig", theme.ACCENT_TEXT, 16))
         self.prop_open_sprig.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 9px 14px; }")
         self.prop_open_sprig.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.prop_open_sprig.setToolTip(f"Edit what's inside this {PART} (or double-click it)")
+        self.prop_open_sprig.setToolTip(tr("Edit what's inside this {PART} (or double-click it)", PART=PART))
         self.prop_open_sprig.clicked.connect(self._open_part_item)
         self.prop_open_sprig.hide()
         actions.addWidget(self.prop_open_sprig, 1)
@@ -2208,13 +2208,13 @@ class MainWindow(QMainWindow):
         top.addWidget(self.prop_sprig)
         from sprigcast.app.empty import EmptyState
 
-        self.prop_empty = EmptyState("Click something on the canvas or in Leaves to move it, change its look, "
-                                     "or see which shapes show it.", scale=0.8)
+        self.prop_empty = EmptyState(tr("Click something on the canvas or in Leaves to move it, change its look, "
+                                     "or see which shapes show it."), scale=0.8)
         top.addWidget(self.prop_empty)
         col.addLayout(top)
         col.addWidget(self.inspector_tabs)
 
-        place = section("Place")
+        place = section(tr("Place"))
         from sprigcast.app.pin_grid import PinGrid
         from sprigcast.app.starter import combo_style
 
@@ -2241,14 +2241,14 @@ class MainWindow(QMainWindow):
             self.spin[key].setSpecialValueText("–")  # shown until the source's size is known
         place.addLayout(pair(width, self.keep_shape, height))
         self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align))
-        self.pin_grid.setToolTip("Pin point: it turns around here")
+        self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
         turn = QHBoxLayout()
         turn.setSpacing(12)
         turn.addWidget(field("rotation", "Turn", -360, 360, 1, "°"), 1, Qt.AlignmentFlag.AlignVCenter)
         turn.addWidget(self.pin_grid)
         place.addLayout(turn)
 
-        bounds = section("Bounds")
+        bounds = section(tr("Bounds"))
         self.bounds_mode = QComboBox()
         self.bounds_mode.setStyleSheet(combo_style() + f"QComboBox {{ background: {theme.CARD};"
                                        f" border-color: {theme.EDGE}; border-radius: 16px; padding-left: 14px; }}")
@@ -2256,45 +2256,45 @@ class MainWindow(QMainWindow):
         self.bounds_mode.setCursor(Qt.CursorShape.PointingHandCursor)
         for key, text in (("off", "Off"), ("fit", "Fit inside"), ("fill", "Fill and crop"),
                           ("fill_same", "Fill, fit when turned"), ("stretch", "Stretch")):
-            self.bounds_mode.addItem(text, key)
+            self.bounds_mode.addItem(tr(text), key)
         self.bounds_mode.currentIndexChanged.connect(lambda _i: self._on_bounds_mode())
         self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align))
-        self.bounds_grid.setToolTip("Where it sits in its box")
+        self.bounds_grid.setToolTip(tr("Where it sits in its box"))
         brow = QHBoxLayout()
         brow.setSpacing(12)
         brow.addWidget(self.bounds_mode, 1, Qt.AlignmentFlag.AlignVCenter)
         brow.addWidget(self.bounds_grid)
         bounds.addLayout(brow)
 
-        crop = section("Crop")
+        crop = section(tr("Crop"))
         self.crop_spin: dict[int, QDoubleSpinBox] = {}
         crop_fields = []
         for i, label in enumerate(("Left", "Top", "Right", "Bottom")):
             made = NumberField(label, 0, 20000, 0, "", lambda value, side=i: self._on_crop_edited(side, int(value)),
                                label_width=44)
-            made.setToolTip("Or hold Alt and drag a side on the canvas")
+            made.setToolTip(tr("Or hold Alt and drag a side on the canvas"))
             self.crop_spin[i] = made.box
             crop_fields.append(made)
         crop.addLayout(pair(crop_fields[0], crop_fields[2]))
         crop.addLayout(pair(crop_fields[1], crop_fields[3]))
-        self.prop_locked = QCheckBox("Locked (clicks pass through it)")
+        self.prop_locked = QCheckBox(tr("Locked (clicks pass through it)"))
         self.prop_locked.toggled.connect(self._on_locked_toggled)
         self.prop_locked.hide()  # kept for Ctrl+L; the lock lives on each Leaves row
 
-        look = section("Look")
+        look = section(tr("Look"))
         chips = QHBoxLayout()
         chips.setSpacing(8)
         chip_style = theme.button_style(16, "8px 14px")
         self.prop_extra = QPushButton("")
         self.prop_extra.clicked.connect(self._edit_source_settings)
-        self.prop_filters = QPushButton("Filters")
-        self.prop_filters.setToolTip("Color fix, chroma key, blur and more")
+        self.prop_filters = QPushButton(tr("Filters"))
+        self.prop_filters.setToolTip(tr("Color fix, chroma key, blur and more"))
         self.prop_filters.clicked.connect(self._edit_filters)
-        self.prop_fit = QPushButton("Fit")
-        self.prop_fit.setToolTip("Fit to canvas (Ctrl+F)")
+        self.prop_fit = QPushButton(tr("Fit"))
+        self.prop_fit.setToolTip(tr("Fit to canvas (Ctrl+F)"))
         self.prop_fit.clicked.connect(self._fit_item)
-        self.prop_uncrop = QPushButton("Uncrop")
-        self.prop_uncrop.setToolTip("Show the whole picture again")
+        self.prop_uncrop = QPushButton(tr("Uncrop"))
+        self.prop_uncrop.setToolTip(tr("Show the whole picture again"))
         self.prop_uncrop.clicked.connect(self._reset_crop)
         for chip in (self.prop_extra, self.prop_filters, self.prop_fit, self.prop_uncrop):
             chip.setStyleSheet(chip_style)
@@ -2308,7 +2308,7 @@ class MainWindow(QMainWindow):
         self._filters_stretch = QWidget()  # keeps Filters at the left while Open sprig is hidden
         self._filters_stretch.setStyleSheet("background: transparent;")
         actions.addWidget(self._filters_stretch, 1)
-        device = section("Device")
+        device = section(tr("Device"))
         device_row = QHBoxLayout()
         device_row.addWidget(self.prop_extra)
         device_row.addStretch(1)
@@ -2702,7 +2702,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(1500, self, self._check_reach)
         if self.streaming is None and hasattr(self, "mode_clock"):
             ready = sum(1 for p in places if p.on and p.note == "Ready")
-            self._set_header_clock(f"Offline  ·  {ready} ready to go live" if ready else "Offline", False)
+            self._set_header_clock(tr("Offline  ·  {ready} ready to go live", ready=ready) if ready else tr("Offline"), False)
 
     def _build_view(self) -> dict[str, str]:
         """Build mode: canvas id -> the bloom being edited there when it isn't the one on air.
@@ -2797,7 +2797,7 @@ class MainWindow(QMainWindow):
         if not icon.isNull():
             logo.setPixmap(icon.pixmap(30, 30))
         brand_row.addWidget(logo)
-        name = QLabel("SprigCast")
+        name = QLabel(tr("SprigCast"))
         font = name.font()
         font.setPixelSize(19)
         font.setWeight(font.Weight.DemiBold)
@@ -2823,10 +2823,10 @@ class MainWindow(QMainWindow):
         group.setExclusive(True)
         self.mode_actions: dict[str, QAction] = {}
         for mode, label in self.MODES.items():
-            action = QAction(label, self)
+            action = QAction(tr(label), self)
             action.setCheckable(True)
-            action.setToolTip({"build": "Make and edit blooms (Ctrl+2)",
-                               "live": "Run the show (Ctrl+1)"}[mode])
+            action.setToolTip(tr({"build": "Make and edit blooms (Ctrl+2)",
+                                  "live": "Run the show (Ctrl+1)"}[mode]))
             action.setShortcut(QKeySequence("Ctrl+1" if mode == "live" else "Ctrl+2"))
             action.triggered.connect(lambda _=False, m=mode: self._set_mode(m))
             group.addAction(action)
@@ -2878,7 +2878,7 @@ class MainWindow(QMainWindow):
         self.screenshot_button.setIcon(icons.icon("shutter", theme.LABEL, 18))
         self.screenshot_button.setIconSize(QSize(18, 18))
         self.screenshot_button.setFixedSize(38, 38)
-        self.screenshot_button.setToolTip("Screenshot every canvas, to your Screenshots folder")
+        self.screenshot_button.setToolTip(tr("Screenshot every canvas, to your Screenshots folder"))
         self.screenshot_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.screenshot_button.clicked.connect(lambda: self._screenshot(background=True))
         self._build_only.append(bar.addWidget(self.screenshot_button))  # Live has Screenshot under its canvases
@@ -2887,7 +2887,7 @@ class MainWindow(QMainWindow):
         self.pop_canvas_button.setIconSize(QSize(18, 18))
         self.pop_canvas_button.setFixedSize(38, 38)
         self.pop_canvas_button.setCheckable(True)
-        self.pop_canvas_button.setToolTip("Edit the canvas in its own window")
+        self.pop_canvas_button.setToolTip(tr("Edit the canvas in its own window"))
         self.pop_canvas_button.setStyleSheet(theme.button_style(19, "0", "QToolButton"))
         self.pop_canvas_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.pop_canvas_button.clicked.connect(
@@ -2897,7 +2897,7 @@ class MainWindow(QMainWindow):
         self.palette_button.setIcon(icons.icon("search", theme.LABEL, 18))
         self.palette_button.setIconSize(QSize(18, 18))
         self.palette_button.setFixedSize(38, 38)
-        self.palette_button.setToolTip("Search commands, blooms and settings (Ctrl+K)")
+        self.palette_button.setToolTip(tr("Search commands, blooms and settings (Ctrl+K)"))
         self.palette_button.setStyleSheet(
             theme.button_style(19, "0", "QToolButton"))
         self.palette_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2912,7 +2912,7 @@ class MainWindow(QMainWindow):
         self.settings_button.setIcon(icons.icon("gear", theme.LABEL, 18))
         self.settings_button.setIconSize(QSize(18, 18))
         self.settings_button.setFixedSize(38, 38)
-        self.settings_button.setToolTip("Settings (Ctrl+,)")
+        self.settings_button.setToolTip(tr("Settings (Ctrl+,)"))
         self.settings_button.setStyleSheet(self.palette_button.styleSheet())
         self.settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_button.clicked.connect(self._gear_clicked)
@@ -2947,9 +2947,9 @@ class MainWindow(QMainWindow):
                 return  # recording: the clock stays (see _side_status)
         self.mode_clock.setTextFormat(Qt.TextFormat.PlainText)
         short = not live and getattr(self, "_header_is_short", False)
-        self.mode_clock.setText(text.split("  ·  ")[0] if short else text)
+        self.mode_clock.setText((text.split("  ·  ")[0] if short else tr(text)))
         if not live:
-            self.mode_clock.setToolTip(text if short and "  ·  " in text else "")
+            self.mode_clock.setToolTip((tr(text) if short and "  ·  " in text else ""))
         font = self.mode_clock.font()
         font.setPixelSize(16 if live else 13)
         font.setWeight(font.Weight.DemiBold if live else font.Weight.Normal)
@@ -3025,7 +3025,7 @@ class MainWindow(QMainWindow):
             preview.twin = twin
             preview.editable = build and not twin
             preview.title = f"{canvas.id.capitalize()} {canvas.width}×{canvas.height}"
-            preview.setToolTip(f"Click to edit the {canvas.id} shape" if twin else "")
+            preview.setToolTip((tr("Click to edit the {id} shape", id=canvas.id) if twin else ""))
             preview.keep_aspect = self.keep_shape.isChecked()
             preview.setCursor(Qt.CursorShape.PointingHandCursor if twin else Qt.CursorShape.ArrowCursor)
             preview.update()
@@ -3057,8 +3057,7 @@ class MainWindow(QMainWindow):
         for canvas in self.collection.canvases:
             wanted = choice == "both" or canvas.id == choice
             if canvas.enabled and not wanted and (self.streaming is not None or canvas.id in self.encoders.encoders):
-                msgbox.information(self, "SprigCast", f"The {canvas.id} canvas is recording or live. "
-                                        "Stop that first, then switch it off.")
+                msgbox.information(self, tr("SprigCast"), tr("The {id} canvas is recording or live. Stop that first, then switch it off.", id=canvas.id))
                 self._sync_canvas_choice()
                 return False
         changed = False
@@ -3112,8 +3111,7 @@ class MainWindow(QMainWindow):
             preview.safe_zones = choice
             preview.update()
         self._safe_zones_choice = choice
-        self.safe_zone_button.setText("Safe zones" if getattr(self, "_header_is_short", False)
-                                      else f"Safe zones: {choice}")
+        self.safe_zone_button.setText((tr("Safe zones") if getattr(self, "_header_is_short", False) else tr("Safe zones: {choice}", choice=choice)))
         if choice in self.zone_actions:
             self.zone_actions[choice].setChecked(True)
         QSettings().setValue("preview/safe_zones", choice)
@@ -3186,17 +3184,17 @@ class MainWindow(QMainWindow):
         menu.clear()
         scene = self._scene()
         if scene is None or scene.kind != "show" or scene.canvas == self.collection.canvases[0].id:
-            menu.addAction(f"Select a {self.build_canvas} {SHOW} first").setEnabled(False)
+            menu.addAction(tr("Select a {build_canvas} {SHOW} first", build_canvas=self.build_canvas, SHOW=SHOW)).setEnabled(False)
             return
         others = [s for s in self.collection.scenes if s.kind == "show" and s.canvas != scene.canvas]
-        none = menu.addAction("Not linked")
+        none = menu.addAction(tr("Not linked"))
         none.setCheckable(True)
         none.setChecked(scene.linked_to is None)
         none.triggered.connect(lambda: self._link_scene(scene.id, None))
         if others:
             menu.addSeparator()
         for other in others:
-            action = menu.addAction(f"{literal(other.name)}   ({other.canvas})")
+            action = menu.addAction(tr("{value}   ({canvas})", value=literal(other.name), canvas=other.canvas))
             action.setCheckable(True)
             action.setChecked(scene.linked_to == other.id)
             action.triggered.connect(lambda _=False, oid=other.id: self._link_scene(scene.id, oid))
@@ -3213,7 +3211,7 @@ class MainWindow(QMainWindow):
         self._refresh_scenes()
         self._refresh_previews()
         linked = f"linked to “{self.collection.scene(target_id).name}”" if target_id else "not linked"
-        self.statusBar().showMessage(f"“{scene.name}” is {linked}.", 4000)
+        self.statusBar().showMessage(tr("“{name}” is {linked}.", name=scene.name, linked=linked), 4000)
 
     def _dock(self, title: str, body: QWidget, toolbar: QWidget | None = None) -> QWidget:
         """Wrap a view with its toolbar. It stays off screen unless it's offered as a panel."""
@@ -3233,7 +3231,7 @@ class MainWindow(QMainWindow):
     def update_title(self) -> None:
         """SprigCast — the garden and path in use, so you always know which setup is on screen."""
         shelf = self.gardens.shelf
-        self.setWindowTitle(f"SprigCast  ·  {shelf.garden().name}  ·  {shelf.path().name}")
+        self.setWindowTitle(tr("SprigCast  ·  {name}  ·  {name2}", name=shelf.garden().name, name2=shelf.path().name))
 
     def _build_menu(self) -> None:
         """File · Edit · Panels · Gardens · Paths · Tools · Help. Only what has no button on screen: Live and
@@ -3244,24 +3242,24 @@ class MainWindow(QMainWindow):
         Starter kit is on the + beside Blooms (their keys and the palette still reach them)."""
         bar = self.menuBar()
 
-        file_menu = bar.addMenu("&File")
-        file_menu.addAction("Open recordings folder").triggered.connect(self._open_recordings_folder)
-        file_menu.addAction("Repot as MP4…").triggered.connect(lambda: self._ask_repot())
+        file_menu = bar.addMenu(tr("&File"))
+        file_menu.addAction(tr("Open recordings folder")).triggered.connect(self._open_recordings_folder)
+        file_menu.addAction(tr("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
         file_menu.addSeparator()
-        file_menu.addAction("Export settings…").triggered.connect(lambda: self.export_settings())
-        file_menu.addAction("Import settings…").triggered.connect(lambda: self.import_settings())
+        file_menu.addAction(tr("Export settings…")).triggered.connect(lambda: self.export_settings())
+        file_menu.addAction(tr("Import settings…")).triggered.connect(lambda: self.import_settings())
         file_menu.addSeparator()
-        quit_action = QAction("Quit", self)
+        quit_action = QAction(tr("Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
-        file_menu.addAction(quit_action)
+        file_menu.addAction(tr(quit_action))
 
         # Edit: Undo and Redo. The selected thing's actions are its right-click menu (their keys work in Build).
-        edit_menu = bar.addMenu("&Edit")
-        undo = edit_menu.addAction("Undo")
+        edit_menu = bar.addMenu(tr("&Edit"))
+        undo = edit_menu.addAction(tr("Undo"))
         undo.setShortcut(QKeySequence.StandardKey.Undo)
         undo.triggered.connect(self.undo)
-        redo = edit_menu.addAction("Redo")
+        redo = edit_menu.addAction(tr("Redo"))
         redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
         redo.triggered.connect(self.redo)
 
@@ -3275,47 +3273,47 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda _=False, f=slot: f())
             self.addAction(action)
 
-        self.docks_menu = bar.addMenu("&Panels")
-        self.stats_action = QAction("Stats", self)  # the line along the bottom; the key still opens it
+        self.docks_menu = bar.addMenu(tr("&Panels"))
+        self.stats_action = QAction(tr("Stats"), self)  # the line along the bottom; the key still opens it
         self.stats_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
         self.stats_action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
         self.stats_action.triggered.connect(lambda: self.stats_strip.toggle())
         self.addAction(self.stats_action)
-        self.reset_layout_action = QAction("Reset panels", self)
+        self.reset_layout_action = QAction(tr("Reset panels"), self)
         self.reset_layout_action.triggered.connect(lambda: self.panels.reset())
-        self.custom_docks_action = QAction("Web panels…", self)
-        self.custom_docks_action.setToolTip("A web page as a panel: activity feed, Streamer.bot, TikFinity…")
+        self.custom_docks_action = QAction(tr("Web panels…"), self)
+        self.custom_docks_action.setToolTip(tr("A web page as a panel: activity feed, Streamer.bot, TikFinity…"))
         self.custom_docks_action.triggered.connect(lambda: self._edit_custom_docks())
         self.docks_menu.aboutToShow.connect(self._fill_docks_menu)
         self._fill_docks_menu()
 
         self.gardens.build_menus(bar)
 
-        tools_menu = bar.addMenu("&Tools")
-        tools_menu.addAction("Get started…").triggered.connect(lambda: self._get_started_from_menu())
-        doctor_action = tools_menu.addAction("Stream doctor…")
+        tools_menu = bar.addMenu(tr("&Tools"))
+        tools_menu.addAction(tr("Get started…")).triggered.connect(lambda: self._get_started_from_menu())
+        doctor_action = tools_menu.addAction(tr("Stream doctor…"))
         doctor_action.setShortcut(QKeySequence("Ctrl+Shift+D"))
         doctor_action.triggered.connect(lambda: self._open_doctor())
         tools_menu.addSeparator()
-        tools_menu.addAction("Hotkeys…").triggered.connect(lambda: self.open_hotkeys())
-        tools_menu.addAction("Plugin store…").triggered.connect(lambda: self.open_plugin_store())
-        tools_menu.addAction("Seeds…").triggered.connect(lambda: self.open_seeds())
-        tools_menu.addAction("Check for updates…").triggered.connect(lambda: self.updater.check(manual=True))
+        tools_menu.addAction(tr("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
+        tools_menu.addAction(tr("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
+        tools_menu.addAction(tr("Seeds…")).triggered.connect(lambda: self.open_seeds())
+        tools_menu.addAction(tr("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
         self._plugin_tool_actions: list = []
         tools_menu.aboutToShow.connect(self._fill_plugin_tools)
 
-        help_menu = bar.addMenu("&Help")
-        help_menu.addAction("Take the tour with Pip").triggered.connect(lambda: self.take_tour())
-        help_menu.addAction("Keyboard shortcuts").triggered.connect(lambda: self._show_shortcuts())
+        help_menu = bar.addMenu(tr("&Help"))
+        help_menu.addAction(tr("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
+        help_menu.addAction(tr("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
         help_menu.addSeparator()
-        help_menu.addAction("Get help on Discord").triggered.connect(lambda: self._open_discord())
-        help_menu.addAction("Report a problem…").triggered.connect(lambda: self.report_problem())
-        help_menu.addAction("Export report").triggered.connect(lambda: self.export_report())
-        help_menu.addAction("Open logs folder").triggered.connect(lambda: self._open_logs())
+        help_menu.addAction(tr("Get help on Discord")).triggered.connect(lambda: self._open_discord())
+        help_menu.addAction(tr("Report a problem…")).triggered.connect(lambda: self.report_problem())
+        help_menu.addAction(tr("Export report")).triggered.connect(lambda: self.export_report())
+        help_menu.addAction(tr("Open logs folder")).triggered.connect(lambda: self._open_logs())
         help_menu.addSeparator()
-        help_menu.addAction("About SprigCast").triggered.connect(lambda: self._show_about())
-        help_menu.addAction("Support SprigCast").triggered.connect(lambda: self._open_tip_page())
+        help_menu.addAction(tr("About SprigCast")).triggered.connect(lambda: self._show_about())
+        help_menu.addAction(tr("Support SprigCast")).triggered.connect(lambda: self._open_tip_page())
 
     def _fill_plugin_tools(self) -> None:
         """Tools menu entries that added plugins bring (register_tool), under Plugin store. Left as they are
@@ -3331,7 +3329,7 @@ class MainWindow(QMainWindow):
             action.deleteLater()
         self._plugin_tool_actions = []
         for label, fn in tools:
-            action = self._tools_menu.addAction(label)
+            action = self._tools_menu.addAction(tr(label))
             action.triggered.connect(lambda _=False, fn=fn: self._run_plugin_tool(fn))
             self._plugin_tool_actions.append(action)
         announce(self._tools_menu)
@@ -3341,7 +3339,7 @@ class MainWindow(QMainWindow):
             fn(self.api)
         except Exception:
             log.exception("a plugin's Tools entry failed")
-            self.statusBar().showMessage("That plugin hit a problem (it's in the log).", 6000)
+            self.statusBar().showMessage(tr("That plugin hit a problem (it's in the log)."), 6000)
 
     def export_report(self, target: Path | None = None, reveal: bool = True) -> Path | None:
         """File → Export report: one .zip with the recent logs, stream reports, crash notes, this PC and the
@@ -3353,7 +3351,7 @@ class MainWindow(QMainWindow):
         from sprigcast.core import workers
 
         if self._report_future is not None and not self._report_future.done():
-            self.statusBar().showMessage("Still saving the report…", 4000)
+            self.statusBar().showMessage(tr("Still saving the report…"), 4000)
             return None
         if target is None:
             target = tester_report.default_folder() / tester_report.default_name()
@@ -3362,7 +3360,7 @@ class MainWindow(QMainWindow):
         # The worker reads a copy: the window may change the collection while the report is made.
         collection = self.collection.model_copy(deep=True)
         plugins_dir = self.plugins_dir
-        self.statusBar().showMessage("Saving the report…")
+        self.statusBar().showMessage(tr("Saving the report…"))
 
         def make():
             try:
@@ -3385,11 +3383,11 @@ class MainWindow(QMainWindow):
         saved.deleteLater()
         if failed is not None:
             log.warning("report: couldn't save %s: %s", target.name, failed)
-            self.statusBar().showMessage(f"Couldn't save the report: {failed.strerror or failed}", 8000)
+            self.statusBar().showMessage(tr("Couldn't save the report: {value}", value=failed.strerror or failed), 8000)
             return
         log.info("report exported")
         where = "Report saved to your Desktop" if target.parent.name.lower() == "desktop" else "Report saved"
-        self.statusBar().showMessage(f"{where}: {target.name}", 8000)
+        self.statusBar().showMessage(tr("{where}: {name}", where=where, name=target.name), 8000)
         if reveal and sys.platform != "win32":
             open_folder(target.parent)
 
@@ -3413,7 +3411,7 @@ class MainWindow(QMainWindow):
         from sprigcast.output.naming import remux_later
 
         word = "file" if len(files) == 1 else "files"
-        self.statusBar().showMessage(f"Repotting {len(files)} {word} as MP4…")
+        self.statusBar().showMessage(tr("Repotting {value} {word} as MP4…", value=len(files), word=word))
         reporter = _Repotted(self)
         reporter.done.connect(lambda made: self._repotted(files, made, reporter),
                               Qt.ConnectionType.QueuedConnection)  # emitted on the repot thread
@@ -3426,7 +3424,7 @@ class MainWindow(QMainWindow):
             text = f"Repotted {made[0].name}" if len(made) == 1 else f"Repotted {len(made)} files as MP4"
         else:
             text = f"Couldn't repot {missed} of {len(files)} (details in the log)"
-        self.statusBar().showMessage(text, 10000)
+        self.statusBar().showMessage(tr(text), 10000)
 
     def _open_discord(self) -> None:
         """Help → Get help on Discord: the SprigCast server's invite in the browser."""
@@ -3487,10 +3485,10 @@ class MainWindow(QMainWindow):
         return unique
 
     def _show_shortcuts(self) -> None:
-        rows = "".join(f"<tr><td style='padding:3px 18px 3px 0'><b>{k}</b></td><td>{t}</td></tr>"
+        rows = "".join(f"<tr><td style='padding:3px 18px 3px 0'><b>{tr(k)}</b></td><td>{tr(t)}</td></tr>"
                        for k, t in self.shortcut_lines())
-        box = msgbox.MessageCard("Keyboard shortcuts", f"<table cellspacing='6'>{rows}</table>", self, rich=True)
-        box.add_button("Done", primary=True)
+        box = msgbox.MessageCard(tr("Keyboard shortcuts"), tr("<table cellspacing='6'>{rows}</table>", rows=rows), self, rich=True)
+        box.add_button(tr("Done"), primary=True)
         modal(box)
 
     def _show_about(self) -> None:
@@ -3504,7 +3502,7 @@ class MainWindow(QMainWindow):
 
     def _edit_custom_docks(self) -> None:
         if not custom_docks.web_engine_available():
-            msgbox.warning(self, "SprigCast", "Web panels need Qt WebEngine, which isn't installed.")
+            msgbox.warning(self, tr("SprigCast"), tr("Web panels need Qt WebEngine, which isn't installed."))
             return
         dialog = custom_docks.CustomDocksDialog(custom_docks.load(), self)
         if modal(dialog):
@@ -3520,7 +3518,7 @@ class MainWindow(QMainWindow):
         warning = ram_warning(self.last_resources)
         self._refresh_garden(bool(warning))
         self.meter_label.setStyleSheet(f"color: {theme.WARN}" if warning else "")
-        self.meter_label.setToolTip(warning or self._meter_tip)
+        self.meter_label.setToolTip(tr(warning or self._meter_tip))
         if warning and not self._warned_ram:
             log.warning(warning)
             self._warn_note(warning, 12000)
@@ -3630,7 +3628,7 @@ class MainWindow(QMainWindow):
                 jobs = busy_pc.background_jobs(apps) if on_air else []
                 if jobs and time.monotonic() - getattr(self, "_job_said", float("-inf")) >= busy_pc.WARN_EVERY_S:
                     self._job_said = time.monotonic()
-                    self._busy_note = f"Your PC is busy (CPU {cpu or 0:.0f}%). " + busy_pc.job_message(*jobs[0])
+                    self._busy_note = tr("Your PC is busy (CPU {cpu}%). ", cpu=format(cpu or 0, ".0f")) + tr(busy_pc.job_message(*jobs[0]))
 
             from sprigcast.core import workers
 
@@ -3789,7 +3787,7 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(event.message.split("\n")[0], 0 if graphics else 10000)
                 if graphics:
                     log.warning("graphics: no picture; telling the streamer: %s", " ".join(event.message.split()))
-                    msgbox.critical(self, "SprigCast", event.message)
+                    msgbox.critical(self, tr("SprigCast"), event.message)
                     log.info("graphics: the message was answered")
         if self.recording is not None:
             self._refresh_recording_status()
@@ -3928,15 +3926,15 @@ class MainWindow(QMainWindow):
 
     def undo(self) -> None:
         if not self._undo:
-            self.statusBar().showMessage("Nothing to undo.", 3000)
+            self.statusBar().showMessage(tr("Nothing to undo."), 3000)
             return
         self._redo.append(self._undo_current)
         self._restore_state(self._undo.pop())
-        self.statusBar().showMessage("Undone. Ctrl+Y puts it back.", 3000)
+        self.statusBar().showMessage(tr("Undone. Ctrl+Y puts it back."), 3000)
 
     def redo(self) -> None:
         if not self._redo:
-            self.statusBar().showMessage("Nothing to redo.", 3000)
+            self.statusBar().showMessage(tr("Nothing to redo."), 3000)
             return
         self._undo.append(self._undo_current)
         self._restore_state(self._redo.pop())
@@ -4126,7 +4124,7 @@ class MainWindow(QMainWindow):
             preview.hint = None
             preview.subtitle = scene.name if scene else "no scene"
             if scene is not None and scene.id != self.collection.active_scenes.get(canvas_id):
-                preview.subtitle += "  ·  not on air"
+                preview.subtitle += tr("  ·  not on air")
             if preview.twin:
                 preview.subtitle = ""  # small: just the shape and its size (the tooltip says click to edit)
             # Build's big canvas: the bloom's name and "on air" are right above the card already.
@@ -4188,7 +4186,7 @@ class MainWindow(QMainWindow):
                 child.setData(0, ROLE_ON_AIR, scene.id == active)
                 child.setData(0, ROLE_THUMB, thumbs.get(scene.id))
                 child.setFlags(BLOOM_FLAGS)
-                child.setToolTip(0, f"{scene.name}: click to edit it" + ("  ·  on air" if scene.id == active else "")
+                child.setToolTip(0, tr("{name}: click to edit it", name=scene.name) + (tr("  ·  on air") if scene.id == active else "")
                                  + (f"  ·  switches with{self._link_label(scene).replace('⇄', '')}"
                                     if self._link_label(scene) else ""))
                 holder.addChild(child)
@@ -4250,7 +4248,7 @@ class MainWindow(QMainWindow):
             self.build_bar.show_place(main.name, f"{PART}  ·  in {uses} {SHOW if uses == 1 else SHOWS}", sprig=True)
             self.build_stage.inside_note.setText(main.name)
         else:
-            self.build_bar.show_place(selected.name, "on air" if selected.id == active else "not on air")
+            self.build_bar.show_place(selected.name, tr("on air") if selected.id == active else tr("not on air"))
             self.build_stage.inside_note.setText(selected.name)
 
     def _pick_bloom(self, scene_id: str) -> None:
@@ -4357,7 +4355,7 @@ class MainWindow(QMainWindow):
         if "filters" in tags:
             detail += "\nHas filters"
         what = PART if config.kind == PART_KIND else KIND_NAMES.get(self._look_kind(config), config.kind)
-        row.setToolTip(f"{config.name}  ({what}){detail}")
+        row.setToolTip(tr("{name}  ({what}){detail}", name=config.name, what=what, detail=detail))
 
     def _sync_phones(self) -> None:
         """Phone Camera leaves: their page server runs while there is one (app/phone_camera.py). Loaded only once
@@ -4454,7 +4452,7 @@ class MainWindow(QMainWindow):
         for row, item in enumerate(reversed(scene.items)):
             text = self._source_label(item.source)
             if self.source_list.item(row).text() != text:
-                self.source_list.item(row).setText(text)
+                self.source_list.item(row).setText(tr(text))
                 self._inside_roles(self.source_list.item(row), item.source, scene.canvas)
         self._updating = False
         item = self._item()
@@ -4464,7 +4462,7 @@ class MainWindow(QMainWindow):
     def _status_text(self, source_id: str) -> str:
         """Short: '1080p120 → 720p30'. The full status is the label's tooltip."""
         status = self.source_statuses.get(source_id, "")
-        self.prop_status.setToolTip(status)
+        self.prop_status.setToolTip(tr(status))
         return status_summary(status, self.source_sizes.get(source_id))
 
     def _refresh_properties(self) -> None:
@@ -4507,7 +4505,7 @@ class MainWindow(QMainWindow):
             problem = plain_problem(self.source_statuses.get(item.source, ""), config.kind)
             self.prop_problem.setVisible(problem is not None)
             if problem is not None:
-                self.prop_problem_text.setText(problem[0])
+                self.prop_problem_text.setText(tr(problem[0]))
                 self._problem_fix = problem[1]
                 self.prop_fix.setVisible(bool(problem[1]))
                 self.prop_fix.setText({"pick": "Pick it again", "retry": "Try again"}.get(problem[1], "Fix"))
@@ -4721,7 +4719,7 @@ class MainWindow(QMainWindow):
         same = next((c for c in self.collection.sources
                      if c.kind == "app_audio" and c.settings.get("preset") == key), None)
         if same is not None:
-            self.statusBar().showMessage(f"{same.name!r} is already in Sound. Change its apps there.", 6000)
+            self.statusBar().showMessage(tr("{name} is already in Sound. Change its apps there.", name=repr(same.name)), 6000)
             if self.mode == "build":
                 self._open_build_sound(same.id)
                 self._refresh_scenes()
@@ -4751,33 +4749,33 @@ class MainWindow(QMainWindow):
         if device and device not in outputs:
             outputs.append(device)  # not plugged in right now: still shown, ticked
         if outputs:
-            menu.addSection("From an output")
+            menu.addSection(tr("From an output"))
             for name in outputs:
                 act = menu.addAction(device_label(name))
                 act.setCheckable(True)
                 act.setChecked(name == device)
                 act.triggered.connect(lambda _=False, d=name: self._set_app_sound(source_id, device=d))
-            menu.addSection("From apps")
-        usual = menu.addAction(f"Usual apps ({kind.hint})" if kind and kind.apps else "Usual apps")
+            menu.addSection(tr("From apps"))
+        usual = menu.addAction((tr("Usual apps ({hint})", hint=kind.hint) if kind and kind.apps else tr("Usual apps")))
         usual.setCheckable(True)
         usual.setChecked(not picked and not device)
         usual.setEnabled(bool(kind and kind.apps))
         usual.triggered.connect(lambda: self._set_app_sound(source_id, apps=[]))
-        game = menu.addAction("The full-screen game in front")
+        game = menu.addAction(tr("The full-screen game in front"))
         game.setCheckable(True)
         game.setChecked(follows_game(config.settings))
         game.triggered.connect(lambda on: self._set_app_sound(source_id, auto_game=on))
-        menu.addSection("Apps open now")
+        menu.addSection(tr("Apps open now"))
         lower = {a.lower() for a in picked}
         apps = running_apps() or []
         for app in sorted(set(apps) | set(picked), key=str.lower):
-            action = menu.addAction(app[:-4] if app.lower().endswith(".exe") else app)
+            action = menu.addAction((tr(app[:-4]) if app.lower().endswith(".exe") else tr(app)))
             action.setCheckable(True)
             action.setChecked(app.lower() in lower)
             action.triggered.connect(lambda on, a=app: self._set_app_sound(
                 source_id, apps=[p for p in picked if p.lower() != a.lower()] + ([a] if on else [])))
         if not apps and not picked:
-            menu.addAction("Open the app, then come back here").setEnabled(False)
+            menu.addAction(tr("Open the app, then come back here")).setEnabled(False)
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(QCursor.pos())
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
@@ -4813,7 +4811,7 @@ class MainWindow(QMainWindow):
         if "hidden" in changes or "duck_voice" in changes or "muted" in changes:
             self._refresh_audio_soon()
         if changes.get("hidden"):
-            self.statusBar().showMessage(f"Hid {config.name!r} from the mixer. It still plays.", 5000)
+            self.statusBar().showMessage(tr("Hid {name} from the mixer. It still plays.", name=repr(config.name)), 5000)
 
     def _open_ducking(self, parent: QWidget | None = None) -> None:
         # Owned by a window, never a widget inside one (Settings → Audio's page): owned by the page it was missing
@@ -4828,7 +4826,7 @@ class MainWindow(QMainWindow):
                            primary: str = "OK") -> str | None:
         devices = list_audio_devices(loopback=(kind == "audio_output"))
         if not devices:
-            msgbox.information(self, "SprigCast", "Audio capture is only available on Windows.")
+            msgbox.information(self, tr("SprigCast"), tr("Audio capture is only available on Windows."))
             return None
         names = ["default"] + [d.name for d in devices]
         log.info("sound picker (%s): %d listed: %s", "outputs" if kind == "audio_output" else "inputs", len(devices),
@@ -4851,8 +4849,7 @@ class MainWindow(QMainWindow):
                      if c.kind == kind and str(c.settings.get("device", "default")) == device
                      and not self.collection.device_off(c)), None)
         if same is not None:  # already here: one source serves every bloom on both shapes
-            self.statusBar().showMessage(f"{same.name!r} is already in Sound: it plays in every bloom, on both "
-                                         "shapes, so there's no need to add it again.", 8000)
+            self.statusBar().showMessage(tr("{name} is already in Sound: it plays in every bloom, on both shapes, so there's no need to add it again.", name=repr(same.name)), 8000)
             if self.mode == "build":
                 self._open_build_sound(same.id)
                 self._refresh_scenes()
@@ -4874,7 +4871,7 @@ class MainWindow(QMainWindow):
     def _edit_filters(self) -> None:
         item = self._item()
         if item is None:
-            msgbox.information(self, "SprigCast", "Select a source first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a source first."))
             return
         self._open_filters(item.source)
 
@@ -5019,7 +5016,7 @@ class MainWindow(QMainWindow):
             return
         if scene.kind == "part":
             self.statusBar().showMessage(
-                f"{cap(PARTS)} don't go on air by themselves: add them to {a(SHOW)} with Sources → + → {cap(PART)}.", 6000)
+                tr("{value} don't go on air by themselves: add them to {value2} with Sources → + → {value3}.", value=cap(PARTS), value2=a(SHOW), value3=cap(PART)), 6000)
             return
         self.collection.set_active(scene.id)
         self._changed()
@@ -5029,7 +5026,7 @@ class MainWindow(QMainWindow):
     def _add_scene(self) -> None:
         canvas_id = self.build_canvas  # the Build tab you're on
         title = f"New {canvas_id} {SHOW}"
-        name, ok = popups.ask_text(self, title, "Name", primary="Add")
+        name, ok = popups.ask_text(self, tr(title), tr("Name"), primary="Add")
         if not ok or not name.strip():
             return
         linked = None
@@ -5083,10 +5080,10 @@ class MainWindow(QMainWindow):
             self._refresh_sources()
         scene, part = self._scene(), self.collection.scene(part_id)
         if scene is None:
-            msgbox.information(self, "SprigCast", "Select a scene first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         if self.collection.contains(part, scene.id):
-            msgbox.information(self, "SprigCast", f"{part.name!r} already contains this scene, so it can't go inside it.")
+            msgbox.information(self, tr("SprigCast"), tr("{name} already contains this scene, so it can't go inside it.", name=repr(part.name)))
             return
         config = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=part.name,
                               settings={"scene": part.id})
@@ -5141,7 +5138,7 @@ class MainWindow(QMainWindow):
             menu.addAction(literal(camera_label(cam.name))).triggered.connect(
                 lambda _=False, c=cam, sid=source_id: self._swap_camera(sid, c))
         if not others:
-            menu.addAction("No other camera").setEnabled(False)
+            menu.addAction(tr("No other camera")).setEnabled(False)
 
     def _use_real_camera(self) -> None:
         """Swap the virtual camera for the physical one behind it (same size and frame rate where it can)."""
@@ -5168,7 +5165,7 @@ class MainWindow(QMainWindow):
         dialog.deleteLater()
         config.settings = {**config.settings, **settings, "name": device.name, "path": device.path}
         self._changed()
-        self.statusBar().showMessage(f"Now using {device.name}.", 4000)
+        self.statusBar().showMessage(tr("Now using {name}.", name=device.name), 4000)
         self._refresh_properties()
 
     def _fix_problem(self) -> None:
@@ -5184,7 +5181,7 @@ class MainWindow(QMainWindow):
                 config.settings = {**config.settings, "retry": int(config.settings.get("retry", 0)) + 1}
                 self._changed()
             self.source_statuses.pop(config.id, None)
-            self.statusBar().showMessage(f"Starting {config.name!r} again…", 4000)
+            self.statusBar().showMessage(tr("Starting {name} again…", name=repr(config.name)), 4000)
             self._refresh_properties()
         else:
             self._edit_source_settings()
@@ -5295,12 +5292,12 @@ class MainWindow(QMainWindow):
                 action = menu.addAction(literal(self.collection.source(inner.source).name))
                 action.setCheckable(True)
                 action.setChecked(inner.source not in hidden)
-                action.setToolTip(f"Untick to hide it in this {SHOW} only. Other {SHOWS} using the {PART} still show it.")
+                action.setToolTip(tr("Untick to hide it in this {SHOW} only. Other {SHOWS} using the {PART} still show it.", SHOW=SHOW, SHOWS=SHOWS, PART=PART))
                 action.toggled.connect(lambda on, sid=inner.source: self._set_hidden_here(placement_id, sid, not on))
         if not seen:
-            menu.addAction(f"The {PART} is empty").setEnabled(False)
+            menu.addAction(tr("The {PART} is empty", PART=PART)).setEnabled(False)
         menu.addSeparator()
-        reset = menu.addAction("Show everything (undo tweaks)")
+        reset = menu.addAction(tr("Show everything (undo tweaks)"))
         reset.setEnabled(bool(hidden))
         reset.triggered.connect(lambda: self._reset_tweaks(placement_id))
 
@@ -5330,7 +5327,7 @@ class MainWindow(QMainWindow):
         indices = [len(scene.items) - 1 - row for row in rows]
         first = self.collection.source(scene.items[indices[0]].source).name
         name, ok = popups.ask_text(
-            self, f"Turn into {a(PART)}", f"{cap(PART)} name", first if len(rows) == 1 else "", "Make")
+            self, tr("Turn into {value}", value=a(PART)), tr("{value} name", value=cap(PART)), first if len(rows) == 1 else "", "Make")
         if not ok or not name.strip():
             return
         part, placement = self.collection.make_part(scene, indices, name.strip())
@@ -5340,7 +5337,7 @@ class MainWindow(QMainWindow):
         self._refresh_sources(keep_row=len(scene.items) - 1 - index)
         self._refresh_previews()
         self.statusBar().showMessage(
-            f"Made the {PART} {part.name!r}. Double-click it to edit.", 8000)
+            tr("Made the {PART} {name}. Double-click it to edit.", PART=PART, name=repr(part.name)), 8000)
 
     def _show_part_editor(self) -> None:
         """A selected part opens in place of the canvases (Build mode only); selecting a show closes it."""
@@ -5373,7 +5370,7 @@ class MainWindow(QMainWindow):
                                               sizes=self.source_sizes)
             self._changed()
             self.statusBar().showMessage(
-                f"Made a {canvas_id} layout for {main.name!r}, copied from its {main.canvas} one.", 6000)
+                tr("Made a {canvas_id} layout for {name}, copied from its {canvas} one.", canvas_id=canvas_id, name=repr(main.name), canvas=main.canvas), 6000)
         self.selected_scene_id = shape.id
         self._refresh_scenes()
         self._refresh_sources()
@@ -5386,7 +5383,7 @@ class MainWindow(QMainWindow):
         main = self.collection.main_part(scene)
         question = (f"Remove the {scene.canvas} layout of {main.name!r}?\n\n"
                     f"{scene.canvas.capitalize()} {SHOWS} will use its {main.canvas} layout, scaled to fit.")
-        if msgbox.question(self, "Remove layout", question) != QMessageBox.StandardButton.Yes:
+        if msgbox.question(self, tr("Remove layout"), tr(question)) != QMessageBox.StandardButton.Yes:
             return
         self.collection.remove_shape(scene)
         self.selected_scene_id = main.id
@@ -5467,7 +5464,7 @@ class MainWindow(QMainWindow):
         self.previews[canvas_id].setFocus()
         uses = len(self.collection.part_uses(part.id))
         others = f" (also used in {uses - 1} other place{'s' if uses != 2 else ''})" if uses > 1 else ""
-        self.statusBar().showMessage(f"Editing {part.name!r} in place{others}. Esc to finish.", 8000)
+        self.statusBar().showMessage(tr("Editing {name} in place{others}. Esc to finish.", name=repr(part.name), others=others), 8000)
 
     def _exit_in_place(self) -> None:
         """Finish editing in place: back to the show, with the part's placement selected."""
@@ -5501,7 +5498,7 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None:
             return
-        name, ok = popups.ask_text(self, "Rename scene", "Scene name", scene.name, "Rename")
+        name, ok = popups.ask_text(self, tr("Rename scene"), tr("Scene name"), scene.name, "Rename")
         if ok and name.strip():
             scene.name = name.strip()
             if scene.kind == "part":
@@ -5522,13 +5519,13 @@ class MainWindow(QMainWindow):
             self._remove_part(self.collection.main_part(scene))
             return
         if len(self.collection.scenes_for(scene.canvas)) == 1:
-            msgbox.information(self, "SprigCast", "Each canvas needs at least one scene.")
+            msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one scene."))
             return
         question = f"Remove {scene.name!r}?"
         going = self.collection.would_remove([scene])
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
-        if msgbox.question(self, "Remove scene", question) != QMessageBox.StandardButton.Yes:
+        if msgbox.question(self, tr("Remove scene"), tr(question)) != QMessageBox.StandardButton.Yes:
             return
         self.collection.scenes = [s for s in self.collection.scenes if s.id != scene.id]
         for other in self.collection.scenes:
@@ -5551,7 +5548,7 @@ class MainWindow(QMainWindow):
         going = self.collection.would_remove(self.collection.shapes(part))
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
-        if msgbox.question(self, f"Remove {PART}", question) != QMessageBox.StandardButton.Yes:
+        if msgbox.question(self, tr("Remove {PART}", PART=PART), tr(question)) != QMessageBox.StandardButton.Yes:
             return
         self.collection.remove_sprig(part)
         self.selected_scene_id = self.collection.active_scenes.get(self.collection.canvases[0].id)
@@ -5564,7 +5561,7 @@ class MainWindow(QMainWindow):
     def _add_item(self, config: SourceConfig) -> None:
         scene = self._scene()
         if scene is None:
-            msgbox.information(self, "SprigCast", "Select a scene first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         if scene.kind == "show" and config.kind != PART_KIND:  # blooms hold sprigs only: it goes into the bloom's sprig, opened to edit
             scene = self._open_bloom_sprig(scene)
@@ -5643,7 +5640,7 @@ class MainWindow(QMainWindow):
     def _fill_add_kind_menu(self, sub: QMenu, kind: str, label: str) -> None:
         """One kind in + Add: New…, then what you already have of it (a leaf goes in as a mirror: the same
         leaf again, nothing new running; a sound opens its controls in Sound)."""
-        sub.addAction(icons.icon("plus", theme.TEXT, 16), "New…").triggered.connect(
+        sub.addAction(icons.icon("plus", theme.TEXT, 16), tr("New…")).triggered.connect(
             lambda _=False: self._add_new(kind, label))
         found = self._existing_of_kind(kind)
         if not found:
@@ -5702,13 +5699,13 @@ class MainWindow(QMainWindow):
             self._changed()
             self._refresh_audio()
             self._refresh_scenes()
-            self.statusBar().showMessage(f"{label} is in Sound. Pick its apps there.", 6000)
+            self.statusBar().showMessage(tr("{label} is in Sound. Pick its apps there.", label=label), 6000)
             if self.mode == "build":
                 self._open_build_sound(config.id)
             return
         scene = self._scene()
         if scene is None:
-            msgbox.information(self, "SprigCast", "Select a scene first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         settings: dict = {"blank": True}
         if kind in ("media:video", "media:sound"):  # a leaf like the rest: plays while its bloom is on air
@@ -5744,7 +5741,7 @@ class MainWindow(QMainWindow):
             set_capture_sound(self.collection, config, APP)  # like OBS's Capture audio: the game's own sound
             self._changed()
             self._refresh_audio()
-        self.statusBar().showMessage(f"{label} added. Double-click it in Leaves to choose what it shows.", 6000)
+        self.statusBar().showMessage(tr("{label} added. Double-click it in Leaves to choose what it shows.", label=label), 6000)
 
     def _name_after_pick(self, config, label: str) -> None:
         """A leaf added from + Add keeps its entry's name until you first pick what it shows: then it's named
@@ -5774,7 +5771,7 @@ class MainWindow(QMainWindow):
             return
         from sprigcast.app.color_picker import pick_color
 
-        color = pick_color(theme.ACCENT, self, "Color")
+        color = pick_color(theme.ACCENT, self, tr("Color"))
         if not color.isValid():
             return
         canvas = self.collection.canvas(scene.canvas)
@@ -5795,7 +5792,7 @@ class MainWindow(QMainWindow):
         """Your mixed chat drawn on the canvas (sources/chat.py). Sized to fit the canvas's shape."""
         scene = self._scene()
         if scene is None:
-            msgbox.information(self, "SprigCast", "Select a scene first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         from sprigcast.sources.chat import DEFAULTS
 
@@ -5814,7 +5811,7 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_properties()
         if not self.chat_panel.reading():
-            self.statusBar().showMessage("Add your channels in the Chat panel (⋯ → Channels…) to fill it.", 8000)
+            self.statusBar().showMessage(tr("Add your channels in the Chat panel (⋯ → Channels…) to fill it."), 8000)
 
     def _interact(self, source_id: str, parent: QWidget | None = None):
         """Open a browser source's page on screen so you can click and type in it. From the page's settings card
@@ -5826,7 +5823,7 @@ class MainWindow(QMainWindow):
 
     def _add_browser(self) -> None:
         if self.browser_host is None:
-            msgbox.information(self, "SprigCast", "Browser sources need Qt WebEngine, which isn't installed.")
+            msgbox.information(self, tr("SprigCast"), tr("Browser sources need Qt WebEngine, which isn't installed."))
             return
         self._add_from_class("browser", "Browser")
         config = self.collection.sources[-1] if self.collection.sources else None
@@ -5860,7 +5857,7 @@ class MainWindow(QMainWindow):
                 instance.react(name)
 
         def ask_name(title: str, label: str, suggested: str) -> str | None:
-            text, ok = popups.ask_text(self, title, label, suggested, primary="Save")
+            text, ok = popups.ask_text(self, tr(title), tr(label), suggested, primary="Save")
             return text.strip() or None if ok else None
 
         dialog = PngtuberDialog(title, settings, self, listen_choices=pngtuber._listen_choices(self.collection),
@@ -5872,7 +5869,7 @@ class MainWindow(QMainWindow):
     def _add_from_class(self, kind: str, name: str) -> None:
         """Add a source whose settings form is described by its class's `defaults` (text and plugins)."""
         if self._scene() is None:
-            msgbox.information(self, "SprigCast", "Select a scene first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         cls = source_class(kind)
         defaults = dict(getattr(cls, "defaults", {}) or {})
@@ -5970,16 +5967,16 @@ class MainWindow(QMainWindow):
         self.more_menu._entries = entries
         self.more_menu.clear()
         for label, kind in entries:
-            action = self.more_menu.addAction(label)
+            action = self.more_menu.addAction(tr(label))
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
             action.triggered.connect(
                 lambda _=False, k=kind, n=label: QTimer.singleShot(0, lambda: self._add_from_class(k, n)))
         if not entries:
-            empty = self.more_menu.addAction("No plugin sources installed")
+            empty = self.more_menu.addAction(tr("No plugin sources installed"))
             empty.setEnabled(False)
         self.more_menu.addSeparator()
-        self.more_menu.addAction("Plugin store…").triggered.connect(lambda: self.open_plugin_store())
-        folder = self.more_menu.addAction("Open plugins folder…")
+        self.more_menu.addAction(tr("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
+        folder = self.more_menu.addAction(tr("Open plugins folder…"))
         folder.setEnabled(self.plugins_dir is not None)
         folder.triggered.connect(self._open_plugins_folder)
 
@@ -5990,7 +5987,7 @@ class MainWindow(QMainWindow):
         open_folder(self.plugins_dir)
 
     def _add_image(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Choose image", "", "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Choose image"), "", tr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"))
         if not path:
             return
         self._add_item(
@@ -6005,7 +6002,7 @@ class MainWindow(QMainWindow):
         picks sound files. With neither, either kind of file (older callers)."""
         only = "sound" if sound else "video" if video else None
         title = {"sound": "Choose a sound file", "video": "Choose a video"}.get(only, "Choose a video or sound file")
-        path, _ = QFileDialog.getOpenFileName(self, title, "", media_file_filter(only))
+        path, _ = QFileDialog.getOpenFileName(self, tr(title), "", media_file_filter(only))
         if not path:
             return
         stem = Path(path).stem
@@ -6017,7 +6014,7 @@ class MainWindow(QMainWindow):
         if is_sound_file(path):
             self.collection.sources.append(config)
             self._changed()
-            self._say(f"{config.name!r} is in Sound. Right-click it to play.")
+            self._say(tr("{name} is in Sound. Right-click it to play.", name=repr(config.name)))
         else:
             self._add_item(config)
         # The Sound strip and Build's list catch up on the next turns, so the click that added it answers at once:
@@ -6058,17 +6055,17 @@ class MainWindow(QMainWindow):
         if entries:
             menu.addSeparator()
         for label, fn in entries:
-            menu.addAction(label).triggered.connect(lambda _=False, f=fn: f())
+            menu.addAction(tr(label)).triggered.connect(lambda _=False, f=fn: f())
 
     def _fill_media_menu(self, menu: QMenu, source_id: str) -> None:
         source = self.media_source(source_id)
         playing = source is not None and source.state == "playing"
         for label, what in (("Pause" if playing else "Play", "toggle"), ("Start over", "restart"), ("Stop", "stop")):
-            action = menu.addAction(label)
+            action = menu.addAction(tr(label))
             action.setEnabled(source is not None)
             action.triggered.connect(lambda _=False, w=what: self.media_control(source_id, w))
         config = self.collection.source(source_id)
-        loop = menu.addAction("Loop")
+        loop = menu.addAction(tr("Loop"))
         loop.setCheckable(True)
         loop.setChecked(bool(config.settings.get("loop")))
         loop.toggled.connect(lambda on: self._set_media_loop(source_id, on))
@@ -6084,7 +6081,7 @@ class MainWindow(QMainWindow):
 
         monitors = list_monitors()
         if not monitors:
-            msgbox.information(self, "SprigCast", "Display capture is only available on Windows.")
+            msgbox.information(self, tr("SprigCast"), tr("Display capture is only available on Windows."))
             return None
         grab = self._draft_grab("display_capture")
         dialog = DisplayCaptureDialog(settings, monitors, self, grab=grab)
@@ -6100,7 +6097,7 @@ class MainWindow(QMainWindow):
 
         windows = list_windows()
         if not windows and not settings.get("title"):
-            msgbox.information(self, "SprigCast", "Window capture is only available on Windows.")
+            msgbox.information(self, tr("SprigCast"), tr("Window capture is only available on Windows."))
             return None
         grab = self._draft_grab("window_capture")
         dialog = WindowCaptureDialog(settings, windows, has_sound, self, list_windows=list_windows,
@@ -6114,7 +6111,7 @@ class MainWindow(QMainWindow):
     def _add_display(self, monitor=None) -> None:
         scene = self._scene()
         if scene is None:
-            msgbox.information(self, "SprigCast", "Select a scene first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         settings = {"monitor": monitor.index, "cursor": True} if monitor is not None else \
             self._display_dialog({"monitor": 1, "cursor": True})
@@ -6147,7 +6144,7 @@ class MainWindow(QMainWindow):
         from sprigcast.core.capture_sound import APP, set_capture_sound
 
         if self._scene() is None:
-            msgbox.information(self, "SprigCast", "Select a scene first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         if window is None:
             settings = {"mode": "any", "cursor": False}
@@ -6174,11 +6171,11 @@ class MainWindow(QMainWindow):
         follow_capture(self.collection, config)
         self._changed()
         self._refresh_audio()
-        self.statusBar().showMessage(f"{config.name} now shows {window_name(window.title, window.process)}.", 5000)
+        self.statusBar().showMessage(tr("{name} now shows {value}.", name=config.name, value=window_name(window.title, window.process)), 5000)
 
     def _add_window(self, window=None) -> None:
         if self._scene() is None:
-            msgbox.information(self, "SprigCast", "Select a scene first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         sound = False
         if window is not None:
@@ -6214,7 +6211,7 @@ class MainWindow(QMainWindow):
     def _camera_dialog(self, current: dict | None = None, source_id: str | None = None) -> dict | None:
         cameras = list_cameras()
         if not cameras:
-            msgbox.information(self, "SprigCast", "No cameras found. Is one plugged in and not in use by another app?")
+            msgbox.information(self, tr("SprigCast"), tr("No cameras found. Is one plugged in and not in use by another app?"))
             return None
         source = self.engine._sources.get(source_id) if source_id else None
         modes = getattr(source, "modes_seen", None) or None
@@ -6231,7 +6228,7 @@ class MainWindow(QMainWindow):
         """Add a camera: pick one and its mode, or (from + Add's list) that camera at its usual mode."""
         scene = self._scene()
         if scene is None:
-            msgbox.information(self, "SprigCast", "Select a scene first.")
+            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         if device is not None:
             dialog = CameraDialog([device], {"name": device.name, "path": device.path}, self,
@@ -6256,7 +6253,7 @@ class MainWindow(QMainWindow):
             return
         size = size or self.source_sizes.get(item.source)
         if not size or not size[0] or not size[1]:
-            self.statusBar().showMessage("That source has no picture yet. Try again in a second.", 4000)
+            self.statusBar().showMessage(tr("That source has no picture yet. Try again in a second."), 4000)
             return
         canvas = self.collection.canvas(scene.canvas)
         w, h = item.cropped_size(size)
@@ -6291,7 +6288,7 @@ class MainWindow(QMainWindow):
             return
         size = self.source_sizes.get(item.source)
         if not size or not size[0] or not size[1]:
-            self.statusBar().showMessage("That source has no picture yet. Try again in a second.", 4000)
+            self.statusBar().showMessage(tr("That source has no picture yet. Try again in a second."), 4000)
             return
         canvas = self.collection.canvas(scene.canvas)
         change(item, (canvas.width, canvas.height), size)
@@ -6418,7 +6415,7 @@ class MainWindow(QMainWindow):
             ("remove", "Remove", "Delete", self._remove_item),
         )
         for key, text, shortcut, slot in table:
-            action = QAction(text, self)
+            action = QAction(tr(text), self)
             action.setShortcut(QKeySequence(shortcut))
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             action.setShortcutVisibleInContextMenu(True)
@@ -6481,7 +6478,7 @@ class MainWindow(QMainWindow):
         config = self.collection.source(item.source) if item is not None else None
         if config is not None and config.filters:
             count = copy_filters(config.filters)
-            self.statusBar().showMessage(f"Copied {count} filter{'s' if count > 1 else ''}.", 3000)
+            self.statusBar().showMessage(tr("Copied {count} filter{value}.", count=count, value='s' if count > 1 else ''), 3000)
 
     def _paste_leaf_filters(self) -> None:
         """The copied filters onto the selected leaf: an effect it already has takes the copied settings."""
@@ -6501,7 +6498,7 @@ class MainWindow(QMainWindow):
             self._refresh_audio_soon()  # the Sound card lists filter names
         self._refresh_sources(keep_row=self.source_list.currentRow())
         self._refresh_previews()
-        self.statusBar().showMessage(f"Pasted {pasted} filter{'s' if pasted > 1 else ''}.", 3000)
+        self.statusBar().showMessage(tr("Pasted {pasted} filter{value}.", pasted=pasted, value='s' if pasted > 1 else ''), 3000)
 
     def _paste_leaves(self, own: bool = False, leaves: list | None = None) -> None:
         """The copied leaves on top of the selected sprig (a bloom's own sprig, for a bloom), where they were."""
@@ -6541,14 +6538,14 @@ class MainWindow(QMainWindow):
             scene.items.append(item.model_copy(deep=True, update={"source": config.id}))
             pasted += 1
         if refused:
-            msgbox.information(self, "SprigCast", f"{refused[0]!r} already contains this {PART}, so it can't go inside it.")
+            msgbox.information(self, tr("SprigCast"), tr("{value} already contains this {PART}, so it can't go inside it.", value=repr(refused[0]), PART=PART))
         if not pasted:
             return
         self._changed()
         self._refresh_scenes()
         self._refresh_sources(keep_row=0)
         self._refresh_previews()
-        self.statusBar().showMessage(f"Pasted {pasted} leaves." if pasted > 1 else "Pasted.", 3000)
+        self.statusBar().showMessage((tr("Pasted {pasted} leaves.", pasted=pasted) if pasted > 1 else tr("Pasted.")), 3000)
 
     def _remove_item(self) -> None:
         scene, index = self._scene(), self._item_index()
@@ -6822,7 +6819,7 @@ class MainWindow(QMainWindow):
             cls = source_class(config.kind)
             defaults = getattr(cls, "defaults", None) if cls is not None else None
             if not defaults:
-                msgbox.information(self, "SprigCast", f"{config.kind!r} sources have no settings to edit.")
+                msgbox.information(self, tr("SprigCast"), tr("{kind} sources have no settings to edit.", kind=repr(config.kind)))
                 return False
             if config.kind == "browser" and config.settings.get("phone"):
                 from sprigcast.app.phone_camera import PhoneDialog, sync
@@ -6919,7 +6916,7 @@ class MainWindow(QMainWindow):
 
     def _say(self, text: str) -> None:
         """A short note in the status bar, drawn now (the next step may keep the UI busy a moment)."""
-        self.statusBar().showMessage(text, 6000)
+        self.statusBar().showMessage(tr(text), 6000)
         self.statusBar().repaint()
 
     def _recordings_folder(self) -> Path:
@@ -6966,7 +6963,7 @@ class MainWindow(QMainWindow):
         folder = self._recordings_folder() / "Screenshots" if save else None
         shot = workers.wait_answering(screenshot.take_one, self.engine, source_id, name, folder, width, as_data)
         if shot is not None and save:
-            self._saved_note("Screenshot saved", Path(shot["path"]).parent)
+            self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
             self._tidy_saves()
         return shot
 
@@ -6983,7 +6980,7 @@ class MainWindow(QMainWindow):
         folder = self._recordings_folder() / "Screenshots" if save else None
         shot = workers.wait_answering(screenshot.take_scene, self.engine, scene, name, folder, width, as_data)
         if shot is not None and save:
-            self._saved_note("Screenshot saved", Path(shot["path"]).parent)
+            self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
             self._tidy_saves()
         return shot
 
@@ -7025,7 +7022,7 @@ class MainWindow(QMainWindow):
         def then(future):
             shot = future.result()
             if shot is not None and save:
-                self._saved_note("Screenshot saved", Path(shot["path"]).parent)
+                self._saved_note(tr("Screenshot saved"), Path(shot["path"]).parent)
                 self._tidy_saves()
             return shot
 
@@ -7045,7 +7042,7 @@ class MainWindow(QMainWindow):
             shots = future.result()
             saved = next((shot for shot in shots if shot is not None and shot.get("path")), None)
             if saved is not None:
-                self._saved_note("Screenshot saved", Path(saved["path"]).parent)
+                self._saved_note(tr("Screenshot saved"), Path(saved["path"]).parent)
                 self._tidy_saves()
             return shots
 
@@ -7053,9 +7050,9 @@ class MainWindow(QMainWindow):
 
     def _screenshot_saved(self, shots: list[dict], images: dict, folder, afters=()) -> None:
         try:
-            self._say(f"Screenshot saved to {folder}" if shots else "Couldn't take a screenshot: nothing is drawing.")
+            self._say((tr("Screenshot saved to {folder}", folder=folder) if shots else tr("Couldn't take a screenshot: nothing is drawing.")))
             if shots:
-                self._saved_note("Screenshot saved", self._shot_folder(shots, folder))
+                self._saved_note(tr("Screenshot saved"), self._shot_folder(shots, folder))
             self._tidy_saves()
             if shots:  # plugins such as Snap show it off
                 plugin_hooks.screenshot_taken(self.api, [{**s, "image": images.get(s["shape"])} for s in shots])
@@ -7076,7 +7073,7 @@ class MainWindow(QMainWindow):
         title ("Your PC is busy (CPU 92%)"), the rest under it."""
         cut = max(text.find("): "), text.find("). "))
         title, detail = (text[:cut + 1], text[cut + 3:]) if cut > 0 else (text, "")
-        self._saved_note(title, detail=detail, kind="warn", ms=ms)
+        self._saved_note(tr(title), detail=detail, kind="warn", ms=ms)
 
     def _plugin_updates(self) -> None:
         """Say which store plugins updated ("Death count updated" + what's new), and put in updates held while
@@ -7108,7 +7105,7 @@ class MainWindow(QMainWindow):
             self._send_whole()
         note = plugin_store.update_note(done)
         if note is not None:
-            self._saved_note(note[0], detail=note[1], link="Plugins", on_click=lambda: self.open_plugin_store(),
+            self._saved_note(tr(note[0]), detail=note[1], link="Plugins", on_click=lambda: self.open_plugin_store(),
                              ms=8000)
 
     @staticmethod
@@ -7132,7 +7129,7 @@ class MainWindow(QMainWindow):
 
     def _on_record_clicked(self) -> None:
         if self.recording is not None and confirm_enabled(CONFIRM_RECORDING):
-            answer = msgbox.question(self, "SprigCast", "Stop recording?")
+            answer = msgbox.question(self, tr("SprigCast"), tr("Stop recording?"))
             if answer != QMessageBox.StandardButton.Yes:
                 return
         self._toggle_recording()
@@ -7164,7 +7161,7 @@ class MainWindow(QMainWindow):
         canvases = [c for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
         if not canvases:
             if not remote:
-                msgbox.information(self, "SprigCast", "Tick at least one canvas to record.")
+                msgbox.information(self, tr("SprigCast"), tr("Tick at least one canvas to record."))
             return {"problem": "Tick at least one canvas to record."}
         from sprigcast.output import storage
 
@@ -7179,10 +7176,10 @@ class MainWindow(QMainWindow):
                 if not force:
                     return {"warnings": warnings}
             else:
-                answer = msgbox.question(self, "SprigCast", f"{space}\n\nRecord anyway?")
+                answer = msgbox.question(self, tr("SprigCast"), tr("{space}\n\nRecord anyway?", space=space))
                 if answer != QMessageBox.StandardButton.Yes:
                     return {"problem": "Canceled."}
-        self._say("Starting the recording…")
+        self._say(tr("Starting the recording…"))
         self._set_encoder_tracks()
         self._wake_up()
         try:
@@ -7197,7 +7194,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.recording = None
             if not remote:
-                msgbox.critical(self, "SprigCast", f"Could not start recording:\n{exc}")
+                msgbox.critical(self, tr("SprigCast"), tr("Could not start recording:\n{exc}", exc=exc))
             return {"problem": f"Could not start recording: {exc}"}
         plugin_hooks.output_changed("record", getattr(self.recording, "started_at", time.monotonic()))
         if settings.source_record:
@@ -7208,7 +7205,7 @@ class MainWindow(QMainWindow):
         self._refresh_recording_status()
         if space:
             log.warning("recording: %s", space)
-            self.statusBar().showMessage(space, 20000)
+            self.statusBar().showMessage(tr(space), 20000)
         self._remind_pending_video("recording")
         return {"started": True, "warnings": warnings}
 
@@ -7228,7 +7225,7 @@ class MainWindow(QMainWindow):
             )
         except Exception as exc:
             log.exception("source record failed to start")
-            self.statusBar().showMessage(f"Recording, but source record could not start: {exc}", 10000)
+            self.statusBar().showMessage(tr("Recording, but source record could not start: {exc}", exc=exc), 10000)
             return
         self.recording = WithSourceRecord(self.recording, extra)
         log.info("source record started without %d sources", len(hidden))
@@ -7266,13 +7263,13 @@ class MainWindow(QMainWindow):
         from sprigcast.app import features
 
         if on and self.replay is None and not features.on("clips"):
-            self.statusBar().showMessage(features.OFF_NOTE["clips"], 5000)
+            self.statusBar().showMessage(tr(features.OFF_NOTE["clips"]), 5000)
             return
         if on and self.replay is None:
             settings = self.collection.recording
             canvases = self._clip_canvases()
             if not canvases:
-                msgbox.information(self, "SprigCast", "Turn on a canvas first (Settings → Video).")
+                msgbox.information(self, tr("SprigCast"), tr("Turn on a canvas first (Settings → Video)."))
                 return
             self._set_encoder_tracks()
             self._wake_up()
@@ -7286,9 +7283,9 @@ class MainWindow(QMainWindow):
                     short_side=settings.short_side, stream_encoders=self._clip_stream_encoders(),
                 )
             except Exception as exc:
-                msgbox.critical(self, "SprigCast", f"Could not get clips ready:\n{exc}")
+                msgbox.critical(self, tr("SprigCast"), tr("Could not get clips ready:\n{exc}", exc=exc))
                 return
-            self.statusBar().showMessage(f"Clips ready: Save clip keeps the last {settings.replay_seconds} s.", 4000)
+            self.statusBar().showMessage(tr("Clips ready: Save clip keeps the last {replay_seconds} s.", replay_seconds=settings.replay_seconds), 4000)
             self._clips_used_at, self._clips_idle_paused = time.monotonic(), False
         elif not on and self.replay is not None:
             self._clips_ending = self.replay.stop()  # its encoder stops on a thread of its own, not here
@@ -7341,16 +7338,14 @@ class MainWindow(QMainWindow):
         log.info("clips: paused after %d minutes unused (nothing live or recording)", minutes)
         self._toggle_replay(False)
         self._clips_idle_paused = True
-        self.statusBar().showMessage(f"Clips paused to save memory: unused for {minutes} minutes. "
-                                     "Press Clip, go live or record to get them ready again.", 15000)
+        self.statusBar().showMessage(tr("Clips paused to save memory: unused for {minutes} minutes. Press Clip, go live or record to get them ready again.", minutes=minutes), 15000)
 
     def _save_replay(self) -> list:
         """Save a clip of the last seconds; returns the files (none when clips are off or it failed)."""
         if self.replay is None:
             from sprigcast.app import features
 
-            self.statusBar().showMessage(features.OFF_NOTE["clips"] if not features.on("clips") else
-                                         "Press Clip first to get clips ready.", 4000)
+            self.statusBar().showMessage((tr(features.OFF_NOTE["clips"]) if not features.on("clips") else tr("Press Clip first to get clips ready.")), 4000)
             return []
         if not getattr(self, "_clip_written_wired", False):
             self._clip_written_wired = True
@@ -7360,10 +7355,10 @@ class MainWindow(QMainWindow):
             # 2026-11-17); _clip_saved says so when they're there. The names are known now.
             paths = self.replay.save_later(self._clip_written.emit)
         except Exception as exc:
-            self.statusBar().showMessage(f"Couldn't save the replay: {exc}", 6000)
+            self.statusBar().showMessage(tr("Couldn't save the replay: {exc}", exc=exc), 6000)
             return []
         self._clips_used_at = time.monotonic()
-        self.statusBar().showMessage("Saving clip…", 4000)
+        self.statusBar().showMessage(tr("Saving clip…"), 4000)
         log.info("clips: saving a clip (%s)", ", ".join(Path(p).name for p in paths) or "no files")
         return paths
 
@@ -7376,8 +7371,8 @@ class MainWindow(QMainWindow):
             return
         names = ", ".join(p.name for p in paths)
         log.info("clips: clip saved (%s)", names)
-        self.statusBar().showMessage(f"Saved clip: {names}", 8000)
-        self._saved_note("Clip saved", paths[0].parent if paths else None)
+        self.statusBar().showMessage(tr("Saved clip: {names}", names=names), 8000)
+        self._saved_note(tr("Clip saved"), paths[0].parent if paths else None)
         self._tidy_saves()
         self.live_side.clip_saved(len(paths))
         self.control.replay_saved(paths)
@@ -7390,7 +7385,7 @@ class MainWindow(QMainWindow):
         log.warning("recording stopped: the drive is almost full (%s free)",
                     storage.size_text(free) if free is not None else "?")
         self._stop_recording(low_disk=True)
-        self._saved_note("Recording stopped: the drive is almost full", self._recordings_folder(),
+        self._saved_note(tr("Recording stopped: the drive is almost full"), self._recordings_folder(),
                          detail="Your files are saved. Free up space to record again.", kind="warn", ms=30000)
 
     def _stop_recording(self, low_disk: bool = False, wait: bool = False) -> None:
@@ -7402,7 +7397,7 @@ class MainWindow(QMainWindow):
         if session is None:
             return
         plugin_hooks.output_changed("record", None)
-        self._say("Finishing files…")
+        self._say(tr("Finishing files…"))
         finishing: list = []
         session.stop(None if wait else finishing)
         self.live_side.set_recording(False)
@@ -7464,9 +7459,9 @@ class MainWindow(QMainWindow):
         finish_later(session.paths, chapters=getattr(session, "chapters", None))
         if errors:
             self.live_panel.set_recording("")
-            msgbox.warning(self, "SprigCast", "Recording stopped with an error:\n" + "\n".join(errors))
+            msgbox.warning(self, tr("SprigCast"), "Recording stopped with an error:\n" + "\n".join(errors))
         else:
-            self._say(f"Saved {names}")
+            self._say(tr("Saved {names}", names=names))
             self.live_panel.set_recording("")
             from sprigcast.app.recording_dialog import repot_choice
 
@@ -7517,7 +7512,7 @@ class MainWindow(QMainWindow):
                     return
                 if space:
                     log.warning("recording: %s", space)
-                    self.statusBar().showMessage(space, 20000)
+                    self.statusBar().showMessage(tr(space), 20000)
             from sprigcast.output.storage import rec_note
 
             note = rec_note(watch.left)
@@ -7541,7 +7536,7 @@ class MainWindow(QMainWindow):
             return None
         (session.pause if pause else session.resume)()
         log.info("recording %s at %.0f s", "paused" if pause else "resumed", session.elapsed)
-        self._say("Recording paused" if pause else "Recording again")
+        self._say((tr("Recording paused") if pause else tr("Recording again")))
         self.live_side.set_recording(True, paused=pause)
         plugin_hooks.output_changed("record", getattr(session, "started_at", time.monotonic()))
         self._refresh_recording_status()
@@ -7558,7 +7553,7 @@ class MainWindow(QMainWindow):
         if not getattr(session, "mark_chapter", lambda _n: False)(name):
             return "The recording hasn't started writing yet."
         log.info("chapter mark %r at %.0f s", name, session.elapsed)
-        self._say(f"Marked: {name}")
+        self._say(tr("Marked: {name}", name=name))
         return None
 
     def _side_status(self, kind: str, seconds: int | None, details: str = "", warn: bool = False) -> None:
@@ -7604,11 +7599,11 @@ class MainWindow(QMainWindow):
         widest = re.sub(r"\d(?![^<]*>)", "8", text)  # digits in the words, not in the tags' colours
         label.setMinimumWidth(0)
         if widest != text:
-            label.setText(widest)
+            label.setText(tr(widest))
         label.adjustSize()
         width = label.sizeHint().width()
         if widest != text:
-            label.setText(text)
+            label.setText(tr(text))
         label.setMinimumWidth(width)
 
     def _header_short(self, short: bool) -> None:
@@ -7626,7 +7621,7 @@ class MainWindow(QMainWindow):
             zoom.inn.setVisible(not short)
         self.live_side.live.setMinimumWidth(120 if short else 150)
         # The Vertical tab's two extra buttons: the choice stays in the menu's tick.
-        self.safe_zone_button.setText("Safe zones" if short else f"Safe zones: {getattr(self, '_safe_zones_choice', '')}")
+        self.safe_zone_button.setText((tr("Safe zones") if short else tr("Safe zones: {value}", value=getattr(self, '_safe_zones_choice', ''))))
 
     def _header_tight(self, tight: int) -> None:
         """Past short, where the words are wider than we planned for (another text engine, an odd scaling): the
@@ -7719,8 +7714,8 @@ class MainWindow(QMainWindow):
         if problem:
             log.info("places: %s (%s) not switched %s while live: %s", output_id, service, "on" if on else "off",
                      problem)
-            self._say(problem)
-            QTimer.singleShot(0, self, lambda: msgbox.warning(self, "SprigCast", problem))  # (after the click)
+            self._say(tr(problem))
+            QTimer.singleShot(0, self, lambda: msgbox.warning(self, tr("SprigCast"), tr(problem)))  # (after the click)
         else:
             log.info("places: %s (%s) switched %s while live", output_id, service, "on" if on else "off")
             output.enabled = on
@@ -7747,11 +7742,11 @@ class MainWindow(QMainWindow):
         from sprigcast.app.settings_window import CONFIRM_GO_LIVE
 
         if self.streaming is None and QSettings().value(CONFIRM_GO_LIVE, False, type=bool):
-            answer = msgbox.question(self, "SprigCast", "Go live now?")
+            answer = msgbox.question(self, tr("SprigCast"), tr("Go live now?"))
             if answer != QMessageBox.StandardButton.Yes:
                 return
         if self.streaming is not None and confirm_enabled(CONFIRM_STREAM):
-            answer = msgbox.question(self, "SprigCast", "End the stream?")
+            answer = msgbox.question(self, tr("SprigCast"), tr("End the stream?"))
             if answer != QMessageBox.StandardButton.Yes:
                 return
         self._toggle_streaming()
@@ -7799,7 +7794,7 @@ class MainWindow(QMainWindow):
         if not outputs:
             text = "Tick at least one place to stream to, or add one with Stream…."
             if not remote:
-                msgbox.information(self, "SprigCast", text)
+                msgbox.information(self, tr("SprigCast"), tr(text))
             return {"problem": text}
         targets, problems = [], []
         for output in outputs:
@@ -7812,7 +7807,7 @@ class MainWindow(QMainWindow):
                 targets.append(target)
         if problems:
             if not remote:
-                msgbox.warning(self, "SprigCast", "Not ready to go live:\n\n" + "\n".join(problems))
+                msgbox.warning(self, tr("SprigCast"), "Not ready to go live:\n\n" + "\n".join(problems))
             return {"problem": "Not ready to go live: " + " ".join(problems)}
         from sprigcast.output.stream import same_key_warnings
 
@@ -7825,7 +7820,7 @@ class MainWindow(QMainWindow):
                 return {"warnings": warnings}
         elif not self._doctor_says_go(same_key):
             return {"problem": "Canceled."}
-        self._say("Connecting…")
+        self._say(tr("Connecting…"))
         self._wake_up()
         try:
             from sprigcast.app.settings_window import stream_delay
@@ -7837,9 +7832,9 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.streaming = None
             if not remote:
-                msgbox.critical(self, "SprigCast", f"Could not go live:\n{exc}")
+                msgbox.critical(self, tr("SprigCast"), tr("Could not go live:\n{exc}", exc=exc))
             else:
-                self._say(f"Could not go live: {exc}")
+                self._say(tr("Could not go live: {exc}", exc=exc))
             return {"problem": f"Could not go live: {exc}"}
         self.live_side.set_live(True)
         plugin_hooks.output_changed("stream", getattr(self.streaming, "started_at", time.monotonic()))
@@ -7884,7 +7879,7 @@ class MainWindow(QMainWindow):
         self._recording_for_stream = bool(answer.get("started"))
         if not self._recording_for_stream:
             log.warning("record when live: %s", answer.get("problem", "didn't start"))
-            self.statusBar().showMessage(f"Live, but not recording: {answer.get('problem', '')}", 10000)
+            self.statusBar().showMessage(tr("Live, but not recording: {value}", value=answer.get('problem', '')), 10000)
 
     def _stream_target(self, output, ask: bool = True, quiet: bool = False):
         """What going live sends to one place: (target, None), (None, problem), or (None, None) when the
@@ -7972,7 +7967,7 @@ class MainWindow(QMainWindow):
                              and c.id != target.canvas.id), None)
             if vertical is not None:
                 canvases.append(vertical)
-        self._say("Asking Twitch for the Enhanced Broadcasting settings…")
+        self._say(tr("Asking Twitch for the Enhanced Broadcasting settings…"))
         try:
             request = enhanced.build_request(
                 target.key, [enhanced.CanvasInfo(
@@ -7995,15 +7990,14 @@ class MainWindow(QMainWindow):
             if quiet:
                 return target
             answer = msgbox.question(
-                self, "SprigCast",
-                f"Enhanced Broadcasting isn't available right now:\n\n{exc}\n\n"
-                "Go live with a single quality instead?",
+                self, tr("SprigCast"),
+                tr("Enhanced Broadcasting isn't available right now:\n\n{exc}\n\nGo live with a single quality instead?", exc=exc),
             )
             return target if answer == QMessageBox.StandardButton.Yes else None
         if config.warning and quiet:
             log.warning("Twitch says: %s (an app is going live, so no question)", config.warning)
         elif config.warning:
-            answer = msgbox.question(self, "SprigCast", f"Twitch says:\n\n{config.warning}\n\nGo live anyway?")
+            answer = msgbox.question(self, tr("SprigCast"), tr("Twitch says:\n\n{warning}\n\nGo live anyway?", warning=config.warning))
             if answer != QMessageBox.StandardButton.Yes:
                 return None
         log.info("Enhanced Broadcasting: %s", config.describe())
@@ -8016,7 +8010,7 @@ class MainWindow(QMainWindow):
                    "Twitch didn't ask for the vertical canvas this time, so it goes live horizontal only.")
             log.warning("Enhanced Broadcasting: vertical asked for but not sent (%s)", why)
             if not quiet:
-                self.statusBar().showMessage(why, 15000)
+                self.statusBar().showMessage(tr(why), 15000)
         target.name = f"Twitch Enhanced ({len(config.tracks)} qualities{', + vertical' if vertical else ''})"
         target.enhanced, target.canvases = config, canvases
         return target
@@ -8026,14 +8020,14 @@ class MainWindow(QMainWindow):
         from sprigcast.output import twitch_auth
         from sprigcast.output.keys import set_key
 
-        self._say("Getting your stream key from Twitch…")
+        self._say(tr("Getting your stream key from Twitch…"))
         try:
             from sprigcast.core.workers import wait_answering
 
             key = wait_answering(twitch_auth.fetch_stream_key)  # a web request: off the window's thread
         except Exception as exc:
             log.warning("could not fetch the Twitch stream key: %s", exc)
-            self.statusBar().showMessage(f"{exc} Using the saved stream key.", 15000)
+            self.statusBar().showMessage(tr("{exc} Using the saved stream key.", exc=exc), 15000)
             return saved
         if key != saved and output.key_ref:
             try:
@@ -8107,7 +8101,7 @@ class MainWindow(QMainWindow):
         They show in the Stream doctor's card, or in the warnings an app gets, before anything is sent."""
         from sprigcast.output import preflight
 
-        self._say("Checking your places…")
+        self._say(tr("Checking your places…"))
         try:
             from sprigcast.core.workers import wait_answering
 
@@ -8128,7 +8122,7 @@ class MainWindow(QMainWindow):
 
         if not stream_details.account("youtube"):
             return saved
-        self._say("Checking your stream key with YouTube…")
+        self._say(tr("Checking your stream key with YouTube…"))
         try:
             from sprigcast.core.workers import wait_answering
 
@@ -8140,7 +8134,7 @@ class MainWindow(QMainWindow):
             return saved
         log.warning("YouTube (%s): the saved stream key isn't the one YouTube is waiting on; using the channel's "
                     "current key", output.canvas)
-        self.statusBar().showMessage("YouTube's stream key had changed. Using the current one.", 15000)
+        self.statusBar().showMessage(tr("YouTube's stream key had changed. Using the current one."), 15000)
         if output.key_ref:
             try:
                 set_key(output.key_ref, fetched.key)
@@ -8153,7 +8147,7 @@ class MainWindow(QMainWindow):
         if session is None:
             return
         plugin_hooks.output_changed("stream", None)
-        self._say("Ending stream…")
+        self._say(tr("Ending stream…"))
         session.stop(wait=False)  # the encoders and connections finish on their own thread
         if getattr(self, "_recording_for_stream", False):
             self._recording_for_stream = False
@@ -8163,7 +8157,7 @@ class MainWindow(QMainWindow):
                 self._stop_recording()  # it started with the stream: it ends with it (unless kept going)
         delayed = max((getattr(st, "delay_s", 0.0) for _, st in session.streamers), default=0.0)
         if delayed > 0:
-            self.statusBar().showMessage(f"Stream delay: the last {delayed:g} s still go out to viewers.",
+            self.statusBar().showMessage(tr("Stream delay: the last {delayed} s still go out to viewers.", delayed=format(delayed, 'g')),
                                          int(delayed * 1000) + 3000)
         from sprigcast.app import transitions_panel
 
@@ -8200,7 +8194,7 @@ class MainWindow(QMainWindow):
         else:  # said too: a soak that left no line couldn't be told from one that never got here
             log.info("upload: this stream proves nothing (%d s, frames sent per place: %s)", seconds,
                      ", ".join(str(getattr(st, "frames", 0)) for st in streamers) or "none")
-        self.statusBar().showMessage(lines[0], 10000)
+        self.statusBar().showMessage(tr(lines[0]), 10000)
         if seconds >= 60:  # not for a quick test that never really went out
             self._cheer_goodbye(seconds)
         for line in lines[1:]:
@@ -8241,7 +8235,7 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(share_reports.ASK_AFTER_MS, self, lambda: self._ask_to_share(seconds, tries + 1))
             return
         if share_reports.maybe_ask(self, seconds):
-            self.statusBar().showMessage("Thank you! A summary goes to the developer after each stream.", 8000)
+            self.statusBar().showMessage(tr("Thank you! A summary goes to the developer after each stream."), 8000)
 
     def _refresh_stream_status(self) -> None:
         now = time.monotonic()
@@ -8285,7 +8279,7 @@ class MainWindow(QMainWindow):
             details = "  ·  ".join(filter(None, [details, "check Destinations"]))
         self._side_status("live", seconds, details, worst != "good")
         if sending:
-            self.mode_clock.setToolTip(f"{sum(sending) / 1000:.1f} Mbps up in all")
+            self.mode_clock.setToolTip(tr("{value} Mbps up in all", value=format(sum(sending) / 1000, '.1f')))
 
     # Hotkeys -----------------------------------------------------------------
 
@@ -8299,7 +8293,7 @@ class MainWindow(QMainWindow):
     def _apply_hotkeys(self) -> None:
         self.hotkeys.apply(self.collection.hotkeys)
         if self.collection.hotkeys and self.hotkeys.mode == "window":
-            self.statusBar().showMessage("Global hotkeys aren't available here; they work while SprigCast is focused.", 10000)
+            self.statusBar().showMessage(tr("Global hotkeys aren't available here; they work while SprigCast is focused."), 10000)
 
     # Settings window -------------------------------------------------------------
 
@@ -8413,15 +8407,15 @@ class MainWindow(QMainWindow):
         if path is None:
             start = str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
                         / "SprigCast settings.json")
-            path, _ = QFileDialog.getSaveFileName(self, "Export settings", start, "SprigCast settings (*.json)")
+            path, _ = QFileDialog.getSaveFileName(self, tr("Export settings"), start, tr("SprigCast settings (*.json)"))
         if not path:
             return False
         try:
             settings_file.export_settings(self.collection, Path(path))
         except OSError as exc:
-            msgbox.warning(self, "Export settings", f"Couldn't save it: {exc}")
+            msgbox.warning(self, tr("Export settings"), tr("Couldn't save it: {exc}", exc=exc))
             return False
-        self._saved_note("Settings exported", Path(path).parent, detail="No stream keys or passwords are in it")
+        self._saved_note(tr("Settings exported"), Path(path).parent, detail="No stream keys or passwords are in it")
         return True
 
     def import_settings(self, path: str | None = None) -> bool:
@@ -8431,22 +8425,22 @@ class MainWindow(QMainWindow):
         from sprigcast.app import settings_file
 
         if self.streaming is not None or self.recording is not None:
-            msgbox.information(self, "Import settings", "Stop streaming and recording first.")
+            msgbox.information(self, tr("Import settings"), tr("Stop streaming and recording first."))
             return False
         if path is None:
             start = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
-            path, _ = QFileDialog.getOpenFileName(self, "Import settings", start, "SprigCast settings (*.json)")
+            path, _ = QFileDialog.getOpenFileName(self, tr("Import settings"), start, tr("SprigCast settings (*.json)"))
         if not path:
             return False
         try:
             done = settings_file.import_settings(self.collection, Path(path))
         except ValueError as exc:
-            msgbox.warning(self, "Import settings", str(exc))
+            msgbox.warning(self, tr("Import settings"), str(exc))
             return False
         log.info("settings imported from %s: %s", Path(path).name, ", ".join(done) or "nothing")
         self.collection.save(self.scenes_path)
         self._after_settings()
-        self._saved_note("Settings imported", detail=", ".join(done) or "Nothing in it to change")
+        self._saved_note(tr("Settings imported"), detail=", ".join(done) or "Nothing in it to change")
         return True
 
     def open_hotkeys(self) -> None:
@@ -8476,7 +8470,7 @@ class MainWindow(QMainWindow):
     def open_seeds(self) -> None:
         """Tools → Seeds."""
         if self.seeds is None:
-            self.statusBar().showMessage("Seeds are off in safe mode.", 8000)
+            self.statusBar().showMessage(tr("Seeds are off in safe mode."), 8000)
             return
         from sprigcast.app.seeds_window import SeedsWindow
 
@@ -8485,7 +8479,7 @@ class MainWindow(QMainWindow):
     def restart_app(self) -> None:
         """Close and start again (Settings' Restart now, for canvas changes). Never while live or recording."""
         if self.streaming is not None or self.recording is not None:
-            self.statusBar().showMessage("Stop streaming and recording first, then restart.", 10000)
+            self.statusBar().showMessage(tr("Stop streaming and recording first, then restart."), 10000)
             return
         app = QApplication.instance()
         app.setProperty("sprigcast_restart", True)  # main() starts the new copy once this one has let go
@@ -8510,7 +8504,7 @@ class MainWindow(QMainWindow):
         if device in captured:
             if not getattr(self, "_sound_echo_said", False):
                 self._sound_echo_said = True
-                self._say(f"Camera sound not sent: {device} is captured as desktop sound, so it would echo")
+                self._say(tr("Camera sound not sent: {device} is captured as desktop sound, so it would echo", device=device))
             return None
         self._sound_echo_said = False
         return device
@@ -8531,7 +8525,7 @@ class MainWindow(QMainWindow):
             if camera.start():
                 self.camera = camera
                 self._camera_timer.start()
-                self._say("SprigCast Camera is on")
+                self._say(tr("SprigCast Camera is on"))
                 # Turned on by itself (at start): an older camera than this build ships was never offered its
                 # update, since updates skip Setup's prompt (#987). Ask once, a little after start.
                 QTimer.singleShot(self.CAMERA_UPDATE_OFFER_MS, self._offer_camera_update)
@@ -8558,7 +8552,7 @@ class MainWindow(QMainWindow):
 
         turn_on = self.camera is None
         if turn_on and not features.on("camera"):
-            self._say(features.OFF_NOTE["camera"])
+            self._say(tr(features.OFF_NOTE["camera"]))
             return
         self._camera_error = self._guide_camera() if turn_on else ""
         QSettings().setValue(CAMERA_ON, turn_on and not self._camera_error)
@@ -8591,16 +8585,16 @@ class MainWindow(QMainWindow):
         key = f"{stat.st_size}:{stat.st_mtime_ns}" if stat else ""
         if key and QSettings().value(self.CAMERA_UPDATE_SKIPPED, "", type=str) == key:
             return
-        box = msgbox.MessageCard("SprigCast Camera", "SprigCast Camera has an update.\nWindows will ask for "
-                                 "permission. Apps using the camera may need to reopen it.", self)
+        box = msgbox.MessageCard(tr("SprigCast Camera"), tr("SprigCast Camera has an update.\nWindows will ask for "
+                                 "permission. Apps using the camera may need to reopen it."), self)
         log.info("camera: update offered (SprigCast Camera is older than this build's)")
-        later = box.add_button("Not now")
-        update = box.add_button("Update", primary=True)
+        later = box.add_button(tr("Not now"))
+        update = box.add_button(tr("Update"), primary=True)
         modal(box)
         if box.clicked is update:
             log.info("camera: update offered and accepted")
             if not virtualcam.set_up():
-                self._say("SprigCast Camera wasn't updated. Use the gear beside Virtual camera to try again.")
+                self._say(tr("SprigCast Camera wasn't updated. Use the gear beside Virtual camera to try again."))
         elif box.clicked is later or box.clicked is None:
             log.info("camera: update offered, not now")
             if key:
@@ -8620,7 +8614,7 @@ class MainWindow(QMainWindow):
         if not virtualcam.installed() or virtualcam.needs_update():
             fresh = not virtualcam.installed()
             answer = msgbox.question(
-                self, "SprigCast Camera",
+                self, tr("SprigCast Camera"),
                 ("SprigCast Camera needs setting up once so other apps can see it."
                  if fresh else "SprigCast Camera needs a quick update.")
                 + "\nWindows will ask for permission.",
@@ -8645,10 +8639,9 @@ class MainWindow(QMainWindow):
     def _offer_camera_privacy(self, why: str) -> None:
         from sprigcast.output import virtualcam
 
-        box = msgbox.MessageCard("SprigCast Camera", f"{why}\nIn Windows Settings, turn on Camera access and Let "
-                                 "desktop apps access your camera.", self)
-        box.add_button("Close")
-        open_button = box.add_button("Open camera settings", primary=True)
+        box = msgbox.MessageCard(tr("SprigCast Camera"), tr("{why}\nIn Windows Settings, turn on Camera access and Let desktop apps access your camera.", why=why), self)
+        box.add_button(tr("Close"))
+        open_button = box.add_button(tr("Open camera settings"), primary=True)
         modal(box)
         if box.clicked is open_button:
             virtualcam.open_privacy_settings()
@@ -8837,7 +8830,7 @@ class MainWindow(QMainWindow):
         if not doing:
             return True
         what = "live and recording" if len(doing) == 2 else doing[0]
-        answer = msgbox.question(self, "SprigCast", f"You're {what}. Close SprigCast and end it?")
+        answer = msgbox.question(self, tr("SprigCast"), tr("You're {what}. Close SprigCast and end it?", what=what))
         return answer == QMessageBox.StandardButton.Yes
 
     def changeEvent(self, event) -> None:
@@ -8945,11 +8938,8 @@ class MainWindow(QMainWindow):
         else:
             word, colour = "Smooth", theme.ACCENT
         self._render_word = word
-        self.status.setText(f'<span style="color:{colour}">●</span>'
-                            f'<span style="color:{theme.MUTED}">&nbsp;&nbsp;{word}</span>')
-        self.stats_strip.setToolTip(f"{event.fps:.0f} of {target} frames a second  ·  each frame takes "
-                                    f"{event.render_ms:.1f} ms of {budget:.1f}  ·  {late} late this second\n"
-                                    "Click for all the numbers (Ctrl+Shift+S)")
+        self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
+        self.stats_strip.setToolTip(tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
 
     # Command palette -------------------------------------------------------------
 
@@ -8960,7 +8950,7 @@ class MainWindow(QMainWindow):
         for canvas in self.collection.canvases:
             for scene in self.collection.scenes_for(canvas.id):
                 if scene.kind == "show":
-                    commands.append(Command(scene.name if canvas.id in scene.name.lower() else f"{scene.name}  ·  {canvas.id.capitalize()}", "Scene",
+                    commands.append(Command(scene.name if canvas.id in scene.name.lower() else f"{scene.name}  ·  {canvas.id.capitalize()}", tr("Scene"),
                                             lambda sid=scene.id: self._switch_to_scene(sid),
                                             hotkeys.get(SCENE_PREFIX + scene.id, ""),
                                             scene.id == self.collection.active_scenes.get(canvas.id)))
@@ -8969,34 +8959,34 @@ class MainWindow(QMainWindow):
         live = self.streaming is not None
         recording = self.recording is not None
         commands += [
-            Command("End stream" if live else "Go live", "Action", self._on_live_clicked, hotkeys.get(TOGGLE_STREAM, "")),
-            Command("Stop recording" if recording else "Start recording", "Action", self._on_record_clicked,
+            Command((tr("End stream") if live else tr("Go live")), tr("Action"), self._on_live_clicked, hotkeys.get(TOGGLE_STREAM, "")),
+            Command((tr("Stop recording") if recording else tr("Start recording")), tr("Action"), self._on_record_clicked,
                     hotkeys.get(TOGGLE_RECORD, "")),
         ]
         if features.on("clips"):
             commands += [
-                Command("Clips ready", "Action", lambda: self._toggle_replay(self.replay is None),
+                Command(tr("Clips ready"), tr("Action"), lambda: self._toggle_replay(self.replay is None),
                         checked=self.replay is not None),
-                Command("Save replay", "Action", self._save_replay, hotkeys.get(SAVE_REPLAY, "")),
+                Command(tr("Save replay"), tr("Action"), self._save_replay, hotkeys.get(SAVE_REPLAY, "")),
             ]
         commands += [
-            Command("Stream doctor", "Action", self._open_doctor, "Ctrl+Shift+D"),
-            Command("Stream details", "Action", lambda: self.open_stream_details()),
-            Command("Optimize for this PC", "Action", lambda: self.open_optimizer()),
-            Command("Starter kit", "Action", lambda: self.open_starter()),
-            Command("Check for updates", "Action", lambda: self.updater.check(manual=True)),
-            Command("Stats", "Panel", self.stats_strip.toggle, "Ctrl+Shift+S", self.stats_strip.is_open()),
-            Command("Stream health", "Action", lambda: self._open_health()),
-            Command("Light settings for a slower PC", "Action", lambda: self.use_light_settings()),
-            Command("Ducking", "Sound", lambda: self._open_ducking()),
+            Command(tr("Stream doctor"), tr("Action"), self._open_doctor, "Ctrl+Shift+D"),
+            Command(tr("Stream details"), tr("Action"), lambda: self.open_stream_details()),
+            Command(tr("Optimize for this PC"), tr("Action"), lambda: self.open_optimizer()),
+            Command(tr("Starter kit"), tr("Action"), lambda: self.open_starter()),
+            Command(tr("Check for updates"), tr("Action"), lambda: self.updater.check(manual=True)),
+            Command(tr("Stats"), tr("Panel"), self.stats_strip.toggle, "Ctrl+Shift+S", self.stats_strip.is_open()),
+            Command(tr("Stream health"), tr("Action"), lambda: self._open_health()),
+            Command(tr("Light settings for a slower PC"), tr("Action"), lambda: self.use_light_settings()),
+            Command(tr("Ducking"), tr("Sound"), lambda: self._open_ducking()),
         ]
         choice = self.canvas_choice()
         for key, label in [("both", "both canvases"),
                            *((c.id, f"{c.id.capitalize()} only") for c in self.collection.canvases)]:
-            commands.append(Command(f"Show {label.lower()}", "Canvas",
+            commands.append(Command(tr("Show {value}", value=label.lower()), tr("Canvas"),
                                     lambda k=key: self.show_canvases(k), checked=key == choice))
         for canvas in self.collection.canvases:
-            commands.append(Command(f"{canvas.id.capitalize()} projector", "Canvas",
+            commands.append(Command(tr("{value} projector", value=canvas.id.capitalize()), tr("Canvas"),
                                     lambda cid=canvas.id: self.open_projector(cid, None)))
         for tab, label in (("General", "General"), ("Appearance", "Appearance"),
                            ("Stream/Places", "Places to stream"),
@@ -9004,23 +8994,23 @@ class MainWindow(QMainWindow):
                            ("Video/Virtual camera", "Virtual camera"), ("Recording", "Recording"),
                            ("Recording/Clips", "Clips"), ("Hotkeys", "Hotkeys"),
                            ("Connections", "Connections"), ("Plugins", "Plugin store")):
-            commands.append(Command(f"Settings: {label}", "Settings", lambda t=tab: self._open_settings(t),
+            commands.append(Command(tr("Settings: {label}", label=label), tr("Settings"), lambda t=tab: self._open_settings(t),
                                     "Ctrl+," if tab == "General" else ""))
         for part in self.collection.parts():
             if part.states:
-                commands.append(Command(f"{part.name}: as built", "Sprig",
+                commands.append(Command(tr("{name}: as built", name=part.name), tr("Sprig"),
                                         lambda pid=part.id: self._set_sprig_state(pid, None), checked=not part.state))
             for state in part.states:
-                commands.append(Command(f"{part.name}: {state.name}", "Sprig",
+                commands.append(Command(tr("{name}: {name2}", name=part.name, name2=state.name), tr("Sprig"),
                                         lambda pid=part.id, n=state.name: self._set_sprig_state(pid, n),
                                         hotkeys.get(f"{STATE_PREFIX}{part.id}:{state.name}", ""),
                                         part.state == state.name))
         for mode, action in self.mode_actions.items():
-            commands.append(Command(f"Go to {action.text().strip()}", "Mode", action.trigger,
+            commands.append(Command(tr("Go to {value}", value=action.text().strip()), tr("Mode"), action.trigger,
                                     action.shortcut().toString(), self.mode == mode))
-        commands += [Command(name, group, switch, checked=on) for group, name, on, switch in self.gardens.switch_choices()]
+        commands += [Command(name, tr(group), switch, checked=on) for group, name, on, switch in self.gardens.switch_choices()]
         if self.mode == "build":  # the selected thing's right-click actions (they work in Build)
-            commands += [Command(act.text().rstrip("…"), "Edit", act.trigger, act.shortcut().toString())
+            commands += [Command(act.text().rstrip("…"), tr("Edit"), act.trigger, act.shortcut().toString())
                          for act in self.item_actions.values()]
         self._fill_add_source_menu()
         commands += self._menu_commands(self.add_source_menu, "Add")
@@ -9043,7 +9033,7 @@ class MainWindow(QMainWindow):
                 out += self._menu_commands(action.menu(), group, text + ": ")
             elif action.isEnabled():
                 checked = action.isChecked() if action.isCheckable() else ("✓" in tail or None)
-                out.append(Command(text, group, action.trigger, action.shortcut().toString(), checked))
+                out.append(Command(tr(text), tr(group), action.trigger, action.shortcut().toString(), checked))
         return out
 
     def clear_all_data(self, parent=None) -> bool:
@@ -9052,7 +9042,7 @@ class MainWindow(QMainWindow):
         from sprigcast.app import clear_data
 
         if self.streaming is not None or self.recording is not None or self.replay is not None:
-            msgbox.information(parent or self, "Clear all my data", "Stop streaming, recording and clips first.")
+            msgbox.information(parent or self, tr("Clear all my data"), tr("Stop streaming, recording and clips first."))
             return False
         go, recordings = clear_data.ask(parent or self)
         if not go:
@@ -9071,7 +9061,7 @@ class MainWindow(QMainWindow):
         from sprigcast.app import lowend
 
         if self.streaming is not None or self.recording is not None or self.replay is not None:
-            msgbox.information(self, "Light settings", "Stop streaming, recording and the replay buffer first.")
+            msgbox.information(self, tr("Light settings"), tr("Stop streaming, recording and the replay buffer first."))
             return False
         cpu = pick_codec() == "libx264"
         facts = lowend.pc_facts()
@@ -9084,14 +9074,14 @@ class MainWindow(QMainWindow):
         lines, fps = lowend.light_changes(self.collection, pending_fps=lowend.waiting_fps(), cpu_encoding=cpu,
                                           older=older, hdd=hdd, cpu_encodes=to_cpu)
         if not lines:
-            msgbox.information(self, "Light settings", "You're already on light settings.")
+            msgbox.information(self, tr("Light settings"), tr("You're already on light settings."))
             return False
         text = (why + "\n\n" if why else "") + "Light settings keep streaming smooth on a slower PC:\n\n"
         text += "\n".join(f"•  {line}" for line in lines)
         text += "\n\nYou can change any of it back in Settings."
-        box = msgbox.MessageCard("Light settings", text, self, "ask")
-        box.add_button("Not now")
-        use = box.add_button("Use light settings", primary=True)
+        box = msgbox.MessageCard(tr("Light settings"), tr(text), self, "ask")
+        box.add_button(tr("Not now"))
+        use = box.add_button(tr("Use light settings"), primary=True)
         modal(box)
         if box.clicked is not use:
             return False
@@ -9145,7 +9135,7 @@ class MainWindow(QMainWindow):
         self._refresh_all()
         self._show_part_editor()
         self.live_panel.show_scenes(self.collection)
-        self.statusBar().showMessage(f"Made {len(made)} blooms. Change anything you like; Ctrl+Z undoes it all.",
+        self.statusBar().showMessage(tr("Made {value} blooms. Change anything you like; Ctrl+Z undoes it all.", value=len(made)),
                                      8000)
         return True
 
@@ -9157,7 +9147,7 @@ class MainWindow(QMainWindow):
         from sprigcast.app.wizard import OptimizeWizard
 
         if self.streaming is not None or self.recording is not None or self.replay is not None:
-            msgbox.information(self, "Optimize for this PC", "Stop streaming, recording and the replay buffer first.")
+            msgbox.information(self, tr("Optimize for this PC"), tr("Stop streaming, recording and the replay buffer first."))
             return False
         wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self)
         if wants is not None:  # Get started already asked: live, record
@@ -9211,14 +9201,14 @@ class MainWindow(QMainWindow):
         dropped = self._dropped_now()
         parts = []
         if sample:
-            parts += [f"CPU {sample['cpu']:.1f}%", f"{sample['ram_mb']:.0f} MB"]
-        parts.append(f"{dropped} dropped")
+            parts += [tr("CPU {value}%", value=format(sample["cpu"], ".1f")), f"{sample['ram_mb']:.0f} MB"]
+        parts.append(tr("{dropped} dropped", dropped=dropped))
         word = getattr(self, "_render_word", "Smooth")
         rec_warning = getattr(self, "_rec_warning", "") if self.recording is not None else ""
         level = ("bad" if ram_high or word == "Struggling" else
                  "warning" if dropped or word == "Busy" or rec_warning or self._overload_text() else "good")
-        self.live_side.garden.setToolTip("Garden check: how SprigCast and your streams are doing. Click for everything."
-                                         + (f" Recording: {rec_warning}" if rec_warning else ""))
+        self.live_side.garden.setToolTip(tr("Garden check: how SprigCast and your streams are doing. Click for everything.")
+                                         + (tr(" Recording: {warning}", warning=tr(rec_warning)) if rec_warning else ""))
         self.live_side.garden.set_numbers("  ·  ".join(parts), level, sample.get("cpu"))
         QTimer.singleShot(0, self, self._fit_header)
 
@@ -9413,7 +9403,7 @@ class MainWindow(QMainWindow):
         self._card_full_said = True
         log.warning("the graphics card's encoder is %.0f%% busy with %d encodes: frames may go missing", load,
                     self._encode_sessions())
-        self._saved_note(f"Your graphics card's encoder is {load:.0f}% busy",
+        self._saved_note(tr("Your graphics card's encoder is {load}% busy", load=format(load, '.0f')),
                          detail="Fewer outputs or a lower frame rate frees it", kind="warn", ms=20000)
 
     def _offer_lighter(self, busy: list[str]) -> None:
@@ -9425,7 +9415,7 @@ class MainWindow(QMainWindow):
         def tap() -> None:
             self._saved_note(self._make_encoding_lighter())
 
-        self._saved_note(f"The encoder can't keep up with the {' and '.join(busy)}",
+        self._saved_note(tr("The encoder can't keep up with the {value}", value=' and '.join(busy)),
                          detail="A faster preset fixes it", link="Make it lighter", on_click=tap, kind="warn",
                          ms=20000)
 
@@ -9520,7 +9510,7 @@ class MainWindow(QMainWindow):
         if not why:
             return
         log.info("light reminder: this PC has %s and no light settings yet", ", ".join(why))
-        self._saved_note("This PC runs smoother with lighter settings", detail="Optimize sets them in a minute",
+        self._saved_note(tr("This PC runs smoother with lighter settings"), detail="Optimize sets them in a minute",
                          link="Optimize", on_click=lambda: self.open_optimizer(), kind="warn", ms=30000)
 
     def take_tour(self) -> None:
@@ -9578,7 +9568,7 @@ class MainWindow(QMainWindow):
             return answers
         if asked:  # "Not now": no Welcome, Starter kit and tour pop-ups after it. A light PC is reminded later.
             log.info("first start: Get started closed; nothing else opened")
-            self._saved_note("Set up whenever you like", detail="Tools, then Get started", link="Get started",
+            self._saved_note(tr("Set up whenever you like"), detail="Tools, then Get started", link="Get started",
                              on_click=lambda: self._get_started_from_menu(), ms=20000)
             return None
         self.open_optimizer(first_run=True)  # an older install that never saw Optimize
@@ -9605,7 +9595,7 @@ class MainWindow(QMainWindow):
         from sprigcast.output import twitch_auth
 
         if self.gardens.busy():
-            msgbox.information(self, "Get started", "Stop streaming and recording first.")
+            msgbox.information(self, tr("Get started"), tr("Stop streaming and recording first."))
             return None
 
         def connect_twitch(parent):
@@ -9650,7 +9640,7 @@ class MainWindow(QMainWindow):
                 entry = self.gardens._new("garden", garden_name)
                 problem = self.gardens.switch("garden", entry.id)
                 if problem:
-                    msgbox.information(self, "Get started", problem)
+                    msgbox.information(self, tr("Get started"), tr(problem))
                     return None
             # Path: a new install's (or one with no places yet) takes the new name; otherwise a new one is made.
             path_name = gs.plan_path_name(answers)
@@ -9663,10 +9653,10 @@ class MainWindow(QMainWindow):
                 entry = self.gardens._new("path", gs.free_name(path_name, [p.name for p in shelf.paths()]))
                 problem = self.gardens.switch("path", entry.id)
                 if problem:
-                    msgbox.information(self, "Get started", problem)
+                    msgbox.information(self, tr("Get started"), tr(problem))
                     return None
         except ShelfError as exc:
-            msgbox.information(self, "Get started", str(exc))
+            msgbox.information(self, tr("Get started"), str(exc))
             return None
         places = gs.apply_path(answers, self.collection, self.gardens.taken_output_ids())
         if dialog.twitch is not None:
@@ -9717,7 +9707,7 @@ class MainWindow(QMainWindow):
                         and problem(o, self.collection, has_key)), None)
         if waiting is not None:  # a key or server still to paste: straight to that place
             self._open_settings("Stream", waiting.id)
-        self.statusBar().showMessage(f"Set up {garden_name} on {shelf.path().name}.", 8000)
+        self.statusBar().showMessage(tr("Set up {garden_name} on {name}.", garden_name=garden_name, name=shelf.path().name), 8000)
         return answers
 
     def _grow_from_gear(self, answers, picks, gear) -> list[str]:
@@ -9756,7 +9746,7 @@ class MainWindow(QMainWindow):
     def _hotkey_note(self, text: str) -> None:
         """A hotkey that couldn't do anything says why: in the status bar, and back to an app that ran it."""
         self._last_hotkey_note = text
-        self._say(text)
+        self._say(tr(text))
 
     def _on_hotkey(self, action: str) -> None:
         from sprigcast.app.hotkeys import MUTE_ALL, SOUND_PREFIX, TOGGLE_CLIPS, TOGGLE_MODE
@@ -9865,10 +9855,10 @@ class MainWindow(QMainWindow):
         bad = [*(first or []), *self._doctor_warnings()]
         if not bad:
             return True
-        box = msgbox.MessageCard("Stream doctor", "\n\n".join(bad), self, "warn", width=520)
-        box.add_button("Cancel")
-        doctor_button = box.add_button("Open doctor")
-        go = box.add_button("Go live anyway", primary=True)
+        box = msgbox.MessageCard(tr("Stream doctor"), "\n\n".join(bad), self, "warn", width=520)
+        box.add_button(tr("Cancel"))
+        doctor_button = box.add_button(tr("Open doctor"))
+        go = box.add_button(tr("Go live anyway"), primary=True)
         modal(box)
         if box.clicked is go:
             return True

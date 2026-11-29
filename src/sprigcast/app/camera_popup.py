@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QComboBox, QFormLayout, QLabel, QPushButton, QVBox
 from sprigcast.app import theme
 from sprigcast.app.output_page import CAMERA_SHOWS, VIDEO_KINDS_SKIP, camera_choice
 from sprigcast.core.scene import SceneCollection
+from sprigcast.core.lang import tr
 
 
 def _blooms(collection: SceneCollection) -> list[tuple[str, str]]:
@@ -38,18 +39,18 @@ class CameraPicker(QWidget):
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(12)
         self.shows = QComboBox()
-        self.shows.addItem("Live output", "auto")
+        self.shows.addItem(tr("Live output"), "auto")
         for canvas in collection.canvases:
             self.shows.addItem(canvas.id.capitalize(), f"canvas:{canvas.id}")
         if _blooms(collection):
-            self.shows.addItem("A bloom", "bloom")
+            self.shows.addItem(tr("A bloom"), "bloom")
         if _sources(collection):
-            self.shows.addItem("A source", "source")
+            self.shows.addItem(tr("A source"), "source")
         self.shows.setMinimumWidth(240)
-        form.addRow("Shows", self.shows)
+        form.addRow(tr("Shows"), self.shows)
         self.which = QComboBox()
-        self.which_label = QLabel("Which")
-        form.addRow(self.which_label, self.which)
+        self.which_label = QLabel(tr("Which"))
+        form.addRow(tr(self.which_label), self.which)
         box.addLayout(form)
         from sprigcast.app.starter import combo_style
 
@@ -59,7 +60,7 @@ class CameraPicker(QWidget):
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         box.addWidget(self.note)
-        self.repair = QPushButton("Repair the camera")
+        self.repair = QPushButton(tr("Repair the camera"))
         self.repair.setStyleSheet(theme.PILL_STYLE)
         self.repair.setCursor(Qt.CursorShape.PointingHandCursor)
         self.repair.setVisible(repair is not None)
@@ -83,12 +84,12 @@ class CameraPicker(QWidget):
         self.which.blockSignals(True)
         self.which.clear()
         for label, item_id in items:
-            self.which.addItem(label, item_id)
+            self.which.addItem(tr(label), item_id)
         self.which.setCurrentIndex(max(0, self.which.findData(ref)))
         self.which.blockSignals(False)
         self.which.setVisible(bool(items))
         self.which_label.setVisible(bool(items))
-        self.which_label.setText("Bloom" if kind == "bloom" else "Source")
+        self.which_label.setText((tr("Bloom") if kind == "bloom" else tr("Source")))
 
     def _kind_changed(self) -> None:
         self._fill_which()
@@ -111,8 +112,8 @@ def camera_popup(collection: SceneCollection, parent: QWidget | None = None,
                  repair: Callable[[], None] | None = None, status: str = ""):
     from sprigcast.app.transitions_panel import PopUp
 
-    pop = PopUp("Virtual camera", parent)
+    pop = PopUp(tr("Virtual camera"), parent)
     pop.picker = CameraPicker(collection, repair, status)
-    pop.add_tab("camera", "Camera", pop.picker)
+    pop.add_tab("camera", tr("Camera"), pop.picker)
     pop.show_tab("camera")
     return pop

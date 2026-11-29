@@ -14,6 +14,7 @@ import time
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QStandardPaths, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen, QTransform
 from PySide6.QtWidgets import QApplication
+from sprigcast.core.lang import tr
 
 # Night Canopy: near-neutral deep greens, hairline edges, one green accent for actions and
 # selection, and pink kept for the things that matter on stream: Live and Recording.
@@ -873,7 +874,7 @@ def ticked(action, on: bool) -> None:
     A checkable item makes Qt keep an empty tick column on the left of every row in the menu,
     so the lists in the top menus use plain items with the tick where a shortcut would go."""
     text = action.text().partition("\t")[0]
-    action.setText(f"{text}\t✓" if on else text)
+    action.setText((f"{text}\t✓" if on else tr(text)))
 
 
 NUMBER_PAD = 12  # px between a number and the left edge of its box, the same as text fields

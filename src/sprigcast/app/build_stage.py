@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, theme
 from sprigcast.app.library import SPRIG_MIME
 from sprigcast.app.live_stage import heading
+from sprigcast.core.lang import tr
 
 LEFT_WIDTH = 290
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the side columns and the gaps give up room,
@@ -78,8 +79,8 @@ class BuildBar(QWidget):
 
     def show_place(self, title: str, note: str, sprig: bool = False) -> None:
         self.mark.setVisible(bool(sprig and title))
-        self.where.setText(title)
-        self.note.setText(note)
+        self.where.setText(tr(title))
+        self.note.setText(tr(note))
 
 
 def _card(name: str) -> QFrame:
@@ -146,8 +147,8 @@ class BuildStage(QWidget):
         self.left.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(8)
-        title = heading("Leaves", 15)
-        title.setToolTip("The sources in this bloom: camera, screen, text, sprigs...")
+        title = heading(tr("Leaves"), 15)
+        title.setToolTip(tr("The sources in this bloom: camera, screen, text, sprigs..."))
         top.addWidget(title)
         self.inside_note = QLabel("")
         self.inside_note.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px;")

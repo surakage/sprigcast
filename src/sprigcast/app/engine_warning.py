@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QLabel
 
 from sprigcast import sprigcore
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def install(window) -> QLabel:
     def refresh() -> None:
         now = text()
         if now != label.text():
-            label.setText(now)
+            label.setText(tr(now))
             label.setVisible(bool(now))
             if now:
                 log.warning("window says: %s", now)

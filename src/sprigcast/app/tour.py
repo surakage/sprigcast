@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -102,7 +103,7 @@ def _settings_tab(page: str):
             return None
         tabs = settings.tabs
         for row in range(tabs.count()):
-            if tabs.item(row).text() == page:
+            if tabs.item(row).text() in (page, tr(page)):
                 return tabs.viewport(), tabs.visualItemRect(tabs.item(row))
         return None
 
@@ -132,64 +133,64 @@ def _grew(count: Callable[[Tour], int], key: str):
 
 def stops() -> list[Stop]:
     return [
-        Stop("Live", "Live and Build", "SprigCast has two sides. Build is where you set up your show, and Live is where "
-             "you run it. Switch any time, or press Ctrl+1 and Ctrl+2.", _named("modePills"), mode="live", pip="pip-hello"),
-        Stop("Live", "What viewers see", "Your canvases, as they go out: horizontal, and vertical if you use it.",
+        Stop(tr("Live"), tr("Live and Build"), tr("SprigCast has two sides. Build is where you set up your show, and Live is where "
+             "you run it. Switch any time, or press Ctrl+1 and Ctrl+2."), _named("modePills"), mode="live", pip="pip-hello"),
+        Stop(tr("Live"), tr("What viewers see"), tr("Your canvases, as they go out: horizontal, and vertical if you use it."),
              _attr("live_stage", "card"), mode="live"),
-        Stop("Live", "Preview", "On a slower PC, right-click a canvas and switch Preview off, or pick Preview while live in "
-             "Settings. Your stream looks the same, and your graphics card has more room for it.",
+        Stop(tr("Live"), tr("Preview"), tr("On a slower PC, right-click a canvas and switch Preview off, or pick Preview while live in "
+             "Settings. Your stream looks the same, and your graphics card has more room for it."),
              _attr("live_stage", "card"), mode="live"),
-        Stop("Live", "Go live", "Starts your stream on every place that's switched on.",
+        Stop(tr("Live"), tr("Go live"), tr("Starts your stream on every place that's switched on."),
              _attr("live_side", "live"), mode="live", pip="pip-live"),
-        Stop("Live", "Record", "Saves a copy on this PC. It can run with or without a stream.",
+        Stop(tr("Live"), tr("Record"), tr("Saves a copy on this PC. It can run with or without a stream."),
              _attr("live_side", "record"), mode="live"),
-        Stop("Live", "Garden check", "How your PC and streams are doing. Green is good. Tap it for the details.",
+        Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
-        Stop("Live", "Blooms", "Your scenes. Tap one to put it on air.",
+        Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air."),
              _attr("live_stage", "blooms_card"), mode="live"),
-        Stop("Live", "Sound", "Your mic and desktop sound. Mute or turn them down here while you're live.",
+        Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live."),
              _attr("live_side", "sound_card"), mode="live"),
-        Stop("Live", "Destinations", "Where you stream. Switch a place on or off for the next Go live.",
+        Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live."),
              _attr("live_side", "where_card"), mode="live"),
-        Stop("Live", "Chat", "Chat from your places, in one list.", _attr("chat_panel"), mode="live"),
-        Stop("Build", "Blooms and sprigs", "Blooms are your scenes. Leaves are what's in them: your camera, screen, "
-             "pictures and sound. Sprigs are groups of leaves you use in many blooms, like a camera with its frame.", _attr("library"), mode="build"),
-        Stop("Build", "Make a bloom", "Try it: press + beside Blooms and pick New bloom. Next lights up once "
-             "it's made.",
+        Stop(tr("Live"), tr("Chat"), tr("Chat from your places, in one list."), _attr("chat_panel"), mode="live"),
+        Stop(tr("Build"), tr("Blooms and sprigs"), tr("Blooms are your scenes. Leaves are what's in them: your camera, screen, "
+             "pictures and sound. Sprigs are groups of leaves you use in many blooms, like a camera with its frame."), _attr("library"), mode="build"),
+        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press + beside Blooms and pick New bloom. Next lights up once "
+             "it's made."),
              _attr("library"), mode="build", done=_grew(_bloom_count, "blooms")),
-        Stop("Build", "The canvas", "Drag, resize and crop what's in your bloom right here.",
+        Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom right here."),
              _attr("center"), mode="build"),
-        Stop("Build", "Snapping", "As you drag, things snap to the canvas edges and to each other. Hold Ctrl to place "
-             "freely, or right-click the canvas and pick Snapping to change it.", _attr("center"), mode="build"),
-        Stop("Build", "Add your camera", "Try it: press + Add, then pick Video Capture Device. Next lights up once "
-             "your camera is in.", _attr("add_button"), mode="build", done=_grew(_leaf_count, "camera")),
-        Stop("Build", "Add your screen", "Try it: press + Add again and pick Display Capture for your screen, or Game "
-             "Capture for a game.", _attr("add_button"), mode="build", done=_grew(_leaf_count, "screen")),
-        Stop("Build", "Your phone", "+ Add has Phone Camera, your phone's camera over Wi-Fi with a code to scan, "
-             "and Android Screen, an Android phone's screen over USB for mobile games.", _attr("add_button"),
+        Stop(tr("Build"), tr("Snapping"), tr("As you drag, things snap to the canvas edges and to each other. Hold Ctrl to place "
+             "freely, or right-click the canvas and pick Snapping to change it."), _attr("center"), mode="build"),
+        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press + Add, then pick Video Capture Device. Next lights up once "
+             "your camera is in."), _attr("add_button"), mode="build", done=_grew(_leaf_count, "camera")),
+        Stop(tr("Build"), tr("Add your screen"), tr("Try it: press + Add again and pick Display Capture for your screen, or Game "
+             "Capture for a game."), _attr("add_button"), mode="build", done=_grew(_leaf_count, "screen")),
+        Stop(tr("Build"), tr("Your phone"), tr("+ Add has Phone Camera, your phone's camera over Wi-Fi with a code to scan, "
+             "and Android Screen, an Android phone's screen over USB for mobile games."), _attr("add_button"),
              mode="build"),
-        Stop("Build", "Sound", "Every sound in this bloom, with its own level, mute and settings.",
+        Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level, mute and settings."),
              _attr("sound_strips"), mode="build"),
-        Stop("Build", "Filters", "Pick something on the canvas, then Filters adds looks like a background "
-             "remover, color fixes or mic noise removal.", _attr("prop_filters"), mode="build"),
-        Stop("Build", "Search", "Find any command, bloom or setting here, or press Ctrl+K.",
+        Stop(tr("Build"), tr("Filters"), tr("Pick something on the canvas, then Filters adds looks like a background "
+             "remover, color fixes or mic noise removal."), _attr("prop_filters"), mode="build"),
+        Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press Ctrl+K."),
              _attr("palette_button"), mode="build"),
-        Stop("Settings", "This PC", "Optimize for this PC picks the settings that fit your PC and your upload. Preview "
-             "while live is here too.",
+        Stop(tr("Settings"), tr("This PC"), tr("Optimize for this PC picks the settings that fit your PC and your upload. Preview "
+             "while live is here too."),
              _settings_tab("General"), settings="General/This PC"),
-        Stop("Settings", "Stream", "Add each place you stream to, with its key or sign-in.",
+        Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Stream"), settings="Stream"),
-        Stop("Settings", "Audio", "Pick your mic and the sounds SprigCast hears.",
+        Stop(tr("Settings"), tr("Audio"), tr("Pick your mic and the sounds SprigCast hears."),
              _settings_tab("Audio"), settings="Audio"),
-        Stop("Settings", "Video", "Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong PC.",
+        Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong PC."),
              _settings_tab("Video"), settings="Video"),
-        Stop("Menus", "Gardens", "A garden is a whole setup: blooms, sounds and places. Keep one per show or game.",
-             _menu("Gardens")),
-        Stop("Menus", "Paths", "A path is a set of places to stream to, like Weekdays or Events.", _menu("Paths")),
-        Stop("Menus", "Tools", "Get started, the Stream doctor, Hotkeys, the Plugin store and Check for updates.", _menu("Tools")),
-        Stop("Menus", "Help", "Shortcuts, help on Discord, reporting a problem, and this tour again.", _menu("Help")),
-        Stop("Done", "You're all set!", "That's the tour. Press Go live when you're ready. Help → Take the tour "
-             "with Pip shows it again.", pip="pip-live"),
+        Stop(tr("Menus"), tr("Gardens"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or game."),
+             _menu(tr("Gardens"))),
+        Stop(tr("Menus"), tr("Paths"), tr("A path is a set of places to stream to, like Weekdays or Events."), _menu(tr("Paths"))),
+        Stop(tr("Menus"), tr("Tools"), tr("Get started, the Stream doctor, Hotkeys, the Plugin store and Check for updates."), _menu(tr("Tools"))),
+        Stop(tr("Menus"), tr("Help"), tr("Shortcuts, help on Discord, reporting a problem, and this tour again."), _menu(tr("Help"))),
+        Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help → Take the tour "
+             "with Pip shows it again."), pip="pip-live"),
     ]
 
 
@@ -295,14 +296,14 @@ class _Card(QFrame):
         root.addWidget(self.progress)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.end = QPushButton("End tour")
+        self.end = QPushButton(tr("End tour"))
         self.end.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
                                f" font-weight: 600; padding: 6px 2px; }} QPushButton:hover {{ color: {theme.TEXT}; }}")
-        self.back = QPushButton("Back")
-        self.skip = QPushButton("Skip")
+        self.back = QPushButton(tr("Back"))
+        self.skip = QPushButton(tr("Skip"))
         for quiet in (self.back, self.skip):
             quiet.setStyleSheet(theme.button_style(17, "8px 18px"))
-        self.next = QPushButton("Next")
+        self.next = QPushButton(tr("Next"))
         self.next.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 8px 22px; }"
                                 f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED};"
                                 f" border: 1px solid {theme.EDGE_STRONG}; }}")
@@ -323,16 +324,16 @@ class _Card(QFrame):
     def show_stop(self, stop: Stop, number: int, total: int, ready: bool) -> None:
         self.pip.set_art(stop.pip)
         last = number == total
-        self.where.setText("" if last else f"{stop.area.upper()}  ·  {number} OF {total - 1}")
+        self.where.setText(("" if last else tr("{value}  ·  {number} OF {value2}", value=stop.area.upper(), number=number, value2=total - 1)))
         self.where.setVisible(not last)
-        self.title.setText(stop.title)
-        self.text.setText(stop.text)
+        self.title.setText(tr(stop.title))
+        self.text.setText(tr(stop.text))
         self.progress.part = number / total
         self.progress.update()
         self.back.setVisible(number > 1 and not last)
         self.skip.setVisible(stop.done is not None and not ready)
         self.end.setVisible(not last)
-        self.next.setText("Done" if last else "Next")
+        self.next.setText((tr("Done") if last else tr("Next")))
         self.next.setEnabled(ready)
         self.fit()
 
@@ -465,7 +466,7 @@ class Tour(QObject):
         elif tries > 0:
             QTimer.singleShot(150, self, lambda: self._when_settings_up(stop, tries - 1))
         else:  # it didn't open (busy, say): said over the main window
-            self._show(Stop(stop.area, stop.title, stop.text, _attr("settings_button"), pip=stop.pip))
+            self._show(Stop(tr(stop.area), tr(stop.title), tr(stop.text), _attr("settings_button"), pip=stop.pip))
 
     def _leave_settings(self) -> None:
         settings = self.settings_window()
@@ -579,19 +580,19 @@ def ask(window) -> bool:
     from sprigcast.app.modal import modal
 
     every = stops()
-    dialog = CardDialog("Hi, I'm Pip!", window, width=500)
+    dialog = CardDialog(tr("Hi, I'm Pip!"), window, width=500)
     dialog.heading.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     dialog.body.insertWidget(0, ArtPicture("pip-hello", 104, height=150), 0, Qt.AlignmentFlag.AlignHCenter)
-    words = QLabel("Want a quick tour? I'll show you around and help you make your first bloom.")
+    words = QLabel(tr("Want a quick tour? I'll show you around and help you make your first bloom."))
     words.setWordWrap(True)
     words.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     words.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; background: transparent;")
     dialog.body.addWidget(words)
-    how_long = QLabel(f"About {minutes(every)} minutes  ·  {len(every) - 1} stops")
+    how_long = QLabel(tr("About {value} minutes  ·  {value2} stops", value=minutes(every), value2=len(every) - 1))
     how_long.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     how_long.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
     dialog.body.addWidget(how_long)
-    take = dialog.add_buttons("Take the tour", cancel="Skip for now")
+    take = dialog.add_buttons(tr("Take the tour"), cancel="Skip for now")
     take.setFocus()
     from PySide6.QtWidgets import QDialog
 
@@ -606,7 +607,7 @@ def start(window) -> Tour | None:
     if getattr(window, "streaming", None) is not None or getattr(window, "recording", None) is not None:
         from sprigcast.app import msgbox
 
-        msgbox.information(window, "Take the tour", "Stop streaming and recording first.")
+        msgbox.information(window, tr("Take the tour"), tr("Stop streaming and recording first."))
         return None
     tour = Tour(window)
     window._tour = tour

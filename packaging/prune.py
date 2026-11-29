@@ -38,6 +38,8 @@ QT_PLUGIN_SKIP = {"qpdf.dll",
 FFMPEG = ("avcodec", "avformat", "avutil", "avdevice", "avfilter", "swscale", "swresample")
 # Loaded by name at run time, not through an import table, so never followed: keep them.
 QT_ALWAYS = {"opengl32sw.dll", "d3dcompiler_47.dll"}
+# Qt's own words (file picker, right-click menus) in the languages SprigCast speaks (core/lang.py LANGUAGES).
+QT_WORDS = {"qtbase_es.qm", "qtbase_fr.qm"}
 # Qt WebEngine's page text for each language; only US English is kept (others fall back to it).
 WEBENGINE_LOCALE = "en-US.pak"
 
@@ -128,7 +130,8 @@ def prune_pyside(pyside: Path) -> None:
         remove(pyside / name)
     translations = pyside / "translations"
     for f in translations.glob("*.qm"):
-        remove(f)
+        if f.name not in QT_WORDS:
+            remove(f)
     for f in (translations / "qtwebengine_locales").glob("*.pak"):
         if f.name != WEBENGINE_LOCALE:
             remove(f)

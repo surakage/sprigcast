@@ -18,6 +18,7 @@ os.environ.setdefault("SPRIGCAST_PLUGINS_IN_PROCESS", "1")
 os.environ.setdefault("SPRIGCAST_CAPTURE_IN_ENGINE", "1")
 # So is the program that copies the settings while SprigCast runs (tests/test_settings_keeper.py starts it).
 os.environ.setdefault("SPRIGCAST_SETTINGS_COPY_HERE", "1")
+os.environ["SPRIGCAST_LANGUAGE"] = "en"  # tests read the English text (core/lang.py); tests of a language pick it
 if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 

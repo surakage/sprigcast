@@ -41,6 +41,7 @@ from sprigcast.audio import listen
 from sprigcast.control.native import ApiError, register_action, send_event
 from sprigcast.core import drawn, painted, style, workers
 from sprigcast.core.source import Source, register
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -587,7 +588,7 @@ def still(track: Track, settings: dict[str, Any], detail: float, timed: bool):
         p.setFont(_font(18))
         p.setPen(accent)
         p.drawText(QRectF(lay.title[0], 12, 300, 28), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                   "Now playing")
+                   tr("Now playing"))
         _leaf(p, QPointF(lay.title[0] + _text_w("Now playing", 18) + 22, 26), 9, accent)
     if lay.time_bar is not None and lay.style != "ring":
         track_c = QColor(text_c)
@@ -634,7 +635,7 @@ def _words(track: Track, settings: dict[str, Any], lay: Look, detail: float) -> 
         for text, px, bold, colour in parts:
             p.setFont(_font(px, bold))
             p.setPen(colour)
-            p.drawText(QRectF(x, 0, width + 8, height), flags, text)
+            p.drawText(QRectF(x, 0, width + 8, height), flags, tr(text))
             x += _text_w(text, px, bold)
         p.end()
         return image
@@ -906,13 +907,13 @@ def _times(p, lay: Look, position: float, length: float, text_c, accent) -> None
         p.drawText(r, right, clock(length))
     elif lay.style == "ring":
         p.setPen(accent)
-        p.drawText(r, left, f"{clock(position)} / {clock(length)}")
+        p.drawText(r, left, tr("{value} / {value2}", value=clock(position), value2=clock(length)))
     elif lay.style == "glow":
         p.setPen(muted)
-        p.drawText(r, right, f"{clock(position)} / {clock(length)}")
+        p.drawText(r, right, tr("{value} / {value2}", value=clock(position), value2=clock(length)))
     else:
         p.setPen(muted)
-        p.drawText(r, right, f"-{clock(length - position)}")
+        p.drawText(r, right, tr("-{value}", value=clock(length - position)))
 
 
 def _bar_size(r, count: int) -> tuple[float, float]:

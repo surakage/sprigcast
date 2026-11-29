@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLay
 
 from sprigcast.app import icons, theme
 from sprigcast.update import SITE_URL
+from sprigcast.core.lang import tr
 
 TIP_URL = "https://slothbloom.com/tip"
 SOURCE_URL = f"{SITE_URL}/source"  # the GPL source offer; that page links to the code
@@ -53,7 +54,7 @@ CARD_STYLE = (f"QFrame#wayCard {{ background: {theme.CARD}; border: 1px solid {t
 
 
 def _label(text: str, style: str, centre: bool = False) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setWordWrap(True)
     label.setStyleSheet(style)
     if centre:
@@ -72,9 +73,9 @@ def _way_card(way: Way, open_url) -> QFrame:
     mark.setPixmap(icons.pixmap(way.icon, theme.ACCENT, 26))
     mark.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     box.addWidget(mark)
-    box.addWidget(_label(way.title, f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 14px;", True))
-    box.addWidget(_label(way.text, f"color: {theme.MUTED}; font-size: 12px;", True), 1)
-    button = QPushButton(way.button)
+    box.addWidget(_label(tr(way.title), f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 14px;", True))
+    box.addWidget(_label(tr(way.text), f"color: {theme.MUTED}; font-size: 12px;", True), 1)
+    button = QPushButton(tr(way.button))
     button.setObjectName(f"way_{way.key}")
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if way.key == "me":
@@ -98,18 +99,18 @@ def support_page(open_url) -> QWidget:
     top.addWidget(ArtPicture("happy", 120), 0, Qt.AlignmentFlag.AlignTop)
     words = QVBoxLayout()
     words.setSpacing(8)
-    words.addWidget(_label(HEADING, f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 700;"))
+    words.addWidget(_label(tr(HEADING), f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 700;"))
     words.addWidget(_label(MESSAGE, f"color: {theme.TEXT};"))
     top.addLayout(words, 1)
     layout.addLayout(top)
-    layout.addWidget(_label(INVITE, f"color: {theme.MUTED};"))
+    layout.addWidget(_label(tr(INVITE), f"color: {theme.MUTED};"))
 
     cards = QHBoxLayout()
     cards.setSpacing(12)
     for way in WAYS:
         cards.addWidget(_way_card(way, open_url))
     layout.addLayout(cards)
-    layout.addWidget(_label(THANKS, f"color: {theme.MUTED}; font-size: 12px;", True))
+    layout.addWidget(_label(tr(THANKS), f"color: {theme.MUTED}; font-size: 12px;", True))
 
     width = 184 * len(WAYS) + 12 * (len(WAYS) - 1) + 16
     page.setFixedWidth(width)
@@ -123,9 +124,9 @@ def support_dialog(parent: QWidget | None = None, open_url=None):
     from sprigcast.app.transitions_panel import PopUp
 
     open_url = open_url or (lambda url: QDesktopServices.openUrl(QUrl(url)))
-    dialog = PopUp("Support SprigCast", parent)
-    dialog.add_tab("support", "Support", support_page(open_url))
-    dialog.done_button.setText("Close")
+    dialog = PopUp(tr("Support SprigCast"), parent)
+    dialog.add_tab("support", tr("Support"), support_page(open_url))
+    dialog.done_button.setText(tr("Close"))
     dialog.done_button.setStyleSheet("")
     dialog.close_button = dialog.done_button
     dialog.way_buttons = {w.key: dialog.findChild(QPushButton, f"way_{w.key}") for w in WAYS}

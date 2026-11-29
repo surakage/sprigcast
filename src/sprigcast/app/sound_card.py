@@ -43,6 +43,7 @@ from sprigcast.app import icons, theme
 from sprigcast.app.card import field_label
 from sprigcast.app.live_stage import Elided, Switch, ThinMeter, heading
 from sprigcast.app.segmented import Segmented
+from sprigcast.core.lang import tr
 
 # Sound types (the Sound card's groups and Build's Type filter). You can add, rename, recolor and remove them;
 # they're kept in the garden (AudioSettings.sound_types). These lists change in place, so every importer sees it.
@@ -148,7 +149,7 @@ class VolumeMeter(ThinMeter):
         self.changed = changed
         self.setFixedHeight(14)
         self.setCursor(Qt.CursorShape.SizeHorCursor)
-        self.setToolTip("Drag to set the volume (double-click: 0 dB)")
+        self.setToolTip(tr("Drag to set the volume (double-click: 0 dB)"))
 
     def _x(self) -> float:
         span = self.width() - 12
@@ -221,7 +222,7 @@ class ClickRow(QWidget):
 
 
 def _chip(text: str, style: str = CHIP_STYLE, checkable: bool = False) -> QPushButton:
-    b = QPushButton(text)
+    b = QPushButton(tr(text))
     b.setStyleSheet(style)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setCheckable(checkable)
@@ -229,13 +230,13 @@ def _chip(text: str, style: str = CHIP_STYLE, checkable: bool = False) -> QPushB
 
 
 def _section_title(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 600;")
     return label
 
 
 def _value_label(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 600;")
     return label
 
@@ -248,7 +249,7 @@ GOES_STYLE = (f"QPushButton#goesPill {{ background: {theme.RAISED}; color: {them
 
 
 def _muted_label(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
     return label
 
@@ -287,30 +288,30 @@ class SoundCard(QWidget):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(10)
         top = QHBoxLayout()
-        top.addWidget(heading("Sound"), 1)
-        self.edit = QPushButton("Edit")
+        top.addWidget(heading(tr("Sound")), 1)
+        self.edit = QPushButton(tr("Edit"))
         self.edit.setStyleSheet(theme.LINK_STYLE)
         self.edit.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.edit.setToolTip("Show every sound, ready to tune")
+        self.edit.setToolTip(tr("Show every sound, ready to tune"))
         self.edit.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit)
         self.settings = QPushButton("⚙")
         self.settings.setStyleSheet(theme.LINK_STYLE)
         self.settings.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.settings.setToolTip("Every sound in one table: volume, mono, balance, sync offset, tracks")
+        self.settings.setToolTip(tr("Every sound in one table: volume, mono, balance, sync offset, tracks"))
         self.settings.clicked.connect(lambda: self.on_settings and self.on_settings())
         top.addWidget(self.settings)
         col.addLayout(top)
         first = QHBoxLayout()
         first.setSpacing(10)
-        label = QLabel("Mic first")
+        label = QLabel(tr("Mic first"))
         label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
-        hint = Elided("others dip when you talk")  # a narrow card shortens it rather than cutting the switch off
+        hint = Elided(tr("others dip when you talk"))  # a narrow card shortens it rather than cutting the switch off
         hint.setMinimumWidth(0)
         hint.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px;")
         self.mic_first = Switch()
-        self.mic_first.setToolTip("Ducking: while your mic is talking, every other sound glides down, "
-                                  "then back up when you stop")
+        self.mic_first.setToolTip(tr("Ducking: while your mic is talking, every other sound glides down, "
+                                  "then back up when you stop"))
         self.mic_first.toggled.connect(lambda on: (on_mic_first or (lambda _on: None))(on))
         first.addWidget(label)
         first.addWidget(hint, 1)
@@ -357,7 +358,7 @@ class SoundCard(QWidget):
             note = self.notes.get(sid)
             text = note_text(sound)
             if note is not None and note.text() != text:
-                note.setText(text)
+                note.setText(tr(text))
             meter = self.meters.get(sid)
             if isinstance(meter, VolumeMeter) and meter.db != sound.volume_db:
                 meter.db = sound.volume_db
@@ -411,7 +412,7 @@ class SoundCard(QWidget):
             if getattr(self, "_empty", None) is None:
                 from sprigcast.app.empty import EmptyState
 
-                self._empty = EmptyState("No mic or desktop audio yet. Add them in Build with + Add.", scale=0.7)
+                self._empty = EmptyState(tr("No mic or desktop audio yet. Add them in Build with + Add."), scale=0.7)
             self.body.addWidget(self._empty)
             self._empty.show()
             for group, part in old_parts.items():  # unused rows wait in the spare pile
@@ -472,14 +473,14 @@ class SoundCard(QWidget):
         col.setSpacing(8)
         head_row = ClickRow()
         head_row.setCursor(Qt.CursorShape.PointingHandCursor)
-        head_row.setToolTip(f"Show the {group} sounds")
+        head_row.setToolTip(tr("Show the {group} sounds", group=group))
         head_row.clicked.connect(lambda g=group: self.toggle_group(g))
         head = QHBoxLayout(head_row)
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(10)
         dot = QLabel("●")
         dot.setStyleSheet(f"color: {colour}; background: transparent;")
-        name = QLabel(group)
+        name = QLabel(tr(group))
         font = name.font()
         font.setWeight(font.Weight.DemiBold)
         name.setFont(font)
@@ -518,7 +519,7 @@ class SoundCard(QWidget):
         row = ClickRow()
         row.sid = ""
         row.setCursor(Qt.CursorShape.PointingHandCursor)
-        row.setToolTip("Tune this sound: volume, left/right, mono, delay, filters…")
+        row.setToolTip(tr("Tune this sound: volume, left/right, mono, delay, filters…"))
         row.clicked.connect(lambda: self.open_tune(row.sid))
         col = QVBoxLayout(row)
         col.setContentsMargins(0, 2, 0, 2)
@@ -546,7 +547,7 @@ class SoundCard(QWidget):
             row.name.setText(sound.name)
         note = note_text(sound)
         if row.note.text() != note:
-            row.note.setText(note)
+            row.note.setText(tr(note))
         meter = row.meter
         meter.db, meter.colour = sound.volume_db, colour
         meter.set_db(-60.0)  # the last sound's level isn't this one's
@@ -578,9 +579,9 @@ class SoundCard(QWidget):
                 continue
             self._muted_shown[key] = all_muted
             chip = part["mute"]
-            chip.setText("Muted" if all_muted else "Mute")
+            chip.setText((tr("Muted") if all_muted else tr("Mute")))
             chip.setStyleSheet(MUTED_CHIP_STYLE if all_muted else CHIP_STYLE)
-            chip.setToolTip(f"Unmute every {group} sound" if all_muted else f"Mute every {group} sound")
+            chip.setToolTip((tr("Unmute every {group} sound", group=group) if all_muted else tr("Mute every {group} sound", group=group)))
             self.group_meters[group].muted = all_muted
             self.group_meters[group].update()
 
@@ -625,7 +626,8 @@ class SoundCard(QWidget):
                      if s.group == group and not s.muted and now - self.heard.get(sid, -1e9) < LINGER_S]
             lit = bool(heard)
             if part["muted"] and not lit:
-                text = f"{len(part['muted'])} muted" if len(part["muted"]) > 1 else f"{part['muted'][0]} muted"
+                text = (tr("{count} muted", count=len(part["muted"])) if len(part["muted"]) > 1
+                        else tr("{name} muted", name=part["muted"][0]))
                 style = f"color: {theme.LIVE_TEXT}; background: transparent; font-size: 12px;"
             elif lit:
                 text = playing.get(group) or self.sounds[heard[0]].name
@@ -634,15 +636,15 @@ class SoundCard(QWidget):
                 desk = sum(1 for sid in part["ids"] if sid in self.sounds and self.sounds[sid].desktop
                            and not self.sounds[sid].muted)
                 quiet = part["count"] - desk
-                text = f"{quiet} quiet" if quiet > 1 else "quiet" if quiet else ""
+                text = tr("{count} quiet", count=quiet) if quiet > 1 else tr("quiet") if quiet else ""
                 if desk:  # its sound isn't in SprigCast's mix, so its bar can't move
-                    text = ", ".join(t for t in (text, f"{desk} on desktop") if t)
+                    text = ", ".join(t for t in (text, tr("{count} on desktop", count=desk)) if t)
                 style = f"color: {theme.MUTED}; background: transparent; font-size: 12px;"
             key = (lit, text, opened)
             if self._lit.get(group) == key:
                 continue
             self._lit[group] = key
-            part["sub"].setText(text)
+            part["sub"].setText(tr(text))
             part["sub"].setStyleSheet(style)
             part["name"].setStyleSheet(
                 f"color: {GROUP_COLOURS[group] if lit else theme.MUTED}; background: transparent;")
@@ -711,7 +713,7 @@ class PillPick(QPushButton):
         menu = self.menu()
         menu.clear()
         for choice in self.choices:
-            menu.addAction(choice, lambda c=choice: self.setCurrentText(c))
+            menu.addAction(tr(choice), lambda c=choice: self.setCurrentText(c))
         if self._text not in self.choices and self.choices:
             self._text = self.choices[0]
         self._show()
@@ -727,7 +729,7 @@ class PillPick(QPushButton):
         self.currentTextChanged.emit(text)
 
     def _show(self) -> None:
-        self.setText(f"{self._text}  ▾")
+        self.setText(tr("{text}  ▾", text=tr(self._text)))
 
 
 class TunePage(QWidget):
@@ -755,7 +757,7 @@ class TunePage(QWidget):
         back.setStyleSheet(theme.button_style(14, "0px", extra="min-width: 28px; max-width: 28px;"
                                                              " min-height: 28px; max-height: 28px;"))
         back.setCursor(Qt.CursorShape.PointingHandCursor)
-        back.setToolTip("Back to all sounds")
+        back.setToolTip(tr("Back to all sounds"))
         back.clicked.connect(on_back)
         top.addWidget(back, 0, Qt.AlignmentFlag.AlignVCenter)
         self.title = heading("")
@@ -770,28 +772,28 @@ class TunePage(QWidget):
 
         # Titled section cards with a leaf, as in Settings (user 2026-11-20: the soft untitled boxes looked dated).
         # Sound per bloom (Build only): which blooms it plays in, and a way to pick them.
-        self.blooms_card, box = self._section(col, "Plays in")
+        self.blooms_card, box = self._section(col, tr("Plays in"))
         self.blooms = _muted_label("")
         self.blooms.setWordWrap(True)
-        box.addLayout(self._with_button(self.blooms, "Change", "Pick the blooms this sound plays in",
+        box.addLayout(self._with_button(self.blooms, tr("Change"), "Pick the blooms this sound plays in",
                                         lambda: on_blooms and on_blooms(self.sound_id)))
         self.blooms_card.setVisible(on_blooms is not None)
 
         # Where the sound comes from (its apps, mic, output or file), and a way to change it.
-        self.apps_card, box = self._section(col, "Source")
+        self.apps_card, box = self._section(col, tr("Source"))
         self.apps = _muted_label("")
         self.apps.setWordWrap(True)
-        change = self._with_button(self.apps, "Change", "Change where this sound comes from",
+        change = self._with_button(self.apps, tr("Change"), "Change where this sound comes from",
                                    lambda: on_apps and on_apps(self.sound_id))
         change.itemAt(1).widget().setVisible(on_apps is not None)
         box.addLayout(change)
         self.apps_card.hide()
 
-        _level, box = self._section(col, "Volume")
+        _level, box = self._section(col, tr("Volume"))
         self.volume_label = _value_label("")
         self.volume = QSlider(Qt.Orientation.Horizontal)
         self.volume.setRange(-60, 12)
-        self.volume.setAccessibleName("Volume")
+        self.volume.setAccessibleName(tr("Volume"))
         self.volume.valueChanged.connect(self._volume_moved)
         box.addLayout(self._labelled("Loudness", self.volume_label))
         box.addWidget(self.volume)
@@ -800,28 +802,28 @@ class TunePage(QWidget):
         self.balance = QSlider(Qt.Orientation.Horizontal)
         self.balance.setRange(-100, 100)
         self.balance.setPageStep(10)
-        self.balance.setAccessibleName("Left and right")
+        self.balance.setAccessibleName(tr("Left and right"))
         self.balance.valueChanged.connect(self._balance_moved)
         box.addLayout(self._labelled("Left · Right", self.balance_label))
         box.addWidget(self.balance)
         box.addSpacing(2)
         pair = QHBoxLayout()
         pair.setSpacing(10)
-        self.mono = QCheckBox("Mono")
-        self.mono.setToolTip("Both ears hear the same: for a mic that only comes out of one side")
+        self.mono = QCheckBox(tr("Mono"))
+        self.mono.setToolTip(tr("Both ears hear the same: for a mic that only comes out of one side"))
         self.mono.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mono.toggled.connect(lambda on: self._send({"mono": on}))
         pair.addWidget(self.mono)
         pair.addStretch(1)
-        pair.addWidget(field_label("Delay"))
+        pair.addWidget(field_label(tr("Delay")))
         self.delay = QSpinBox()
         self.delay.setObjectName("tuneDelay")
         self.delay.setRange(0, 2000)
         self.delay.setSingleStep(10)
         self.delay.setSuffix(" ms")
         self.delay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.delay.setAccessibleName("Delay")
-        self.delay.setToolTip("Hold this sound back to line it up with a camera that runs late")
+        self.delay.setAccessibleName(tr("Delay"))
+        self.delay.setToolTip(tr("Hold this sound back to line it up with a camera that runs late"))
         self.delay.setStyleSheet(
             f"QSpinBox#tuneDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
             f" border-radius: 12px; padding: 4px 10px; color: {theme.TEXT}; }}"
@@ -833,21 +835,21 @@ class TunePage(QWidget):
         pair.addWidget(self.delay)
         box.addLayout(pair)
 
-        _route, box = self._section(col, "Who hears it")
+        _route, box = self._section(col, tr("Who hears it"))
         self.hear_pick = Segmented([(False, "Stream"), (True, "Stream + me"), ("only", "Just me")])
-        self.hear_pick.setAccessibleName("Who hears it")
+        self.hear_pick.setAccessibleName(tr("Who hears it"))
         self.hear_pick.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.hear: dict[object, QPushButton] = self.hear_pick.buttons
         for value, tip in ((False, "On the stream and recordings, not your headphones"),
                            (True, "On the stream and in your headphones"),
                            ("only", "Only your headphones: never on the stream")):
             button = self.hear[value]
-            button.setToolTip(tip)
+            button.setToolTip(tr(tip))
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.hear_pick.picked.connect(lambda v: self._send({"monitor": v}))
         box.addWidget(self.hear_pick)
         box.addSpacing(4)
-        box.addWidget(field_label("Goes to"))
+        box.addWidget(field_label(tr("Goes to")))
         goes = QHBoxLayout()
         goes.setSpacing(6)
         self.goes: dict[str, QPushButton] = {}
@@ -855,12 +857,12 @@ class TunePage(QWidget):
                                  ("recording", "Recording", "The recording's main sound"),
                                  ("voice", "Voice", "The recording's voice-only track (Settings → Recording)"),
                                  ("clips", "Clips", "Saved clips")):
-            b = QPushButton(text)
+            b = QPushButton(tr(text))
             b.setObjectName("goesPill")
             b.setCheckable(True)
             b.setAutoDefault(False)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setToolTip(tip)
+            b.setToolTip(tr(tip))
             b.setStyleSheet(GOES_STYLE)
             b.clicked.connect(self._tracks_clicked)
             self.goes[track] = b
@@ -868,41 +870,41 @@ class TunePage(QWidget):
         goes.addStretch(1)
         box.addLayout(goes)
 
-        _filters, box = self._section(col, "Filters")
+        _filters, box = self._section(col, tr("Filters"))
         # One filter per row, in the order they run, so five to eight of them still read at a glance.
         self.filters = _muted_label("None yet")
         self.filter_rows = QVBoxLayout()
         self.filter_rows.setSpacing(4)
-        edit_row = self._with_button(self.filters, "Edit", "Noise gate, compressor, EQ...",
+        edit_row = self._with_button(self.filters, tr("Edit"), "Noise gate, compressor, EQ...",
                                      lambda: on_filters(self.sound_id))
         box.addLayout(self.filter_rows)
         box.addLayout(edit_row)
 
-        _more, box = self._section(col, "More")
+        _more, box = self._section(col, tr("More"))
         group_row = QHBoxLayout()
-        group_row.addWidget(field_label("Type"), 1)
+        group_row.addWidget(field_label(tr("Type")), 1)
         self.group = PillPick(GROUPS)
-        self.group.setAccessibleName("Type")
+        self.group.setAccessibleName(tr("Type"))
         self.group.currentTextChanged.connect(lambda g: self._send({"group": g}))
         group_row.addWidget(self.group)
         box.addLayout(group_row)
         self.pin = Switch()
-        self.pin.setAccessibleName("Always show")
+        self.pin.setAccessibleName(tr("Always show"))
         self.pin.toggled.connect(lambda on: self._send({"pinned": on}))
         box.addLayout(self._switch_row("Always show", self.pin))
         self.duck = Switch()
-        self.duck.setAccessibleName("Lowers others when it talks")
+        self.duck.setAccessibleName(tr("Lowers others when it talks"))
         self.duck.toggled.connect(lambda on: self._send({"duck_voice": on}))
         box.addLayout(self._switch_row("Lowers others when it talks", self.duck))
 
     def show_plays_in(self, text: str) -> None:
         """Build's "Plays in" card: "Every bloom" or the bloom names."""
-        self.blooms.setText(text)
+        self.blooms.setText(tr(text))
 
     @staticmethod
     def _section(col: QVBoxLayout, title: str) -> tuple[QGroupBox, QVBoxLayout]:
         """A titled section card (the app's QGroupBox look: leaf, title, edge), padded inside."""
-        frame = QGroupBox(title)
+        frame = QGroupBox(tr(title))
         box = QVBoxLayout(frame)
         box.setContentsMargins(0, 0, 0, 0)  # the app's QGroupBox padding holds it off the edge and the title
         box.setSpacing(8)
@@ -915,11 +917,11 @@ class TunePage(QWidget):
         row = QHBoxLayout()
         row.setSpacing(10)
         row.addWidget(label, 1)
-        button = QPushButton(text)
+        button = QPushButton(tr(text))
         button.setStyleSheet(theme.button_style(13, "3px 14px", extra="min-height: 22px;"))
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAutoDefault(False)
-        button.setToolTip(tip)
+        button.setToolTip(tr(tip))
         button.clicked.connect(clicked)
         button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # stays at the right when the text hides
         row.addWidget(button, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
@@ -927,13 +929,13 @@ class TunePage(QWidget):
 
     def _labelled(self, text: str, value: QLabel) -> QHBoxLayout:
         row = QHBoxLayout()
-        row.addWidget(field_label(text), 1)
+        row.addWidget(field_label(tr(text)), 1)
         row.addWidget(value)
         return row
 
     def _switch_row(self, text: str, switch: Switch) -> QHBoxLayout:
         row = QHBoxLayout()
-        label = QLabel(text)
+        label = QLabel(tr(text))
         label.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
         label.setWordWrap(True)
         row.addWidget(label, 1)
@@ -947,10 +949,10 @@ class TunePage(QWidget):
         self.apps_card.setVisible(sound.apps is not None)
         self.apps.setText(sound.apps or "")
         self.mute.setChecked(sound.muted)
-        self.mute.setText("Muted" if sound.muted else "Mute")
+        self.mute.setText((tr("Muted") if sound.muted else tr("Mute")))
         self.mute.setStyleSheet(MUTED_CHIP_STYLE if sound.muted else CHIP_STYLE)
         self.volume.setValue(round(sound.volume_db))
-        self.volume_label.setText(f"{sound.volume_db:+.0f} dB" if sound.volume_db else "0 dB")
+        self.volume_label.setText((tr("{volume_db} dB", volume_db=format(sound.volume_db, '+.0f')) if sound.volume_db else tr("0 dB")))
         self.balance.setValue(round(sound.balance * 100))
         self.balance_label.setText(self._balance_text(sound.balance))
         self.mono.setChecked(sound.mono)
@@ -978,8 +980,8 @@ class TunePage(QWidget):
                 widget.deleteLater()
         self.filters.setVisible(not names)
         for i, name in enumerate(names, 1):
-            row = QLabel(f"{i}   {name}")
-            row.setToolTip("Filters run top to bottom")
+            row = QLabel(tr("{i}   {name}", i=i, name=name))
+            row.setToolTip(tr("Filters run top to bottom"))
             row.setStyleSheet(f"background: {theme.FIELD}; color: {theme.TEXT}; border: 1px solid {theme.SECTION_EDGE};"
                               " border-radius: 10px; padding: 6px 10px;")
             self.filter_rows.addWidget(row)
@@ -990,11 +992,12 @@ class TunePage(QWidget):
     @staticmethod
     def _balance_text(balance: float) -> str:
         if abs(balance) < 0.005:
-            return "Center"
-        return f"{abs(balance) * 100:.0f}% {'left' if balance < 0 else 'right'}"
+            return tr("Center")
+        pct = format(abs(balance) * 100, ".0f")
+        return tr("{pct}% left", pct=pct) if balance < 0 else tr("{pct}% right", pct=pct)
 
     def _volume_moved(self, value: int) -> None:
-        self.volume_label.setText(f"{value:+d} dB" if value else "0 dB")
+        self.volume_label.setText((tr("{value} dB", value=format(value, '+d')) if value else tr("0 dB")))
         self._send({"volume_db": float(value)})
 
     def _balance_moved(self, value: int) -> None:
@@ -1005,7 +1008,7 @@ class TunePage(QWidget):
         if self._loading or not self.sound_id:
             return
         if "muted" in changes:
-            self.mute.setText("Muted" if changes["muted"] else "Mute")
+            self.mute.setText((tr("Muted") if changes["muted"] else tr("Mute")))
             self.mute.setStyleSheet(MUTED_CHIP_STYLE if changes["muted"] else CHIP_STYLE)
         if "monitor" in changes:
             for value, button in self.hear.items():

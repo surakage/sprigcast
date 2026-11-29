@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.core.lang import tr
 
 ROLE_ID = Qt.ItemDataRole.UserRole  # a bloom's or sprig's scene id
 ROLE_FOLDER = Qt.ItemDataRole.UserRole + 1  # a folder's id; "" on the Blooms heading, PART_ROOT on Sprigs
@@ -186,7 +187,7 @@ class LibraryDelegate(QStyledItemDelegate):
             width = metrics.horizontalAdvance(tag)
             p.setFont(small)
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(right - width, r.y(), width, r.height()), Qt.AlignmentFlag.AlignVCenter, tag)
+            p.drawText(QRectF(right - width, r.y(), width, r.height()), Qt.AlignmentFlag.AlignVCenter, tr(tag))
             right -= width + 10
         if index.data(ROLE_UNUSED) and not selected:
             text_colour = QColor(theme.MUTED)
@@ -208,13 +209,13 @@ class LibraryDelegate(QStyledItemDelegate):
             x += 22
         p.setPen(QColor(theme.TEXT_BRIGHT))
         p.setFont(big)
-        p.drawText(QRectF(x, r.y(), r.width(), r.height()), Qt.AlignmentFlag.AlignVCenter, title)
+        p.drawText(QRectF(x, r.y(), r.width(), r.height()), Qt.AlignmentFlag.AlignVCenter, tr(title))
         x += QFontMetrics(big).horizontalAdvance(title) + 8
         small = QFont(font)
         small.setPixelSize(11)
         p.setFont(small)
         p.setPen(QColor(theme.MUTED))
-        p.drawText(QRectF(x, r.y() + 2, r.right() - x - PLUS - 12, r.height()), Qt.AlignmentFlag.AlignVCenter, note)
+        p.drawText(QRectF(x, r.y() + 2, r.right() - x - PLUS - 12, r.height()), Qt.AlignmentFlag.AlignVCenter, tr(note))
         plus = plus_rect(r)
         theme.paint_button(p, plus, plus.height() / 2, hover)
         p.setPen(QPen(QColor(theme.TEXT), 1.6))
@@ -389,7 +390,7 @@ class Library(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("⌕  Find a bloom or sprig")
+        self.search.setPlaceholderText(tr("⌕  Find a bloom or sprig"))
         self.search.setClearButtonEnabled(True)
         self.search.setStyleSheet(
             f"QLineEdit {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 16px;"

@@ -27,6 +27,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from sprigcast.core.lang import tr
 from sprigcast.core.looks import FROM_FILE, LOOKS, SHAPE_IDS, SHAPES
 
 SAMPLE_RATE = 48000
@@ -80,6 +81,10 @@ class FilterKind:
     # Fields that depend on the filter's own settings (the settings of the shader file picked in Prism): called
     # with the saved settings, returns the fields to show after `fields`.
     more: Callable[[dict], list[Field]] | None = None
+
+    def __post_init__(self) -> None:
+        self.english = self.label  # what the Control API and old saves know it by
+        self.label = tr(self.label)  # what the window shows (core/lang.py)
 
     @property
     def defaults(self) -> dict[str, Any]:

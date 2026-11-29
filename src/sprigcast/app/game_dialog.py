@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QFileIconProvider, QHBoxLayout, QLabel, QWidget
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
 from sprigcast.app.window_list import WindowCombo, add_window
+from sprigcast.core.lang import tr
 
 AUTO, HOTKEY = "Auto: any full-screen game", "Game in front, on a hotkey"
 OFF = {"see_through": False, "fps_limit": 0, "border": False}  # the old "More" options, back to their defaults
@@ -34,7 +35,7 @@ OFF = {"see_through": False, "fps_limit": 0, "border": False}  # the old "More" 
 def _row(label: str, widget: QWidget) -> QHBoxLayout:
     row = QHBoxLayout()
     row.setContentsMargins(2, 0, 2, 0)
-    text = QLabel(label)
+    text = QLabel(tr(label))
     text.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
     row.addWidget(text, 1)
     row.addWidget(widget)
@@ -54,26 +55,26 @@ class GameCaptureDialog(CardDialog):
         self._list_windows = list_windows
         self._icons = QFileIconProvider()
         self.was_mode = str(settings.get("mode", "any"))
-        pick = self.section("Capture")
+        pick = self.section(tr("Capture"))
         self.capture = WindowCombo(self._reload)
         self.capture.setStyleSheet(combo_style())
         self.capture.setFixedHeight(BOX_HEIGHT)
         self.capture.setIconSize(QSize(18, 18))
         self.capture.setCursor(Qt.CursorShape.PointingHandCursor)
         pick.addWidget(self.capture)
-        self.hotkey_note = QLabel("Set its key in Tools → Hotkeys.")
+        self.hotkey_note = QLabel(tr("Set its key in Tools → Hotkeys."))
         self.hotkey_note.setStyleSheet(theme.MUTED_STYLE + "; font-size: 12px;")
         pick.addWidget(self.hotkey_note)
         self._fill(list(windows), (self.was_mode, str(settings.get("title", "")), str(settings.get("process", ""))))
 
         self.sound = Switch()
         self.sound.setChecked(has_sound)
-        options = self.section("Options")
-        options.addLayout(_row("Game sound", self.sound))
+        options = self.section(tr("Options"))
+        options.addLayout(_row(tr("Game sound"), self.sound))
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", False)))
-        options.addLayout(_row("Mouse pointer", self.cursor))
-        self.ok = self.add_buttons("Save")
+        options.addLayout(_row(tr("Mouse pointer"), self.cursor))
+        self.ok = self.add_buttons(tr("Save"))
         self.capture.currentIndexChanged.connect(lambda *_: self._mode_changed())
         self._mode_changed()
         from sprigcast.app.source_preview import add_preview
@@ -97,7 +98,7 @@ class GameCaptureDialog(CardDialog):
         box = self.capture
         box.blockSignals(True)
         box.clear()
-        box.addItem(icon("gamepad", theme.ACCENT), AUTO, ("any", "", ""))
+        box.addItem(icon("gamepad", theme.ACCENT), tr(AUTO), ("any", "", ""))
         box.insertSeparator(box.count())
         for w in self.windows:
             app = window_app(w.title, w.process, getattr(w, "app", ""))
@@ -108,7 +109,7 @@ class GameCaptureDialog(CardDialog):
             add_window(box, icon("panel", theme.MUTED), app, window_detail(title, app, process),
                        ("window", title, process))  # not open right now: keep it
         box.insertSeparator(box.count())
-        box.addItem(icon("keyboard", theme.MUTED), HOTKEY, ("hotkey", "", ""))
+        box.addItem(icon("keyboard", theme.MUTED), tr(HOTKEY), ("hotkey", "", ""))
         at = 0
         for i in range(box.count()):
             data = box.itemData(i)
