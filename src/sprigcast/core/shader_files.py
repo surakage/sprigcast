@@ -70,8 +70,8 @@ class Param:
 
     @property
     def is_color(self) -> bool:
-        return self.type == "float4" and (self.widget == "color" or "color" in self.name.lower()
-                                          or "colour" in self.name.lower())
+        # (either spelling of the word in the file's own name for it)
+        return self.type == "float4" and (self.widget == "color" or re.search("colou?r", self.name.lower()) is not None)
 
 
 @dataclass
