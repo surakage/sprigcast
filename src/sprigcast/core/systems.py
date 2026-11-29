@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 # Not built yet off Windows, in the words a source's status and the start-up line use. Taken out as each lands.
 # Sound (mics, desktop, one app) and graphics-chip encoders are in on both (2026-11-29).
-NOT_YET = ("Screen, window and game capture", "Virtual camera", "Global hotkeys", "In-app updates")
+NOT_YET = ("Screen, window and game capture", "Virtual camera", "In-app updates")
 
 NO_KEY_STORE = ("No password store was found on this PC. Install GNOME Keyring or KWallet, sign in to your "
                 "desktop again, and SprigCast can save stream keys safely.")

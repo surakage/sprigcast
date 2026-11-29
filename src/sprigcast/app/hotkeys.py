@@ -8,6 +8,7 @@ become ordinary shortcuts that work while SprigCast's window is focused.
 from __future__ import annotations
 
 import logging
+import sys
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -114,12 +115,49 @@ TAKEN = {
 }
 
 
+# The same on a Mac, where Qt's "Ctrl" is the Command key, and on a Linux desktop.
+TAKEN_MAC = {
+    "ctrl+tab": "macOS uses it to switch apps", "ctrl+space": "macOS uses it for Spotlight",
+    "ctrl+q": "every app uses it to quit", "ctrl+h": "macOS uses it to hide apps",
+    "ctrl+m": "macOS uses it to minimize", "ctrl+c": "every app uses it to copy",
+    "ctrl+v": "every app uses it to paste", "ctrl+x": "every app uses it to cut", "ctrl+z": "every app uses it to undo",
+    "ctrl+a": "every app uses it to select all", "ctrl+s": "every app uses it to save",
+    "ctrl+f": "every app uses it to find", "ctrl+w": "apps use it to close a window", "ctrl+t": "browsers use it",
+    "ctrl+p": "every app uses it to print", "ctrl+alt+esc": "macOS uses it to force apps to quit",
+}
+TAKEN_LINUX = {
+    "alt+tab": "your desktop uses it to switch apps", "alt+f4": "your desktop uses it to close apps",
+    "ctrl+alt+del": "your desktop keeps it for itself", "ctrl+alt+t": "your desktop uses it to open a terminal",
+    **{key: why for key, why in TAKEN.items() if why.startswith(("every app", "apps", "browsers"))},
+}
+
+
 def taken_by(combo: str) -> str:
-    """Why this key is already Windows' or every app's ("" when it's free). Any Windows-key combo is."""
+    """Why this key is already the system's or every app's ("" when it's free). On Windows any Windows-key combo
+    is."""
     low = combo.replace(" ", "").lower()
+    if sys.platform == "darwin":
+        return TAKEN_MAC.get(low, "")
+    if sys.platform.startswith("linux"):
+        return TAKEN_LINUX.get(low, "")
     if low.startswith("meta+") or "+meta+" in low:
         return "Windows keeps Windows-key combos for itself"
     return TAKEN.get(low, "")
+
+
+def native_grabber(bindings):
+    """A Mac's or Linux's own global hotkeys for {combo: (on_press, on_release or None)} (app/hotkeys_mac.py,
+    app/hotkeys_x11.py), or None where there are none (Windows uses pynput; Wayland lets no app hear keys meant
+    for another). Raises when the system turns them down."""
+    if sys.platform == "darwin":
+        from sprigcast.app.hotkeys_mac import Grabber
+
+        return Grabber(bindings)
+    if sys.platform.startswith("linux"):
+        from sprigcast.app import hotkeys_x11
+
+        return hotkeys_x11.Grabber(bindings) if hotkeys_x11.supported() else None
+    return None
 
 
 def to_pynput(combo: str) -> str | None:
@@ -164,6 +202,9 @@ class Hotkeys(QObject):
         bindings = {combo: action for action, combo in hotkeys.items() if combo}
         if not bindings:
             return
+        if sys.platform != "win32":
+            self._apply_native(bindings)
+            return
         try:
             from pynput import keyboard
 
@@ -182,12 +223,30 @@ class Hotkeys(QObject):
         except Exception as exc:  # pynput missing or not supported here: fall back to in-app shortcuts
             log.info("global hotkeys unavailable (%s); using window shortcuts", exc)
             self._listener = None
-            for combo, action in bindings.items():
-                shortcut = QShortcut(QKeySequence(combo), self.window)
-                shortcut.setContext(shortcut.context().ApplicationShortcut)
-                shortcut.activated.connect(lambda a=action: self.triggered.emit(a))
-                self._shortcuts.append(shortcut)
+            self._window_shortcuts(bindings)
             self.mode = "window"
+
+    def _apply_native(self, bindings: dict[str, str]) -> None:
+        """A Mac's or Linux's own global hotkeys; any combo they don't take works while SprigCast is focused."""
+        try:
+            grabber = native_grabber({combo: (lambda a=action: self.triggered.emit(a), None)
+                                      for combo, action in bindings.items()})
+        except Exception as exc:  # noqa: BLE001 (no X connection, Carbon refused)
+            log.info("global hotkeys unavailable (%s); using window shortcuts", exc)
+            grabber = None
+        self._listener = grabber
+        grabbed = set(grabber.grabbed) if grabber is not None else set()
+        self._window_shortcuts({combo: action for combo, action in bindings.items() if combo not in grabbed})
+        self.mode = "global" if grabbed and len(grabbed) == len(bindings) else "window"
+        if grabbed:
+            log.info("global hotkeys: %d of %d", len(grabbed), len(bindings))
+
+    def _window_shortcuts(self, bindings: dict[str, str]) -> None:
+        for combo, action in bindings.items():
+            shortcut = QShortcut(QKeySequence(combo), self.window)
+            shortcut.setContext(shortcut.context().ApplicationShortcut)
+            shortcut.activated.connect(lambda a=action: self.triggered.emit(a))
+            self._shortcuts.append(shortcut)
 
     def stop(self) -> None:
         if self._listener is not None:
@@ -225,6 +284,9 @@ class PushKey:
         key = to_pynput(combo) if active else None
         if key is None:
             return
+        if sys.platform != "win32":
+            self._apply_native(combo)
+            return
         try:
             from pynput import keyboard
 
@@ -254,6 +316,26 @@ class PushKey:
             log.info("push to talk unavailable (%s)", exc)
             self._listener = None
             self.mode = "off"
+
+    def _apply_native(self, combo: str) -> None:
+        """A Mac's or Linux's own hotkeys say when the combo goes down and when it's let go."""
+
+        def held(down: bool) -> None:
+            if down != self._down:
+                self._down = down
+                self.on_change(down)
+
+        try:
+            grabber = native_grabber({combo: (lambda: held(True), lambda: held(False))})
+        except Exception as exc:  # noqa: BLE001
+            log.info("push to talk unavailable (%s)", exc)
+            grabber = None
+        if grabber is None or not grabber.grabbed:
+            if grabber is not None:
+                grabber.stop()
+            return
+        self._listener = grabber
+        self.mode = "global"
 
     def stop(self) -> None:
         if self._listener is not None:
