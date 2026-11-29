@@ -3352,7 +3352,8 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Couldn't save the report: {failed.strerror or failed}", 8000)
             return
         log.info("report exported")
-        self.statusBar().showMessage(f"Report saved: {target.name}", 8000)
+        where = "Report saved to your Desktop" if target.parent.name.lower() == "desktop" else "Report saved"
+        self.statusBar().showMessage(f"{where}: {target.name}", 8000)
         if reveal and sys.platform != "win32":
             open_folder(target.parent)
 
