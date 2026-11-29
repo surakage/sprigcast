@@ -87,3 +87,28 @@ def test_both_engines_agree_on_where_a_leaned_corner_lands():
     lean = (25.0, -40.0, 15.0, 65.0, 0.3)
     for corner in ((3, 9), (120, 9), (3, 77), (120, 77)):
         assert tilted([corner], (60, 40), 117, lean, 1.7)[0] == pytest.approx(engine(corner, 60, 40, 117, lean, 1.7))
+
+
+def test_before_and_after_leave_a_leaned_picture_room():
+    """Filters window: with Tilt in the draft both pictures are drawn smaller, so the near side isn't cut."""
+    from sprigcast.app.filters_dialog import LEAN_ROOM, EngineGrab
+    from sprigcast.core.scene import Canvas, Filter, SceneCollection, SourceConfig
+
+    class FakeEngine:
+        native_scene = False
+
+        def __init__(self):
+            self.grabs = []
+
+        def grab_source(self, source_id, callback, raw=False, limit=1920, filters=None, room=1.0):
+            self.grabs.append((raw, room))
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", name="Horizontal", width=1920, height=1080)],
+                          sources=[SourceConfig(id="cam", kind="camera", name="Cam")])
+    engine = FakeEngine()
+    grab = EngineGrab(engine, col)
+    lean = [Filter(id="t", kind="tilt", name="Tilt", settings={"turn": 25})]
+    grab("cam", lambda _p: None, False, 480, filters=lean)
+    grab("cam", lambda _p: None, True, 480)  # Before: the same room, so the two halves line up
+    grab("cam", lambda _p: None, False, 480, filters=[])
+    assert engine.grabs == [(False, LEAN_ROOM), (True, LEAN_ROOM), (False, 1.0)]
