@@ -32,9 +32,12 @@ def test_removed_features_leave_nothing_behind(tmp_path):
 
 def test_filters_of_removed_features_leave_gardens_as_they_load():
     source = SourceConfig.model_validate({"id": "mic", "kind": "audio_input", "name": "Mic", "filters": [
-        {"id": "a", "kind": "vst", "name": "VST"}, {"id": "b", "kind": "background", "name": "Remover"},
+        {"id": "a", "kind": "vst", "name": "VST", "settings": {"plugin_file": "C:/old.vst3"}}, {"id": "b", "kind": "background", "name": "Remover"},
         {"id": "c", "kind": "noise_gate", "name": "Gate"}]})
     assert [f.kind for f in source.filters] == ["noise_gate"]
+    kept = SourceConfig.model_validate({"id": "mic", "kind": "audio_input", "name": "Mic", "filters": [
+        {"id": "a", "kind": "vst", "name": "VST"}]})
+    assert [f.kind for f in kept.filters] == ["vst"]  # the new helper-hosted VST stays
 
 
 def test_auto_clip_leaves_nothing_behind(tmp_path):
