@@ -28,6 +28,7 @@ cbuffer Draw : register(b0) {
     float4 seg_map;        // the picture's u, v into the person mask's: scale.xy, offset.zw
     float4 back_map;       // the quad's local 0..1 into the background picture's u, v: scale.xy, offset.zw
     float4 p8;             // bg_cut (the mask's edge, 0.5 = the model's own), bg_gamma, bg_light, unused
+    float4 corner_w;       // how far each corner sits (the Tilt plugin): 1 = flat on the canvas
 };
 
 Texture2D tex : register(t0);
@@ -97,7 +98,8 @@ VOut vs_main(uint id : SV_VertexID) {
     float4 c = corners[id];
     o.local = float2(id & 1, id >> 1);
     o.uv = c.zw;
-    o.pos = float4(c.x / canvas_size.x * 2.0 - 1.0, 1.0 - c.y / canvas_size.y * 2.0, 0.0, 1.0);
+    float w = corner_w[id];  // the card then keeps the picture straight across a lean
+    o.pos = float4((c.x / canvas_size.x * 2.0 - 1.0) * w, (1.0 - c.y / canvas_size.y * 2.0) * w, 0.0, w);
     return o;
 }
 

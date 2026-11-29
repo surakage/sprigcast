@@ -43,6 +43,7 @@ struct DrawConstants {
     float seg_map[4];
     float back_map[4];
     float p8[4];
+    float corner_w[4];
 };
 static_assert(sizeof(DrawConstants) % 16 == 0, "constant buffers come in 16-byte steps");
 
@@ -171,6 +172,28 @@ double wrap01(double x) {  // Python's x % 1.0: always 0 <= result < 1
     return r < 0 ? r + 1.0 : r;
 }
 
+// core/filters.py leans and tilted: a flat picture's point leaned, turned and rolled about (cx, cy), in depth.
+bool leans(const sc_effects &fx) {
+    return fx.tilt[0] != 0.0f || fx.tilt[1] != 0.0f || fx.tilt[2] != 0.0f || fx.tilt_spin != 0.0f;
+}
+
+void tilt_point(const sc_effects &fx, double cx, double cy, double size, double seconds, float *corner, float &w) {
+    const double ax = fx.tilt[0] * PI / 180, ay = fx.tilt[1] * PI / 180 + 2.0 * PI * fx.tilt_spin * seconds,
+                 az = fx.tilt[2] * PI / 180;
+    const double away = fx.tilt_depth > 0.01 ? std::max(1.0, size) * 100.0 / fx.tilt_depth : 0.0;
+    double x = corner[0] - cx, y = corner[1] - cy;
+    double z = y * std::sin(ax);
+    y = y * std::cos(ax);
+    const double tx = x * std::cos(ay) + z * std::sin(ay);
+    z = z * std::cos(ay) - x * std::sin(ay);
+    x = tx * std::cos(az) - y * std::sin(az);
+    y = tx * std::sin(az) + y * std::cos(az);
+    const double depth = away > 0 ? std::max(0.1, 1.0 + z / away) : 1.0;
+    corner[0] = static_cast<float>(cx + x / depth);
+    corner[1] = static_cast<float>(cy + y / depth);
+    w = static_cast<float>(depth);
+}
+
 struct Piece {
     ID3D11ShaderResourceView *view = nullptr;
     int tex_w = 0, tex_h = 0;     // what is sampled
@@ -207,6 +230,9 @@ struct Renderer {
     int target_w = 0, target_h = 0;
     std::vector<uint64_t> through;  // the sprigs being drawn straight onto the target right now (see laid_over)
     bool shading = false;  // inside shade(): the picture going in is drawn plain
+    // The piece being drawn leans in depth (the Tilt plugin): its corners, and its halos', go through tilt_point.
+    const sc_effects *lean = nullptr;
+    double lean_x = 0, lean_y = 0, lean_size = 0;
 
     // The sprig this item shows, when it only lays that sprig over the whole target as it is: the same size, at
     // 0, 0, nothing cut, turned, faded or filtered. Its items are then drawn straight onto the target, which
@@ -320,7 +346,12 @@ struct Renderer {
         return true;
     }
 
-    void draw(const DrawConstants &k) {
+    void draw(const DrawConstants &flat) {
+        DrawConstants k = flat;
+        for (int i = 0; i < 4; ++i) {
+            k.corner_w[i] = 1.0f;
+            if (lean) tilt_point(*lean, lean_x, lean_y, lean_size, time, k.corners[i], k.corner_w[i]);
+        }
         D3D11_MAPPED_SUBRESOURCE mapped;
         if (FAILED(c->Map(dev.comp.constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
         std::memcpy(mapped.pData, &k, sizeof k);
@@ -648,6 +679,12 @@ struct Renderer {
 
         ID3D11ShaderResourceView *views[5] = {p.view, look, mask, person, behind};
         c->PSSetShaderResources(0, 5, views);
+        if (leans(fx)) {  // about the quad's middle; set only now: the passes above draw pieces of their own
+            lean = &fx;
+            lean_x = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+            lean_y = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+            lean_size = std::max(quad_w, quad_h);
+        }
 
         // Shadow, glow and stroke: one quad each behind the source, grown by their size, in its shape.
         const int halos = std::clamp(fx.halo_count, 0, SC_MAX_HALOS);
@@ -677,6 +714,7 @@ struct Renderer {
             }
         }
         draw(k);
+        lean = nullptr;
     }
 
     void bind_target(ID3D11RenderTargetView *to, int width, int height) {
@@ -1069,7 +1107,7 @@ bool still_walk(const Snapshot &snap, uint64_t scene_id, const std::unordered_se
             const sc_effects &fx = snap.effects[static_cast<size_t>(it.effects)];
             // Filters that move on their own, frame by frame: Scroll, a barrel roll, the Background filter.
             if (fx.scroll[0] != 0.0f || fx.scroll[1] != 0.0f || fx.spin_turns != 0.0f || fx.move_seconds != 0.0f ||
-                fx.bg_mode != 0 || (fx.shader && fx.shader_live)) {
+                fx.bg_mode != 0 || (fx.shader && fx.shader_live) || fx.tilt_spin != 0.0f) {
                 why = it.source;
                 return false;
             }

@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 47
+#define SC_INTERFACE_VERSION 48
 
 enum {
     SC_OK = 0,
@@ -185,6 +185,9 @@ typedef struct sc_effects {
     uint64_t shader;       /* the picture goes through this shader first (v47): set with sc_shader_set; 0 = none */
     int shader_live;       /* it reads the time or random numbers: its picture changes every frame */
     uint8_t shader_numbers[SC_SHADER_SLOTS * 16];  /* the file's own settings, a slot each (core/shader_files.py) */
+    float tilt[3];         /* leaned, turned and rolled in depth (v48, the Tilt plugin): degrees (core/filters.py tilted) */
+    float tilt_depth;      /* 0..100: how strong near and far look; 0 = no depth */
+    float tilt_spin;       /* turns a second it keeps turning */
 } sc_effects;
 
 /* The Background filter (segmenter.h): the room behind a person found by a small model on the graphics card. */

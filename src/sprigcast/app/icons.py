@@ -476,6 +476,12 @@ def _filter_icon(p: QPainter, name: str) -> None:
         p.drawLine(P(2.5, 13.5), P(8.3, 12))
         p.drawLine(P(15.8, 11.2), P(21.5, 9))
         p.drawLine(P(16.7, 13), P(21.5, 13))
+    elif name == "tilt":  # a card leaned away: near edge tall, far edge short
+        path = QPainterPath(P(4.5, 4))
+        for x, y in ((19.5, 7.5), (19.5, 16.5), (4.5, 20)):
+            path.lineTo(P(x, y))
+        path.closeSubpath()
+        p.drawPath(path)
     elif name == "outline":  # a dashed ring
         pen = p.pen()
         pen.setCapStyle(Qt.PenCapStyle.FlatCap)
@@ -487,7 +493,7 @@ def _filter_icon(p: QPainter, name: str) -> None:
 
 
 FILTER_ICONS = ("spin", "curtain", "mist", "greenscreen", "backdrop", "tone", "colorcut", "lightcut", "mood", "freeze",
-                "glow", "mosaic", "drift", "shadow", "frame", "crisp", "outline", "prism")
+                "glow", "mosaic", "drift", "shadow", "frame", "crisp", "outline", "prism", "tilt")
 
 NAMES = ("sprig", "bloom", "leaf", "gear", "search", "lock", "unlock", "link", "key", "upload", "monitor", "mic",
          "camera", "disk", "bolt", "panel", "plus", "compass", "folder", "trash", "speaker", "speaker-off",

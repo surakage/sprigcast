@@ -224,6 +224,21 @@ def cases(folder: Path) -> list[Case]:
         SceneItem(source="d", x=108, y=48, scale=0.75, align="top_left"),
     ])], prism, times=(2.0, 2.5)))
 
+    # Tilt: pictures leaned, turned and rolled in depth, one with a shape and a shadow that lean with it, one
+    # with no depth, one that keeps turning (drawn where it is at the last time).
+    lean = {"a": VideoEffects(tilt=(0.0, 40.0, 0.0, 50.0, 0.0)),
+            "b": VideoEffects(tilt=(-35.0, 0.0, 10.0, 80.0, 0.0), shape=SHAPE_IDS["rounded"], roundness=0.2,
+                              halos=(Halo(1, (0.0, 0.0, 0.0), 0.7, 5.0, (3.0, 3.0)),)),
+            "c": VideoEffects(tilt=(20.0, 30.0, 0.0, 0.0, 0.0)),
+            "e": VideoEffects(tilt=(0.0, 10.0, 0.0, 60.0, 0.25))}
+    out.append(Case("tilt", [("a", pic, "RGBA", None), ("b", pic, "RGBA", None), ("c", pic, "RGBA", None),
+                             ("e", soft, "RGBA", None)],
+                    [bloom([SceneItem(source="a", x=6, y=4, align="top_left"),
+                            SceneItem(source="b", x=86, y=4, align="top_left"),
+                            SceneItem(source="c", x=6, y=48, scale=0.9, align="top_left"),
+                            SceneItem(source="e", x=100, y=44, scale=0.9, rotation=8, align="top_left")])],
+                    lean, times=(1.0, 1.3)))
+
     # Transitions: a busy bloom changing to one that is partly see-through (the outgoing one shows through it).
     from sprigcast.core.scene import Transition
 
