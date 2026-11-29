@@ -1,0 +1,156 @@
+name: PyAV with VA-API (Linux)
+
+# PyAV for the Linux download with VA-API, so AMD and Intel graphics cards can encode H.264 and HEVC the way OBS
+# lets them. PyPI's av wheel builds FFmpeg with pyav-ffmpeg's script and no VA-API; this builds the same FFmpeg
+# from the same pyav-ffmpeg tag with --enable-vaapi added (packaging/pyav_vaapi.py), then the same PyAV against
+# it, in the same manylinux image. libva and libdrm stay the user's own (auditwheel leaves them out): libva loads
+# the system's VA drivers, which must match the system's libva.
+# Run by hand once per PyAV version with "publish" ticked, then pin the wheel in packaging/pyav_vaapi.json. The
+# pre-release is never "latest" (the app's updater reads that). A pull request that changes this file runs it
+# without publishing.
+on:
+  workflow_dispatch:
+    inputs:
+      pyav:
+        description: PyAV version (must be av in uv.lock)
+        default: "19.0.2"
+      ffmpeg_tag:
+        description: pyav-ffmpeg tag for that PyAV's FFmpeg (9.0.2-1 built PyPI's wheel, but its lamer source is gone; -4 is the same FFmpeg 9.0.2)
+        default: "9.0.2-4"
+      revision:
+        description: Release revision (pyav-<version>-vaapi-r<revision>)
+        default: "1"
+      publish:
+        description: Publish the wheel as a pre-release
+        type: boolean
+        default: false
+  pull_request:
+    paths: [".github/workflows/pyav-vaapi.yml", "packaging/pyav_vaapi.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pyav-vaapi-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYAV: ${{ inputs.pyav || '19.0.2' }}
+  FFMPEG_TAG: ${{ inputs.ffmpeg_tag || '9.0.2-4' }}
+  REVISION: ${{ inputs.revision || '1' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"  # pyav-ffmpeg's scripts use 3.14's lazy annotations (grab.py)
+      - name: Sources
+        run: |
+          git clone --depth 1 --branch "$FFMPEG_TAG" https://github.com/PyAV-Org/pyav-ffmpeg.git pyav-ffmpeg
+          git clone --depth 1 --branch "v$PYAV" https://github.com/PyAV-Org/PyAV.git pyav
+          python packaging/pyav_vaapi.py patch pyav-ffmpeg/scripts/build-ffmpeg.py
+          pip install "cibuildwheel>=3,<4"
+      - name: FFmpeg with VA-API (pyav-ffmpeg's own steps)
+        working-directory: pyav-ffmpeg
+        env:
+          CIBW_ARCHS: x86_64
+          CIBW_BUILD: cp311-manylinux_x86_64
+          # Also packs the image's libva, libva-drm and libdrm (glibc 2.28) as the download's fallback for a PC
+          # with no libva of its own: the launcher uses them only then (packaging/build_unix.sh).
+          CIBW_BEFORE_ALL_LINUX: >-
+            dnf -y install libva-devel &&
+            mkdir -p /output/libva-fallback/va /output/libva-fallback/drm &&
+            cp -a /usr/lib64/libva.so.2* /usr/lib64/libva-drm.so.2* /output/libva-fallback/va/ &&
+            cp -a /usr/lib64/libdrm.so.2* /output/libva-fallback/drm/ &&
+            cp "$(rpm -ql libva | grep -m1 -E 'COPYING|LICENSE')" /output/libva-fallback/va/LICENSE-libva.txt &&
+            tar -C /output -czf /output/libva-fallback-x86_64.tar.gz libva-fallback
+          CIBW_BEFORE_BUILD: python scripts/build-ffmpeg.py /tmp/vendor
+          CIBW_ENVIRONMENT_LINUX: PATH=/project/tools/bin:$PATH
+          CIBW_REPAIR_WHEEL_COMMAND_LINUX: LD_LIBRARY_PATH=/tmp/vendor/lib:$LD_LIBRARY_PATH auditwheel repair --exclude 'libmvec*' --exclude 'libva*' --exclude 'libdrm*' -w {dest_dir} {wheel}
+          CIBW_TEST_COMMAND: python -c "import dummy"
+        run: |
+          python scripts/cache.py
+          python scripts/grab.py
+          if [ -f scripts/build-nasm.py ]; then python scripts/build-nasm.py tools/bin; fi
+          cibuildwheel --output-dir output
+          rm -f output/*.whl
+          cp output/libva-fallback-x86_64.tar.gz ../dist-fallback.tar.gz
+          ls -l output
+      - name: PyAV against it
+        working-directory: pyav
+        env:
+          CIBW_ARCHS: x86_64
+          CIBW_BUILD: cp312-manylinux_x86_64
+          CIBW_BEFORE_ALL_LINUX: dnf -y install libva-devel
+          CIBW_BEFORE_BUILD: mkdir -p /tmp/vendor && tar -C /tmp/vendor -xf /project/ffmpeg-manylinux-x86_64.tar.gz
+          CIBW_ENVIRONMENT_LINUX: LD_LIBRARY_PATH=/tmp/vendor/lib:$LD_LIBRARY_PATH PKG_CONFIG_PATH=/tmp/vendor/lib/pkgconfig
+          CIBW_REPAIR_WHEEL_COMMAND_LINUX: auditwheel repair --exclude 'libmvec*' --exclude 'libva*' --exclude 'libdrm*' -w {dest_dir} {wheel}
+          CIBW_TEST_SKIP: "*"
+        run: |
+          cp ../pyav-ffmpeg/output/ffmpeg-manylinux-x86_64.tar.gz .
+          cibuildwheel --output-dir ../dist
+          mv ../dist-fallback.tar.gz ../dist/libva-fallback-x86_64.tar.gz
+          ls -l ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pyav-vaapi
+          path: |
+            dist/*.whl
+            dist/libva-fallback-x86_64.tar.gz
+          retention-days: 14
+
+  check:
+    needs: build
+    # The oldest Ubuntu the Linux download is built on: the wheel must load there.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: pyav-vaapi
+          path: dist
+      - name: The system's libva (as on a desktop)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libva2 libva-drm2 libdrm2
+      - name: Same codecs and licence as PyPI's wheel, plus VA-API
+        run: |
+          uv venv --python 3.12 pypi && uv pip install --python pypi "av==$PYAV"
+          pypi/bin/python packaging/pyav_vaapi.py dump pypi.json
+          uv venv --python 3.12 new && uv pip install --python new dist/*.whl
+          new/bin/python packaging/pyav_vaapi.py check pypi.json "$PYAV"
+          new/bin/python -c "import av, fractions; c = av.CodecContext.create('libx264', 'w'); print('libx264 opens:', c.name)"
+      - name: With no libva on the PC, av loads from the fallback
+        run: |
+          sudo apt-get remove -y libva2 libva-drm2 || true
+          if ldconfig -p | grep -q 'libva-drm.so.2'; then echo "libva is still installed" >&2; exit 1; fi
+          if new/bin/python -c "import av" 2>/dev/null; then echo "av loaded without libva: the wheel bundles it after all" >&2; exit 1; fi
+          mkdir fallback && tar -C fallback -xzf dist/libva-fallback-x86_64.tar.gz
+          LD_LIBRARY_PATH="$PWD/fallback/libva-fallback/va" new/bin/python -c "import av; print('av', av.__version__, 'loads with the fallback libva')"
+          (cd dist && sha256sum *.whl libva-fallback-x86_64.tar.gz) | tee SHA256-pyav-vaapi.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pyav-vaapi-sha256
+          path: SHA256-pyav-vaapi.txt
+
+  publish:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pyav-vaapi
+          path: dist
+      - name: Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="pyav-$PYAV-vaapi-r$REVISION"
+          (cd dist && sha256sum *.whl libva-fallback-x86_64.tar.gz > SHA256.txt && cat SHA256.txt)
+          printf 'PyAV %s with VA-API for the SprigCast Linux download, built from pyav-ffmpeg %s with --enable-vaapi added. Not a SprigCast release.\n' "$PYAV" "$FFMPEG_TAG" > notes.md
+          gh release create "$tag" dist/*.whl dist/libva-fallback-x86_64.tar.gz dist/SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "PyAV $PYAV with VA-API (r$REVISION)" --notes-file notes.md --prerelease --latest=false

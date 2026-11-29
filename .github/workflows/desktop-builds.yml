@@ -6,6 +6,11 @@ name: Linux and macOS builds
 # The Windows installer workflow calls this one for a test build and adds the two downloads to its pre-release.
 on:
   workflow_dispatch:
+    inputs:
+      notarize:
+        description: Also send the Mac app to Apple for notarizing (test builds always are)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       tester_tag:
@@ -30,7 +35,7 @@ jobs:
           - {system: linux, runner: ubuntu-22.04}  # the oldest Ubuntu GitHub runs: the download starts on newer ones too
           - {system: macos, runner: macos-latest}  # Apple chips (M1 and newer)
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 75  # notarizing the Mac app can take Apple a while
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -41,10 +46,50 @@ jobs:
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri libopengl0 libxkbcommon0 \
             libdbus-1-3 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2 libfontconfig1 \
             libxcb-cursor0 libpulse0
+      # Mac signing (packaging/macos_sign.sh): the Developer ID certificate goes into a keychain of its own for
+      # this run only. Without the repository's secrets (or from a fork) the app is signed ad hoc, as before.
+      # Every Mac build is signed; only test builds (tester_tag) are sent to Apple for notarizing.
+      - name: Apple signing certificate (macOS)
+        id: apple
+        if: matrix.system == 'macos'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARIZE: ${{ (inputs.tester_tag != '' || inputs.notarize == true) && 'true' || 'false' }}
+        run: |
+          if [ -z "$MACOS_CERT_P12" ]; then echo "No Apple certificate in the repository: signed ad hoc"; exit 0; fi
+          kc="$RUNNER_TEMP/sprigcast-signing.keychain-db"
+          kcpass="$(uuidgen)"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$kc" | awk '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$identity" ]; then echo "::error::The certificate isn't a Developer ID Application one"; exit 1; fi
+          security find-identity -v -p codesigning "$kc" | grep "$identity"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          if [ "$NOTARIZE" = "true" ] && [ -n "$NOTARY_KEY_P8" ]; then
+            printf '%s\n' "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"
+            echo "notary_key=$RUNNER_TEMP/notary.p8" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build
         env:
           TESTER_TAG: ${{ inputs.tester_tag }}
+          MACOS_SIGN_IDENTITY: ${{ steps.apple.outputs.identity }}
+          NOTARY_KEY_FILE: ${{ steps.apple.outputs.notary_key }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: ./packaging/build_unix.sh
+      - name: Forget the Apple certificate (macOS)
+        if: always() && steps.apple.outputs.identity != ''
+        run: |
+          security delete-keychain "$RUNNER_TEMP/sprigcast-signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/notary.p8"
       - name: The built copy's pieces load
         run: |
           launcher="$(cat packaging/build/launcher.txt)"

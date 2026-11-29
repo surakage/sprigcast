@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Signs SprigCast.app with the Developer ID Application certificate and has Apple notarize it, so macOS opens it
+# without the "can't be opened" warning. build_unix.sh runs this when MACOS_SIGN_IDENTITY is set; the workflow
+# (desktop-builds.yml) puts the certificate in a keychain of its own and passes the notary API key.
+#
+#   macos_sign.sh <SprigCast.app>
+#
+# Needs: MACOS_SIGN_IDENTITY (the certificate's name, "Developer ID Application: ... (TEAMID)", or its SHA-1), and for
+# notarizing NOTARY_KEY_FILE (the .p8 key), NOTARY_KEY_ID and NOTARY_ISSUER. Without the notary values the app
+# is signed only (macOS still warns once).
+set -euo pipefail
+
+app="$1"
+here="$(cd "$(dirname "$0")" && pwd)"
+entitlements="$here/unix/entitlements.plist"
+identity="$MACOS_SIGN_IDENTITY"
+sign=(codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$identity")
+
+# Paths under Contents/Resources, deepest first, NUL-separated: "files" lists every Mach-O file (by its magic
+# bytes), "bundles" every .framework and .app. Python, since the Mac's own awk and cut can't handle
+# NUL-separated lists.
+deepest_first() {
+  /usr/bin/python3 - "$app/Contents/Resources" "$1" <<'PY'
+import os, sys
+root, kind = sys.argv[1], sys.argv[2]
+THIN = {b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce"}
+FAT = {b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"}
+found = []
+for d, dirs, files in os.walk(root):
+    if kind == "bundles":
+        found += [os.path.join(d, n) for n in dirs
+                  if n.endswith((".framework", ".app")) and not os.path.islink(os.path.join(d, n))]
+        continue
+    for n in files:
+        p = os.path.join(d, n)
+        if os.path.islink(p):
+            continue
+        try:
+            with open(p, "rb") as f:
+                head = f.read(8)
+        except OSError:
+            continue
+        # A fat Mach-O and a Java class file share 0xCAFEBABE: a fat file holds a handful of architectures.
+        if head[:4] in THIN or (head[:4] in FAT and int.from_bytes(head[4:8], "big") < 30):
+            found.append(p)
+found.sort(key=lambda p: p.count(os.sep), reverse=True)
+sys.stdout.write("".join(p + "\0" for p in found))
+PY
+}
+
+# 1. Every Mach-O file inside, deepest first: Python, its extension modules, Qt's libraries and helpers.
+count=0
+while IFS= read -r -d '' f; do
+  "${sign[@]}" "$f" >/dev/null
+  count=$((count + 1))
+done < <(deepest_first files)
+echo "signed $count files"
+[ "$count" -gt 100 ] || { echo "only $count Mach-O files found under $app/Contents/Resources: the list is wrong" >&2; exit 1; }
+
+# 2. Nested bundles (Qt's frameworks, QtWebEngineProcess.app), deepest first, then the app itself.
+bundles=0
+while IFS= read -r -d '' b; do
+  "${sign[@]}" "$b" >/dev/null
+  bundles=$((bundles + 1))
+done < <(deepest_first bundles)
+echo "signed $bundles bundles"
+"${sign[@]}" "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+echo "signed $app as $identity"
+
+# 3. Notarize and staple, so the first open works even offline.
+if [ -n "${NOTARY_KEY_FILE:-}" ] && [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_ISSUER:-}" ]; then
+  zip="$(mktemp -d)/SprigCast-notarize.zip"
+  ditto -c -k --keepParent "$app" "$zip"
+  if ! xcrun notarytool submit "$zip" --key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" \
+         --wait --timeout 40m --output-format json > "$zip.json"; then
+    cat "$zip.json" || true
+  fi
+  cat "$zip.json"
+  status="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status",""))' "$zip.json")"
+  if [ "$status" != "Accepted" ]; then
+    id="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$zip.json")"
+    [ -n "$id" ] && xcrun notarytool log "$id" --key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" || true
+    echo "Apple didn't accept the app for notarizing ($status)" >&2
+    exit 1
+  fi
+  xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
+  spctl --assess --type execute --verbose=2 "$app"
+  echo "notarized and stapled"
+else
+  echo "no notary key: signed only, not notarized"
+fi
