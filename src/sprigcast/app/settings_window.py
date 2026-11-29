@@ -1668,7 +1668,8 @@ class SettingsWindow(QDialog):
     def _show_restart_note(self) -> None:
         canvas = bool(pending_video())
         looks = appearance_waiting()
-        waiting = canvas or looks
+        # A new language waits for a restart too: it said nothing, and Restart now wasn't offered (Dew's row 107).
+        waiting = canvas or looks or language_waiting()
         text = tr("Canvas changes wait for a restart") if canvas else \
             tr("Language changes after a restart") if language_waiting() else \
             tr("Theme, text size and colors change after a restart")
