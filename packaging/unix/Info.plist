@@ -13,6 +13,7 @@
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSCameraUsageDescription</key><string>SprigCast shows your camera in your stream when you add it.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>SprigCast streams the sound your Mac plays.</string>
   <key>NSMicrophoneUsageDescription</key><string>SprigCast puts your microphone in your stream when you add it.</string>
   <key>NSLocalNetworkUsageDescription</key><string>SprigCast lets your phone and stream tools on your network connect to it.</string>
 </dict>

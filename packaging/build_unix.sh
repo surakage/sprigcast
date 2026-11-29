@@ -66,6 +66,23 @@ cmake --build "$build/vsthost" --config Release --target SprigCastVst -j 4
 mkdir -p "$site/sprigcast/engine"
 cp "$build/vsthost/SprigCastVst" "$build/vsthost/VST3-SDK-LICENSE.txt" "$site/sprigcast/engine/"
 
+# 2c. Android Screen's phone sound helper (android/sound), as build_windows.ps1 and phone-sound.yml build it: the
+#     small jar SprigCast copies to the phone, next to android_screen.py where sources/android_screen.py looks.
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [ -n "$sdk" ] && [ -d "$sdk/platforms" ] && [ -d "$sdk/build-tools" ] && command -v javac >/dev/null; then
+  platform=$(ls -d "$sdk"/platforms/android-* 2>/dev/null | grep -E 'android-[0-9]+$' | sort -t- -k2 -n | tail -1)
+  tools=$(ls -d "$sdk"/build-tools/* 2>/dev/null | grep -E '/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+  [ -n "$platform" ] && [ -f "$platform/android.jar" ] && [ -x "$tools/d8" ] || { echo "The Android SDK has no platform or no d8" >&2; exit 1; }
+  rm -rf "$build/sound"; mkdir -p "$build/sound/classes"
+  javac -source 8 -target 8 -nowarn -encoding UTF-8 -classpath "$platform/android.jar" -d "$build/sound/classes" \
+    $(find "$here/../android/sound/src" -name '*.java')
+  "$tools/d8" --release --min-api 30 --output "$build/sound/sprigcast-sound.jar" $(find "$build/sound/classes" -name '*.class')
+  cp "$build/sound/sprigcast-sound.jar" "$site/sprigcast/sources/"
+  echo "Phone sound helper: $(wc -c < "$build/sound/sprigcast-sound.jar") bytes ($(basename "$platform"), build tools $(basename "$tools"))"
+else
+  echo "warning: no Android SDK (ANDROID_HOME) or javac: Android Screen won't bring the phone's sound" >&2
+fi
+
 # 3. Leave out what never runs on a user's PC: pip, Tk, tests, headers.
 "$python" -m pip uninstall -y pip >/dev/null 2>&1 || true
 rm -rf "$build/python/include" "$build/python/share" "$build/python/lib/python3.12/test" \
@@ -159,6 +176,12 @@ else
   mv "$build/python" "$app/Contents/Resources/python"
   # The app's main program: a small native launcher, so Apple can sign and notarize it (macos_sign.sh).
   clang -O2 -Wall -mmacosx-version-min=11.0 -o "$app/Contents/MacOS/SprigCast" "$here/unix/macos_launcher.c"
+  # Desktop sound (sources on a Mac): a small helper that taps what the Mac plays (Core Audio process tap,
+  # macOS 14.2+). It runs as its own process next to the launcher and is signed and notarized with the app.
+  if [ -f "$here/unix/mac_desktop_audio.m" ]; then
+    clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework Foundation -framework CoreAudio \
+      -framework AudioToolbox -o "$app/Contents/MacOS/SprigCastDesktopAudio" "$here/unix/mac_desktop_audio.m"
+  fi
   sed -e "s/@VERSION@/$version/g" -e "s/@SHOWN@/$shown/g" "$here/unix/Info.plist" > "$app/Contents/Info.plist"
   cp "$app/Contents/Resources/python/LICENSE.txt" "$app/Contents/Resources/LICENSE.txt"
   if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
