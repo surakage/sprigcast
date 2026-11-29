@@ -311,6 +311,28 @@ def test_tier_from_the_pc():
     assert tier(PcFacts(16, 32, "h264_nvenc")) == "best"
 
 
+def test_tier_on_an_intel_mac(monkeypatch):
+    import sprigcast.output.recorder as recorder
+    from sprigcast.app.lowend import PcFacts, tier
+
+    monkeypatch.setattr(recorder, "apple_silicon", lambda: False)
+    big = PcFacts(12, 16, "h264_videotoolbox", cpu_name="Intel(R) Core(TM) i7-8850H CPU @ 2.60GHz")
+    assert tier(big) == "balanced"  # it streams with x264 there: never the heaviest settings
+    monkeypatch.setattr(recorder, "apple_silicon", lambda: True)
+    assert tier(PcFacts(12, 16, "h264_videotoolbox", cpu_name="Apple M2 Pro")) == "best"
+
+
+def test_mac_cpu_name(monkeypatch):
+    import subprocess
+    import sys
+
+    from sprigcast.app import lowend
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "Apple M1\n", ""))
+    assert lowend.cpu_name() == "Apple M1"
+
+
 def test_video_page_base_and_output_size(app):
     col = _collection()
     w = _window(col, tab="Video")
