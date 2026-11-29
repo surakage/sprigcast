@@ -1298,6 +1298,7 @@ class LiveStage(QWidget):
         root.addWidget(self.bottom)
         self.tiles_slot = self.blooms_card.layout()
         self.side = side
+        self._fit_side(SIDE_WIDTH)
 
     def set_blooms_wide(self, wide: bool) -> None:
         """Two bloom columns (both canvases) need more room than one; Sound takes what's left."""
@@ -1341,12 +1342,16 @@ class LiveStage(QWidget):
         edge = 14 if narrow else 18
         self.side.where_card.layout().setContentsMargins(edge, 16, edge, 18)
         self.side.where_top.setSpacing(4 if narrow else -1)
-        # Never under what Destinations' title and its three buttons need (wider with Linux's fonts).
+        self._fit_side(side)
+        self._set_least()
+
+    def _fit_side(self, side: int) -> None:
+        """The side column at `side`, never under what Destinations' title and its three buttons need: wider with
+        Linux's fonts, and in French "+ Ajouter" covered the title's s and "Modifier" lost its r (Dew's row 106)."""
         self.side.where_card.layout().activate()
         side = max(side, self.side.where_card.layout().minimumSize().width())
         self.side.setFixedWidth(side)
         self.side.where_card.setFixedWidth(side)
-        self._set_least()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
