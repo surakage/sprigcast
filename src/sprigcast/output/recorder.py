@@ -331,14 +331,17 @@ def _try_encoder(codec_name: str, hwaccel=None, options: dict[str, str] | None =
             return False  # no graphics device to encode on
     try:
         ctx = av.CodecContext.create(codec_name, "w", hwaccel=hwaccel)
-        ctx.width, ctx.height = 256, 256
+        # A real stream's size for Apple's encoder: an Intel Mac's graphics chip may turn a tiny picture down, and
+        # the 2018 MacBook Pro (Intel UHD 630) fell back to x264 for everything (user, 2026-11-29).
+        side = (1280, 720) if family(codec_name) == "videotoolbox" else (256, 256)
+        ctx.width, ctx.height = side
         ctx.pix_fmt = "yuv420p" if codec_name in PLANAR_ONLY else "nv12"
         ctx.time_base = Fraction(1, 30)
         ctx.framerate = 30
         if options is not None:
             ctx.bit_rate = 2_000_000
             ctx.options = options
-        frame = av.VideoFrame.from_ndarray(np.zeros((256, 256, 3), dtype=np.uint8), format="rgb24")
+        frame = av.VideoFrame.from_ndarray(np.zeros((side[1], side[0], 3), dtype=np.uint8), format="rgb24")
         from sprigcast.core.frames import reformat
 
         ctx.encode(reformat(frame, format=ctx.pix_fmt))

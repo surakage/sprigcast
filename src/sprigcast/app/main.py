@@ -328,6 +328,7 @@ def run() -> None:
     from sprigcast.app import logbook
 
     logbook.setup()  # Documents\SprigCast\Logs: today's log, one report per stream, crashes
+    systems.stay_on_time_on_mac()  # no App Nap or late timers for the render ticks (said in the log)
     logbook.catch_unhandled()  # errors nobody caught reach the log, not a console that isn't there
     from sprigcast.app import crash_dump
 
