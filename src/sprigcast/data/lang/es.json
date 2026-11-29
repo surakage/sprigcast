@@ -223,6 +223,7 @@
  "App made for OBS": "App hecha para OBS",
  "App options": "Opciones de la app",
  "Appearance": "Apariencia",
+ "Apple ProRes 422 (for editing)": "Apple ProRes 422 (para editar)",
  "Application Audio": "Audio de aplicación",
  "Apply": "Aplicar",
  "Approve SprigCast on Twitch. If your browser didn't open, go to twitch.tv/activate and enter:": "Aprueba SprigCast en Twitch. Si tu navegador no se abrió, ve a twitch.tv/activate e introduce:",
@@ -1621,6 +1622,7 @@
  "Preview while live": "Vista previa en directo",
  "Privacy": "Privacidad",
  "Private": "Privado",
+ "ProRes is for editing: about 1 GB a minute at 1080p60. It's always recorded as MKV.": "ProRes es para editar: unos 1 GB por minuto a 1080p60. Siempre se graba en MKV.",
  "Process priority": "Prioridad del proceso",
  "Profile": "Perfil",
  "Projector": "Proyector",
@@ -1762,6 +1764,8 @@
  "Roundness": "Redondez",
  "Run the show (Ctrl+1)": "Dirigir el programa (Ctrl+1)",
  "SLOW MOTION": "CÁMARA LENTA",
+ "SVT-AV1 (CPU, small files, heavy)": "SVT-AV1 (CPU, archivos pequeños, exigente)",
+ "SVT-AV1 makes small AV1 files on the CPU. It's heavy: on a slower PC the recording can drop frames, so try a short one first.": "SVT-AV1 crea archivos AV1 pequeños con la CPU. Es exigente: en un PC más lento la grabación puede perder fotogramas, así que prueba primero una corta.",
  "Safe mode": "Modo seguro",
  "Safe zones": "Zonas seguras",
  "Safe zones: {choice}": "Zonas seguras: {choice}",
@@ -2657,6 +2661,7 @@
  "waits until you're live": "espera a que estés en directo",
  "x264 (CPU, no GPU encoder found)": "x264 (CPU, no se encontró codificador GPU)",
  "x264 (CPU, picked in Settings)": "x264 (CPU, elegido en Ajustes)",
+ "x264 (CPU, streams on this Mac)": "x264 (CPU, emite en este Mac)",
  "x264 (CPU, the built-in graphics only draws)": "x264 (CPU, los gráficos integrados solo dibujan)",
  "x264 couldn't be timed": "no se pudo medir x264",
  "x264 encodes on the CPU. It looks great but competes with your game for CPU time.": "x264 codifica en la CPU. Se ve muy bien pero le quita CPU a tu juego.",
@@ -2765,6 +2770,5 @@
  "▶ Show": "▶ Mostrar",
  "●  Connected": "●  Conectado",
  "✓ Added": "✓ Añadido",
- "✓ Opened": "✓ Abierto",
- "x264 (CPU, streams on this Mac)": "x264 (CPU, emite en este Mac)"
+ "✓ Opened": "✓ Abierto"
 }

@@ -222,6 +222,7 @@
  "App made for OBS": "Appli faite pour OBS",
  "App options": "Options de l'appli",
  "Appearance": "Apparence",
+ "Apple ProRes 422 (for editing)": "Apple ProRes 422 (pour le montage)",
  "Application Audio": "Son d'application",
  "Apply": "Appliquer",
  "Approve SprigCast on Twitch. If your browser didn't open, go to twitch.tv/activate and enter:": "Autorisez SprigCast sur Twitch. Si votre navigateur ne s'est pas ouvert, allez sur twitch.tv/activate et saisissez :",
@@ -1614,6 +1615,7 @@
  "Preview while live": "Aperçu en direct",
  "Privacy": "Confidentialité",
  "Private": "Privé",
+ "ProRes is for editing: about 1 GB a minute at 1080p60. It's always recorded as MKV.": "ProRes sert au montage : environ 1 Go par minute en 1080p60. Il est toujours enregistré en MKV.",
  "Process priority": "Priorité du processus",
  "Profile": "Profil",
  "Projector": "Projecteur",
@@ -1751,6 +1753,8 @@
  "Roundness": "Arrondi",
  "Run the show (Ctrl+1)": "Mener l'émission (Ctrl+1)",
  "SLOW MOTION": "RALENTI",
+ "SVT-AV1 (CPU, small files, heavy)": "SVT-AV1 (CPU, petits fichiers, gourmand)",
+ "SVT-AV1 makes small AV1 files on the CPU. It's heavy: on a slower PC the recording can drop frames, so try a short one first.": "SVT-AV1 crée de petits fichiers AV1 avec le processeur. Il est gourmand : sur un PC plus lent, l'enregistrement peut perdre des images, faites d'abord un essai court.",
  "Safe mode": "Mode sans échec",
  "Safe zones": "Zones sûres",
  "Safe zones: {choice}": "Zones sûres : {choice}",
@@ -2640,6 +2644,7 @@
  "waits until you're live": "attend que vous soyez en direct",
  "x264 (CPU, no GPU encoder found)": "x264 (processeur, aucun encodeur GPU trouvé)",
  "x264 (CPU, picked in Settings)": "x264 (processeur, choisi dans Réglages)",
+ "x264 (CPU, streams on this Mac)": "x264 (processeur, diffuse sur ce Mac)",
  "x264 (CPU, the built-in graphics only draws)": "x264 (processeur, la puce graphique intégrée ne fait que dessiner)",
  "x264 couldn't be timed": "x264 n'a pas pu être chronométré",
  "x264 encodes on the CPU. It looks great but competes with your game for CPU time.": "x264 encode par le processeur. C'est très beau mais ça prend du processeur à votre jeu.",
@@ -2759,6 +2764,5 @@
  "●  Connected": "●  Connecté",
  "✓   {label}:  {result}": "✓   {label} :  {result}",
  "✓ Added": "✓ Ajouté",
- "✓ Opened": "✓ Ouvert",
- "x264 (CPU, streams on this Mac)": "x264 (processeur, diffuse sur ce Mac)"
+ "✓ Opened": "✓ Ouvert"
 }
