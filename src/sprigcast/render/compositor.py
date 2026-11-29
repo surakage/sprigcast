@@ -713,6 +713,10 @@ def cover_rect(picture: tuple[float, float], canvas: tuple[int, int]) -> tuple[f
     return 0.0, (1 - h) / 2, 1.0, h
 
 
+STRETCHED_MAX = 4  # a picture this small drawn bigger is a stretched one (a color source's 2 x 2)
+SHADER_ROOM_MAX = 4096  # the most a stretched picture is drawn at for a look
+
+
 class _Pbos:
     """Pixel buffers used in turn, so reading a frame back from the GPU never waits for it.
 
@@ -1346,6 +1350,7 @@ class Compositor:
         self.program["opacity"].value = 1.0
         self.program["planar"].value = 0
         self._applied = None
+        self._sizes_now = source_sizes  # each source's layout size, for a look on a stretched picture (_shaded)
         self._draw_pieces(self._scene_pieces(scene, source_sizes, fades))
 
     def _draw_move(self, fbo, size: tuple[int, int], draws) -> None:
@@ -1471,11 +1476,11 @@ class Compositor:
         self._shader_reads[key] = self._shader_reads.get(key, 0) + 1  # a changed file is drawn again at once
         return made
 
-    def _flat(self, key: str, source_id: str, tex, planar):
+    def _flat(self, key: str, source_id: str, tex, planar, room: tuple[int, int] | None = None):
         """A source's picture as one plain texture with premultiplied colours, for a shader to read: a planar
         (YUV) picture's planes put together, a see-through picture's colours scaled by how solid they are (as
         the Direct3D engine hands it over, so a shader gives the same picture on both)."""
-        size = planar[2] if planar is not None else tex.size
+        size = planar[2] if planar is not None else room or tex.size
         target = self._shader_targets.get(("flat", key))
         if target is None or target[0].size != size:
             if target is not None:
@@ -1522,8 +1527,15 @@ class Compositor:
         try:
             planar = None if is_part else self.planar.get(source_id)
             premul = True
-            if planar is not None or not (is_part or source_id in self.premultiplied):
-                tex = self._flat(key, source_id, tex, planar)
+            # A color is a 2 x 2 picture stretched over its size: a look drawn at 2 x 2 had its pixel-sized steps
+            # the size of the whole picture, so Pocket Pixels drew nothing and Color Split lost red and blue
+            # (Ubuntu test PC, build 23, rows 101 and 102). Such a picture is drawn at its size first.
+            layout = None if is_part else getattr(self, "_sizes_now", {}).get(source_id)
+            room = None
+            if layout and tex.size[0] <= STRETCHED_MAX and tex.size[1] <= STRETCHED_MAX and planar is None:
+                room = (max(1, min(int(layout[0]), SHADER_ROOM_MAX)), max(1, min(int(layout[1]), SHADER_ROOM_MAX)))
+            if room is not None or planar is not None or not (is_part or source_id in self.premultiplied):
+                tex = self._flat(key, source_id, tex, planar, room)
             size = tex.size
             if done is None or done[0].size != size:
                 if done is not None:
