@@ -131,6 +131,14 @@ def list_cameras() -> list[CameraDevice]:
 
 
 def _all_cameras() -> list[CameraDevice]:
+    if sys.platform == "darwin":  # AVFoundation's list: the built-in camera, Continuity Camera, USB cameras
+        from sprigcast.sources import avfoundation
+
+        try:
+            return [CameraDevice(i, name, "") for i, name in avfoundation.list_devices()[0]]
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not list cameras: %s", exc)
+            return []
     try:
         found = _dshow_list()
     except Exception as exc:  # driver hiccup while listing
@@ -856,6 +864,8 @@ class _Feed:
             import av
         except ImportError:
             return None
+        if sys.platform == "darwin":
+            return self._open_avfoundation(device)
         if "dshow" not in av.formats_available:
             return None
         w, h, fps = self._mode()
@@ -898,6 +908,24 @@ class _Feed:
                 return container
         log.info("%s: FFmpeg couldn't open %r, trying OpenCV", self.id, device.name)
         return None
+
+    def _open_avfoundation(self, device: CameraDevice):
+        """A Mac camera through FFmpeg's AVFoundation input (sources/avfoundation.py), or None."""
+        from sprigcast.sources import avfoundation
+
+        if not avfoundation.available():
+            return None
+        w, h, fps = self._mode()
+        self.open_errors = []
+        container = avfoundation.open_camera(device.name, w, h, fps, self.open_errors)
+        if container is None:
+            log.info("%s: the Mac camera %r didn't open (if macOS hasn't been allowed to share it, turn SprigCast on "
+                     "in System Settings, Privacy & Security, Camera): %s", self.id, device.name, self.open_errors[:2])
+            self.status = "camera not available: allow SprigCast in System Settings, Privacy & Security, Camera"
+            return None
+        self.opened_with = {}
+        _note_capture(self, device.name)
+        return container
 
     def _run_ffmpeg(self, device: CameraDevice) -> bool:
         container = self._open_ffmpeg(device)
@@ -958,6 +986,8 @@ class _Feed:
         except RuntimeError as exc:
             self.status = str(exc)
             return False
+        if sys.platform == "darwin":
+            return False  # FFmpeg's AVFoundation reads Mac cameras; OpenCV's would ask for the camera a second time
         cap = cv2.VideoCapture(device.index, cv2.CAP_DSHOW)
         self.backend = "OpenCV"
         if not cap.isOpened():

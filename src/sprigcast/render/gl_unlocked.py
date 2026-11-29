@@ -93,6 +93,9 @@ def _resolvers():
         found.append(lambda name: lookup(name) or None)
         found.append(lambda name: ctypes.cast(getattr(gl, name.decode()), ctypes.c_void_p).value)
         return found
+    if sys.platform == "darwin":
+        found.append(mac_lookup())
+        return found
     for library, name in (("libEGL.so.1", "eglGetProcAddress"), ("libGL.so.1", "glXGetProcAddressARB")):
         try:
             lookup = getattr(ctypes.CDLL(library), name)
@@ -101,6 +104,24 @@ def _resolvers():
         lookup.restype, lookup.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
         found.append(lambda n, lookup=lookup: lookup(n) or None)
     return found
+
+
+MAC_OPENGL = "/System/Library/Frameworks/OpenGL.framework/OpenGL"
+
+
+def mac_lookup(library: str = MAC_OPENGL):
+    """A Mac's OpenGL hands out every function by its own name (there is no GetProcAddress). Without this the Mac
+    found none, and every read-back waited for the card holding Python's lock: the user's MacBook Pro drew late
+    frames every 10 s, 72-88 ms in the preview copy (2026-11-29, report SC-E2SLME)."""
+    gl = ctypes.CDLL(library)
+
+    def find(name: bytes):
+        try:
+            return ctypes.cast(getattr(gl, name.decode()), ctypes.c_void_p).value
+        except AttributeError:
+            return None
+
+    return find
 
 
 class UnlockedGL:
