@@ -288,8 +288,36 @@ def _make_hwaccel():
 
 
 def encoder_hwaccel(codec: str):
-    """The hwaccel to pass to add_stream() for this codec (only NVENC uses one)."""
+    """The hwaccel to pass to add_stream() for this codec: NVENC's shared context, or VA-API's graphics device
+    (which takes pictures on the card only: PyAV uploads each NV12 picture to it)."""
+    if family(codec) == "vaapi":
+        return vaapi_hwaccel()
     return nvenc_hwaccel(codec) if codec in SHARED_CONTEXT_CODECS else None
+
+
+def vaapi_device() -> str | None:
+    """Linux: the first graphics render node (/dev/dri/renderD128 on most PCs), or None. SPRIGCAST_VAAPI_DEVICE
+    picks another (a PC with two graphics chips)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    wanted = os.environ.get("SPRIGCAST_VAAPI_DEVICE", "").strip()
+    if wanted:
+        return wanted
+    import glob
+
+    nodes = sorted(glob.glob("/dev/dri/renderD*"))
+    return nodes[0] if nodes else None
+
+
+def vaapi_hwaccel():
+    """VA-API on Linux (Intel and AMD graphics, as OBS uses there): the encoder's device, or None without one.
+    No quiet CPU fallback inside it: SprigCast's own x264 takes over if it fails."""
+    device = vaapi_device()
+    if device is None:
+        return None
+    from av.codec.hwaccel import HWAccel
+
+    return HWAccel("vaapi", device=device, allow_software_fallback=False)
 
 
 def _try_encoder(codec_name: str, hwaccel=None, options: dict[str, str] | None = None) -> bool:
@@ -297,6 +325,10 @@ def _try_encoder(codec_name: str, hwaccel=None, options: dict[str, str] | None =
 
     if codec_name not in av.codecs_available:
         return False
+    if hwaccel is None and family(codec_name) == "vaapi":
+        hwaccel = vaapi_hwaccel()
+        if hwaccel is None:
+            return False  # no graphics device to encode on
     try:
         ctx = av.CodecContext.create(codec_name, "w", hwaccel=hwaccel)
         ctx.width, ctx.height = 256, 256
@@ -320,17 +352,18 @@ def _try_encoder(codec_name: str, hwaccel=None, options: dict[str, str] | None =
 # Graphics-card encoders, best first. NVIDIA, then AMD, then Intel, then whatever the system itself offers: Windows'
 # Media Foundation (the same chips through the vendor's driver, a little less tunable) or a Mac's VideoToolbox
 # (Apple's own encoder; before it, every Mac encoded on the CPU: user 2026-11-29, "carry what OBS uses").
-HARDWARE_CODECS = ("h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "h264_videotoolbox")
+HARDWARE_CODECS = ("h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "h264_videotoolbox", "h264_vaapi")
 CODEC_LABELS = {
     "h264_nvenc": "NVIDIA NVENC (GPU)",
     "h264_amf": "AMD AMF (GPU)",
     "h264_qsv": "Intel Quick Sync (GPU)",
     "h264_mf": "Windows Media Foundation (GPU)",
     "h264_videotoolbox": "Apple VideoToolbox (GPU)",
+    "h264_vaapi": "VA-API (GPU)",
     "libx264": "x264 (CPU, no GPU encoder found)",
 }
 CODEC_SHORT = {"h264_nvenc": "NVENC", "h264_amf": "AMF", "h264_qsv": "Quick Sync", "h264_mf": "Media Foundation",
-               "h264_videotoolbox": "VideoToolbox", "libx264": "x264 (CPU)"}
+               "h264_videotoolbox": "VideoToolbox", "h264_vaapi": "VA-API", "libx264": "x264 (CPU)"}
 # Every encoder Settings → Stream → Quality can offer, grouped by chip. H.264 works everywhere; HEVC and AV1 make smaller
 # files for the same quality and are offered for recordings and clips (most streaming sites want H.264).
 ENCODER_FAMILIES = {
@@ -339,6 +372,7 @@ ENCODER_FAMILIES = {
     "qsv": ("h264_qsv", "hevc_qsv", "av1_qsv"),
     "mf": ("h264_mf",),
     "videotoolbox": ("h264_videotoolbox", "hevc_videotoolbox", "prores_videotoolbox"),
+    "vaapi": ("h264_vaapi", "hevc_vaapi"),  # Linux: Intel and AMD graphics through the system's VA-API driver
 }
 # Recording-only encoders on the CPU, offered after x264 where this FFmpeg has them (user 2026-11-29, "carry what
 # OBS uses"): SVT-AV1 makes small AV1 files on any PC without an AV1 graphics card. Heavier than x264.
@@ -354,6 +388,7 @@ ENCODER_NAMES = {
     "h264_mf": "Windows Media Foundation H.264",
     "h264_videotoolbox": "Apple VideoToolbox H.264", "hevc_videotoolbox": "Apple VideoToolbox HEVC (H.265)",
     "prores_videotoolbox": "Apple ProRes 422 (for editing)",
+    "h264_vaapi": "VA-API H.264 (Intel/AMD GPU)", "hevc_vaapi": "VA-API HEVC (H.265)",
     "libx264": "x264 (CPU)",
     "libsvtav1": "SVT-AV1 (CPU, small files, heavy)",
 }
@@ -508,7 +543,8 @@ def codec_label(codec: str) -> str:
 def codec_short(codec: str) -> str:
     if codec in CODEC_SHORT:
         return CODEC_SHORT[codec]
-    fam = {"nvenc": "NVENC", "amf": "AMF", "qsv": "Quick Sync", "videotoolbox": "VideoToolbox"}.get(family(codec), codec)
+    fam = {"nvenc": "NVENC", "amf": "AMF", "qsv": "Quick Sync", "videotoolbox": "VideoToolbox",
+           "vaapi": "VA-API"}.get(family(codec), codec)
     fmt = "HEVC" if codec.startswith("hevc") else "AV1" if codec.startswith("av1") else ""
     return f"{fam} {fmt}".strip()
 
@@ -599,6 +635,24 @@ def _mf_options(enc, k: int) -> dict[str, str]:
 SVTAV1_PRESETS = {"p1": "13", "p2": "12", "p3": "12", "p4": "11", "p5": "10", "p6": "9", "p7": "8"}
 
 
+# VA-API's speed for each Quality step (its "quality": 1 best and slowest; drivers read it their own way).
+VAAPI_QUALITY = {"p1": "7", "p2": "6", "p3": "5", "p4": "4", "p5": "4", "p6": "2", "p7": "1"}
+
+
+def _vaapi_options(codec: str, enc, k: int) -> dict[str, str]:
+    """Linux VA-API: CBR for streams (max rate = the bitrate), VBR or constant quality for the rest."""
+    opts = {"quality": VAAPI_QUALITY.get(enc.preset, "4")}
+    if codec == "h264_vaapi":
+        opts["profile"] = {"baseline": "constrained_baseline", "main": "main"}.get(enc.profile, "high")
+    if enc.rate_control == "cqp":
+        opts.update(rc_mode="CQP", qp=str(enc.cq_level))
+    elif enc.rate_control == "cbr":
+        opts.update(rc_mode="CBR", maxrate=f"{k}k", bufsize=f"{k}k")
+    else:
+        opts.update(rc_mode="VBR", maxrate=f"{int(k * 1.5)}k", bufsize=f"{k * 2}k")
+    return opts
+
+
 def _svtav1_options(enc) -> dict[str, str]:
     """CPU AV1 for recordings: the bitrate from the Quality row (FFmpeg asks SVT-AV1 for VBR), or a constant
     quality for CQP. One picture at a time, nothing waits on later ones (keeps memory down)."""
@@ -628,7 +682,7 @@ def rate_limits(codec: str, enc, bitrate_kbps: int) -> tuple[int, int]:
     k = bitrate_kbps
     if enc.rate_control == "cbr":
         return k, k
-    if enc.rate_control == "vbr" and family(codec) in ("nvenc", "amf", "qsv", "videotoolbox"):
+    if enc.rate_control == "vbr" and family(codec) in ("nvenc", "amf", "qsv", "videotoolbox", "vaapi"):
         return int(k * 1.5), k * 2
     return 0, 0
 
@@ -697,6 +751,8 @@ def video_options(codec: str, enc, bitrate_kbps: int, hrd: bool = True) -> dict[
         return _mf_options(enc, k)
     if family(codec) == "videotoolbox":
         return _videotoolbox_options(codec, enc, k)
+    if family(codec) == "vaapi":
+        return _vaapi_options(codec, enc, k)
     if codec == "libsvtav1":
         return _svtav1_options(enc)
     preset = getattr(enc, "x264_preset", "") or X264_PRESETS.get(enc.preset, "veryfast")

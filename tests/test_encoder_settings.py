@@ -111,3 +111,36 @@ def test_prores_is_recorded_as_mkv():
     assert recorder.container_for("libsvtav1", "mp4") == "mp4"
     opts = recorder.video_options("prores_videotoolbox", EncoderSettings(), 6000)
     assert opts == {"profile": "standard", "allow_sw": "0"}
+
+
+def test_linux_vaapi_is_carried_like_obs(monkeypatch):
+    """User 2026-11-29: carry OBS's Linux encoders. VA-API (Intel and AMD graphics) is a graphics-card family:
+    CBR for streams, its own quality steps, the H.264 profile in its names, and the card's render node."""
+    opts = recorder.video_options("h264_vaapi", EncoderSettings(rate_control="cbr", profile="high"), 6000)
+    assert opts["rc_mode"] == "CBR" and opts["maxrate"] == "6000k" and opts["profile"] == "high"
+    opts = recorder.video_options("hevc_vaapi", EncoderSettings(rate_control="cqp", cq_level=22), 6000)
+    assert opts["rc_mode"] == "CQP" and opts["qp"] == "22" and "profile" not in opts
+    assert recorder.video_options("h264_vaapi", EncoderSettings(profile="baseline"), 6000)["profile"] == \
+        "constrained_baseline"
+    assert recorder.rate_limits("h264_vaapi", EncoderSettings(rate_control="vbr"), 6000) == (9000, 12000)
+    assert recorder.is_hardware("h264_vaapi") and recorder.family("hevc_vaapi") == "vaapi"
+    assert recorder.codec_short("hevc_vaapi") == "VA-API HEVC"
+
+    monkeypatch.setattr(recorder, "pick_codec", lambda: "h264_vaapi")
+    monkeypatch.setattr(recorder, "has_encoder", lambda c: False)
+    assert recorder.encoder_choices(streaming=True) == ["h264_vaapi", "libx264"]
+    assert recorder.encoder_choices(streaming=False) == ["h264_vaapi", "hevc_vaapi", "libx264"]
+
+
+def test_vaapi_needs_a_graphics_device(monkeypatch):
+    monkeypatch.setattr(recorder.sys, "platform", "linux")
+    monkeypatch.delenv("SPRIGCAST_VAAPI_DEVICE", raising=False)
+    monkeypatch.setattr("glob.glob", lambda pattern: [])
+    assert recorder.vaapi_device() is None and recorder.encoder_hwaccel("h264_vaapi") is None
+    assert not recorder._try_encoder("h264_vaapi")  # no card (or no VA-API in this FFmpeg): x264 takes over
+    monkeypatch.setattr("glob.glob", lambda pattern: ["/dev/dri/renderD129", "/dev/dri/renderD128"])
+    assert recorder.vaapi_device() == "/dev/dri/renderD128"
+    monkeypatch.setenv("SPRIGCAST_VAAPI_DEVICE", "/dev/dri/renderD129")
+    assert recorder.vaapi_device() == "/dev/dri/renderD129"
+    monkeypatch.setattr(recorder.sys, "platform", "win32")
+    assert recorder.vaapi_device() is None

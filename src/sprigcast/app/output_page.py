@@ -378,7 +378,7 @@ class EncoderForm(QGroupBox):
             self.tuning: fam in ("nvenc", "amf", "qsv"),
             self.x264_tune: not gpu,
             self.multipass: fam == "nvenc",
-            self.profile: self.codec() in ("h264_nvenc", "h264_amf", "h264_qsv", "libx264"),
+            self.profile: self.codec() in ("h264_nvenc", "h264_amf", "h264_qsv", "h264_vaapi", "libx264"),
             self.b_frames: fam == "nvenc",
             self.lookahead: fam in ("nvenc", "qsv"),
             self.audio: self._show_audio,
