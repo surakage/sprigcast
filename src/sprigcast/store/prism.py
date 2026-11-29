@@ -24,7 +24,7 @@ from sprigcast.core.filters import Field, register_filter
 from sprigcast.core.looks import FROM_FILE
 
 PLUGIN = {"id": "prism", "name": "Prism", "version": 1, "adds": "Effect",
-          "about": "Shader looks for any source: old TV tube, worn tape, big pixels, colour split and more. "
+          "about": "Shader looks for any source: old TV tube, worn tape, big pixels, color split and more. "
                    "Or load the shader files you already use."}
 
 
