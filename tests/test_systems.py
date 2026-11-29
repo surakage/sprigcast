@@ -136,8 +136,12 @@ def test_a_small_scaled_screen_on_linux_is_fitted_once_qt_knows_the_screen():
             return self.h
 
     class Screen:
-        def __init__(self, w, h, ratio):
+        def __init__(self, w, h, ratio, whole=None):
             self.area, self.ratio = Area(w, h), ratio
+            self.whole = Area(*(whole or (w, h + 32)))  # the desktop said what its bars take, unless given
+
+        def geometry(self):
+            return self.whole
 
         def availableGeometry(self):  # noqa: N802 (Qt's name)
             return self.area
@@ -156,6 +160,10 @@ def test_a_small_scaled_screen_on_linux_is_fitted_once_qt_knows_the_screen():
     assert systems.shrink_after_start(Screen(1280, 720, 1.5), {}, "win32") is None  # Windows fitted before the app
     assert systems.shrink_after_start(None, {}, "linux") is None
     assert systems.shrink_after_start(Screen(1280, 720, 1.5), {}, "darwin") is not None
+    # Wayland doesn't say what the dock and top bar take: 1024x768 was cut beside the dock (958 free across)
+    unknown = systems.shrink_after_start(Screen(1024, 768, 1.0, whole=(1024, 768)), {}, "linux")
+    assert 958 / float(unknown) >= systems.WINDOW_NEEDS[0] - 6 and float(unknown) >= systems.SMALLEST_DRAWN
+    assert systems.shrink_after_start(Screen(1920, 1080, 1.0, whole=(1920, 1080)), {}, "linux") is None
 
 
 def test_the_app_made_again_draws_at_the_fitted_scale():
