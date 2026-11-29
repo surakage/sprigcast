@@ -6,6 +6,11 @@ name: Linux and macOS builds
 # The Windows installer workflow calls this one for a test build and adds the two downloads to its pre-release.
 on:
   workflow_dispatch:
+    inputs:
+      notarize:
+        description: Also send the Mac app to Apple for notarizing (test builds always are)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       tester_tag:
@@ -51,7 +56,7 @@ jobs:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
-          NOTARIZE: ${{ inputs.tester_tag != '' }}
+          NOTARIZE: ${{ (inputs.tester_tag != '' || inputs.notarize == true) && 'true' || 'false' }}
         run: |
           if [ -z "$MACOS_CERT_P12" ]; then echo "No Apple certificate in the repository: signed ad hoc"; exit 0; fi
           kc="$RUNNER_TEMP/sprigcast-signing.keychain-db"
