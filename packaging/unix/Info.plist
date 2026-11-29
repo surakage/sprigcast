@@ -10,7 +10,7 @@
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>
   <key>CFBundleGetInfoString</key><string>SprigCast @SHOWN@</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSCameraUsageDescription</key><string>SprigCast shows your camera in your stream when you add it.</string>
   <key>NSMicrophoneUsageDescription</key><string>SprigCast puts your microphone in your stream when you add it.</string>
