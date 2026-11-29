@@ -2753,5 +2753,9 @@
  "●  Connected": "●  Connecté",
  "✓   {label}:  {result}": "✓   {label} :  {result}",
  "✓ Added": "✓ Ajouté",
- "✓ Opened": "✓ Ouvert"
+ "✓ Opened": "✓ Ouvert",
+ "Default (follows the system)": "Par défaut (suit le système)",
+ "Default mic (follows the system)": "Micro par défaut (suit le système)",
+ "Default speakers (follows the system)": "Haut-parleurs par défaut (suit le système)",
+ "MKV (recommended: still plays if SprigCast or the computer crashes)": "MKV (recommandé : reste lisible si SprigCast ou l'ordinateur plante)"
 }

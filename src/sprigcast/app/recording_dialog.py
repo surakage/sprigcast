@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.core.systems import on_windows
 from sprigcast.app import theme
 from sprigcast.core.scene import Canvas, RecordingSettings
 from sprigcast.core.lang import tr
@@ -26,7 +27,8 @@ SIZE_LABELS = {
     720: "720p (lighter: for slower PCs)",
 }
 CONTAINER_LABELS = {
-    "mkv": "MKV (recommended: still plays if SprigCast or Windows crashes)",
+    "mkv": on_windows("MKV (recommended: still plays if SprigCast or Windows crashes)",
+                      "MKV (recommended: still plays if SprigCast or the computer crashes)"),
     "mp4": "MP4 (plays everywhere, but the file is lost if recording is cut off)",
 }
 # Repot: copy a finished MKV into an MP4 (remux: same video and sound, a new file type, no quality change).

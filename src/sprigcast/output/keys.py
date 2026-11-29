@@ -33,6 +33,73 @@ def _learned(key_ref: str, there: bool) -> None:
                 log.exception("keys: a listener failed")
 
 
+# Linux and macOS: the names of the entries SprigCast has saved in the system's password store (QSettings, names
+# only, never a secret). There, merely asking the store opens the desktop's "Choose password for new keyring" box
+# on a PC that signs in by itself, and a fresh start asked about a Twitch sign-in nobody had made: the box came up
+# on every fresh start with nothing explained (Ubuntu test PC, row 88). So once this list exists (a new profile
+# starts it empty: start_saved_list), an entry not on it is known not to be there and the store isn't asked.
+# Profiles from before the list keep asking as they did.
+SAVED_LIST = "keys/saved"
+
+
+def _saved_list() -> list[str] | None:
+    """The saved entries' names, or None where there's no list (Windows, a profile from before it)."""
+    from sprigcast.core import password_store
+
+    if not password_store.gated():
+        return None
+    try:
+        from PySide6.QtCore import QSettings
+
+        settings = QSettings()
+        if not settings.contains(SAVED_LIST):
+            return None
+        value = settings.value(SAVED_LIST, [])
+        if isinstance(value, str):
+            value = [value] if value else []
+        return [str(v) for v in (value or [])]
+    except Exception:  # noqa: BLE001  no settings to hand (a test, a tool): ask the store as before
+        return None
+
+
+def _note_saved(key_ref: str, there: bool) -> None:
+    from sprigcast.core import password_store
+
+    if not password_store.gated():
+        return
+    try:
+        from PySide6.QtCore import QSettings
+
+        names = _saved_list() or []
+        if there and key_ref not in names:
+            names.append(key_ref)
+        elif not there and key_ref in names:
+            names.remove(key_ref)
+        else:
+            if QSettings().contains(SAVED_LIST):
+                return
+        QSettings().setValue(SAVED_LIST, names)
+    except Exception:  # noqa: BLE001
+        log.debug("keys: saved list not updated", exc_info=True)
+
+
+def start_saved_list() -> None:
+    """A new profile (first start): nothing is saved yet, so nothing is asked of the store until something is."""
+    from sprigcast.core import password_store
+
+    if not password_store.gated():
+        return
+    from PySide6.QtCore import QSettings
+
+    if not QSettings().contains(SAVED_LIST):
+        QSettings().setValue(SAVED_LIST, [])
+
+
+def known_missing(key_ref: str) -> bool:
+    names = _saved_list()
+    return names is not None and key_ref not in names
+
+
 def probably_has_key(key_ref: str | None) -> bool:
     """Cheap guess for hints: an output only gets a key_ref when a key is saved for it."""
     if not key_ref:
@@ -42,6 +109,9 @@ def probably_has_key(key_ref: str | None) -> bool:
 
 def get_key(key_ref: str | None) -> str | None:
     if not key_ref:
+        return None
+    if known_missing(key_ref):
+        _learned(key_ref, False)
         return None
     try:
         from sprigcast.core.warm import windows_store_only
@@ -88,9 +158,10 @@ def set_key(key_ref: str, key: str) -> None:
             if systems.is_linux():
                 raise RuntimeError(systems.NO_KEY_STORE) from exc
             raise
-    else:
+    elif not known_missing(key_ref):
         try:
             password_store.ask(f"removing {key_ref}", lambda: keyring.delete_password(KEYRING_SERVICE, key_ref))
         except (keyring.errors.PasswordDeleteError, keyring.errors.NoKeyringError, password_store.Unavailable):
             pass  # nothing saved, or nowhere it could have been saved
+    _note_saved(key_ref, bool(key))
     _learned(key_ref, bool(key))

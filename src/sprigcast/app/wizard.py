@@ -11,7 +11,7 @@ import queue
 import threading
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFrame,
@@ -84,12 +84,40 @@ class LeafChoice(QPushButton):
         self.setAccessibleName(tr(title))
         self.setAccessibleDescription(detail)
         self.setToolTip(tr(detail))
+        self._height = 0
+        self._set_height(self.HEIGHT)
+
+    def _set_height(self, height: int) -> None:
+        if height == self._height:
+            return
+        self._height = height
         # Sized in the style sheet too: the app's QPushButton rule would otherwise shrink it to a text button
         self.setStyleSheet(f"QPushButton {{ background: transparent; border: none; padding: 0;"
-                           f" min-height: {self.HEIGHT}px; max-height: {self.HEIGHT}px; }}")
+                           f" min-height: {height}px; max-height: {height}px; }}")
+        self.updateGeometry()
+
+    def _fonts(self) -> tuple[QFont, QFont]:
+        title = QFont(self.font())
+        title.setBold(True)
+        detail = QFont(self.font())
+        if detail.pointSizeF() > 0:
+            detail.setPointSizeF(detail.pointSizeF() * 0.9)
+        return title, detail
+
+    def _needed(self, width: int) -> int:
+        """Tall enough for the title and every line of the explanation at this width: with Linux's larger fonts
+        a fixed 64 cut the bottom off each explanation's second line (Ubuntu test PC, row 86)."""
+        title, detail = self._fonts()
+        room = max(40, width - 2 - 76)
+        lines = QFontMetrics(detail).boundingRect(0, 0, room, 10_000, Qt.TextFlag.TextWordWrap, tr(self.detail))
+        return max(self.HEIGHT, 1 + 10 + max(20, QFontMetrics(title).height()) + lines.height() + 6)
 
     def sizeHint(self) -> QSize:
-        return QSize(420, self.HEIGHT)
+        return QSize(420, self._height)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._set_height(self._needed(self.width()))
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -105,17 +133,15 @@ class LeafChoice(QPushButton):
         theme.paint_tick_box(p, QRectF(cx - size / 2, cy - size / 2, size, size), on, enabled)
         # Title and explanation
         text_left = r.left() + 62
-        font = p.font()
-        font.setBold(True)
-        p.setFont(font)
+        title, detail = self._fonts()
+        title_h = max(20, QFontMetrics(title).height())
+        p.setFont(title)
         p.setPen(QColor(theme.TEXT_BRIGHT if enabled else theme.MUTED))
-        p.drawText(QRectF(text_left, r.top() + 10, r.width() - 76, 20),
+        p.drawText(QRectF(text_left, r.top() + 10, r.width() - 76, title_h),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, tr(self.title))
-        font.setBold(False)
-        font.setPointSizeF(font.pointSizeF() * 0.9)
-        p.setFont(font)
+        p.setFont(detail)
         p.setPen(QColor(theme.MUTED))
-        p.drawText(QRectF(text_left, r.top() + 30, r.width() - 76, r.height() - 34),
+        p.drawText(QRectF(text_left, r.top() + 10 + title_h, r.width() - 76, r.height() - 14 - title_h),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, tr(self.detail))
 
 

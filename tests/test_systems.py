@@ -182,3 +182,16 @@ def test_the_app_made_again_draws_at_the_fitted_scale():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
                          env={**__import__("os").environ, "QT_QPA_PLATFORM": "offscreen", "QT_SCALE_FACTOR": ""})
     assert out.stdout.split() == ["1.0", "0.8"], out.stderr[-400:]
+
+
+def test_the_app_made_again_is_named_again(monkeypatch):
+    """Letting the first app go loses the desktop name Qt was given (GNOME then said "python3", row 100): main.py
+    names the app again after making it again."""
+    import inspect
+
+    from sprigcast.app import main
+
+    source = inspect.getsource(main)
+    remade = source.index("refit = systems.shrink_after_start")
+    after = source[remade:source.index("app.setApplicationName", remade)]
+    assert "linux_desktop.name_app()" in after
