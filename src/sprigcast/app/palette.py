@@ -30,7 +30,7 @@ from sprigcast.app import icons, theme
 RECENT_KEY = "palette/recent"
 RECENT_MAX = 8
 RECENT_ROLE = Qt.ItemDataRole.UserRole + 1
-ROW_HEIGHT = 38
+ROW_HEIGHT = theme.row(38)  # follows Settings → Spacing
 GROUP_ICONS = {"Scene": "bloom", "Action": "bolt", "Settings": "gear", "Dock": "panel", "Add": "plus", "Sprig": "sprig",
                "Mode": "compass", "File": "folder"}  # drawn by app/icons.py
 

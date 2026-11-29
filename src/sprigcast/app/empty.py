@@ -196,6 +196,21 @@ class EmptyState(QWidget):
 
     def set_text(self, text: str) -> None:
         self.label.setText(text)
+        self._fit_height()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().resizeEvent(event)
+        self._fit_height()
+
+    def _fit_height(self) -> None:
+        """Tall enough for the words as they wrap at this width: in a narrow panel, or with a larger text size,
+        they take more lines than when the state was made, and ran under the picture and off the bottom
+        (1024x768 at text size 115%, 2026-11-29)."""
+        tall = self.layout().totalHeightForWidth(self.width())
+        if tall > 0 and tall != self.minimumHeight():
+            self.setMinimumHeight(tall)
+        if self.layout().geometry() != self.rect():  # grown by the line above inside this resize: lay out again
+            self.layout().setGeometry(self.rect())
 
 
 class LiveCheer(QWidget):

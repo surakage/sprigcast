@@ -66,7 +66,7 @@ TAB_ALIASES = {"Output": "Stream/Quality", "Clips": "Recording/Clips", "Replay":
                "Accounts": "Stream/Places"}  # sign-in is on each place now (user, 2026-11-19)
 ABOUT = {  # one line under each page's title
     "General": "How SprigCast behaves, and how much this PC carries.",
-    "Appearance": "How SprigCast looks: theme, text size and colors.",
+    "Appearance": "How SprigCast looks: theme, text size, spacing and colors.",
     "Stream": "Where you go live, and how good it looks.",
     "Recording": "Where recordings and clips go, and how good they look.",
     "Audio": "Devices, sounds and the tracks they go on.",
@@ -206,10 +206,11 @@ PENDING_VIDEO = "video/pending"  # canvas changes saved here, applied at the nex
 
 
 def appearance_waiting() -> bool:
-    """A theme, text size or colors saved that this run isn't drawn with yet (they're read when SprigCast starts)."""
+    """A theme, text size, spacing or colors saved that this run isn't drawn with yet (read when SprigCast starts)."""
     size = theme.text_size_in_use
     picked = chosen_theme()
     return (theme.chosen_colors() != theme.colors_in_use or (size is not None and theme.chosen_text_size() != size)
+            or theme.chosen_spacing() != theme.spacing_in_use
             or (picked != "system" and picked != theme.theme_in_use))
 
 
@@ -642,7 +643,7 @@ class SettingsWindow(QDialog):
     _PAGE_OF = {"stream_page": "Stream", "stream_quality": "Stream", "stream_tabs": "Stream",
                 "recording_tabs": "Recording", "recording_page": "Recording", "audio_page": "Audio",
                 "video_tabs": "Video", "camera_tab": "Video", "video_fields": "Video", "video_output": "Video",
-                "connections_page": "Connections", "theme": "Appearance", "text_size": "Appearance",
+                "connections_page": "Connections", "theme": "Appearance", "text_size": "Appearance", "spacing": "Appearance",
                 "color_preset": "Appearance"}
 
     def __getattr__(self, name: str):
@@ -1104,7 +1105,8 @@ class SettingsWindow(QDialog):
         self.theme_mode.picked.connect(show_mode)
         self.theme.currentIndexChanged.connect(  # coming back to a mode brings back the theme last picked in it
             lambda *_: last_in.__setitem__(theme.mode_of(self.theme.currentData()), self.theme.currentData()))
-        self.color_preview = LookPreview(self.theme.currentData(), theme.chosen_colors(), theme.chosen_text_size())
+        self.color_preview = LookPreview(self.theme.currentData(), theme.chosen_colors(), theme.chosen_text_size(),
+                                         theme.chosen_spacing())
         box.addWidget(self.color_preview)
 
         def theme_picked() -> None:
@@ -1119,10 +1121,18 @@ class SettingsWindow(QDialog):
         text = QGroupBox("Text and colors")
         form = QFormLayout(text)
         form.setVerticalSpacing(12)
-        self.text_size = Segmented([(key, label) for key, (label, _scale) in theme.TEXT_SIZES.items()],
-                                   theme.chosen_text_size())
-        self.text_size.picked.connect(self.color_preview.show_text_size)
+        from sprigcast.app.pngtuber_dialog import ValueSlider
+
+        low, high = theme.TEXT_PERCENT_RANGE
+        self.text_size = ValueSlider(low, high, theme.chosen_text_size(), theme.TEXT_PERCENT_STEP,
+                                     lambda v: f"{v:.0f}%")
+        self.text_size.slider.setAccessibleName("Text size")
+        self.text_size.slider.setPageStep(2)
+        self.text_size.changed.connect(lambda: self.color_preview.show_text_size(round(self.text_size.value())))
         form.addRow("Text size", self.text_size)
+        self.spacing = Segmented([(key, label) for key, (label, _f) in theme.SPACINGS.items()], theme.chosen_spacing())
+        self.spacing.picked.connect(self.color_preview.show_spacing)
+        form.addRow("Spacing", self.spacing)
         self.color_preset = Segmented(list(theme.COLOR_PRESETS.items()), theme.chosen_colors())
         self.color_preset.picked.connect(self.color_preview.show_preset)
         self.color_preset.picked.connect(lambda preset: [t.show_preset(preset) for t in self.theme_tiles.values()])
@@ -1132,7 +1142,8 @@ class SettingsWindow(QDialog):
     def _apply_appearance(self) -> None:
         settings = QSettings()
         settings.setValue(theme.THEME_KEY, self.theme.currentData())
-        settings.setValue(theme.TEXT_SIZE_KEY, self.text_size.value() or "normal")
+        settings.setValue(theme.TEXT_SIZE_KEY, round(self.text_size.value()))
+        settings.setValue(theme.SPACING_KEY, self.spacing.value() or "normal")
         settings.setValue(theme.COLORS_KEY, self.color_preset.value() or "default")
 
     def _import_card(self) -> QGroupBox:

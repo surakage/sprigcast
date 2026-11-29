@@ -56,7 +56,7 @@ SOUND_ROOT = "~sound"  # the Sound heading: mics, desktop sound and pages with s
 SPRIG_MIME = "application/x-sprigcast-sprig"  # a sprig dragged out of the library: its part id
 
 HEAD_GAP = 20  # room above each heading: the gap between the Blooms and Sprigs cards
-HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 34, 34
+HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, theme.row(34), theme.row(34)  # rows follow Settings → Spacing
 CARD_PAD = 12  # rows sit this far inside their card
 SWATCH = (34, 20)
 SWATCH_FROM = 210  # rows narrower than this draw no swatch: see swatch_fits

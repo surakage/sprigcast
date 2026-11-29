@@ -860,14 +860,19 @@ def test_appearance_page_saves_text_size_and_colors_and_asks_for_a_restart(app):
     w = _window(_collection(), tab="Appearance")
     w.show()
     app.processEvents()
-    assert w.current_tab() == "Appearance" and w.text_size.value() == "normal" and w.color_preset.value() == "default"
+    assert w.current_tab() == "Appearance" and w.text_size.value() == 100 and w.color_preset.value() == "default"
+    assert w.spacing.value() == "normal"
     assert not appearance_waiting() and not w.restart_note.isVisible()
     w.color_preset.buttons["colorblind"].click()
     assert w.color_preview.colors["ACCENT"] == theme.PRESET_COLORS["colorblind"]["ACCENT"]
-    w.text_size.buttons["large"].click()
+    w.text_size.slider.setValue(120 // theme.TEXT_PERCENT_STEP)
+    w.spacing.buttons["roomy"].click()
+    assert w.color_preview.text_size == 120 and w.color_preview.spacing == "roomy"
     assert w.apply()
     q = QSettings()
-    assert q.value(theme.COLORS_KEY) == "colorblind" and q.value(theme.TEXT_SIZE_KEY) == "large"
+    assert q.value(theme.COLORS_KEY) == "colorblind" and int(q.value(theme.TEXT_SIZE_KEY)) == 120
+    assert q.value(theme.SPACING_KEY) == "roomy" and theme.chosen_spacing() == "roomy"
+    assert theme.chosen_text_size() == 120 and theme.spacing_in_use == "normal"  # drawn after a restart
     assert theme.chosen_colors() == "colorblind" and theme.colors_in_use == "default"  # drawn after a restart
     assert w.restart_note.isVisible() and "restart" in w.restart_note.text()
     w.close()
@@ -1030,8 +1035,8 @@ def test_appearance_picks_a_theme_from_its_tile_and_previews_it(app):
     w.theme_tiles["orchid"].click()
     assert w.theme.currentData() == "orchid" and w.color_preview.theme_name == "orchid"
     assert w.color_preview.colors["ACCENT"] == theme.palette("orchid")["ACCENT"]
-    w.text_size.buttons["large"].click()
-    assert w.color_preview.text_size == "large"
+    w.text_size.slider.setValue(115 // theme.TEXT_PERCENT_STEP)
+    assert w.color_preview.text_size == 115
     w.color_preview.grab()  # paints
     w.theme_tiles["system"].grab()
     assert w.apply()
@@ -1158,3 +1163,22 @@ def test_appearance_choices_are_told_apart_by_screen_readers(app):
     assert pick.value() == 2 and not pick.buttons[1].isChecked()
     pick.set_value(None)
     assert pick.value() is None
+
+
+def test_text_size_reads_older_names_and_keeps_to_the_slider():
+    from sprigcast.app import theme
+
+    assert [theme.text_percent(v) for v in ("small", "normal", "large")] == [90, 100, 115]
+    assert theme.text_percent(200) == theme.TEXT_PERCENT_RANGE[1] and theme.text_percent(10) == theme.TEXT_PERCENT_RANGE[0]
+    assert theme.text_percent("112") == 110 and theme.text_percent("nonsense") == 100
+
+
+def test_spacing_scales_only_the_room_around_text(monkeypatch):
+    from sprigcast.app import theme
+
+    monkeypatch.setattr(theme, "spacing_in_use", "normal")
+    assert theme.row(34) == 34 and theme.space(14) == 14
+    monkeypatch.setattr(theme, "spacing_in_use", "compact")
+    assert 22 + 6 < theme.row(34) < 34  # still room for the text and a 22 px icon
+    monkeypatch.setattr(theme, "spacing_in_use", "roomy")
+    assert theme.row(34) > 34 and theme.space(14) > 14

@@ -37,8 +37,9 @@ def colors_for(theme_name: str, preset: str = "default") -> dict[str, str]:
 
 
 def paint_look(p: QPainter, box: QRectF, colors: dict[str, str], base: QFont, scale: float = 1.0,
-               words: bool = True) -> None:
-    """A small piece of the app in `colors`, filling `box`. `words` off draws bars for text (small tiles)."""
+               words: bool = True, room: float = 1.0) -> None:
+    """A small piece of the app in `colors`, filling `box`. `words` off draws bars for text (small tiles); `room` is
+    the Spacing factor: how far apart the side menu's rows and the card's lines sit."""
     c = lambda name: QColor(colors[name])  # noqa: E731
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -53,7 +54,8 @@ def paint_look(p: QPainter, box: QRectF, colors: dict[str, str], base: QFont, sc
     p.fillRect(side, c("CHROME"))
     p.setPen(Qt.PenStyle.NoPen)
     for i, name in enumerate(("Live", "Build", "Sound")):
-        row = QRectF(side.left() + u * 0.7, side.top() + u * (1.1 + i * 1.9), side.width() - u * 1.4, u * 1.5)
+        tall = u * (1.1 + 0.4 * room)  # a row: the text's height and its room
+        row = QRectF(side.left() + u * 0.7, side.top() + u * 1.1 + i * (tall + u * 0.4 * room), side.width() - u * 1.4, tall)
         picked = i == 1
         if picked:
             p.setBrush(c("SELECT_BG"))
@@ -101,9 +103,9 @@ def paint_look(p: QPainter, box: QRectF, colors: dict[str, str], base: QFont, sc
         p.setBrush(c("MUTED"))
         p.drawRoundedRect(QRectF(inner.left(), inner.top() + u * 2.0, inner.width() * 0.75, u * 0.4), u * 0.2, u * 0.2)
     # A row of buttons: a plain one, the action one, and the Live pill (pink in every theme).
-    top = inner.top() + u * 3.4
-    height = u * 1.9
-    gap = u * 0.6
+    top = inner.top() + u * (3.0 + 0.4 * room)
+    height = u * (1.4 + 0.5 * room)
+    gap = u * 0.6 * room
     wide = (inner.width() - 2 * gap) / 3
     for i, (name, fill, edge, ink) in enumerate((("Button", "BUTTON", "BUTTON_EDGE", "TEXT"),
                                                  ("Go live", "ACCENT", "ACCENT", "ACCENT_TEXT"),
@@ -153,14 +155,14 @@ def paint_look(p: QPainter, box: QRectF, colors: dict[str, str], base: QFont, sc
 class LookPreview(QWidget):
     """The big preview: follows the theme, color preset and text size picked on the page."""
 
-    def __init__(self, theme_name: str, preset: str = "default", text_size: str = "normal",
+    def __init__(self, theme_name: str, preset: str = "default", text_size: int = 100, spacing: str = "normal",
                  parent: QWidget | None = None):
         super().__init__(parent)
         self.setMinimumSize(320, 200)
         self.setMaximumHeight(200)
         self.setMaximumWidth(940)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.theme_name, self.preset, self.text_size = theme_name, preset, text_size
+        self.theme_name, self.preset, self.text_size, self.spacing = theme_name, preset, text_size, spacing
         self.colors = colors_for(theme_name, preset)
 
     def sizeHint(self) -> QSize:  # noqa: N802
@@ -174,8 +176,12 @@ class LookPreview(QWidget):
         self.preset = preset
         self._again()
 
-    def show_text_size(self, text_size: str) -> None:
+    def show_text_size(self, text_size: int) -> None:
         self.text_size = text_size
+        self._again()
+
+    def show_spacing(self, spacing: str) -> None:
+        self.spacing = spacing
         self._again()
 
     def _again(self) -> None:
@@ -184,8 +190,10 @@ class LookPreview(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
-        scale = theme.TEXT_SIZES.get(self.text_size, ("", 1.0))[1]
-        paint_look(p, QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.colors, self.font(), scale)
+        scale = theme.text_percent(self.text_size) / 100
+        room = theme.SPACINGS.get(self.spacing, ("", 1.0))[1]
+        paint_look(p, QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.colors, self.font(), scale,
+                   room=room)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(QPen(QColor(theme.SECTION_EDGE), 1))
         p.setBrush(Qt.BrushStyle.NoBrush)

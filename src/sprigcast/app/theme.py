@@ -64,11 +64,18 @@ CLIP_LEVEL = 0.95
 BAD = "#f2665e"
 INFO = "#7fb8ff"
 
-# Settings → Appearance: text size and a color preset. Both are read once, when SprigCast starts: every style in
-# the app is built from the names above as it loads, so a change shows after a restart (Settings says so).
+# Settings → Appearance: text size, spacing and a color preset. All are read once, when SprigCast starts: every
+# style in the app is built from the names above as it loads, so a change shows after a restart (Settings says so).
 TEXT_SIZE_KEY = "appearance/text_size"
 COLORS_KEY = "appearance/colors"
+SPACING_KEY = "appearance/spacing"
+# Text size is a percent of the system's own size, picked on a slider in steps of 5. Older settings kept a name.
 TEXT_SIZES = {"small": ("Small", 0.9), "normal": ("Normal", 1.0), "large": ("Large", 1.15)}
+TEXT_PERCENT_RANGE = (85, 125)  # past 125 the main window no longer fits a 1024x768 screen
+TEXT_PERCENT_STEP = 5
+# Spacing: how much room rows, menus, buttons and cards leave around their contents. The factor scales that room
+# only, never the text, so Compact rows still hold the largest text size.
+SPACINGS = {"compact": ("Compact", 0.6), "normal": ("Normal", 1.0), "roomy": ("Roomy", 1.4)}
 COLOR_PRESETS = {"default": "Default", "colorblind": "Color-blind friendly", "contrast": "High contrast"}
 # What each preset changes. Color-blind friendly: blue, yellow and orange-red in place of green, yellow and red
 # (told apart with the common kinds of color blindness). High contrast: brighter text and stronger edges.
@@ -148,12 +155,32 @@ def chosen_colors() -> str:
     return name if name in COLOR_PRESETS else "default"
 
 
-def chosen_text_size() -> str:
+def text_percent(value) -> int:
+    """A saved text size as a percent on the slider: an older name (small, normal, large) or a number."""
+    if str(value) in TEXT_SIZES:
+        return round(TEXT_SIZES[str(value)][1] * 100)
     try:
-        name = str(_settings().value(TEXT_SIZE_KEY, "normal"))
+        percent = round(float(value) / TEXT_PERCENT_STEP) * TEXT_PERCENT_STEP
+    except (TypeError, ValueError):
+        return 100
+    low, high = TEXT_PERCENT_RANGE
+    return max(low, min(high, int(percent)))
+
+
+def chosen_text_size() -> int:
+    """The text size saved in Settings, as a percent (100 is the system's own size)."""
+    try:
+        return text_percent(_settings().value(TEXT_SIZE_KEY, 100))
+    except Exception:  # noqa: BLE001
+        return 100
+
+
+def chosen_spacing() -> str:
+    try:
+        name = str(_settings().value(SPACING_KEY, "normal"))
     except Exception:  # noqa: BLE001
         return "normal"
-    return name if name in TEXT_SIZES else "normal"
+    return name if name in SPACINGS else "normal"
 
 
 # Themes: Night Canopy in other colors. Each one keeps every surface, edge and text exactly as bright as Night
@@ -392,7 +419,18 @@ _chosen = chosen_theme()
 theme_in_use = _chosen if _chosen in THEME_LOOKS else "slothbloom"  # the colors this run is drawn with
 mode_in_use = mode_of(theme_in_use)
 colors_in_use = chosen_colors()  # what this run is drawn with (Settings compares it to what's saved)
-text_size_in_use: str | None = None  # set when the theme is first applied
+text_size_in_use: int | None = None  # set when the theme is first applied
+spacing_in_use = chosen_spacing()  # read once: the style sheet and row heights below are built from it
+
+
+def space(px: float) -> int:
+    """Room around something (padding, a gap), as the picked Spacing has it."""
+    return max(0, round(px * SPACINGS[spacing_in_use][1]))
+
+
+def row(px: float, room: float = 12) -> int:
+    """A row's height: `room` of it is space around the text and follows Spacing; the rest holds the text."""
+    return round(px - room + space(room))
 globals().update(palette(theme_in_use, colors_in_use))
 
 # Older names, kept so plugins and older code keep working.
@@ -573,10 +611,10 @@ QToolBar {{ background: {CHROME}; border: none; border-bottom: 1px solid {EDGE};
 QPushButton {{
     background: {BUTTON}; color: {TEXT};
     border: 1px solid {BUTTON_EDGE}; border-top-color: {BUTTON_TOP};
-    border-radius: 13px; padding: 6px 14px; min-height: 18px; text-align: center;
+    border-radius: 13px; padding: {space(6)}px 14px; min-height: 18px; text-align: center;
 }}
 QPushButton:hover {{ background: {BUTTON_HOVER}; border-color: {BUTTON_EDGE_HOVER}; }}
-QPushButton:pressed {{ background: {BUTTON_PRESSED}; border-color: {BUTTON_EDGE}; padding-top: 7px; padding-bottom: 5px; }}
+QPushButton:pressed {{ background: {BUTTON_PRESSED}; border-color: {BUTTON_EDGE}; padding-top: {space(6) + 1}px; padding-bottom: {max(0, space(6) - 1)}px; }}
 QPushButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {ACCENT}; }}
 QPushButton:default {{ background: {ACCENT}; color: {ACCENT_TEXT}; border-color: {ACCENT}; font-weight: 600; }}
 QPushButton:default:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}
@@ -592,10 +630,10 @@ QToolButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-col
 QDialog, QMessageBox {{ background: {PANEL}; border: 1px solid {EDGE_STRONG}; }}
 QGroupBox {{
     background: {SECTION}; border: 1px solid {SECTION_EDGE}; border-radius: 18px; margin-top: 0px;
-    padding: 46px 16px 14px 16px;
+    padding: {space(14) + 18 + space(14)}px {space(16)}px {space(14)}px {space(16)}px;
 }}
-QGroupBox[title=""] {{ padding-top: 14px; }}
-QGroupBox::title {{ subcontrol-origin: padding; subcontrol-position: top left; left: 18px; top: 14px; padding: 0px;
+QGroupBox[title=""] {{ padding-top: {space(14)}px; }}
+QGroupBox::title {{ subcontrol-origin: padding; subcontrol-position: top left; left: 18px; top: {space(14)}px; padding: 0px;
     color: {TEXT_BRIGHT}; font-size: {SECTION_TITLE_PX}px; font-weight: 600; }}
 QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
     background: {FIELD}; color: {TEXT}; border: 1px solid {FIELD_EDGE}; border-radius: 10px; padding: 3px 8px;
@@ -605,7 +643,7 @@ QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleS
 }}
 QComboBox QAbstractItemView {{ background: {PANEL}; border: 1px solid {EDGE_STRONG}; border-radius: 12px; outline: none;
     padding: 4px; }}
-QComboBox QAbstractItemView::item {{ padding: 6px 10px; min-height: 18px; border-radius: 9px; border: none; }}
+QComboBox QAbstractItemView::item {{ padding: {space(6)}px 10px; min-height: 18px; border-radius: 9px; border: none; }}
 QComboBox QAbstractItemView::item:hover {{ background: {RAISED}; }}
 QComboBox QAbstractItemView::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
 QCheckBox::indicator, QRadioButton::indicator {{
@@ -619,7 +657,7 @@ QCheckBox, QRadioButton {{ spacing: 8px; }}
 QListWidget, QTreeWidget, QListView, QTreeView, QTableView {{
     background: {PANEL}; border: 1px solid {EDGE}; border-radius: 14px; outline: none;
 }}
-QListWidget::item, QTreeWidget::item {{ padding: 3px 6px; border-radius: 7px; }}
+QListWidget::item, QTreeWidget::item {{ padding: {space(3)}px 6px; border-radius: 7px; }}
 QTreeView {{ show-decoration-selected: 0; }}
 QListWidget::item:hover, QTreeWidget::item:hover {{ background: {RAISED}; }}
 QListWidget::item:selected, QTreeWidget::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
@@ -632,10 +670,10 @@ QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 6px 14px; marg
 QTabBar::tab:hover {{ color: {TEXT}; }}
 QTabBar::tab:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border: none; }}
 QMenuBar {{ background: {CHROME}; color: {MUTED}; border-bottom: 1px solid {EDGE}; }}
-QMenuBar::item {{ padding: 4px 10px; border-radius: 9px; }}
+QMenuBar::item {{ padding: {space(4)}px 10px; border-radius: 9px; }}
 QMenuBar::item:selected {{ background: {RAISED}; color: {TEXT}; }}
 QMenu {{ background: {PANEL}; border: 1px solid {EDGE_STRONG}; border-radius: 14px; padding: 7px; }}
-QMenu::item {{ padding: 7px 26px 7px 14px; border-radius: 9px; color: {TEXT}; }}
+QMenu::item {{ padding: {space(7)}px 26px {space(7)}px 14px; border-radius: 9px; color: {TEXT}; }}
 QMenu::icon {{ padding-left: 10px; }}
 QMenu::right-arrow {{ width: 8px; height: 8px; margin-right: 6px; }}
 QMenu::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
@@ -703,10 +741,10 @@ def _set_symbol_fallbacks(app: QApplication) -> None:
 
 
 def _set_text_size(app: QApplication) -> None:
-    """Settings → Appearance → Text size: the app's font, a little smaller or larger. Once, at start."""
+    """Settings → Appearance → Text size: the app's font, as a percent of the system's. Once, at start."""
     global text_size_in_use
     text_size_in_use = chosen_text_size()
-    scale = TEXT_SIZES[text_size_in_use][1]
+    scale = text_size_in_use / 100
     if scale != 1.0:
         font = app.font()
         if font.pointSizeF() > 0:
@@ -1207,7 +1245,7 @@ def nature_rules(folder: str | None = None) -> str:
     rules.append(section_title_rule(pic))
     # Tick lists get room to breathe: nothing touches the box's edge, rows aren't packed together.
     rules.append("QListWidget, QTreeWidget { padding: 6px; }")
-    rules.append("QListWidget::item, QTreeWidget::item { padding: 5px 8px; min-height: 22px; }")
+    rules.append(f"QListWidget::item, QTreeWidget::item {{ padding: {space(5)}px 8px; min-height: 22px; }}")
     rules.append("QListWidget::indicator, QTreeWidget::indicator { margin-right: 6px; }")
     return "\n".join(rules) + "\n"
 
