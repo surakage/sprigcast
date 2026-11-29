@@ -21,6 +21,7 @@ def test_app_sound_asks_the_real_build(monkeypatch):
     from sprigcast.sources import app_audio
 
     assert app_audio.windows_build is winver.windows_build
+    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(app_audio, "windows_build", lambda: 18363)  # Windows 10 1909: too old
     src = app_audio.AppAudioSource.__new__(app_audio.AppAudioSource)
     src._run()

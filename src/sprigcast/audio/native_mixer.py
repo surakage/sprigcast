@@ -729,6 +729,8 @@ class NativeMixer:
             why = "a plugin listens to it"
         elif getattr(source, "leaves_out_sprigcast", False):
             why = "it leaves out SprigCast's own sound"
+        elif not getattr(source, "engine_reads_here", True):
+            why = "the engine reads sound devices only on Windows"
         else:
             try:
                 key = tuple(get())

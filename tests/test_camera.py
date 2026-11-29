@@ -55,6 +55,7 @@ def fake_cv2(monkeypatch):
     monkeypatch.setitem(sys.modules, "cv2", cv2)
     monkeypatch.setitem(sys.modules, "cv2_enumerate_cameras", enum)
     FakeCapture.opened, FakeCapture.fail_after = [], None
+    monkeypatch.setattr(sys, "platform", "win32")  # these fakes are Windows' (Linux reads V4L2: test_linux_sound)
     return enum
 
 
@@ -414,6 +415,7 @@ def test_changing_the_mode_of_an_unshared_camera_reopens_on_the_same_thread(fake
 def test_own_virtual_camera_is_left_out_without_shifting_indexes(monkeypatch):
     from sprigcast.sources import camera as cam
 
+    monkeypatch.setattr(cam.sys, "platform", "win32")
     monkeypatch.setattr(cam, "_dshow_list", lambda: [("Facecam", "a"), ("SprigCast Camera", ""), ("Cam B", "b")])
     assert [(c.index, c.name) for c in cam.list_cameras()] == [(0, "Facecam"), (2, "Cam B")]
 

@@ -127,9 +127,15 @@ def list_audio_devices(loopback: bool, rescan: bool = True) -> list[AudioDevice]
 
     On a Mac the microphones come from AVFoundation (sources/avfoundation.py). Its desktop sound is "default"
     (everything the Mac plays, through SprigCast's helper: mac_desktop_sound) plus any loopback driver the Mac
-    lists as an input (BlackHole, Loopback...), mixer apps' mixes as on Windows."""
-    import sys
+    lists as an input (BlackHole, Loopback...), mixer apps' mixes as on Windows.
 
+    On Linux both come from PulseAudio or PipeWire (sources/pulse.py): microphones, and each output's monitor."""
+    if sys.platform.startswith("linux"):
+        from sprigcast.sources import pulse
+
+        if not pulse.available():
+            return []
+        return [AudioDevice(str(s["label"]), loopback) for s in pulse.sources() if bool(s["monitor"]) == loopback]
     if sys.platform == "darwin":
         from sprigcast.sources import avfoundation
 
@@ -264,8 +270,15 @@ class _WasapiSource(Source):
     def read_block(self, n: int) -> np.ndarray:
         return self.ring.read(n)
 
+    @property
+    def engine_reads_here(self) -> bool:
+        """The engine reads sound devices itself only on Windows (WASAPI); elsewhere Python captures them."""
+        return sys.platform == "win32"
+
     def native_capture(self) -> tuple[str, bool]:
         """(device name or "" for the Windows default, desktop sound?) for the engine to capture itself."""
+        if sys.platform != "win32":
+            raise RuntimeError("the engine reads sound devices only on Windows")
         device = str(self.settings.get("device", DEFAULT))
         return ("" if device == DEFAULT else device, self.loopback)
 
@@ -333,6 +346,9 @@ class _WasapiSource(Source):
         if sys.platform == "darwin":
             self._run_mac()
             return
+        if sys.platform.startswith("linux"):
+            self._run_pulse()
+            return
         try:
             pa_mod = _pyaudio()
         except RuntimeError as exc:
@@ -399,6 +415,47 @@ class _WasapiSource(Source):
                             pass
                         PortAudio.closed()
             if not (self._stop.is_set() or self._restart.is_set()):
+                self._restart.wait(RETRY_SECONDS)
+
+    def _run_pulse(self) -> None:
+        """Linux: the device through PulseAudio or PipeWire (sources/pulse.py), 48 kHz stereo float from parec
+        straight into the buffer the mixer reads. "Default" follows the system's default mic or output."""
+        from sprigcast.sources import pulse
+
+        said = None
+        while not self._stop.is_set():
+            self._restart.clear()
+            wanted = str(self.settings.get("device", DEFAULT))
+            if not pulse.available():
+                reason = "unavailable: " + pulse.NEEDS
+            elif wanted == DEFAULT:
+                reason, target = "", pulse.DEFAULT_OUTPUT if self.loopback else pulse.DEFAULT_MIC
+            else:
+                target = pulse.find(wanted)
+                reason = "" if target else "device not found, retrying"
+            if reason:
+                if reason != said:
+                    said = reason
+                    log.info("%s: %s (trying again every %g s; said once)", self.id, reason, RETRY_SECONDS)
+                self.status = reason
+                self._restart.wait(RETRY_SECONDS)
+                continue
+            try:
+                reader = pulse.Parec(self.ring, self.id, device=target)
+            except OSError as exc:
+                self.status = f"couldn't start parec: {exc}"
+                self._restart.wait(RETRY_SECONDS)
+                continue
+            plain = "the default " + ("output" if self.loopback else "microphone")
+            self.status = f"capturing {plain if wanted == DEFAULT else wanted}"
+            log.info("%s: %s through PulseAudio/PipeWire", self.id, self.status)
+            said = None
+            while reader.alive and not (self._stop.is_set() or self._restart.is_set()):
+                self._restart.wait(0.5)
+            reader.close()
+            if not (self._stop.is_set() or self._restart.is_set()):
+                self.status = "device lost, retrying"
+                log.info("%s: parec ended: %s", self.id, reader.error or "no reason given")
                 self._restart.wait(RETRY_SECONDS)
 
     def _run_mac(self) -> None:

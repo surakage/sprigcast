@@ -35,6 +35,7 @@ def fake(monkeypatch):
     mod.PyAudio = PyAudio
     monkeypatch.setitem(sys.modules, "pyaudiowpatch", mod)
     monkeypatch.setattr(PortAudio, "_pa", None)
+    monkeypatch.setattr(sys, "platform", "win32")  # WASAPI's devices (Linux's PulseAudio: test_linux_sound)
     return mod
 
 

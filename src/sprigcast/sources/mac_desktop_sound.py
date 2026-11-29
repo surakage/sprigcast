@@ -167,3 +167,73 @@ def _end(proc) -> None:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=2)
+
+
+class AppCapture:
+    """One app's sound on a Mac (Application Audio): the helper tapping only that app's processes, read into
+    `ring` at 48 kHz on its own thread. Like Windows' process loopback for sources/app_audio.py."""
+
+    START_S = 5.0
+
+    def __init__(self, pids: set[int], name: str, owner: str):
+        import soxr
+
+        from sprigcast.sources.audio import CHANNELS, SAMPLE_RATE, AudioRing
+
+        helper = helper_path()
+        if helper is None:
+            raise RuntimeError(f"{HELPER} not found in the app")
+        self.pid, self.name, self.owner = min(pids), name, owner
+        self.ring = AudioRing()
+        args = [str(helper)]
+        for pid in sorted(pids):
+            args += ["--include-pid", str(pid)]
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     bufsize=0)
+        self._rate = 0
+        self._ready = threading.Event()
+        self._last = ""
+        threading.Thread(target=self._read_stderr, name=f"app-audio-{owner}-{self.pid}-say", daemon=True).start()
+        self._ready.wait(self.START_S)
+        if not self._rate:
+            _end(self.proc)
+            raise RuntimeError(self._last.removeprefix("error: ") or "the Mac's sound tap didn't start")
+        self._resampler = soxr.ResampleStream(self._rate, SAMPLE_RATE, CHANNELS, dtype="float32") \
+            if self._rate != SAMPLE_RATE else None
+        self._thread = threading.Thread(target=self._read, name=f"app-audio-{owner}-{self.pid}", daemon=True)
+        self._thread.start()
+
+    def _read_stderr(self) -> None:
+        for raw in iter(self.proc.stderr.readline, b""):
+            line = raw.decode("utf-8", "replace").strip()
+            found = parse_format(line)
+            if found and not self._rate:
+                self._rate = found
+                self._ready.set()
+            elif line:
+                self._last = line
+        self._ready.set()
+
+    def _read(self) -> None:
+        left = b""
+        while True:
+            try:
+                data = self.proc.stdout.read(CHUNK)
+            except (OSError, ValueError):
+                break
+            if not data:
+                break
+            data = left + data
+            whole = len(data) - len(data) % 8
+            left = data[whole:]
+            samples = np.frombuffer(data[:whole], dtype=np.float32).reshape(-1, 2)
+            if self._resampler is not None:
+                samples = self._resampler.resample_chunk(samples)
+            self.ring.write(np.ascontiguousarray(samples, dtype=np.float32))
+
+    @property
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def close(self) -> None:
+        _end(self.proc)

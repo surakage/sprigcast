@@ -15,8 +15,8 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 # Not built yet off Windows, in the words a source's status and the start-up line use. Taken out as each lands.
-NOT_YET = ("Microphone and desktop sound", "Screen, window and game capture", "Sound from one app",
-           "Graphics card encoders other than NVIDIA's", "Virtual camera", "Global hotkeys", "In-app updates")
+# Sound (mics, desktop, one app) and graphics-chip encoders are in on both (2026-11-29).
+NOT_YET = ("Screen, window and game capture", "Virtual camera", "Global hotkeys", "In-app updates")
 
 NO_KEY_STORE = ("No password store was found on this PC. Install GNOME Keyring or KWallet, sign in to your "
                 "desktop again, and SprigCast can save stream keys safely.")
@@ -73,9 +73,7 @@ def log_dir() -> Path | None:
 
 def start_line() -> str:
     """One line for the log at start, so a report from a Linux PC or a Mac says what to expect."""
-    # A Mac has cameras, mics (sources/avfoundation.py) and desktop sound (sources/mac_desktop_sound.py)
-    missing = [what for what in NOT_YET if not (is_mac() and what == "Microphone and desktop sound")]
-    return f"{name()}: not built yet here: " + "; ".join(sorted(missing))
+    return f"{name()}: not built yet here: " + "; ".join(sorted(NOT_YET))
 
 
 def mend_general_settings(settings=None) -> int:

@@ -102,3 +102,21 @@ def test_a_missing_helper_says_so(tmp_path, monkeypatch):
         assert _wait(lambda: "missing" in source.status)
     finally:
         source.stop()
+
+
+def test_one_apps_sound_on_a_mac(tmp_path, monkeypatch):
+    """Application Audio on a Mac: the helper taps only that app's processes (--include-pid)."""
+    import pytest
+
+    seen = _helper(tmp_path, monkeypatch)
+    capture = mac_desktop_sound.AppCapture({500, 501}, "Spotify", "music")
+    try:
+        assert _wait(lambda: len(capture.ring) >= 4000)
+        assert capture.alive
+        assert seen.read_text() == "--include-pid 500 --include-pid 501"
+    finally:
+        capture.close()
+    assert not capture.alive
+    _helper(tmp_path, monkeypatch, code=8)
+    with pytest.raises(RuntimeError):
+        mac_desktop_sound.AppCapture({500}, "Spotify", "music")

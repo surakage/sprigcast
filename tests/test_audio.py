@@ -139,6 +139,8 @@ def fake_pyaudio(monkeypatch):
 
     mod.PyAudio = PyAudio
     monkeypatch.setitem(sys.modules, "pyaudiowpatch", mod)
+    monkeypatch.setattr(sys, "platform", "win32")  # WASAPI's fake (Linux's PulseAudio: test_linux_sound)
+    monkeypatch.setenv("SPRIGCAST_PLAIN_DESKTOP_SOUND", "1")  # the plain loopback these fakes stand for
     return opened
 
 

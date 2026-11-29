@@ -17,8 +17,8 @@ from sprigcast.sources.app_audio import (
 
 
 def test_presets_and_picks():
-    assert "spotify.exe" in wanted_apps({"preset": "music"})
-    assert wanted_apps({"preset": "music", "apps": ["Foo.exe"]}) == {"foo.exe"}  # picked by hand: just that
+    assert "spotify" in wanted_apps({"preset": "music"})  # matched without ".exe": the same name on every system
+    assert wanted_apps({"preset": "music", "apps": ["Foo.exe"]}) == {"foo"}  # picked by hand: just that
     assert follows_game({"preset": "games"}) and not follows_game({"preset": "music"})
     assert not follows_game({"preset": "games", "apps": ["VALORANT.exe"]})
     assert follows_game({"preset": "music", "auto_game": True})
@@ -173,7 +173,7 @@ def test_an_app_windows_refuses_is_asked_again_later_and_later(monkeypatch):
         raise OSError("Windows refused the app's sound")
 
     clock = [1000.0]
-    monkeypatch.setattr(app_audio, "_ProcessCapture", refuse)
+    monkeypatch.setattr(app_audio, "_open_capture", refuse)
     monkeypatch.setattr(app_audio.time, "monotonic", lambda: clock[0])
     src = AppAudioSource("game", {"apps": ["Game.exe"]})
     for _ in range(5):  # 10 s of scans

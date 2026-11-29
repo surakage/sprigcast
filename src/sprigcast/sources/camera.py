@@ -130,7 +130,31 @@ def list_cameras() -> list[CameraDevice]:
     return [c for c in _all_cameras() if c.name != OWN_CAMERA]
 
 
+def v4l2_cameras(root: str = "/sys/class/video4linux") -> list[CameraDevice]:
+    """Linux's cameras and capture cards (V4L2), by the name each gives: one per device. A webcam also lists a
+    second node for its metadata; only the first of each device (its "index" 0) carries pictures."""
+    from pathlib import Path
+
+    found = []
+    for node in sorted(Path(root).glob("video*"), key=lambda p: int(re.sub(r"\D", "", p.name) or 0)):
+        try:
+            if (node / "index").exists() and (node / "index").read_text().strip() != "0":
+                continue
+            name = (node / "name").read_text().strip()
+            number = int(re.sub(r"\D", "", node.name))
+        except (OSError, ValueError):
+            continue
+        found.append(CameraDevice(number, name or f"Camera {number}", f"/dev/{node.name}"))
+    return found
+
+
 def _all_cameras() -> list[CameraDevice]:
+    if sys.platform.startswith("linux"):  # V4L2: every USB webcam and capture card, opened through OpenCV
+        try:
+            return v4l2_cameras()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not list cameras: %s", exc)
+            return []
     if sys.platform == "darwin":  # AVFoundation's list: the built-in camera, Continuity Camera, USB cameras
         from sprigcast.sources import avfoundation
 
@@ -993,7 +1017,7 @@ class _Feed:
             return False
         if sys.platform == "darwin":
             return False  # FFmpeg's AVFoundation reads Mac cameras; OpenCV's would ask for the camera a second time
-        cap = cv2.VideoCapture(device.index, cv2.CAP_DSHOW)
+        cap = cv2.VideoCapture(device.index, cv2.CAP_V4L2 if sys.platform.startswith("linux") else cv2.CAP_DSHOW)
         self.backend = "OpenCV"
         if not cap.isOpened():
             cap.release()
