@@ -19,7 +19,6 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QColorDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -69,8 +68,9 @@ def swatch_style(colour: str) -> str:
 
 def pick_colour(parent: QWidget, current: str) -> str | None:
     """The colour picker: "#rrggbbaa", or None when closed."""
-    colour = QColorDialog.getColor(QColor(str(current or "#000000")[:7]), parent, "Color",
-                                   QColorDialog.ColorDialogOption.ShowAlphaChannel)
+    from sprigcast.app.color_picker import pick_color
+
+    colour = pick_color(str(current or "#000000"), parent, "Color")
     if not colour.isValid():
         return None
     return f"#{colour.red():02x}{colour.green():02x}{colour.blue():02x}{colour.alpha():02x}"
