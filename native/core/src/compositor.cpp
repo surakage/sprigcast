@@ -180,7 +180,7 @@ bool leans(const sc_effects &fx) {
 void tilt_point(const sc_effects &fx, double cx, double cy, double size, double seconds, float *corner, float &w) {
     const double ax = fx.tilt[0] * PI / 180, ay = fx.tilt[1] * PI / 180 + 2.0 * PI * fx.tilt_spin * seconds,
                  az = fx.tilt[2] * PI / 180;
-    const double away = fx.tilt_depth > 0.01 ? std::max(1.0, size) * 50.0 / fx.tilt_depth : 0.0;
+    const double away = fx.tilt_depth > 0.01 ? std::max(1.0, size) * 100.0 / fx.tilt_depth : 0.0;
     double x = corner[0] - cx, y = corner[1] - cy;
     double z = y * std::sin(ax);
     y = y * std::cos(ax);

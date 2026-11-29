@@ -73,7 +73,7 @@ def test_both_engines_agree_on_where_a_leaned_corner_lands():
     """The Direct3D engine does the sum in C++ (compositor.cpp tilt_point); this is that sum, step for step."""
     def engine(corner, cx, cy, size, t, seconds):
         ax, ay, az = t[0] * math.pi / 180, t[1] * math.pi / 180 + 2 * math.pi * t[4] * seconds, t[2] * math.pi / 180
-        away = max(1.0, size) * 50.0 / t[3] if t[3] > 0.01 else 0.0
+        away = max(1.0, size) * 100.0 / t[3] if t[3] > 0.01 else 0.0
         x, y = corner[0] - cx, corner[1] - cy
         z = y * math.sin(ax)
         y = y * math.cos(ax)

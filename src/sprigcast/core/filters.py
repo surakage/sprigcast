@@ -501,12 +501,12 @@ def leans(tilt) -> bool:
 def tilted(points, center: tuple[float, float], size: float, tilt, seconds: float) -> list[tuple[float, float, float]]:
     """Canvas points (x, y) of a flat picture leaned back (tilt), turned (turn) and rolled about `center`, seen
     in depth: each as (x, y, w), where it lands on the canvas and how far it sits (w = 1 on the canvas's own
-    plane, more behind it, less in front). `size` is the picture's longer side: with depth 50 the eye sits that
+    plane, more behind it, less in front). `size` is the picture's longer side: with depth 100 the eye sits that
     far away, with 0 there is no depth at all. Drawing with w keeps the picture straight across the lean. Both
     engines do exactly this (native/core/src/compositor.cpp tilt_point)."""
     lean, turn, roll, depth, spin = tilt
     ax, ay, az = math.radians(lean), math.radians(turn) + math.tau * spin * seconds, math.radians(roll)
-    away = max(1.0, size) * 50.0 / depth if depth > 0.01 else 0.0
+    away = max(1.0, size) * 100.0 / depth if depth > 0.01 else 0.0
     cx, cy = center
     out = []
     for x, y in points:
