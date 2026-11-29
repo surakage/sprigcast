@@ -16,7 +16,7 @@ class FakeEngine:
         self._native = object() if native else None
         self.views, self.taps, self.grabs = {}, {}, []
 
-    def grab_source(self, sid, back, raw, limit, filters=None):
+    def grab_source(self, sid, back, raw, limit, filters=None, room=1.0):
         self.grabs.append((sid, raw, filters))
         back(None)
 
@@ -84,7 +84,7 @@ def test_the_native_engines_small_views_show_the_draft():
     grab = DraftGrab(window, "display_capture")
     grab.show({"monitor": 2})
     grab("anything", lambda picture: None, False, 480)
-    assert window.engine.views["filters-after"] == ("horizontal", "draft", (DRAFT_ID, 480))
+    assert window.engine.views["filters-after"] == ("horizontal", "draft", (DRAFT_ID, 480, 1.0))
     assert window.engine.grabs == []
     grab.stop()
     assert window.engine.views == {} and window.engine.taps == {}
