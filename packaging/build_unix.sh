@@ -173,11 +173,13 @@ else
   mv "$app" "$build/pack/SprigCast.app"
   app="$build/pack/SprigCast.app"
   if xcrun stapler validate "$app" >/dev/null 2>&1; then
-    # Notarized: macOS opens it like any app, so the "Open Anyway" steps are left out.
-    awk '/^Open it the first time/{skip=1} /^Send us what you find/{skip=0} !skip' \
-      "$here/unix/README-macos.txt" > "$build/pack/README.txt"
-  else
+    # Notarized: macOS opens it like any app.
     cp "$here/unix/README-macos.txt" "$build/pack/README.txt"
+  else
+    # Not notarized (a PR run, or no Apple keys): add the "Open Anyway" steps before "Send us what you find".
+    awk -v steps="$here/unix/README-macos-not-notarized.txt" \
+      '/^Send us what you find/{while ((getline l < steps) > 0) print l} {print}' \
+      "$here/unix/README-macos.txt" > "$build/pack/README.txt"
   fi
   ditto -c -k --sequesterRsrc "$build/pack" "$out/$name"  # ditto keeps the links and the signature a Mac app needs
   launcher="$app/Contents/MacOS/SprigCast"
