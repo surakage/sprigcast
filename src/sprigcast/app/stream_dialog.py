@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.core import systems
 from sprigcast.app import message as msgbox
 from sprigcast.app.modal import modal
 from sprigcast.app import platform_logos, theme
@@ -762,7 +764,7 @@ class StreamPage(QWidget):
         is_twitch = (output.service or "") == "twitch"
         self.twitch_row.setVisible(is_twitch)
         self.account_label.setVisible(is_twitch)
-        self.enhanced_box.setVisible(is_twitch)
+        self.enhanced_box.setVisible(is_twitch and systems.has("enhanced_broadcasting"))  # Twitch: Windows + NVIDIA
         for widget in (self.enhanced_kbps_auto, self.enhanced_tracks_auto, self.extra_canvas, self.enhanced_note):
             widget.setEnabled(output.enhanced)
         self.enhanced_kbps.setEnabled(output.enhanced and bool(output.enhanced_max_kbps))

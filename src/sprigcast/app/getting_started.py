@@ -186,9 +186,9 @@ def capture_audio(card: str, mics: list[str]) -> str | None:
 def plan_sound() -> dict:
     """PC sound for the Starter kit: one row per type (games, music, voice chat...), each catching its usual
     apps. Works the same with or without a mixer app like Wave Link, so there's nothing to ask."""
-    from sprigcast.sources.app_audio import SOUND_TYPES
+    from sprigcast.sources.app_audio import sound_types
 
-    return {t.key: None for t in SOUND_TYPES}
+    return {t.key: None for t in sound_types()}
 
 
 # Window ----------------------------------------------------------------------------------------------------

@@ -18,6 +18,7 @@ import ast
 import logging
 import re
 import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -105,6 +106,9 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
         head = read_header(path)
         if head is None or head["id"] in RETIRED:  # a retired plugin's file left by an older install
             continue
+        systems = head.get("systems")
+        if systems and not any(sys.platform.startswith(str(s)) for s in systems):
+            continue  # made for other systems: not offered here (user 2026-11-29)
         out.append(StorePlugin(id=str(head["id"]), name=str(head.get("name", head["id"])),
                                version=int(head.get("version", 1)), about=str(head.get("about", "")),
                                adds=str(head.get("adds", "")), file=path, new=str(head.get("new", ""))))

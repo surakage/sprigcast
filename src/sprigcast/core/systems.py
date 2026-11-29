@@ -39,6 +39,14 @@ def default_device_label() -> str:
     return on_windows("Default (follows Windows)", "Default (follows the system)")
 
 
+def has(feature: str) -> bool:
+    """Whether this system has a feature that isn't on every system yet. Each system shows only what works there
+    (user 2026-11-29): a feature that isn't here is hidden, never shown as "not available"."""
+    windows_only = {"virtual_camera", "screen_capture", "game_capture", "process_priority", "enhanced_broadcasting",
+                    "camera_controls"}
+    return sys.platform == "win32" or feature not in windows_only
+
+
 def is_mac() -> bool:
     return sys.platform == "darwin"
 

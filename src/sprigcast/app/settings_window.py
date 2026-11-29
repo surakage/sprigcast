@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from typing import Any
 
 from PySide6.QtCore import QSettings, QStringListModel, Qt, QTimer, Signal
@@ -40,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import autostart, priority, theme
+from sprigcast.core import systems
 from sprigcast.app import message as msgbox
 from sprigcast.app.badged import BadgedGroup
 from sprigcast.app.segmented import Segmented, room_for_bold
@@ -136,6 +138,19 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("OBS-style connection", "Connections", False), ("Port", "Connections", False),
     ("Phones on my network", "Connections", True), ("Web links", "Connections", True),
 ]
+# Each system shows only what works there (user 2026-11-29): a setting that isn't here isn't found either.
+ONLY_WITH = {"Process priority": "process_priority", "Twitch Enhanced Broadcasting": "enhanced_broadcasting",
+             "Virtual camera": "virtual_camera", "Windows ducking": "windows", "Hide from screen capture": "windows",
+             "Privacy": "windows"}
+
+
+def searchable() -> list[tuple[str, str, bool]]:
+    """SEARCH without what this system doesn't have."""
+    def here(label: str) -> bool:
+        need = ONLY_WITH.get(label)
+        return need is None or (sys.platform == "win32" if need == "windows" else systems.has(need))
+
+    return [entry for entry in SEARCH if here(entry[0])]
 
 
 def window_style() -> str:
@@ -516,7 +531,7 @@ class SettingsWindow(QDialog):
         self.search.setPlaceholderText(tr("Search"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(156)
-        completer = QCompleter(QStringListModel([label for label, _where, _x in SEARCH]), self.search)
+        completer = QCompleter(QStringListModel([label for label, _where, _x in searchable()]), self.search)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.activated.connect(self.find)
@@ -623,9 +638,9 @@ class SettingsWindow(QDialog):
         words = text.lower().split()
         if not words:
             return
-        hits = [(label, where, x) for label, where, x in SEARCH if all(w in label.lower() for w in words)]
+        hits = [(label, where, x) for label, where, x in searchable() if all(w in label.lower() for w in words)]
         if not hits:
-            hits = [(label, where, x) for label, where, x in SEARCH if any(w in label.lower() for w in words)]
+            hits = [(label, where, x) for label, where, x in searchable() if any(w in label.lower() for w in words)]
         if not hits:
             return
         label, where, expert = next((h for h in hits if h[0].lower() == text.lower()), hits[0])
@@ -843,13 +858,16 @@ class SettingsWindow(QDialog):
         q = QSettings()
         startup = QGroupBox(tr("Startup"))
         start_box = QVBoxLayout(startup)
-        self.start_with_windows = QCheckBox(tr("Start SprigCast when Windows starts"))
+        on_windows = sys.platform == "win32"
+        self.start_with_windows = QCheckBox(tr("Start SprigCast when Windows starts") if on_windows
+                                            else tr("Start SprigCast when you sign in"))
         self.start_with_windows.setChecked(autostart.enabled())
         self.start_with_windows.setEnabled(autostart.supported())
-        self.start_with_windows.setToolTip(tr("When Windows starts it, SprigCast always opens minimized to the taskbar"))
+        self.start_with_windows.setToolTip(tr("When Windows starts it, SprigCast always opens minimized to the taskbar")
+                                           if on_windows else tr("Started this way, SprigCast opens minimized"))
         start_box.addWidget(self.start_with_windows)
         if not autostart.supported():
-            self.start_with_windows.hide()  # Windows only for now: not shown elsewhere
+            self.start_with_windows.hide()
         self.start_minimized = QCheckBox(tr("Start minimized"))
         self.start_minimized.setChecked(q.value(autostart.START_MINIMIZED, False, type=bool))
         start_box.addWidget(self.start_minimized)
@@ -1013,6 +1031,7 @@ class SettingsWindow(QDialog):
             self.hide_from_capture.setChecked(privacy.hidden())
             self.hide_from_capture.setEnabled(privacy.supported())
             prbox.addWidget(self.hide_from_capture)
+            private.setVisible(privacy.supported())  # Windows' own window setting
 
             from sprigcast.app import logbook
 
@@ -1227,7 +1246,8 @@ class SettingsWindow(QDialog):
             self.priority.addItem(tr(label), key)
         self.priority.setCurrentIndex(max(0, self.priority.findData(priority.chosen())))
         self.priority.setToolTip(tr("Above normal keeps the stream smooth while a game uses the CPU"))
-        form.addRow(tr("Process priority"), self.priority)
+        if systems.has("process_priority"):  # a Mac or Linux won't raise an app's priority without admin rights
+            form.addRow(tr("Process priority"), self.priority)
         self.sleep_sources = QComboBox()
         for key, label in SLEEP_CHOICES.items():
             self.sleep_sources.addItem(tr(label), key)
@@ -1548,6 +1568,8 @@ class SettingsWindow(QDialog):
         self._video_expert()
         self.video_tabs = QTabWidget()
         self.video_tabs.addTab(_scrolled(_page(*widgets)), tr("Canvases"))
+        if not systems.has("virtual_camera"):
+            return self.video_tabs
         self.video_tabs.addTab(QWidget(), tr("Virtual camera"))  # made a tick later (_slice), or now if it's asked
 
         def camera():
@@ -1617,7 +1639,7 @@ class SettingsWindow(QDialog):
             try:
                 autostart.set_enabled(self.start_with_windows.isChecked())
             except OSError as exc:
-                msgbox.warning(self, tr("Start with Windows"), tr("Windows didn't allow it: {exc}", exc=exc))
+                msgbox.warning(self, tr("Startup"), tr("That couldn't be changed: {exc}", exc=exc))
         settings.setValue(SLEEP_SETTING, self.sleep_sources.currentData())
         settings.setValue(PREVIEW_LIVE, self.preview_live.currentData() if self.preview_live_on.isChecked() else "off")
         from sprigcast.app import features
@@ -1704,7 +1726,7 @@ class SettingsWindow(QDialog):
             if not self.recording:
                 self.recording_page.apply_to(self.collection.recording, self.default_recordings_folder)
             self.recording_tabs.apply_to(self.collection)
-        if "Video" in built:
+        if "Video" in built and systems.has("virtual_camera"):
             self.camera_tab.apply()
         if "Connections" in built:
             self.connections_page.apply()

@@ -132,6 +132,15 @@ def _grew(count: Callable[[Tour], int], key: str):
 
 
 def stops() -> list[Stop]:
+    from sprigcast.core import systems
+
+    every = _stops()
+    if not systems.has("screen_capture"):  # nothing to pick for a screen here yet (user 2026-11-29)
+        every = [stop for stop in every if stop.title != tr("Add your screen")]
+    return every
+
+
+def _stops() -> list[Stop]:
     return [
         Stop(tr("Live"), tr("Live and Build"), tr("SprigCast has two sides. Build is where you set up your show, and Live is where "
              "you run it. Switch any time, or press Ctrl+1 and Ctrl+2."), _named("modePills"), mode="live", pip="pip-hello"),
