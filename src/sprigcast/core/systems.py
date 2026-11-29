@@ -190,6 +190,9 @@ def shrink_to_fit(environ=None, screen=None, platform: str | None = None) -> str
 
 
 DESKTOP_BARS = (70, 32)  # GNOME's dock and top bar at their usual sizes, in scaled pixels
+# Linux's fonts (Ubuntu Sans, Cantarell at 11 pt) set the same words wider than Windows' Segoe UI at 9 pt: the
+# Live window's narrow layout is 1,035 to 1,058 across there (English, French, Spanish), measured 2026-11-29.
+LINUX_WINDOW_NEEDS = (1060, WINDOW_NEEDS[1])
 
 
 def shrink_after_start(screen, environ=None, platform: str | None = None) -> str | None:
@@ -207,11 +210,16 @@ def shrink_after_start(screen, environ=None, platform: str | None = None) -> str
     try:
         area, whole = screen.availableGeometry(), screen.geometry()
         free = (float(area.width()), float(area.height()))
-        if (platform or sys.platform).startswith("linux") and free == (float(whole.width()), float(whole.height())):
-            # Wayland doesn't say what the desktop's own bars take: allow for GNOME's dock and top bar.
-            # (1024x768: the window was cut beside the dock with 958 free across; Ubuntu test PC, 2026-11-28.)
-            free = (free[0] - DESKTOP_BARS[0], free[1] - DESKTOP_BARS[1])
-        factor = fit_scale(free, float(screen.devicePixelRatio()))
+        needs = WINDOW_NEEDS
+        if (platform or sys.platform).startswith("linux"):
+            # Wayland doesn't always say what the desktop's own bars take: allow for GNOME's dock and top bar,
+            # each on its own. (1024x768: the window was cut beside the dock with 958 free across; Ubuntu test PC,
+            # 2026-11-28. Build 23 there: the top bar was counted, so the dock's allowance was skipped and the
+            # window stayed 60 px too wide.)
+            free = (free[0] - DESKTOP_BARS[0] if free[0] == float(whole.width()) else free[0],
+                    free[1] - DESKTOP_BARS[1] if free[1] == float(whole.height()) else free[1])
+            needs = LINUX_WINDOW_NEEDS
+        factor = fit_scale(free, float(screen.devicePixelRatio()), needs)
     except (AttributeError, RuntimeError, TypeError, ValueError):
         return None
     if factor is None:

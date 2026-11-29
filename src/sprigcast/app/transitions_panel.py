@@ -743,10 +743,15 @@ class TransitionsPanel(QWidget):
         self.length.valueChanged.connect(self._edit)
         form.addRow((tr("Duration") if compact else tr("Length")), self.length)
         if compact:
-            self.length.setStyleSheet(FIELD_STYLE.replace("padding: 6px 14px", f"padding: 9px {ChevronSpin.ARROWS}px 9px 18px")
+            self.length.setStyleSheet(FIELD_STYLE.replace("padding: 6px 14px", f"padding: 9px {ChevronSpin.ARROWS}px 9px 14px")
                                       .replace("border-radius: 13px", "border-radius: 19px")
                                       + "QSpinBox { font-weight: 600; }")
             self.length.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            # Room for the longest value ("5000 ms") but not more, so the card stays narrow enough for a
+            # 1024-wide screen with Linux's wider fonts (row 96).
+            self.length.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            self.length.setMinimumWidth(self.length.fontMetrics().horizontalAdvance("5000 ms")
+                                        + ChevronSpin.ARROWS + 14 + 6)
 
         arrows = QWidget()
         row = QHBoxLayout(arrows)

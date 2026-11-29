@@ -164,6 +164,12 @@ def test_a_small_scaled_screen_on_linux_is_fitted_once_qt_knows_the_screen():
     unknown = systems.shrink_after_start(Screen(1024, 768, 1.0, whole=(1024, 768)), {}, "linux")
     assert 958 / float(unknown) >= systems.WINDOW_NEEDS[0] - 6 and float(unknown) >= systems.SMALLEST_DRAWN
     assert systems.shrink_after_start(Screen(1920, 1080, 1.0, whole=(1920, 1080)), {}, "linux") is None
+    # Only the top bar said (build 23, 1024x768): the dock is still allowed for, so the window fits across.
+    top_only = systems.shrink_after_start(Screen(1024, 720, 1.0, whole=(1024, 768)), {}, "linux")
+    assert 954 / float(top_only) >= systems.LINUX_WINDOW_NEEDS[0] - 1
+    at_125 = systems.shrink_after_start(Screen(819, 566, 1.25, whole=(819, 614)), {}, "linux")
+    assert float(at_125) == max(round(749 / systems.LINUX_WINDOW_NEEDS[0], 3), systems.SMALLEST_DRAWN / 1.25)
+    assert 749 / float(at_125) >= 1036  # the Live window with Ubuntu Sans 11 still fits across beside the dock
 
 
 def test_the_app_made_again_draws_at_the_fitted_scale():
