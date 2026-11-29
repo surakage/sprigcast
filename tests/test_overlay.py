@@ -1,0 +1,129 @@
+"""The Overlay: a sprig drawn on top of every bloom, on every canvas."""
+
+import numpy as np
+import pytest
+
+from sprigcast.core.scene import OVERLAY_SOURCE, Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+
+def _garden(**more):
+    return SceneCollection(
+        canvases=[Canvas(id="h", width=64, height=36), Canvas(id="v", width=36, height=64)],
+        sources=[
+            SourceConfig(id="red", kind="color", name="Red", settings={"color": "#ff0000ff", "width": 8, "height": 8}),
+            SourceConfig(id="blue", kind="color", name="Blue", settings={"color": "#0000ffff", "width": 64, "height": 36}),
+        ],
+        scenes=[
+            Scene(id="main", name="Main", canvas="h", items=[SceneItem(source="blue", align="top_left")]),
+            Scene(id="brb", name="BRB", canvas="h", overlay=False),
+            Scene(id="tall", name="Main (v)", canvas="v"),
+            Scene(id="p-top", name="Logo", canvas="h", kind="part",
+                  items=[SceneItem(source="red", x=56, y=0, align="top_left")]),
+        ],
+        active_scenes={"h": "main", "v": "tall"}, **more)
+
+
+def test_the_overlay_rides_on_top_of_every_bloom_that_keeps_it():
+    col = _garden(overlay="p-top")
+    sent = col.snapshot().with_overlay()
+    assert OVERLAY_SOURCE not in {s.id for s in col.sources}  # never in the garden being edited or saved
+    assert [i.source for i in sent.scene("main").items] == ["blue", OVERLAY_SOURCE]  # last: on top
+    assert sent.scene("brb").items == []  # this bloom leaves it out
+    assert [i.source for i in sent.scene("p-top").items] == ["red"]  # sprigs don't get it
+    top = sent.scene("main").items[-1]
+    assert (top.x, top.y, top.scale) == (0, 0, 1)
+    tall = sent.scene("tall").items[-1]  # laid out for the wide canvas: fitted whole and centered on the tall one
+    assert tall.scale == 36 / 64 and tall.x == 0 and abs(tall.y - (64 - 36 * 36 / 64) / 2) < 1e-6
+    assert sent.part_of(next(s for s in sent.sources if s.id == OVERLAY_SOURCE)).id == "p-top"
+    again = sent.with_overlay()  # asked twice: placed once
+    assert [i.source for i in again.scene("main").items] == ["blue", OVERLAY_SOURCE]
+
+
+def test_no_overlay_changes_nothing_and_a_removed_sprig_lets_go():
+    col = _garden()
+    assert col.snapshot().with_overlay().model_dump() == col.model_dump()
+    gone = _garden(overlay="p-top")
+    dump = gone.model_dump()
+    dump["scenes"] = [s for s in dump["scenes"] if s["id"] != "p-top"]
+    assert SceneCollection.model_validate(dump).overlay is None
+    assert SceneCollection.model_validate({**_garden().model_dump(), "overlay": "main"}).overlay is None  # a bloom
+
+
+@pytest.fixture(scope="module")
+def compositor():
+    pytest.importorskip("moderngl")
+    from sprigcast.render.compositor import Compositor
+
+    try:
+        comp = Compositor()
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"no OpenGL context: {exc}")
+    yield comp
+    comp.release()
+
+
+def test_engine_draws_the_overlay_over_the_bloom(compositor):
+    from sprigcast.render.engine import Engine
+
+    engine = Engine(_garden(overlay="p-top").snapshot().with_overlay())
+    engine.wait_free = False
+    engine._sync_sources(compositor)
+    try:
+        engine._tick(compositor, 1.0)
+        frame = engine.frames["h"].take()
+        img = np.frombuffer(frame.data, dtype=np.uint8).reshape(36, 64, 4)
+        assert img[4, 60][0] > 200 and img[4, 60][2] < 50  # the sprig's red square, over the bloom's blue
+        assert img[20, 20][2] > 200 and img[20, 20][0] < 50  # the bloom shows everywhere else
+    finally:
+        for source in engine._sources.values():
+            source.stop()
+        compositor.parts = {}
+
+
+def test_main_window_sets_the_overlay_and_a_bloom_leaves_it_out(tmp_path, monkeypatch):
+    """A sprig's menu makes it the Overlay; the engine's copy gets it, the garden being saved never does."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from sprigcast.app import message as msgbox
+    from sprigcast.app.library import ROLE_TAG
+    from sprigcast.app.main import load_collection
+    from sprigcast.app.main_window import ROLE_ID, MainWindow
+    from sprigcast.render.engine import ReplaceCollection
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    monkeypatch.setattr(msgbox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("OverlayTest")
+    QSettings().clear()
+    col = load_collection(tmp_path / "scenes.json")
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        sent = []
+        monkeypatch.setattr(w.engine, "send", sent.append)
+        part = col.parts()[0]
+        show = col.active_scene(col.canvases[0].id)
+        w._set_overlay(part.id)
+        assert col.overlay == part.id and OVERLAY_SOURCE not in {s.id for s in col.sources}
+        got = [c.collection for c in sent if isinstance(c, ReplaceCollection)][-1]
+        assert got.scene(show.id).items[-1].source == OVERLAY_SOURCE
+
+        def rows(item):
+            for i in range(item.childCount()):
+                yield item.child(i)
+                yield from rows(item.child(i))
+
+        row = next(r for r in rows(w.scene_tree.invisibleRootItem()) if r.data(0, ROLE_ID) == part.id)
+        assert row.data(0, ROLE_TAG) == "Overlay"
+        w._keep_overlay(show.id, False)
+        got = [c.collection for c in sent if isinstance(c, ReplaceCollection)][-1]
+        assert OVERLAY_SOURCE not in [i.source for i in got.scene(show.id).items]
+        saved = col.to_text()  # what is written: the choice, never the engine's placement
+        assert SceneCollection.model_validate_json(saved).overlay == part.id and OVERLAY_SOURCE not in saved
+        w._remove_part(part)
+        assert col.overlay is None
+    finally:
+        w.close()
+        QSettings().clear()
