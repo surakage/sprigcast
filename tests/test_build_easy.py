@@ -204,3 +204,48 @@ def test_cover_fills_a_canvas_by_cropping_evenly():
     item = SceneItem(source="cam", crop=crop, scale=scale)
     w, h = item.drawn_size((1200, 720))
     assert 1920 <= w < 1926 and 1080 <= h < 1086 and crop[0] == 0 and crop[1] == crop[3] > 0
+
+
+def test_the_canvas_tabs_and_an_open_sprig_show_the_same_canvas(tmp_path, monkeypatch):
+    """With a sprig open, Vertical kept showing the sprig's horizontal layout (user 2026-11-28)."""
+    from PySide6.QtWidgets import QApplication
+
+    col, w = _window(tmp_path, monkeypatch, "BuildSprigTabsTest")
+    try:
+        col.scenes.append(Scene(id="p1", name="Starting", canvas="horizontal", kind="part",
+                                items=[SceneItem(source="bg")]))
+        col.scenes.append(Scene(id="p2", name="Both", canvas="horizontal", kind="part"))
+        col.scenes.append(Scene(id="p2-v", name="Both", canvas="vertical", kind="part", shape_of="p2"))
+        w.show()
+        w._refresh_scenes()
+
+        def open_sprig(scene_id):
+            w.selected_scene_id = scene_id
+            w._refresh_scenes()
+            w._show_part_editor()
+
+        # A sprig with one layout: Vertical leaves it for the vertical canvas's bloom.
+        open_sprig("p1")
+        assert w.center.currentIndex() == 1
+        w.canvas_tabs.setCurrentIndex(1)
+        assert w.build_canvas == "vertical" and w.selected_scene_id == "v1" and w.center.currentIndex() == 0
+        assert w.canvas_columns["vertical"].isVisible() and not w.canvas_columns["horizontal"].isVisible()
+        # A sprig with a layout for each canvas: the tabs go between its layouts.
+        w.canvas_tabs.setCurrentIndex(0)
+        open_sprig("p2")
+        w.canvas_tabs.setCurrentIndex(1)
+        assert w.selected_scene_id == "p2-v" and w.center.currentIndex() == 1
+        assert w.part_preview.aspect == (1080, 1920)
+        w.canvas_tabs.setCurrentIndex(0)
+        assert w.selected_scene_id == "p2" and w.part_preview.aspect == (1920, 1080)
+        # Opened from the Vertical tab, a sprig with only a horizontal layout takes the tabs to Horizontal.
+        w.canvas_tabs.setCurrentIndex(1)
+        w._tabs_follow("horizontal", "p2-v")
+        assert w.build_canvas == "vertical"  # nothing to follow: that layout is the vertical one, still open
+        open_sprig("p1")
+        w._tabs_follow("horizontal", "p1")
+        QApplication.processEvents()
+        assert w.build_canvas == "horizontal" and w.canvas_tabs.currentIndex() == 0
+        assert w.selected_scene_id == "p1" and w.center.currentIndex() == 1
+    finally:
+        w.close()

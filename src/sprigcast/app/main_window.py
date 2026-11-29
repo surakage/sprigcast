@@ -3123,6 +3123,14 @@ class MainWindow(QMainWindow):
         self.selected_folder_id = None
         QSettings().setValue("build/canvas", canvas_id)
         scene = self._scene()
+        if scene is not None and scene.kind == "part" and scene.canvas != canvas_id:
+            # A sprig is open: its layout for this canvas when it has one, else this canvas's bloom. It stayed on
+            # the sprig's other layout, so Vertical still showed the horizontal picture (user 2026-11-28).
+            layout = self.collection.shape_for(scene, canvas_id)
+            if layout.canvas == canvas_id:
+                self.selected_scene_id = layout.id
+            else:
+                scene = None
         if scene is None or (scene.kind == "show" and scene.canvas != canvas_id):
             # Keep editing the same bloom in its other shape when it has one (its linked partner).
             partner = next((s for s in self.collection.linked_with(scene.id) if s.canvas == canvas_id),
@@ -3135,6 +3143,22 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
         self._refresh_previews()
         self._show_part_editor()
+
+    def _tabs_follow(self, canvas_id: str, scene_id: str) -> None:
+        """The canvas tabs go to the canvas of the sprig layout that was just opened (one it has no layout of its
+        own for), so the tabs always name the canvas on screen. Blooms listed are that canvas's."""
+        ids = [c.id for c in self.collection.canvases]
+        scene = self._scene()
+        if (scene is None or scene.id != scene_id or scene.canvas != canvas_id or canvas_id == self.build_canvas
+                or canvas_id not in ids or not self.collection.canvas(canvas_id).enabled or self.mode != "build"):
+            return
+        self.build_canvas = canvas_id
+        QSettings().setValue("build/canvas", canvas_id)
+        self.canvas_tabs.blockSignals(True)
+        self.canvas_tabs.setCurrentIndex(ids.index(canvas_id))
+        self.canvas_tabs.blockSignals(False)
+        self._apply_canvas_view()
+        self._refresh_scenes()
 
     def _link_target(self, scene: Scene) -> Scene | None:
         return next((s for s in self.collection.scenes if s.id == scene.linked_to), None) if scene.linked_to else None
@@ -4953,10 +4977,15 @@ class MainWindow(QMainWindow):
                 self.in_place = None
                 self.engine.editing_part = None
                 self._refresh_previews()
+            if scene.kind == "part":  # a sprig opens in its layout for the canvas the tabs are on, when it has one
+                scene = self.collection.shape_for(scene, self.build_canvas)
+                scene_id = scene.id
             self.selected_scene_id = scene_id
             self._refresh_sources()
             self._show_part_editor()
             self._refresh_build_bar()  # the Leaves heading names what was just picked, not the pick before it
+            if scene.kind == "part" and scene.canvas != self.build_canvas:
+                QTimer.singleShot(0, self, lambda c=scene.canvas, s=scene_id: self._tabs_follow(c, s))
 
     def _list_let_go(self) -> None:
         """A click on the list ended without a drag: now open the row it picked."""
