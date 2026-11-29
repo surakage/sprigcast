@@ -1803,6 +1803,7 @@ class RecordingSession:
         tracks: tuple[str, ...] = ("recording",),
     ) -> "RecordingSession":
         codec = codec or pick_codec()
+        container = container_for(codec, container)
         now = datetime.now()
         start_time = time.perf_counter()
         recorders = []

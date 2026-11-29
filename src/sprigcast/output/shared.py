@@ -17,7 +17,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from sprigcast.output.recorder import recording_path, resolve_codec, shrink_to
+from sprigcast.output.recorder import container_for, recording_path, resolve_codec, shrink_to
 from sprigcast.output.replay import PacketFile, ReplayBuffer, _Packet, chapter_list, replay_path
 
 log = logging.getLogger(__name__)
@@ -425,6 +425,7 @@ class SharedRecording:
         """stream_encoders (canvas id -> a live stream's encoder): "Same as stream", those canvases are written
         from the packets already encoded for the stream, with no encoder of their own."""
         codec = codec or resolve_codec(encoder)
+        container = container_for(codec, container)  # ProRes: MKV, whatever was picked
         now = datetime.now()
         encoders, paths, borrowed, parts = [], [], {}, []
         split = {"split_seconds": split_seconds, "split_bytes": split_bytes}
@@ -604,6 +605,7 @@ class SharedReplay:
         """stream_encoders (canvas id -> a live stream's encoder): those canvases keep their clips in the stream's
         encoder (see follow)."""
         codec = codec or resolve_codec(encoder)
+        container = container_for(codec, container)
         settings = {"bitrate_kbps": bitrate_kbps, "container": container, "codec": codec, "encoder": encoder,
                     "short_side": short_side}
         encoders, borrowed = [], set()

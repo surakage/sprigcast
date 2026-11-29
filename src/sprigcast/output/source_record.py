@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from sprigcast.output.recorder import Recorder, recording_path, resolve_codec, shrink_to
+from sprigcast.output.recorder import Recorder, container_for, recording_path, resolve_codec, shrink_to
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +31,7 @@ class SourceRecording:
               codec: str | None = None, encoder=None, short_side: int | None = None,
               when: datetime | None = None) -> SourceRecording:
         codec = codec or resolve_codec(encoder)
+        container = container_for(codec, container)
         when = when or datetime.now()
         start_time = time.perf_counter()
         hidden = frozenset(hidden)
