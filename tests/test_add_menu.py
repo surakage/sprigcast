@@ -194,7 +194,9 @@ def test_a_sound_inspector_changes_its_source(tmp_path, monkeypatch):
         col.sources.append(SourceConfig(id="song", kind="media", name="Rain",
                                         settings={"path": "C:/Music/Rain.mp3", "volume_db": 0.0, "muted": False}))
         mic, song = col.source("mic"), col.source("song")
-        assert w._sound_source_text(mic) == "Default (follows Windows)" and w._sound_source_text(song) == "Rain.mp3"
+        from sprigcast.core.systems import default_device_label
+
+        assert w._sound_source_text(mic) == default_device_label() and w._sound_source_text(song) == "Rain.mp3"
         monkeypatch.setattr(w, "_pick_audio_device", lambda kind, current, title, primary: "Headset Mic (USB)")
         w._change_sound_source("mic")
         assert mic.settings["device"] == "Headset Mic (USB)" and mic.settings["volume_db"] == -6.0  # the rest stays

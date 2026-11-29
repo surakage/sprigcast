@@ -87,8 +87,20 @@ def _keys_kept_in_memory(monkeypatch):
     from sprigcast.core import password_store
 
     password_store.reset()  # a store one test made say no is asked again by the next
+    _forget_saved_list()  # the store starts empty here, so does the list of what's in it (Linux, macOS)
     yield
     password_store.reset()
+    _forget_saved_list()
+
+
+def _forget_saved_list():
+    try:
+        from PySide6.QtCore import QSettings
+
+        from sprigcast.output.keys import SAVED_LIST
+    except ImportError:
+        return
+    QSettings().remove(SAVED_LIST)
 
 
 @pytest.fixture(autouse=True)
