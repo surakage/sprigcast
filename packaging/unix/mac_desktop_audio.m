@@ -16,6 +16,7 @@
 
 #import <AudioToolbox/AudioToolbox.h>
 #import <CoreAudio/AudioHardware.h>
+#import <CoreAudio/AudioHardwareTapping.h>
 #import <CoreAudio/CATapDescription.h>
 #import <Foundation/Foundation.h>
 #include <errno.h>
