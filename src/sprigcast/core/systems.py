@@ -187,3 +187,34 @@ def shrink_to_fit(environ=None, screen=None, platform: str | None = None) -> str
         return None
     env["QT_SCALE_FACTOR"] = f"{factor:g}"
     return env["QT_SCALE_FACTOR"]
+
+
+DESKTOP_BARS = (70, 32)  # GNOME's dock and top bar at their usual sizes, in scaled pixels
+
+
+def shrink_after_start(screen, environ=None, platform: str | None = None) -> str | None:
+    """Linux and macOS: the same fit as shrink_to_fit, asked of the screen Qt found (there is no way to ask
+    before the app is made, as Windows allows). `screen` is the app's main QScreen. Returns the QT_SCALE_FACTOR
+    that was set, or None; when it returns one the caller makes the app again, which is when Qt reads it.
+    A 1920x1080 screen at 150% or 200% on GNOME gave SprigCast 1280x720 or 960x540 and its window ran off
+    every edge, with Go live and the first-start buttons out of reach (Ubuntu test PC, 2026-11-28)."""
+    import os
+    import sys
+
+    env = os.environ if environ is None else environ
+    if (platform or sys.platform) == "win32" or env.get("QT_SCALE_FACTOR") or screen is None:
+        return None
+    try:
+        area, whole = screen.availableGeometry(), screen.geometry()
+        free = (float(area.width()), float(area.height()))
+        if (platform or sys.platform).startswith("linux") and free == (float(whole.width()), float(whole.height())):
+            # Wayland doesn't say what the desktop's own bars take: allow for GNOME's dock and top bar.
+            # (1024x768: the window was cut beside the dock with 958 free across; Ubuntu test PC, 2026-11-28.)
+            free = (free[0] - DESKTOP_BARS[0], free[1] - DESKTOP_BARS[1])
+        factor = fit_scale(free, float(screen.devicePixelRatio()))
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        return None
+    if factor is None:
+        return None
+    env["QT_SCALE_FACTOR"] = f"{factor:g}"
+    return env["QT_SCALE_FACTOR"]

@@ -383,6 +383,13 @@ def run() -> None:
         with resources.as_file(resources.files("sprigcast.data").joinpath("logo.svg")) as logo:
             linux_desktop.keep_entry(str(logo))
     app = QApplication(sys.argv)
+    refit = systems.shrink_after_start(app.primaryScreen())  # Linux and macOS: the screen is only known now
+    if refit:  # Qt reads the scale when an app is made: this one goes, before it has made anything
+        app.shutdown()
+        del app
+        app = QApplication(sys.argv)
+        logging.info("small screen: SprigCast draws itself at %s of the screen's text size so its window fits "
+                     "(QT_SCALE_FACTOR)", refit)
     app.setApplicationName("SprigCast")
     app.setOrganizationName("Slothbloom")
     app.setApplicationVersion(__version__)
