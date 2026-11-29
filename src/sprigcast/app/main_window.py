@@ -5964,7 +5964,9 @@ class MainWindow(QMainWindow):
         entries = sorted(
             (getattr(source_class(kind), "label", None), kind)
             for kind in known_kinds()
-            if kind not in BUILT_IN_KINDS and getattr(source_class(kind), "label", None)
+            # A kind with its own + Add entry (Android Screen) isn't listed again here (Dew's row 103).
+            if kind not in BUILT_IN_KINDS and kind not in BLANK_KINDS.values()
+            and getattr(source_class(kind), "label", None)
         )
         if self.more_menu.actions() and getattr(self.more_menu, "_entries", None) == entries:
             return  # rebuilding a menu as it opens swaps the entries under the pointer: the first click was lost
