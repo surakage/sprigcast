@@ -104,6 +104,39 @@ def test_what_is_not_a_shader_says_so_plainly():
     assert sf.load("/no/such/file.shader")[1].startswith("Can't open that file")
 
 
+def test_only_a_real_file_is_read_and_never_past_the_limit(tmp_path, monkeypatch):
+    """A device says it is 0 bytes long and never ends: /dev/zero filled the memory (Dew's row 97, 2026-11-28)."""
+    import os
+
+    with pytest.raises(sf.ShaderError, match="isn't a shader file"):
+        sf.source_text(str(tmp_path))  # a folder
+    if os.path.exists("/dev/zero"):
+        with pytest.raises(sf.ShaderError, match="isn't a shader file"):
+            sf.source_text("/dev/zero")
+        assert sf.load("/dev/zero") == (None, "That isn't a shader file.")
+    big = tmp_path / "big.shader"
+    big.write_bytes(b"x" * (sf.MAX_BYTES + 5))
+    with pytest.raises(sf.ShaderError, match="too big"):
+        sf.source_text(str(big))
+    grows = tmp_path / "grows.shader"
+    grows.write_bytes(b"x" * (sf.MAX_BYTES + 5))
+    real = os.stat(grows)
+    monkeypatch.setattr(type(grows), "stat", lambda self, **kw: os.stat_result((real.st_mode, *real[1:6], 10, *real[7:])))
+    with pytest.raises(sf.ShaderError, match="too big"):  # it said 10 bytes, then was longer
+        sf.source_text(str(grows))
+    with pytest.raises(sf.ShaderError, match="Can't open"):
+        sf.source_text(str(tmp_path / "missing.shader"))
+
+
+def test_a_file_saved_as_unicode_by_notepad_is_read(tmp_path):
+    text = "float4 mainImage(VertData v_in) : TARGET { return image.Sample(textureSampler, v_in.uv); }"
+    for name, encoding in (("le.shader", "utf-16"), ("be.shader", "utf-16-be"), ("bom.shader", "utf-8-sig")):
+        path = tmp_path / name
+        path.write_bytes((b"\xfe\xff" if encoding == "utf-16-be" else b"") + text.encode(encoding))
+        assert sf.source_text(str(path)) == text
+        assert sf.read(sf.source_text(str(path))) is not None
+
+
 def test_the_direct3d_text_keeps_the_file_and_gives_every_number_a_slot():
     text = sf.hlsl(sf.read(SWAP))
     assert "float strength : packoffset(c5);" in text and "float2 nudge : packoffset(c8);" in text
@@ -183,3 +216,31 @@ def test_a_file_the_card_will_not_take_leaves_the_picture_alone_and_says_why(com
     img = _draw(compositor, VideoEffects(shader=str(path), active=True))
     assert tuple(img[4, 8]) == (255, 0, 0, 255)
     assert "can't read yet" in compositor.load_errors[str(path)]
+
+
+def test_a_shader_too_slow_to_draw_live_is_switched_off_until_its_file_changes(compositor, tmp_path, monkeypatch):
+    """A very long loop per pixel held every frame, and the window, for 10 to 70 s (Dew's row 98, 2026-11-28)."""
+    import os
+
+    from sprigcast.render import compositor as comp
+
+    path = tmp_path / "slow.shader"
+    path.write_text("float4 mainImage(VertData v_in) : TARGET { return float4(0.0, 1.0, 0.0, 1.0); }\n")
+    fx = VideoEffects(shader=str(path), active=True)
+    assert tuple(_draw(compositor, fx)[4, 8]) == (0, 255, 0, 255)  # quick: drawn
+    assert str(path) not in compositor.load_errors
+    path.write_text("float4 mainImage(VertData v_in) : TARGET { return float4(0.0, 0.0, 1.0, 1.0); }\n")
+    os.utime(path, (1, 1))  # the file changed: read and timed again
+    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", -1.0)  # every frame counts as too slow
+    assert tuple(_draw(compositor, fx)[4, 8]) == (255, 0, 0, 255)  # the picture as it is
+    assert "too slow" in compositor.load_errors[str(path)]
+    monkeypatch.setattr(comp, "SHADER_TOO_SLOW_S", 1.0)
+    assert tuple(_draw(compositor, fx)[4, 8]) == (255, 0, 0, 255)  # stays off: not tried again every frame
+    os.utime(path, (2, 2))
+    assert tuple(_draw(compositor, fx)[4, 8]) == (0, 0, 255, 255)  # changed again: tried again, and quick
+    assert str(path) not in compositor.load_errors
+    for frame in range(comp.SHADER_TIMED_FRAMES + 2):
+        compositor.time = 1.0 + frame  # a new frame each time
+        _draw(compositor, fx)
+    compositor.time = 0.0
+    assert compositor._shader_timed[str(path)][1] == comp.SHADER_TIMED_FRAMES  # then no more waiting on the card

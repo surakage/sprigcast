@@ -23,6 +23,9 @@ from sprigcast.core.scene import Canvas, Scene, Transition, item_key
 log = logging.getLogger(__name__)
 
 NO_EFFECTS = VideoEffects()
+SHADER_TIMED_FRAMES = 5  # a file's shader is timed for this many frames after it is read
+SHADER_TOO_SLOW_S = 1.0  # one frame longer than this: the shader is switched off until its file changes
+
 
 VERTEX_SHADER = """
 #version 330
@@ -1010,6 +1013,8 @@ class Compositor:
         # vertex array, shader) or None); and what each item's shader last made: item key -> (texture,
         # framebuffer, what it was made from, premultiplied), plus ("flat", item key) for planar sources.
         self._shaders: dict[str, tuple] = {}
+        self._shader_reads: dict[str, int] = {}  # look or file -> how many times it was read
+        self._shader_timed: dict[str, list] = {}  # look or file -> [the shader read, frames timed so far]
         self._shader_targets: dict = {}
         self._shader_started: dict[str, float] = {}
         self._shader_sampler = self.ctx.sampler(repeat_x=False, repeat_y=False, border_color=(0.0, 0.0, 0.0, 0.0),
@@ -1463,6 +1468,7 @@ class Compositor:
                 self.load_errors[key] = f"This shader uses something SprigCast can't read yet ({first.strip()[:160]})"
                 log.info("shader %s couldn't be used: %s", "look" if key.startswith("look:") else "file", exc)
         self._shaders[key] = (shader, made)
+        self._shader_reads[key] = self._shader_reads.get(key, 0) + 1  # a changed file is drawn again at once
         return made
 
     def _flat(self, key: str, source_id: str, tex, planar):
@@ -1509,7 +1515,7 @@ class Compositor:
             return None
         program, vao, shader = made
         done = self._shader_targets.get(key)
-        stamp = (self.time, tex.glo, fx.shader, fx.shader_values)
+        stamp = (self.time, tex.glo, fx.shader, fx.shader_values, self._shader_reads.get(fx.shader))
         if done is not None and done[2] == stamp:
             return done[0], done[3]
         back = self.ctx.fbo
@@ -1563,10 +1569,27 @@ class Compositor:
                 image.value = 0
             tex.use(location=0)
             self._shader_sampler.use(location=0)  # past the picture's edge is see-through, not the far side
+            timed = self._shader_timed.get(fx.shader)
+            if timed is None or timed[0] is not shader:
+                timed = self._shader_timed[fx.shader] = [shader, 0]
+            watch = timed[1] < SHADER_TIMED_FRAMES
+            began = time.perf_counter() if watch else 0.0
             try:
                 vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
+                if watch:  # its first frames only: waiting for the card costs time on every frame
+                    self.ctx.finish()
             finally:
                 self._shader_sampler.clear(location=0)
+            if watch:
+                timed[1] += 1
+                took = time.perf_counter() - began
+                if took > SHADER_TOO_SLOW_S:
+                    # A file with a very long loop per pixel held every frame, and the window with it, for 10 to
+                    # 70 s (Dew's row 98, 2026-11-28): it is switched off until the file changes.
+                    log.warning("a shader took %.1f s for one frame and was switched off", took)
+                    self.load_errors[fx.shader] = "This shader is too slow to draw live, so it was switched off."
+                    self._shaders[fx.shader] = (shader, None)
+                    return None
             self._shader_targets[key] = (done[0], done[1], stamp, premul)
             return done[0], premul
         except Exception:  # noqa: BLE001 (one item's shader must never end the drawing)
