@@ -99,6 +99,21 @@ class HotkeysPage(QWidget):
         intro.setWordWrap(True)
         intro.setStyleSheet(f"color: {theme.MUTED}")
         layout.addWidget(intro)
+        from sprigcast.app.hotkeys import work_while_typing
+        from sprigcast.app.live_stage import Switch
+
+        typing_row = QHBoxLayout()
+        typing_row.setSpacing(10)
+        self.while_typing = Switch()
+        self.while_typing.setChecked(work_while_typing())
+        self.while_typing.setAccessibleName("Hotkeys work while I type in SprigCast")
+        typing_row.addWidget(self.while_typing)
+        typing_label = QLabel("Work while I type in SprigCast")
+        typing_label.setToolTip("Off: while you type a name, a title or chat here, keys type instead. "
+                                "Games and other apps aren't affected.")
+        typing_row.addWidget(typing_label)
+        typing_row.addStretch(1)
+        layout.addLayout(typing_row)
 
         self.edits: dict[str, QKeySequenceEdit] = {}
         self.rows: list[HotkeyRow] = []
@@ -259,4 +274,9 @@ class HotkeysWindow(CardWindow):
             msgbox.warning(self, "Hotkeys", problem)
             return
         self.collection.hotkeys = self.page.result_hotkeys()
+        from PySide6.QtCore import QSettings
+
+        from sprigcast.app.hotkeys import WHILE_TYPING_KEY
+
+        QSettings().setValue(WHILE_TYPING_KEY, self.page.while_typing.isChecked())
         self.accept()

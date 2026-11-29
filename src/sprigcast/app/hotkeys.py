@@ -32,6 +32,34 @@ MEDIA_PREFIX = "media:"  # "media:<source id>:<toggle|restart|stop>"
 STATE_PREFIX = "state:"  # "state:<sprig id>:<state name>"; an empty name goes back to as built
 GAME_PREFIX = "game:"  # "game:<source id>": a game capture takes the window in front
 
+# Tools → Hotkeys → "While I type in SprigCast": off, a hotkey pressed while a text box in SprigCast has the focus
+# (a name, a stream title, chat) types instead of running. Games and other apps are never affected.
+WHILE_TYPING_KEY = "hotkeys/while_typing"
+
+
+def work_while_typing() -> bool:
+    from PySide6.QtCore import QSettings
+
+    return QSettings().value(WHILE_TYPING_KEY, True, type=bool)
+
+
+def typing_in_sprigcast() -> bool:
+    """A text box in one of SprigCast's own windows has the keyboard (SprigCast is the app in front)."""
+    from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QKeySequenceEdit, QLineEdit, QPlainTextEdit,
+                                   QTextEdit)
+
+    if QApplication.activeWindow() is None:  # another app or a game is in front
+        return False
+    focus = QApplication.focusWidget()
+    if isinstance(focus, QTextEdit):
+        return not focus.isReadOnly()
+    return isinstance(focus, (QLineEdit, QPlainTextEdit, QAbstractSpinBox, QKeySequenceEdit))
+
+
+def held_back_for_typing() -> bool:
+    return not work_while_typing() and typing_in_sprigcast()
+
+
 _MODIFIERS = {"ctrl": "<ctrl>", "alt": "<alt>", "shift": "<shift>", "meta": "<cmd>"}
 _NAMED = {
     "space": "<space>", "tab": "<tab>", "esc": "<esc>", "return": "<enter>", "enter": "<enter>",

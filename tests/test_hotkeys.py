@@ -122,3 +122,38 @@ def test_new_hotkeys_mute_and_switch_mode(tmp_path, monkeypatch):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_hotkeys_can_wait_while_typing_in_sprigcast(monkeypatch):
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout
+
+    from sprigcast.app import hotkeys
+
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("HotkeysWhileTyping")
+    QSettings().clear()
+    window = QWidget()
+    box = QVBoxLayout(window)
+    field, button = QLineEdit(), QPushButton("Go")
+    box.addWidget(field)
+    box.addWidget(button)
+    window.show()
+    try:
+        monkeypatch.setattr(QApplication, "activeWindow", staticmethod(lambda: window))
+        field.setFocus()
+        app.processEvents()
+        monkeypatch.setattr(QApplication, "focusWidget", staticmethod(lambda: field))
+        assert hotkeys.work_while_typing() and hotkeys.typing_in_sprigcast()
+        assert not hotkeys.held_back_for_typing()  # on by default: nothing changes for anyone
+        QSettings().setValue(hotkeys.WHILE_TYPING_KEY, False)
+        assert hotkeys.held_back_for_typing()
+        monkeypatch.setattr(QApplication, "focusWidget", staticmethod(lambda: button))
+        assert not hotkeys.held_back_for_typing()  # a button has the focus: not typing
+        monkeypatch.setattr(QApplication, "focusWidget", staticmethod(lambda: field))
+        monkeypatch.setattr(QApplication, "activeWindow", staticmethod(lambda: None))
+        assert not hotkeys.held_back_for_typing()  # a game in front: hotkeys always work
+    finally:
+        window.close()
+        QSettings().clear()

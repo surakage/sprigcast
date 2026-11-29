@@ -9759,9 +9759,12 @@ class MainWindow(QMainWindow):
         self._say(text)
 
     def _on_hotkey(self, action: str) -> None:
-        from sprigcast.app.hotkeys import MUTE_ALL, SOUND_PREFIX, TOGGLE_CLIPS, TOGGLE_MODE
+        from sprigcast.app.hotkeys import MUTE_ALL, SOUND_PREFIX, TOGGLE_CLIPS, TOGGLE_MODE, held_back_for_typing
 
         self._last_hotkey_note = None
+        if held_back_for_typing():  # Tools → Hotkeys: not while typing in SprigCast
+            log.info("hotkey %s held back: typing in SprigCast", action.split(":", 1)[0])
+            return
         if action.startswith(("garden:", "path:")):
             self.gardens.hotkey(action)
         elif action == TOGGLE_CLIPS:
