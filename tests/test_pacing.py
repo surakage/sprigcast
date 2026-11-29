@@ -1,4 +1,5 @@
 import gc
+import time
 
 from sprigcast.core import pacing
 
@@ -388,3 +389,35 @@ def test_a_slow_start_up_step_says_where_it_is_and_a_quick_one_says_nothing():
     pacing.watch_slow_step("making the window", after_s=5.0, tell=quick.append)()
     time.sleep(0.05)
     assert not quick
+
+
+def test_only_the_window_thread_collects(monkeypatch):
+    """Row 99 (Dew, 2026-11-29): a collection a worker's allocations started crashed start-up. Automatic collection
+    is off; the window's thread makes the young collections when they're due."""
+    import threading
+
+    monkeypatch.setattr(pacing, "_main_only", False)
+    monkeypatch.setattr(pacing, "_quiet_until", 0.0)
+    was = gc.isenabled()
+    try:
+        pacing.collect_only_on_main_thread()
+        assert not gc.isenabled()
+        junk = [[] for _ in range(gc.get_threshold()[0] + 10)]  # a young generation that's due
+        del junk
+        from_worker = []
+        worker = threading.Thread(target=lambda: from_worker.append(pacing.young_collect()))
+        worker.start()
+        worker.join()
+        assert from_worker == [False]  # never on another thread
+        pacing._quiet_until = time.monotonic() + 5  # nor just after a bloom switch
+        assert not pacing.young_collect()
+        pacing._quiet_until = 0.0
+        if gc.get_count()[0] >= gc.get_threshold()[0]:
+            assert pacing.young_collect()
+        assert not pacing.young_collect()  # not due again yet
+        with pacing.no_collection():  # a worker's hold doesn't turn it back on afterwards
+            pass
+        assert not gc.isenabled()
+    finally:
+        if was:
+            gc.enable()
