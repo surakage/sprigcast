@@ -85,7 +85,9 @@ def _resolvers():
     exports (Windows' wglGetProcAddress doesn't hand out the OpenGL 1.1 functions)."""
     found = []
     if sys.platform == "win32":
-        gl = ctypes.WinDLL("opengl32")  # type: ignore[attr-defined]
+        from sprigcast.render import software_gl
+
+        gl = ctypes.WinDLL(software_gl.library())  # type: ignore[attr-defined]
         lookup = gl.wglGetProcAddress
         lookup.restype, lookup.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
         found.append(lambda name: lookup(name) or None)

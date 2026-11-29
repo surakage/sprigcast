@@ -2195,8 +2195,9 @@ def probe_graphics() -> tuple[str, str]:
 def create_context() -> moderngl.Context:
     """A headless OpenGL 3.3 context. On Windows this uses WGL; on Linux it falls back to EGL.
 
-    Raises GraphicsError, with a message for the user, when the driver can't give one: no driver
-    (Microsoft Basic Display Adapter), or graphics older than OpenGL 3.3 (Intel HD 2000/3000).
+    When the driver can't give one (no driver, or graphics older than OpenGL 3.3 like Intel HD 2000/3000), Windows
+    draws on the CPU with the Mesa Qt ships (render/software_gl.py). Raises GraphicsError, with a message for the
+    user, only when that can't start either.
     Intel HD 2500/4000 and newer offer OpenGL 4.0 or more on Windows, so 2012 PCs onwards are fine."""
     try:
         ctx = moderngl.create_standalone_context(require=330)
@@ -2204,9 +2205,13 @@ def create_context() -> moderngl.Context:
         try:
             ctx = moderngl.create_standalone_context(require=330, backend="egl")
         except Exception:
-            version, renderer = probe_graphics()
-            log.warning("OpenGL 3.3 unavailable: %s (driver offers %r on %r)", first, version, renderer)
-            raise GraphicsError(graphics_message(version, renderer, str(first))) from first
+            from sprigcast.render import software_gl
+
+            ctx = software_gl.create(moderngl, first)  # Windows: Mesa on the CPU, shipped with Qt
+            if ctx is None:
+                version, renderer = probe_graphics()
+                log.warning("OpenGL 3.3 unavailable: %s (driver offers %r on %r)", first, version, renderer)
+                raise GraphicsError(graphics_message(version, renderer, str(first))) from first
     try:
         global RENDERER
         RENDERER = str(ctx.info.get("GL_RENDERER") or "")  # app/lowend.py: is the CPU doing the drawing?

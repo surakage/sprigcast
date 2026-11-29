@@ -34,7 +34,9 @@ _FUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE) if sys.platform == 
 def _proc_address():
     """The driver's function lookup for the current context: wglGetProcAddress, eglGetProcAddress or glX."""
     if sys.platform == "win32":
-        lookup = ctypes.WinDLL("opengl32").wglGetProcAddress  # type: ignore[attr-defined]
+        from sprigcast.render import software_gl
+
+        lookup = ctypes.WinDLL(software_gl.library()).wglGetProcAddress  # type: ignore[attr-defined]
         lookup.restype, lookup.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
         return [lookup]
     lookups = []
