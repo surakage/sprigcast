@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import threading
 import time
 from collections.abc import Callable
@@ -277,7 +278,7 @@ class Updater(QObject):
         super().__init__(window)
         self.window = window
         self.busy = busy
-        self.installed = (update.installed_dir() is not None) if installed is None else bool(installed)
+        self.installed = update.can_update() if installed is None else bool(installed)
         self.pending: Path | None = None  # a checked installer that runs when SprigCast closes
         self.restart = False
         self._checking = False
@@ -461,13 +462,23 @@ class Updater(QObject):
                                                                                          release.installer_size),
                                      cancelled=lambda: self._cancel)
             problem = update.verify(target, actual, expected) or ""
+            if not problem and not update.windows():  # the Mac's or Linux's app: unpacked and checked now
+                from sprigcast import update_unix
+
+                staged = update_unix.unpack(target, folder)
+                problem = update_unix.signature_problem(staged) or ""
+                target.unlink(missing_ok=True)
+                target = staged
         except InterruptedError:
             return
         except Exception as exc:  # noqa: BLE001
             log.warning("update download failed: %s", exc)
             problem = update.trouble(exc, fallback="The download didn't finish.")
         if problem:
-            target.unlink(missing_ok=True)
+            if target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+            else:
+                target.unlink(missing_ok=True)
         self.downloaded.emit(str(target), problem)
 
     def _on_progress(self, done: int, total: int) -> None:

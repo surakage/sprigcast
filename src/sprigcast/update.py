@@ -50,6 +50,11 @@ _VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 SIGNATURE_OK = frozenset({"Valid", "NotSigned"})
 
 
+def windows() -> bool:
+    """Updates through Setup (Windows), or through the Mac's or Linux's own download (update_unix)."""
+    return sys.platform == "win32"
+
+
 def parse_version(text: str) -> tuple[int, int, int] | None:
     """'v0.2.1' or '0.2.1' -> (0, 2, 1). Anything else (such as '0.3.0-beta') -> None."""
     match = _VERSION.match(text.strip())
@@ -146,7 +151,12 @@ def release_from_json(data: dict, tests: bool = False) -> Release | None:
     else:
         version = tag.removeprefix("v")
     assets = {a.get("name"): a for a in data.get("assets", []) if isinstance(a, dict)}
-    setup, hashes = _setup_asset(assets, version), assets.get(HASHES_NAME)
+    if windows():
+        setup, hashes = _setup_asset(assets, version), assets.get(HASHES_NAME)
+    else:  # the Mac's or Linux's own download, for this chip (update_unix)
+        from sprigcast import update_unix
+
+        setup, hashes = assets.get(update_unix.archive_name(version)), assets.get(update_unix.hashes_name())
     if not setup or not hashes:
         return None
     name = str(setup.get("name", ""))
@@ -381,14 +391,32 @@ def installer_command(installer: Path, pid: int, restart: bool) -> list[str]:
             "-Command", script]
 
 
+def can_update(executable: str | None = None) -> bool:
+    """Whether this copy can update itself: one Setup installed on Windows, or the Mac app or Linux download where
+    SprigCast may put a new one (update_unix). A copy run from source gets the download page instead."""
+    if windows():
+        return installed_dir(executable) is not None
+    from sprigcast import update_unix
+
+    return update_unix.can_replace(update_unix.app_dir(executable))
+
+
 def launch_installer(installer: Path, pid: int, restart: bool) -> None:
-    """Start installer_command so it outlives SprigCast.
+    """On a Mac or Linux, `installer` is the checked, unpacked new app (update_unix.launch).
+
+    Start installer_command so it outlives SprigCast.
 
     Out of SprigCast's job (when it runs in one: started from some launchers, terminals or a crash watcher, every
     process in the job ends with it), as clear_data's helper does. Tester PC 2026-11-27: the helper was started,
     SprigCast closed, and Setup never ran. A hidden console (CREATE_NO_WINDOW) rather than none at all
     (DETACHED_PROCESS): PowerShell is a console program, and without a console it can end before it starts work.
     """
+    if not windows():
+        from sprigcast import update_unix
+
+        folder = next((p.parent for p in installer.parents if p.name == update_unix.STAGED), installer.parent)
+        update_unix.launch(installer, pid, restart, folder / HELPER_LOG)
+        return
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
     command = installer_command(installer, pid, restart)

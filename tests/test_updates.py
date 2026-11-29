@@ -10,6 +10,12 @@ import pytest
 
 from sprigcast import __version__, update
 
+
+@pytest.fixture(autouse=True)
+def _windows_releases(monkeypatch):
+    """These read Windows' Setup from each release (Mac and Linux downloads: test_update_unix.py)."""
+    monkeypatch.setattr(update, "windows", lambda: True)
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 SETUP = b"pretend installer " * 1000
