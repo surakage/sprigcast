@@ -925,6 +925,10 @@ class MainWindow(QMainWindow):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         scroll.setWidget(self.live_transitions)
+        # As wide as the panel needs (it scrolls only up and down): with Linux's wider fonts the card squeezed it
+        # and Fade and the Duration box ran past the card's edge (Ubuntu test PC, build 23, row 96).
+        scroll.setMinimumWidth(self.live_transitions.minimumSizeHint().width()
+                               + scroll.verticalScrollBar().sizeHint().width())
         card.layout().addWidget(scroll, 1)
 
     def _show_transition_chip(self) -> None:

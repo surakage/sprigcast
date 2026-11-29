@@ -1452,9 +1452,21 @@ class ChatPanel(QWidget):
         hint.setStyleSheet(f"color: {theme.MUTED}")
         layout.addWidget(title)
         layout.addWidget(hint)
-        row = self._buttons(("Add channels", GO_STYLE, self.ask_names), ("Paste a link", CHIP_STYLE, self.ask_link))
-        row.addStretch(1)
-        layout.addLayout(row)
+        # Side by side, or one under the other when the chat is too narrow for both (Spanish with Linux's fonts).
+        from sprigcast.app.wrap_row import WrapRow
+
+        row = WrapRow(8)
+        row.box.addStretch(1)
+        for text, style, slot in (("Add channels", GO_STYLE, self.ask_names), ("Paste a link", CHIP_STYLE, self.ask_link)):
+            button = QPushButton(tr(text))
+            button.setStyleSheet(style)
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(slot)
+            row.box.addWidget(button, 0, Qt.AlignmentFlag.AlignCenter)
+        row.box.addStretch(1)
+        layout.addWidget(row)
         layout.addStretch(2)
         return page
 
