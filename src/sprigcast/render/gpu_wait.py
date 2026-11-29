@@ -39,6 +39,13 @@ def _proc_address():
         lookup = ctypes.WinDLL(software_gl.library()).wglGetProcAddress  # type: ignore[attr-defined]
         lookup.restype, lookup.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
         return [lookup]
+    if sys.platform == "darwin":
+        from sprigcast.render.gl_unlocked import mac_lookup
+
+        try:
+            return [mac_lookup()]
+        except OSError:
+            return []
     lookups = []
     for library, name in (("libEGL.so.1", "eglGetProcAddress"), ("libGL.so.1", "glXGetProcAddressARB")):
         try:

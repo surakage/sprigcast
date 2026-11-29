@@ -122,7 +122,21 @@ def list_audio_devices(loopback: bool, rescan: bool = True) -> list[AudioDevice]
 
     Desktop sound is every output device ("what you hear"), plus a mixer app's mixes, which Windows
     lists as recording devices (Wave Link Stream...). Mixer app devices come first.
-    rescan=False reuses the last scan: a rescan restarts PortAudio (a few hundred ms on Windows)."""
+    rescan=False reuses the last scan: a rescan restarts PortAudio (a few hundred ms on Windows).
+
+    On a Mac the microphones come from AVFoundation (sources/avfoundation.py); desktop sound isn't there yet."""
+    import sys
+
+    if sys.platform == "darwin":
+        if loopback:
+            return []
+        from sprigcast.sources import avfoundation
+
+        try:
+            return [AudioDevice(name, False) for _i, name in avfoundation.list_devices(fresh=rescan)[1]]
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not list microphones: %s", exc)
+            return []
     try:
         pa_mod = _pyaudio()
     except RuntimeError:
@@ -303,6 +317,11 @@ class _WasapiSource(Source):
         return fallback
 
     def _run(self) -> None:
+        import sys
+
+        if sys.platform == "darwin" and not self.loopback:
+            self._run_mac()
+            return
         try:
             pa_mod = _pyaudio()
         except RuntimeError as exc:
@@ -368,6 +387,51 @@ class _WasapiSource(Source):
                         except Exception:
                             pass
                         PortAudio.closed()
+            if not (self._stop.is_set() or self._restart.is_set()):
+                self._restart.wait(RETRY_SECONDS)
+
+    def _run_mac(self) -> None:
+        """A Mac microphone through FFmpeg's AVFoundation input: its sound turned into 48 kHz stereo float as it
+        comes, into the same buffer the mixer reads. "Default" is the mic chosen in System Settings."""
+        import av
+
+        from sprigcast.sources import avfoundation
+
+        failed_with = None
+        while not self._stop.is_set():
+            self._restart.clear()
+            wanted = str(self.settings.get("device", DEFAULT))
+            container = avfoundation.open_microphone("default" if wanted == DEFAULT else wanted)
+            if container is None:
+                reason = "microphone not available: allow SprigCast in System Settings, Privacy & Security, Microphone"
+                if reason != failed_with:
+                    failed_with = reason
+                    log.info("%s: %s (trying again every %g s; said once)", self.id, reason, RETRY_SECONDS)
+                self.status = reason
+                self._restart.wait(RETRY_SECONDS)
+                continue
+            failed_with = None
+            # Its own channels kept, then made stereo as on Windows (to_stereo): FFmpeg's mono to stereo is 3 dB
+            # quieter, so a Mac mic would read lower than the same mic on Windows.
+            resampler = av.AudioResampler(format="flt", rate=SAMPLE_RATE)
+            self.status = f"capturing {'the default microphone' if wanted == DEFAULT else wanted}"
+            try:
+                stream = container.streams.audio[0]
+                for packet in container.demux(stream):
+                    if self._stop.is_set() or self._restart.is_set():
+                        break
+                    for frame in packet.decode():
+                        for out in resampler.resample(frame):
+                            channels = max(1, len(out.layout.channels))
+                            samples = to_stereo(out.to_ndarray().reshape(-1, channels))  # packed: L R L R ...
+                            self.ring.write(np.ascontiguousarray(samples, dtype=np.float32))
+                else:
+                    self.status = "device lost, retrying"
+            except Exception as exc:  # noqa: BLE001 (unplugged, taken away, ...)
+                log.info("%s: microphone stopped: %s", self.id, exc)
+                self.status = "device lost, retrying"
+            finally:
+                container.close()
             if not (self._stop.is_set() or self._restart.is_set()):
                 self._restart.wait(RETRY_SECONDS)
 
