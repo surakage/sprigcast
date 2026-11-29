@@ -389,12 +389,27 @@ def source_text(key: str) -> str:
         path = Path(__file__).with_name("shaders") / f"{key[5:]}.shader"
     else:
         path = Path(key)
+    import stat
+
     try:
-        if path.stat().st_size > MAX_BYTES:
+        info = path.stat()
+        # A device or a pipe says it is 0 bytes long and never ends: /dev/zero filled the memory until the
+        # system ended SprigCast (Dew's row 97, 2026-11-28). Only a real file is read, and never past the limit,
+        # so one that grows after the look at its size can't either.
+        if not stat.S_ISREG(info.st_mode):
+            raise ShaderError("That isn't a shader file.")
+        if info.st_size > MAX_BYTES:
             raise ShaderError("That file is too big to be a shader.")
-        return path.read_text(encoding="utf-8", errors="replace")
+        with open(path, "rb") as file:
+            data = file.read(MAX_BYTES + 1)
     except OSError as exc:
         raise ShaderError(f"Can't open that file: {exc.strerror or exc}") from None
+    if len(data) > MAX_BYTES:
+        raise ShaderError("That file is too big to be a shader.")
+    for mark, encoding in ((b"\xef\xbb\xbf", "utf-8-sig"), (b"\xff\xfe", "utf-16"), (b"\xfe\xff", "utf-16")):
+        if data.startswith(mark):  # Notepad's "Unicode" is UTF-16: told by the mark it starts with
+            return data.decode(encoding, errors="replace")
+    return data.decode("utf-8", errors="replace")
 
 
 def load(key: str) -> tuple[Shader | None, str]:
