@@ -498,8 +498,12 @@ var
 begin
   Result := True;
   DeleteData := False;
-  if UninstallSilent then
+  if UninstallSilent then begin
+    // A quiet uninstall keeps everything unless told otherwise: /DELETEEVERYTHING is the box ticked (admins, and
+    // the installer check on GitHub's Windows runner).
+    DeleteData := Pos('/DELETEEVERYTHING', Uppercase(GetCmdTail)) > 0;
     exit;
+  end;
   Form := CreateCustomForm(ScaleX(440), ScaleY(190), False, True);
   try
     Form.Caption := 'Uninstall SprigCast';
