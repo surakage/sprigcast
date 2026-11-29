@@ -1,0 +1,25 @@
+"""Tilt: lean a picture back, turn it sideways or roll it, in real depth.
+
+Add Tilt in a source's Filters window (or on one thing in a bloom). Tilt leans the top away or toward you, Turn
+swings a side away like a door, Roll turns it flat like a wheel, and Depth says how strong the near-and-far
+look is (0 = none). Spin keeps it turning by itself, that many turns a second.
+
+A camera leaned a little with a Shape and a Shadow reads as a card standing in the scene.
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+from sprigcast.core.filters import Field, register_filter
+
+PLUGIN = {"id": "tilt", "name": "Tilt", "version": 1, "adds": "Effect",
+          "about": "Lean, turn and roll a picture in real depth, or keep it turning by itself."}
+
+register_filter("tilt", "Tilt", "video", [
+    Field("tilt", "Tilt", 0.0, -180.0, 180.0, 1.0, "°"),
+    Field("turn", "Turn", 25.0, -180.0, 180.0, 1.0, "°"),
+    Field("roll", "Roll", 0.0, -180.0, 180.0, 1.0, "°"),
+    Field("depth", "Depth", 50.0, 0.0, 100.0, 1.0),
+    Field("spin", "Spin", 0.0, -2.0, 2.0, 0.05, " turns/s"),
+])(None)
