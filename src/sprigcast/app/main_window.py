@@ -445,7 +445,8 @@ RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time
 def _with_draft(window, collection):
     """A pop-up's preview: the leaf it is drawing rides along to the engine, never in the garden itself
     (app/source_preview.py)."""
-    collection.with_overlay()  # the Overlay rides along the same way: on top of every bloom, only for the engine
+    if collection is not None:  # (nothing to send: passed on as it came, as before)
+        collection.with_overlay()  # the Overlay rides along the same way: on top of every bloom, only for the engine
     draft = getattr(window, "_draft_leaf", None)
     if draft is None:
         return collection
