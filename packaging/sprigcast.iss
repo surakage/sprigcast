@@ -58,6 +58,16 @@ DisableReadyPage=yes
 
 [Messages]
 SetupWindowTitle=%1 Setup
+; The install-mode question Setup asks first on a PC without SprigCast (PrivilegesRequiredOverridesAllowed=dialog):
+; Inno's own small window, in our words (Dew's pictures 2026-11-29). An update keeps the mode it was installed with.
+PrivilegesRequiredOverrideTitle=Install SprigCast
+PrivilegesRequiredOverrideInstruction=Who uses SprigCast on this PC?
+PrivilegesRequiredOverrideText1=Install it just for you, or for everyone who signs in here. Everyone needs an administrator's OK.
+PrivilegesRequiredOverrideText2=Install it just for you, or for everyone who signs in here. Everyone needs an administrator's OK.
+PrivilegesRequiredOverrideAllUsers=&Everyone (Program Files)
+PrivilegesRequiredOverrideAllUsersRecommended=&Everyone (Program Files)
+PrivilegesRequiredOverrideCurrentUser=Just for &me
+PrivilegesRequiredOverrideCurrentUserRecommended=Just for &me (recommended)
 WelcomeLabel1=Welcome to SprigCast
 WelcomeLabel2=A light, open-source studio for streaming and recording, with horizontal and vertical canvases at once.%n%n{#AppShown}
 WizardSelectDir=Install location
