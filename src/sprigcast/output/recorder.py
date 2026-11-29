@@ -16,6 +16,7 @@ import logging
 import math
 import os
 import queue
+import sys
 import threading
 import time
 from datetime import datetime
@@ -316,18 +317,20 @@ def _try_encoder(codec_name: str, hwaccel=None, options: dict[str, str] | None =
         return False
 
 
-# Graphics-card encoders, best first. NVIDIA, then AMD, then Intel, then whatever Windows itself offers
-# (Media Foundation reaches the same chips through the vendor's driver, a little less tunable).
-HARDWARE_CODECS = ("h264_nvenc", "h264_amf", "h264_qsv", "h264_mf")
+# Graphics-card encoders, best first. NVIDIA, then AMD, then Intel, then whatever the system itself offers: Windows'
+# Media Foundation (the same chips through the vendor's driver, a little less tunable) or a Mac's VideoToolbox
+# (Apple's own encoder; before it, every Mac encoded on the CPU: user 2026-11-29, "carry what OBS uses").
+HARDWARE_CODECS = ("h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "h264_videotoolbox")
 CODEC_LABELS = {
     "h264_nvenc": "NVIDIA NVENC (GPU)",
     "h264_amf": "AMD AMF (GPU)",
     "h264_qsv": "Intel Quick Sync (GPU)",
     "h264_mf": "Windows Media Foundation (GPU)",
+    "h264_videotoolbox": "Apple VideoToolbox (GPU)",
     "libx264": "x264 (CPU, no GPU encoder found)",
 }
 CODEC_SHORT = {"h264_nvenc": "NVENC", "h264_amf": "AMF", "h264_qsv": "Quick Sync", "h264_mf": "Media Foundation",
-               "libx264": "x264 (CPU)"}
+               "h264_videotoolbox": "VideoToolbox", "libx264": "x264 (CPU)"}
 # Every encoder Settings → Stream → Quality can offer, grouped by chip. H.264 works everywhere; HEVC and AV1 make smaller
 # files for the same quality and are offered for recordings and clips (most streaming sites want H.264).
 ENCODER_FAMILIES = {
@@ -335,12 +338,14 @@ ENCODER_FAMILIES = {
     "amf": ("h264_amf", "hevc_amf", "av1_amf"),
     "qsv": ("h264_qsv", "hevc_qsv", "av1_qsv"),
     "mf": ("h264_mf",),
+    "videotoolbox": ("h264_videotoolbox", "hevc_videotoolbox"),
 }
 ENCODER_NAMES = {
     "h264_nvenc": "NVIDIA NVENC H.264", "hevc_nvenc": "NVIDIA NVENC HEVC (H.265)", "av1_nvenc": "NVIDIA NVENC AV1",
     "h264_amf": "AMD AMF H.264", "hevc_amf": "AMD AMF HEVC (H.265)", "av1_amf": "AMD AMF AV1",
     "h264_qsv": "Intel Quick Sync H.264", "hevc_qsv": "Intel Quick Sync HEVC (H.265)", "av1_qsv": "Intel Quick Sync AV1",
     "h264_mf": "Windows Media Foundation H.264",
+    "h264_videotoolbox": "Apple VideoToolbox H.264", "hevc_videotoolbox": "Apple VideoToolbox HEVC (H.265)",
     "libx264": "x264 (CPU)",
 }
 X264_PRESET_NAMES = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow")
@@ -348,7 +353,7 @@ X264_TUNES = ("", "film", "animation", "grain", "stillimage", "zerolatency")
 
 
 def family(codec: str) -> str:
-    """"nvenc", "amf", "qsv", "mf" or "x264"."""
+    """"nvenc", "amf", "qsv", "mf", "videotoolbox" or "x264"."""
     return "x264" if codec == "libx264" else codec.rsplit("_", 1)[-1]
 
 
@@ -364,15 +369,28 @@ def encoder_choices(streaming: bool) -> list[str]:
     found = family(pick_codec())
     codecs = list(ENCODER_FAMILIES.get(found, ()))
     if streaming:
-        codecs = [c for c in codecs if is_h264(c)]
+        codecs = [c for c in codecs if is_h264(c) and streams_here(c)]
     return codecs + ["libx264"]
+
+
+def apple_silicon() -> bool:
+    import platform
+
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
+def streams_here(codec: str) -> bool:
+    """An Intel Mac's VideoToolbox has no steady (CBR) bitrate, which streaming sites want: it records, and x264
+    streams there, as other streaming apps do. Every other encoder can stream."""
+    return family(codec) != "videotoolbox" or apple_silicon()
 
 
 def resolve_codec(enc=None, streaming: bool = False) -> str:
     """The encoder a stream or recording uses: the one picked in Settings if it works here, else the best one."""
     wanted = getattr(enc, "encoder", "auto") or "auto"
-    if wanted == "auto" or (streaming and not is_h264(wanted)):
-        return pick_codec()
+    if wanted == "auto" or (streaming and not (is_h264(wanted) and streams_here(wanted))):
+        picked = pick_codec()
+        return picked if not streaming or streams_here(picked) else "libx264"
     if wanted in ENCODER_NAMES and encoder_works(wanted):
         return wanted
     log.info("%s isn't available here: using %s", wanted, codec_label(pick_codec()))
@@ -448,6 +466,8 @@ def draws_only() -> bool:
 
 
 def codec_label(codec: str) -> str:
+    if codec == "libx264" and _picked is not None and not streams_here(_picked):
+        return "x264 (CPU, streams on this Mac)"  # an Intel Mac: Apple's encoder records only (streams_here)
     if codec == "libx264" and _picked not in (None, "libx264"):
         return "x264 (CPU, picked in Settings)"  # a graphics-card encoder was found here (tester, 2026-11-22)
     if codec == "libx264" and _draws_only:
@@ -458,7 +478,7 @@ def codec_label(codec: str) -> str:
 def codec_short(codec: str) -> str:
     if codec in CODEC_SHORT:
         return CODEC_SHORT[codec]
-    fam = {"nvenc": "NVENC", "amf": "AMF", "qsv": "Quick Sync"}.get(family(codec), codec)
+    fam = {"nvenc": "NVENC", "amf": "AMF", "qsv": "Quick Sync", "videotoolbox": "VideoToolbox"}.get(family(codec), codec)
     fmt = "HEVC" if codec.startswith("hevc") else "AV1" if codec.startswith("av1") else ""
     return f"{fam} {fmt}".strip()
 
@@ -544,12 +564,25 @@ def _mf_options(enc, k: int) -> dict[str, str]:
     return opts
 
 
+def _videotoolbox_options(codec: str, enc, k: int) -> dict[str, str]:
+    """Apple's encoder: on the graphics chip only (no quiet CPU fallback inside it: SprigCast's own x264 takes over
+    if it fails), each frame handed back as soon as it's done. CBR needs Apple Silicon (streams_here)."""
+    opts = {"realtime": "1", "allow_sw": "0", "prio_speed": "1" if enc.preset in ("p1", "p2", "p3") else "0"}
+    if codec == "h264_videotoolbox":
+        opts["profile"] = enc.profile if enc.profile in ("baseline", "main", "high") else "high"
+    if enc.rate_control == "cbr" and apple_silicon():
+        opts["constant_bit_rate"] = "1"
+    elif enc.rate_control != "cqp":
+        opts.update(maxrate=f"{int(k * 1.5)}k", bufsize=f"{k * 2}k")
+    return opts
+
+
 def rate_limits(codec: str, enc, bitrate_kbps: int) -> tuple[int, int]:
     """(max rate, buffer size) in kbps that video_options() sets for this bitrate; (0, 0) when none."""
     k = bitrate_kbps
     if enc.rate_control == "cbr":
         return k, k
-    if enc.rate_control == "vbr" and family(codec) in ("nvenc", "amf", "qsv"):
+    if enc.rate_control == "vbr" and family(codec) in ("nvenc", "amf", "qsv", "videotoolbox"):
         return int(k * 1.5), k * 2
     return 0, 0
 
@@ -616,6 +649,8 @@ def video_options(codec: str, enc, bitrate_kbps: int, hrd: bool = True) -> dict[
         return opts
     if codec == "h264_mf":
         return _mf_options(enc, k)
+    if family(codec) == "videotoolbox":
+        return _videotoolbox_options(codec, enc, k)
     preset = getattr(enc, "x264_preset", "") or X264_PRESETS.get(enc.preset, "veryfast")
     opts = {"preset": preset if preset in X264_PRESET_NAMES else "veryfast", "profile": enc.profile}
     tune = getattr(enc, "x264_tune", "")

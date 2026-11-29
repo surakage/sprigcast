@@ -46,3 +46,24 @@ def test_resolve_codec_falls_back(monkeypatch):
     assert recorder.encoder_choices(streaming=True) == ["h264_nvenc", "libx264"]
     assert recorder.encoder_choices(streaming=False) == ["h264_nvenc", "hevc_nvenc", "av1_nvenc", "libx264"]
     assert recorder.codec_short("hevc_nvenc") == "NVENC HEVC" and recorder.codec_label("av1_amf") == "AMD AMF AV1"
+
+
+def test_a_mac_uses_videotoolbox_and_an_intel_mac_streams_with_x264(monkeypatch):
+    """Macs encode on Apple's own chip, as other streaming apps do (user 2026-11-29). An Intel Mac's VideoToolbox
+    has no steady bitrate, so it records there and x264 streams."""
+    from sprigcast.core.scene import EncoderSettings
+
+    monkeypatch.setattr(recorder, "pick_codec", lambda: "h264_videotoolbox")
+    monkeypatch.setattr(recorder, "encoder_works", lambda c: c in ("h264_videotoolbox", "hevc_videotoolbox", "libx264"))
+    monkeypatch.setattr(recorder, "apple_silicon", lambda: True)
+    assert recorder.encoder_choices(streaming=False) == ["h264_videotoolbox", "hevc_videotoolbox", "libx264"]
+    assert recorder.encoder_choices(streaming=True) == ["h264_videotoolbox", "libx264"]
+    assert recorder.resolve_codec(EncoderSettings(), streaming=True) == "h264_videotoolbox"
+    opts = recorder.video_options("h264_videotoolbox", EncoderSettings(rate_control="cbr"), 6000)
+    assert opts["constant_bit_rate"] == "1" and opts["allow_sw"] == "0" and opts["realtime"] == "1"
+    monkeypatch.setattr(recorder, "apple_silicon", lambda: False)  # an Intel Mac
+    assert recorder.encoder_choices(streaming=True) == ["libx264"]
+    assert recorder.resolve_codec(EncoderSettings(), streaming=True) == "libx264"
+    assert recorder.resolve_codec(EncoderSettings(), streaming=False) == "h264_videotoolbox"
+    assert "constant_bit_rate" not in recorder.video_options("h264_videotoolbox", EncoderSettings(rate_control="cbr"), 6000)
+    assert recorder.codec_short("hevc_videotoolbox") == "VideoToolbox HEVC"

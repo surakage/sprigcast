@@ -2753,5 +2753,6 @@
  "●  Connected": "●  Connecté",
  "✓   {label}:  {result}": "✓   {label} :  {result}",
  "✓ Added": "✓ Ajouté",
- "✓ Opened": "✓ Ouvert"
+ "✓ Opened": "✓ Ouvert",
+ "x264 (CPU, streams on this Mac)": "x264 (processeur, diffuse sur ce Mac)"
 }
