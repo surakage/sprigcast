@@ -64,11 +64,19 @@ while IFS= read -r -d '' b; do
   bundles=$((bundles + 1))
 done < <(deepest_first bundles)
 echo "signed $bundles bundles"
+# 3. Helper programs next to the launcher in Contents/MacOS (the desktop sound helper): each runs as its own
+#    process, so each gets the hardened runtime and its own signature before the app's.
+main="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+for helper in "$app/Contents/MacOS/"*; do
+  [ -f "$helper" ] && [ "$(basename "$helper")" != "$main" ] || continue
+  "${sign[@]}" "$helper" >/dev/null
+  echo "signed helper $(basename "$helper")"
+done
 "${sign[@]}" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 echo "signed $app as $identity"
 
-# 3. Notarize and staple, so the first open works even offline. Apple usually answers in minutes, but a new
+# 4. Notarize and staple, so the first open works even offline. Apple usually answers in minutes, but a new
 #    developer account's first submissions can take hours: after NOTARY_WAIT_MINUTES (20) the download ships
 #    signed but not stapled. Gatekeeper then asks Apple online, which passes once Apple has finished.
 if [ -n "${NOTARY_KEY_FILE:-}" ] && [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_ISSUER:-}" ]; then
