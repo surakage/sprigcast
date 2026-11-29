@@ -21,17 +21,18 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
-    QColorDialog,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
+    QSlider,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -44,6 +45,8 @@ from sprigcast.app.card import section as card_section
 from sprigcast.core import style
 
 log = logging.getLogger(__name__)
+
+LOOKS_ACROSS = 3  # ready-made looks a row
 
 
 PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
@@ -155,10 +158,16 @@ def _name(text: str) -> QLabel:
 
 class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
-                 cls: type | None = None, collection: Any = None):
+                 cls: type | None = None, collection: Any = None, grab: Any = None):
+        """A source class may also give: `ranges` {key: (least, most, step, suffix)} for a slider beside the number,
+        `looks` {name: settings} for ready-made choices to start from, and `preview = True` for a live Preview
+        card (grab: its pictures, app/source_preview.py DraftGrab; None for no preview)."""
         super().__init__(title, parent, width=560)
         self.setStyleSheet(FORM_STYLE)
         self.collection = collection
+        self.ranges: dict[str, tuple] = dict(getattr(cls, "ranges", None) or {})
+        self.looks: dict[str, dict] = dict(getattr(cls, "looks", None) or {})
+        self._kept = {k: v for k, v in settings.items() if k not in defaults}  # what the form doesn't show
         self.choices: dict[str, Any] = dict(getattr(cls, "choices", None) or {})
         self.secrets: dict[str, str] = dict(getattr(cls, "secrets", None) or {})
         self.placeholders: dict[str, str] = dict(getattr(cls, "placeholders", None) or {})  # shown when empty
@@ -232,11 +241,41 @@ class SettingsDialog(CardDialog):
             tip.setWordWrap(True)
             tip.setStyleSheet(f"color: {theme.MUTED}")
             form.addRow("", tip)
+        if self.looks:
+            self._add_looks()
         self.ok = self.add_buttons("Save")
+        if grab is not None and getattr(cls, "preview", False):
+            from sprigcast.app.source_preview import add_preview
+
+            add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
         text = self.fields.get("text")
         if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
             text.selectAll()
             text.setFocus()
+
+    def _add_looks(self) -> None:
+        """Ready-made choices on a card of their own, above the settings: a click fills the form in."""
+        from sprigcast.app.card import section
+
+        frame, box = section("Looks")
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        self.look_buttons: dict[str, QPushButton] = {}
+        for i, (name, values) in enumerate(self.looks.items()):
+            button = QPushButton(name)
+            button.setStyleSheet(theme.button_style(15, "6px 10px"))
+            button.setAutoDefault(False)  # Enter means Save
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _=False, v=values: self._use_look(v))
+            self.look_buttons[name] = button
+            grid.addWidget(button, i // LOOKS_ACROSS, i % LOOKS_ACROSS)  # even columns: never wider than the card
+        box.addLayout(grid)
+        self.body.insertWidget(1, frame)  # under the heading
+
+    def _use_look(self, values: dict) -> None:
+        for key, value in values.items():
+            if key in self.fields:
+                self._set(key, value)
 
     def _check_look(self) -> None:
         """Name the custom look lines that are skipped (they fall back to the plugin's own look)."""
@@ -321,6 +360,32 @@ class SettingsDialog(CardDialog):
             box.setChecked(bool(value))
             self.fields[key] = box
             return box
+        if isinstance(default, int) and key in self.ranges:  # a slider to drag, the number beside it to type
+            least, most, step, suffix = self.ranges[key]
+            box = QSpinBox()
+            box.setRange(int(least), int(most))
+            box.setSingleStep(int(step))
+            box.setSuffix(suffix)
+            box.setFixedWidth(104)
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(int(least), int(most))
+            slider.setSingleStep(int(step))
+            slider.setAccessibleName(_label(key))
+            try:
+                box.setValue(int(value))
+            except (TypeError, ValueError):
+                box.setValue(int(default))
+            slider.setValue(box.value())
+            slider.valueChanged.connect(box.setValue)
+            box.valueChanged.connect(slider.setValue)
+            self.fields[key] = box
+            row = QWidget()
+            layout = QHBoxLayout(row)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(12)
+            layout.addWidget(slider, 1)
+            layout.addWidget(box)
+            return row
         if isinstance(default, int):
             box = QSpinBox()
             box.setRange(-100000, 100000)
@@ -347,7 +412,7 @@ class SettingsDialog(CardDialog):
             edit.setPlaceholderText(self.placeholders[key])
         self.fields[key] = edit
         if key.endswith("color"):
-            return self._with_button(edit, "Pick…", lambda: self._pick_color(edit))
+            return self._color_row(edit, optional=default == "")
         if key in ("file", "path"):
             return self._with_button(edit, "Browse…", lambda: self._pick_file(edit))
         if key.endswith("_picture"):
@@ -370,11 +435,36 @@ class SettingsDialog(CardDialog):
         layout.addWidget(button)
         return row
 
+    def _color_row(self, edit: QLineEdit, optional: bool = False) -> QWidget:
+        """A color: its swatch (click to pick), its code to type or paste, and Clear when it may be left empty."""
+        from sprigcast.app.color_picker import Swatch, color_of
+
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        swatch = Swatch(edit.text(), 34, width=56)
+        swatch.setToolTip("Pick a color")
+        swatch.clicked.connect(lambda: self._pick_color(edit))
+        edit.textChanged.connect(lambda text: swatch.show_color(color_of(text) if text.strip() else QColor()))
+        swatch.show_color(color_of(edit.text()) if edit.text().strip() else QColor())
+        layout.addWidget(swatch)
+        layout.addWidget(edit, 1)
+        if optional:
+            clear = QPushButton("Clear")
+            clear.setStyleSheet(theme.button_style(16, "7px 14px"))
+            clear.setAutoDefault(False)
+            clear.clicked.connect(edit.clear)
+            layout.addWidget(clear)
+        return row
+
     def _pick_color(self, edit: QLineEdit) -> None:
-        current = QColor(edit.text()[:7]) if edit.text().startswith("#") else QColor("white")
-        color = QColorDialog.getColor(current, self, "Color", QColorDialog.ColorDialogOption.ShowAlphaChannel)
+        from sprigcast.app.color_picker import color_of, hex_of, pick_color
+
+        current = color_of(edit.text())
+        color = pick_color(current if current.isValid() else "#ffffff", self, "Color")
         if color.isValid():
-            edit.setText("#{:02x}{:02x}{:02x}{:02x}".format(color.red(), color.green(), color.blue(), color.alpha()))
+            edit.setText(hex_of(color))
 
     def _pick_file(self, edit: QLineEdit, types: str = "") -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Choose file", edit.text(), types)

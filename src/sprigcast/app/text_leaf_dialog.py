@@ -31,7 +31,6 @@ from typing import Any
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import (
-    QColorDialog,
     QComboBox,
     QCompleter,
     QFileDialog,
@@ -164,7 +163,9 @@ class Swatch(QPushButton):
         self.update()
 
     def _pick(self) -> None:
-        picked = QColorDialog.getColor(self.color, self, "Color", QColorDialog.ColorDialogOption.ShowAlphaChannel)
+        from sprigcast.app.color_picker import pick_color
+
+        picked = pick_color(self.color, self, "Color")
         if picked.isValid():
             self.color = picked
             self._show()

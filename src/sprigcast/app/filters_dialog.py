@@ -31,7 +31,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QCheckBox,
-    QColorDialog,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -214,7 +213,9 @@ class FilterForm(QWidget):
                 button.setStyleSheet(f"background: {text[:7]}; color: {fg}; padding: 4px;")
 
             def pick() -> None:
-                color = QColorDialog.getColor(QColor(str(button.property("color"))[:7]), self, f.label)
+                from sprigcast.app.color_picker import pick_color
+
+                color = pick_color(str(button.property("color"))[:7], self, f.label, alpha=False)
                 if color.isValid():
                     show(color.name())
                     self.changed.emit()
