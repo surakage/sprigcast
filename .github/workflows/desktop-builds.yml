@@ -45,7 +45,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri libopengl0 libxkbcommon0 \
             libdbus-1-3 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2 libfontconfig1 \
-            libxcb-cursor0 libpulse0
+            libxcb-cursor0 libpulse0 libva2 libva-drm2 libdrm2
       # Mac signing (packaging/macos_sign.sh): the Developer ID certificate goes into a keychain of its own for
       # this run only. Without the repository's secrets (or from a fork) the app is signed ad hoc, as before.
       # Every Mac build is signed; only test builds (tester_tag) are sent to Apple for notarizing.
@@ -99,6 +99,10 @@ jobs:
           echo "LAUNCHER=$launcher" >> "$GITHUB_ENV"
           "$python" -c "import sprigcast, av, moderngl, PySide6.QtWidgets, numpy, cv2, keyring; print('imports OK', sprigcast.build_label())"
           "$python" -c "from PySide6 import QtCore, QtGui, QtWidgets, QtNetwork, QtSvg, QtWebChannel, QtWebSockets, QtWebEngineCore, QtWebEngineWidgets; print('Qt modules OK')"
+      - name: Graphics-card encoders (Linux, VA-API wheel)
+        if: matrix.system == 'linux'
+        run: |
+          "$LAUNCHER" --python -c "import av; have = set(av.codecs_available); need = {'h264_vaapi', 'hevc_vaapi', 'libx264'}; print('av', av.__version__, 'encoders:', sorted(need & have)); assert need <= have, sorted(need - have)"
       - name: Start SprigCast for 60 seconds with a video playing
         timeout-minutes: 8
         env:
@@ -121,6 +125,14 @@ jobs:
           print("report holds:", names)
           assert names, "the report is empty"
           PY
+      # Last, since it takes libva off the runner: on a PC with no libva, the launcher's fallback copy is used.
+      - name: With no libva on the PC, av loads from the download's own copy (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get remove -y libva2 libva-drm2 >/dev/null
+          if ldconfig -p | grep -q 'libva-drm.so.2'; then echo "libva is still installed" >&2; exit 1; fi
+          if "$PY" -c "import av" 2>/dev/null; then echo "av loaded with no libva: the fallback isn't being tested" >&2; exit 1; fi
+          "$LAUNCHER" --python -c "import av, os; print('av', av.__version__, 'loads with', os.environ['LD_LIBRARY_PATH'])"
       - name: Keep the logs of a start that failed
         if: failure()
         uses: actions/upload-artifact@v4
