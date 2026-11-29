@@ -451,7 +451,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: SprigCast-{linux,macos}
+          pattern: SprigCast-{linux,macos}-*
           merge-multiple: true
           path: others
       - name: Add the Linux and macOS downloads to the test pre-release
