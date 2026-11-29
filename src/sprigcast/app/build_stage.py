@@ -15,7 +15,7 @@ by accident: click it to swap. The main window builds the widgets that go in the
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -529,6 +529,7 @@ class InsideList(QListWidget):
     moved = Signal(int, int)  # from row, to row (rows are top-most first)
     sprig_dropped = Signal(str)  # a sprig dragged in from the library: its part id
     action_clicked = Signal(int, str)  # an icon at the end of a row: row (top-most first), "lock"/"settings"/"remove"
+    rename_asked = Signal(int)  # a slow second click on a picked row's name: rename it in place (row)
 
     def __init__(self):
         super().__init__()
@@ -545,9 +546,58 @@ class InsideList(QListWidget):
         handled = theme.view_activation(self, event)  # no repaint when a pop-up takes the focus
         return super().event(event) if handled is None else handled
 
+    def name_rect(self, row: int) -> QRect:
+        """Where a row's name is drawn (as InsideDelegate.paint places it): the rename box goes there."""
+        item = self.item(row)
+        if item is None:
+            return QRect()
+        rect = self.visualItemRect(item)
+        if rect.isEmpty():
+            return QRect()
+        kind = item.data(ROLE_KIND) or ("nested" if item.data(ROLE_SPRIG) else "")
+        x = rect.x() + EYE_W + (ICON + 10 if kind else 0)
+        right = rect.right() - (ACTION_W * len(ACTIONS) + 4) - 8
+        return QRect(x - 6, rect.y() + 4, max(40, right - x + 6), ROW_H - 8)
+
+    # A slow second click on the picked row's name renames it, as in a file browser (user 2026-11-28: a leaf's
+    # double-click still opens its settings). It waits out the double-click time, so a double-click never renames.
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        self._slow_click = None
+        picked = self.currentRow()
+        under = self.indexAt(event.position().toPoint()).row()
+        if (event.button() == Qt.MouseButton.LeftButton and event.modifiers() == Qt.KeyboardModifier.NoModifier
+                and picked >= 0 and under == picked and self.name_rect(picked).contains(event.position().toPoint())):
+            self._slow_click = picked
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._slow_click = None  # a drag, not a click
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        super().mouseReleaseEvent(event)
+        row = getattr(self, "_slow_click", None)
+        self._slow_click = None
+        if row is not None and row == self.currentRow():
+            from PySide6.QtWidgets import QApplication
+
+            self._rename_wait = row
+            QTimer.singleShot(QApplication.doubleClickInterval() + 60, self, self._slow_rename)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        self._rename_wait = None  # a double-click opens settings instead
+        super().mouseDoubleClickEvent(event)
+
+    def _slow_rename(self) -> None:
+        row, self._rename_wait = getattr(self, "_rename_wait", None), None
+        if row is not None and row == self.currentRow() and self.isVisible():
+            self.rename_asked.emit(row)
+
     def startDrag(self, actions) -> None:  # noqa: N802 (Qt naming)
         from sprigcast.app.drag import start_drag
 
+        self._slow_click = self._rename_wait = None
         start_drag(self, actions)  # not Qt's own: it held Python's lock for the whole drag (app/drag.py)
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802

@@ -17,7 +17,7 @@ draws it and filters it.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -260,6 +260,7 @@ class LibraryTree(QTreeWidget):
     dot_clicked = Signal(str, object)  # a folder's id and the global point under its dot: pick a colour
     let_go = Signal()  # the mouse button came up on the list (a click, not a drag)
     drag_ended = Signal()  # a drag that started on the list is over (dropped or called off)
+    rename_asked = Signal(object)  # a bloom or sprig row was double-clicked: rename it in place
 
     def __init__(self):
         super().__init__()
@@ -330,6 +331,36 @@ class LibraryTree(QTreeWidget):
         rect = self.visualItemRect(item)
         x = CARD_PAD + 4 + max(0, depth - 1) * INDENT + 10 + 16
         return QRectF(x - 5, rect.center().y() - 9.5, 19, 19)
+
+    def name_rect(self, item: QTreeWidgetItem) -> QRect:
+        """Where a row's name is drawn (as LibraryDelegate.paint places it): the rename box goes there."""
+        rect = self.visualItemRect(item)
+        if rect.isEmpty():
+            return QRect()
+        depth, parent = 0, item.parent()
+        while parent is not None:
+            depth, parent = depth + 1, parent.parent()
+        width = self.viewport().width() - 2 * CARD_PAD
+        x = CARD_PAD + 4 + max(0, depth - 1) * INDENT + 10
+        row = item.data(0, ROLE_ROW)
+        if row == "folder":
+            x += 16 + 17
+        elif row == "bloom":
+            x += SWATCH[0] + 10 if swatch_fits(width) else 0
+        else:
+            x += 26
+        right = CARD_PAD + width - 2 - 8
+        return QRect(int(x) - 6, rect.y() + 4, max(40, int(right - x) + 6), rect.height() - 8)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        """A bloom or sprig renames on a double-click (user 2026-11-28); a folder folds as on one click."""
+        item = self.itemAt(event.position().toPoint())
+        if (event.button() == Qt.MouseButton.LeftButton and item is not None
+                and item.data(0, ROLE_ROW) in ("bloom", "sprig")):
+            event.accept()
+            self.rename_asked.emit(item)
+            return
+        super().mouseDoubleClickEvent(event)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         self.holding = event.button() == Qt.MouseButton.LeftButton

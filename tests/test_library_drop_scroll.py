@@ -65,11 +65,20 @@ def test_f2_renames_the_picked_bloom_sprig_or_leaf(tmp_path, monkeypatch):
     tree.setFocus()
     tree.setCurrentItem(bloom)
     _settle(app)
+    from sprigcast.app.inline_rename import InlineRename
+
+    def box(view):
+        return next((b for b in view.viewport().findChildren(InlineRename) if not b.done), None)
+
     rename()
-    assert asked == ["Bloom name"]  # the bloom's rename, not the leaf's
+    # Renamed in place (user 2026-11-28): the bloom's name box, not the leaf's, and no pop-up
+    assert box(tree) is not None and box(w.source_list) is None and not asked
+    box(tree).finish(False)
+    _settle(app)
     w.source_list.setFocus()
     w.source_list.setCurrentRow(0)
     _settle(app)
     rename()
-    assert asked[-1] == "Name"  # the leaf's rename
+    assert box(w.source_list) is not None and box(tree) is None and not asked  # the leaf's
+    box(w.source_list).finish(False)
     w.close()

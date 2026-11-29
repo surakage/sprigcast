@@ -767,6 +767,8 @@ class MainWindow(QMainWindow):
         self.scene_tree.let_go.connect(self._list_let_go)
         self.scene_tree.drag_ended.connect(self._list_drag_ended)
         # No double-click to put on air: Build never changes what's on air (user, 2026-11-19). Live does that.
+        # A double-click renames a bloom or sprig in place (user, 2026-11-28).
+        self.scene_tree.rename_asked.connect(lambda item: self._rename_bloom(item.data(0, ROLE_ID)))
         self.scene_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.scene_tree.dot_clicked.connect(self._pick_folder_colour)
         self.scene_tree.customContextMenuRequested.connect(self._scene_context_menu)
@@ -1015,6 +1017,7 @@ class MainWindow(QMainWindow):
         self.source_list.itemSelectionChanged.connect(self._refresh_properties)
         self.source_list.itemChanged.connect(self._on_source_toggled)
         self.source_list.itemDoubleClicked.connect(lambda *_: self._edit_source_settings())
+        self.source_list.rename_asked.connect(lambda _row: self._rename_item())
         self.source_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.source_list.customContextMenuRequested.connect(self._source_context_menu)
         from sprigcast.app.click_menu import ClickMenu
@@ -1324,7 +1327,7 @@ class MainWindow(QMainWindow):
         shot.triggered.connect(lambda: self._bloom_screenshot(scene_id))
         self._projector_menu(menu, "bloom", scene_id)
         menu.addSeparator()
-        menu.addAction("Rename…").triggered.connect(lambda: self._rename_bloom(scene_id))
+        menu.addAction("Rename…").triggered.connect(lambda: QTimer.singleShot(0, lambda: self._rename_bloom(scene_id)))
         menu.addAction(icons.icon("key", theme.MUTED), "Set a key…").triggered.connect(
             lambda: self.open_hotkeys())
 
@@ -1369,16 +1372,55 @@ class MainWindow(QMainWindow):
         self._say(f"Screenshot saved to {path}")
         self._tidy_saves()
 
+    def _library_row(self, kind: str, ref: str):
+        """The library's row for a bloom or sprig (kind "scene", by id) or a folder (kind "folder")."""
+        stack = [self.scene_tree.invisibleRootItem()]
+        while stack:
+            item = stack.pop()
+            row = item.data(0, ROLE_ROW)
+            if (kind == "folder" and row == "folder" and item.data(0, ROLE_FOLDER) == ref) or (
+                    kind == "scene" and row in ("bloom", "sprig") and item.data(0, ROLE_ID) == ref):
+                return item
+            stack.extend(item.child(i) for i in range(item.childCount()))
+        return None
+
+    def _rename_in_list(self, view, rect, text: str, on_done) -> bool:
+        """Rename in place, over the row's name (user, 2026-11-28). False when the row isn't on screen."""
+        from sprigcast.app import inline_rename
+
+        if rect is None or rect.isEmpty():
+            return False
+        return inline_rename.start(view, rect, text, on_done) is not None
+
     def _rename_bloom(self, scene_id: str) -> None:
         scene = next((sc for sc in self.collection.scenes if sc.id == scene_id), None)
         if scene is None:
             return
+        row = self._library_row("scene", scene_id)
+        if row is not None and self._rename_in_list(self.scene_tree, self.scene_tree.name_rect(row), scene.name,
+                                                    lambda name, sid=scene_id: self._set_scene_name(sid, name)):
+            return
         what = cap(SHOW) if scene.kind == "show" else cap(PART)
         name, ok = popups.ask_text(self, "Rename", f"{what} name", scene.name, "Rename")
         if ok and name.strip() and name.strip() != scene.name:
-            scene.name = name.strip()
-            self._changed()
-            self._refresh_all()
+            self._set_scene_name(scene_id, name)
+
+    def _set_scene_name(self, scene_id: str, name: str) -> None:
+        """A bloom's or sprig's new name. A sprig's other shapes, and the leaf that stands for it, follow."""
+        scene = next((sc for sc in self.collection.scenes if sc.id == scene_id), None)
+        name = name.strip()[:200]
+        if scene is None or not name or name == scene.name:
+            return
+        scene.name = name
+        if scene.kind == "part":
+            main = self.collection.main_part(scene)
+            for shape in self.collection.shapes(main):
+                shape.name = name
+            for source in self.collection.sources:
+                if self.collection.part_of(source) is main:
+                    source.name = name
+        self._changed()
+        self._refresh_all()
 
     def _pop_out_menu(self, menu: QMenu) -> QMenu:
         """ "Projector" (user, 2026-11-20: one professional word, not "Pop out"): show it big on another screen,
@@ -1845,7 +1887,7 @@ class MainWindow(QMainWindow):
             live.setChecked(folder.live)
             live.setToolTip(f"Its {SHOWS} become the buttons in Live mode")
             live.toggled.connect(lambda on: self._set_folder_live(folder.id, on))
-        menu.addAction("Rename…").triggered.connect(lambda: self._rename_folder(folder.id))
+        menu.addAction("Rename…").triggered.connect(lambda: QTimer.singleShot(0, lambda: self._rename_folder(folder.id)))
         if sprigs:  # user, 2026-11-20: "organize your sprig folders in alphabetic order either a-z or z-a"
             menu.addSeparator()
             menu.addAction("Sort A–Z").triggered.connect(lambda: self._sort_folder(folder.id, False))
@@ -1891,11 +1933,20 @@ class MainWindow(QMainWindow):
 
     def _rename_folder(self, folder_id: str) -> None:
         folder = self.collection.folder(folder_id)
+
+        def done(name: str, fid=folder_id) -> None:
+            target = self.collection.folder(fid)
+            if target is not None and name.strip():
+                target.name = name.strip()[:200]
+                self._changed()
+                self._refresh_scenes()
+
+        row = self._library_row("folder", folder_id)
+        if row is not None and self._rename_in_list(self.scene_tree, self.scene_tree.name_rect(row), folder.name, done):
+            return
         name, ok = popups.ask_text(self, "Rename folder", "Folder name", folder.name, "Rename")
         if ok and name.strip():
-            folder.name = name.strip()
-            self._changed()
-            self._refresh_scenes()
+            done(name)
 
     def _set_folder_live(self, folder_id: str, on: bool) -> None:
         self.collection.folder(folder_id).live = on
@@ -2058,11 +2109,20 @@ class MainWindow(QMainWindow):
         if item is None:
             return
         config = self.collection.source(item.source)
+        row = self.source_list.currentRow()
+
+        def done(name: str, source_id=item.source, keep=row) -> None:
+            target = next((c for c in self.collection.sources if c.id == source_id), None)
+            if target is not None and name.strip():
+                target.name = name.strip()[:200]
+                self._changed()
+                self._refresh_sources(keep_row=keep)
+
+        if self._rename_in_list(self.source_list, self.source_list.name_rect(row), config.name, done):
+            return
         name, ok = popups.ask_text(self, "Rename source", "Name", config.name, "Rename")
         if ok and name.strip():
-            config.name = name.strip()
-            self._changed()
-            self._refresh_sources(keep_row=self.source_list.currentRow())
+            done(name)
 
     def _show_transform(self) -> None:
         """Position, scale and rotation live in Build's inspector now."""
@@ -5501,18 +5561,7 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None:
             return
-        name, ok = popups.ask_text(self, "Rename scene", "Scene name", scene.name, "Rename")
-        if ok and name.strip():
-            scene.name = name.strip()
-            if scene.kind == "part":
-                main = self.collection.main_part(scene)
-                for shape in self.collection.shapes(main):
-                    shape.name = scene.name
-                for source in self.collection.sources:
-                    if self.collection.part_of(source) is main:
-                        source.name = scene.name
-            self._changed()
-            self._refresh_all()
+        QTimer.singleShot(0, lambda sid=scene.id: self._rename_bloom(sid))  # after a menu that asked has closed
 
     def _remove_scene(self) -> None:
         scene = self._scene()
