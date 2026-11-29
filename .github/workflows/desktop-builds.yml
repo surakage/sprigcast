@@ -35,7 +35,7 @@ jobs:
           - {system: linux, runner: ubuntu-22.04}  # the oldest Ubuntu GitHub runs: the download starts on newer ones too
           - {system: macos, runner: macos-latest}  # Apple chips (M1 and newer)
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75  # notarizing the Mac app can take Apple a while
+    timeout-minutes: 75  # notarizing: up to 20 minutes of waiting for Apple (macos_sign.sh)
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

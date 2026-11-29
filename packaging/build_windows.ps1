@@ -3,11 +3,36 @@
 # Windows" (which runs pythonw.exe -m sprigcast.app.main) work exactly as they do from source.
 #
 # Needs: uv and Inno Setup 6.7+ (iscc) on PATH. Output: packaging\out\SprigCast-Setup-<version>.exe
+#
+#   build_windows.ps1                    everything
+#   build_windows.ps1 -Stage files       the app's files in packaging\build only
+#   build_windows.ps1 -Stage installer   the installer from those files
+# The release workflow builds in two stages when it signs, so SprigCast's own programs are signed before Setup
+# packs them (windows-installer.yml).
+param([ValidateSet("all", "files", "installer")] [string] $Stage = "all")
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true  # a failing uv or iscc stops the build too
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $PSScriptRoot "build"
 $out = Join-Path $PSScriptRoot "out"
+$python = Join-Path $build "python\python.exe"
+
+# 4. The wizard's brand art, then the installer.
+function Build-Installer {
+    & $python (Join-Path $PSScriptRoot "make_wizard_images.py") (Join-Path $build "wizard")
+    $version = (& $python -c "import importlib.metadata as m; print(m.version('sprigcast'))").Trim()
+    # The name people see ("Beta 0.3", "Version 1"); the file name and Windows' version number stay numeric.
+    $shown = (& $python -c "import sprigcast; print(sprigcast.display_version())").Trim()
+    New-Item -ItemType Directory -Force $out | Out-Null
+    iscc "/DAppVersion=$version" "/DAppShown=$shown" "/DBuildDir=$build" "/O$out" (Join-Path $PSScriptRoot "sprigcast.iss")
+    Get-ChildItem $out
+}
+if ($Stage -eq "installer") {
+    if (-not (Test-Path $python)) { throw "No app files in $($build): run -Stage files first" }
+    Build-Installer
+    return
+}
+
 Remove-Item -Recurse -Force $build, $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $build, $out | Out-Null
 
@@ -23,7 +48,6 @@ if (-not $home312 -or -not (Test-Path (Join-Path $home312.FullName "python.exe")
 }
 Move-Item $home312.FullName (Join-Path $build "python")
 Remove-Item -Recurse -Force $pyRoot
-$python = Join-Path $build "python\python.exe"
 
 # 2. SprigCast and its locked dependencies into that Python.
 Push-Location $root
@@ -166,10 +190,4 @@ if ($env:GITHUB_RUN_ID -and -not ($env:GITHUB_REF -like "refs/tags/v*")) {
 # Every file this version installs: the next update deletes what it no longer ships (manifest.py).
 & $python (Join-Path $PSScriptRoot "manifest.py") $py
 
-# 4. The wizard's brand art, then the installer.
-& $python (Join-Path $PSScriptRoot "make_wizard_images.py") (Join-Path $build "wizard")
-$version = (& $python -c "import importlib.metadata as m; print(m.version('sprigcast'))").Trim()
-# The name people see ("Beta 0.3", "Version 1"); the file name and Windows' version number stay numeric.
-$shown = (& $python -c "import sprigcast; print(sprigcast.display_version())").Trim()
-iscc "/DAppVersion=$version" "/DAppShown=$shown" "/DBuildDir=$build" "/O$out" (Join-Path $PSScriptRoot "sprigcast.iss")
-Get-ChildItem $out
+if ($Stage -eq "all") { Build-Installer }
