@@ -12,10 +12,14 @@ on:
 
 permissions:
   contents: write  # a v* tag publishes a GitHub Release, which the in-app updater reads; a test-* tag a pre-release
+  id-token: write  # signs in to Azure for Windows code signing (Artifact Signing), with no password stored
 
 jobs:
   build:
     runs-on: windows-latest
+    # Azure trusts this repository's runs in the "windows-signing" environment to sign (a federated credential
+    # on its app registration), whichever branch or tag a build runs from.
+    environment: windows-signing
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,7 +44,65 @@ jobs:
         env:
           # test-0.5-3 (typed in, or pushed) stamps "test build 3" into the app (build_windows.ps1).
           TESTER_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tester_tag || (startsWith(github.ref, 'refs/tags/test-') && github.ref_name || '') }}
-        run: ./packaging/build_windows.ps1
+        run: ./packaging/build_windows.ps1 -Stage files
+      # Windows code signing with Azure Artifact Signing. Off until the repository has the variable
+      # AZURE_SIGNING_ACCOUNT (and AZURE_SIGNING_ENDPOINT, AZURE_CERT_PROFILE) and the secrets AZURE_CLIENT_ID,
+      # AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID: until then builds are unsigned, as before.
+      # SprigCast's own programs are signed before Setup packs them, then Setup itself. Python, Qt and the other
+      # bundled parts keep their makers' own signatures (or none): each signature counts toward the plan's quota.
+      - name: Sign in to Azure (Windows signing)
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign SprigCast's own programs
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERT_PROFILE }}
+          files: |
+            ${{ github.workspace }}\packaging\build\python\SprigCast.exe
+            ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\sprigcore.dll
+            ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\SprigCastCapture.exe
+            ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\SprigCastVst.exe
+            ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\camera\sprigcast_camera.dll
+            ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\camera\sprigcast_camera32.dll
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Installer
+        shell: pwsh
+        run: ./packaging/build_windows.ps1 -Stage installer
+      - name: Sign the installer
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERT_PROFILE }}
+          files-folder: ${{ github.workspace }}\packaging\out
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: The signatures hold
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem packaging\out\*.exe) + @(Get-Item packaging\build\python\SprigCast.exe,
+            packaging\build\python\Lib\site-packages\sprigcast\engine\*.exe, packaging\build\python\Lib\site-packages\sprigcast\engine\sprigcore.dll,
+            packaging\build\python\Lib\site-packages\sprigcast\camera\*.dll)
+          $bad = 0
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            "{0,-8} {1}  {2}" -f $sig.Status, $f.Name, $sig.SignerCertificate.Subject
+            if ($sig.Status -ne "Valid") { $bad++ }
+          }
+          if ($bad) { throw "$bad file(s) aren't validly signed" }
       - name: Check the installed copy starts
         shell: pwsh
         run: |
