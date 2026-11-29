@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import autostart, priority, theme
 from sprigcast.app import message as msgbox
 from sprigcast.app.badged import BadgedGroup
-from sprigcast.app.segmented import Segmented
+from sprigcast.app.segmented import Segmented, room_for_bold
 from sprigcast.app.live_stage import heading
 from sprigcast.app.output_page import (  # noqa: F401 (stream_delay and apply_naming are imported from here)
     CameraTab,
@@ -385,6 +385,7 @@ class FpsPick(Segmented):
         for fps, button in self.buttons.items():
             button.setVisible(fps in EVERYDAY_FPS or fps == current)
             button.setText((tr("{fps} fps", fps=fps) if fps == current else str(fps)))
+            room_for_bold(button)
 
     def set_value(self, value) -> None:
         super().set_value(value)

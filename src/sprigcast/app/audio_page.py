@@ -624,7 +624,9 @@ class AudioPage(QWidget):
             return combo
         holder = QWidget()
         row = QHBoxLayout(holder)
-        row.setContentsMargins(0, 0, 0, 0)
+        # A pixel above and below: at 125% and 150% Windows scaling the holder came out a device pixel shorter than
+        # the list inside, which lost its bottom edge (user, test build 23).
+        row.setContentsMargins(0, 1, 0, 1)
         row.setSpacing(14)
         row.addWidget(combo, 1)
         meter = LevelDots()
