@@ -175,7 +175,7 @@ def _keys(c: Checkup) -> list[Finding]:
     for o in outputs:
         why = problem(o, c.collection, c.has_key)
         if why:
-            found.append(Finding("bad", "Keys", f"{_label(o)} {why.lower()}: fix it with ⚙ on its Destinations card."))
+            found.append(Finding("bad", "Keys", f"{_label(o)} {why.lower()}: fix it in its settings on the Destinations card."))
         service = SERVICES.get(o.service or "custom", SERVICES["custom"])
         if not o.ignore_recommendations and not o.enhanced and o.bitrate_kbps > service.max_kbps:
             found.append(Finding("info", "Keys", f"{service.label} caps the bitrate at {service.max_kbps} kbps: "
@@ -205,7 +205,7 @@ def _upload(c: Checkup) -> list[Finding]:
     found += _shared_higher(c)
     if not c.last_streams and any(o.enabled and o.type == "stream" for o in c.collection.outputs):
         found.append(Finding("info", "Upload", "No stream measured yet: a short test stream lets the doctor "
-                                               "check your upload (Twitch has a bandwidth test mode in its ⚙)."))
+                                               "check your upload (Twitch has a bandwidth test mode in its settings)."))
     return found
 
 
@@ -315,6 +315,19 @@ def _audio(c: Checkup) -> list[Finding]:
     return found
 
 
+def plain_why(status: str) -> str:
+    """A source's status for the brackets of a finding: no "error:" in front, no error number, and no colon (a
+    finding's title ends at its first colon; "Mic isn't working (error" was all that showed, tester row 83)."""
+    import re
+
+    why = re.sub(r"^(error|unavailable):\s*", "", status.strip(), flags=re.IGNORECASE)
+    why = re.sub(r"\[(Errno|WinError) -?\d+\]\s*", "", why)
+    why = why.replace(": ", ", ").strip(" .")
+    if "invalid device" in why.lower():
+        return "the device can't be opened"
+    return why or "no reason given"
+
+
 def _sources(c: Checkup) -> list[Finding]:
     found = []
     for s in c.collection.sources:
@@ -342,7 +355,7 @@ def _sources(c: Checkup) -> list[Finding]:
                                                        "The rest of the page still shows."))
             continue
         if status and not status.lower().startswith(OK_STATUSES):
-            found.append(Finding("bad", "Sources", f"{s.name} isn't working ({status}): "
+            found.append(Finding("bad", "Sources", f"{s.name} isn't working ({plain_why(status)}): "
                                                    "check it's plugged in or open, or edit it in Sources."))
     return found
 
