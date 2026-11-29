@@ -93,9 +93,9 @@ QUICK_QUALITY = (("lighter", "Faster"), ("balanced", "Balanced"), ("better", "Sh
 
 def encoder_chip(codec: str) -> str:
     """Where the encoder runs, in a few words, for the chip beside it."""
-    from sprigcast.output.recorder import family
+    from sprigcast.output.recorder import on_cpu
 
-    return tr("CPU · uses your processor") if family(codec) == "x264" else tr("GPU · light on your game")
+    return tr("CPU · uses your processor") if on_cpu(codec) else tr("GPU · light on your game")
 
 
 def quality_of(enc: EncoderSettings, codec: str = "") -> str:
@@ -363,6 +363,7 @@ class EncoderForm(QGroupBox):
         gpu = fam != "x264"
         x = self._expert
         rows = {
+            self.quick: self.codec() != "prores_videotoolbox",  # ProRes has one fixed quality
             self.load_row: self._room is not None,
             self.cq_level: self.rate_control.currentData() == "cqp",
         }
@@ -389,8 +390,12 @@ class EncoderForm(QGroupBox):
         notes = {
             "x264": "x264 encodes on the CPU. It looks great but competes with your game for CPU time.",
             "mf": "Windows Media Foundation has few options of its own. Use NVENC, AMF or Quick Sync if you have them.",
+            "svtav1": "SVT-AV1 makes small AV1 files on the CPU. It's heavy: on a slower PC the recording can drop "
+                      "frames, so try a short one first.",
         }
-        if self.codec().startswith(("hevc", "av1")):
+        if self.codec() == "prores_videotoolbox":
+            text = "ProRes is for editing: about 1 GB a minute at 1080p60. It's always recorded as MKV."
+        elif self.codec().startswith(("hevc", "av1")):
             text = ("HEVC and AV1 make smaller files at the same quality. Most editors open them; some older "
                     "players and phones can't play AV1.")
         else:

@@ -44,7 +44,11 @@ def test_resolve_codec_falls_back(monkeypatch):
     assert recorder.resolve_codec(EncoderSettings(encoder="av1_nvenc")) == "h264_nvenc"  # not on this card
     assert recorder.resolve_codec(EncoderSettings(encoder="libx264"), streaming=True) == "libx264"
     assert recorder.encoder_choices(streaming=True) == ["h264_nvenc", "libx264"]
+    monkeypatch.setattr(recorder, "has_encoder", lambda c: False)
     assert recorder.encoder_choices(streaming=False) == ["h264_nvenc", "hevc_nvenc", "av1_nvenc", "libx264"]
+    monkeypatch.setattr(recorder, "has_encoder", lambda c: c == "libsvtav1")  # recordings only, after x264
+    assert recorder.encoder_choices(streaming=False)[-2:] == ["libx264", "libsvtav1"]
+    assert "libsvtav1" not in recorder.encoder_choices(streaming=True)
     assert recorder.codec_short("hevc_nvenc") == "NVENC HEVC" and recorder.codec_label("av1_amf") == "AMD AMF AV1"
 
 
@@ -56,7 +60,9 @@ def test_a_mac_uses_videotoolbox_and_an_intel_mac_streams_with_x264(monkeypatch)
     monkeypatch.setattr(recorder, "pick_codec", lambda: "h264_videotoolbox")
     monkeypatch.setattr(recorder, "encoder_works", lambda c: c in ("h264_videotoolbox", "hevc_videotoolbox", "libx264"))
     monkeypatch.setattr(recorder, "apple_silicon", lambda: True)
-    assert recorder.encoder_choices(streaming=False) == ["h264_videotoolbox", "hevc_videotoolbox", "libx264"]
+    monkeypatch.setattr(recorder, "has_encoder", lambda c: False)
+    assert recorder.encoder_choices(streaming=False) == ["h264_videotoolbox", "hevc_videotoolbox",
+                                                         "prores_videotoolbox", "libx264"]
     assert recorder.encoder_choices(streaming=True) == ["h264_videotoolbox", "libx264"]
     assert recorder.resolve_codec(EncoderSettings(), streaming=True) == "h264_videotoolbox"
     opts = recorder.video_options("h264_videotoolbox", EncoderSettings(rate_control="cbr"), 6000)
@@ -67,3 +73,41 @@ def test_a_mac_uses_videotoolbox_and_an_intel_mac_streams_with_x264(monkeypatch)
     assert recorder.resolve_codec(EncoderSettings(), streaming=False) == "h264_videotoolbox"
     assert "constant_bit_rate" not in recorder.video_options("h264_videotoolbox", EncoderSettings(rate_control="cbr"), 6000)
     assert recorder.codec_short("hevc_videotoolbox") == "VideoToolbox HEVC"
+
+
+def test_svtav1_records_a_playable_av1_file(tmp_path):
+    """User 2026-11-29: carry OBS's encoders. SVT-AV1 (CPU AV1) takes planar pictures: the GPU's NV12 is
+    converted, and the file plays back as AV1."""
+    import av
+    import numpy as np
+
+    if not recorder.has_encoder("libsvtav1"):
+        import pytest
+
+        pytest.skip("this FFmpeg has no SVT-AV1")
+    assert recorder.encoder_works("libsvtav1")
+    enc = EncoderSettings(encoder="libsvtav1")
+    rec = recorder.Recorder(tmp_path / "a.mkv", 320, 180, 30, 1500, "libsvtav1", 0.0, encoder=enc)
+    container, video, _audio = rec._open()
+    try:
+        frame = av.VideoFrame.from_ndarray(np.full((180, 320, 3), 90, dtype=np.uint8), format="rgb24")
+        for i in range(10):
+            nv12 = frame.reformat(format="nv12")
+            nv12.pts = i
+            for packet in rec._encode_video(video, nv12):
+                container.mux(packet)
+        for packet in video.encode(None):
+            container.mux(packet)
+    finally:
+        container.close()
+    with av.open(str(tmp_path / "a.mkv")) as back:
+        stream = back.streams.video[0]
+        assert stream.codec_context.name in ("libdav1d", "av1", "libaom-av1")
+        assert sum(1 for _ in back.decode(stream)) == 10
+
+
+def test_prores_is_recorded_as_mkv():
+    assert recorder.container_for("prores_videotoolbox", "mp4") == "mkv"
+    assert recorder.container_for("libsvtav1", "mp4") == "mp4"
+    opts = recorder.video_options("prores_videotoolbox", EncoderSettings(), 6000)
+    assert opts == {"profile": "standard", "allow_sw": "0"}

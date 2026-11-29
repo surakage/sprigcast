@@ -300,7 +300,7 @@ def _try_encoder(codec_name: str, hwaccel=None, options: dict[str, str] | None =
     try:
         ctx = av.CodecContext.create(codec_name, "w", hwaccel=hwaccel)
         ctx.width, ctx.height = 256, 256
-        ctx.pix_fmt = "yuv420p" if codec_name == "libx264" else "nv12"
+        ctx.pix_fmt = "yuv420p" if codec_name in PLANAR_ONLY else "nv12"
         ctx.time_base = Fraction(1, 30)
         ctx.framerate = 30
         if options is not None:
@@ -338,23 +338,53 @@ ENCODER_FAMILIES = {
     "amf": ("h264_amf", "hevc_amf", "av1_amf"),
     "qsv": ("h264_qsv", "hevc_qsv", "av1_qsv"),
     "mf": ("h264_mf",),
-    "videotoolbox": ("h264_videotoolbox", "hevc_videotoolbox"),
+    "videotoolbox": ("h264_videotoolbox", "hevc_videotoolbox", "prores_videotoolbox"),
 }
+# Recording-only encoders on the CPU, offered after x264 where this FFmpeg has them (user 2026-11-29, "carry what
+# OBS uses"): SVT-AV1 makes small AV1 files on any PC without an AV1 graphics card. Heavier than x264.
+CPU_RECORDING_CODECS = ("libsvtav1",)
+# Encoders that take planar 4:2:0 only, not the NV12 the GPU hands over: each picture is converted first.
+PLANAR_ONLY = ("libx264", "libsvtav1")
+# Encoders whose files only MKV holds (FFmpeg's MP4 has no ProRes): recorded as MKV whatever was picked.
+MKV_ONLY = ("prores_videotoolbox",)
 ENCODER_NAMES = {
     "h264_nvenc": "NVIDIA NVENC H.264", "hevc_nvenc": "NVIDIA NVENC HEVC (H.265)", "av1_nvenc": "NVIDIA NVENC AV1",
     "h264_amf": "AMD AMF H.264", "hevc_amf": "AMD AMF HEVC (H.265)", "av1_amf": "AMD AMF AV1",
     "h264_qsv": "Intel Quick Sync H.264", "hevc_qsv": "Intel Quick Sync HEVC (H.265)", "av1_qsv": "Intel Quick Sync AV1",
     "h264_mf": "Windows Media Foundation H.264",
     "h264_videotoolbox": "Apple VideoToolbox H.264", "hevc_videotoolbox": "Apple VideoToolbox HEVC (H.265)",
+    "prores_videotoolbox": "Apple ProRes 422 (for editing)",
     "libx264": "x264 (CPU)",
+    "libsvtav1": "SVT-AV1 (CPU, small files, heavy)",
 }
 X264_PRESET_NAMES = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow")
 X264_TUNES = ("", "film", "animation", "grain", "stillimage", "zerolatency")
 
 
 def family(codec: str) -> str:
-    """"nvenc", "amf", "qsv", "mf", "videotoolbox" or "x264"."""
-    return "x264" if codec == "libx264" else codec.rsplit("_", 1)[-1]
+    """"nvenc", "amf", "qsv", "mf", "videotoolbox", "x264" or "svtav1"."""
+    if codec.startswith("lib"):
+        return codec[3:]
+    return codec.rsplit("_", 1)[-1]
+
+
+def on_cpu(codec: str) -> bool:
+    return codec == "libx264" or codec in CPU_RECORDING_CODECS
+
+
+def container_for(codec: str, container: str) -> str:
+    """The container a recording with this encoder is written in: MKV for ProRes, else the one picked."""
+    return "mkv" if codec in MKV_ONLY else container
+
+
+def has_encoder(codec: str) -> bool:
+    """This FFmpeg has the encoder (not whether it opens here: encoder_works)."""
+    try:
+        import av
+
+        return codec in av.codecs_available
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def is_h264(codec: str) -> bool:
@@ -369,8 +399,8 @@ def encoder_choices(streaming: bool) -> list[str]:
     found = family(pick_codec())
     codecs = list(ENCODER_FAMILIES.get(found, ()))
     if streaming:
-        codecs = [c for c in codecs if is_h264(c) and streams_here(c)]
-    return codecs + ["libx264"]
+        return [c for c in codecs if is_h264(c) and streams_here(c)] + ["libx264"]
+    return codecs + ["libx264"] + [c for c in CPU_RECORDING_CODECS if has_encoder(c)]
 
 
 def apple_silicon() -> bool:
@@ -418,7 +448,7 @@ def encoder_works(codec: str) -> bool:
     if codec not in _works:
         from sprigcast.core.scene import EncoderSettings
 
-        if codec == "libx264" or codec.startswith(("hevc_nvenc", "av1_nvenc")):
+        if on_cpu(codec) or codec.startswith(("hevc_nvenc", "av1_nvenc")):
             _works[codec] = _try_encoder(codec)
         elif _try_encoder(codec, options=video_options(codec, EncoderSettings(b_frames=0), 2000)):
             _works[codec] = True
@@ -564,9 +594,25 @@ def _mf_options(enc, k: int) -> dict[str, str]:
     return opts
 
 
+# SVT-AV1's speed for each Quality step (0 slowest, 13 fastest): real time at 1080p60 needs about 10 on a 6-core
+# CPU, so even "Best" stays fast.
+SVTAV1_PRESETS = {"p1": "13", "p2": "12", "p3": "12", "p4": "11", "p5": "10", "p6": "9", "p7": "8"}
+
+
+def _svtav1_options(enc) -> dict[str, str]:
+    """CPU AV1 for recordings: the bitrate from the Quality row (FFmpeg asks SVT-AV1 for VBR), or a constant
+    quality for CQP. One picture at a time, nothing waits on later ones (keeps memory down)."""
+    opts = {"preset": SVTAV1_PRESETS.get(enc.preset, "10"), "svtav1-params": "lp=0:fast-decode=1"}
+    if enc.rate_control == "cqp":
+        opts["crf"] = str(max(1, min(63, int(enc.cq_level) + 8)))  # AV1's scale runs higher than H.264's
+    return opts
+
+
 def _videotoolbox_options(codec: str, enc, k: int) -> dict[str, str]:
     """Apple's encoder: on the graphics chip only (no quiet CPU fallback inside it: SprigCast's own x264 takes over
     if it fails), each frame handed back as soon as it's done. CBR needs Apple Silicon (streams_here)."""
+    if codec == "prores_videotoolbox":
+        return {"profile": "standard", "allow_sw": "0"}  # ProRes 422: a fixed quality, no bitrate to set
     opts = {"realtime": "1", "allow_sw": "0", "prio_speed": "1" if enc.preset in ("p1", "p2", "p3") else "0"}
     if codec == "h264_videotoolbox":
         opts["profile"] = enc.profile if enc.profile in ("baseline", "main", "high") else "high"
@@ -651,6 +697,8 @@ def video_options(codec: str, enc, bitrate_kbps: int, hrd: bool = True) -> dict[
         return _mf_options(enc, k)
     if family(codec) == "videotoolbox":
         return _videotoolbox_options(codec, enc, k)
+    if codec == "libsvtav1":
+        return _svtav1_options(enc)
     preset = getattr(enc, "x264_preset", "") or X264_PRESETS.get(enc.preset, "veryfast")
     opts = {"preset": preset if preset in X264_PRESET_NAMES else "veryfast", "profile": enc.profile}
     tune = getattr(enc, "x264_tune", "")
@@ -703,7 +751,7 @@ class Recorder:
         self.out_width, self.out_height = out_size or (width, height)  # encoded size (scaled if different)
         self.bitrate_kbps = bitrate_kbps
         self.codec = codec
-        self.container_kind = container
+        self.container_kind = container_for(codec, container)
         self.start_time = start_time  # perf_counter() value that becomes timestamp 0
         self.frames = 0  # frames written
         self.dropped = 0  # frames the encoder could not keep up with
@@ -1107,7 +1155,9 @@ class Recorder:
             return container, video, self._add_audio(container)
         video = container.add_stream(self.codec, rate=self.fps, hwaccel=encoder_hwaccel(self.codec))
         video.width, video.height = self.out_width, self.out_height
-        video.pix_fmt = "nv12"  # what the GPU hands over (render/compositor.py read_nv12); x264 takes it too
+        # NV12 is what the GPU hands over (render/compositor.py read_nv12); x264 takes it too. SVT-AV1 takes
+        # planar 4:2:0 only: each picture is converted in _encode_video.
+        video.pix_fmt = "yuv420p" if self.codec == "libsvtav1" else "nv12"
         video.bit_rate = self.bitrate_kbps * 1000
         ctx = video.codec_context
         ctx.time_base = Fraction(1, self.fps)
@@ -1701,6 +1751,10 @@ class Recorder:
     def _encode_video(self, stream, vf):
         if self._direct is not None:
             return self._encode_direct(stream, nv12_bytes(vf), vf.pts)
+        if self.codec == "libsvtav1" and vf.format.name != "yuv420p":
+            pts = vf.pts
+            vf = vf.reformat(format="yuv420p")
+            vf.pts = pts
         if self._force_key:
             from av.video.frame import PictureType
 
