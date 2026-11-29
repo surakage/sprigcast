@@ -292,6 +292,9 @@ def second_launch(app) -> bool:
 def run() -> None:
     import time
 
+    from sprigcast.core import pacing as _gc_rule
+
+    _gc_rule.collect_only_on_main_thread()  # before any thread starts: a worker's collection crashed start-up
     began = time.perf_counter()
     QCoreApplication.setApplicationName("SprigCast")
     QCoreApplication.setOrganizationName("Slothbloom")

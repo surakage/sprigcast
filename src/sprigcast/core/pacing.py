@@ -82,6 +82,35 @@ def _cleanup_on_main(phase: str, info: dict) -> None:
         gc.garbage.clear()
 
 
+# The window's thread is the only one that collects at all ---------------------------------------------------------
+# Finding cycles walks every young object, PySide's wrappers too, through their C++ side. Started on a worker by its
+# allocations (the keyring import, 0.1 s after the window was up) while the window's thread was building widgets, it
+# read one half-made and crashed: 5 of 180 starts on the cloud test PC (Dew, row 99, 2026-11-29). So Python never
+# collects by itself: the window's thread does a young collection when one is due (ui_beat, every 100 ms) and the
+# rest stays as it was (tame_gc after start-up, tidy every 10 s), all on the window's thread.
+
+_main_only = False
+
+
+def collect_only_on_main_thread() -> None:
+    """Turn Python's automatic collection off for good; young_collect() on the window's thread stands in for it.
+    Call first thing at start-up, before any worker thread starts."""
+    global _main_only
+    _main_only = True
+    gc.disable()
+
+
+def young_collect() -> bool:
+    """On the window's thread: the young collection Python would have made by itself, when it's due. Not in the
+    quiet after a bloom switch. Returns whether it collected."""
+    if not _main_only or threading.get_ident() != _main_ident or time.monotonic() < _quiet_until:
+        return False
+    if gc.get_count()[0] < gc.get_threshold()[0]:
+        return False
+    gc.collect(0)
+    return True
+
+
 def collect_on_main_thread() -> None:
     """Only the main thread frees what Python's cycle collector finds (see above). Call once, at start-up."""
     if _cleanup_on_main not in gc.callbacks:
@@ -812,6 +841,8 @@ def watch_window(environ=None) -> tuple[int, float]:
 def ui_beat() -> None:
     """Call on the window's thread every UI_BEAT_MS (a QTimer in main.py)."""
     import threading
+
+    young_collect()
 
     now = _ui["clock"]()
     fine, beat = _ui.get("fine"), _ui["beat"]
