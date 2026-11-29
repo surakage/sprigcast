@@ -110,9 +110,12 @@ def test_the_settings_warm_up_leaves_nothing_behind(tmp_path, monkeypatch):
         w.warm_settings()  # made in parts, like a real open, then let go
         settle()
         before = _count(w)
+        tops = {id(x) for x in QApplication.topLevelWidgets()}
         w.warm_settings()
         settle()
-        assert _count(w) == before
+        left = [f"{type(x).__name__} {x.objectName()!r} {x.windowTitle()!r}" for x in QApplication.topLevelWidgets()
+                if id(x) not in tops]
+        assert _count(w) == before, left  # names what stayed
         assert not any(isinstance(x, SettingsWindow) and x.isVisible() for x in QApplication.topLevelWidgets())
         w.streaming = object()
         made = []
