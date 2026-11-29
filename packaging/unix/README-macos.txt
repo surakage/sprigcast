@@ -6,8 +6,11 @@ web pages, records and streams. A Mac with an Apple chip streams and records wit
 (VideoToolbox). An Intel Mac streams with the CPU encoder and records with VideoToolbox. Recordings can also
 be Apple ProRes (MKV) or AV1.
 
-Not on the Mac yet: microphone and desktop sound, screen and window capture, cameras by name, the virtual
-camera, global hotkeys and in-app updates. They are being built.
+Cameras and microphones work, and so does desktop sound (the sound your Mac plays; macOS asks your
+permission the first time). Phone Screen shows an iPhone connected over USB.
+
+Not on the Mac yet: screen and window capture, the virtual camera, global hotkeys and in-app updates. They
+are being built.
 
 Send us what you find
 ---------------------
