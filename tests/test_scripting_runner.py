@@ -17,6 +17,7 @@ class Helper:
         self.out = os.fdopen(self._from_r, "rb")
         self.seen = []
         args = (os.fdopen(to_r, "rb"), os.fdopen(from_w, "wb"), hang_s, self.left.append)
+        more.setdefault("memory_mb", lambda: 0.0)  # here the helper is a thread of the test run: not its size to cap
         self.thread = threading.Thread(target=runner.serve, args=args, kwargs=more, daemon=True)
         self.thread.start()
 
