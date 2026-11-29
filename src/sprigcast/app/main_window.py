@@ -446,6 +446,7 @@ RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time
 def _with_draft(window, collection):
     """A pop-up's preview: the leaf it is drawing rides along to the engine, never in the garden itself
     (app/source_preview.py)."""
+    collection.with_overlay()  # the Overlay rides along the same way: on top of every bloom, only for the engine
     draft = getattr(window, "_draft_leaf", None)
     if draft is None:
         return collection
@@ -674,7 +675,7 @@ class MainWindow(QMainWindow):
         self.browser_host = start_host(self)  # draws browser sources; Chromium loads with the first one
         if self.browser_host is not None:
             self.browser_host.state_of = self._page_state
-        self.engine = Engine(collection)
+        self.engine = Engine(collection.snapshot().with_overlay())  # (as every later send: _with_draft)
         from sprigcast.app.settings_window import apply_naming, sleep_policy
 
         self.engine.sleep_policy = sleep_policy()
@@ -1621,6 +1622,12 @@ class MainWindow(QMainWindow):
             if scene.kind == "show":
                 menu.addAction("Duplicate").triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
                 self._fill_move_menu(menu.addMenu("Move to folder"), scene)
+                if self.collection.overlay:  # there is an Overlay: this bloom can leave it out
+                    keeps = menu.addAction("Overlay")
+                    keeps.setCheckable(True)
+                    keeps.setChecked(scene.overlay)
+                    keeps.setToolTip(f"Draw the Overlay on top of this {SHOW}")
+                    keeps.triggered.connect(lambda on, sid=scene.id: self._keep_overlay(sid, on))
                 if scene.canvas != self.collection.canvases[0].id:
                     link = menu.addMenu(icons.icon("link"), "Switch together with")
                     self._fill_link_menu(link)
@@ -1638,6 +1645,11 @@ class MainWindow(QMainWindow):
                 states = menu.addAction("Live states…" + (f"  ({len(part.states)})" if part.states else ""))
                 states.setToolTip(f"Looks for this {PART} that you switch between in Live, like “Alert showing”")
                 states.triggered.connect(lambda _=False, pid=part.id: self._edit_states(pid))
+                on_top = menu.addAction("Overlay")
+                on_top.setCheckable(True)
+                on_top.setChecked(self.collection.overlay == part.id)
+                on_top.setToolTip(f"Draw this {PART} on top of every {SHOW}")
+                on_top.triggered.connect(lambda on, pid=part.id: self._set_overlay(pid if on else None))
                 self._fill_move_menu(menu.addMenu("Move to folder"), part)
                 menu.addSeparator()
             self._projector_menu(menu, "bloom", scene.id)
@@ -4171,8 +4183,9 @@ class MainWindow(QMainWindow):
             holder = sprigs if folder is None else folder_row(sprigs, folder, len(parts))
             for part in parts:
                 uses = len(users.get(part.id, ()))
+                on_top = part.id == self.collection.overlay  # the Overlay: on top of every bloom
                 shapes = " + ".join(s.canvas for s in self.collection.shapes(part))
-                child = QTreeWidgetItem([f"{part.name}   ({shapes} · used in {uses})"])
+                child = QTreeWidgetItem([f"{part.name}   ({shapes} · " + ("Overlay)" if on_top else f"used in {uses})")])
                 child.setIcon(0, icons.icon("sprig", theme.ACCENT))
                 child.setData(0, ROLE_ID, part.id)
                 child.setData(0, ROLE_ROW, "sprig")
@@ -4180,10 +4193,11 @@ class MainWindow(QMainWindow):
                 child.setData(0, ROLE_SOURCE_KIND, kind)
                 child.setData(0, ROLE_COLOUR, self._sprig_colour(part, canvas_id) if kind == "color" else None)
                 child.setData(0, LIB_NAME, part.name)
-                child.setData(0, LIB_TAG, "")  # no words: an unused sprig is dimmed instead
-                child.setData(0, ROLE_UNUSED, not uses)
+                child.setData(0, LIB_TAG, "Overlay" if on_top else "")  # else no words: an unused sprig is dimmed
+                child.setData(0, ROLE_UNUSED, not uses and not on_top)
                 child.setFlags(BLOOM_FLAGS)
-                child.setToolTip(0, f"{cap(a(PART))} ({shapes}), " + (f"in {uses} {SHOW if uses == 1 else SHOWS}" if uses
+                child.setToolTip(0, f"{cap(a(PART))} ({shapes}), " + (f"the Overlay: on top of every {SHOW}" if on_top
+                                    else f"in {uses} {SHOW if uses == 1 else SHOWS}" if uses
                                     else f"not in any {SHOW} yet") + ". Click to "
                                     f"edit it: every {SHOW} using it changes too.")
                 holder.addChild(child)
@@ -5215,6 +5229,17 @@ class MainWindow(QMainWindow):
             self._changed()
             self._refresh_scenes()
             self.live_panel.show_scenes(self.collection)
+
+    def _set_overlay(self, part_id: str | None) -> None:
+        """This sprig is the Overlay, drawn on top of every bloom (None: there is none)."""
+        self.collection.overlay = part_id
+        self._changed()
+        self._refresh_scenes()
+
+    def _keep_overlay(self, scene_id: str, on: bool) -> None:
+        """Whether this bloom has the Overlay drawn on top of it."""
+        self.collection.scene(scene_id).overlay = bool(on)
+        self._changed()
 
     def _set_sprig_state(self, part_id: str, name: str | None) -> None:
         """From Live (or a hotkey): switch a sprig's look everywhere it's used. The engine fades it."""
