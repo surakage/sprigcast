@@ -6,7 +6,13 @@ for the first to answer (it hangs up once its window is showing) and exits befor
 The socket only exists once the first copy has got that far, which took almost a minute on a slow PC with a hard
 drive (tester PC, 2026-11-22): launches clicked again meanwhile found nobody listening and all opened, up to five
 copies fighting over one graphics chip. So on Windows a copy first claims a named mutex the moment it starts
-(claim()); a copy that finds it taken waits for the one holding it (wait_for_first_copy()).
+(claim()); a copy that finds it taken waits for the one holding it (wait_for_first_copy()). Linux and macOS
+hold a lock file the same way (QLockFile: one left by a copy that crashed is taken over, its process is gone).
+
+A copy that is closing still holds both, and its socket still takes calls that nobody answers any more: a launch
+within about 20 s of closing found it, took that for "already open" and quit, so nothing opened (Ubuntu test PC,
+row 109). A call counts as answered only when the running copy hangs up; a silent one means it's closing, and the
+launch waits for it to end, saying so.
 """
 
 from __future__ import annotations
@@ -34,14 +40,39 @@ ERROR_ALREADY_EXISTS = 183
 WAIT_OBJECT_0, WAIT_ABANDONED = 0x0, 0x80
 FIRST_COPY_WAIT_S = 90.0  # longest a launch waits for a copy that's still starting before it opens anyway
 _claim = None  # the mutex handle this copy holds, or the one it waits on
+ENDED_CHECK_MS = 300  # after a hang-up: how long to look whether the other copy ended rather than answered
+_lock = None  # Linux and macOS: this user's lock file (a QLockFile), held or still to take
+last_silent = False  # the last ask reached a copy that didn't answer: it's closing
+
+
+def lock_path(name: str | None = None) -> str:
+    import os
+    import tempfile
+
+    return os.path.join(tempfile.gettempdir(), (name or server_name()) + ".lock")
+
+
+def _claim_lock(name: str | None = None) -> bool:
+    """Linux and macOS: take this user's lock file. False when a running (or closing) copy holds it."""
+    global _lock
+    try:
+        from PySide6.QtCore import QLockFile
+
+        lock = QLockFile(lock_path(name))
+        lock.setStaleLockTime(0)  # never stale by age: only when the copy that took it is gone
+        taken = lock.tryLock(0)
+    except Exception:  # noqa: BLE001 - no lock file: the socket check alone, as before
+        return True
+    _lock = lock  # kept until this copy ends; the lock file goes with it (or is taken over after a crash)
+    return taken
 
 
 def claim(name: str | None = None) -> bool:
-    """Windows: take this user's "SprigCast is running" mutex at once. False when another copy holds it
-    (running, starting, or closing for a restart). Elsewhere always True: the socket alone decides there."""
+    """Take this user's "SprigCast is running" mutex (Windows) or lock file (Linux, macOS) at once. False when
+    another copy holds it: running, starting, or closing."""
     global _claim
     if sys.platform != "win32":
-        return True
+        return _claim_lock(name)
     try:
         import ctypes
 
@@ -59,6 +90,8 @@ def claim(name: str | None = None) -> bool:
 
 def _wait_turn(ms: int) -> bool:
     """True when the copy holding the mutex let go (closed) and this copy now holds it."""
+    if _lock is not None:
+        return _lock.tryLock(ms)  # Linux and macOS: waits up to ms for the lock file
     if _claim is None:
         return True
     import ctypes
@@ -76,25 +109,38 @@ def wait_for_first_copy(ask: Callable[[], bool] | None = None, turn: Callable[[i
     each half second while the other copy is still starting."""
     ask = ask or ask_running_copy
     turn = turn or _wait_turn
+    global last_silent
     told = False
+    silent = False
     deadline = time.monotonic() + longest_s
     while True:
+        last_silent = False
         if ask():
-            return True
+            # A copy that was closing hangs up too, as it ends: then its mutex or lock is free a moment later
+            return not turn(ENDED_CHECK_MS)
+        silent = silent or last_silent
         if turn(500):
             return False
         if time.monotonic() >= deadline:
+            if silent:  # it took the call all along and never answered nor ended: stuck, but there
+                log.warning("single copy check: another SprigCast took the call but didn't answer in %.0f s; "
+                            "this one closes", longest_s)
+                return True
             log.warning("single copy check: another SprigCast didn't answer in %.0f s; opening anyway", longest_s)
             return False
         if not told:
             told = True
-            log.info("single copy check: another SprigCast is starting; it comes forward once it's ready")
+            log.info("single copy check: another SprigCast is %s; %s", *(
+                ("closing", "this one opens once it's gone") if last_silent
+                else ("starting", "it comes forward once it's ready")))
         if waiting is not None:
             waiting()  # the "still starting" notice stays drawn
 
 
 def ask_running_copy(name: str | None = None, wait_ms: int = 400) -> bool:
-    """True when another copy is running: it was asked to show its window.
+    """True when another copy is running: it was asked to show its window and hung up to say it did. A copy
+    that takes the call but never hangs up is closing (its window and event loop are gone): False, and
+    last_silent says so.
 
     Reaching the running copy is the ask itself: no message has to get through. A named pipe on Windows could
     lose a "show" written just before the second copy hung up (a second launch did nothing on the PC,
@@ -111,12 +157,15 @@ def ask_running_copy(name: str | None = None, wait_ms: int = 400) -> bool:
             ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
         except Exception:
             pass
+    global last_silent
     socket.write(b"show\n")  # for an older copy that waits for it
     socket.flush()
+    answered = True
     if socket.state() == QLocalSocket.LocalSocketState.ConnectedState:
-        socket.waitForDisconnected(max(wait_ms, 2000))
+        answered = socket.waitForDisconnected(max(wait_ms, 2000))
     socket.abort()
-    return True
+    last_silent = not answered
+    return answered
 
 
 def listen(on_show: Callable[[], None], parent=None, name: str | None = None) -> QLocalServer | None:
