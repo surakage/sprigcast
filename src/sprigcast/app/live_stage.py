@@ -41,8 +41,8 @@ BOTTOM_HEIGHT = 300  # the Blooms | Sound | Transitions row under the canvas
 GAP = 20
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
 # width give up room so the canvases keep theirs. NARROW_UNDER is the stage's width where that starts.
-NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 300
-NARROW_LEAST = {"blooms": 200, "blooms_wide": 250, "sound": 205, "transitions": 190}
+NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 284
+NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 205, "transitions": 190}
 NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide screen leaves 1008)
 
 
@@ -147,6 +147,8 @@ BAR_BUTTON_STYLE = (
 BAR_ACTION_STYLE = theme.button_style(
     16, "0 14px", extra=f"min-height: {BAR_HEIGHT - 2}px; max-height: {BAR_HEIGHT - 2}px;")
 
+BAR_TIGHT = "QPushButton { padding: 0 8px; }"  # the narrow layout's pills (BarGroup.set_tight)
+
 
 class BarGroup(QFrame):
     """A soft pill holding a few quiet buttons (icon and a word), like a segmented control."""
@@ -159,6 +161,17 @@ class BarGroup(QFrame):
         self.row.setContentsMargins(4, 4, 4, 4)
         self.row.setSpacing(2)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.worded: list[tuple[QPushButton, str]] = []  # (button, its style) for each button with a word
+        self.tight = False
+
+    def set_tight(self, tight: bool) -> None:
+        """Narrow layout: less room either side of each word. With Linux's larger fonts the full padding made
+        the Live window 60 px wider than a 1024x768 screen beside GNOME's dock (Ubuntu test PC, build 23)."""
+        if tight == self.tight:
+            return
+        self.tight = tight
+        for button, style in self.worded:
+            button.setStyleSheet(style + (BAR_TIGHT if tight else ""))
 
     def add(self, text: str, icon_name: str, tip: str, checkable: bool = False) -> QPushButton:
         button = QPushButton(tr(text))
@@ -171,6 +184,8 @@ class BarGroup(QFrame):
         if not text:
             button.setFixedWidth(BAR_HEIGHT)  # a round icon button at the end of the pill
             button.setStyleSheet(style + "QPushButton { padding: 0; }")
+        else:
+            self.worded.append((button, style))
         button.setToolTip(tr(tip))
         button.setCheckable(True)  # the camera and clips show on/off; the view buttons pick one
         if not checkable:
@@ -1283,6 +1298,7 @@ class LiveStage(QWidget):
         root.addWidget(self.bottom)
         self.tiles_slot = self.blooms_card.layout()
         self.side = side
+        self._fit_side(SIDE_WIDTH)
 
     def set_blooms_wide(self, wide: bool) -> None:
         """Two bloom columns (both canvases) need more room than one; Sound takes what's left."""
@@ -1298,7 +1314,10 @@ class LiveStage(QWidget):
         else:  # two lists side by side need a little more
             least = {**self.least, self.blooms_card: 360 if self._blooms_wide else 200}
         for card, width in least.items():
-            card.setMinimumWidth(width)
+            # Never under what its contents need: with Linux's wider fonts the Transitions card's Fade box and
+            # Duration ran past its edge at a fixed 190 (Ubuntu test PC, build 23, row 96).
+            inside = card.layout().minimumSize().width() if card.layout() is not None else 0
+            card.setMinimumWidth(max(width, inside))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """As narrow as the narrow layout goes: the window can then be made that small, and set_narrow follows."""
@@ -1313,17 +1332,26 @@ class LiveStage(QWidget):
         self.root_box.setContentsMargins(gap, 8, gap, gap)
         for box in (self.root_box, self.top_row, self.bottom_row, self.side.root_box):
             box.setSpacing(gap)
-        self.side.setFixedWidth(side)
-        self.side.where_card.setFixedWidth(side)
         pad = 10 if narrow else 24
         self.card.root.setContentsMargins(pad, 24 if not narrow else 14, pad, 18 if not narrow else 12)
         self.side.bar_row.setSpacing(6 if narrow else 12)
+        for group in (self.side.view_group, self.side.tools_group):
+            group.set_tight(narrow)
         # Destinations' title and its three buttons in the narrower card: "+ Add" as "+", and a little less edge.
         self.side.add_place.setText(("+" if narrow else tr("+ Add")))
         edge = 14 if narrow else 18
         self.side.where_card.layout().setContentsMargins(edge, 16, edge, 18)
         self.side.where_top.setSpacing(4 if narrow else -1)
+        self._fit_side(side)
         self._set_least()
+
+    def _fit_side(self, side: int) -> None:
+        """The side column at `side`, never under what Destinations' title and its three buttons need: wider with
+        Linux's fonts, and in French "+ Ajouter" covered the title's s and "Modifier" lost its r (Dew's row 106)."""
+        self.side.where_card.layout().activate()
+        side = max(side, self.side.where_card.layout().minimumSize().width())
+        self.side.setFixedWidth(side)
+        self.side.where_card.setFixedWidth(side)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

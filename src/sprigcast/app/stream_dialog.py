@@ -27,6 +27,7 @@ from sprigcast.app import message as msgbox
 from sprigcast.app.modal import modal
 from sprigcast.app import platform_logos, theme
 from sprigcast.app.live_stage import Switch
+from sprigcast.app.wrap_row import WrapRow
 from sprigcast.core.scene import Output, SceneCollection
 from sprigcast.output import service_signin, twitch_auth
 from sprigcast.output.keys import get_key, set_key
@@ -321,6 +322,9 @@ class StreamPage(QWidget):
         self.enabled.toggled.connect(self._edited)
         self.enabled_label = QLabel(tr("Go live here"))
         self.enabled_label.setObjectName("streamMuted")
+        # Two lines rather than a page wider than its window ("Salir en directo aquí" with Linux's fonts).
+        for label in (self.bandwidth_label, self.enabled_label):
+            label.setWordWrap(True)
         hero.addWidget(self.enabled_label)
         hero.addWidget(self.enabled)
         self.remove_button = QPushButton(tr("Remove"))
@@ -354,19 +358,17 @@ class StreamPage(QWidget):
         self.server.setPlaceholderText(tr("rtmp://… or rtmps://…"))
         self.server.textEdited.connect(self._edited)
         # Twitch: connect the account instead of pasting the key.
-        self.twitch_row = QWidget()
-        twitch = QHBoxLayout(self.twitch_row)
-        twitch.setContentsMargins(0, 0, 0, 0)
+        self.twitch_row = WrapRow()
+        twitch = self.twitch_row.box
         self.twitch_label = QLabel()
         self.twitch_label.setWordWrap(True)  # "Not connected" goes onto two lines before the page outgrows a small window
         self.twitch_button = QPushButton()
         self.twitch_button.clicked.connect(self._twitch_clicked)
         self.twitch_sign_out = QPushButton(tr("Sign out"))
         self.twitch_sign_out.clicked.connect(lambda: self._sign_out("twitch"))
-        twitch.setSpacing(12)
-        twitch.addWidget(self.twitch_button)
-        twitch.addWidget(self.twitch_label)
-        twitch.addWidget(self.twitch_sign_out)
+        twitch.addWidget(self.twitch_button, 0, Qt.AlignmentFlag.AlignLeft)
+        twitch.addWidget(self.twitch_label, 0, Qt.AlignmentFlag.AlignLeft)
+        twitch.addWidget(self.twitch_sign_out, 0, Qt.AlignmentFlag.AlignLeft)
         twitch.addStretch(1)
         self.account_label = QLabel(tr("Account"))
         form.addRow(tr(self.account_label), self.twitch_row)

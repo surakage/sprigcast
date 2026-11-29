@@ -56,6 +56,27 @@ builds from 2026-11-25 on.
   strength, a text's size, a color); Sound move bounces, grows or wobbles while a mic is loud; Camera move turns
   a webcam's own pan, tilt and zoom on cameras that can. OBS Move filters come over as these (#984).
 - On-stream chat looks: Garden card, Clean outline, Minimal and Big text (#984).
+- Numbered test builds ("0.5 test build N") that update in place: test builds check for updates every time they
+  start, the Update window says why a check or download failed and where to get it by hand, and Setup's own log
+  is kept (#982, #985, #987, #990, #997, #1003).
+- Share logs (opt-in, off by default): crash and import reports join stream summaries (#983).
+- Preview on/off on a canvas's right-click and a Preview while live switch in Settings, with tour stops (#986).
+- Live's canvas card on a canvas's right-click (#989).
+- Animated chat emotes, plus 7TV, BetterTTV and FrankerFaceZ emotes (#1000).
+- Linux and macOS test downloads, with an app entry and icon on Linux. They use the Python engine and have no
+  sound capture, screen capture or graphics card encoders yet; the Mac build isn't signed (#1005, #1007, #1010,
+  #1037).
+- A Steady bitrate switch in Settings → Stream → Quality → Fine tuning, on by default (#1005).
+- Light / Dark switch in Settings → Appearance, with five light themes (#1021).
+- Seeds: small scripts that tend your stream, in Tools → Seeds, with a memory cap (#1025, #1028, #1029).
+- Prism: a shader filter with ready-made looks that also reads OBS shader files (#1030, #1036).
+- Tilt: lean, turn and roll a source in depth (#1031).
+- Gradient source, a live preview and looks in source pop-ups, and our own color picker (#1018, #1032).
+- Mist: Blur, Frosted, Motion and Pixelate, over the whole source or an area (#1033).
+- Overlay: one sprig on top of every bloom (#1035).
+- VST plugins as a sound filter, each in a helper program of its own (#1038).
+- Hang: flip a game sideways or hang it upside down, then it flips back (#1039).
+- Spanish and French, picked in Settings → Appearance → Language (#1040).
 
 ### Changed
 
@@ -77,6 +98,25 @@ builds from 2026-11-25 on.
   transition preview is mixed small (#934, #935, #949, #950).
 - Sound uses Windows audio scheduling with more capture room (#936).
 - Mic priority and memory breakdown in the logs (#936, #937).
+- YouTube streams are Public by default and remember your choice (#995).
+- A canvas is drawn only as often as its places take frames, so a 60 fps canvas feeding a 30 fps place is drawn
+  at 30 (#996).
+- Hybrid laptops draw on the high-performance graphics card, with lighter previews when that card has no screen
+  (#992, #994).
+- New capture cards start at a size that fits the canvas, not always 1080p60, with a bigger capture buffer
+  (#1002, #1004).
+- Clearer Live banner states: waiting for internet, the site may have ended the stream, and Back live (#1002).
+- Optimize sets small PCs that encode on the processor to 720p30, and its lighter processor preset takes effect
+  (#1010, #1014, #1017).
+- The main window fits 1024x768 screens and short scaled laptop screens, top to bottom (#1013, #1015, #1017,
+  #1023, #1024, #1026).
+- First-run pop-ups folded from four to two (#1027).
+- Sprig icons follow the number of leaves, and showing a leaf reloads its web page (#1018).
+- Every main-window card has an edge (#1021).
+- Automatic update checks wait while you're live or recording; the check at start and Check for updates always
+  work (#1020).
+- Reports list capture devices, who switched a place off, and what the processor and disks did during long waits
+  (#1001, #1002, #1013).
 
 ### Fixed
 
@@ -135,6 +175,30 @@ builds from 2026-11-25 on.
   to 50 s with a capture card on a low-end PC. Now the picture is drawn as often as the chip can draw it, and
   previews drop to 5 a second while the chip stays pinned. Not yet tried on that PC (#1001).
 - Reports list each camera and capture card: what was asked for, what it gave and what it offers (#1001).
+- Start-up crashes: keyring now goes straight to Windows Credential Manager, and only the window's thread tidies
+  Python's memory (#989, #1041).
+- SprigCast Camera offers its update when it turns on, and updates only when it changed (#988, #990, #991).
+- A graphics card that falls behind isn't handed more work than it can finish (#1001, #1013).
+- Places come back within seconds after an internet drop, and an outage no longer counts as the server refusing
+  (#1002, #1006, #1009).
+- A dead connection on a very quiet stream is noticed in about 15 to 27 s (#1005).
+- No more false "Python took too late" warnings (#1002).
+- Capture card sound pairs with its picture (#1002).
+- Android Screen on a slow PC: steadier sound, lighter pictures, adb found once (#998).
+- Web page sound no longer gaps after a bloom switch, and previews stay smooth with Filters open; the Filters
+  Before/After pictures show again (#1004, #1013).
+- Recordings: MKV and FLV write to disk within a second, honest counts of missing frames, and clear words when a
+  recording gets no picture (#1005, #1010, #1011, #1014, #1017).
+- Huge pictures are loaded at a size the PC can hold, and ones past 100 million pixels are refused (#1012).
+- Stress-test fixes: very long bloom names, wrong filter values over the Control API, going live again right
+  after a stop, and a source with a bad size (#1005, #1006, #1007).
+- The no-picture message stays on screen and isn't hidden by Get started (#1008, #1016).
+- Projector keeps drawing with previews off, and Last streams tiles aren't squashed (#1019).
+- A stream's report keeps every place and counts real reconnects (#1020).
+- No freeze at the first start after an update (#1022).
+- The Build canvas tabs and an open sprig show the same canvas (#1034).
+- Settings → Audio device lists keep their bottom edge (#1042).
+- Fixes from tester reports on 27 Nov (#993).
 
 ## Beta 0.4 (2026-11-24)
 

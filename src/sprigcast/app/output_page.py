@@ -128,7 +128,7 @@ class EncoderForm(QGroupBox):
     def __init__(self, title: str, settings: EncoderSettings, encoder_name: str = "", streaming: bool = False,
                  parent: QWidget | None = None):
         super().__init__(title, parent)
-        from sprigcast.output.recorder import codec_label, encoder_choices, pick_codec
+        from sprigcast.output.recorder import codec_label, encoder_choices, pick_codec, streams_here
 
         form = QFormLayout(self)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -136,6 +136,8 @@ class EncoderForm(QGroupBox):
         self._form = form
         self.encoder = QComboBox()
         best = pick_codec()
+        if streaming and not streams_here(best):
+            best = "libx264"  # an Intel Mac: Apple's encoder records, x264 streams (recorder.streams_here)
         self.encoder.addItem(tr("Best on this PC ({value})", value=tr(codec_label(best))), "auto")
         for codec in encoder_choices(streaming):
             self.encoder.addItem(tr(codec_label(codec)), codec)

@@ -71,12 +71,18 @@ class RecordingPage(QWidget):
         form.addRow(tr("Video bitrate"), self.bitrate)
         hint = QLabel(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
         hint.setStyleSheet(f"color: {theme.MUTED}")
+        hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
         form.addRow("", hint)
 
         self.container = QComboBox()
         for key, label in CONTAINER_LABELS.items():
             self.container.addItem(tr(label), key)
         self.container.setCurrentIndex(list(CONTAINER_LABELS).index(settings.container))
+        # Its longest name ("MKV (recommended: ...)", longer in Spanish and with Linux's fonts) mustn't widen the
+        # page past the window; the list shows it all.
+        self.container.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.container.setMinimumContentsLength(24)
+        self.container.view().setMinimumWidth(self.container.view().sizeHintForColumn(0) + 24)
         form.addRow(tr("File type"), self.container)
         repot, delete = repot_choice()
         self.repot = QCheckBox(tr("Repot as MP4 when it stops"))
