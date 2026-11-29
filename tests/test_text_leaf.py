@@ -178,3 +178,31 @@ def test_text_plugins_keep_their_short_form(app):
 
     d = SettingsDialog("Counter", Counter.defaults, Counter.defaults, cls=Counter)
     assert not set(LOOK_KEYS) & set(d.fields) and {"text", "minutes", "color"} <= set(d.fields)
+
+
+def test_a_mac_tries_its_own_font_first_and_searches_for_a_missing_one_once(monkeypatch):
+    """Row 115 (user's MacBook, build 25): Pillow searched every font folder for Windows' Segoe UI by name, 829 ms
+    with the window waiting. A Mac goes to its own Arial by path, and a name no folder has is searched once."""
+    import sys
+
+    from PIL import ImageFont
+
+    from sprigcast.sources import text
+
+    tried = []
+
+    def truetype(candidate, size):
+        tried.append(candidate)
+        if candidate == text.SYSTEM_FONTS["darwin"][0]:
+            return "arial"
+        raise OSError("not found")
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(ImageFont, "truetype", truetype)
+    monkeypatch.setattr(text, "_missing", set())
+    assert text.load_font("segoeui.ttf", 40) == "arial" and tried == [text.SYSTEM_FONTS["darwin"][0]]
+    tried.clear()
+    assert text.load_font("Fancy.ttf", 40) == "arial" and tried == ["Fancy.ttf", text.SYSTEM_FONTS["darwin"][0]]
+    tried.clear()
+    text.load_font("Fancy.ttf", 40)
+    assert tried == [text.SYSTEM_FONTS["darwin"][0]]  # not searched for again

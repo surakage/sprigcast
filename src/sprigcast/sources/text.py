@@ -74,16 +74,29 @@ ITALIC_SLANT = 0.21  # how far a slanted (made-up italic) letter leans: about 12
 CLOCK_TOKENS = ("{time}", "{time12}", "{date}")
 
 
+# Where a Mac and Linux keep a plain font, tried by its full path first: by name alone Pillow searches every font
+# folder, and on the user's MacBook each search took 829 ms with the window waiting (build 25, row 115).
+SYSTEM_FONTS = {
+    "darwin": ["/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Helvetica.ttc"],
+    "linux": ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"],
+}
+_missing: set[str] = set()  # names no font folder has: searched once, then skipped
+
+
 def load_font(name: str, size: int) -> ImageFont.ImageFont:
+    import sys
+
     from PIL import ImageFont
 
-    for candidate in [name, *FALLBACK_FONTS]:
-        if not candidate:
+    here = next((fonts for system, fonts in SYSTEM_FONTS.items() if sys.platform.startswith(system)), [])
+    windows_default = name == DEFAULTS["font"] and sys.platform != "win32"  # Segoe UI: Windows' own, never here
+    for candidate in [*here, name, *FALLBACK_FONTS] if windows_default else [name, *here, *FALLBACK_FONTS]:
+        if not candidate or candidate in _missing:
             continue
         try:
             return ImageFont.truetype(candidate, size)  # Pillow also looks in the Windows fonts folder
         except OSError:
-            continue
+            _missing.add(candidate)
     return ImageFont.load_default(size)
 
 
