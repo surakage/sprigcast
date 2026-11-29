@@ -16,7 +16,7 @@ import moderngl
 import numpy as np
 
 from sprigcast.core import looks, shader_files
-from sprigcast.core.filters import VideoEffects
+from sprigcast.core.filters import VideoEffects, leans, tilted
 from sprigcast.core.looks import SHAPE_IDS
 from sprigcast.core.scene import Canvas, Scene, Transition, item_key
 
@@ -27,6 +27,7 @@ NO_EFFECTS = VideoEffects()
 VERTEX_SHADER = """
 #version 330
 uniform vec2 canvas_size;
+uniform vec4 corner_w = vec4(1.0);  // how far each corner sits (the Tilt plugin): 1 = flat on the canvas
 in vec2 in_pos;      // canvas pixels, origin top-left
 in vec2 in_uv;
 out vec2 uv;
@@ -36,7 +37,8 @@ void main() {
     // Map canvas pixels to clip space so that canvas row 0 lands in framebuffer row 0.
     // A plain fbo.read() then returns rows top to bottom, with no flip needed.
     vec2 ndc = in_pos / canvas_size * 2.0 - 1.0;
-    gl_Position = vec4(ndc, 0.0, 1.0);
+    float w = corner_w[gl_VertexID];  // the card then keeps the picture straight across a lean
+    gl_Position = vec4(ndc * w, 0.0, w);
     uv = in_uv;
 }
 """
@@ -1338,7 +1340,11 @@ class Compositor:
                 quad = self._spun(fx_key, quad, fx.spin)
             if fx.move[4]:
                 quad = self._moving(fx_key, quad, fx.move)
-            self.vbo.write(np.array(quad, dtype="f4").tobytes())
+            lean = None
+            if leans(fx.tilt):  # in depth, about the quad's middle: its halos lean with it (see _corners)
+                lean = (sum(p[0] for p in quad) / 4, sum(p[1] for p in quad) / 4,
+                        max(math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]),
+                            math.hypot(quad[2][0] - quad[0][0], quad[2][1] - quad[0][1])), fx.tilt)
             planar = None if part is not None or shaded is not None else self.planar.get(source_id)
             if planar is not None:
                 self.program["planar"].value = planar[0]
@@ -1368,9 +1374,11 @@ class Compositor:
                                             else part is not None or source_id in self.premultiplied)
             tex.use(location=0)
             if fx.halos:
-                self._draw_halos(fx, quad)
-                self.vbo.write(np.array(quad, dtype="f4").tobytes())
+                self._draw_halos(fx, quad, lean)
+            self._corners(quad, lean)
             self.vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
+            if lean is not None:
+                self.program["corner_w"].value = (1.0, 1.0, 1.0, 1.0)
         if opacity != 1.0:
             self.program["opacity"].value = 1.0
 
@@ -1530,7 +1538,17 @@ class Compositor:
         self._detailed[key] = (fx, out)  # holds fx too, so its id isn't reused while the key stands
         return out
 
-    def _draw_halos(self, fx: VideoEffects, quad) -> None:
+    def _corners(self, corners, lean=None) -> None:
+        """The four corners to draw next. lean = (middle x, middle y, size, tilt): they are leaned in depth about
+        that middle first (core/filters.py tilted)."""
+        if lean is not None:
+            cx, cy, size, tilt = lean
+            placed = tilted([(c[0], c[1]) for c in corners], (cx, cy), size, tilt, self.time)
+            corners = [(x, y, c[2], c[3]) for (x, y, _w), c in zip(placed, corners)]
+            self.program["corner_w"].value = tuple(w for _x, _y, w in placed)
+        self.vbo.write(np.array(corners, dtype="f4").tobytes())
+
+    def _draw_halos(self, fx: VideoEffects, quad, lean=None) -> None:
         """Shadow, glow and stroke: one quad each behind the source, grown by their size, in its shape."""
         p = self.program
         (x0, y0, u0, v0), (x1, y1, _, _), (x2, y2, _, _), (_, _, u3, v3) = quad[:4]
@@ -1546,7 +1564,7 @@ class Compositor:
                 by = y0 + (ex[1] * w if sx > 0 else 0) + (ey[1] * h if sy > 0 else 0)
                 corners.append((bx + sx * pad * ex[0] + sy * pad * ey[0] + ox,
                                 by + sx * pad * ex[1] + sy * pad * ey[1] + oy, 0.0, 0.0))
-            self.vbo.write(np.array(corners, dtype="f4").tobytes())
+            self._corners(corners, lean)
             off_x, off_y = ox * ex[0] + oy * ex[1], ox * ey[0] + oy * ey[1]
             p["sil_map"].value = ((w + 2 * pad) / w, (h + 2 * pad) / h, (-pad - off_x) / w, (-pad - off_y) / h)
             p["sil_radius"].value = (halo.radius / w, halo.radius / h)
@@ -1582,7 +1600,8 @@ class Compositor:
         return [(cx + (x - cx) * ca - (y - cy) * sa, cy + (x - cx) * sa + (y - cy) * ca, u, v) for x, y, u, v in quad]
 
     def render_source(self, source_id: str, source_sizes: dict[str, tuple[int, int]], canvas_id: str,
-                      limit: int = 1920, raw: bool = False, fx: VideoEffects | None = None) -> np.ndarray | None:
+                      limit: int = 1920, raw: bool = False, fx: VideoEffects | None = None,
+                      room: float = 1.0) -> np.ndarray | None:
         """One source drawn on its own (with its filters, without them when raw: the Filters window's Before,
         or with `fx` instead: its unapplied changes), as an H x W x 4 RGBA array. For Snap and the Filters window."""
         from sprigcast.core.scene import SceneItem
@@ -1593,7 +1612,9 @@ class Compositor:
             return None
         scale = min(1.0, limit / max(size))
         out = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
-        scene = Scene(id="grab", name="grab", canvas=canvas_id, items=[SceneItem(source=source_id, scale=scale)])
+        # room under 1: drawn that much smaller in the middle (the Filters window, for a picture that leans)
+        scene = Scene(id="grab", name="grab", canvas=canvas_id, items=[SceneItem(
+            source=source_id, scale=scale * room, x=out[0] * (1 - room) / 2, y=out[1] * (1 - room) / 2)])
         target = self._target_sized("grab", out)
         swap = raw or fx is not None
         own = self.effects.pop(source_id, None) if swap else None  # back right after, on this thread

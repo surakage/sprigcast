@@ -340,7 +340,7 @@ NUMBER_STYLE = (
 
 # Each filter's icon (app/icons.py), drawn sharp at every Windows scale.
 KIND_ICONS = {
-    "barrel_roll": "spin", "shader": "prism", "blackout": "curtain", "blur": "mist", "chroma_key": "greenscreen",
+    "barrel_roll": "spin", "shader": "prism", "tilt": "tilt", "blackout": "curtain", "blur": "mist", "chroma_key": "greenscreen",
     "color_correction": "tone", "color_key": "colorcut", "lut": "mood", "freeze": "freeze", "glow": "glow",
     "luma_key": "lightcut", "pixelate": "mosaic", "scroll": "drift", "shadow": "shadow", "shape": "frame",
     "sharpen": "crisp", "stroke": "outline", "background_effect": "backdrop",
@@ -419,7 +419,7 @@ KIND_GROUPS = {
     "background_effect": "Cut out", "chroma_key": "Cut out", "color_key": "Cut out", "luma_key": "Cut out",
     "sharpen": "Look", "shape": "Look", "glow": "Look", "blur": "Look", "pixelate": "Look", "stroke": "Look",
     "shadow": "Look",
-    "shader": "Look", "blackout": "Motion", "scroll": "Motion", "freeze": "Motion", "barrel_roll": "Motion",
+    "shader": "Look", "blackout": "Motion", "scroll": "Motion", "freeze": "Motion", "barrel_roll": "Motion", "tilt": "Motion",
 }
 GROUP_ORDER = ("Color", "Cut out", "Look", "Motion", "More")
 
@@ -593,6 +593,9 @@ def nv12_to_rgba(data: bytes, width: int, height: int):
     return out
 
 
+LEAN_ROOM = 0.7  # how big a leaned picture (Tilt) is drawn in Before and after: its near side needs the rest
+
+
 class EngineGrab:
     """The Filters window's pictures from the engine.
 
@@ -617,13 +620,16 @@ class EngineGrab:
         self._count = 0
         self._tapped: str | None = None  # the source the views show
         self._looks: tuple | None = None  # what the After view's looks were made from
+        self._room = 1.0  # under 1 while the draft leans (Tilt): both pictures drawn smaller, with room to lean
 
     def __call__(self, source_id: str, back: Callable, raw: bool, limit: int, filters: list | None = None) -> None:
         """filters: the window's unapplied copies, drawn instead of the source's own (After only)."""
+        if filters is not None:  # (Before comes without them: it keeps the room After was last given)
+            self._room = LEAN_ROOM if any(f.kind == "tilt" and f.enabled for f in filters) else 1.0
         if not self.native:
-            self.engine.grab_source(source_id, back, raw, limit, filters=None if raw else filters)
+            self.engine.grab_source(source_id, back, raw, limit, filters=None if raw else filters, room=self._room)
             return
-        if self._tapped != source_id:
+        if self._tapped != (source_id, self._room):
             self._tap(source_id)
         if not raw:
             if filters is None:  # (looked up only then: a pop-up's draft leaf isn't in the garden)
@@ -663,9 +669,9 @@ class EngineGrab:
         k = min(1.0, self.LONG_SIDE / max(canvas.width, canvas.height))
         size = (max(2, round(canvas.width * k) // 2 * 2), max(2, round(canvas.height * k) // 2 * 2))
         for name in (self.BEFORE, self.AFTER):
-            self.engine.set_view(name, canvas.id, "draft", (source_id, self.LONG_SIDE))
+            self.engine.set_view(name, canvas.id, "draft", (source_id, self.LONG_SIDE, self._room))
             self.engine.add_frame_tap(f"view:{name}", self._taker(name), nv12_size=size)
-        self._tapped = source_id
+        self._tapped = (source_id, self._room)
 
     def _taker(self, name: str) -> Callable:
         takers = self.__dict__.setdefault("_takers", {})

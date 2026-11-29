@@ -196,7 +196,7 @@ def test_before_and_after_come_from_the_native_engine():
             self._native = object() if native else None
             self.views, self.taps, self.grabs, self.looks = {}, {}, [], {}
 
-        def grab_source(self, sid, back, raw, limit, filters=None):
+        def grab_source(self, sid, back, raw, limit, filters=None, room=1.0):
             self.grabs.append((sid, raw))
             back(None)
 
@@ -228,7 +228,7 @@ def test_before_and_after_come_from_the_native_engine():
         grab("cam", got[False].append, False, 480, filters=draft)
         for name in ("filters-before", "filters-after"):
             cb, size = engine.taps[f"view:{name}"]
-            assert size == (480, 270) and engine.views[name] == ("horizontal", "draft", ("cam", 480))
+            assert size == (480, 270) and engine.views[name] == ("horizontal", "draft", ("cam", 480, 1.0))
             cb(Frame(f"view:{name}", 480, 270, bytes(480 * 270 * 3 // 2), fmt="nv12"))
     assert engine.grabs == []  # nothing from Python's compositor
     assert got[True][-1].shape == got[False][-1].shape == (270, 480, 4)

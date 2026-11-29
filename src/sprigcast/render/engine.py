@@ -365,21 +365,22 @@ class Engine:
         self._stirred = True
 
     def grab_source(self, source_id: str | None, callback: Callable[[np.ndarray | None], None],
-                    raw: bool = False, limit: int = 1920, filters: list | None = None) -> None:
+                    raw: bool = False, limit: int = 1920, filters: list | None = None, room: float = 1.0) -> None:
         """Hand the next picture of one source (with its filters, or without them when raw), or of what's on
         air when source_id is None, to callback as an H x W x 4 RGBA array (None if there's nothing to
         picture), its longest side at most `limit`. With `filters` (copies, not the garden's own) it is drawn with
-        those instead of its own: the Filters window's unapplied changes. The callback runs on the render thread
-        and must not block."""
+        those instead of its own: the Filters window's unapplied changes. room under 1 draws it that much smaller
+        in the middle of the same picture (a leaned picture needs room around it). The callback runs on the
+        render thread and must not block."""
         with self._taps_lock:
-            self._grabs.append((source_id, callback, raw, limit, filters))
+            self._grabs.append((source_id, callback, raw, limit, filters, room))
         self._stirred = True
 
     def _serve_grabs(self, compositor, sizes) -> None:
         with self._taps_lock:
             grabs, self._grabs = self._grabs, []
         canvases = [c for c in self._collection.canvases if c.enabled] or self._collection.canvases
-        for source_id, callback, raw, limit, filters in grabs:
+        for source_id, callback, raw, limit, filters, room in grabs:
             picture = None
             try:
                 if source_id is None:
@@ -395,7 +396,7 @@ class Engine:
                         from sprigcast.core.filters import video_effects
 
                         fx = video_effects(filters)
-                    picture = compositor.render_source(source_id, sizes, canvas_id, limit, raw=raw, fx=fx)
+                    picture = compositor.render_source(source_id, sizes, canvas_id, limit, raw=raw, fx=fx, room=room)
             except Exception:
                 log.exception("grabbing %s failed", source_id or "the stream")
             try:
@@ -502,11 +503,11 @@ class Engine:
             # "draft": (source id, longest side) drawn small with its own looks (set_view_effects): the Filters
             # window. The same scene object while nothing changes, so the native engine isn't handed a new
             # snapshot every frame for it.
-            source_id, long_side = ref if kind == "draft" else (ref, 0)
+            source_id, long_side, room = (*ref, 1.0)[:3] if kind == "draft" else (ref, 0, 1.0)
             if not any(src.id == source_id for src in collection.sources):
                 return canvas, None
             w, h = (sizes or {}).get(source_id) or (canvas.width, canvas.height)
-            made_from = (kind, canvas.id, canvas.width, canvas.height, source_id, long_side, w, h)
+            made_from = (kind, canvas.id, canvas.width, canvas.height, source_id, long_side, w, h, room)
             cached = self._view_scenes.get(name)
             if cached is not None and cached[0] == made_from:
                 return cached[1]
@@ -514,7 +515,7 @@ class Engine:
                 k = min(1.0, long_side / max(canvas.width, canvas.height))
                 canvas = canvas.model_copy(update={"width": max(2, round(canvas.width * k) // 2 * 2),
                                                    "height": max(2, round(canvas.height * k) // 2 * 2)})
-            k = min(canvas.width / max(1, w), canvas.height / max(1, h))
+            k = min(canvas.width / max(1, w), canvas.height / max(1, h)) * room
             item = SceneItem(source=source_id, x=(canvas.width - w * k) / 2, y=(canvas.height - h * k) / 2, scale=k,
                              effects=[VIEW_LOOK] if kind == "draft" else [])
             made = canvas, Scene(id=f"view:{name}", name=name, canvas=canvas_id, items=[item])

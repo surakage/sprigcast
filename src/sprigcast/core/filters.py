@@ -351,7 +351,7 @@ _KINDS[BACKGROUND] = FilterKind(BACKGROUND, "Backdrop", "video", [
 NATIVE_DRAWN.add(BACKGROUND)  # its After picture in the Filters window comes from the native engine
 
 
-PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound", "shader")  # drawn by the GPU, offered by plugins
+PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound", "shader", "tilt")  # drawn by the GPU, offered by plugins
 
 
 def parse_color(text: str) -> tuple[float, float, float]:
@@ -411,6 +411,9 @@ class VideoEffects:
     # A move (Move plugin): the item is drawn from where it was to where it is now. (dx, dy, scale, turn, seconds,
     # run, easing): where it starts, as an offset from where it ends (canvas pixels, a size factor, radians).
     move: tuple[float, float, float, float, float, int, int] = (0.0, 0.0, 1.0, 0.0, 0.0, 0, 0)
+    # Leaned back, turned and rolled in depth (the Tilt plugin): (tilt, turn, roll in degrees, depth 0..100,
+    # turns a second it keeps turning). See tilted().
+    tilt: tuple[float, float, float, float, float] = (0.0, 0.0, 0.0, 50.0, 0.0)
     # A shader of its own (the Shader plugin, core/shader_files.py): "look:<name>" or a file's path, and each
     # of its settings as (name, numbers). The picture goes through it first; the rest is applied to what it made.
     shader: str = ""
@@ -490,6 +493,32 @@ def moved_quad(quad: list, move, elapsed: float) -> list:
             for x, y, u, v in quad]
 
 
+def leans(tilt) -> bool:
+    """True when a Tilt changes anything: some lean, turn or roll, or it keeps turning."""
+    return bool(tilt[0] or tilt[1] or tilt[2] or tilt[4])
+
+
+def tilted(points, center: tuple[float, float], size: float, tilt, seconds: float) -> list[tuple[float, float, float]]:
+    """Canvas points (x, y) of a flat picture leaned back (tilt), turned (turn) and rolled about `center`, seen
+    in depth: each as (x, y, w), where it lands on the canvas and how far it sits (w = 1 on the canvas's own
+    plane, more behind it, less in front). `size` is the picture's longer side: with depth 100 the eye sits that
+    far away, with 0 there is no depth at all. Drawing with w keeps the picture straight across the lean. Both
+    engines do exactly this (native/core/src/compositor.cpp tilt_point)."""
+    lean, turn, roll, depth, spin = tilt
+    ax, ay, az = math.radians(lean), math.radians(turn) + math.tau * spin * seconds, math.radians(roll)
+    away = max(1.0, size) * 100.0 / depth if depth > 0.01 else 0.0
+    cx, cy = center
+    out = []
+    for x, y in points:
+        x, y = x - cx, y - cy
+        y, z = y * math.cos(ax), y * math.sin(ax)
+        x, z = x * math.cos(ay) + z * math.sin(ay), z * math.cos(ay) - x * math.sin(ay)
+        x, y = x * math.cos(az) - y * math.sin(az), x * math.sin(az) + y * math.cos(az)
+        w = max(0.1, 1.0 + z / away) if away else 1.0
+        out.append((cx + x / w, cy + y / w, w))
+    return out
+
+
 def freeze_of(filters) -> tuple[int, float] | None:
     """A source's Freeze filter while it's on and its plugin is added: (run, until). run goes up each time it's
     switched on (a new freeze catches a new picture); until is the time.time() it ends by, 0 for no end. A
@@ -508,7 +537,8 @@ def with_item(base: VideoEffects, item: VideoEffects) -> VideoEffects:
     return dataclasses.replace(base, pixelate=item.pixelate or base.pixelate,
                                blackout=max(item.blackout, base.blackout),
                                spin=item.spin if item.spin[0] else base.spin,
-                               move=item.move if item.move[4] else base.move, active=True)
+                               move=item.move if item.move[4] else base.move,
+                               tilt=item.tilt if leans(item.tilt) else base.tilt, active=True)
 
 
 def active(flt: Filter) -> bool:
@@ -620,6 +650,11 @@ def _video_effects(filters) -> VideoEffects:
                 if shader is None:  # nothing picked yet, or a file that isn't a shader: the picture as it is
                     continue
                 fx.shader, fx.shader_values = key, shader_files.values(shader, s)
+            elif flt.kind == "tilt":
+                fx.tilt = (float(s.get("tilt", 0.0)), float(s.get("turn", 0.0)), float(s.get("roll", 0.0)),
+                           max(0.0, min(100.0, float(s.get("depth", 50.0)))), float(s.get("spin", 0.0)))
+                if not leans(fx.tilt):
+                    continue
             elif flt.kind in ("move", "move_sound"):  # a sound move's bounce is drawn as a short move
                 if flt.settings.get("from"):
                     fx.move = move_of(flt.settings)
