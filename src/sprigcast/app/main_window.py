@@ -322,11 +322,11 @@ class GearWatch(QObject):
 
 # + Add's entries (user, 2026-11-20: professional names; one click adds the leaf, double-click picks what it shows).
 BLANK_KINDS = {
-    "Android Screen": "android_screen", "Application Audio": "app_audio", "Audio File": "media:sound",
+    "Application Audio": "app_audio", "Audio File": "media:sound",
     "Audio Input": "audio_input",
     "Audio Output": "audio_output", "Browser": "browser", "Chat": "chat", "Color": "color",
     "Display Capture": "display_capture", "Game Capture": "game_capture", "Image": "image",
-    "Phone Camera": "browser:phone", "Text": "text",
+    "Phone Camera": "browser:phone", "Phone Screen": "android_screen", "Text": "text",
     "Video Capture": "camera", "Video File": "media:video", "Window Capture": "window_capture",
 }
 def fit_window(rect: tuple[int, int, int, int], free: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
@@ -370,7 +370,6 @@ def first_place(size: tuple[int, int], free: tuple[int, int, int, int]) -> tuple
 
 ADD_ICON_KINDS = {"media:video": "media", "media:sound": "sound_file", "browser:phone": "phone"}  # + Add's chips for the two file entries
 BLANK_TIPS = {
-    "Android Screen": "An Android phone's screen over its USB cable, for mobile games",
     "Application Audio": "The sound of the apps you pick: games, music, voice chat…",
     "Audio File": "Music or a sound clip from your PC: a leaf that plays while its bloom is on air, with its strip in Sound",
     "Audio Input": "A mic: plays in every bloom unless you pick some",
@@ -380,6 +379,9 @@ BLANK_TIPS = {
     "Game Capture": "A game: the full-screen one in front, or a game's window. Its sound comes with it",
     "Mirror": "Show a leaf from another bloom here too. It's the same leaf: change one, both change",
     "Phone Camera": "Your phone's camera over Wi-Fi: scan a code, nothing to install",
+    # One entry for every phone (user 2026-11-29): Android everywhere, iPhones and iPads too on a Mac
+    "Phone Screen": ("An Android phone's or iPhone's screen over its USB cable, for mobile games"
+                     if sys.platform == "darwin" else "An Android phone's screen over its USB cable, for mobile games"),
     "Video Capture": "A webcam, capture card or virtual camera",
     "Video File": "A video, with its own sound",
     "Window Capture": "One app's window",
@@ -4836,7 +4838,7 @@ class MainWindow(QMainWindow):
     def _pick_audio_device(self, kind: str, current: str = "default", title: str = "",
                            primary: str = "OK") -> str | None:
         devices = list_audio_devices(loopback=(kind == "audio_output"))
-        if not devices:
+        if not devices and not (systems.is_mac() and kind == "audio_output"):  # a Mac's default needs no list
             msgbox.information(self, tr("SprigCast"), tr("Audio capture is only available on Windows."))
             return None
         names = ["default"] + [d.name for d in devices]
@@ -5971,7 +5973,7 @@ class MainWindow(QMainWindow):
         entries = sorted(
             (getattr(source_class(kind), "label", None), kind)
             for kind in known_kinds()
-            # A kind with its own + Add entry (Android Screen) isn't listed again here (Dew's row 103).
+            # A kind with its own + Add entry (Phone Screen) isn't listed again here (Dew's row 103).
             if kind not in BUILT_IN_KINDS and kind not in BLANK_KINDS.values()
             and getattr(source_class(kind), "label", None)
         )

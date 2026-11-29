@@ -12,7 +12,12 @@ list (sources/camera.dshow_modes):
     AVFoundation audio devices:
     [0] MacBook Pro Microphone
 
-Screens are left out of the camera list (screen capture comes later). macOS asks the person once before SprigCast
+Screens are left out of the camera list (screen capture comes later).
+
+iPhone Screen (user 2026-11-29): a Mac shows a plugged-in iPhone's or iPad's screen to apps as one more video
+device, as QuickTime's movie recording does, once the app asks Core Media IO for "screen capture devices"
+(allow_phone_screens, at the first listing). The phone must be unlocked and have trusted this Mac once. Its name is
+the phone's own ("Sam's iPhone"); Continuity Camera's is "... iPhone Camera", a camera like any other. macOS asks the person once before SprigCast
 may use the camera or the microphone (NSCameraUsageDescription and NSMicrophoneUsageDescription in Info.plist);
 until they say yes, a device opens with nothing, and the source says so.
 """
@@ -34,6 +39,45 @@ LIST_TTL_S = 2.0  # a picker opening and the source starting share one listing
 
 _lock = threading.Lock()
 _cached: tuple[float, tuple[list[tuple[int, str]], list[tuple[int, str]]]] | None = None
+
+
+_PHONE = re.compile(r"\b(iphone|ipad)\b", re.IGNORECASE)
+_allowed = False
+
+
+def is_phone_screen(name: str) -> bool:
+    """An iPhone's or iPad's screen over USB, not its camera (Continuity Camera ends in "Camera")."""
+    return bool(_PHONE.search(name)) and not name.rstrip().lower().endswith("camera")
+
+
+def allow_phone_screens() -> bool:
+    """Ask Core Media IO to list plugged-in iPhones and iPads as video devices (off by default for every app).
+    Once per run; True when macOS took it."""
+    global _allowed
+    if _allowed or sys.platform != "darwin":
+        return _allowed
+    import ctypes
+
+    class Address(ctypes.Structure):
+        _fields_ = [("selector", ctypes.c_uint32), ("scope", ctypes.c_uint32), ("element", ctypes.c_uint32)]
+
+    def code(text: str) -> int:
+        return int.from_bytes(text.encode("ascii"), "big")
+
+    try:
+        cmio = ctypes.CDLL("/System/Library/Frameworks/CoreMediaIO.framework/CoreMediaIO")
+        # kCMIOHardwarePropertyAllowScreenCaptureDevices on kCMIOObjectSystemObject (1), global scope, main element
+        where = Address(code("yes "), code("glob"), 0)
+        yes = ctypes.c_uint32(1)
+        status = cmio.CMIOObjectSetPropertyData(ctypes.c_uint32(1), ctypes.byref(where), ctypes.c_uint32(0), None,
+                                                ctypes.c_uint32(4), ctypes.byref(yes))
+    except Exception as exc:  # noqa: BLE001
+        log.info("Mac devices: iPhone screens can't be listed (%s)", exc)
+        _allowed = True  # not asked again
+        return False
+    _allowed = True
+    log.info("Mac devices: iPhone and iPad screens over USB %s", "listed" if status == 0 else f"refused ({status})")
+    return status == 0
 
 
 def available() -> bool:
@@ -81,6 +125,9 @@ def list_devices(fresh: bool = False) -> tuple[list[tuple[int, str]], list[tuple
         import av
         import av.logging as avlog
 
+        if not _allowed:
+            allow_phone_screens()
+            time.sleep(0.5)  # macOS adds a plugged-in phone a moment after it's allowed
         old = avlog.get_level()
         avlog.set_level(avlog.INFO)  # the list comes as log lines, which PyAV drops by default
         try:
@@ -95,8 +142,23 @@ def list_devices(fresh: bool = False) -> tuple[list[tuple[int, str]], list[tuple
         found = parse_listing(lines)
         if not any(found):
             log.info("Mac devices: AVFoundation listed none (%d lines)", len(lines))
+        phones = sum(is_phone_screen(name) for _i, name in found[0])
+        if phones != getattr(list_devices, "phones", None):
+            list_devices.phones = phones
+            log.info("Mac devices: %d camera(s), %d iPhone/iPad screen(s), %d microphone(s)",
+                     len(found[0]) - phones, phones, len(found[1]))
         _cached = (now, found)
         return found
+
+
+def phone_screens() -> list[str]:
+    """Plugged-in iPhones and iPads whose screens can be shown, by name."""
+    return [name for _i, name in list_devices(fresh=True)[0] if is_phone_screen(name)]
+
+
+def phone_modes(fps: int) -> list[dict[str, str]]:
+    """A phone's screen comes at its own size: only a frame rate is asked for."""
+    return [{"framerate": r} for r in dict.fromkeys([str(fps), "60", "30"])]
 
 
 def camera_modes(width: int, height: int, fps: int) -> list[dict[str, str]]:
@@ -113,14 +175,20 @@ def open_camera(name: str, width: int, height: int, fps: int, errors: list[str] 
     """The camera opened (a PyAV container), or None. `name` is AVFoundation's name for it."""
     import av
 
-    for mode in camera_modes(width, height, fps):
+    phone = is_phone_screen(name)
+    for mode in phone_modes(fps) if phone else camera_modes(width, height, fps):
         try:
             container = av.open(f"{name}:none", format=FORMAT, options=mode)
         except Exception as exc:  # noqa: BLE001 (mode not offered, busy, not allowed yet)
             if errors is not None:
                 errors.append(f"{mode}: {exc}")
             continue
-        log.info("Mac camera %r opened with %s", name, mode)
+        if phone:
+            video = container.streams.video[0].codec_context if container.streams.video else None
+            log.info("iPhone screen opened with %s: %s, %d sound stream(s)", mode,
+                     f"{video.width}x{video.height}" if video else "no picture", len(container.streams.audio))
+        else:
+            log.info("Mac camera %r opened with %s", name, mode)
         return container
     return None
 

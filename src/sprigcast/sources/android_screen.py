@@ -17,6 +17,10 @@ The phone's sound (user 2026-11-26): screenrecord has none, so SprigCast copies 
 (android/sound, built with the installer) to the phone's temporary folder and runs it as the USB debugging shell:
 it sends what the phone plays as 48 kHz stereo PCM over the same cable, and the mixer reads it like a mic
 (read_block). Android 11 or newer; nothing is installed, and the phone plays through SprigCast while it runs.
+
+iPhones and iPads (user 2026-11-29: one Phone Screen for either phone): on a Mac a plugged-in iPhone is a video
+device macOS shares with apps (sources/avfoundation.py, as QuickTime's movie recording uses it). Its serial here
+is IPHONE + its name; "" takes the first phone of either kind. Windows and Linux have no such thing.
 """
 
 from __future__ import annotations
@@ -183,9 +187,25 @@ def parse_devices(text: str) -> list[dict[str, str]]:
     return found
 
 
+IPHONE = "iphone:"  # an iPhone's serial: this, then the name macOS gives it
+
+
+def list_iphones() -> list[dict[str, str]]:
+    """Plugged-in iPhones and iPads on a Mac, listed like Android phones (state "device": ready)."""
+    if sys.platform != "darwin":
+        return []
+    from sprigcast.sources import avfoundation
+
+    try:
+        return [{"serial": IPHONE + name, "state": "device", "model": name} for name in avfoundation.phone_screens()]
+    except Exception as exc:  # noqa: BLE001
+        log.info("iPhones couldn't be listed: %s", exc)
+        return []
+
+
 def list_phones(adb: str | None = None) -> list[dict[str, str]]:
     adb = adb or find_adb()
-    return parse_devices(_run([adb, "devices", "-l"])) if adb else []
+    return (parse_devices(_run([adb, "devices", "-l"])) if adb else []) + list_iphones()
 
 
 def sound_on(settings: dict[str, Any]) -> bool:
@@ -397,7 +417,7 @@ def record_size(screen: tuple[int, int], turned: bool, longest: int) -> tuple[in
 class AndroidScreenSource(Source):
     """Settings: serial ("" = the first phone ready), longest (1280 or 1920), bitrate_kbps."""
 
-    label = "Android Screen"
+    label = "Phone Screen"
     defaults = DEFAULTS
     channel_order = "BGR"
 
@@ -739,9 +759,71 @@ class AndroidScreenSource(Source):
         return [adb, "-s", serial, "exec-out", "screenrecord", "--output-format=h264", "--size", f"{w}x{h}",
                 "--bit-rate", str(bitrate), "--time-limit", "180", "-"], turned
 
+    def _iphone(self) -> str | None:
+        """The iPhone this leaf shows (its name), when it shows one: asked for, or "" and one is plugged in."""
+        if sys.platform != "darwin":
+            return None
+        want = str(self.settings.get("serial") or "")
+        if want and not want.startswith(IPHONE):
+            return None
+        names = [p["model"] for p in list_iphones()]
+        if want:
+            return want[len(IPHONE):] if want[len(IPHONE):] in names else ""
+        return names[0] if names else None
+
+    def _run_iphone(self, name: str) -> None:
+        """An iPhone's screen until it's unplugged or the leaf stops: macOS's pictures, made to fit Size."""
+        from sprigcast.sources import avfoundation
+        from sprigcast.sources.camera import camera_picture
+
+        if not name:
+            self.status = "that iPhone isn't connected: plug it in and unlock it"
+            self._stop.wait(RETRY_S)
+            return
+        errors: list[str] = []
+        container = avfoundation.open_camera(name, 0, 0, 60, errors)
+        if container is None:
+            self.status = "unlock the iPhone and tap Trust This Computer"
+            log.info("%s: the iPhone's screen didn't open: %s", self.id, errors[:2])
+            self._stop.wait(RETRY_S)
+            return
+        self.sound_note = "an iPhone's sound doesn't come over USB yet"
+        with self._lock:
+            mine = self._current + 1
+        longest = int(self.settings.get("longest") or 1280)
+
+        def frames():
+            stream = container.streams.video[0]
+            stream.codec_context.thread_count = 1
+            for packet in container.demux(stream):
+                if self._stop.is_set():
+                    return
+                for frame in packet.decode():
+                    w, h = frame.width, frame.height
+                    if max(w, h) > longest:
+                        scale = longest / max(w, h)
+                        frame = frame.reformat(width=max(2, round(w * scale / 2) * 2),
+                                               height=max(2, round(h * scale / 2) * 2))
+                    yield frame
+
+        try:
+            self._show(mine, frames(), camera_picture)
+        except Exception as exc:  # noqa: BLE001 (unplugged mid-stream)
+            if not self._stop.is_set():
+                log.info("%s: the iPhone's screen stopped: %s", self.id, exc)
+        finally:
+            container.close()
+        if not self._stop.is_set():
+            self.status = "iPhone disconnected, retrying"
+            self._stop.wait(RETRY_S)
+
     def _run(self) -> None:
         segment = failed = 0
         while not self._stop.is_set():
+            iphone = self._iphone()
+            if iphone is not None:  # a Mac's iPhone: no adb, no engine player
+                self._run_iphone(iphone)
+                continue
             if self._engine is None and not self._engine_refused and use_engine():
                 self._engine_open()
             adb = self._adb()
@@ -757,7 +839,7 @@ class AndroidScreenSource(Source):
             command, turned = made
             self._where = (adb, serial)
             self._start_sound(adb, serial)
-            segment += 1
+            segment = max(segment, self._current) + 1  # after an iPhone's, or a restart: newer than what showed
             mine = segment
             reader = threading.Thread(target=self._segment if self._engine is None else self._segment_engine,
                                       args=(mine, command), name=f"android-{self.id}-{mine}", daemon=True)

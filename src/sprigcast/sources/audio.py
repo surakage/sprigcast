@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 import threading
 import time
 from collections import deque
@@ -124,19 +125,20 @@ def list_audio_devices(loopback: bool, rescan: bool = True) -> list[AudioDevice]
     lists as recording devices (Wave Link Stream...). Mixer app devices come first.
     rescan=False reuses the last scan: a rescan restarts PortAudio (a few hundred ms on Windows).
 
-    On a Mac the microphones come from AVFoundation (sources/avfoundation.py); desktop sound isn't there yet."""
+    On a Mac the microphones come from AVFoundation (sources/avfoundation.py). Its desktop sound is "default"
+    (everything the Mac plays, through SprigCast's helper: mac_desktop_sound) plus any loopback driver the Mac
+    lists as an input (BlackHole, Loopback...), mixer apps' mixes as on Windows."""
     import sys
 
     if sys.platform == "darwin":
-        if loopback:
-            return []
         from sprigcast.sources import avfoundation
 
         try:
-            return [AudioDevice(name, False) for _i, name in avfoundation.list_devices(fresh=rescan)[1]]
+            mics = [AudioDevice(name, False) for _i, name in avfoundation.list_devices(fresh=rescan)[1]]
         except Exception as exc:  # noqa: BLE001
             log.warning("could not list microphones: %s", exc)
             return []
+        return [d for d in mics if is_mac_loopback(d.name)] if loopback else mics
     try:
         pa_mod = _pyaudio()
     except RuntimeError:
@@ -169,6 +171,15 @@ def list_playback_devices(rescan: bool = False) -> list[str]:
             if not info.get("isLoopbackDevice") and info["maxOutputChannels"] > 0 and name not in names:
                 names.append(name)
         return names
+
+
+_MAC_LOOPBACK = ("blackhole", "loopback", "soundflower", "background music", "eqmac", "existential audio")
+
+
+def is_mac_loopback(name: str) -> bool:
+    """A Mac input that carries what the Mac plays (a loopback driver), listed under desktop sound too."""
+    low = name.lower()
+    return any(word in low for word in _MAC_LOOPBACK) or is_mixer_app_device(name)
 
 
 def to_stereo(samples: np.ndarray) -> np.ndarray:
@@ -319,7 +330,7 @@ class _WasapiSource(Source):
     def _run(self) -> None:
         import sys
 
-        if sys.platform == "darwin" and not self.loopback:
+        if sys.platform == "darwin":
             self._run_mac()
             return
         try:
@@ -490,6 +501,8 @@ def leaves_out_sprigcast(settings: dict[str, Any]) -> bool:
     import os
     import sys
 
+    if sys.platform == "darwin":  # the Mac's default desktop sound always leaves SprigCast out (mac_desktop_sound)
+        return str(settings.get("device", DEFAULT)) == DEFAULT
     if sys.platform != "win32" or os.environ.get("SPRIGCAST_PLAIN_DESKTOP_SOUND"):
         return False
     from sprigcast.winver import windows_build
@@ -507,7 +520,7 @@ class DesktopAudioSource(_WasapiSource):
         self._others = None  # the open "everything but SprigCast" capture (sources/app_audio._ProcessCapture)
 
     def read_block(self, n: int) -> np.ndarray:
-        if self.leaves_out_sprigcast:
+        if self.leaves_out_sprigcast and sys.platform == "win32":
             others = self._others
             return others.ring.read(n) if others is not None else np.zeros((n, CHANNELS), dtype=np.float32)
         return super().read_block(n)
@@ -519,6 +532,11 @@ class DesktopAudioSource(_WasapiSource):
     def _run(self) -> None:
         if not self.leaves_out_sprigcast:
             super()._run()
+            return
+        if sys.platform == "darwin":
+            from sprigcast.sources import mac_desktop_sound
+
+            mac_desktop_sound.run(self)
             return
         import os
 
