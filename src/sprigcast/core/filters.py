@@ -77,6 +77,9 @@ class FilterKind:
     builtin: bool = True
     status: Callable[[str], str] | None = None  # a plugin's note for a source id, shown in the Filters window
     module: str = ""  # a plugin's module, for unregister_filters
+    # Fields that depend on the filter's own settings (the settings of the shader file picked in Prism): called
+    # with the saved settings, returns the fields to show after `fields`.
+    more: Callable[[dict], list[Field]] | None = None
 
     @property
     def defaults(self) -> dict[str, Any]:
@@ -87,7 +90,8 @@ _KINDS: dict[str, FilterKind] = {}
 
 
 def register_filter(kind: str, label: str, media: Literal["video", "audio"], fields: list[Field],
-                    status: Callable[[str], str] | None = None):
+                    status: Callable[[str], str] | None = None,
+                    more: Callable[[dict], list[Field]] | None = None):
     """Register an audio filter class (used as a decorator).
 
     Video filters are drawn by the GPU, so a plugin can only switch on one the drawing already knows:
@@ -101,7 +105,8 @@ def register_filter(kind: str, label: str, media: Literal["video", "audio"], fie
     module = sys._getframe(1).f_globals.get("__name__", "")  # the plugin, so removing it can take these away
 
     def wrap(cls):
-        _KINDS[kind] = FilterKind(kind, label, media, list(fields), cls, builtin=False, module=module, status=status)
+        _KINDS[kind] = FilterKind(kind, label, media, list(fields), cls, builtin=False, module=module, status=status,
+                                  more=more)
         return cls
 
     return wrap
@@ -152,6 +157,22 @@ def setting_problem(field: Field, value: Any, ranged: bool = True) -> str:
 _told_bad: set[tuple[str, str]] = set()  # (filter kind, setting) already logged: once, not on every frame
 
 
+def fields_for(kind: str, settings: dict[str, Any]) -> list[Field]:
+    """A filter's fields for these settings: its own, then any that depend on the settings (FilterKind.more)."""
+    info = _KINDS.get(kind)
+    if info is None:
+        return []
+    if info.more is None:
+        return info.fields
+    try:
+        return [*info.fields, *info.more(settings)]
+    except Exception:  # noqa: BLE001 (a plugin's list of fields must never end the drawing or a window)
+        if (kind, "more") not in _told_bad:
+            _told_bad.add((kind, "more"))
+            log.exception("filter %s: its extra settings couldn't be listed", kind)
+        return info.fields
+
+
 def settings_for(kind: str, settings: dict[str, Any]) -> dict[str, Any]:
     """The filter's defaults overlaid with its saved settings (unknown keys dropped). A saved value of the wrong
     type (a list where a number goes) is left for the default: one, sent through the Control API and saved,
@@ -160,7 +181,7 @@ def settings_for(kind: str, settings: dict[str, Any]) -> dict[str, Any]:
     if info is None:
         return dict(settings)
     out = {}
-    for field in info.fields:
+    for field in (info.fields if info.more is None else fields_for(kind, settings)):
         value = settings.get(field.key, field.default)
         if value is not field.default and setting_problem(field, value, ranged=False):
             if (kind, field.key) not in _told_bad:
@@ -330,7 +351,7 @@ _KINDS[BACKGROUND] = FilterKind(BACKGROUND, "Backdrop", "video", [
 NATIVE_DRAWN.add(BACKGROUND)  # its After picture in the Filters window comes from the native engine
 
 
-PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound")  # drawn by the GPU, offered by plugins
+PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound", "shader")  # drawn by the GPU, offered by plugins
 
 
 def parse_color(text: str) -> tuple[float, float, float]:
@@ -390,6 +411,10 @@ class VideoEffects:
     # A move (Move plugin): the item is drawn from where it was to where it is now. (dx, dy, scale, turn, seconds,
     # run, easing): where it starts, as an offset from where it ends (canvas pixels, a size factor, radians).
     move: tuple[float, float, float, float, float, int, int] = (0.0, 0.0, 1.0, 0.0, 0.0, 0, 0)
+    # A shader of its own (the Shader plugin, core/shader_files.py): "look:<name>" or a file's path, and each
+    # of its settings as (name, numbers). The picture goes through it first; the rest is applied to what it made.
+    shader: str = ""
+    shader_values: tuple[tuple[str, tuple[float, ...]], ...] = ()
     bg_mode: int = 0  # the Background filter: BACKGROUND_MODES, 0 off
     bg_blur: float = 0.6  # 0 .. 1
     bg_edge: float = 0.3  # 0 .. 1, how soft the person's edge is
@@ -587,6 +612,14 @@ def _video_effects(filters) -> VideoEffects:
                 fx.pixelate = max(1.0, float(s.get("size", 24)))
             elif flt.kind == "blackout":
                 fx.blackout = max(0.0, min(1.0, float(s.get("amount", 100)) / 100))
+            elif flt.kind == "shader":
+                from sprigcast.core import shader_files
+
+                key = str(s.get("file", "")).strip() if s.get("look") == FROM_FILE else f"look:{s.get('look')}"
+                shader = shader_files.load(key)[0] if key else None
+                if shader is None:  # nothing picked yet, or a file that isn't a shader: the picture as it is
+                    continue
+                fx.shader, fx.shader_values = key, shader_files.values(shader, s)
             elif flt.kind in ("move", "move_sound"):  # a sound move's bounce is drawn as a short move
                 if flt.settings.get("from"):
                     fx.move = move_of(flt.settings)

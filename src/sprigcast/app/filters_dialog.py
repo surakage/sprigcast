@@ -58,6 +58,7 @@ from sprigcast.app.card import CardWindow
 from sprigcast.core import looks
 from sprigcast.core.filters import (
     Field,
+    fields_for,
     filter_kind,
     filter_kinds,
     settings_for,
@@ -141,6 +142,10 @@ def file_problem(path: str) -> str:
             looks.read_cube(path)
         except looks.LutError as exc:
             return str(exc)
+    if path.lower().endswith((".shader", ".effect", ".hlsl")):
+        from sprigcast.core import shader_files
+
+        return shader_files.load(path)[1]
     return ""
 
 
@@ -335,7 +340,7 @@ NUMBER_STYLE = (
 
 # Each filter's icon (app/icons.py), drawn sharp at every Windows scale.
 KIND_ICONS = {
-    "barrel_roll": "spin", "blackout": "curtain", "blur": "mist", "chroma_key": "greenscreen",
+    "barrel_roll": "spin", "shader": "prism", "blackout": "curtain", "blur": "mist", "chroma_key": "greenscreen",
     "color_correction": "tone", "color_key": "colorcut", "lut": "mood", "freeze": "freeze", "glow": "glow",
     "luma_key": "lightcut", "pixelate": "mosaic", "scroll": "drift", "shadow": "shadow", "shape": "frame",
     "sharpen": "crisp", "stroke": "outline", "background_effect": "backdrop",
@@ -414,7 +419,7 @@ KIND_GROUPS = {
     "background_effect": "Cut out", "chroma_key": "Cut out", "color_key": "Cut out", "luma_key": "Cut out",
     "sharpen": "Look", "shape": "Look", "glow": "Look", "blur": "Look", "pixelate": "Look", "stroke": "Look",
     "shadow": "Look",
-    "blackout": "Motion", "scroll": "Motion", "freeze": "Motion", "barrel_roll": "Motion",
+    "shader": "Look", "blackout": "Motion", "scroll": "Motion", "freeze": "Motion", "barrel_roll": "Motion",
 }
 GROUP_ORDER = ("Color", "Cut out", "Look", "Motion", "More")
 
@@ -1758,7 +1763,9 @@ class FiltersDialog(CardWindow):
             self.form_area.setWidget(QLabel(f"The {flt.kind!r} filter comes from a plugin that isn't loaded."))
             self.form = None
             return
-        self.form = FilterForm(info.fields, settings_for(flt.kind, flt.settings), sounds=self.sounds)
+        fields = fields_for(flt.kind, flt.settings)
+        self.form = FilterForm(fields, settings_for(flt.kind, flt.settings), sounds=self.sounds)
+        self._form_keys = [f.key for f in fields]
         self.form.changed.connect(self._edited)
         self.form_area.setWidget(self.form)
 
@@ -1781,6 +1788,12 @@ class FiltersDialog(CardWindow):
         if flt is not None and self.form is not None:
             flt.settings = {**_unshown(flt), **self.form.values()}
             self.on_change(save=False)
+            info = filter_kind(flt.kind)
+            if info is not None and info.more is not None and \
+                    [f.key for f in fields_for(flt.kind, flt.settings)] != self._form_keys:
+                # Another shader file or look was picked: its own settings take the old one's place. After this
+                # signal is done with, as the form being edited is the one replaced.
+                QTimer.singleShot(0, self, lambda: self._show_selected(self.list.currentRow()))
 
     def _save_look(self, path: str | None = None) -> Path | None:
         """Bake the selected Color Correction into a .cube file (in Documents\\SprigCast\\Looks by default)."""
@@ -1808,8 +1821,11 @@ class FiltersDialog(CardWindow):
         info = filter_kind(flt.kind) if flt else None
         if info is None or self.form is None:
             return
-        self.form.set_values(info.defaults)
-        flt.settings = {**_unshown(flt), **info.defaults}
+        usual = {f.key: f.default for f in fields_for(flt.kind, flt.settings)}
+        if info.more is not None:  # the look or file stays picked: its settings go back to their own
+            usual = {**usual, **{f.key: flt.settings.get(f.key, f.default) for f in info.fields}}
+        self.form.set_values(usual)
+        flt.settings = {**_unshown(flt), **usual}
         self.on_change(save=False)
 
     def done(self, result: int) -> None:  # Qt override

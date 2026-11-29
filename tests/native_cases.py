@@ -9,7 +9,7 @@ pictures, and with them the native engine, follow it.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -198,6 +198,31 @@ def cases(folder: Path) -> list[Case]:
                             SceneItem(source="b", x=100, y=40, align="center")])],
                     {"a": VideoEffects(scroll=(20.0, -10.0)), "b": VideoEffects(spin=(1.0, 2.0, 1))},
                     times=(10.0, 10.5)))
+
+    # Items' own shaders (the Prism plugin): every ready-made look, over each kind of picture a shader can be
+    # handed (plain, another channel order, see-through, premultiplied, video planes), one with a filter after it.
+    # Worn Tape's noise is left out: it is made of numbers too big for two graphics cards to agree on.
+    from sprigcast.core import shader_files
+
+    def look(name: str, **own) -> VideoEffects:
+        shader, _why = shader_files.load("look:" + name)
+        numbers = tuple((key, tuple(own[key]) if key in own else value)
+                        for key, value in shader_files.values(shader, {}))
+        return VideoEffects(shader="look:" + name, shader_values=numbers)
+
+    prism = {"a": look("crt"), "b": look("retro"), "e": look("split"), "f": look("rainbow"),
+             "v": look("vhs", noise=(0.0,)), "d": replace(look("duotone"), shape=SHAPE_IDS["circle"], border=2.0)}
+    out.append(Case("prism", [
+        ("a", pic, "RGBA", None), ("b", bgra, "BGRA", None), ("e", soft, "RGBA", None), ("f", premul, "pBGRA", None),
+        ("v", i420(video), "I420/709/tv", None), ("d", np.ascontiguousarray(pic[..., :3]), "RGB", None),
+    ], [bloom([
+        SceneItem(source="a", x=4, y=4, scale=0.75, align="top_left"),
+        SceneItem(source="b", x=56, y=4, scale=0.75, align="top_left"),
+        SceneItem(source="e", x=108, y=2, scale=0.8, align="top_left"),
+        SceneItem(source="f", x=4, y=44, scale=0.8, align="top_left"),
+        SceneItem(source="v", x=56, y=48, scale=0.75, rotation=4, align="top_left"),
+        SceneItem(source="d", x=108, y=48, scale=0.75, align="top_left"),
+    ])], prism, times=(2.0, 2.5)))
 
     # Transitions: a busy bloom changing to one that is partly see-through (the outgoing one shows through it).
     from sprigcast.core.scene import Transition
