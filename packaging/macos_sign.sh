@@ -16,22 +16,54 @@ entitlements="$here/unix/entitlements.plist"
 identity="$MACOS_SIGN_IDENTITY"
 sign=(codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$identity")
 
+# Paths under Contents/Resources, deepest first, NUL-separated: "files" lists every Mach-O file (by its magic
+# bytes), "bundles" every .framework and .app. Python, since the Mac's own awk and cut can't handle
+# NUL-separated lists.
+deepest_first() {
+  /usr/bin/python3 - "$app/Contents/Resources" "$1" <<'PY'
+import os, sys
+root, kind = sys.argv[1], sys.argv[2]
+THIN = {b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce"}
+FAT = {b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"}
+found = []
+for d, dirs, files in os.walk(root):
+    if kind == "bundles":
+        found += [os.path.join(d, n) for n in dirs
+                  if n.endswith((".framework", ".app")) and not os.path.islink(os.path.join(d, n))]
+        continue
+    for n in files:
+        p = os.path.join(d, n)
+        if os.path.islink(p):
+            continue
+        try:
+            with open(p, "rb") as f:
+                head = f.read(8)
+        except OSError:
+            continue
+        # A fat Mach-O and a Java class file share 0xCAFEBABE: a fat file holds a handful of architectures.
+        if head[:4] in THIN or (head[:4] in FAT and int.from_bytes(head[4:8], "big") < 30):
+            found.append(p)
+found.sort(key=lambda p: p.count(os.sep), reverse=True)
+sys.stdout.write("".join(p + "\0" for p in found))
+PY
+}
+
 # 1. Every Mach-O file inside, deepest first: Python, its extension modules, Qt's libraries and helpers.
 count=0
 while IFS= read -r -d '' f; do
-  if file -b "$f" | grep -q "Mach-O"; then
-    "${sign[@]}" "$f" >/dev/null
-    count=$((count + 1))
-  fi
-done < <(find "$app/Contents/Resources" -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -print0 \
-           | awk -v RS='\0' -v ORS='\0' '{ print gsub("/", "/") "\t" $0 }' | sort -z -rn | cut -z -f2-)
+  "${sign[@]}" "$f" >/dev/null
+  count=$((count + 1))
+done < <(deepest_first files)
 echo "signed $count files"
+[ "$count" -gt 100 ] || { echo "only $count Mach-O files found under $app/Contents/Resources: the list is wrong" >&2; exit 1; }
 
 # 2. Nested bundles (Qt's frameworks, QtWebEngineProcess.app), deepest first, then the app itself.
+bundles=0
 while IFS= read -r -d '' b; do
   "${sign[@]}" "$b" >/dev/null
-done < <(find "$app/Contents/Resources" -type d \( -name '*.framework' -o -name '*.app' \) -print0 \
-           | awk -v RS='\0' -v ORS='\0' '{ print gsub("/", "/") "\t" $0 }' | sort -z -rn | cut -z -f2-)
+  bundles=$((bundles + 1))
+done < <(deepest_first bundles)
+echo "signed $bundles bundles"
 "${sign[@]}" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 echo "signed $app as $identity"
