@@ -15,10 +15,15 @@ AppId={{6F0D2B1E-5C83-4E8B-9D57-3A2C5F1B7E44}
 AppName=SprigCast
 AppVersion={#AppVersion}
 AppPublisher=Slothbloom
-DefaultDirName={localappdata}\Programs\SprigCast
+; Who it's for, asked first: just you (your own folder, AppData\Local\Programs, no admin prompt: the default) or
+; everyone on this PC (Program Files, with Windows' admin prompt), as other streaming apps offer (user, 2026-11-29).
+; {autopf} is the folder for the mode picked. An update keeps the mode it was installed with (UsePreviousPrivileges);
+; installed for everyone, each update shows Windows' admin prompt.
+DefaultDirName={autopf}\SprigCast
 DefaultGroupName=SprigCast
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 OutputBaseFilename=SprigCast-Setup-{#AppVersion}
 SetupIconFile={#BuildDir}\sprigcast.ico
 UninstallDisplayIcon={app}\sprigcast.ico
@@ -53,6 +58,16 @@ DisableReadyPage=yes
 
 [Messages]
 SetupWindowTitle=%1 Setup
+; The install-mode question Setup asks first on a PC without SprigCast (PrivilegesRequiredOverridesAllowed=dialog):
+; Inno's own small window, in our words (Dew's pictures 2026-11-29). An update keeps the mode it was installed with.
+PrivilegesRequiredOverrideTitle=Install SprigCast
+PrivilegesRequiredOverrideInstruction=Who uses SprigCast on this PC?
+PrivilegesRequiredOverrideText1=Install it just for you, or for everyone who signs in here. Everyone needs an administrator's OK.
+PrivilegesRequiredOverrideText2=Install it just for you, or for everyone who signs in here. Everyone needs an administrator's OK.
+PrivilegesRequiredOverrideAllUsers=&Everyone (Program Files)
+PrivilegesRequiredOverrideAllUsersRecommended=&Everyone (Program Files)
+PrivilegesRequiredOverrideCurrentUser=Just for &me
+PrivilegesRequiredOverrideCurrentUserRecommended=Just for &me (recommended)
 WelcomeLabel1=Welcome to SprigCast
 WelcomeLabel2=A light, open-source studio for streaming and recording, with horizontal and vertical canvases at once.%n%n{#AppShown}
 WizardSelectDir=Install location
@@ -483,8 +498,12 @@ var
 begin
   Result := True;
   DeleteData := False;
-  if UninstallSilent then
+  if UninstallSilent then begin
+    // A quiet uninstall keeps everything unless told otherwise: /DELETEEVERYTHING is the box ticked (admins, and
+    // the installer check on GitHub's Windows runner).
+    DeleteData := Pos('/DELETEEVERYTHING', Uppercase(GetCmdTail)) > 0;
     exit;
+  end;
   Form := CreateCustomForm(ScaleX(440), ScaleY(190), False, True);
   try
     Form.Caption := 'Uninstall SprigCast';
@@ -567,6 +586,21 @@ begin
   RegDeleteKeyIfEmpty(HKCU, 'Software\Slothbloom');
 end;
 
+// "Also delete my SprigCast data": SprigCast's own folder goes whole too. Files SprigCast made there after Setup
+// (compiled files, a crash dump, an update's leftovers) kept it alive, so the next Setup asked whether to install
+// into a folder that already existed (user, 2026-11-29). Only a folder named SprigCast is removed whole: one
+// someone pointed Setup at that holds other things keeps everything but SprigCast's own files.
+procedure DeleteInstallFolder;
+var
+  Dir: String;
+begin
+  Dir := ExpandConstant('{app}');
+  if CompareText(ExtractFileName(RemoveBackslashUnlessRoot(Dir)), 'SprigCast') = 0 then
+    DelTree(Dir, True, True, True)
+  else
+    RemoveDir(Dir);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Registered: String;
@@ -583,5 +617,8 @@ begin
       RunElevated('regsvr32 /u /s "' + Registered + '" & regsvr32 /u /s "' + CameraDir() + '\sprigcast_camera32.dll" 2>nul');
   end
   else if (CurUninstallStep = usPostUninstall) and DeleteData then
+  begin
     DeleteSprigCastData();
+    DeleteInstallFolder();
+  end;
 end;

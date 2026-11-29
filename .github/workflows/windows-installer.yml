@@ -268,6 +268,111 @@ jobs:
         run: |
           & packaging\build\python\python.exe packaging\discord_post.py test "${{ steps.tester.outputs.tag }}" "${{ steps.tester.outputs.setup }}" --label "${{ steps.tester.outputs.label }}"
 
+  # The built Setup, installed the way a person would on a clean Windows: once "for everyone" (Program Files) and
+  # once "just for me" (AppData\Local\Programs). Each run starts SprigCast so it writes its settings and logs,
+  # uninstalls with "Delete everything" (/DELETEEVERYTHING), checks nothing is left, and installs again with no
+  # "folder already exists" question. It never holds a release back: the build job publishes on its own.
+  install-check:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ALLUSERS, CURRENTUSER]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SprigCast-Setup
+          path: setup
+      - name: Install, start, uninstall with "Delete everything", install again (${{ matrix.mode }})
+        shell: pwsh
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = (Get-ChildItem setup -Recurse -Filter "SprigCast-Setup-*.exe" | Select-Object -First 1).FullName
+          if (-not $setup) { throw "No SprigCast-Setup-*.exe in the build's artifact" }
+          $logs = Join-Path $env:RUNNER_TEMP "setup-logs"
+          New-Item -ItemType Directory -Force $logs | Out-Null
+          if ($env:MODE -eq "ALLUSERS") {
+            $app = Join-Path $env:ProgramFiles "SprigCast"
+            $menu = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\SprigCast.lnk"
+            $other = Join-Path $env:LOCALAPPDATA "Programs\SprigCast"
+          } else {
+            $app = Join-Path $env:LOCALAPPDATA "Programs\SprigCast"
+            $menu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\SprigCast.lnk"
+            $other = Join-Path $env:ProgramFiles "SprigCast"
+          }
+          $failed = @()
+          function Check($ok, $what) { if ($ok) { "  OK    $what" } else { "  FAIL  $what"; $script:failed += $what } }
+          function Install($n) {
+            $log = Join-Path $logs "install-$n.log"
+            $p = Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/$env:MODE", "/LOG=`"$log`"" -Wait -PassThru
+            Write-Host "Setup $n exited $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { $script:failed += "Setup $n exit code $($p.ExitCode)" }
+            return $log
+          }
+          function WaitForUninstall {
+            # unins000.exe hands over to a copy of itself in %TEMP% and returns at once: wait for that copy.
+            for ($i = 0; $i -lt 120; $i++) {
+              $busy = Get-Process | Where-Object { $_.ProcessName -like "unins*" -or $_.ProcessName -like "_iu*" }
+              if (-not $busy) { return }
+              Start-Sleep 1
+            }
+            throw "The uninstaller was still running after 2 minutes"
+          }
+
+          "== 1. Install ($env:MODE)"
+          $log1 = Install 1
+          Check (Test-Path "$app\python\SprigCast.exe") "installed in $app"
+          Check (-not (Test-Path $other)) "nothing in the other mode's folder ($other)"
+          Check (Test-Path $menu) "Start menu shortcut at $menu"
+          Check (Test-Path "$app\unins000.exe") "uninstaller at $app\unins000.exe"
+
+          "== 2. Start SprigCast for 20 seconds"
+          $env:SPRIGCAST_ENGINE = "python"  # the runner has no graphics card
+          $p = Start-Process "$app\python\SprigCast.exe" -PassThru
+          Start-Sleep 20
+          Check (-not $p.HasExited) "SprigCast still running after 20 seconds"
+          taskkill /PID $p.Id /T /F | Out-Null
+          Start-Sleep 3
+          Remove-Item Env:SPRIGCAST_ENGINE
+          $data = @((Join-Path $env:APPDATA "Slothbloom"), (Join-Path $env:LOCALAPPDATA "Slothbloom\SprigCast"))
+          foreach ($d in $data) { "  $d exists after the start: $(Test-Path $d)" }
+          "  HKCU\Software\Slothbloom exists after the start: $(Test-Path 'HKCU:\Software\Slothbloom')"
+          Check ((Test-Path $data[0]) -or (Test-Path 'HKCU:\Software\Slothbloom')) "SprigCast wrote its settings (so the uninstall has something to delete)"
+          Get-ChildItem $app -Recurse -File | Measure-Object | ForEach-Object { "  files in the install folder: $($_.Count)" }
+
+          "== 3. Uninstall with /DELETEEVERYTHING"
+          $ulog = Join-Path $logs "uninstall.log"
+          Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DELETEEVERYTHING", "/LOG=`"$ulog`"" -Wait
+          WaitForUninstall
+          Check (-not (Test-Path $app)) "install folder gone ($app)"
+          Check (-not (Test-Path $menu)) "Start menu shortcut gone"
+          Check (-not (Test-Path (Join-Path ([Environment]::GetFolderPath("Desktop")) "SprigCast.lnk"))) "no desktop shortcut left"
+          Check (-not (Test-Path $data[0])) "%APPDATA%\Slothbloom gone"
+          Check (-not (Test-Path $data[1])) "%LOCALAPPDATA%\Slothbloom\SprigCast gone"
+          Check (-not (Test-Path 'HKCU:\Software\Slothbloom')) "HKCU\Software\Slothbloom gone"
+          if (Test-Path $app) { "  left in the install folder:"; Get-ChildItem $app -Recurse | Select-Object -First 40 | ForEach-Object { "    $($_.FullName)" } }
+
+          "== 4. Install again"
+          $log2 = Install 2
+          $text = Get-Content $log2 -Raw
+          Check ($text -notmatch "(?i)already exists|overwrite") "the second Setup's log has no 'already exists' or overwrite question"
+          Check (Test-Path "$app\python\SprigCast.exe") "installed again in $app"
+          Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DELETEEVERYTHING" -Wait
+          WaitForUninstall
+
+          if ($failed) { "Setup log of the first install:"; Get-Content $log1 | Select-Object -Last 60; throw "$($failed.Count) check(s) failed: $($failed -join '; ')" }
+          "All checks passed ($env:MODE)"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: install-check-logs-${{ matrix.mode }}
+          path: ${{ runner.temp }}/setup-logs
+          retention-days: 7
+
   # The Linux and macOS test downloads (desktop-builds.yml), built beside the Windows installer. They never hold
   # the Windows build back: it publishes its pre-release by itself, and "others-to-release" adds what was built.
   others:
