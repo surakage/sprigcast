@@ -6,8 +6,13 @@ web pages, records and streams. A Mac with an Apple chip streams and records wit
 (VideoToolbox). An Intel Mac streams with the CPU encoder and records with VideoToolbox. Recordings can also
 be Apple ProRes (MKV) or AV1.
 
-Not on the Mac yet: microphone and desktop sound, screen and window capture, cameras by name, the virtual
-camera, global hotkeys and in-app updates. They are being built.
+Cameras and microphones work, and so does desktop sound (the sound your Mac plays; it needs macOS 14.2 or
+newer, and macOS asks your permission the first time). Phone Screen shows an iPhone or iPad over USB: unlock
+it and tap Trust This Computer once. Android phones work too, with USB debugging on. An Android phone's sound
+comes through; an iPhone's doesn't yet.
+
+Not on the Mac yet: screen and window capture, sound from one app, the virtual camera, global hotkeys and
+in-app updates. They are being built.
 
 Send us what you find
 ---------------------
