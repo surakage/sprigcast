@@ -299,6 +299,9 @@ MEMORY_MB = 400.0  # the helper may grow this far; past it the Seed that grew it
 # a Seed that kept 20 MB twice a second took the helper to 5 GB with nothing said, enough to starve a 4 GB PC)
 
 
+TRACE_FRAMES = 12  # how far up a Seed's own line is looked for, when a library it called made the memory
+
+
 def memory_mb() -> float:
     """The helper's size now, or 0 when it can't be read."""
     try:
@@ -329,18 +332,47 @@ def serve(stdin=None, stdout=None, hang_s: float = HANG_S, leave: Callable[[int]
     scripts: dict[str, Script] = {}
     over = threading.Event()
 
+    tracing = [False]
+
+    def kept_most(running: list) -> Script | None:
+        """The Seed whose own lines hold the most memory made since the watch began counting, or None when
+        nothing was counted. Who was running when the helper grew is only a guess: with many Seeds at once it
+        blamed two that keep nothing before the one that did (tester row 84)."""
+        import tracemalloc
+
+        if not tracemalloc.is_tracing():
+            return None
+        by_file = {script.file: script for script in running}
+        holds: dict[str, int] = {}
+        for stat in tracemalloc.take_snapshot().statistics("traceback"):
+            for frame in stat.traceback:
+                if frame.filename in by_file:
+                    holds[frame.filename] = holds.get(frame.filename, 0) + stat.size
+                    break
+        if not holds:
+            return None
+        return by_file[max(holds, key=holds.__getitem__)]
+
     def too_big(size: float, before: float) -> bool:
-        """Who grew the helper since the last look; past the cap, the one that grew it most is stopped."""
+        """Past half the cap, Python counts which file's lines keep memory; past the cap, the Seed that keeps
+        the most is stopped (or, with nothing counted, the one running most while the helper grew)."""
+        import tracemalloc
+
         running = [s for s in scripts.values() if not s.stopped]
         for script in running:
             if (script.ran or script.busy_since is not None) and size > before:
                 script.grew += size - before
             script.ran = False
+        if size > memory_cap / 2 and not tracing[0] and not tracemalloc.is_tracing():
+            tracing[0] = True
+            tracemalloc.start(TRACE_FRAMES)  # slows a Seed's allocations a little, so only once it matters
         if size <= memory_cap or not running:
             return False
-        worst = max(running, key=lambda s: s.grew)
+        worst = kept_most(running) or max(running, key=lambda s: s.grew)
+        if tracing[0]:
+            tracemalloc.stop()
         send({"op": "state", "seed": worst.id, "state": "wilted", "big": True,
-              "error": f"Stopped: Seeds were using over {memory_cap:g} MB of memory, and this one grew the most"})
+              "error": f"Stopped: Seeds were using over {memory_cap:g} MB of memory, and this one kept the most"})
         leave(4)
         return True
 
