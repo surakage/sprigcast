@@ -68,26 +68,41 @@ echo "signed $bundles bundles"
 codesign --verify --deep --strict --verbose=2 "$app"
 echo "signed $app as $identity"
 
-# 3. Notarize and staple, so the first open works even offline.
+# 3. Notarize and staple, so the first open works even offline. Apple usually answers in minutes, but a new
+#    developer account's first submissions can take hours: after NOTARY_WAIT_MINUTES (20) the download ships
+#    signed but not stapled. Gatekeeper then asks Apple online, which passes once Apple has finished.
 if [ -n "${NOTARY_KEY_FILE:-}" ] && [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_ISSUER:-}" ]; then
+  auth=(--key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+  json() { /usr/bin/python3 -c 'import json, sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1"; }
   zip="$(mktemp -d)/SprigCast-notarize.zip"
   ditto -c -k --keepParent "$app" "$zip"
-  if ! xcrun notarytool submit "$zip" --key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" \
-         --wait --timeout 40m --output-format json > "$zip.json"; then
-    cat "$zip.json" || true
-  fi
-  cat "$zip.json"
-  status="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status",""))' "$zip.json")"
-  if [ "$status" != "Accepted" ]; then
-    id="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$zip.json")"
-    [ -n "$id" ] && xcrun notarytool log "$id" --key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" || true
-    echo "Apple didn't accept the app for notarizing ($status)" >&2
-    exit 1
-  fi
-  xcrun stapler staple "$app"
-  xcrun stapler validate "$app"
-  spctl --assess --type execute --verbose=2 "$app"
-  echo "notarized and stapled"
+  sent="$(xcrun notarytool submit "$zip" "${auth[@]}" --output-format json)" || { echo "$sent"; echo "couldn't send the app to Apple" >&2; exit 1; }
+  echo "$sent"
+  id="$(printf '%s' "$sent" | json id)"
+  [ -n "$id" ] || { echo "Apple gave no submission id" >&2; exit 1; }
+  status="In Progress"
+  for minute in $(seq 1 "${NOTARY_WAIT_MINUTES:-20}"); do
+    sleep 60
+    status="$(xcrun notarytool info "$id" "${auth[@]}" --output-format json 2>/dev/null | json status || true)"
+    echo "Apple, after $minute min: ${status:-no answer}"
+    [ "$status" = "In Progress" ] || [ -z "$status" ] || break
+  done
+  case "$status" in
+    Accepted)
+      xcrun stapler staple "$app"
+      xcrun stapler validate "$app"
+      spctl --assess --type execute --verbose=2 "$app"
+      echo "notarized and stapled"
+      ;;
+    "In Progress" | "")
+      echo "::warning::Apple is still checking the app (submission $id). It is signed; macOS accepts it once Apple finishes, but this download isn't stapled."
+      ;;
+    *)
+      xcrun notarytool log "$id" "${auth[@]}" || true
+      echo "Apple didn't accept the app for notarizing ($status)" >&2
+      exit 1
+      ;;
+  esac
 else
   echo "no notary key: signed only, not notarized"
 fi
