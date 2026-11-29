@@ -482,6 +482,11 @@ def _filter_icon(p: QPainter, name: str) -> None:
             path.lineTo(P(x, y))
         path.closeSubpath()
         p.drawPath(path)
+    elif name == "hang":  # a sloth hanging from a branch: the branch, two arms, a round body
+        p.drawLine(P(3, 4.5), P(21, 4.5))
+        p.drawLine(P(8.5, 4.5), P(9.5, 9.5))
+        p.drawLine(P(15.5, 4.5), P(14.5, 9.5))
+        p.drawEllipse(P(12, 14.5), 5, 5)
     elif name == "outline":  # a dashed ring
         pen = p.pen()
         pen.setCapStyle(Qt.PenCapStyle.FlatCap)
@@ -493,7 +498,7 @@ def _filter_icon(p: QPainter, name: str) -> None:
 
 
 FILTER_ICONS = ("spin", "curtain", "mist", "greenscreen", "backdrop", "tone", "colorcut", "lightcut", "mood", "freeze",
-                "glow", "mosaic", "drift", "shadow", "frame", "crisp", "outline", "prism", "tilt")
+                "glow", "mosaic", "drift", "shadow", "frame", "crisp", "outline", "prism", "tilt", "hang")
 
 NAMES = ("sprig", "bloom", "leaf", "gear", "search", "lock", "unlock", "link", "key", "upload", "monitor", "mic",
          "camera", "disk", "bolt", "panel", "plus", "compass", "folder", "trash", "speaker", "speaker-off",

@@ -36,6 +36,12 @@ uv pip install --python "$python" --break-system-packages -r "$build/requirement
 uv pip install --python "$python" --break-system-packages --no-deps "$root"
 site="$("$python" -c "import sprigcast, os; print(os.path.dirname(os.path.dirname(sprigcast.__file__)))")"
 
+# 2b. The VST helper (native/vsthost, core/vst.py) in sprigcast/engine, where core/vst.py looks for it.
+cmake -S "$root/native/vsthost" -B "$build/vsthost" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build/vsthost" --config Release --target SprigCastVst -j 4
+mkdir -p "$site/sprigcast/engine"
+cp "$build/vsthost/SprigCastVst" "$build/vsthost/VST3-SDK-LICENSE.txt" "$site/sprigcast/engine/"
+
 # 3. Leave out what never runs on a user's PC: pip, Tk, tests, headers.
 "$python" -m pip uninstall -y pip >/dev/null 2>&1 || true
 rm -rf "$build/python/include" "$build/python/share" "$build/python/lib/python3.12/test" \

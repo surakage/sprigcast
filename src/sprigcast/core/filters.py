@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from dataclasses import dataclass, field
 from collections.abc import Callable
 from typing import Any, Literal
@@ -48,9 +49,12 @@ class Field:
     choices: tuple[tuple[str, str], ...] = ()  # (value, label) for a drop-down
     file_types: str = ""  # a "...file" field: the file dialog's filter, like "LUT (*.cube)"
     show_when: tuple[str, tuple[str, ...]] | None = None  # (other key, its values) for the row to show
+    hidden: bool = False  # kept with the filter but not shown (a VST plugin's own saved settings)
 
     @property
     def kind(self) -> str:
+        if self.key.endswith("_action"):
+            return "action"  # a button (FilterKind.act does what it says); nothing is saved
         if self.key.endswith("sound_id"):
             return "sound"  # one of SprigCast's sounds, picked from a list
         if self.choices:
@@ -81,6 +85,11 @@ class FilterKind:
     # Fields that depend on the filter's own settings (the settings of the shader file picked in Prism): called
     # with the saved settings, returns the fields to show after `fields`.
     more: Callable[[dict], list[Field]] | None = None
+    # Called with the filter about twice a second while the Filters window shows it: a note for its title, and
+    # settings that changed outside the window (turned in a VST plugin's own window), or None.
+    watch: Callable[[Any], tuple[str, dict | None]] | None = None
+    # An "..._action" field's button was pressed: called with the filter and the field's key; returns a note.
+    act: Callable[[Any, str], str] | None = None
 
     def __post_init__(self) -> None:
         self.english = self.label  # what the Control API and old saves know it by
@@ -187,6 +196,8 @@ def settings_for(kind: str, settings: dict[str, Any]) -> dict[str, Any]:
         return dict(settings)
     out = {}
     for field in (info.fields if info.more is None else fields_for(kind, settings)):
+        if field.kind == "action":
+            continue
         value = settings.get(field.key, field.default)
         if value is not field.default and setting_problem(field, value, ranged=False):
             if (kind, field.key) not in _told_bad:
@@ -368,7 +379,7 @@ _KINDS[BACKGROUND] = FilterKind(BACKGROUND, "Backdrop", "video", [
 NATIVE_DRAWN.add(BACKGROUND)  # its After picture in the Filters window comes from the native engine
 
 
-PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound", "shader", "tilt")  # drawn by the GPU, offered by plugins
+PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound", "shader", "tilt", "hang")  # drawn by the GPU, offered by plugins
 
 
 def parse_color(text: str) -> tuple[float, float, float]:
@@ -610,6 +621,7 @@ def _share(percent) -> float:
 
 def _video_effects(filters) -> VideoEffects:
     fx = VideoEffects()
+    hung = ""  # the Hang plugin: "sideways", "upside_down" or "both"
     halos: dict[str, Halo] = {}
     for flt in filters:
         if not flt.enabled:
@@ -689,6 +701,11 @@ def _video_effects(filters) -> VideoEffects:
                            max(0.0, min(100.0, float(s.get("depth", 50.0)))), float(s.get("spin", 0.0)))
                 if not leans(fx.tilt):
                     continue
+            elif flt.kind == "hang":  # folded in after the rest, onto any Tilt: see _hung
+                until = float(flt.settings.get("until", 0) or 0)
+                if until and time.time() >= until:
+                    continue  # saved hanging when SprigCast closed, and its time is long up
+                hung = str(s.get("how", "upside_down"))
             elif flt.kind in ("move", "move_sound"):  # a sound move's bounce is drawn as a short move
                 if flt.settings.get("from"):
                     fx.move = move_of(flt.settings)
@@ -721,7 +738,24 @@ def _video_effects(filters) -> VideoEffects:
             continue
         fx.active = True
     fx.halos = tuple(halos[k] for k in ("shadow", "glow", "stroke") if k in halos)
+    if hung in HANG_WAYS:
+        fx.tilt = _hung(fx.tilt, hung)
     return fx
+
+
+HANG_WAYS = ("sideways", "upside_down", "both")
+
+
+def _hung(tilt, how: str) -> tuple[float, float, float, float, float]:
+    """The Hang plugin's flip, as half a turn in depth (the engines' Tilt, so neither engine needs anything new):
+    turned 180° about the upright line is the mirror image, leaned 180° is upside down, both is turned round.
+    Seen flat (depth 0) unless a Tilt says otherwise; a Tilt on the same picture still leans it."""
+    lean, turn, roll, depth, spin = tilt if leans(tilt) else (0.0, 0.0, 0.0, 0.0, 0.0)
+    if how != "sideways":
+        lean += 180.0
+    if how != "upside_down":
+        turn += 180.0
+    return lean, turn, roll, depth, spin
 
 
 def _halo(kind: str, s: dict[str, Any]) -> Halo | None:
@@ -1195,14 +1229,19 @@ class EchoReducer(AudioFilter):
 class AudioChain:
     """A source's enabled audio filters, run in list order. Rebuilt by the engine when they change."""
 
-    def __init__(self, filters):
+    def __init__(self, filters, role: str = "live"):
+        """role: "live" for the sound itself, "draft" for the Filters window's preview (a VST filter runs its own
+        copy of the plugin for each)."""
         self.signature = _signature(filters)
+        self.role = role
         self.processors: list[AudioFilter] = []
         for flt in filters:
             info = _KINDS.get(flt.kind)
             if not flt.enabled or info is None or info.media != "audio" or info.processor is None:
                 continue
-            self.processors.append(info.processor(settings_for(flt.kind, flt.settings)))
+            proc = info.processor(settings_for(flt.kind, flt.settings))
+            proc.filter_id, proc.role = flt.id, role
+            self.processors.append(proc)
 
     def matches(self, filters) -> bool:
         return self.signature == _signature(filters)
@@ -1217,6 +1256,7 @@ class AudioChain:
             return False
         for proc, flt in zip(self.processors, wanted):
             proc.settings = settings_for(flt.kind, flt.settings)
+            proc.filter_id = flt.id
         self.signature = _signature(filters)
         return True
 
@@ -1228,3 +1268,8 @@ class AudioChain:
 
 def _signature(filters) -> tuple:
     return tuple((f.id, f.kind, f.enabled, tuple(sorted(f.settings.items()))) for f in filters)
+
+
+from sprigcast.core import vst as _vst  # noqa: E402 (VST plugins: a filter of their own, run by a helper)
+
+_vst.register()

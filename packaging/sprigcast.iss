@@ -110,6 +110,7 @@ Filename: "{app}\python\SprigCast.exe"; WorkingDir: "{app}"; Flags: nowait posti
 Filename: "{sys}\reg.exe"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v SprigCast /f"; Flags: runhidden; RunOnceId: "RemoveAutostart"
 ; The capture helper can outlive a closed SprigCast for a moment; stop it so its files can be removed.
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im SprigCastCapture.exe"; Flags: runhidden; RunOnceId: "StopCaptureHelper"
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im SprigCastVst.exe"; Flags: runhidden; RunOnceId: "StopVstHelper"
 
 [UninstallDelete]
 ; Uninstall removes only the files Setup copied, so files SprigCast made later in its own folder (Python's
@@ -468,6 +469,7 @@ begin
     WaitWhileRunning(100);
   end;
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im SprigCastCapture.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im SprigCastVst.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 // Asks once, before anything is removed. Unticked (the default) keeps settings and blooms, so a reinstall

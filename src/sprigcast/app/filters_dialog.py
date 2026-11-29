@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -67,10 +68,14 @@ from sprigcast.core.filters import (
 from sprigcast.core.scene import Filter, SourceConfig, canvas_shared, new_filter_id
 from sprigcast.core.lang import tr
 
+log = logging.getLogger(__name__)
+
 
 def _unshown(flt: Filter) -> dict:
-    """What a filter keeps that isn't a field in its form (a barrel roll's count of runs): editing keeps it."""
-    return {k: v for k, v in flt.settings.items() if k == "run"}
+    """What a filter keeps that isn't a field in its form (a barrel roll's count of runs, a VST plugin's own
+    settings): editing keeps it."""
+    hidden = {f.key for f in fields_for(flt.kind, flt.settings) if f.hidden}
+    return {k: v for k, v in flt.settings.items() if k == "run" or k in hidden}
 
 
 AUDIO_KINDS = {"audio_input", "audio_output", "app_audio"}
@@ -153,6 +158,7 @@ class FilterForm(QWidget):
     """Sliders, checkboxes and color buttons for one filter's fields. Emits `changed` on every edit."""
 
     changed = Signal()
+    acted = Signal(str)  # an "..._action" field's button, by its key
 
     def __init__(self, fields: list[Field], values: dict, parent: QWidget | None = None,
                  sounds: list[tuple[str, str]] | None = None):
@@ -169,6 +175,8 @@ class FilterForm(QWidget):
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(14)
         for f in fields:
+            if f.hidden:
+                continue
             self.rows[f.key] = self._widget(f, values.get(f.key, f.default))
             label = QLabel(tr(f.label))
             label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")  # the theme's text, not Qt's dark
@@ -179,13 +187,20 @@ class FilterForm(QWidget):
     def _show_rows(self) -> None:
         """Show only the rows that matter for the current choices (a file row only when "from a file")."""
         for f in self.fields:
-            if f.show_when is not None:
+            if f.show_when is not None and f.key in self.rows:
                 key, wanted = f.show_when
                 getter = self.getters.get(key)
                 self.form.setRowVisible(self.rows[f.key], getter is not None and getter() in wanted)
 
     def _widget(self, f: Field, value) -> QWidget:
         kind = f.kind
+        if kind == "action":
+            button = QPushButton(str(f.default))
+            button.setObjectName(f"action_{f.key}")
+            button.setStyleSheet(RAISED_PILL)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda: self.acted.emit(f.key))
+            return button
         if kind == "bool":
             box = QCheckBox()
             box.setChecked(bool(value))
@@ -342,7 +357,7 @@ NUMBER_STYLE = (
 
 # Each filter's icon (app/icons.py), drawn sharp at every Windows scale.
 KIND_ICONS = {
-    "barrel_roll": "spin", "shader": "prism", "tilt": "tilt", "blackout": "curtain", "blur": "mist", "chroma_key": "greenscreen",
+    "barrel_roll": "spin", "shader": "prism", "tilt": "tilt", "hang": "hang", "blackout": "curtain", "blur": "mist", "chroma_key": "greenscreen",
     "color_correction": "tone", "color_key": "colorcut", "lut": "mood", "freeze": "freeze", "glow": "glow",
     "luma_key": "lightcut", "pixelate": "mosaic", "scroll": "drift", "shadow": "shadow", "shape": "frame",
     "sharpen": "crisp", "stroke": "outline", "background_effect": "backdrop",
@@ -421,7 +436,7 @@ KIND_GROUPS = {
     "background_effect": "Cut out", "chroma_key": "Cut out", "color_key": "Cut out", "luma_key": "Cut out",
     "sharpen": "Look", "shape": "Look", "glow": "Look", "blur": "Look", "pixelate": "Look", "stroke": "Look",
     "shadow": "Look",
-    "shader": "Look", "blackout": "Motion", "scroll": "Motion", "freeze": "Motion", "barrel_roll": "Motion", "tilt": "Motion",
+    "shader": "Look", "blackout": "Motion", "scroll": "Motion", "freeze": "Motion", "barrel_roll": "Motion", "tilt": "Motion", "hang": "Motion",
 }
 GROUP_ORDER = ("Color", "Cut out", "Look", "Motion", "More")
 
@@ -875,7 +890,7 @@ class BeforeAfter(QWidget):
 # rest. Before and after meters under it, and a Listen switch (Off, Before, After) to hear either side.
 
 CURVE_KINDS = frozenset({"noise_gate", "compressor", "upward_compressor", "expander", "limiter"})
-SPECTRUM_KINDS = frozenset({"eq3", "low_cut", "de_esser", "noise_suppression"})
+SPECTRUM_KINDS = frozenset({"eq3", "low_cut", "de_esser", "noise_suppression", "vst"})  # a VST: most change the tone
 DB_LOW = -60.0  # the curve's and meters' quietest shown level
 SPECTRUM_LOW = -96.0
 
@@ -1775,17 +1790,25 @@ class FiltersDialog(CardWindow):
         self.form = FilterForm(fields, settings_for(flt.kind, flt.settings), sounds=self.sounds)
         self._form_keys = [f.key for f in fields]
         self.form.changed.connect(self._edited)
+        self.form.acted.connect(self._acted)
         self.form_area.setWidget(self.form)
 
     def _show_status(self) -> None:
         flt = self._current()
         info = filter_kind(flt.kind) if flt is not None else None
-        if info is None or info.status is None:
+        if info is None or (info.status is None and info.watch is None):
             self._status_timer.stop()
             return
         try:
-            note = info.status(self.source.id)
+            if info.watch is not None:
+                note, changed = info.watch(flt)
+                if changed and any(flt.settings.get(k) != v for k, v in changed.items()):
+                    flt.settings = {**flt.settings, **changed}  # turned in the plugin's own window
+                    self.on_change(save=False)
+            else:
+                note = info.status(self.source.id)
         except Exception:  # a plugin's note: never break the window for it
+            log.exception("filters window: a filter's note failed")
             note = ""
         self._set_title(f"{info.label}  ·  {note}" if note else info.label)
         if not self._status_timer.isActive():
@@ -1802,6 +1825,19 @@ class FiltersDialog(CardWindow):
                 # Another shader file or look was picked: its own settings take the old one's place. After this
                 # signal is done with, as the form being edited is the one replaced.
                 QTimer.singleShot(0, self, lambda: self._show_selected(self.list.currentRow()))
+
+    def _acted(self, key: str) -> None:
+        flt = self._current()
+        info = filter_kind(flt.kind) if flt is not None else None
+        if info is None or info.act is None:
+            return
+        try:
+            note = info.act(flt, key)
+        except Exception:  # noqa: BLE001
+            log.exception("filters window: a filter's button failed")
+            note = "That didn't work"
+        if note:
+            self._set_title(f"{info.label}  ·  {note}")
 
     def _save_look(self, path: str | None = None) -> Path | None:
         """Bake the selected Color Correction into a .cube file (in Documents\\SprigCast\\Looks by default)."""
