@@ -104,6 +104,39 @@ def test_what_is_not_a_shader_says_so_plainly():
     assert sf.load("/no/such/file.shader")[1].startswith("Can't open that file")
 
 
+def test_only_a_real_file_is_read_and_never_past_the_limit(tmp_path, monkeypatch):
+    """A device says it is 0 bytes long and never ends: /dev/zero filled the memory (Dew's row 97, 2026-11-28)."""
+    import os
+
+    with pytest.raises(sf.ShaderError, match="isn't a shader file"):
+        sf.source_text(str(tmp_path))  # a folder
+    if os.path.exists("/dev/zero"):
+        with pytest.raises(sf.ShaderError, match="isn't a shader file"):
+            sf.source_text("/dev/zero")
+        assert sf.load("/dev/zero") == (None, "That isn't a shader file.")
+    big = tmp_path / "big.shader"
+    big.write_bytes(b"x" * (sf.MAX_BYTES + 5))
+    with pytest.raises(sf.ShaderError, match="too big"):
+        sf.source_text(str(big))
+    grows = tmp_path / "grows.shader"
+    grows.write_bytes(b"x" * (sf.MAX_BYTES + 5))
+    real = os.stat(grows)
+    monkeypatch.setattr(type(grows), "stat", lambda self, **kw: os.stat_result((real.st_mode, *real[1:6], 10, *real[7:])))
+    with pytest.raises(sf.ShaderError, match="too big"):  # it said 10 bytes, then was longer
+        sf.source_text(str(grows))
+    with pytest.raises(sf.ShaderError, match="Can't open"):
+        sf.source_text(str(tmp_path / "missing.shader"))
+
+
+def test_a_file_saved_as_unicode_by_notepad_is_read(tmp_path):
+    text = "float4 mainImage(VertData v_in) : TARGET { return image.Sample(textureSampler, v_in.uv); }"
+    for name, encoding in (("le.shader", "utf-16"), ("be.shader", "utf-16-be"), ("bom.shader", "utf-8-sig")):
+        path = tmp_path / name
+        path.write_bytes((b"\xfe\xff" if encoding == "utf-16-be" else b"") + text.encode(encoding))
+        assert sf.source_text(str(path)) == text
+        assert sf.read(sf.source_text(str(path))) is not None
+
+
 def test_the_direct3d_text_keeps_the_file_and_gives_every_number_a_slot():
     text = sf.hlsl(sf.read(SWAP))
     assert "float strength : packoffset(c5);" in text and "float2 nudge : packoffset(c8);" in text
