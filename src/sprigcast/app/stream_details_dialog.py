@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog
 from sprigcast.output import stream_details as sd
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -102,7 +103,7 @@ class Jobs:
 def _row(label: str, field: QWidget) -> QHBoxLayout:
     row = QHBoxLayout()
     row.setSpacing(10)
-    name = QLabel(label)
+    name = QLabel(tr(label))
     name.setFixedWidth(LABEL_W)
     name.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
     row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop if isinstance(field, QPlainTextEdit) else Qt.AlignmentFlag.AlignVCenter)
@@ -111,14 +112,14 @@ def _row(label: str, field: QWidget) -> QHBoxLayout:
 
 
 def _link(text: str) -> QPushButton:
-    button = QPushButton(text)
+    button = QPushButton(tr(text))
     button.setStyleSheet(theme.LINK_STYLE)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     return button
 
 
 def _quiet(text: str = "") -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setWordWrap(True)
     label.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
     return label
@@ -161,7 +162,7 @@ class Pane(QWidget):
         out.setContentsMargins(0, 0, 0, 0)
         self.why = _quiet()
         out.addWidget(self.why, 1)
-        self.sign_in = QPushButton("Sign in")
+        self.sign_in = QPushButton(tr("Sign in"))
         self.sign_in.setStyleSheet(PRIMARY_PILL)
         self.sign_in.setCursor(Qt.CursorShape.PointingHandCursor)
         self.sign_in.clicked.connect(self._sign_in)
@@ -175,7 +176,7 @@ class Pane(QWidget):
         form.setSpacing(10)
         self.title = self._edit("Title")
         self.title.setMaxLength(sd.TITLE_MAX[service])
-        form.addLayout(_row("Title", self.title))
+        form.addLayout(_row(tr("Title"), tr(self.title)))
         self.category = self.tags = self.description = self.privacy = None
         self.waiting_note = None
         if service in ("twitch", "kick"):
@@ -192,17 +193,17 @@ class Pane(QWidget):
             self._search_timer.setSingleShot(True)
             self._search_timer.setInterval(SEARCH_WAIT_MS)
             self._search_timer.timeout.connect(self._search)
-            form.addLayout(_row("Category", self.category))
+            form.addLayout(_row(tr("Category"), self.category))
         if service != "youtube":  # YouTube's go under its description
             self.tags = self._edit("Cozy, English")
-            form.addLayout(_row("Tags", self.tags))
+            form.addLayout(_row(tr("Tags"), self.tags))
         if service == "youtube":
             self.description = QPlainTextEdit()
             self.description.setStyleSheet(BOX_STYLE)
             self.description.setFixedHeight(96)
-            form.addLayout(_row("Description", self.description))
+            form.addLayout(_row(tr("Description"), self.description))
             self.tags = self._edit("Cozy, Sloth facts")
-            form.addLayout(_row("Tags", self.tags))
+            form.addLayout(_row(tr("Tags"), self.tags))
             self.privacy = QComboBox()
             for key, name in PRIVACY_NAMES.items():
                 self.privacy.addItem(name, key)
@@ -212,25 +213,25 @@ class Pane(QWidget):
                 self.privacy.setStyleSheet(combo_style())
             except Exception:  # noqa: BLE001
                 pass
-            form.addLayout(_row("Privacy", self.privacy))
+            form.addLayout(_row(tr("Privacy"), self.privacy))
             self.video_category = QComboBox()
             for key, name in sorted(sd.YOUTUBE_CATEGORIES.items(), key=lambda kv: kv[1]):
                 self.video_category.addItem(name, key)
             self.video_category.setStyleSheet(self.privacy.styleSheet())
-            form.addLayout(_row("Category", self.video_category))
+            form.addLayout(_row(tr("Category"), self.video_category))
             thumb = QWidget()
             tl = QHBoxLayout(thumb)
             tl.setContentsMargins(0, 0, 0, 0)
             self.thumb_name = _quiet("Keep the current one")
             tl.addWidget(self.thumb_name, 1)
-            self.thumb_clear = _link("Keep current")
+            self.thumb_clear = _link(tr("Keep current"))
             self.thumb_clear.clicked.connect(lambda: self._set_thumb(""))
             self.thumb_clear.setVisible(False)
             tl.addWidget(self.thumb_clear)
-            choose = _link("Choose picture…")
+            choose = _link(tr("Choose picture…"))
             choose.clicked.connect(self._choose_thumb)
             tl.addWidget(choose)
-            form.addLayout(_row("Thumbnail", thumb))
+            form.addLayout(_row(tr("Thumbnail"), thumb))
             self.waiting_note = _quiet(WAITING_TEXT)
             self.waiting_note.setVisible(False)
             form.addWidget(self.waiting_note)
@@ -246,7 +247,7 @@ class Pane(QWidget):
 
     def _edit(self, placeholder: str) -> QLineEdit:
         edit = QLineEdit()
-        edit.setPlaceholderText(placeholder)
+        edit.setPlaceholderText(tr(placeholder))
         edit.setStyleSheet(FIELD_STYLE)
         edit.setMinimumHeight(34)
         return edit
@@ -260,7 +261,7 @@ class Pane(QWidget):
         if not name:
             self.show_signed_out(f"Sign in to {label} to change your stream details.")
             return
-        self.who.setText(f"Signed in as {name}")
+        self.who.setText(tr("Signed in as {name}", name=name))
         self.who.setVisible(True)
         self.signed_out.setVisible(False)
         self.form.setVisible(True)
@@ -273,8 +274,8 @@ class Pane(QWidget):
         self.who.setText("")
         self.who.setVisible(False)
         self.form.setVisible(False)
-        self.why.setText(why)
-        self.sign_in.setText("Sign in")
+        self.why.setText(tr(why))
+        self.sign_in.setText(tr("Sign in"))
         self.signed_out.setVisible(True)
         self.dialog.say("")
         self.dialog.refresh_save()
@@ -307,7 +308,7 @@ class Pane(QWidget):
                 self.waiting_note.setText(PRIVACY_TEXT.format(there=there, mine=PRIVACY_NAMES[details.privacy]))
                 self.waiting_note.setVisible(True)
             else:
-                self.waiting_note.setText(LAST_TEXT if details.from_last else WAITING_TEXT)
+                self.waiting_note.setText((tr(LAST_TEXT) if details.from_last else tr(WAITING_TEXT)))
                 self.waiting_note.setVisible(not details.broadcast_id)
             self.show_dual_note(details.vertical_key_name)
         self.dialog.say("" if self.description is not None else details.note)
@@ -320,9 +321,7 @@ class Pane(QWidget):
         import html
 
         self.dual_note.setText(
-            f'Vertical joins this stream: in <a href="{DUAL_SETUP_URL}" style="color: {theme.ACCENT};">'
-            f"Live Control Room</a>, turn on Dual stream, set Vertical to Encoder and pick "
-            f"<b>{html.escape(key_name)}</b>.")
+            tr("Vertical joins this stream: in <a href=\"{DUAL_SETUP_URL}\" style=\"color: {ACCENT};\">Live Control Room</a>, turn on Dual stream, set Vertical to Encoder and pick <b>{value}</b>.", DUAL_SETUP_URL=DUAL_SETUP_URL, ACCENT=theme.ACCENT, value=html.escape(key_name)))
         self.dual_note.setVisible(True)
 
     # Category look-up -----------------------------------------------------------------------------------
@@ -354,13 +353,13 @@ class Pane(QWidget):
     # Thumbnail ------------------------------------------------------------------------------------------
 
     def _choose_thumb(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Thumbnail", "", "Pictures (*.png *.jpg *.jpeg *.bmp *.webp)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Thumbnail"), "", tr("Pictures (*.png *.jpg *.jpeg *.bmp *.webp)"))
         if path:
             self._set_thumb(path)
 
     def _set_thumb(self, path: str) -> None:
         self.thumb_path = path
-        self.thumb_name.setText(os.path.basename(path) if path else "Keep the current one")
+        self.thumb_name.setText((os.path.basename(path) if path else tr("Keep the current one")))
         self.thumb_clear.setVisible(bool(path))
 
     # Sign in and out ------------------------------------------------------------------------------------
@@ -467,7 +466,7 @@ class StreamDetailsDialog(CardDialog):
         chips.setSpacing(8)
         self.chips: dict[str, QPushButton] = {}
         for pid in order:
-            chip = QPushButton(self.places[pid].label)
+            chip = QPushButton(tr(self.places[pid].label))
             chip.setStyleSheet(theme.PILL_STYLE)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.clicked.connect(lambda _=False, p=pid: self.show_service(p))
@@ -487,10 +486,10 @@ class StreamDetailsDialog(CardDialog):
         bottom.setSpacing(8)
         self.note = _quiet()
         bottom.addWidget(self.note, 1)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.setStyleSheet(theme.button_style(17, "9px 18px"))
         close.clicked.connect(self.reject)
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton(tr("Save"))
         self.save_button.setStyleSheet(PRIMARY_PILL)
         self.save_button.clicked.connect(self._save)
         for button in (close, self.save_button):
@@ -532,7 +531,7 @@ class StreamDetailsDialog(CardDialog):
     def say(self, text: str, warn: bool = False, good: bool = False) -> None:
         colour = theme.WARN if warn else theme.ACCENT if good else theme.MUTED
         self.note.setStyleSheet(f"color: {colour}; background: transparent;")
-        self.note.setText(text)
+        self.note.setText(tr(text))
 
     def refresh_save(self) -> None:
         pane = self.panes.get(self.current)

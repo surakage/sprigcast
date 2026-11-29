@@ -29,6 +29,7 @@ from sprigcast.app.card import PRIMARY_PILL, CardDialog, combo, field_label
 from sprigcast.app.empty import sloth_art
 from sprigcast.app.live_stage import Switch
 from sprigcast.scripting.host import Entry, ScriptHost, title_from
+from sprigcast.core.lang import tr
 
 EXAMPLES = Path(__file__).parent.parent / "scripting" / "examples"
 STATES = {"growing": "Growing", "resting": "Resting", "wilted": "Wilted"}
@@ -78,23 +79,23 @@ class SeedRow(QFrame):
         row.addWidget(leaf)
         words = QVBoxLayout()
         words.setSpacing(1)
-        name = QLabel(entry.title)
+        name = QLabel(tr(entry.title))
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; font-size: 14px;")
         about = entry.error if wilted else entry.about[:1].upper() + entry.about[1:]
-        note = QLabel(about)
+        note = QLabel(tr(about))
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px;")
         note.setVisible(bool(about))
         words.addWidget(name)
         words.addWidget(note)
         row.addLayout(words, 1)
-        state = QLabel(STATES[entry.state])
+        state = QLabel(tr(STATES[entry.state]))
         state.setStyleSheet(f"color: {theme.BAD if wilted else theme.ACCENT if growing else theme.MUTED};"
                             " font-size: 12px; font-weight: 600;")
         row.addWidget(state)
         self.switch = Switch()
         self.switch.setChecked(entry.on and not wilted)
-        self.switch.setAccessibleName(f"{entry.title} on")
+        self.switch.setAccessibleName(tr("{title} on", title=entry.title))
         self.switch.toggled.connect(lambda on: on_switch(entry.id, on))
         row.addWidget(self.switch)
         for label in (leaf, name, note, state):
@@ -122,7 +123,7 @@ class SeedsWindow(CardDialog):
         words = QVBoxLayout()
         words.setSpacing(2)
         self.body.removeWidget(self.heading)
-        about = QLabel("Small scripts that tend your stream for you.")
+        about = QLabel(tr("Small scripts that tend your stream for you."))
         about.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
         words.addWidget(self.heading)
         words.addWidget(about)
@@ -130,21 +131,21 @@ class SeedsWindow(CardDialog):
         top.addLayout(words, 1)
         self.body.addLayout(top)
 
-        box = self.section("Your Seeds", 8)
+        box = self.section(tr("Your Seeds"), 8)
         self.list_box = QVBoxLayout()
         self.list_box.setSpacing(8)
         box.addLayout(self.list_box)
-        self.none = QLabel("Nothing planted yet. Plant one to start.")
+        self.none = QLabel(tr("Nothing planted yet. Plant one to start."))
         self.none.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
         box.addWidget(self.none)
         tools = QHBoxLayout()
         tools.setSpacing(8)
-        self.plant = QPushButton("+ Plant")
+        self.plant = QPushButton(tr("+ Plant"))
         self.plant.clicked.connect(self._plant_menu)
-        self.reload = QPushButton("Reload")
-        self.reload.setToolTip("Read the Seeds again after you changed a file")
+        self.reload = QPushButton(tr("Reload"))
+        self.reload.setToolTip(tr("Read the Seeds again after you changed a file"))
         self.reload.clicked.connect(self.host.reload)
-        self.folder = QPushButton("Open Folder")
+        self.folder = QPushButton(tr("Open Folder"))
         self.folder.clicked.connect(self._open_folder)
         for button in (self.plant, self.reload, self.folder):
             button.setStyleSheet(theme.button_style(15, "7px 16px"))
@@ -164,7 +165,7 @@ class SeedsWindow(CardDialog):
         notes_box.addWidget(self.notes)
         row = QHBoxLayout()
         row.addStretch(1)
-        done = QPushButton("Done")
+        done = QPushButton(tr("Done"))
         done.setStyleSheet(PRIMARY_PILL)
         done.setCursor(Qt.CursorShape.PointingHandCursor)
         done.setDefault(True)
@@ -179,7 +180,7 @@ class SeedsWindow(CardDialog):
     def _hidden_section(self, title: str = "") -> tuple[QFrame, QVBoxLayout]:
         from sprigcast.app.card import section
 
-        frame, box = section(title, 10)
+        frame, box = section(tr(title), 10)
         self.body.addWidget(frame)
         frame.hide()
         return frame, box
@@ -230,7 +231,7 @@ class SeedsWindow(CardDialog):
             label = field_label(str(f.get("label") or f["key"]))
             label.setFixedWidth(LABEL_WIDTH)
             row.addWidget(label)
-            widget = self._field(entry, f)
+            widget = self._field(tr(entry), f)
             row.addWidget(widget, 0 if isinstance(widget, Switch) else 1)
             if isinstance(widget, Switch):
                 row.addStretch(1)
@@ -286,9 +287,9 @@ class SeedsWindow(CardDialog):
                 options = [str(o) for o in f.get("options") or []]
             else:
                 options = self._bloom_names() if kind == "bloom" else self._leaf_names(f.get("leaf_kind"))
-                box.addItem("Pick one", "")
+                box.addItem(tr("Pick one"), "")
             for option in options:
-                box.addItem(option, option)
+                box.addItem(tr(option), option)
             if value and value not in options:
                 box.addItem(str(value), value)  # what was picked is gone or renamed: still shown, not dropped
             box.setCurrentIndex(max(0, box.findData(value)))
@@ -303,7 +304,7 @@ class SeedsWindow(CardDialog):
             def show() -> None:
                 text = ", ".join(picked) if picked else "Pick blooms"
                 button.setText(button.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 380))
-                button.setToolTip(text if picked else "")
+                button.setToolTip((tr(text) if picked else ""))
 
             def choose() -> None:
                 menu = QMenu(button)
@@ -342,8 +343,8 @@ class SeedsWindow(CardDialog):
         for path in sorted(EXAMPLES.glob("*.py")):
             menu.addAction(title_from(path.stem)).triggered.connect(lambda _=False, p=path: self.plant_file(p))
         menu.addSeparator()
-        menu.addAction("New Seed").triggered.connect(lambda: self.plant_text("my_seed", NEW_SEED))
-        menu.addAction("From a File…").triggered.connect(self._plant_from_file)
+        menu.addAction(tr("New Seed")).triggered.connect(lambda: self.plant_text("my_seed", NEW_SEED))
+        menu.addAction(tr("From a File…")).triggered.connect(self._plant_from_file)
         menu.exec(self.plant.mapToGlobal(self.plant.rect().bottomLeft()))
 
     def plant_file(self, source: Path) -> Path | None:
@@ -365,7 +366,7 @@ class SeedsWindow(CardDialog):
         return path
 
     def _plant_from_file(self) -> None:
-        chosen, _ = QFileDialog.getOpenFileName(self, "Choose a Seed", "", "Seeds (*.py)")
+        chosen, _ = QFileDialog.getOpenFileName(self, tr("Choose a Seed"), "", tr("Seeds (*.py)"))
         if chosen:
             self.plant_file(Path(chosen))
 

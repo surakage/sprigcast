@@ -15,6 +15,7 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
+from sprigcast.core.lang import tr
 
 FIELD_H = 36
 
@@ -57,7 +58,7 @@ class NumberField(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(14, 0, 12, 0)
         row.setSpacing(8)
-        self.label = QLabel(label)
+        self.label = QLabel(tr(label))
         self.label.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; font-size: 12px;")
         if label_width:
             self.label.setFixedWidth(label_width)  # every value in a card starts at the same place
@@ -101,7 +102,7 @@ def link_button(on: bool, on_toggle: Callable[[bool], None]) -> QPushButton:
 
     def paint(checked: bool) -> None:
         button.setIcon(icons.icon("link", theme.ACCENT if checked else theme.MUTED, 16))
-        button.setToolTip("Keep shape" if checked else "Free shape")
+        button.setToolTip((tr("Keep shape") if checked else tr("Free shape")))
 
     button.toggled.connect(paint)
     button.toggled.connect(on_toggle)
@@ -121,7 +122,7 @@ class Card(QFrame):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 8, 14, 14)
         outer.setSpacing(10)
-        self.header = QPushButton(title)
+        self.header = QPushButton(tr(title))
         self.header.setCursor(Qt.CursorShape.PointingHandCursor)
         self.header.setStyleSheet(
             f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT}; font-weight: 600;"
@@ -187,7 +188,7 @@ class InspectorTabs(QWidget):
         self.stack = QVBoxLayout()
         self.stack.setContentsMargins(0, 0, 0, 0)
         for name in names:
-            button = QPushButton(name)
+            button = QPushButton(tr(name))
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _=False, n=name: self.show_tab(n))
@@ -217,7 +218,7 @@ class InspectorTabs(QWidget):
         box.setContentsMargins(12, 12, 12, 12)
         box.setSpacing(10)
         if title:
-            label = QLabel(title)
+            label = QLabel(tr(title))
             label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
             box.addWidget(label)
         self.pages[tab].layout().addWidget(holder)
@@ -272,14 +273,14 @@ class UsedIn(QWidget):
         self.note.setVisible(not blooms)
         if not blooms:
             self._text = f"Only in this {self.word} so far."
-            self.note.setText(self._text)
+            self.note.setText(tr(self._text))
             return
         self._text = "Also in " + ", ".join(f'<a href="{i}">{n}</a>' for i, n in blooms)
         if len(blooms) == 1:
             name = QFontMetrics(self.button.font()).elidedText(blooms[0][1], Qt.TextElideMode.ElideRight, 150)
-            self.button.setText(f"Also in {name}  ▾")
+            self.button.setText(tr("Also in {name}  ▾", name=name))
         else:
-            self.button.setText(f"Also in {len(blooms)} {self.word}s  ▾")
+            self.button.setText(tr("Also in {value} {word}s  ▾", value=len(blooms), word=self.word))
         self.button.setToolTip("\n".join(n for _, n in blooms))
 
     def _menu(self) -> None:

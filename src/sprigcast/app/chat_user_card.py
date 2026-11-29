@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from sprigcast.app import card, platform_logos, theme
 from sprigcast.chat import PLATFORMS, ChatMessage
+from sprigcast.core.lang import tr
 
 RECENT = 5  # their newest lines shown
 BADGE_WORDS = {"broadcaster": "Streamer", "moderator": "Moderator", "vip": "VIP", "subscriber": "Subscriber",
@@ -44,20 +45,20 @@ class UserCard(card.CardDialog):
         top.addWidget(where, 1)
         self.body.addLayout(top)
 
-        about = self.section("About")
-        self.age = QLabel("Account made: …")
+        about = self.section(tr("About"))
+        self.age = QLabel(tr("Account made: …"))
         self.age.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         self.age.setVisible(message.platform in ("twitch", "youtube"))
         about.addWidget(self.age)
         count = len(lines)
-        said = QLabel(f"This stream: {count} message{'s' if count != 1 else ''}")
+        said = QLabel(tr("This stream: {count} message{value}", count=count, value='s' if count != 1 else ''))
         said.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         about.addWidget(said)
 
         if lines:
-            recent = self.section("Recent messages", spacing=8)
+            recent = self.section(tr("Recent messages"), spacing=8)
             for line in lines[-RECENT:]:
-                text = QLabel(line.text)
+                text = QLabel(tr(line.text))
                 text.setWordWrap(True)
                 text.setTextFormat(Qt.TextFormat.PlainText)
                 text.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
@@ -71,14 +72,14 @@ class UserCard(card.CardDialog):
                 if key in powers:
                     mod.addWidget(self._button(key, label))
             mod.addStretch(1)
-            self.section("Moderate").addLayout(mod)
+            self.section(tr("Moderate")).addLayout(mod)
         row = QHBoxLayout()
         row.setSpacing(8)
         if can_reply:
             row.addWidget(self._button("reply", "Reply"))
         row.addWidget(self._button("hide", "Hide"))
         row.addStretch(1)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.setStyleSheet(theme.button_style(15, "7px 16px"))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.clicked.connect(self.close)
@@ -95,7 +96,7 @@ class UserCard(card.CardDialog):
             self._read_age()
 
     def _button(self, key: str, label: str) -> QPushButton:
-        button = QPushButton(label)
+        button = QPushButton(tr(label))
         button.setStyleSheet(theme.button_style(15, "7px 16px"))
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(lambda _=False, k=key: self._press(k))
@@ -119,13 +120,13 @@ class UserCard(card.CardDialog):
 
     def _show_age(self, words: str) -> None:
         if words:
-            self.age.setText(f"Account made: {words}")
+            self.age.setText(tr("Account made: {words}", words=words))
         else:
             self.age.hide()
 
     def _press(self, key: str) -> None:
         if key == "ban" and not self._sure.isActive():
-            self.buttons["ban"].setText("Sure? Ban")
+            self.buttons["ban"].setText(tr("Sure? Ban"))
             self.buttons["ban"].setStyleSheet(theme.button_style(15, "7px 16px") + (
                 f"QPushButton {{ background: {theme.BAD}; color: #ffffff; border-color: {theme.BAD}; }}"))
             self._sure.start()
@@ -140,5 +141,5 @@ class UserCard(card.CardDialog):
 
     def _unsure(self) -> None:
         if "ban" in self.buttons:
-            self.buttons["ban"].setText("Ban")
+            self.buttons["ban"].setText(tr("Ban"))
             self.buttons["ban"].setStyleSheet(theme.button_style(15, "7px 16px"))

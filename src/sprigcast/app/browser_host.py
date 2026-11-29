@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QWidget
 
 from sprigcast.app import theme
 from sprigcast.sources import browser
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -652,7 +653,7 @@ class InteractWindow(QWidget):
 
         super().__init__(parent, Qt.WindowType.Window)
         self.page = page
-        self.setWindowTitle(f"Interact: {title} · SprigCast")
+        self.setWindowTitle(tr("Interact: {title} · SprigCast", title=title))
         self.setObjectName("interactWindow")
         self.setStyleSheet(f"#interactWindow {{ background: {theme.BG}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -660,7 +661,7 @@ class InteractWindow(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 16)
         layout.setSpacing(10)
-        note = QLabel("Click and type in the page here. Everything you do shows on stream too.")
+        note = QLabel(tr("Click and type in the page here. Everything you do shows on stream too."))
         note.setStyleSheet(f"color: {theme.MUTED};")
         layout.addWidget(note)
         self.scroll = QScrollArea()

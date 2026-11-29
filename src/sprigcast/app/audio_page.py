@@ -44,6 +44,7 @@ from sprigcast.audio.mixer import is_monitor_only, is_music, planned_tracks, sou
 from sprigcast.core.scene import AUDIO_DEVICE_KINDS, AUDIO_TRACKS, TRACK_NAMES, SceneCollection, SourceConfig
 from sprigcast.sources.audio import device_label as nice_device_name
 from sprigcast.sources.audio import is_mixer_app_device
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ TRACK_TIPS = (
 
 
 def _hint(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setWordWrap(True)
     label.setStyleSheet(f"color: {theme.MUTED}")
     return label
@@ -165,7 +166,7 @@ def _pick_style(name: str = "audioPick") -> str:
 
 
 def _head(text: str) -> QLabel:
-    label = QLabel(text.upper())
+    label = QLabel(tr(text).upper())
     label.setObjectName("audioHead")
     return label
 
@@ -250,7 +251,7 @@ class DbSlider(QWidget):
         self._show()
 
     def _show(self) -> None:
-        self.text.setText(f"{self._db:+.1f} dB")
+        self.text.setText(tr("{db} dB", db=format(self._db, '+.1f')))
 
 
 class AudioPage(QWidget):
@@ -285,7 +286,7 @@ class AudioPage(QWidget):
             box = QVBoxLayout(tab)
             box.setContentsMargins(0, 4, 0, 0)
             self._holders[name] = box
-            self.tabs.addTab(tab, name)
+            self.tabs.addTab(tab, tr(name))
         layout.addWidget(self.tabs)
         names = list(self.TABS) if first not in self.TABS else [first]
         self.later = [n for n in self.TABS if n not in names]
@@ -319,7 +320,7 @@ class AudioPage(QWidget):
             # The sound devices are still being found: the tab says so and is made once they are. Waiting for them
             # here held the window 9.5-12.8 s on a light PC while live (Mikedog151, 2026-11-23).
             if name not in self._finding:
-                self._finding[name] = _hint("Finding sound devices…")
+                self._finding[name] = _hint(tr("Finding sound devices…"))
                 self._holders[name].addWidget(self._finding[name], 0, Qt.AlignmentFlag.AlignTop)
             QTimer.singleShot(DEVICES_RETRY_MS, self, lambda: self.build_tab(name, later))
             return
@@ -381,7 +382,7 @@ class AudioPage(QWidget):
         """Ducking's everyday picks, under the sounds it lowers. More… opens the rest (voices, timing)."""
         from sprigcast.app.card import field_label
 
-        group = QGroupBox("Ducking")
+        group = QGroupBox(tr("Ducking"))
         # Each pick under its own small label, side by side (as the New type window): a label column on the left
         # sat off-line with the pills and read as an older form (user 2026-11-20).
         grid = QGridLayout(group)
@@ -390,24 +391,24 @@ class AudioPage(QWidget):
         grid.setVerticalSpacing(8)
         self.duck_when = QComboBox()
         self.duck_when.setObjectName("audioPick")
-        self.duck_when.setAccessibleName("Music drops when")
+        self.duck_when.setAccessibleName(tr("Music drops when"))
         self.duck_when.setCursor(Qt.CursorShape.PointingHandCursor)
         self.duck_when.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.duck_when.addItem("Never", False)
-        self.duck_when.addItem("Mic is talking", True)
-        grid.addWidget(field_label("Music drops when"), 0, 0)
+        self.duck_when.addItem(tr("Never"), False)
+        self.duck_when.addItem(tr("Mic is talking"), True)
+        grid.addWidget(field_label(tr("Music drops when")), 0, 0)
         grid.addWidget(self.duck_when, 1, 0, Qt.AlignmentFlag.AlignVCenter)  # in line with the pills beside it
         self.duck_by = Segmented(list(DUCK_PICKS))
-        self.duck_by.setAccessibleName("Lower by")
-        self.ducking_button = QPushButton("More…")
+        self.duck_by.setAccessibleName(tr("Lower by"))
+        self.ducking_button = QPushButton(tr("More…"))
         self.ducking_button.setAutoDefault(False)
-        self.ducking_button.setAccessibleName("More ducking settings")
+        self.ducking_button.setAccessibleName(tr("More ducking settings"))
         self.ducking_button.clicked.connect(self._more_ducking)
         picks = QHBoxLayout()
         picks.setSpacing(12)
         picks.addWidget(self.duck_by)
         picks.addWidget(self.ducking_button)
-        grid.addWidget(field_label("Lower by"), 0, 1)
+        grid.addWidget(field_label(tr("Lower by")), 0, 1)
         grid.addLayout(picks, 1, 1)
         grid.setColumnStretch(2, 1)
         self.duck_when.currentIndexChanged.connect(lambda _i: self.duck_by.setEnabled(bool(self.duck_when.currentData())))
@@ -463,25 +464,25 @@ class AudioPage(QWidget):
 
     def _combo(self, source: SourceConfig, names: list[str]) -> QComboBox:
         combo = QComboBox()
-        combo.addItem("None", NO_DEVICE)  # takes the sound away on Save (user 2026-11-20: no way to remove it)
-        combo.addItem("Default (follows Windows)", "default")
+        combo.addItem(tr("None"), NO_DEVICE)  # takes the sound away on Save (user 2026-11-20: no way to remove it)
+        combo.addItem(tr("Default (follows Windows)"), "default")
         for name in names:
             combo.addItem(nice_device_name(name), name)
         current = str(source.settings.get("device", "default"))
         if combo.findData(current) < 0:
-            combo.addItem(f"{current} (not connected)", current)
+            combo.addItem(tr("{current} (not connected)", current=current), current)
         combo.setCurrentIndex(combo.findData(current))
         self.device_combos[source.id] = combo
         return combo
 
     def _devices(self, audio_devices: dict[str, list[str]]) -> QWidget:
-        group = QGroupBox("Devices")
+        group = QGroupBox(tr("Devices"))
         box = QVBoxLayout(group)
         box.setContentsMargins(0, 0, 0, 0)  # the card's own padding (settings_window style) is enough
         box.setSpacing(12)
         c = self.collection
-        self.global_on = QCheckBox("Use the same mic and desktop sound in every bloom")
-        self.global_on.setToolTip("Off: they stay closed and leave the Sound list; add your own in Build → + Add")
+        self.global_on = QCheckBox(tr("Use the same mic and desktop sound in every bloom"))
+        self.global_on.setToolTip(tr("Off: they stay closed and leave the Sound list; add your own in Build → + Add"))
         self.global_on.setChecked(c.audio.global_devices)
         box.addWidget(self.global_on)
         form = QFormLayout()
@@ -492,19 +493,19 @@ class AudioPage(QWidget):
         self.global_rows: list[QWidget] = []
         for source in (s for s in c.sources if s.id in global_ids):
             combo = self._combo(source, audio_devices.get(source.kind, []))
-            form.addRow("Desktop sound" if source.kind == "audio_output" else "Mic", self._with_meter(source, combo))
+            form.addRow((tr("Desktop sound") if source.kind == "audio_output" else tr("Mic")), self._with_meter(source, combo))
             self.global_rows.append(combo)
         if not global_ids:
-            form.addRow(_hint("No global devices. Add a mic or desktop sound in Build → + Add."))
+            form.addRow(_hint(tr("No global devices. Add a mic or desktop sound in Build → + Add.")))
         box.addLayout(form)
         if any(is_mixer_app_device(n) for n in audio_devices.get("audio_output", [])):
-            box.addWidget(_hint("Elgato Wave Link is here: its channels (Game, Music, System…) are at the top of "
+            box.addWidget(_hint(tr("Elgato Wave Link is here: its channels (Game, Music, System…) are at the top of "
                                 "each list. A game or window capture can take its own sound too: right-click it → "
-                                "Sound. If you use a Wave Link mix that holds your mic, turn the separate Mic off."))
+                                "Sound. If you use a Wave Link mix that holds your mic, turn the separate Mic off.")))
         own = [s for s in c.sources if s.kind in AUDIO_DEVICE_KINDS and s.id not in global_ids]
         if own:
             box.addSpacing(6)
-            box.addWidget(_hint("Added by you"))
+            box.addWidget(_hint(tr("Added by you")))
             own_form = QFormLayout()
             own_form.setHorizontalSpacing(18)
             own_form.setVerticalSpacing(10)
@@ -520,7 +521,7 @@ class AudioPage(QWidget):
     def _hearing(self, speakers: list[str]) -> QWidget:
         """Hearing it yourself: where "Hear it" sounds play, and Windows left out of your mix."""
         audio = self.collection.audio
-        group = QGroupBox("Hearing it yourself")
+        group = QGroupBox(tr("Hearing it yourself"))
         box = QVBoxLayout(group)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(12)
@@ -528,17 +529,17 @@ class AudioPage(QWidget):
         form.setHorizontalSpacing(18)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.listen_through = QComboBox()
-        self.listen_through.addItem("Default (follows Windows)", "")
+        self.listen_through.addItem(tr("Default (follows Windows)"), "")
         for name in speakers:
             self.listen_through.addItem(nice_device_name(name), name)
         if audio.monitor_device and self.listen_through.findData(audio.monitor_device) < 0:
-            self.listen_through.addItem(f"{nice_device_name(audio.monitor_device)} (not connected)",
+            self.listen_through.addItem(tr("{value} (not connected)", value=nice_device_name(audio.monitor_device)),
                                         audio.monitor_device)
         self.listen_through.setCurrentIndex(max(0, self.listen_through.findData(audio.monitor_device)))
-        self.listen_through.setToolTip("Sounds set to Both or Just me under Sounds play here")
-        form.addRow("Listen through", self.listen_through)
+        self.listen_through.setToolTip(tr("Sounds set to Both or Just me under Sounds play here"))
+        form.addRow(tr("Listen through"), self.listen_through)
         box.addLayout(form)
-        self.windows_ducking_off = QCheckBox("Stop Windows turning other apps down when a mic opens")
+        self.windows_ducking_off = QCheckBox(tr("Stop Windows turning other apps down when a mic opens"))
         self.windows_ducking_off.setChecked(audio.windows_ducking_off)
         box.addWidget(self.windows_ducking_off)
         return group
@@ -549,7 +550,7 @@ class AudioPage(QWidget):
         from PySide6.QtWidgets import QKeySequenceEdit
 
         audio = self.collection.audio
-        group = QGroupBox("Push to talk")
+        group = QGroupBox(tr("Push to talk"))
         form = QFormLayout(group)
         form.setContentsMargins(0, 0, 0, 0)
         form.setHorizontalSpacing(18)
@@ -558,18 +559,18 @@ class AudioPage(QWidget):
         self.push_mode = Segmented([("off", "Off"), ("talk", "Push to talk"), ("mute", "Push to mute")],
                                    audio.push_mode)
         mic = self.collection.source(audio.push_mic(self.collection)) if audio.push_mic(self.collection) else None
-        form.addRow("Mic", self.push_mode)
-        self.push_mode.setToolTip(f"Holds {mic.name}" if mic is not None else "Add a mic first")
+        form.addRow(tr("Mic"), self.push_mode)
+        self.push_mode.setToolTip((tr("Holds {name}", name=mic.name) if mic is not None else tr("Add a mic first")))
         self.push_key = QKeySequenceEdit(QKeySequence(audio.push_key))
         self.push_key.setMaximumSequenceLength(1)
         self.push_key.setFixedWidth(150)
         line = self.push_key.findChild(QLineEdit)
         if line is not None:
-            line.setPlaceholderText("No key")
+            line.setPlaceholderText(tr("No key"))
             line.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.set_key = QPushButton("Set key")
+        self.set_key = QPushButton(tr("Set key"))
         self.set_key.setAutoDefault(False)
-        self.set_key.setToolTip("Then press the key to hold")
+        self.set_key.setToolTip(tr("Then press the key to hold"))
         self.set_key.clicked.connect(self._set_push_key)
         self.push_note = QLabel()
         self.push_note.setStyleSheet(f"color: {theme.WARN}")
@@ -578,10 +579,10 @@ class AudioPage(QWidget):
         key_row.addWidget(self.push_key)
         key_row.addWidget(self.set_key)
         key_row.addWidget(self.push_note, 1)
-        form.addRow("Key", key_row)
+        form.addRow(tr("Key"), key_row)
         self.push_release = Segmented([(ms, f"{ms} ms") for ms in PUSH_RELEASE_MS], int(audio.push_release_ms))
-        self.push_release.setToolTip("Letting go counts this much later, so the end of a word isn't cut off")
-        form.addRow("Let go after", self.push_release)
+        self.push_release.setToolTip(tr("Letting go counts this much later, so the end of a word isn't cut off"))
+        form.addRow(tr("Let go after"), self.push_release)
         self._push_rows = (self.push_key, self.set_key, self.push_release)
         self.push_mode.picked.connect(self._push_changed)
         self.push_key.keySequenceChanged.connect(self._push_changed)
@@ -615,7 +616,7 @@ class AudioPage(QWidget):
             note = hotkeys.taken_by(key)
         elif key and used:
             note = "A hotkey uses this key too"
-        self.push_note.setText(note)
+        self.push_note.setText(tr(note))
 
     def _with_meter(self, source: SourceConfig, combo: QComboBox) -> QWidget:
         """The device's list with its level beside it (when Settings was given levels to show)."""
@@ -643,7 +644,7 @@ class AudioPage(QWidget):
     # Tracks ------------------------------------------------------------------------------
 
     def _tracks(self, recording: bool) -> QWidget:
-        group = QGroupBox("Tracks")
+        group = QGroupBox(tr("Tracks"))
         box = QVBoxLayout(group)
         box.setContentsMargins(0, 0, 0, 0)  # the card's own padding (settings_window style) is enough
         box.setSpacing(12)
@@ -665,9 +666,9 @@ class AudioPage(QWidget):
             number.setObjectName("audioName")
             grid.addWidget(number, 2 * n, 0)
             name = QLineEdit(audio.track_name(n))
-            name.setPlaceholderText(TRACK_NAMES[n - 1])
+            name.setPlaceholderText(tr(TRACK_NAMES[n - 1]))
             name.setMaxLength(24)
-            name.setToolTip(TRACK_TIPS[n - 1])
+            name.setToolTip(tr(TRACK_TIPS[n - 1]))
             name.setFixedWidth(150)
             grid.addWidget(name, 2 * n, 1)
             chips = QHBoxLayout()
@@ -676,7 +677,7 @@ class AudioPage(QWidget):
             keep = Switch()
             keep.setChecked(n in kept or n == 1)
             keep.setEnabled(n != 1 and not recording)  # track 1 is always there: it's what players play
-            keep.setToolTip(TRACK_TIPS[n - 1] if n != 1 else "Always kept: players play the first track")
+            keep.setToolTip((tr(TRACK_TIPS[n - 1]) if n != 1 else tr("Always kept: players play the first track")))
             grid.addWidget(keep, 2 * n, 3, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.track_names.append(name)
             self.track_kept.append(keep)
@@ -717,19 +718,19 @@ class AudioPage(QWidget):
                     item.widget().deleteLater()
             shown = names[:CHIPS_SHOWN]
             for text in shown or ["Nothing yet"]:
-                chip = QLabel(text, self)
+                chip = QLabel(tr(text), self)
                 if shown:
                     cut = chip.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, CHIP_TEXT_PX)
                     if cut != text:
-                        chip.setText(cut)
-                        chip.setToolTip(text)
+                        chip.setText(tr(cut))
+                        chip.setToolTip(tr(text))
                     chip.setObjectName("audioChip")
                     chip.setTextFormat(Qt.TextFormat.PlainText)
                 else:
                     chip.setStyleSheet(f"color: {theme.MUTED}")
                 chips.addWidget(chip)
             if len(names) > len(shown):
-                more = QLabel(f"+{len(names) - len(shown)} more", self)
+                more = QLabel(tr("+{value} more", value=len(names) - len(shown)), self)
                 more.setToolTip(", ".join(names[len(shown):]))
                 more.setStyleSheet(f"color: {theme.MUTED}")
                 chips.addWidget(more)
@@ -740,7 +741,7 @@ class AudioPage(QWidget):
     HEAR = (("Stream", False), ("Stream + me", True), ("Just me", "only"))  # as the Live sound card says
 
     def _grid(self) -> QWidget:
-        group = QGroupBox("Sounds")
+        group = QGroupBox(tr("Sounds"))
         box = QVBoxLayout(group)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(10)
@@ -748,7 +749,7 @@ class AudioPage(QWidget):
         self.track_ticks: dict[str, list[QCheckBox]] = {}
         self.sound_rows: dict[str, dict] = {}
         if not sounds:
-            box.addWidget(_hint("No sounds yet."))
+            box.addWidget(_hint(tr("No sounds yet.")))
             return group
         self._sound_type = {s.id: self._type_of(s) for s in sounds}
         self._sound_name = {s.id: s.name for s in sounds}
@@ -845,9 +846,9 @@ class AudioPage(QWidget):
         balance.setRange(-100, 100)
         balance.setValue(round(float(st.get("balance", 0.0) or 0.0) * 100))
         balance.setFixedWidth(64)
-        balance.setToolTip("Left / right")
+        balance.setToolTip(tr("Left / right"))
         balance.valueChanged.connect(lambda v, b=balance: b.setToolTip(
-            "Center" if not v else f"{abs(v)}% {'left' if v < 0 else 'right'}"))
+            (tr("Center") if not v else tr("{pct}% left", pct=abs(v)) if v < 0 else tr("{pct}% right", pct=v))))
         grid.addWidget(balance, at, 2)
         mono = QCheckBox()
         mono.setChecked(bool(st.get("mono", False)))
@@ -860,7 +861,7 @@ class AudioPage(QWidget):
         sync.setValue(int(st.get("delay_ms", 0) or 0))
         sync.setFixedWidth(72)
         sync.setAlignment(Qt.AlignmentFlag.AlignHCenter)  # (the theme then gives the number room on both sides)
-        sync.setToolTip("Hold this sound back to line it up with a camera that runs late")
+        sync.setToolTip(tr("Hold this sound back to line it up with a camera that runs late"))
         grid.addWidget(sync, at, 4)
         self._cells[source.id] = [(0, name), (1, volume), (2, balance), (3, mono), (4, sync)]
         self._show_row(source.id)
@@ -875,7 +876,7 @@ class AudioPage(QWidget):
         hear.setCursor(Qt.CursorShape.PointingHandCursor)
         current = st.get("monitor", False)
         for text, value in self.HEAR:
-            hear.addItem(text, value)
+            hear.addItem(tr(text), value)
         hear.setCurrentIndex(2 if current == "only" else 1 if current else 0)
         hear.setEnabled(source.kind != "audio_output")  # desktop sound already plays on your speakers
         hear.setFixedWidth(124)
@@ -889,12 +890,12 @@ class AudioPage(QWidget):
         # taken off every track can leave the stream too (PC 2026-11-20: Desktop stayed on stream and clips).
         mixes = {}
         for key, text, tip in (("stream", "Stream", "the stream"), ("clips", "Clips", "saved clips")):
-            pill = QPushButton(text)
+            pill = QPushButton(tr(text))
             pill.setObjectName("mixPill")
             pill.setCheckable(True)
             pill.setAutoDefault(False)
             pill.setChecked(key in have)
-            pill.setToolTip(f"{source.name} on {tip}")
+            pill.setToolTip(tr("{name} on {tip}", name=source.name, tip=tr(tip)))
             pills.addWidget(pill)
             mixes[key] = pill
         for n in range(1, tracks + 1):
@@ -903,13 +904,13 @@ class AudioPage(QWidget):
             tick.setCheckable(True)
             tick.setAutoDefault(False)
             tick.setChecked(AUDIO_TRACKS[n - 1] in have)
-            tick.setToolTip(f"{source.name} on {names[n - 1]} (track {n})")
+            tick.setToolTip(tr("{name} on {value} (track {n})", name=source.name, value=names[n - 1], n=n))
             pills.addWidget(tick)
             ticks.append(tick)
         grid.addLayout(pills, 2 * row, 6)
         mute = QCheckBox()
         mute.setChecked(bool(st.get("muted", False)))
-        mute.setToolTip(f"Mute {source.name}")
+        mute.setToolTip(tr("Mute {name}", name=source.name))
         grid.addWidget(mute, 2 * row, 7, alignment=_CENTRE)
         self.track_ticks[source.id] = ticks
         self._cells.setdefault(source.id, []).extend(
@@ -959,22 +960,22 @@ class AudioPage(QWidget):
         bar.setContentsMargins(0, 0, 0, 0)
         bar.setSpacing(10)
         self.sound_find = QLineEdit()
-        self.sound_find.setPlaceholderText("Find a sound")
+        self.sound_find.setPlaceholderText(tr("Find a sound"))
         self.sound_find.setClearButtonEnabled(True)
-        self.sound_find.setAccessibleName("Find a sound")
+        self.sound_find.setAccessibleName(tr("Find a sound"))
         self.sound_find.setMinimumWidth(160)
         self.sound_find.textChanged.connect(lambda _t: self._filter_sounds())
         bar.addWidget(self.sound_find, 1)
         self.sound_type = QPushButton()
         self.sound_type.setAutoDefault(False)
         self.sound_type.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.sound_type.setAccessibleName("Type")
+        self.sound_type.setAccessibleName(tr("Type"))
         self.sound_type.setStyleSheet(theme.button_style(13, "0px 12px", extra="min-height: 26px;"))
         menu = QMenu(self.sound_type)
         counts = {g: sum(t == g for t in self._sound_type.values()) for g in GROUPS}
-        self.sound_type_actions = {"": menu.addAction("All types", lambda: self._pick_sound_type(""))}
+        self.sound_type_actions = {"": menu.addAction(tr("All types"), lambda: self._pick_sound_type(""))}
         for g in GROUPS:
-            self.sound_type_actions[g] = menu.addAction(_dot(GROUP_COLOURS[g]), f"{g} ({counts[g]})",
+            self.sound_type_actions[g] = menu.addAction(_dot(GROUP_COLOURS[g]), tr("{g} ({value})", g=g, value=counts[g]),
                                                         lambda g=g: self._pick_sound_type(g))
         self.sound_type.setMenu(menu)
         bar.addWidget(self.sound_type)
@@ -994,7 +995,7 @@ class AudioPage(QWidget):
         from sprigcast.app.sound_strips import _dot
 
         self.sound_type_shown = group
-        self.sound_type.setText(f"{group or 'All types'}  ▾")
+        self.sound_type.setText(tr("{value}  ▾", value=tr(group or 'All types')))
         self.sound_type.setIcon(_dot(GROUP_COLOURS[group]) if group else QIcon())
         if filter_now:
             self._filter_sounds()
@@ -1034,7 +1035,7 @@ class AudioPage(QWidget):
             self._show_row(source_id)
             shown += self.sound_shown(source_id)
         total = len(self._sound_name)
-        self.sound_count.setText(f"{shown} of {total}" if shown != total else f"{total} sounds")
+        self.sound_count.setText((tr("{shown} of {total}", shown=shown, total=total) if shown != total else tr("{total} sounds", total=total)))
 
     def _track_names(self, tracks: int) -> list[str]:
         """The tracks' names, worked out once a build of the page (each row's ticks asked again)."""

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QBoxLayout, QPushButton, QRadioButton, QSizePolicy, QWidget
+from sprigcast.core.lang import tr
 
 MIN_TEXT_WIDTH = 44  # how narrow a shortened button may get, in pixels
 
@@ -23,11 +24,11 @@ class _Elides:
         policy = self.sizePolicy()  # buttons default to "never narrower than the text": allow it
         policy.setHorizontalPolicy(QSizePolicy.Policy.Preferred)
         self.setSizePolicy(policy)
-        self.setText(text)
+        self.setText(tr(text))
 
     def setText(self, text: str) -> None:
         self._full = text
-        super().setText(text)
+        super().setText(tr(text))
         self._chrome = super().sizeHint().width() - self.fontMetrics().horizontalAdvance(text)
         self._elide()
 
@@ -36,7 +37,7 @@ class _Elides:
 
     def setToolTip(self, tip: str) -> None:
         self._own_tip = bool(tip)
-        super().setToolTip(tip)
+        super().setToolTip(tr(tip))
 
     def _elide(self) -> None:
         room = max(0, self.width() - self._chrome)
@@ -44,9 +45,9 @@ class _Elides:
             room = 1 << 20  # not laid out yet: keep the full text until it's on screen at its real size
         shown = self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, room)
         if shown != self.text():
-            super().setText(shown)
+            super().setText(tr(shown))
         if not self._own_tip:
-            super().setToolTip(self._full if shown != self._full else "")
+            super().setToolTip((tr(self._full) if shown != self._full else ""))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

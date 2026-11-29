@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from sprigcast.app.modal import modal
 from sprigcast.app import theme
 from sprigcast.app.support import SITE_URL, SOURCE_URL, TIP_URL
+from sprigcast.core.lang import tr
 
 PILL_H = 34  # the About buttons: fully rounded ends
 # The height goes in the style too: the app's QPushButton min-height (18 px) wins over setFixedHeight and
@@ -52,7 +53,7 @@ def about_page() -> QWidget:
     mark.setObjectName("aboutMark")
     mark.setPixmap(brand_mark().pixmap(40, 40))
     name_row.addWidget(mark)
-    name = QLabel("SprigCast")
+    name = QLabel(tr("SprigCast"))
     name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 24px; font-weight: 700;")
     name_row.addWidget(name)
     version = QLabel(display_version())
@@ -73,7 +74,7 @@ def about_page() -> QWidget:
         ("aboutTagline", "One show, every shape: stream and record horizontal and vertical at once.", f"color: {theme.TEXT};"),
         ("aboutLicense", "Open source under the GPL 3.0 or later.", f"color: {theme.MUTED};"),
     ):
-        line = QLabel(text)
+        line = QLabel(tr(text))
         line.setObjectName(name_)
         line.setWordWrap(True)
         line.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -81,7 +82,7 @@ def about_page() -> QWidget:
         layout.addWidget(line)
 
     def link(name_: str, url: str, text: str) -> QPushButton:
-        button = QPushButton(text)  # a rounded SprigCast button that opens the page
+        button = QPushButton(tr(text))  # a rounded SprigCast button that opens the page
         button.setObjectName(name_)
         button.setToolTip(url)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -107,8 +108,8 @@ def about_page() -> QWidget:
 def show_about(parent: QWidget | None = None) -> None:
     from sprigcast.app.transitions_panel import PopUp
 
-    dialog = PopUp("About SprigCast", parent)
-    dialog.add_tab("about", "About", about_page())
+    dialog = PopUp(tr("About SprigCast"), parent)
+    dialog.add_tab("about", tr("About"), about_page())
     dialog.done_button.setFixedHeight(PILL_H)
     dialog.done_button.setStyleSheet(theme.PRIMARY_STYLE + f"QPushButton {{ border-radius: {PILL_H // 2 - 1}px; padding: 0 40px; {PILL} }}")
     modal(dialog)

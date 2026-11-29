@@ -40,6 +40,7 @@ from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
 from sprigcast.app import theme, tester_report
 from sprigcast.app.card import CardDialog, field_label
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -143,14 +144,14 @@ def send(path: Path, kind: str, cause: str = "", url: str | None = None, opener=
 
 
 def _label(text: str, colour: str = theme.TEXT) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setWordWrap(True)
     label.setStyleSheet(f"color: {colour}; background: transparent;")
     return label
 
 
 def _link(text: str) -> QPushButton:
-    button = QPushButton(text)
+    button = QPushButton(tr(text))
     button.setStyleSheet(theme.LINK_STYLE)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     return button
@@ -165,22 +166,22 @@ class ReportCard(CardDialog):
         self.crash = crash
         if crash is not None:
             self.body.addWidget(_label(crash_line(crash), theme.MUTED))
-        self.body.addWidget(field_label("What were you doing?" if crash is not None else "What happened?"))
+        self.body.addWidget(field_label((tr("What were you doing?") if crash is not None else tr("What happened?"))))
         self.note = QPlainTextEdit()
-        self.note.setPlaceholderText("Optional" if crash is not None else "")
+        self.note.setPlaceholderText((tr("Optional") if crash is not None else ""))
         self.note.setFixedHeight(96)
         self.body.addWidget(self.note)
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.include = QCheckBox("Include the log and PC details")
+        self.include = QCheckBox(tr("Include the log and PC details"))
         self.include.setChecked(True)
         row.addWidget(self.include)
         row.addStretch(1)
-        self.see = _link("See what's sent")
+        self.see = _link(tr("See what's sent"))
         self.see.clicked.connect(self._show_contents)
         row.addWidget(self.see)
         self.body.addLayout(row)
-        self.send_button = self.add_buttons("Send report", "Not now" if crash is not None else "Cancel")
+        self.send_button = self.add_buttons(tr("Send report"), (tr("Not now") if crash is not None else tr("Cancel")))
         self.note.setFocus()
 
     def kind(self) -> str:
@@ -237,23 +238,23 @@ class ContentsCard(CardDialog):
             left = _label(name)
             left.setFixedWidth(130)
             row.addWidget(left)
-            row.addWidget(_label(what, theme.MUTED), 1)
+            row.addWidget(_label(tr(what), theme.MUTED), 1)
             self.body.addLayout(row)
-        hidden = QLabel("Stream keys, passwords, tokens, your name, PC name, email and IP are removed. "
-                        "Chat isn't logged.")
+        hidden = QLabel(tr("Stream keys, passwords, tokens, your name, PC name, email and IP are removed. "
+                        "Chat isn't logged."))
         hidden.setWordWrap(True)
         hidden.setStyleSheet(theme.NOTE_STYLE + " padding: 10px 12px;")
         self.body.addWidget(hidden)
         row = QHBoxLayout()
-        opener = _link("Open the files")
+        opener = _link(tr("Open the files"))
         opener.clicked.connect(self._open_files)
         row.addWidget(opener)
         row.addStretch(1)
         self.body.addLayout(row)
-        back = self.add_buttons("Back", "Save copy…")
+        back = self.add_buttons(tr("Back"), tr("Save copy…"))
         back.setFocus()
         for button in self.findChildren(QPushButton):
-            if button.text() == "Save copy…":
+            if button.text() == tr("Save copy…"):
                 button.clicked.disconnect()
                 button.clicked.connect(self._save_copy)
 
@@ -264,8 +265,8 @@ class ContentsCard(CardDialog):
         open_folder(folder)
 
     def _save_copy(self) -> None:
-        picked, _ = QFileDialog.getSaveFileName(self, "Save copy", str(tester_report.default_folder() /
-                                                                        self.path.name), "Zip files (*.zip)")
+        picked, _ = QFileDialog.getSaveFileName(self, tr("Save copy"), str(tester_report.default_folder() /
+                                                                        self.path.name), tr("Zip files (*.zip)"))
         if picked:
             import shutil
 
@@ -273,21 +274,21 @@ class ContentsCard(CardDialog):
 
 
 def sent_card(parent: QWidget | None, report_id: str) -> CardDialog:
-    card = CardDialog("Report sent", parent, width=480)
-    card.body.addWidget(_label(f"Thanks. Report {report_id}."))
-    card.add_buttons("OK", "Copy number")
+    card = CardDialog(tr("Report sent"), parent, width=480)
+    card.body.addWidget(_label(tr("Thanks. Report {report_id}.", report_id=report_id)))
+    card.add_buttons(tr("OK"), tr("Copy number"))
     for button in card.findChildren(QPushButton):
-        if button.text() == "Copy number":
+        if button.text() == tr("Copy number"):
             button.clicked.disconnect()
             button.clicked.connect(lambda: QGuiApplication.clipboard().setText(report_id))
     return card
 
 
 def saved_card(parent: QWidget | None, path: Path, reveal) -> CardDialog:
-    card = CardDialog("Couldn't send", parent, width=480)
-    card.body.addWidget(_label("Saved to your Desktop instead:"))
+    card = CardDialog(tr("Couldn't send"), parent, width=480)
+    card.body.addWidget(_label(tr("Saved to your Desktop instead:")))
     card.body.addWidget(_label(path.name, theme.MUTED))
-    show = card.add_buttons("Show file", "Close")
+    show = card.add_buttons(tr("Show file"), tr("Close"))
     show.clicked.connect(lambda: reveal(path))
     return card
 
@@ -348,7 +349,7 @@ def send_report(window, note: str, include: bool, crash=None, *, sender=send,
                              plugins_dir=getattr(window, "plugins_dir", None))
     status = getattr(window, "statusBar", None)
     if status is not None:
-        status().showMessage("Sending report…")
+        status().showMessage(tr("Sending report…"))
     carrier = _Sent(window)
     made: dict = {}
 

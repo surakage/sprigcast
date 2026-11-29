@@ -44,6 +44,7 @@ from sprigcast.app.card import CardDialog
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
 from sprigcast.sources.media import MediaSource, clamp_speed, file_filter, is_sound_file
+from sprigcast.core.lang import tr
 
 CHIP = theme.button_style(15, "7px 14px")
 SMALL_CHIP = CHIP + "QPushButton { padding: 7px 6px; }"
@@ -55,11 +56,11 @@ VOLUME_RANGE = (-60, 12)  # dB, the same as the sound strip's slider
 
 
 def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
-    return card_section(title, 12)
+    return card_section(tr(title), 12)
 
 
 def _name(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
     label.setMinimumWidth(104)
     return label
@@ -76,7 +77,7 @@ class Choice(QWidget):
         self.group = QButtonGroup(self)
         self.values: list[Any] = []
         for value, text in options:
-            chip = QPushButton(text)
+            chip = QPushButton(tr(text))
             chip.setCheckable(True)
             chip.setStyleSheet(style)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -113,13 +114,13 @@ class MediaDialog(CardDialog):
         self.switches: dict[str, Switch] = {}
 
         # The file.
-        where, box = _section("File")
+        where, box = _section(tr("File"))
         row = QHBoxLayout()
         row.setSpacing(8)
         self.path = self.line_edit(f"Pick {self.what}")
         self.path.setText(str(s.get("path", "") or ""))
         self.path.setCursorPosition(0)
-        browse = QPushButton("Choose…")
+        browse = QPushButton(tr("Choose…"))
         browse.setStyleSheet(CHIP)
         browse.setCursor(Qt.CursorShape.PointingHandCursor)
         browse.clicked.connect(self._pick_file)
@@ -136,7 +137,7 @@ class MediaDialog(CardDialog):
             self.body.addWidget(self.by_bloom)
 
         # How it plays.
-        play, box = _section("Playback")
+        play, box = _section(tr("Playback"))
         self.loop = self._switch("loop", bool(s["loop"]))
         self.on_start = self._switch("play_on_start", bool(s["play_on_start"]))
         self.shown = Choice(((True, "Restart"), (False, "Resume")), bool(s["restart_on_show"]))
@@ -145,7 +146,7 @@ class MediaDialog(CardDialog):
         speeds = SPEEDS if any(abs(v - speed) < 1e-6 for v, _ in SPEEDS) else (*SPEEDS, (speed, f"{speed:g}×"))
         self.speed = Choice(speeds, next((v for v, _ in speeds if abs(v - speed) < 1e-6), 1.0), style=SMALL_CHIP)
         self.hw = self._switch("hw_decode", bool(s.get("hw_decode", False)))
-        self.hw.setToolTip("Decode on the graphics card: lighter on the CPU for big videos")
+        self.hw.setToolTip(tr("Decode on the graphics card: lighter on the CPU for big videos"))
         self.rows: dict[str, tuple[QLabel, QWidget]] = {}
         self.row_boxes: dict[str, QWidget] = {}
         for key, text, widget in (("loop", "Loop", self.loop), ("play_on_start", "Play at launch", self.on_start),
@@ -157,7 +158,7 @@ class MediaDialog(CardDialog):
             line = QHBoxLayout(holder)
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(14)
-            label = _name(text)
+            label = _name(tr(text))
             label.setFixedWidth(LABEL_WIDTH)
             label.setMinimumHeight(ROW_HEIGHT)
             line.addWidget(label)
@@ -170,7 +171,7 @@ class MediaDialog(CardDialog):
         self.body.addWidget(play)
 
         # Its sound: the same volume, mute and who-hears-it as its strip under the canvas.
-        sound, box = _section("Sound")
+        sound, box = _section(tr("Sound"))
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(12)
@@ -186,7 +187,7 @@ class MediaDialog(CardDialog):
         self.volume_note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.volume_note.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         self.volume.valueChanged.connect(self._show_volume)
-        self.mute = QPushButton("Mute")
+        self.mute = QPushButton(tr("Mute"))
         self.mute.setCheckable(True)
         self.mute.setChecked(bool(s.get("muted", False)))
         self.mute.setStyleSheet(CHIP)
@@ -195,14 +196,14 @@ class MediaDialog(CardDialog):
         volume_row.addWidget(self.volume, 1)
         volume_row.addWidget(self.volume_note)
         volume_row.addWidget(self.mute)
-        volume_label = _name("Volume")
+        volume_label = _name(tr("Volume"))
         volume_label.setMinimumHeight(ROW_HEIGHT)
         volume_label.setFixedWidth(LABEL_WIDTH)
         grid.addWidget(volume_label, 0, 0)
         grid.addLayout(volume_row, 0, 1)
         monitor = s.get("monitor", False)
         self.hear = Choice(HEAR, "only" if monitor == "only" else bool(monitor))
-        hear_label = _name("Who hears it")
+        hear_label = _name(tr("Who hears it"))
         hear_label.setFixedWidth(LABEL_WIDTH)
         grid.addWidget(hear_label, 1, 0)
         grid.addWidget(self.hear, 1, 1)
@@ -211,7 +212,7 @@ class MediaDialog(CardDialog):
         self.body.addWidget(sound)
         self._show_volume()
 
-        self.yes = self.add_buttons(primary)
+        self.yes = self.add_buttons(tr(primary))
         self.loop.toggled.connect(self._fit_to_file)
         self.path.textChanged.connect(self._fit_to_file)
         self._fit_to_file()
@@ -228,7 +229,7 @@ class MediaDialog(CardDialog):
     def _show_volume(self) -> None:
         value = self.volume.value()
         self.volume.setEnabled(not self.mute.isChecked())
-        self.volume_note.setText("Muted" if self.mute.isChecked() else f"{value:+d} dB" if value else "0 dB")
+        self.volume_note.setText((tr("Muted") if self.mute.isChecked() else (tr("{value} dB", value=format(value, '+d')) if value else tr("0 dB"))))
 
     def _fit_to_file(self) -> None:
         """A sound file has no picture: no When it ends, but Play at launch. A loop never ends."""
@@ -242,7 +243,7 @@ class MediaDialog(CardDialog):
         self.rows["ends"][0].setEnabled(not self.loop.isChecked())
 
     def _pick_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, f"Choose {self.what}", self.path.text(), file_filter(self.only))
+        path, _ = QFileDialog.getOpenFileName(self, tr("Choose {what}", what=self.what), self.path.text(), file_filter(self.only))
         if path:
             self.path.setText(path)
             self.path.setCursorPosition(0)

@@ -34,6 +34,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, field_label
 from sprigcast.app.game_dialog import _row
 from sprigcast.app.window_list import WindowCombo, add_window
+from sprigcast.core.lang import tr
 
 MATCHES = (("Exact title", "title"), ("Same app", "app"))  # A to Z
 
@@ -63,26 +64,26 @@ class DisplayCaptureDialog(CardDialog):
         from sprigcast.app.live_stage import Switch
 
         self.monitors = list(monitors)
-        pick = self.section("Screen")
+        pick = self.section(tr("Screen"))
         self.screen = _combo(QComboBox())
         current = int(settings.get("monitor", 1))
         for m in self.monitors:
-            self.screen.addItem(m.label, m.index)
+            self.screen.addItem(tr(m.label), m.index)
         if current not in [m.index for m in self.monitors]:
-            self.screen.addItem(f"Monitor {current}", current)  # unplugged right now: keep it
+            self.screen.addItem(tr("Monitor {current}", current=current), current)  # unplugged right now: keep it
         self.screen.setCurrentIndex(max(0, self.screen.findData(current)))
-        self.screen.setAccessibleName("Screen")
+        self.screen.setAccessibleName(tr("Screen"))
         pick.addWidget(self.screen)
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", True)))
-        self.cursor.setAccessibleName("Mouse pointer")
-        options = self.section("Options")
-        options.addLayout(_row("Mouse pointer", self.cursor))
+        self.cursor.setAccessibleName(tr("Mouse pointer"))
+        options = self.section(tr("Options"))
+        options.addLayout(_row(tr("Mouse pointer"), self.cursor))
         self.show_own = Switch()
         self.show_own.setChecked(bool(settings.get("sprigcast", False)))
-        self.show_own.setAccessibleName("Show SprigCast")
-        options.addLayout(_row("Show SprigCast", self.show_own))
-        self.ok = self.add_buttons("Save")
+        self.show_own.setAccessibleName(tr("Show SprigCast"))
+        options.addLayout(_row(tr("Show SprigCast"), tr(self.show_own)))
+        self.ok = self.add_buttons(tr("Save"))
         from sprigcast.app.source_preview import add_preview
 
         add_preview(self, grab, lambda: {**settings, **self.values()})
@@ -128,35 +129,35 @@ class WindowCaptureDialog(CardDialog):
         self.show_own = Switch()
         self.show_own.setChecked(bool(settings.get("sprigcast", False)))
         self._icons = QFileIconProvider()
-        pick = self.section("Window")
+        pick = self.section(tr("Window"))
         self.window = _combo(WindowCombo(self._reload))
-        self.window.setAccessibleName("Window")
+        self.window.setAccessibleName(tr("Window"))
         pick.addWidget(self.window)
         if self.show_own.isChecked() and list_own is not None:
             windows = list_own()  # SprigCast's own windows too
         self._fill(list(windows), (str(settings.get("title", "")), str(settings.get("process", ""))))
 
-        pick.addWidget(field_label("Find it again"))
+        pick.addWidget(field_label(tr("Find it again")))
         self.match = _combo(QComboBox())
         for label, key in MATCHES:
-            self.match.addItem(label, key)
+            self.match.addItem(tr(label), key)
         self.match.setCurrentIndex(max(0, self.match.findData(str(settings.get("match", "app")))))
-        self.match.setAccessibleName("Find it again")
+        self.match.setAccessibleName(tr("Find it again"))
         pick.addWidget(self.match)
 
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", True)))
-        self.cursor.setAccessibleName("Mouse pointer")
-        options = self.section("Options")
-        options.addLayout(_row("Mouse pointer", self.cursor))
-        self.show_own.setAccessibleName("Show SprigCast")
-        options.addLayout(_row("Show SprigCast", self.show_own))
+        self.cursor.setAccessibleName(tr("Mouse pointer"))
+        options = self.section(tr("Options"))
+        options.addLayout(_row(tr("Mouse pointer"), self.cursor))
+        self.show_own.setAccessibleName(tr("Show SprigCast"))
+        options.addLayout(_row(tr("Show SprigCast"), tr(self.show_own)))
         self.show_own.toggled.connect(lambda *_: self._reload())  # SprigCast's windows join or leave the list
         self.popups = Switch()
         self.popups.setChecked(bool(settings.get("popups", True)))
-        self.popups.setAccessibleName("Menus and pop-ups")
+        self.popups.setAccessibleName(tr("Menus and pop-ups"))
         self.popups_row = QWidget()
-        popups_layout = _row("Menus and pop-ups", self.popups)
+        popups_layout = _row(tr("Menus and pop-ups"), self.popups)
         popups_layout.setContentsMargins(2, 0, 2, 0)
         self.popups_row.setLayout(popups_layout)
         options.addWidget(self.popups_row)
@@ -164,9 +165,9 @@ class WindowCaptureDialog(CardDialog):
         self.show_own.toggled.connect(lambda *_: self._show_popups_row())
         self.sound = Switch()
         self.sound.setChecked(has_sound)
-        self.sound.setAccessibleName("Window sound")
-        options.addLayout(_row("Window sound", self.sound))
-        self.ok = self.add_buttons("Save")
+        self.sound.setAccessibleName(tr("Window sound"))
+        options.addLayout(_row(tr("Window sound"), self.sound))
+        self.ok = self.add_buttons(tr("Save"))
         self.ok.setEnabled(self.window.count() > 0)
         self._show_popups_row()
         from sprigcast.app.source_preview import add_preview

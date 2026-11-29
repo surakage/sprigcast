@@ -21,6 +21,7 @@ from sprigcast.app.card import CardWindow
 from sprigcast.app.hotkeys import sections, taken_by, to_pynput
 from sprigcast.app.live_stage import heading
 from sprigcast.core.scene import SceneCollection
+from sprigcast.core.lang import tr
 
 KEY_W = 190  # every key box the same width, so the column reads straight down
 
@@ -52,12 +53,12 @@ class HotkeyRow(QWidget):
         self.edit.setFixedWidth(KEY_W)  # styled by the page (one style sheet for every row, see HotkeysPage)
         line = self.edit.findChild(QLineEdit)
         if line is not None:
-            line.setPlaceholderText("Press keys…")
+            line.setPlaceholderText(tr("Press keys…"))
             line.setAlignment(Qt.AlignmentFlag.AlignCenter)
         row.addWidget(self.edit)
         self.clear = theme.make_cross(QPushButton(), 34, styled=False)  # the page's one style sheet styles it
         self.clear.setObjectName("hotkeyClear")
-        self.clear.setToolTip("Clear this hotkey")
+        self.clear.setToolTip(tr("Clear this hotkey"))
         self.clear.clicked.connect(self.edit.clear)
         row.addWidget(self.clear)
         self.edit.keySequenceChanged.connect(self._mark)
@@ -86,7 +87,7 @@ class HotkeysPage(QWidget):
         top = QHBoxLayout()
         top.setSpacing(12)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Find an action…")
+        self.search.setPlaceholderText(tr("Find an action…"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._filter)
         top.addWidget(self.search, 1)
@@ -94,8 +95,8 @@ class HotkeysPage(QWidget):
         self.count.setStyleSheet(f"color: {theme.MUTED}")
         top.addWidget(self.count)
         layout.addLayout(top)
-        intro = QLabel("Click a box, then press keys (like Ctrl+Alt+1). They work in games too, "
-                       "so pick combos your games don't use.")
+        intro = QLabel(tr("Click a box, then press keys (like Ctrl+Alt+1). They work in games too, "
+                       "so pick combos your games don't use."))
         intro.setWordWrap(True)
         intro.setStyleSheet(f"color: {theme.MUTED}")
         layout.addWidget(intro)
@@ -126,7 +127,7 @@ class HotkeysPage(QWidget):
             box = self._box = QVBoxLayout(card)
             box.setContentsMargins(24, 18, 16, 18)
             box.setSpacing(6)
-            box.addWidget(heading(title, 14))
+            box.addWidget(heading(tr(title), 14))
             self.cards.append((card, []))
             self._layout.insertWidget(self._layout.count() - 1, card)  # above the stretch
         card, rows = self.cards[-1]
@@ -174,7 +175,7 @@ class HotkeysPage(QWidget):
         self._say_count(sum(1 for e in self.edits.values() if not e.keySequence().isEmpty()))
 
     def _say_count(self, n: int) -> None:
-        self.count.setText("No keys set" if n == 0 else "1 key set" if n == 1 else f"{n} keys set")
+        self.count.setText((tr("No keys set") if n == 0 else (tr("1 key set") if n == 1 else tr("{n} keys set", n=n))))
 
     def result_hotkeys(self) -> dict[str, str]:
         self.finish()
@@ -214,7 +215,7 @@ class HotkeysWindow(CardWindow):
         root = QVBoxLayout(self.card)
         root.setContentsMargins(24, 22, 24, 20)
         root.setSpacing(16)
-        root.addWidget(heading("Hotkeys", 20))
+        root.addWidget(heading(tr("Hotkeys"), 20))
         self._slot = QVBoxLayout()
         root.addLayout(self._slot, 1)
         self._waiting = fill_after_show
@@ -223,8 +224,8 @@ class HotkeysWindow(CardWindow):
         row = QHBoxLayout()
         row.setSpacing(10)
         row.addStretch(1)
-        self.cancel_button = QPushButton("Cancel")
-        self.save_button = QPushButton("Save")
+        self.cancel_button = QPushButton(tr("Cancel"))
+        self.save_button = QPushButton(tr("Save"))
         for button, style, slot in ((self.cancel_button, theme.PILL_STYLE, self.reject),
                                     (self.save_button, SAVE_STYLE, self._save)):
             button.setStyleSheet(style)
@@ -256,7 +257,7 @@ class HotkeysWindow(CardWindow):
 
         problem = self.page.problem()
         if problem:
-            msgbox.warning(self, "Hotkeys", problem)
+            msgbox.warning(self, tr("Hotkeys"), tr(problem))
             return
         self.collection.hotkeys = self.page.result_hotkeys()
         self.accept()

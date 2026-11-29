@@ -28,6 +28,7 @@ import logging
 import zipfile
 from datetime import datetime
 from pathlib import Path
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -184,10 +185,10 @@ def maybe_ask(window, seconds: float, settings=None, ask=None) -> bool | None:
 
             from sprigcast.app.gardens_menu import FREE_OF_GARDEN
 
-            card = MessageCard(QUESTION, EXPLAIN, window, "ask")
+            card = MessageCard(tr(QUESTION), tr(EXPLAIN), window, "ask")
             card.setProperty(FREE_OF_GARDEN, True)  # only a question: apps may still switch gardens and paths
-            card.add_button(NO)
-            yes = card.add_button(YES, primary=True)
+            card.add_button(tr(NO))
+            yes = card.add_button(tr(YES), primary=True)
             log.info("asked: %s", QUESTION)
             modal(card)
             log.info("answered: %s", card.clicked.text() if card.clicked is not None else "closed")

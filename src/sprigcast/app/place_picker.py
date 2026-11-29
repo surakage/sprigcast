@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWi
 from sprigcast.app import platform_logos, theme
 from sprigcast.app.transitions_panel import PopUp
 from sprigcast.output.stream import all_services
+from sprigcast.core.lang import tr
 
 FIELD_STYLE = (f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px;"
                f" padding: 7px 12px; color: {theme.TEXT_BRIGHT}; }}"
@@ -29,7 +30,7 @@ class PlacePicker(PopUp):
     def __init__(self, parent: QWidget | None = None):
         super().__init__("Places to stream", parent)
         self.picked: str | None = None
-        self.done_button.setText("Add")
+        self.done_button.setText(tr("Add"))
         self.done_button.clicked.disconnect()
         self.done_button.clicked.connect(self._pick)
         page = QWidget()
@@ -37,22 +38,22 @@ class PlacePicker(PopUp):
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(12)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search")
-        self.search.setAccessibleName("Search places")
+        self.search.setPlaceholderText(tr("Search"))
+        self.search.setAccessibleName(tr("Search places"))
         self.search.setClearButtonEnabled(True)
         self.search.setStyleSheet(FIELD_STYLE)
         self.search.textChanged.connect(self._filter)
         self.search.returnPressed.connect(self._pick)
         box.addWidget(self.search)
         self.list = QListWidget()
-        self.list.setAccessibleName("Places")
+        self.list.setAccessibleName(tr("Places"))
         self.list.setStyleSheet(LIST_STYLE)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list.setIconSize(QSize(24, 24))
         for key, label in all_services():
-            item = QListWidgetItem(platform_logos.icon(key, 24, label[:2]), label)
+            item = QListWidgetItem(platform_logos.icon(key, 24, label[:2]), tr(label))
             item.setData(Qt.ItemDataRole.UserRole, key)
             self.list.addItem(item)
         self.list.itemDoubleClicked.connect(lambda _item: self._pick())

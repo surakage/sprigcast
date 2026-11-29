@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 FIELD_STYLE = (
     f"QLineEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 17px;"
@@ -60,7 +61,7 @@ def section(title: str = "", spacing: int = 12) -> tuple[QFrame, QVBoxLayout]:
 
 
 def section_title(text: str) -> QLabel:
-    heading = QLabel(text)
+    heading = QLabel(tr(text))
     heading.setObjectName("sectionTitle")
     heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 650; font-size: {theme.SECTION_TITLE_PX}px;"
                           " background: transparent;")
@@ -68,7 +69,7 @@ def section_title(text: str) -> QLabel:
 
 
 def field_label(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
     return label
 
@@ -206,7 +207,7 @@ class FitScroll(QScrollArea):
 class CardDialog(QDialog):
     def __init__(self, title: str, parent: QWidget | None = None, width: int = 440):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle(title)
+        self.setWindowTitle(tr(title))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._drag = None
         outer = QVBoxLayout(self)
@@ -233,7 +234,7 @@ class CardDialog(QDialog):
         self.body.setContentsMargins(24, 6, 20, 6)  # with the holder's: 24 / 20 / 24 / 20 as before
         self._scroll.setWidget(inner)
         self.body.setSpacing(14)
-        heading = self.heading = QLabel(title)
+        heading = self.heading = QLabel(tr(title))
         heading.setWordWrap(True)
         font = heading.font()
         font.setPixelSize(19)
@@ -259,13 +260,13 @@ class CardDialog(QDialog):
 
     def section(self, title: str = "", spacing: int = 12) -> QVBoxLayout:
         """A titled section card added to the body; returns its layout to fill."""
-        frame, box = section(title, spacing)
+        frame, box = section(tr(title), spacing)
         self.body.addWidget(frame)
         return box
 
     def line_edit(self, placeholder: str = "") -> QLineEdit:
         edit = QLineEdit()
-        edit.setPlaceholderText(placeholder)
+        edit.setPlaceholderText(tr(placeholder))
         edit.setStyleSheet(FIELD_STYLE)
         edit.setMinimumHeight(34)
         return edit
@@ -275,10 +276,10 @@ class CardDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addStretch(1)
-        no = QPushButton(cancel)
+        no = QPushButton(tr(cancel))
         no.setStyleSheet(theme.button_style(17, "9px 18px"))
         no.clicked.connect(self.reject)
-        yes = QPushButton(primary)
+        yes = QPushButton(tr(primary))
         yes.setStyleSheet(PRIMARY_PILL)
         yes.setDefault(True)
         yes.clicked.connect(self.accept)
@@ -330,7 +331,7 @@ class ChoiceDialog(CardDialog):
     def __init__(self, title: str, label: str, items: list, current: int = 0, parent: QWidget | None = None,
                  primary: str = "OK", width: int = 460):
         super().__init__(title, parent, width)
-        self.body.addWidget(field_label(label))
+        self.body.addWidget(field_label(tr(label)))
         self.box = combo()
         room = width - 40 - 48 - 76  # the card, its margins, the box's padding and chevron
         fit = self.box.fontMetrics()
@@ -338,18 +339,18 @@ class ChoiceDialog(CardDialog):
             icon, name = item if isinstance(item, tuple) else (None, str(item))
             short = fit.elidedText(name, Qt.TextElideMode.ElideMiddle, room - (24 if icon else 0))
             if icon is None:
-                self.box.addItem(short)
+                self.box.addItem(tr(short))
             else:
-                self.box.addItem(icon, short)
+                self.box.addItem(icon, tr(short))
             if short != name:  # the whole name on hover
                 self.box.setItemData(self.box.count() - 1, name, Qt.ItemDataRole.ToolTipRole)
         if current < 0:  # nothing picked to start with (removing one: never offer one for you)
-            self.box.setPlaceholderText("Pick one")
+            self.box.setPlaceholderText(tr("Pick one"))
             self.box.setCurrentIndex(-1)
         else:
             self.box.setCurrentIndex(max(0, min(current, self.box.count() - 1)))
         self.body.addWidget(self.box)
-        self.ok = self.add_buttons(primary)
+        self.ok = self.add_buttons(tr(primary))
         self.ok.setEnabled(self.box.currentIndex() >= 0)
         self.box.currentIndexChanged.connect(lambda i: self.ok.setEnabled(i >= 0))
         self.box.setFocus()
@@ -364,13 +365,13 @@ class TextDialog(CardDialog):
     def __init__(self, title: str, label: str, text: str = "", parent: QWidget | None = None, primary: str = "OK",
                  width: int = 420, placeholder: str = ""):
         super().__init__(title, parent, width)
-        self.body.addWidget(field_label(label))
+        self.body.addWidget(field_label(tr(label)))
         self.edit = self.line_edit(placeholder)
         self.edit.setMinimumHeight(BOX_HEIGHT)
         self.edit.setText(text)
         self.edit.selectAll()
         self.body.addWidget(self.edit)
-        self.ok = self.add_buttons(primary)
+        self.ok = self.add_buttons(tr(primary))
         self.edit.textChanged.connect(lambda t: self.ok.setEnabled(bool(t.strip())))
         self.ok.setEnabled(bool(text.strip()))
         self.edit.setFocus()
@@ -410,7 +411,7 @@ class CardWindow(QDialog):
     def __init__(self, title: str, parent: QWidget | None = None, size: tuple[int, int] | None = None,
                  name: str = "windowCard"):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle(title)
+        self.setWindowTitle(tr(title))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._drag = None
         outer = QVBoxLayout(self)

@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QPushButton, QWidget
 
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 
 def segmented_style() -> str:
@@ -42,7 +43,7 @@ class Segmented(QFrame):
         self.group = QButtonGroup(self)
         self.buttons: dict[Any, QPushButton] = {}
         for data, label in choices:
-            button = QPushButton(label)
+            button = QPushButton(tr(label))
             button.setCheckable(True)
             # Told to screen readers and automation as a radio button, which is what it is: Qt calls a checkable
             # button a check box unless it's auto-exclusive, and these couldn't be switched off like one (PC

@@ -10,6 +10,7 @@ sprigs, which simply stay empty until the next normal start.
 from __future__ import annotations
 
 import logging
+from sprigcast.core.lang import tr
 
 ARG = "--safe-mode"
 
@@ -59,20 +60,20 @@ def ask(seconds: int | None = None) -> bool:
     from sprigcast.app.message import MessageCard
 
     left = [AUTO_START_S if seconds is None else seconds]
-    box = MessageCard("SprigCast didn't close properly last time",
-                      "Start in safe mode? Plugins and web panels stay off and the old engine runs until the next "
-                      "start.", kind="ask", width=480)
+    box = MessageCard(tr("SprigCast didn't close properly last time"),
+                      tr("Start in safe mode? Plugins and web panels stay off and the old engine runs until the next "
+                      "start."), kind="ask", width=480)
     count = QLabel(box)
     count.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
     box.add_widget(count)
-    safe = box.add_button("Safe mode")
-    normal = box.add_button("Start normally", primary=True)
+    safe = box.add_button(tr("Safe mode"))
+    normal = box.add_button(tr("Start normally"), primary=True)
     timer = QTimer(box)
     timer.setInterval(1000)
     outcome = ["answered"]
 
     def show_count() -> None:
-        count.setText(f"Starting normally in {left[0]} s")
+        count.setText(tr("Starting normally in {value} s", value=left[0]))
 
     def tick() -> None:
         left[0] -= 1
@@ -92,7 +93,7 @@ def ask(seconds: int | None = None) -> bool:
                     and isinstance(watched, QObject) and _inside(watched, box):
                 timer.stop()
                 outcome[0] = "answered after stopping the count"
-                count.setText("Waiting for your choice")
+                count.setText(tr("Waiting for your choice"))
             return False
 
     touch = Touch(box)

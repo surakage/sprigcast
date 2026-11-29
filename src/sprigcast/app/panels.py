@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 SETTINGS_KEY = "panels/state"
 MODES = ("live", "build")
@@ -94,12 +95,12 @@ class PanelCard(QFrame):
         top.addLayout(self.tabs)
         top.addStretch(1)
         self.pop = QPushButton("↗")
-        self.pop.setToolTip("Pop out to its own window")
+        self.pop.setToolTip(tr("Pop out to its own window"))
         self.pop.setStyleSheet(theme.button_style(12, "0px", extra="font-size: 14px;"))
         self.pop.setFixedSize(26, 26)  # round, the same size as the × beside it
         self.pop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_button = theme.make_cross(QPushButton(), 26)
-        self.close_button.setToolTip("Hide this panel (Panels menu brings it back)")
+        self.close_button.setToolTip(tr("Hide this panel (Panels menu brings it back)"))
         for button in (self.pop, self.close_button):
             top.addWidget(button)
         self.pop.clicked.connect(lambda: self.current and manager.pop_out(self.current))
@@ -127,7 +128,7 @@ class PanelCard(QFrame):
             self.stack.removeWidget(widget)
             self.manager.shelve(widget)
         for panel in panels:
-            button = QPushButton(panel.title)
+            button = QPushButton(tr(panel.title))
             button.setCheckable(True)
             button.setStyleSheet(TAB_STYLE)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -167,7 +168,7 @@ class PanelWindow(QWidget):
     def __init__(self, manager: "Panels", panel: Panel):
         super().__init__(None, Qt.WindowType.Window)
         self.manager, self.key = manager, panel.key
-        self.setWindowTitle(f"{panel.title} · SprigCast")
+        self.setWindowTitle(tr("{title} · SprigCast", title=panel.title))
         self.setObjectName("panelWindow")
         self.setStyleSheet(f"#panelWindow {{ background: {theme.BG}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -343,7 +344,7 @@ class Panels(QObject):
         menu.clear()
         for panel in offered:
             on = self.is_shown(panel.key) or self.is_popped(panel.key)
-            action = menu.addAction(panel.title + ("  (popped out)" if self.is_popped(panel.key) else ""))
+            action = menu.addAction(tr(panel.title) + (tr("  (popped out)") if self.is_popped(panel.key) else ""))
             theme.ticked(action, on)
             action.triggered.connect(lambda _=False, k=panel.key, on=on: self._menu_toggle(k, not on))
         for action in after_panels:

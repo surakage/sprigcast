@@ -12,6 +12,7 @@ from sprigcast.app.card import CardDialog, field_label
 from sprigcast.app.labels import literal
 from sprigcast.app.terms import PART
 from sprigcast.core.scene import Scene, SceneCollection
+from sprigcast.core.lang import tr
 
 EXAMPLES = "Webcam frame, Alerts, Brand bar"
 
@@ -72,9 +73,9 @@ class NewPartDialog(CardDialog):
     def __init__(self, collection: SceneCollection, show: Scene | None, parent: QWidget | None = None):
         super().__init__(f"New {PART}", parent, width=460)
         self.name = self.line_edit(EXAMPLES)
-        self.body.addWidget(field_label("Name"))
+        self.body.addWidget(field_label(tr("Name")))
         self.body.addWidget(self.name)
-        self.body.addWidget(field_label("Shape"))
+        self.body.addWidget(field_label(tr("Shape")))
         shapes = QHBoxLayout()
         shapes.setSpacing(10)
         self.shape_group = QButtonGroup(self)
@@ -91,7 +92,7 @@ class NewPartDialog(CardDialog):
 
         self.add_to_show = Switch()
         self.add_to_show.setChecked(show is not None)
-        self.add_label = QLabel(f"Add to “{literal(show.name)}”" if show is not None else "")
+        self.add_label = QLabel((tr("Add to “{value}”", value=literal(show.name)) if show is not None else ""))
         self.add_label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         self.add_row = QWidget()
         row = QHBoxLayout(self.add_row)
@@ -102,7 +103,7 @@ class NewPartDialog(CardDialog):
         row.addStretch(1)
         self.add_row.setVisible(show is not None)
         self.body.addWidget(self.add_row)
-        self.ok = self.add_buttons(f"Create {PART}")
+        self.ok = self.add_buttons(tr("Create {PART}", PART=PART))
         self.name.textChanged.connect(lambda text: self.ok.setEnabled(bool(text.strip())))
         self.ok.setEnabled(False)
         self.name.setFocus()

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, QWi
 
 from sprigcast.app import theme
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
+from sprigcast.core.lang import tr
 
 Button = QMessageBox.StandardButton
 NAMES = {Button.Ok: "OK", Button.Yes: "Yes", Button.No: "No", Button.Cancel: "Cancel", Button.Close: "Close"}
@@ -48,10 +49,10 @@ class MessageCard(CardDialog):
         self._shown_at: float | None = None
         plain_title = not title or title == "SprigCast"  # the app's name says nothing: the message is the card
         if kind in DOT and not plain_title:
-            self.heading.setText(f"<span style='color: {DOT[kind]};'>●</span>&nbsp; {title}")
+            self.heading.setText(tr("<span style='color: {value};'>●</span>&nbsp; {title}", value=DOT[kind], title=title))
             self.heading.setTextFormat(Qt.TextFormat.RichText)
         self.heading.setVisible(not plain_title)
-        self.label = QLabel(text)
+        self.label = QLabel(tr(text))
         self.label.setWordWrap(True)
         self.label.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -71,7 +72,7 @@ class MessageCard(CardDialog):
     def add_button(self, text: str, primary: bool = False, danger: bool = False, default: bool = False) -> QPushButton:
         """Buttons sit left to right in the order added. primary is the green one (and Enter's, unless another
         is default); danger is outlined red and never Enter's."""
-        button = QPushButton(text)
+        button = QPushButton(tr(text))
         button.setStyleSheet(PRIMARY_PILL if primary else DANGER_PILL if danger else PLAIN_PILL)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAutoDefault(False)
@@ -106,7 +107,7 @@ class MessageCard(CardDialog):
 def _show(parent: QWidget | None, title: str, text: str, kind: str, buttons, default) -> Button:
     from sprigcast.app.modal import modal
 
-    card = MessageCard(title, text, parent, kind)
+    card = MessageCard(tr(title), tr(text), parent, kind)
     made = {}
     for which in ORDER:
         if buttons & which:

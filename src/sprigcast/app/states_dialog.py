@@ -16,6 +16,7 @@ from sprigcast.app import card as popups
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, field_label
 from sprigcast.core.scene import Scene, SceneCollection, SprigState
+from sprigcast.core.lang import tr
 
 
 LIST_STYLE = (f"QListWidget {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 16px;"
@@ -35,15 +36,15 @@ class StatesDialog(CardDialog):
 
         self.state_list = QListWidget()
         self.state_list.currentRowChanged.connect(self._show_state)
-        add = QPushButton("+ State")
+        add = QPushButton(tr("+ State"))
         add.clicked.connect(self._add)
-        rename = QPushButton("Rename")
+        rename = QPushButton(tr("Rename"))
         rename.clicked.connect(self._rename)
-        remove = QPushButton("Remove")
+        remove = QPushButton(tr("Remove"))
         remove.clicked.connect(self._remove)
         left = QVBoxLayout()
         left.setSpacing(8)
-        left.addWidget(field_label("States"))
+        left.addWidget(field_label(tr("States")))
         left.addWidget(self.state_list, 1)
         row = QHBoxLayout()
         row.setSpacing(6)
@@ -56,7 +57,7 @@ class StatesDialog(CardDialog):
         self.item_list.itemChanged.connect(self._item_ticked)
         right = QVBoxLayout()
         right.setSpacing(8)
-        self.shows_label = field_label("Shows")
+        self.shows_label = field_label(tr("Shows"))
         right.addWidget(self.shows_label)
         right.addWidget(self.item_list, 1)
         body = QHBoxLayout()
@@ -67,7 +68,7 @@ class StatesDialog(CardDialog):
             box.setStyleSheet(LIST_STYLE)
         self.state_list.setFixedHeight(220)
         self.body.addLayout(body, 1)
-        self.ok = self.add_buttons("Save")
+        self.ok = self.add_buttons(tr("Save"))
         self._fill_states()
 
     def _fill_states(self, select: int = 0) -> None:
@@ -84,7 +85,7 @@ class StatesDialog(CardDialog):
         self.item_list.clear()
         state = self.states[row] if 0 <= row < len(self.states) else None
         self.item_list.setEnabled(state is not None)
-        self.shows_label.setText(f"“{state.name}” shows" if state else "Add a state with + State")
+        self.shows_label.setText((tr("“{name}” shows", name=state.name) if state else tr("Add a state with + State")))
         for source_id, name in self.items:
             entry = QListWidgetItem(name)
             entry.setData(Qt.ItemDataRole.UserRole, source_id)
@@ -108,7 +109,7 @@ class StatesDialog(CardDialog):
         state.hide = [sid for sid, _ in self.items if sid in hide]
 
     def _ask_name(self, title: str, text: str = "") -> str | None:
-        name, ok = popups.ask_text(self, title, "Name", text, placeholder="Alert showing")
+        name, ok = popups.ask_text(self, tr(title), tr("Name"), text, placeholder="Alert showing")
         name = name.strip()
         if not ok or not name:
             return None
@@ -117,7 +118,7 @@ class StatesDialog(CardDialog):
         return name
 
     def _add(self) -> None:
-        name = self._ask_name("New state")
+        name = self._ask_name(tr("New state"))
         if name:
             # Start from the current state's look, so a small change is a small edit.
             row = self.state_list.currentRow()
@@ -128,7 +129,7 @@ class StatesDialog(CardDialog):
     def _rename(self) -> None:
         row = self.state_list.currentRow()
         if 0 <= row < len(self.states):
-            name = self._ask_name("Rename state", self.states[row].name)
+            name = self._ask_name(tr("Rename state"), self.states[row].name)
             if name:
                 self.states[row].name = name
                 self._fill_states(row)

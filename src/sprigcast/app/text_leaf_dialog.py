@@ -55,6 +55,7 @@ from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import CHIP, Choice
 from sprigcast.app.settings_dialog import FORM_STYLE
 from sprigcast.sources.text import DEFAULTS
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ LOOKS = (  # one click sets the style; A to Z. Everything stays changeable on St
 
 
 def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
-    return card_section(title, 10)
+    return card_section(tr(title), 10)
 
 
 def _row(box: QVBoxLayout, name: str, *widgets: QWidget, stretch_last: bool = True) -> QWidget:
@@ -165,7 +166,7 @@ class Swatch(QPushButton):
     def _pick(self) -> None:
         from sprigcast.app.color_picker import pick_color
 
-        picked = pick_color(self.color, self, "Color")
+        picked = pick_color(self.color, self, tr("Color"))
         if picked.isValid():
             self.color = picked
             self._show()
@@ -230,7 +231,7 @@ class Preview(QWidget):
         if self.missing:
             p.setPen(QColor(theme.WARN))
             p.drawText(rect.adjusted(14, 8, -14, -8), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
-                       "File not found")
+                       tr("File not found"))
         p.setClipping(False)
         p.setPen(QColor(theme.EDGE_STRONG))
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -261,7 +262,7 @@ class TextLeafDialog(CardDialog):
         self.pages.addWidget(self._style_page(s))
         self.pages.addWidget(self._layout_page(s))
 
-        self.ok = self.add_buttons(primary)
+        self.ok = self.add_buttons(tr(primary))
         self._redraw = QTimer(self)
         self._redraw.setSingleShot(True)
         self._redraw.setInterval(120)  # typing redraws after a short pause, not on every key
@@ -280,7 +281,7 @@ class TextLeafDialog(CardDialog):
 
     def _words_page(self, s: dict[str, Any]) -> QWidget:
         page, layout = self._page()
-        card, box = _section("Text")
+        card, box = _section(tr("Text"))
         self.text = QPlainTextEdit(str(s["text"]))
         self.text.setFixedHeight(84)
         self.text.setTabChangesFocus(True)
@@ -300,7 +301,7 @@ class TextLeafDialog(CardDialog):
         self.text_card = card
         layout.addWidget(card)
 
-        card, box = _section("Looks")
+        card, box = _section(tr("Looks"))
         looks = QHBoxLayout()
         looks.setSpacing(6)
         for name, look in LOOKS:
@@ -315,24 +316,24 @@ class TextLeafDialog(CardDialog):
         box.addLayout(looks)
         layout.addWidget(card)
 
-        card, box = _section("Live file")
+        card, box = _section(tr("Live file"))
         self.read_file = self._switch("read_file", bool(s["read_file"]) and bool(str(s["file"]).strip()))
-        _row(box, "Read from a file", self.read_file)
+        _row(box, tr("Read from a file"), self.read_file)
         self.file = QLineEdit(str(s["file"] or ""))
         self.file.setPlaceholderText("deaths.txt")
         self.file.setMinimumHeight(BOX_HEIGHT)
         self.file.setCursorPosition(0)
         self.file.textChanged.connect(self._changed)
-        browse = QPushButton("Choose…")
+        browse = QPushButton(tr("Choose…"))
         browse.setStyleSheet(CHIP)
         browse.setAutoDefault(False)
         browse.setCursor(Qt.CursorShape.PointingHandCursor)
         browse.clicked.connect(self._pick_file)
-        self.rows["file"] = _row(box, "File", self.file, browse, stretch_last=False)
+        self.rows["file"] = _row(box, tr("File"), self.file, browse, stretch_last=False)
         self.file_lines = Choice((("all", "All"), ("first", "First line"), ("last", "Last line")),
                                  str(s["file_lines"]))
         self.file_lines.group.idClicked.connect(self._changed)
-        self.rows["file_lines"] = _row(box, "Show", self.file_lines)
+        self.rows["file_lines"] = _row(box, tr("Show"), self.file_lines)
         layout.addWidget(card)
         layout.addStretch(1)
         return page
@@ -341,14 +342,14 @@ class TextLeafDialog(CardDialog):
         from sprigcast.sources import fonts
 
         page, layout = self._page()
-        card, box = _section("Font")
+        card, box = _section(tr("Font"))
         self.font_box = combo(16)
         self.font_box.setEditable(True)
         self.font_box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         current = str(s["font"])
         current_family = fonts.family_of(current)
         for family, styles in fonts.families().items():
-            self.font_box.addItem(family, styles["regular"])
+            self.font_box.addItem(tr(family), styles["regular"])
         index = self.font_box.findText(current_family) if current_family else -1
         if index < 0:
             self.font_box.insertItem(0, current, current)
@@ -360,84 +361,84 @@ class TextLeafDialog(CardDialog):
         completer.setFilterMode(Qt.MatchFlag.MatchContains)  # "mono" finds every mono font
         self.font_box.setCompleter(completer)
         self.font_box.currentIndexChanged.connect(self._changed)
-        _row(box, "Family", self.font_box)
+        _row(box, tr("Family"), self.font_box)
         self.size = _spin(s["size"], 4, 2000)
         self.size.valueChanged.connect(self._changed)
         self.bold = self._toggle("Bold", bool(s["bold"]))
         self.italic = self._toggle("Italic", bool(s["italic"]))
-        _row(box, "Size", self.size, self.bold, self.italic, stretch_last=False)
+        _row(box, tr("Size"), self.size, self.bold, self.italic, stretch_last=False)
         self.letter_case = Choice((("as_typed", "As typed"), ("lower", "abc"), ("upper", "ABC")),
                                   str(s["letter_case"]))
         self.letter_case.group.idClicked.connect(self._changed)
-        _row(box, "Letters", self.letter_case)
+        _row(box, tr("Letters"), self.letter_case)
         layout.addWidget(card)
 
-        card, box = _section("Fill")
+        card, box = _section(tr("Fill"))
         self.color = Swatch(str(s["color"]), self._color_picked)
         self.opacity = self._slider(round(_rgba(str(s["color"])).alpha() * 100 / 255), 0, 100)
         self.opacity_note = self._note()
         self.opacity.valueChanged.connect(self._opacity_moved)
-        _row(box, "Color", self.color, stretch_last=False)
-        _row(box, "Opacity", self.opacity, self.opacity_note, stretch_last=False)
+        _row(box, tr("Color"), self.color, stretch_last=False)
+        _row(box, tr("Opacity"), self.opacity, self.opacity_note, stretch_last=False)
         self.gradient = self._switch("gradient", bool(s["gradient"]))
-        _row(box, "Gradient", self.gradient)
+        _row(box, tr("Gradient"), self.gradient)
         self.gradient_color = Swatch(str(s["gradient_color"]), self._changed)
         self.gradient_direction = Choice((("down", "Down"), ("across", "Across")), str(s["gradient_direction"]))
         self.gradient_direction.group.idClicked.connect(self._changed)
-        self.rows["gradient"] = _row(box, "Fades to", self.gradient_color, self.gradient_direction)
+        self.rows["gradient"] = _row(box, tr("Fades to"), self.gradient_color, self.gradient_direction)
         layout.addWidget(card)
 
-        card, box = _section("Outline")
+        card, box = _section(tr("Outline"))
         self.outline_width = self._slider(int(s["outline_width"] or 0), 0, 24)
         self.outline_note = self._note()
         self.outline_width.valueChanged.connect(self._changed)
-        _row(box, "Width", self.outline_width, self.outline_note, stretch_last=False)
+        _row(box, tr("Width"), self.outline_width, self.outline_note, stretch_last=False)
         self.outline_color = Swatch(str(s["outline_color"]), self._changed)
-        self.rows["outline"] = _row(box, "Color", self.outline_color, stretch_last=False)
+        self.rows["outline"] = _row(box, tr("Color"), self.outline_color, stretch_last=False)
         layout.addWidget(card)
         layout.addStretch(1)
         return page
 
     def _layout_page(self, s: dict[str, Any]) -> QWidget:
         page, layout = self._page()
-        card, box = _section("Lines")
+        card, box = _section(tr("Lines"))
         self.align = Choice((("left", "Left"), ("center", "Center"), ("right", "Right")), str(s["align"]))
         self.align.group.idClicked.connect(self._changed)
-        _row(box, "Alignment", self.align)
+        _row(box, tr("Alignment"), self.align)
         self.wrap = self._switch("wrap", int(s["wrap_width"] or 0) > 0)
         self.wrap_width = _spin(int(s["wrap_width"] or 0) or 600, 40, 8000)
         self.wrap_width.valueChanged.connect(self._changed)
-        _row(box, "Wrap", self.wrap, self.wrap_width, stretch_last=False)
+        _row(box, tr("Wrap"), self.wrap, self.wrap_width, stretch_last=False)
         self.line_spacing = _spin(s["line_spacing"], -100, 400)
         self.line_spacing.valueChanged.connect(self._changed)
-        _row(box, "Line spacing", self.line_spacing, stretch_last=False)
+        _row(box, tr("Line spacing"), self.line_spacing, stretch_last=False)
         layout.addWidget(card)
 
-        card, box = _section("Shadow")
+        card, box = _section(tr("Shadow"))
         self.shadow = self._switch("shadow", bool(s["shadow"]))
         self.shadow_color = Swatch(str(s["shadow_color"]), self._changed)
-        _row(box, "Shadow", self.shadow, self.shadow_color, stretch_last=False)
+        _row(box, tr("Shadow"), self.shadow, self.shadow_color, stretch_last=False)
         self.shadow_distance = _spin(s["shadow_distance"], 0, 200)
         self.shadow_blur = _spin(s["shadow_blur"], 0, 100)
         for spin in (self.shadow_distance, self.shadow_blur):
             spin.valueChanged.connect(self._changed)
-        blur_label = QLabel("Blur")
+        blur_label = QLabel(tr("Blur"))
         blur_label.setStyleSheet(f"color: {theme.LABEL}; background: transparent; padding-left: 8px;")
-        self.rows["shadow"] = _row(box, "Distance", self.shadow_distance, blur_label, self.shadow_blur,
+        self.rows["shadow"] = _row(box, tr("Distance"), self.shadow_distance, blur_label, self.shadow_blur,
                                    stretch_last=False)
         layout.addWidget(card)
 
-        card, box = _section("Backing card")
+        card, box = _section(tr("Backing card"))
         self.box = self._switch("box", bool(s["box"]))
         self.box_color = Swatch(str(s["box_color"]), self._changed)
-        _row(box, "Card", self.box, self.box_color, stretch_last=False)
+        _row(box, tr("Card"), self.box, self.box_color, stretch_last=False)
         self.box_padding = _spin(s["box_padding"], 0, 400)
         self.box_corners = _spin(s["box_corners"], 0, 400)
         for spin in (self.box_padding, self.box_corners):
             spin.valueChanged.connect(self._changed)
-        corners_label = QLabel("Corners")
+        corners_label = QLabel(tr("Corners"))
         corners_label.setStyleSheet(f"color: {theme.LABEL}; background: transparent; padding-left: 8px;")
-        self.rows["box"] = _row(box, "Padding", self.box_padding, corners_label, self.box_corners,
+        self.rows["box"] = _row(box, tr("Padding"), self.box_padding, corners_label, self.box_corners,
                                 stretch_last=False)
         layout.addWidget(card)
         layout.addStretch(1)
@@ -462,7 +463,7 @@ class TextLeafDialog(CardDialog):
         return switch
 
     def _toggle(self, text: str, on: bool) -> QPushButton:
-        chip = QPushButton(text)
+        chip = QPushButton(tr(text))
         chip.setCheckable(True)
         chip.setChecked(on)
         chip.setStyleSheet(CHIP)
@@ -492,7 +493,7 @@ class TextLeafDialog(CardDialog):
         self.text.setFocus()
 
     def _pick_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Choose a text file", self.file.text(), FILE_TYPES)
+        path, _ = QFileDialog.getOpenFileName(self, tr("Choose a text file"), self.file.text(), tr(FILE_TYPES))
         if path:
             self.file.setText(path)
             self.file.setCursorPosition(0)
@@ -520,7 +521,7 @@ class TextLeafDialog(CardDialog):
         self.rows["shadow"].setEnabled(self.shadow.isChecked())
         self.box_color.setEnabled(self.box.isChecked())
         self.rows["box"].setEnabled(self.box.isChecked())
-        self.opacity_note.setText(f"{self.opacity.value()}%")
+        self.opacity_note.setText(tr("{value}%", value=self.opacity.value()))
         self.outline_note.setText(f"{self.outline_width.value()} px" if self.outline_width.value() else "Off")
 
     def _changed(self, *_args) -> None:

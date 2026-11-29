@@ -253,7 +253,9 @@ def _walk_on_air(col) -> tuple[set[str], set[str]]:
 
 def not_here(name: str) -> str:
     """The note a hotkey shows when what it works on isn't in the bloom on air."""
-    return f"Not in this bloom: {name}"
+    from sprigcast.core.lang import tr
+
+    return tr("Not in this bloom: {name}", name=name)
 
 
 def fill_item_menu(api, source, add: Callable[[str, Callable[[], None]], None], place=None) -> None:

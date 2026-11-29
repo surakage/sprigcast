@@ -21,6 +21,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
 from sprigcast.app import theme
+from sprigcast.core.lang import tr
 
 WIDTH, HEIGHT = 340, 132
 DOTS_MS = 400  # the dots after "Starting" move, so it never looks stuck
@@ -34,7 +35,8 @@ class StartingCard(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         if not ok:
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setWindowTitle("SprigCast")
+        self.setWindowTitle(tr("SprigCast"))
+        title, line = tr(title), tr(line)
         self.title, self.line, self.dots = title, line, dots
         words = max(QFontMetrics(self._font(22, True)).horizontalAdvance(title),
                     QFontMetrics(self._font(15)).horizontalAdvance(line + ("..." if dots else "")))
@@ -43,7 +45,7 @@ class StartingCard(QWidget):
         self._dots = 1
         self.ok_button = None
         if ok:
-            self.ok_button = QPushButton("OK", self)
+            self.ok_button = QPushButton(tr("OK"), self)
             self.ok_button.setStyleSheet(theme.button_style(14, "8px 26px"))
             self.ok_button.adjustSize()
             self.ok_button.move(self.width() - self.ok_button.width() - 24, self.height() - self.ok_button.height() - 22)
@@ -86,7 +88,7 @@ class StartingCard(QWidget):
         width = self.width() - left - 24
         p.setFont(self._font(22, True))
         p.setPen(QColor(theme.TEXT_BRIGHT))
-        p.drawText(QRectF(left, 34 + top, width, 30), Qt.AlignmentFlag.AlignVCenter, self.title)
+        p.drawText(QRectF(left, 34 + top, width, 30), Qt.AlignmentFlag.AlignVCenter, tr(self.title))
         p.setFont(self._font(15))
         p.setPen(QColor(theme.MUTED))
         p.drawText(QRectF(left, 68 + top, width, 24), Qt.AlignmentFlag.AlignVCenter,

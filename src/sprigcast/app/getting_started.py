@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.core.scene import Output, SceneCollection
 from sprigcast.output.stream import SERVICES, preset_size
+from sprigcast.core.lang import tr
 
 DONE = "setup/getting_started_done"  # QSettings: offered once
 
@@ -196,7 +197,7 @@ class Choice(QPushButton):
     """A rounded chip with a line icon and a word; picked: green edge and fill."""
 
     def __init__(self, text: str, icon_name: str, key: str):
-        super().__init__(text)
+        super().__init__(tr(text))
         self.key = key
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -217,7 +218,7 @@ class PlaceCard(QPushButton):
         self.note = ""
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName(SERVICES[key].label)
+        self.setAccessibleName(tr(SERVICES[key].label))
         self.setStyleSheet(f"QPushButton {{ background: transparent; border: none; padding: 0;"
                            f" min-height: {self.HEIGHT}px; max-height: {self.HEIGHT}px; }}")
 
@@ -245,15 +246,15 @@ class PlaceCard(QPushButton):
         text_left = r.left() + 50
         if self.note:
             p.drawText(QRectF(text_left, r.top() + 9, r.width() - 80, 20), Qt.AlignmentFlag.AlignVCenter,
-                       SERVICES[self.key].label)
+                       tr(SERVICES[self.key].label))
             font.setWeight(font.Weight.Normal)
             font.setPixelSize(max(10, font.pixelSize() - 1) if font.pixelSize() > 0 else 11)
             p.setFont(font)
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(text_left, r.top() + 28, r.width() - 80, 18), Qt.AlignmentFlag.AlignVCenter, self.note)
+            p.drawText(QRectF(text_left, r.top() + 28, r.width() - 80, 18), Qt.AlignmentFlag.AlignVCenter, tr(self.note))
         else:
             p.drawText(QRectF(text_left, r.top(), r.width() - 80, r.height()), Qt.AlignmentFlag.AlignVCenter,
-                       SERVICES[self.key].label)
+                       tr(SERVICES[self.key].label))
         if on:  # a tick on the right
             pen = QPen(QColor(theme.ACCENT), 2)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -302,7 +303,7 @@ class ConnectRow(QFrame):
         row.addWidget(logo)
         words = QVBoxLayout()
         words.setSpacing(2)
-        name = QLabel(SERVICES[key].label)
+        name = QLabel(tr(SERVICES[key].label))
         name.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         words.addWidget(name)
         self.state = QLabel()
@@ -313,7 +314,7 @@ class ConnectRow(QFrame):
         self.tick.setPixmap(_tick(20))
         self.tick.setStyleSheet("background: transparent;")
         row.addWidget(self.tick)
-        self.connect_button = QPushButton("Connect")
+        self.connect_button = QPushButton(tr("Connect"))
         self.connect_button.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.connect_button.setCursor(Qt.CursorShape.PointingHandCursor)
         row.addWidget(self.connect_button)
@@ -327,7 +328,7 @@ class ConnectRow(QFrame):
 
 
 def _heading(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
     return label
 
@@ -346,7 +347,7 @@ class GettingStartedDialog(QDialog):
                  can_sign_in: Callable[[str], bool] | None = None,
                  sign_in: Callable[[str, QWidget], object] | None = None, offer_tour: bool = False):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle("Get started")
+        self.setWindowTitle(tr("Get started"))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMinimumWidth(720)
         self._twitch_account = twitch_account or (lambda: None)
@@ -374,18 +375,18 @@ class GettingStartedDialog(QDialog):
         top.setSpacing(18)
         words = QVBoxLayout()
         words.setSpacing(6)
-        self.title = QLabel("Let's get you growing")
+        self.title = QLabel(tr("Let's get you growing"))
         font = self.title.font()
         font.setPixelSize(22)
         font.setWeight(font.Weight.DemiBold)
         self.title.setFont(font)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         words.addWidget(self.title)
-        self.intro = QLabel("A few taps and SprigCast sets itself up for you. Change anything later.")
+        self.intro = QLabel(tr("A few taps and SprigCast sets itself up for you. Change anything later."))
         self.intro.setWordWrap(True)
         self.intro.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
         words.addWidget(self.intro)
-        self.step = QLabel("1 of 2")
+        self.step = QLabel(tr("1 of 2"))
         self.step.setStyleSheet(f"color: {theme.MUTED}; font-size: 9pt; letter-spacing: 1px; background: transparent;")
         words.addWidget(self.step)
         words.addStretch(1)
@@ -427,7 +428,7 @@ class GettingStartedDialog(QDialog):
 
         root.addSpacing(10)
         buttons = QHBoxLayout()
-        self.skip = QPushButton("Not now")
+        self.skip = QPushButton(tr("Not now"))
         self.skip.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.skip.setCursor(Qt.CursorShape.PointingHandCursor)
         self.skip.clicked.connect(self._back_or_close)
@@ -439,15 +440,15 @@ class GettingStartedDialog(QDialog):
 
         self.tour = Switch()
         self.tour.setChecked(offer_tour)
-        self.tour.setAccessibleName("Tour with Pip after")
-        self.tour.setToolTip("Pip shows you around and helps you make your first bloom")
-        self.tour_label = QLabel("Tour with Pip after")
+        self.tour.setAccessibleName(tr("Tour with Pip after"))
+        self.tour.setToolTip(tr("Pip shows you around and helps you make your first bloom"))
+        self.tour_label = QLabel(tr("Tour with Pip after"))
         self.tour_label.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
         for widget in (self.tour, self.tour_label):
             widget.setVisible(offer_tour)
             buttons.addWidget(widget)
         buttons.addSpacing(10 if offer_tour else 0)
-        self.go = QPushButton("Next  →")
+        self.go = QPushButton(tr("Next  →"))
         self.go.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 18px; padding: 10px 22px; }")
         self.go.setCursor(Qt.CursorShape.PointingHandCursor)
         self.go.setDefault(True)
@@ -464,7 +465,7 @@ class GettingStartedDialog(QDialog):
         root = QVBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(10)
-        root.addWidget(_heading("What do you make?"))
+        root.addWidget(_heading(tr("What do you make?")))
         self.content: dict[str, Choice] = {}
         self._content_group = QButtonGroup(self)  # one pick (auto-exclusive would span every chip on the card)
         grid = QGridLayout()
@@ -480,7 +481,7 @@ class GettingStartedDialog(QDialog):
         root.addLayout(grid)
         root.addSpacing(8)
 
-        root.addWidget(_heading("Go live, record, or both?"))
+        root.addWidget(_heading(tr("Go live, record, or both?")))
         row = QHBoxLayout()
         row.setSpacing(8)
         self.live = Choice("Go live", "broadcast", "live")
@@ -492,7 +493,7 @@ class GettingStartedDialog(QDialog):
         root.addLayout(row)
         root.addSpacing(8)
 
-        root.addWidget(_heading("Shape"))
+        root.addWidget(_heading(tr("Shape")))
         row = QHBoxLayout()
         row.setSpacing(8)
         self.shapes: dict[str, Choice] = {}
@@ -511,7 +512,7 @@ class GettingStartedDialog(QDialog):
         places = QVBoxLayout(self.places_box)
         places.setContentsMargins(0, 0, 0, 0)
         places.setSpacing(10)
-        places.addWidget(_heading("Where do you go live?"))
+        places.addWidget(_heading(tr("Where do you go live?")))
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(10)
@@ -555,7 +556,7 @@ class GettingStartedDialog(QDialog):
             mark = QLabel()
             mark.setPixmap(icons.pixmap(icon_name, theme.ACCENT, 20))
             mark.setStyleSheet("background: transparent;")
-            label = QLabel(text)
+            label = QLabel(tr(text))
             label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
             label.setMinimumWidth(110)
             pick = QComboBox()
@@ -571,7 +572,7 @@ class GettingStartedDialog(QDialog):
         cards = [c for c in gear.cameras if is_capture_card(c.name)]
         webcams = [c for c in gear.cameras if c not in cards]
         self.camera_pick = row("camera", "Camera")
-        self.camera_pick.addItem("No camera", None)
+        self.camera_pick.addItem(tr("No camera"), None)
         for cam in webcams:
             self.camera_pick.addItem(cam.name, cam)
         if webcams:
@@ -579,16 +580,16 @@ class GettingStartedDialog(QDialog):
         self.capture_pick = None
         if cards:  # only when one is plugged in
             self.capture_pick = row("gamepad", "Capture card")
-            self.capture_pick.addItem("Not now", None)
+            self.capture_pick.addItem(tr("Not now"), None)
             for cam in cards:
                 self.capture_pick.addItem(cam.name, cam)
             self.capture_pick.setCurrentIndex(1)
         self.mic_pick = row("mic", "Mic")
-        self.mic_pick.addItem("Default mic", "default")
+        self.mic_pick.addItem(tr("Default mic"), "default")
         for name in gear.mics:
             if not is_capture_card(name):
                 self.mic_pick.addItem(device_label(name), name)
-        self.mic_pick.addItem("No mic", None)
+        self.mic_pick.addItem(tr("No mic"), None)
 
     def gear(self) -> GearPicks:
         if self.found is None:
@@ -618,8 +619,8 @@ class GettingStartedDialog(QDialog):
         self.pages.setCurrentWidget(page)
         key = "gear" if page is self.gear_page else "connect" if page is self.connect_page else "questions"
         title, intro = self.TITLES[key]
-        self.title.setText(title)
-        self.intro.setText(intro)
+        self.title.setText(tr(title))
+        self.intro.setText(tr(intro))
         self._changed()
 
     def _next(self) -> None:
@@ -698,16 +699,16 @@ class GettingStartedDialog(QDialog):
         ready = (self._picked(self.content) is not None and self._picked(self.shapes) is not None
                  and (self.live.isChecked() or self.record.isChecked()))
         if here is self.gear_page:
-            self.go.setText("Get started  →")
+            self.go.setText(tr("Get started  →"))
         elif here is self.connect_page:
-            self.go.setText("Next  →" if any(r.account for r in self.connect_rows.values()) else "Skip  →")
+            self.go.setText((tr("Next  →") if any(r.account for r in self.connect_rows.values()) else tr("Skip  →")))
         else:
-            self.go.setText("Next  →")
+            self.go.setText(tr("Next  →"))
         self.go.setAccessibleName(self.go.text().replace("→", "").strip())  # a screen reader read the arrow as "?"
         self.go.setEnabled(ready or here is not self.questions_page)
-        self.skip.setText("Not now" if here is self.questions_page else "Back")
+        self.skip.setText((tr("Not now") if here is self.questions_page else tr("Back")))
         number = steps.index(here) + 1 if here in steps else 1
-        self.step.setText(f"{number} of {len(steps)}")
+        self.step.setText(tr("{number} of {value}", number=number, value=len(steps)))
         here.adjustSize()
         # As tall as its tallest step so far, never shorter again: the pop-up holds its size from step to step.
         need = self._tallest = max(getattr(self, "_tallest", 0), here.sizeHint().height())

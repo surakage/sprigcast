@@ -67,6 +67,7 @@ from sprigcast.control.native import ApiError, commit_settings, register_action,
 from sprigcast.core import drawn
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
+from sprigcast.core.lang import tr
 
 PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 6, "adds": "Source",
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
@@ -848,10 +849,10 @@ class PngtuberSource(Source):
         except ModelError as exc:
             self.status = str(exc)
             self._failed, self._failed_at = key, time.monotonic()
-            self._say(f"pngtuber: no model: {exc}", logging.INFO)
+            self._say(tr("pngtuber: no model: {exc}", exc=exc), logging.INFO)
             model = None
         except Exception as exc:
-            self._say(f"pngtuber: couldn't load {folder}: {exc}")
+            self._say(tr("pngtuber: couldn't load {folder}: {exc}", folder=folder, exc=exc))
             self.status = "Couldn't open the pictures"
             self._failed, self._failed_at = key, time.monotonic()
             model = None

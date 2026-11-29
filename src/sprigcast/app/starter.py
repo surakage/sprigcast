@@ -35,6 +35,7 @@ from sprigcast.core.device_makers import label as camera_label
 from sprigcast.core.edit import cover
 from sprigcast.core.scene import PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
 from sprigcast.sources.audio import device_label as sound_label
+from sprigcast.core.lang import tr
 
 BLOOMS = ("Starting soon", "Just Chatting", "Gaming", "Be right back", "Ending")
 TITLES = {"Starting soon": "Starting soon", "Be right back": "Be right back", "Ending": "Thanks for watching!"}
@@ -279,7 +280,7 @@ def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
     body.setSpacing(10)
     head = QHBoxLayout()
     head.setObjectName("head")
-    name = QLabel(title)
+    name = QLabel(tr(title))
     name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700;")
     head.addWidget(name)
     head.addStretch(1)
@@ -292,7 +293,7 @@ BOX_HEIGHT = 34  # every row of the form; pills keep their radius (16) under hal
 
 def _row_label(text: str, box: QWidget) -> QLabel:
     """A form label as tall as its box, so the words sit level with the box's text."""
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setMinimumHeight(max(BOX_HEIGHT, box.sizeHint().height()))
     label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     return label
@@ -317,7 +318,7 @@ class StarterDialog(QDialog):
                  parent: QWidget | None = None, speakers: list[str] | None = None,
                  running_apps: list[str] | None = None):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle("Starter kit")
+        self.setWindowTitle(tr("Starter kit"))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMinimumWidth(700)
         self.cameras, self.monitors = cameras, monitors
@@ -343,14 +344,14 @@ class StarterDialog(QDialog):
         root.setContentsMargins(26, 8, 22, 8)  # with the holder's: 26 / 22 / 26 / 22 as before
         root.setSpacing(12)
         scroll.setWidget(inner)
-        title = QLabel("Set up your blooms in one go")
+        title = QLabel(tr("Set up your blooms in one go"))
         font = title.font()
         font.setPixelSize(20)
         font.setWeight(font.Weight.DemiBold)
         title.setFont(font)
         root.addWidget(title)
-        intro = QLabel("Pick your camera, screen and mic. SprigCast makes the usual blooms with them, ready to "
-                       "go live. You can change anything afterwards.")
+        intro = QLabel(tr("Pick your camera, screen and mic. SprigCast makes the usual blooms with them, ready to "
+                       "go live. You can change anything afterwards."))
         intro.setWordWrap(True)
         intro.setStyleSheet(theme.MUTED_STYLE)
         root.addWidget(intro)
@@ -362,7 +363,7 @@ class StarterDialog(QDialog):
         self.camera = QComboBox()
         self.camera.setStyleSheet(style)
         self.camera.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.camera.addItem("No camera", None)
+        self.camera.addItem(tr("No camera"), None)
         for cam in cameras:
             self.camera.addItem(camera_label(cam.name), cam)
         if cameras:
@@ -371,26 +372,26 @@ class StarterDialog(QDialog):
         self.screen = QComboBox()
         self.screen.setStyleSheet(style)
         self.screen.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.screen.addItem("No screen", None)
+        self.screen.addItem(tr("No screen"), None)
         for monitor in monitors:
-            self.screen.addItem(monitor.label, monitor)
+            self.screen.addItem(tr(monitor.label), monitor)
         if monitors:
             self.screen.setCurrentIndex(1 + next((i for i, m in enumerate(monitors) if m.primary), 0))
         form.addRow(_row_label("Screen (for Gaming)", self.screen), self.screen)
         self.mic = QComboBox()
         self.mic.setStyleSheet(style)
         self.mic.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mic.addItem("Default mic (follows Windows)", "default")
+        self.mic.addItem(tr("Default mic (follows Windows)"), "default")
         for name in mics:
             self.mic.addItem(sound_label(name), name)
-        self.mic.addItem("No mic", None)
+        self.mic.addItem(tr("No mic"), None)
         form.addRow(_row_label("Mic", self.mic), self.mic)
         for box in (self.camera, self.screen, self.mic):
             box.setFixedHeight(BOX_HEIGHT)
         root.addLayout(form)
         root.addWidget(self._desktop_section(style, speakers or [], running_apps or []))
         # Which blooms: on/off chips in their own card, with a running count.
-        chips_card, chips = _section("Blooms to make")
+        chips_card, chips = _section(tr("Blooms to make"))
         self.bloom_count = QLabel()
         self.bloom_count.setStyleSheet(theme.MUTED_STYLE)
         chips_card.findChild(QHBoxLayout, "head").addWidget(self.bloom_count)
@@ -403,7 +404,7 @@ class StarterDialog(QDialog):
             chip.setCheckable(True)
             chip.setStyleSheet(CHIP_STYLE)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
-            chip.toggled.connect(lambda on, c=chip, n=name: (c.setText(f"✓  {n}" if on else n), self._count()))
+            chip.toggled.connect(lambda on, c=chip, n=name: (c.setText((f"✓  {n}" if on else tr(n))), self._count()))
             chip.setChecked(True)
             self.bloom_boxes[name] = chip
             grid.addWidget(chip, 0, i)  # one row: the dialog is wide enough
@@ -412,12 +413,12 @@ class StarterDialog(QDialog):
         chips.addLayout(grid)
         root.addWidget(chips_card)
         # Extras, only when they apply.
-        extras_card, extras = _section("Extras")
-        self.vertical = QCheckBox("Vertical versions (TikTok, Shorts, Reels)")
+        extras_card, extras = _section(tr("Extras"))
+        self.vertical = QCheckBox(tr("Vertical versions (TikTok, Shorts, Reels)"))
         self.vertical.setChecked(both_shapes)
         if not both_shapes:
-            self.vertical.setToolTip("Also switches on the vertical canvas, so you stream both shapes at once")
-        self.replace = QCheckBox("Replace the example blooms")
+            self.vertical.setToolTip(tr("Also switches on the vertical canvas, so you stream both shapes at once"))
+        self.replace = QCheckBox(tr("Replace the example blooms"))
         self.replace.setChecked(fresh)
         self.replace.setVisible(fresh)
         extras_row = QHBoxLayout()
@@ -443,10 +444,10 @@ class StarterDialog(QDialog):
         foot_rows.addWidget(line)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        skip = QPushButton("Not now")
+        skip = QPushButton(tr("Not now"))
         skip.setStyleSheet(theme.SMALL_PILL_STYLE)
         skip.clicked.connect(self.reject)
-        go = self.go = QPushButton("Make my blooms")
+        go = self.go = QPushButton(tr("Make my blooms"))
         go.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 9px 20px; }")
         go.setDefault(True)
         go.clicked.connect(self.accept)
@@ -467,17 +468,17 @@ class StarterDialog(QDialog):
         from sprigcast.sources.app_audio import SOUND_TYPES
         from sprigcast.sources.audio import is_mixer_app_device
 
-        card, body = _section("Desktop sound")
+        card, body = _section(tr("Desktop sound"))
         head = card.findChild(QHBoxLayout, "head")
-        self.split = QPushButton("By type")
-        self.whole = QPushButton("All in one")
+        self.split = QPushButton(tr("By type"))
+        self.whole = QPushButton(tr("All in one"))
         for b, tip in ((self.split, "Games, music, voice chat... each with its own volume and mute"),
                        (self.whole, "Everything your PC plays, as one sound")):
             b.setCheckable(True)
             b.setAutoExclusive(True)
             b.setStyleSheet(SEGMENT_STYLE)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setToolTip(tip)
+            b.setToolTip(tr(tip))
             head.addWidget(b)
         self.split.setChecked(True)
         types = QWidget()
@@ -491,14 +492,14 @@ class StarterDialog(QDialog):
             switch = Switch()
             switch.setChecked(True)
             switch.setCursor(Qt.CursorShape.PointingHandCursor)
-            name = QLabel(kind.name)
+            name = QLabel(tr(kind.name))
             name.setMinimumWidth(104)
             pick = QComboBox()
             pick.setStyleSheet(style)
             pick.setFixedHeight(30)
             pick.setCursor(Qt.CursorShape.PointingHandCursor)
-            pick.setToolTip("Where this sound comes from: an output (like an Elgato Wave Link channel), or with "
-                            "Show desktop audio on, the usual apps or one app that's open now.")
+            pick.setToolTip(tr("Where this sound comes from: an output (like an Elgato Wave Link channel), or with "
+                            "Show desktop audio on, the usual apps or one app that's open now."))
 
             def show(on: bool, n=name, p=pick) -> None:
                 n.setStyleSheet(f"color: {theme.TEXT if on else theme.MUTED}; background: transparent;")
@@ -516,9 +517,9 @@ class StarterDialog(QDialog):
         # off by default when a mixer app like Elgato Wave Link already sorts sound into outputs.
         self._speakers, self._running = list(speakers), list(running)
         show_row = QHBoxLayout()
-        show_label = QLabel("Show desktop audio")
+        show_label = QLabel(tr("Show desktop audio"))
         show_label.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
-        show_label.setToolTip("Also list the usual apps and apps open now, caught out of desktop audio")
+        show_label.setToolTip(tr("Also list the usual apps and apps open now, caught out of desktop audio"))
         self.show_desktop = Switch()
         self.show_desktop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.show_desktop.setChecked(not any(is_mixer_app_device(n) for n in speakers) or not speakers)
@@ -535,10 +536,10 @@ class StarterDialog(QDialog):
         self.desktop.setStyleSheet(style)
         self.desktop.setFixedHeight(BOX_HEIGHT)
         self.desktop.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.desktop.addItem("Default speakers (follows Windows)", "default")
+        self.desktop.addItem(tr("Default speakers (follows Windows)"), "default")
         for name in speakers:
             self.desktop.addItem(sound_label(name), name)
-        self.desktop.addItem("No desktop sound", None)
+        self.desktop.addItem(tr("No desktop sound"), None)
         body.addWidget(self.desktop)
         self.desktop.hide()
         self.split.toggled.connect(lambda on: (types.setVisible(on), self._show_row.setVisible(on),
@@ -556,15 +557,15 @@ class StarterDialog(QDialog):
             pick.blockSignals(True)
             pick.clear()
             if not desktop:
-                pick.addItem("Pick an output…" if self._speakers else "No outputs found", "")
+                pick.addItem((tr("Pick an output…") if self._speakers else tr("No outputs found")), "")
             for output in self._speakers:
                 pick.addItem(device_label(output), {"device": output})
             if desktop:
                 if self._speakers:
                     pick.insertSeparator(pick.count())
-                pick.addItem(f"Usual: {kind.hint}" if kind.apps else kind.hint, None)
+                pick.addItem((tr("Usual: {hint}", hint=kind.hint) if kind.apps else tr(kind.hint)), None)
                 for app in self._running:
-                    pick.addItem(app[:-4] if app.lower().endswith(".exe") else app, [app])
+                    pick.addItem((tr(app[:-4]) if app.lower().endswith(".exe") else tr(app)), [app])
             found = next((i for i in range(pick.count()) if pick.itemData(i) == before), -1)
             if found >= 0 and before != "":
                 pick.setCurrentIndex(found)
@@ -584,7 +585,7 @@ class StarterDialog(QDialog):
         if not hasattr(self, "bloom_count") or len(getattr(self, "bloom_boxes", {})) < len(BLOOMS):
             return
         on = sum(b.isChecked() for b in self.bloom_boxes.values())
-        self.bloom_count.setText(f"{on} of {len(BLOOMS)}")
+        self.bloom_count.setText(tr("{on} of {value}", on=on, value=len(BLOOMS)))
         if hasattr(self, "go"):
             self.go.setEnabled(on > 0)
 

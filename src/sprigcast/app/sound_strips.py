@@ -42,6 +42,7 @@ from sprigcast.app.sound_card import (  # the garden's sound types: these change
     GROUPS,
     type_of,
 )
+from sprigcast.core.lang import tr
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
 STRIP_W, STRIP_H = 104, 220
@@ -71,7 +72,7 @@ class Fader(QWidget):
         self.setFixedWidth(34)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
-        self.setToolTip("Drag to set the volume (double-click: 0 dB)")
+        self.setToolTip(tr("Drag to set the volume (double-click: 0 dB)"))
 
     def set_db(self, rms: float) -> None:
         target = (min(0.0, max(-60.0, rms)) + 60.0) / 60.0
@@ -240,8 +241,8 @@ class Strip(QFrame):
         more.setFixedSize(BUTTON_PX, BUTTON_PX)
         more.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         more.setCursor(Qt.CursorShape.PointingHandCursor)
-        more.setToolTip("Volume, listeners, filters and tracks")
-        more.setAccessibleName(f"Settings for {sound.name}")
+        more.setToolTip(tr("Volume, listeners, filters and tracks"))
+        more.setAccessibleName(tr("Settings for {name}", name=sound.name))
         more.setStyleSheet(round_style)
         more.clicked.connect(lambda: self.on_open(self.sound_id))
         buttons.addStretch(1)
@@ -267,7 +268,7 @@ class Strip(QFrame):
         self.tag_text = text
         metrics = QFontMetrics(self.tag.font())
         self.tag.setText(metrics.elidedText(text, Qt.TextElideMode.ElideRight, STRIP_W - 20))
-        self.tag.setToolTip(f"Plays in {text}" if text else "Plays in every bloom")
+        self.tag.setToolTip((tr("Plays in {text}", text=text) if text else tr("Plays in every bloom")))
 
     def _mute_clicked(self, on: bool) -> None:
         """Show it at once on this strip; the rest of the window catches up when changes settle."""
@@ -281,7 +282,7 @@ class Strip(QFrame):
             return
         self.editor = editor = _NameEdit(self, self._renamed)
         editor.setText(getattr(self, "full_name", ""))
-        editor.setAccessibleName("Sound name")
+        editor.setAccessibleName(tr("Sound name"))
         editor.setAlignment(Qt.AlignmentFlag.AlignCenter)
         editor.setStyleSheet(f"QLineEdit {{ background: {theme.RAISED}; border: 1px solid {theme.ACCENT}; border-radius: 8px;"
                              f" color: {theme.TEXT_BRIGHT}; font-weight: 600; font-size: 12px; padding: 2px 6px; }}")
@@ -302,7 +303,7 @@ class Strip(QFrame):
             self.on_rename(self.sound_id, name)
 
     def _volume(self, db: float) -> None:
-        self.db.setText(f"{db:+.0f} dB" if db else "0 dB")
+        self.db.setText((tr("{db} dB", db=format(db, '+.0f')) if db else tr("0 dB")))
         self.on_change(self.sound_id, {"volume_db": db})
 
     def show_sound(self, sound) -> None:
@@ -313,21 +314,21 @@ class Strip(QFrame):
         self.full_name = sound.name
         metrics = QFontMetrics(_bold(self.name.font()))
         self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 36))
-        self.name.setToolTip(f"{sound.name} ({type_of(sound.group)}): open its controls")  # the type in words too
+        self.name.setToolTip(tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group))))  # the type in words too
         if self.fader.db != sound.volume_db:
             self.fader.db = sound.volume_db
         self.fader.muted = sound.muted
         self.fader.update()
-        self.db.setText("muted" if sound.muted else f"{sound.volume_db:+.0f} dB" if sound.volume_db else "0 dB")
+        self.db.setText(("muted" if sound.muted else (tr("{volume_db} dB", volume_db=format(sound.volume_db, '+.0f')) if sound.volume_db else tr("0 dB"))))
         if self.mute.isChecked() != sound.muted:
             self.mute.blockSignals(True)  # showing the state, not changing it
             self.mute.setChecked(sound.muted)
             self.mute.blockSignals(False)
         self.mute.setIcon(icons.icon("speaker-off" if sound.muted else "speaker",
                                      theme.BAD if sound.muted else theme.TEXT, ICON_PX))
-        self.mute.setToolTip("Unmute" if sound.muted else "Mute")
-        self.mute.setAccessibleName(f"{'Unmute' if sound.muted else 'Mute'} {sound.name}")
-        self.more.setAccessibleName(f"Settings for {sound.name}")
+        self.mute.setToolTip((tr("Unmute") if sound.muted else tr("Mute")))
+        self.mute.setAccessibleName(tr("{value} {name}", value='Unmute' if sound.muted else 'Mute', name=sound.name))
+        self.more.setAccessibleName(tr("Settings for {name}", name=sound.name))
 
 
 def _dot(colour: str):
@@ -411,7 +412,7 @@ class SoundStrips(QFrame):
         self.add.setIcon(icons.icon("plus", theme.TEXT, 14))
         self.add.setFixedSize(26, 26)
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add.setToolTip("Add a mic, desktop sound, app sound or sound file")
+        self.add.setToolTip(tr("Add a mic, desktop sound, app sound or sound file"))
         self.add.setStyleSheet(theme.button_style(13, "0", extra="min-height: 24px; max-height: 24px;"))  # kept round
         self.add.clicked.connect(lambda: self.on_menu(None, self.add.mapToGlobal(self.add.rect().bottomLeft())))
         head.addWidget(self.add)
@@ -422,7 +423,7 @@ class SoundStrips(QFrame):
         find.setContentsMargins(0, 0, 0, 0)
         find.setSpacing(6)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Find a sound")
+        self.search.setPlaceholderText(tr("Find a sound"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedSize(180, 26)
         self.search.setStyleSheet(f"QLineEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG};"
@@ -432,7 +433,7 @@ class SoundStrips(QFrame):
         find.addWidget(self.search)
         self.chips: dict[str, QPushButton] = {}
         for key, text in (("all", "All"), ("here", "This bloom")):
-            chip = QPushButton(text)
+            chip = QPushButton(tr(text))
             chip.setCheckable(True)
             chip.setAutoExclusive(True)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -444,7 +445,7 @@ class SoundStrips(QFrame):
         self.kind = QPushButton()  # the sound's type: a pill that lists the types A to Z
         self.kind.setFixedHeight(26)
         self.kind.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.kind.setToolTip("Show one type")
+        self.kind.setToolTip(tr("Show one type"))
         self.kind.setStyleSheet(theme.button_style(12, "0px 11px", extra="font-size: 12px;")
                                 + "QPushButton::menu-indicator { width: 0; image: none; }")
         self.kind_menu = QMenu(self.kind)
@@ -479,10 +480,10 @@ class SoundStrips(QFrame):
         self.fade.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.scroll.horizontalScrollBar().rangeChanged.connect(lambda *_: self._place_fade())
         self.scroll.horizontalScrollBar().valueChanged.connect(lambda *_: self._place_fade())
-        self.none_found = QLabel("No sound matches.")
+        self.none_found = QLabel(tr("No sound matches."))
         self.none_found.setStyleSheet(f"color: {theme.MUTED}; padding: 4px;")
         col.addWidget(self.none_found)
-        self.empty = QLabel("No sounds yet: + adds a mic, desktop sound or app sound.")
+        self.empty = QLabel(tr("No sounds yet: + adds a mic, desktop sound or app sound."))
         self.empty.setStyleSheet(f"color: {theme.MUTED}; padding: 4px;")
         col.addWidget(self.empty)
         self.is_open = QSettings().value(FOLD_KEY, True, type=bool)
@@ -490,7 +491,7 @@ class SoundStrips(QFrame):
 
     def set_where(self, bloom: str) -> None:
         """"Plays in <bloom>": whose sound you're hearing while you build."""
-        self.where.setText(f"Plays in {bloom}" if bloom else "")
+        self.where.setText((tr("Plays in {bloom}", bloom=bloom) if bloom else ""))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -506,7 +507,7 @@ class SoundStrips(QFrame):
     def set_open(self, on: bool) -> None:
         self.is_open = on
         QSettings().setValue(FOLD_KEY, on)
-        self.toggle.setText("Sound" + ("" if on else "  ▸"))
+        self.toggle.setText(tr("Sound") + ("" if on else "  ▸"))
         self.scroll.setVisible(on and bool(self.strips))
         self.empty.setVisible(on and not self.strips)
         self.finder.setVisible(on and bool(self.strips))
@@ -528,18 +529,18 @@ class SoundStrips(QFrame):
         self._types_shown = key
         menu = self.kind_menu
         menu.clear()
-        self.kind_actions = {"": menu.addAction("All types", lambda: self._pick_type(""))}
+        self.kind_actions = {"": menu.addAction(tr("All types"), lambda: self._pick_type(""))}
         for g in GROUPS:
-            self.kind_actions[g] = menu.addAction(_dot(group_colour(g)), f"{g} ({counts[g]})",
+            self.kind_actions[g] = menu.addAction(_dot(group_colour(g)), tr("{g} ({value})", g=g, value=counts[g]),
                                                   lambda g=g: self._pick_type(g))
         menu.addSeparator()
         # Opened after the menu has closed, as right-click → Type does: a window opened from inside the button's
         # menu was missing for Windows' UI Automation (PC 2026-11-20) and could swallow the click.
         later = lambda name: QTimer.singleShot(0, self, lambda: self.on_types(name))  # noqa: E731
-        menu.addAction("New type…", lambda: later(None))
+        menu.addAction(tr("New type…"), lambda: later(None))
         if self.type_shown:
-            menu.addAction(f"Edit {self.type_shown}…", lambda g=self.type_shown: later(g))
-        self.kind.setText(f"{self.type_shown or 'All types'}  ▾")
+            menu.addAction(tr("Edit {type_shown}…", type_shown=self.type_shown), lambda g=self.type_shown: later(g))
+        self.kind.setText(tr("{value}  ▾", value=tr(self.type_shown or 'All types')))
         self.kind.setIcon(_dot(group_colour(self.type_shown)) if self.type_shown else QIcon())
 
     def _pick_type(self, group: str) -> None:
@@ -571,7 +572,7 @@ class SoundStrips(QFrame):
             strip.setVisible(keep)
             shown += keep
         self._fill_types()
-        self.chips["all"].setText(f"All {len(self.strips)}")
+        self.chips["all"].setText(tr("All {value}", value=len(self.strips)))
         open_ = getattr(self, "is_open", True)
         self.none_found.setVisible(open_ and bool(self.strips) and not shown)
 

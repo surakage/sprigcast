@@ -17,6 +17,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
 from sprigcast.output import twitch_auth
 from sprigcast.output.twitch_auth import Pending, TwitchAuthError
+from sprigcast.core.lang import tr
 
 
 class TwitchConnectDialog(CardDialog):
@@ -32,7 +33,7 @@ class TwitchConnectDialog(CardDialog):
         self._next_poll = 0
 
         layout = self.body
-        self.message = QLabel("Asking Twitch for a sign-in code…")
+        self.message = QLabel(tr("Asking Twitch for a sign-in code…"))
         self.message.setWordWrap(True)
         self.message.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         layout.addWidget(self.message)
@@ -49,10 +50,10 @@ class TwitchConnectDialog(CardDialog):
         layout.addWidget(self.code)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.open_button = QPushButton("Open twitch.tv/activate")
+        self.open_button = QPushButton(tr("Open twitch.tv/activate"))
         self.open_button.clicked.connect(self._open_browser)
         self.open_button.setEnabled(False)
-        self.copy_button = QPushButton("Copy code")
+        self.copy_button = QPushButton(tr("Copy code"))
         self.copy_button.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.code.text()))
         self.copy_button.setEnabled(False)
         for button in (self.open_button, self.copy_button):
@@ -65,7 +66,7 @@ class TwitchConnectDialog(CardDialog):
         self.status.setWordWrap(True)
         self.status.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         layout.addWidget(self.status)
-        cancel = QPushButton("Cancel")
+        cancel = QPushButton(tr("Cancel"))
         cancel.setStyleSheet(theme.button_style(17, "9px 18px"))
         cancel.setCursor(Qt.CursorShape.PointingHandCursor)
         cancel.clicked.connect(self.reject)
@@ -82,7 +83,7 @@ class TwitchConnectDialog(CardDialog):
 
     def _fail(self, text: str) -> None:
         self.timer.stop()
-        self.message.setText(text)
+        self.message.setText(tr(text))
         self.status.setText("")
         self.open_button.setEnabled(False)
 
@@ -104,10 +105,10 @@ class TwitchConnectDialog(CardDialog):
                 return
             if isinstance(result, twitch_auth.DeviceCode):
                 self._code = result
-                self.code.setText(result.user_code)
-                self.message.setText("Approve SprigCast on Twitch. If your browser didn't open, "
-                                     "go to twitch.tv/activate and enter:")
-                self.status.setText("Waiting for you to approve on Twitch…")
+                self.code.setText(tr(result.user_code))
+                self.message.setText(tr("Approve SprigCast on Twitch. If your browser didn't open, "
+                                     "go to twitch.tv/activate and enter:"))
+                self.status.setText(tr("Waiting for you to approve on Twitch…"))
                 self.open_button.setEnabled(True)
                 self.copy_button.setEnabled(True)
                 self._open_browser()
@@ -115,7 +116,7 @@ class TwitchConnectDialog(CardDialog):
                 return
             if isinstance(result, dict):
                 self.account = result["login"]
-                self.status.setText(f"Connected as {self.account}. Fetching your stream key…")
+                self.status.setText(tr("Connected as {account}. Fetching your stream key…", account=self.account))
                 self._job = self._pool.submit(twitch_auth.fetch_stream_key)
                 return
             if isinstance(result, str):

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo
 from sprigcast.sources import android_screen
+from sprigcast.core.lang import tr
 
 BITRATES = ((4000, "4 Mbps"), (8000, "8 Mbps"), (12000, "12 Mbps"), (16000, "16 Mbps"))
 HOW_TO = ("Turn on USB debugging once: in Settings, open About phone and tap Build number 7 times. Then in "
@@ -20,7 +21,7 @@ HOW_TO = ("Turn on USB debugging once: in Settings, open About phone and tap Bui
 def _row(label: str, widget: QWidget) -> QHBoxLayout:
     row = QHBoxLayout()
     row.setContentsMargins(2, 0, 2, 0)
-    text = QLabel(label)
+    text = QLabel(tr(label))
     text.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
     row.addWidget(text, 1)
     row.addWidget(widget)
@@ -35,12 +36,11 @@ class AdbDownloadCard(CardDialog):
         super().__init__("Google's adb tool", parent, width=440)
         self._download = download or download_adb
         box = self.section()
-        text = QLabel("Android Screen needs Google's adb tool (about 7\u00a0MB). Download it from Google?")
+        text = QLabel(tr("Android Screen needs Google's adb tool (about 7\u00a0MB). Download it from Google?"))
         text.setWordWrap(True)
         text.setStyleSheet(f"color: {theme.TEXT}; background: transparent; padding: 2px 4px;")
         box.addWidget(text)
-        terms = QLabel(f'<a href="{android_screen.ADB_TERMS_URL}" style="color: {theme.ACCENT};">'
-                       "Google's SDK terms</a>")
+        terms = QLabel(tr("<a href=\"{ADB_TERMS_URL}\" style=\"color: {ACCENT};\">Google's SDK terms</a>", ADB_TERMS_URL=android_screen.ADB_TERMS_URL, ACCENT=theme.ACCENT))
         terms.setOpenExternalLinks(True)
         terms.setStyleSheet("background: transparent; padding: 2px 4px;")
         box.addWidget(terms)
@@ -48,7 +48,7 @@ class AdbDownloadCard(CardDialog):
         self.progress.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 4px;")
         self.progress.hide()
         box.addWidget(self.progress)
-        self.go = self.add_buttons("Download")
+        self.go = self.add_buttons(tr("Download"))
         self.go.clicked.disconnect()
         self.go.clicked.connect(self.start)
         self._state: tuple | None = None  # set by the download thread: ("progress", done, total) / ("done", e)
@@ -58,8 +58,8 @@ class AdbDownloadCard(CardDialog):
 
     def start(self) -> None:
         self.go.setEnabled(False)
-        self.go.setText("Downloading…")
-        self.progress.setText("Starting…")
+        self.go.setText(tr("Downloading…"))
+        self.progress.setText(tr("Starting…"))
         self.progress.show()
         self._cancel = False
 
@@ -80,14 +80,14 @@ class AdbDownloadCard(CardDialog):
             return
         if state[0] == "progress":
             done, total = state[1], state[2]
-            self.progress.setText(f"{done / 1e6:.1f} of {total / 1e6:.1f} MB" if total else f"{done / 1e6:.1f} MB")
+            self.progress.setText((tr("{value} of {value2} MB", value=format(done / 1e6, '.1f'), value2=format(total / 1e6, '.1f')) if total else tr("{value} MB", value=format(done / 1e6, '.1f'))))
             return
         self._poll.stop()
         if not state[1]:
             self.accept()
             return
-        self.progress.setText("The download didn't finish. Check your internet and try again.")
-        self.go.setText("Try again")
+        self.progress.setText(tr("The download didn't finish. Check your internet and try again."))
+        self.go.setText(tr("Try again"))
         self.go.setEnabled(True)
         self._state = None
 
@@ -126,59 +126,59 @@ class AndroidScreenDialog(CardDialog):
         self._found: list | None = None
         self._asked = False  # the download card is offered once per pop-up
 
-        phone = self.section("Phone")
+        phone = self.section(tr("Phone"))
         self.phone = combo(14)
         self.phone.setFixedWidth(230)
-        phone.addLayout(_row("Phone", self.phone))
+        phone.addLayout(_row(tr("Phone"), self.phone))
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 4px;")
         # Room for two lines from the start: the answer comes after the pop-up is up, and the pop-up stays put.
         self.status.setMinimumHeight(self.status.fontMetrics().lineSpacing() * 2 + 4)
         phone.addWidget(self.status)
-        self.again = QPushButton("Look again")
+        self.again = QPushButton(tr("Look again"))
         self.again.setStyleSheet(theme.button_style(17, "9px 18px"))
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.again.setAutoDefault(False)
         self.again.clicked.connect(self.look)
         phone.addWidget(self.again, 0, Qt.AlignmentFlag.AlignLeft)
 
-        picture = self.section("Picture")
+        picture = self.section(tr("Picture"))
         self.size = combo(8)
         for name, longest in android_screen.SIZES:
             self.size.addItem(name, longest)
         self.size.setCurrentIndex(max(0, self.size.findData(int(self.settings_in.get("longest") or 1280))))
         self.size.setFixedWidth(150)
-        picture.addLayout(_row("Size", self.size))
+        picture.addLayout(_row(tr("Size"), tr(self.size)))
         self.bitrate = combo(8)
         for kbps, name in BITRATES:
             self.bitrate.addItem(name, kbps)
         self.bitrate.setCurrentIndex(max(0, self.bitrate.findData(int(self.settings_in.get("bitrate_kbps") or 8000))))
         self.bitrate.setFixedWidth(150)
-        picture.addLayout(_row("Quality", self.bitrate))
+        picture.addLayout(_row(tr("Quality"), tr(self.bitrate)))
 
         from sprigcast.app.live_stage import Switch
 
         self.trim = Switch()
         self.trim.setChecked(bool(self.settings_in.get("trim", True)))
-        self.trim.setAccessibleName("Trim black edges")
-        picture.addLayout(_row("Trim black edges", self.trim))
+        self.trim.setAccessibleName(tr("Trim black edges"))
+        picture.addLayout(_row(tr("Trim black edges"), tr(self.trim)))
         self.fill = Switch()
         self.fill.setChecked(bool(self.settings_in.get("fill", True)))
-        self.fill.setAccessibleName("Fill the canvas")
-        picture.addLayout(_row("Fill the canvas", self.fill))
+        self.fill.setAccessibleName(tr("Fill the canvas"))
+        picture.addLayout(_row(tr("Fill the canvas"), tr(self.fill)))
 
-        sound = self.section("Sound")
+        sound = self.section(tr("Sound"))
         self.sound = Switch()
         self.sound.setChecked(bool(self.settings_in.get("sound", True)))
-        self.sound.setAccessibleName("Phone sound")
-        sound.addLayout(_row("Phone sound", self.sound))
+        self.sound.setAccessibleName(tr("Phone sound"))
+        sound.addLayout(_row(tr("Phone sound"), self.sound))
 
-        self.note = QLabel(HOW_TO)
+        self.note = QLabel(tr(HOW_TO))
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
         self.body.addWidget(self.note)
-        self.add_buttons("Save")
+        self.add_buttons(tr("Save"))
         self._poll = QTimer(self, interval=150)
         self._poll.timeout.connect(self._fill)
         self.look()
@@ -188,7 +188,7 @@ class AndroidScreenDialog(CardDialog):
 
     def look(self) -> None:
         """Ask adb which phones are plugged in, off the window's thread."""
-        self.status.setText("Looking for phones…")
+        self.status.setText(tr("Looking for phones…"))
         self.again.setEnabled(False)
         self._found = None
         ours = self._lister is android_screen.list_phones
@@ -208,7 +208,7 @@ class AndroidScreenDialog(CardDialog):
         found, self._found = self._found, None
         self.phone.clear()
         if found == ["no adb"]:
-            self.status.setText("Android Screen needs Google's adb tool to reach the phone.")
+            self.status.setText(tr("Android Screen needs Google's adb tool to reach the phone."))
             if not self._asked:
                 self._asked = True
                 QTimer.singleShot(0, self, self._offer_adb)
@@ -220,11 +220,11 @@ class AndroidScreenDialog(CardDialog):
         if want and self.phone.findData(want) >= 0:
             self.phone.setCurrentIndex(self.phone.findData(want))
         if ready:
-            self.status.setText(f"{len(ready)} phone{'s' if len(ready) > 1 else ''} ready")
+            self.status.setText(tr("{value} phone{value2} ready", value=len(ready), value2='s' if len(ready) > 1 else ''))
         elif any(p["state"] == "unauthorized" for p in found):
-            self.status.setText("Tap Allow on your phone, then Look again.")
+            self.status.setText(tr("Tap Allow on your phone, then Look again."))
         else:
-            self.status.setText("No phone found. Plug it in with USB debugging on, then Look again.")
+            self.status.setText(tr("No phone found. Plug it in with USB debugging on, then Look again."))
 
     def _offer_adb(self) -> None:
         from sprigcast.app.modal import modal

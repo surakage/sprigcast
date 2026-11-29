@@ -33,6 +33,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast.core.source import Source, register
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -252,7 +253,7 @@ def title_card(w: int, h: int, slow: bool = False):
     _rewind(p, 0, base - icon * 0.92, icon, _qcolor(LEAF))
     p.setFont(font)
     p.setPen(_qcolor(CREAM))
-    p.drawText(QPointF(icon * 1.3 + gap, base), "REPLAY")
+    p.drawText(QPointF(icon * 1.3 + gap, base), tr("REPLAY"))
     pen = QPen(_qcolor(LEAF))
     pen.setWidthF(max(2.0, text_px * 0.05))
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -263,7 +264,7 @@ def title_card(w: int, h: int, slow: bool = False):
     if slow:
         p.setFont(_font(text_px * 0.24, 700, text_px * 0.09))
         p.setPen(_qcolor(MUTED))
-        p.drawText(QPointF(icon * 1.3 + gap + text_px * 0.04, line_y + text_px * 0.48), "SLOW MOTION")
+        p.drawText(QPointF(icon * 1.3 + gap + text_px * 0.04, line_y + text_px * 0.48), tr("SLOW MOTION"))
     p.end()
     _CACHE[key] = image
     return image
@@ -305,7 +306,7 @@ def badge_image(h: int, speed: float):
     p.setPen(_qcolor(CREAM))
     x = circle.right() + pad * 0.7
     base = tall / 2 + 1 + m.capHeight() / 2
-    p.drawText(QPointF(x, base), "REPLAY")
+    p.drawText(QPointF(x, base), tr("REPLAY"))
     if label:
         x += m.horizontalAdvance("REPLAY") + pad * 0.7
         chip = QRectF(x, tall * 0.2 + 1, ms.horizontalAdvance(label) + pad * 0.9, tall * 0.6)
@@ -314,7 +315,7 @@ def badge_image(h: int, speed: float):
         p.drawRoundedRect(chip, chip.height() / 2, chip.height() / 2)
         p.setFont(small)
         p.setPen(_qcolor(LEAF))
-        p.drawText(chip, Qt.AlignmentFlag.AlignCenter, label)
+        p.drawText(chip, Qt.AlignmentFlag.AlignCenter, tr(label))
     p.end()
     return image
 

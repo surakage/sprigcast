@@ -28,6 +28,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from sprigcast.core.lang import tr
 from sprigcast.core.looks import FROM_FILE, LOOKS, SHAPE_IDS, SHAPES
 
 SAMPLE_RATE = 48000
@@ -89,6 +90,10 @@ class FilterKind:
     watch: Callable[[Any], tuple[str, dict | None]] | None = None
     # An "..._action" field's button was pressed: called with the filter and the field's key; returns a note.
     act: Callable[[Any, str], str] | None = None
+
+    def __post_init__(self) -> None:
+        self.english = self.label  # what the Control API and old saves know it by
+        self.label = tr(self.label)  # what the window shows (core/lang.py)
 
     @property
     def defaults(self) -> dict[str, Any]:

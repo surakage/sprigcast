@@ -18,6 +18,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardWindow
 from sprigcast.app.live_stage import heading
 from sprigcast.plugins import PluginReport
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ def hold_on_air() -> bool:
 
 
 def _hint(text: str) -> QLabel:
-    label = QLabel(text)
+    label = QLabel(tr(text))
     label.setWordWrap(True)
     label.setObjectName("storeHint")  # styled by the page (PAGE_STYLE)
     return label
@@ -43,7 +44,7 @@ def _card(title: str | None = None) -> tuple[QFrame, QVBoxLayout]:
     box.setContentsMargins(28, 22, 28, 24)
     box.setSpacing(14)
     if title:
-        box.addWidget(heading(title, 15))
+        box.addWidget(heading(tr(title), 15))
     return card, box
 
 
@@ -77,7 +78,7 @@ def _restyle(widget: QWidget, name: str, value) -> None:
 
 
 def _pill(text: str, primary: bool = False) -> QPushButton:
-    button = QPushButton(text)
+    button = QPushButton(tr(text))
     button.setObjectName("storePill")
     button.setProperty("primary", primary)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -87,6 +88,13 @@ def _pill(text: str, primary: bool = False) -> QPushButton:
 
 class StoreRow(QFrame):
     """One plugin in the store."""
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        # A description on two lines (longer ones, other languages) gets its full height, not one line's.
+        tall = self.hint.heightForWidth(max(1, self.hint.width()))
+        if tall > 0 and tall != self.hint.minimumHeight():
+            self.hint.setMinimumHeight(tall)
 
     def __init__(self, page: PluginStorePage, plugin: plugin_store.StorePlugin, version=None, read: bool = True):
         """version: the installed version already read (read=False), so the row asks the disk nothing."""
@@ -100,24 +108,25 @@ class StoreRow(QFrame):
         text.setSpacing(4)
         top = QHBoxLayout()
         top.setSpacing(10)
-        self.name = QLabel(plugin.name)
+        self.name = QLabel(tr(plugin.name))
         self.name.setObjectName("storeName")
         top.addWidget(self.name)
         if plugin.adds:
-            tag = QLabel(plugin.adds)
+            tag = QLabel(tr(plugin.adds))
             tag.setObjectName("storeTag")
             top.addWidget(tag)
         top.addStretch(1)
         text.addLayout(top)
-        text.addWidget(_hint(plugin.about))
+        self.hint = _hint(tr(plugin.about))
+        text.addWidget(self.hint)
         self.note = QLabel()
         self.note.setObjectName("storeNote")
         self.note.hide()
         text.addWidget(self.note)
         row.addLayout(text, 1)
-        self.update_button = _pill("Update", primary=True)
+        self.update_button = _pill(tr("Update"), primary=True)
         self.update_button.clicked.connect(lambda: page.update(plugin))
-        self.button = _pill("Add")
+        self.button = _pill(tr("Add"))
         self.button.clicked.connect(self._clicked)
         row.addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(self.button, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -130,19 +139,19 @@ class StoreRow(QFrame):
     def refresh(self, *known) -> None:
         """known: (the installed version,) when it has just been read elsewhere (off the window's thread)."""
         version = known[0] if known else self.installed
-        self.button.setText("Remove" if version is not None else "Add")
+        self.button.setText((tr("Remove") if version is not None else tr("Add")))
         _restyle(self.button, "primary", version is None)  # Add stands out, Remove doesn't
         self.button.setEnabled(self.page.plugins_dir is not None)
         self.update_button.setVisible(version is not None and version < self.plugin.version
                                       and self.plugin.id not in plugin_store.waiting)
         error = self.page.report.failed.get(f"{self.plugin.id}.py") if self.page.report else None
         if error:
-            self.note.setText(f"Couldn't load: {error}")
+            self.note.setText(tr("Couldn't load: {error}", error=error))
             _restyle(self.note, "tone", "bad")
             self.note.show()
 
     def say(self, text: str) -> None:
-        self.note.setText(text)
+        self.note.setText(tr(text))
         _restyle(self.note, "tone", "ok")
         self.note.setVisible(bool(text))
 
@@ -168,9 +177,9 @@ class PluginStorePage(QWidget):
         self.rows: dict[str, StoreRow] = {}
         self.setStyleSheet(PAGE_STYLE)
 
-        store, sbox = _card("Plugin store")
-        sbox.addWidget(_hint("Extras you can add when you want them. Each one adds something new to SprigCast; "
-                             "nothing here runs until you add it."))
+        store, sbox = _card(tr("Plugin store"))
+        sbox.addWidget(_hint(tr("Extras you can add when you want them. Each one adds something new to SprigCast; "
+                             "nothing here runs until you add it.")))
         sbox.addSpacing(4)
         plugins, versions = known if known is not None else (plugin_store.catalog(), None)
         self._sbox, self._versions = sbox, versions
@@ -182,8 +191,8 @@ class PluginStorePage(QWidget):
         for plugin in now:
             self._add_row(plugin)
         if not plugins:
-            sbox.addWidget(_hint("Nothing in the store yet."))
-        self.hold = QCheckBox("Hold plugin updates while live or recording")
+            sbox.addWidget(_hint(tr("Nothing in the store yet.")))
+        self.hold = QCheckBox(tr("Hold plugin updates while live or recording"))
         self.hold.setChecked(hold_on_air())
         self.hold.toggled.connect(lambda on: QSettings().setValue(HOLD_ON_AIR, on))
         sbox.addSpacing(4)
@@ -193,15 +202,15 @@ class PluginStorePage(QWidget):
 
             QTimer.singleShot(self.ROW_GAP_MS, self, self._more_rows)
 
-        mine, mbox = _card("Your plugins")
+        mine, mbox = _card(tr("Your plugins"))
         self.mine = QLabel()
         self.mine.setWordWrap(True)
         self.mine.setTextFormat(Qt.TextFormat.RichText)
         mbox.addWidget(self.mine)
-        mbox.addWidget(_hint("Made your own? Put its .py file in the plugins folder and restart SprigCast. "
-                             "Plugins can do anything SprigCast can, so only add ones you trust."))
+        mbox.addWidget(_hint(tr("Made your own? Put its .py file in the plugins folder and restart SprigCast. "
+                             "Plugins can do anything SprigCast can, so only add ones you trust.")))
         if open_plugins_folder is not None:
-            folder = _pill("Open plugins folder")
+            folder = _pill(tr("Open plugins folder"))
             folder.clicked.connect(open_plugins_folder)
             line = QHBoxLayout()
             line.addWidget(folder)
@@ -255,7 +264,7 @@ class PluginStorePage(QWidget):
                  for name in self.report.loaded if name not in store]
         lines += [f"<span style='color:{theme.BAD}'>✗</span>&nbsp; {name}: {error}"
                   for name, error in self.report.failed.items() if name not in store]
-        self.mine.setText("<br>".join(lines) if lines else f"<span style='color:{theme.MUTED}'>None yet.</span>")
+        self.mine.setText(("<br>".join(lines) if lines else tr("<span style='color:{MUTED}'>None yet.</span>", MUTED=theme.MUTED)))
 
     def used_by(self, plugin_id: str) -> list[str]:
         """Names of sources made with this plugin."""
@@ -301,8 +310,8 @@ class PluginStorePage(QWidget):
             from PySide6.QtWidgets import QMessageBox
 
             names = ", ".join(used[:4]) + ("…" if len(used) > 4 else "")
-            answer = msgbox.question(self, "Remove plugin",
-                                          f"{names} use {plugin.name}. They'll show nothing once it's gone. Remove it?")
+            answer = msgbox.question(self, tr("Remove plugin"),
+                                          tr("{names} use {name}. They'll show nothing once it's gone. Remove it?", names=names, name=plugin.name))
             if answer != QMessageBox.StandardButton.Yes:
                 return
         try:
@@ -335,7 +344,7 @@ class PluginStoreWindow(CardWindow):
         root = QVBoxLayout(self.card)
         root.setContentsMargins(24, 22, 24, 20)
         root.setSpacing(16)
-        root.addWidget(heading("Plugin store", 20))
+        root.addWidget(heading(tr("Plugin store"), 20))
         self._slot = QVBoxLayout()
         root.addLayout(self._slot, 1)
         self._waiting = fill_after_show
@@ -343,7 +352,7 @@ class PluginStoreWindow(CardWindow):
             self._fill()
         row = QHBoxLayout()
         row.addStretch(1)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.setStyleSheet(theme.PILL_STYLE)
         close.setMinimumWidth(96)
         close.setAutoDefault(False)

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from sprigcast.core.scene import EncoderSettings, SceneCollection
+from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
@@ -421,12 +422,12 @@ def _measure_upload(p: PcProfile) -> str:
 
 
 for _check in (
-    Check("cpu", "CPU", _check_cpu),
-    Check("memory", "Memory", _check_memory),
-    Check("graphics", "Graphics", _check_graphics),
-    Check("encoder", "Video encoder", _check_encoder, background=False),
-    Check("x264", "CPU encoding speed", _check_x264, when=lambda p: not p.hardware),
-    Check("upload", "Upload speed", _check_upload, when=lambda p: p.wants_stream and p.extra.get("test_upload", True)),
+    Check("cpu", tr("CPU"), tr(_check_cpu)),
+    Check("memory", tr("Memory"), tr(_check_memory)),
+    Check("graphics", tr("Graphics"), tr(_check_graphics)),
+    Check("encoder", tr("Video encoder"), tr(_check_encoder), background=False),
+    Check("x264", tr("CPU encoding speed"), tr(_check_x264), when=lambda p: not p.hardware),
+    Check("upload", tr("Upload speed"), tr(_check_upload), when=lambda p: p.wants_stream and p.extra.get("test_upload", True)),
 ):
     register_check(_check)
 

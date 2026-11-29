@@ -13,6 +13,7 @@ import os
 import sys
 import threading
 import time
+from sprigcast.core.lang import tr
 
 try:
     import psutil
@@ -140,9 +141,9 @@ def describe(sample: dict) -> str:
     """"CPU 4% · RAM 312 MB · GPU 18%" for the status bar."""
     if not sample:
         return ""
-    text = f"CPU {sample['cpu']:.0f}% · RAM {sample['ram_mb']:.0f} MB"
+    text = tr("CPU {cpu}% · RAM {ram} MB", cpu=format(sample["cpu"], ".0f"), ram=format(sample["ram_mb"], ".0f"))
     if sample.get("gpu") is not None:
-        text += f" · GPU {sample['gpu']:.0f}%"
+        text += tr(" · GPU {gpu}%", gpu=format(sample["gpu"], ".0f"))
     return text
 
 

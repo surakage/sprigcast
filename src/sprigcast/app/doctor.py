@@ -34,6 +34,7 @@ from sprigcast.app.card import CardWindow
 from sprigcast.app.destinations import problem
 from sprigcast.core.scene import SceneCollection
 from sprigcast.output.stream import SERVICES
+from sprigcast.core.lang import tr
 
 LEVELS = {"bad": 0, "warning": 1, "info": 2, "good": 3}
 COLOURS = {"bad": theme.BAD, "warning": theme.WARN, "info": theme.INFO, "good": theme.ACCENT}
@@ -138,12 +139,11 @@ def examine(c: Checkup) -> list[Finding]:
     found += _sources(c)
     found += _oversized(c)
     found += _busy(c)
-    found += [Finding("warning", "Places", line) for line in c.unreachable]
+    found += [Finding("warning", tr("Places"), tr(line)) for line in c.unreachable]
     if c.recording_planned and c.free_gb is not None and c.free_gb < LOW_DISK_GB:
-        found.append(Finding("warning", "Disk", f"Only {c.free_gb:.1f} GB free for recordings: "
-                                                "clear some space or pick another folder in Settings → Recording."))
+        found.append(Finding("warning", tr("Disk"), tr("Only {free_gb} GB free for recordings: clear some space or pick another folder in Settings → Recording.", free_gb=format(c.free_gb, '.1f'))))
     if not any(f.level in ("bad", "warning") for f in found):
-        found.insert(0, Finding("good", "All", "Everything checks out: keys, upload, GPU, audio and sources look good."))
+        found.insert(0, Finding("good", tr("All"), tr("Everything checks out: keys, upload, GPU, audio and sources look good.")))
     return sorted(found, key=lambda f: LEVELS[f.level])
 
 
@@ -152,10 +152,11 @@ def headline(findings: list[Finding]) -> str:
     bad = sum(1 for f in findings if f.level == "bad")
     warn = sum(1 for f in findings if f.level == "warning")
     if bad:
-        return f"{bad} thing{'s' * (bad > 1)} to fix" + (f", {warn} to check" if warn else "")
+        fix = tr("{bad} things to fix", bad=bad) if bad > 1 else tr("1 thing to fix")
+        return fix + (tr(", {warn} to check", warn=warn) if warn else "")
     if warn:
-        return f"{warn} thing{'s' * (warn > 1)} to check"
-    return "Ready to go live"
+        return tr("{warn} things to check", warn=warn) if warn > 1 else tr("1 thing to check")
+    return tr("Ready to go live")
 
 
 def overall(findings: list[Finding]) -> str:
@@ -170,16 +171,15 @@ def _label(output) -> str:
 def _keys(c: Checkup) -> list[Finding]:
     outputs = [o for o in c.collection.outputs if o.type == "stream" and o.enabled]
     if not outputs:
-        return [Finding("warning", "Keys", "No destination is switched on: switch one on from the Destinations card.")]
+        return [Finding("warning", tr("Keys"), tr("No destination is switched on: switch one on from the Destinations card."))]
     found = []
     for o in outputs:
         why = problem(o, c.collection, c.has_key)
         if why:
-            found.append(Finding("bad", "Keys", f"{_label(o)} {why.lower()}: fix it in its settings on the Destinations card."))
+            found.append(Finding("bad", tr("Keys"), tr("{value} {value2}: fix it in its settings on the Destinations card.", value=_label(tr(o)), value2=why.lower())))
         service = SERVICES.get(o.service or "custom", SERVICES["custom"])
         if not o.ignore_recommendations and not o.enhanced and o.bitrate_kbps > service.max_kbps:
-            found.append(Finding("info", "Keys", f"{service.label} caps the bitrate at {service.max_kbps} kbps: "
-                                                 f"your {o.bitrate_kbps} kbps will be lowered to that."))
+            found.append(Finding("info", tr("Keys"), tr("{label} caps the bitrate at {max_kbps} kbps: your {bitrate_kbps} kbps will be lowered to that.", label=service.label, max_kbps=service.max_kbps, bitrate_kbps=o.bitrate_kbps)))
     return found
 
 
@@ -193,19 +193,16 @@ def _upload(c: Checkup) -> list[Finding]:
             continue  # never measured, or already lowered since
         if last.loss_pct > 1 and last.network_pct > 50:
             suggest = int(max(1000, last.kbps * 0.8) // 500 * 500)
-            found.append(Finding("bad", "Upload", f"Last stream to {_label(o)} dropped {last.loss_pct:.0f}% because "
-                                                  f"the upload couldn't keep up: lower its bitrate to about {suggest} kbps."))
+            found.append(Finding("bad", tr("Upload"), tr("Last stream to {value} dropped {loss_pct}% because the upload couldn't keep up: lower its bitrate to about {suggest} kbps.", value=_label(tr(o)), loss_pct=format(last.loss_pct, '.0f'), suggest=suggest)))
         elif last.network_pct > 50:
-            found.append(Finding("warning", "Upload", f"Last stream to {_label(o)} was close to your upload limit: "
-                                                      "lower its bitrate a little for headroom."))
+            found.append(Finding("warning", tr("Upload"), tr("Last stream to {value} was close to your upload limit: lower its bitrate a little for headroom.", value=_label(tr(o)))))
         elif last.loss_pct > 1 and last.encode_pct > 60:
-            found.append(Finding("bad", "Encoder", f"Last stream to {_label(o)} dropped {last.loss_pct:.0f}% because "
-                                                   "encoding was too slow: lower its resolution or frame rate."))
+            found.append(Finding("bad", tr("Encoder"), tr("Last stream to {value} dropped {loss_pct}% because encoding was too slow: lower its resolution or frame rate.", value=_label(tr(o)), loss_pct=format(last.loss_pct, '.0f'))))
     found += _all_places(c)
     found += _shared_higher(c)
     if not c.last_streams and any(o.enabled and o.type == "stream" for o in c.collection.outputs):
-        found.append(Finding("info", "Upload", "No stream measured yet: a short test stream lets the doctor "
-                                               "check your upload (Twitch has a bandwidth test mode in its settings)."))
+        found.append(Finding("info", tr("Upload"), tr("No stream measured yet: a short test stream lets the doctor "
+                                               "check your upload (Twitch has a bandwidth test mode in its settings).")))
     return found
 
 
@@ -253,10 +250,8 @@ def _shared_higher(c: Checkup) -> list[Finding]:
         for kbps, _auto, members in bitrate_groups(targets):
             lower = [m for m in members if m.bitrate_kbps < kbps]
             if lower and len(members) > 1:
-                names = ", ".join(f"{_label(m.output)} ({m.bitrate_kbps} kbps)" for m in lower)
-                found.append(Finding("warning", "Upload", f"{names} share{'s' if len(lower) == 1 else ''} one encoder "
-                                     f"with a place set higher, so {'it goes' if len(lower) == 1 else 'they go'} out at "
-                                     f"{kbps} kbps: set the same bitrate on these places to send what you chose."))
+                names = ", ".join(f"{_label(tr(m.output))} ({m.bitrate_kbps} kbps)" for m in lower)
+                found.append(Finding("warning", tr("Upload"), tr("{names} share{value} one encoder with a place set higher, so {value2} out at {kbps} kbps: set the same bitrate on these places to send what you chose.", names=names, value='s' if len(lower) == 1 else '', value2='it goes' if len(lower) == 1 else 'they go', kbps=kbps)))
     return found
 
 
@@ -271,25 +266,21 @@ def _all_places(c: Checkup) -> list[Finding]:
     many = f"Your {places} places add up to" if places > 1 else "This stream needs"
     fix = ("lower their bitrates or go live to fewer places" if places > 1 else "lower its bitrate")
     level = "bad" if total > c.upload_kbps * 1.25 else "warning"
-    return [Finding(level, "Upload", f"{many} {total / 1000:.1f} Mbps and your upload carries about "
-                                     f"{c.upload_kbps / 1000:.1f} Mbps: {fix}.")]
+    return [Finding(level, tr("Upload"), tr("{many} {value} Mbps and your upload carries about {value2} Mbps: {fix}.", many=many, value=format(total / 1000, '.1f'), value2=format(c.upload_kbps / 1000, '.1f'), fix=fix))]
 
 
 def _encoder(c: Checkup) -> list[Finding]:
     found = []
     if c.codec == "libx264":
-        found.append(Finding("warning", "Encoder", "No graphics-card encoder is working, so your CPU encodes: "
-                                                   "update the graphics driver and restart SprigCast."))
+        found.append(Finding("warning", tr("Encoder"), tr("No graphics-card encoder is working, so your CPU encodes: "
+                                                   "update the graphics driver and restart SprigCast.")))
     target = max((cv.fps for cv in c.collection.canvases if cv.enabled), default=60)
     if c.render_fps is not None and c.render_fps < 0.9 * target:
-        found.append(Finding("bad", "GPU", f"The preview runs at {c.render_fps:.0f} of {target} fps: "
-                                           "close games or heavy apps, or lower the canvas frame rate."))
+        found.append(Finding("bad", tr("GPU"), tr("The preview runs at {render_fps} of {target} fps: close games or heavy apps, or lower the canvas frame rate.", render_fps=format(c.render_fps, '.0f'), target=target)))
     elif c.render_ms is not None and c.render_ms > 0.7 * 1000 / target:
-        found.append(Finding("warning", "GPU", f"Drawing a frame takes {c.render_ms:.1f} of {1000 / target:.1f} ms: "
-                                               "there is little room left, so hide sources you don't need."))
+        found.append(Finding("warning", tr("GPU"), tr("Drawing a frame takes {render_ms} of {value} ms: there is little room left, so hide sources you don't need.", render_ms=format(c.render_ms, '.1f'), value=format(1000 / target, '.1f'))))
     if c.gpu_pct is not None and c.gpu_pct > 90:
-        found.append(Finding("warning", "GPU", f"Your graphics card is {c.gpu_pct:.0f}% busy: "
-                                               "a game or browser may slow the stream down."))
+        found.append(Finding("warning", tr("GPU"), tr("Your graphics card is {gpu_pct}% busy: a game or browser may slow the stream down.", gpu_pct=format(c.gpu_pct, '.0f'))))
     return found
 
 
@@ -298,20 +289,19 @@ def _audio(c: Checkup) -> list[Finding]:
     sources = [s for s in c.collection.sources if s.kind in ("audio_input", "audio_output", "app_audio")]
     mics = [s for s in sources if s.kind == "audio_input" and not s.settings.get("capture_of")]  # not a card's sound
     if not mics:
-        found.append(Finding("info", "Audio", "No microphone added: add one with + in the Audio Mixer if you talk."))
+        found.append(Finding("info", tr("Audio"), tr("No microphone added: add one with + in the Audio Mixer if you talk.")))
     for s in sources:
         if s.settings.get("muted"):
             if s.kind == "audio_input":
-                found.append(Finding("warning", "Audio", f"{s.name} is muted in the mixer: click its speaker to unmute."))
+                found.append(Finding("warning", tr("Audio"), tr("{name} is muted in the mixer: click its speaker to unmute.", name=s.name)))
             continue
         peak = c.loudest.get(s.id)
         if peak is None:
             continue
         if peak >= CLIPPING_DB:
-            found.append(Finding("warning", "Audio", f"{s.name} is clipping: lower its fader or the gain in Windows."))
+            found.append(Finding("warning", tr("Audio"), tr("{name} is clipping: lower its fader or the gain in Windows.", name=s.name)))
         elif s in mics and peak < SILENT_DB:
-            found.append(Finding("warning", "Audio", f"{s.name} heard nothing while the doctor listened: "
-                                                     "check it's the right device and not muted in Windows."))
+            found.append(Finding("warning", tr("Audio"), tr("{name} heard nothing while the doctor listened: check it's the right device and not muted in Windows.", name=s.name)))
     return found
 
 
@@ -333,30 +323,26 @@ def _sources(c: Checkup) -> list[Finding]:
     for s in c.collection.sources:
         status = c.statuses.get(s.id)
         if status == "No page set":  # an empty browser source shows nothing: a note, not a reason to stop
-            found.append(Finding("info", "Sources", f"{s.name} has no page yet: it shows nothing until you add one."))
+            found.append(Finding("info", tr("Sources"), tr("{name} has no page yet: it shows nothing until you add one.", name=s.name)))
             continue
         if status == "no file":  # an empty media source waits for a file (a raid clip, cleared on end): idle
-            found.append(Finding("info", "Sources", f"{s.name} has no file yet: it shows nothing until one is set."))
+            found.append(Finding("info", tr("Sources"), tr("{name} has no file yet: it shows nothing until one is set.", name=s.name)))
             continue
         if status and "isn't on " in status and status.endswith(" yet"):  # Linux, macOS: not built there yet
-            found.append(Finding("warning", "Sources", f"{s.name} is left out: "
-                                                       f"{status.removeprefix('unavailable: ')}."))
+            found.append(Finding("warning", tr("Sources"), tr("{name} is left out: {value}.", name=s.name, value=status.removeprefix('unavailable: '))))
             continue
         if status and "needs Windows" in status:  # nothing to plug in: this Windows is too old for it
-            found.append(Finding("bad", "Sources", f"{s.name} doesn't work on this Windows "
-                                                   f"({status.removeprefix('unavailable: ')}): remove it in Sources."))
+            found.append(Finding("bad", tr("Sources"), tr("{name} doesn't work on this Windows ({value}): remove it in Sources.", name=s.name, value=status.removeprefix('unavailable: '))))
             continue
         if status and status.startswith("Sound plays on desktop"):  # a page's note, not a problem
             continue
         if status and status.startswith("Video can't play"):  # the page works; one video on it can't play
             what = "it's H.264 (MP4), which the page engine can't play yet" if "H.264" in status else \
                 "its format isn't supported"
-            found.append(Finding("warning", "Sources", f"{s.name}: a video on its page can't play ({what}). "
-                                                       "The rest of the page still shows."))
+            found.append(Finding("warning", tr("Sources"), tr("{name}: a video on its page can't play ({what}). The rest of the page still shows.", name=s.name, what=what)))
             continue
         if status and not status.lower().startswith(OK_STATUSES):
-            found.append(Finding("bad", "Sources", f"{s.name} isn't working ({plain_why(status)}): "
-                                                   "check it's plugged in or open, or edit it in Sources."))
+            found.append(Finding("bad", tr("Sources"), tr("{name} isn't working ({value}): check it's plugged in or open, or edit it in Sources.", name=s.name, value=plain_why(status))))
     return found
 
 
@@ -372,8 +358,7 @@ def _oversized(c: Checkup) -> list[Finding]:
         if min(*given, *used) <= 0 or given[0] * given[1] < OVERSIZED * used[0] * used[1]:
             continue
         smaller = " or ".join(f"{p}p" for p in (1080, 720) if min(used) <= p < min(given)) or f"{min(used)}p"
-        found.append(Finding("info", "Sources", f"{s.name} sends {given[0]} x {given[1]} for a {used[0]} x {used[1]} "
-                                                f"source: set the device or console to output {smaller}."))
+        found.append(Finding("info", tr("Sources"), tr("{name} sends {value} x {value2} for a {value3} x {value4} source: set the device or console to output {smaller}.", name=s.name, value=given[0], value2=given[1], value3=used[0], value4=used[1], smaller=smaller)))
     return found
 
 
@@ -383,9 +368,9 @@ def _busy(c: Checkup) -> list[Finding]:
 
     apps = c.busy_apps or []
     jobs = busy_pc.background_jobs(apps)
-    found = [Finding("warning", "PC", busy_pc.job_message(name, pct)) for name, pct in jobs]
+    found = [Finding("warning", tr("PC"), busy_pc.job_message(name, pct)) for name, pct in jobs]
     named = {name for name, _pct in jobs}
-    found += [Finding("info", "PC", f"{name} is using {pct:.0f}% of the CPU: close it if the stream doesn't need it.")
+    found += [Finding("info", tr("PC"), tr("{name} is using {pct}% of the CPU: close it if the stream doesn't need it.", name=name, pct=format(pct, '.0f')))
               for name, pct in apps if name not in named and pct >= busy_pc.HEAVY_PCT]
     return found
 
@@ -576,9 +561,9 @@ class DoctorDialog(CardWindow):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.again = QPushButton("↻  Check again")
+        self.again = QPushButton(tr("↻  Check again"))
         self.again.clicked.connect(self.start)
-        done = QPushButton("Done")
+        done = QPushButton(tr("Done"))
         done.setDefault(True)
         done.clicked.connect(self.accept)
         buttons.addWidget(self.again)
@@ -588,14 +573,14 @@ class DoctorDialog(CardWindow):
 
     def _set_verdict(self, level: str, title: str) -> None:
         colour = COLOURS.get(level, theme.ACCENT)
-        self.badge.setText(BADGES[level])
+        self.badge.setText(tr(BADGES[level]))
         self.badge.setStyleSheet(
             f"background: qradialgradient(cx:0.35, cy:0.3, radius:0.9, stop:0 {QColor(colour).lighter(125).name()},"
             f" stop:1 {colour}); color: {theme.ACCENT_TEXT}; border-radius: 28px; font-size: 24pt; font-weight: 800;"
         )
-        self.headline.setText(title)
+        self.headline.setText(tr(title))
         self.headline.setStyleSheet(f"color: {colour if level != 'checking' else theme.TEXT_BRIGHT}")
-        self.subtitle.setText(SUBTITLES[level])
+        self.subtitle.setText(tr(SUBTITLES[level]))
         self.busy.setVisible(level == "checking")
         self.sloth.setVisible(level in ("bad", "warning", "good"))
         if level in ("bad", "warning", "good"):
@@ -626,7 +611,7 @@ class DoctorDialog(CardWindow):
         for f in problems:
             self.rows.addWidget(_finding_card(f))
         if tips:
-            label = QLabel("GOOD TO KNOW")
+            label = QLabel(tr("GOOD TO KNOW"))
             label.setObjectName("sectionLabel")
             self.rows.addSpacing(4)
             self.rows.addWidget(label)
@@ -665,21 +650,21 @@ def _finding_card(f: Finding) -> QWidget:
     layout.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
     words = QVBoxLayout()
     words.setSpacing(2)
-    title = QLabel(f.title)
+    title = QLabel(tr(f.title))
     title.setObjectName("cardTitle")
     title.setWordWrap(True)
     title.setMinimumWidth(340)  # so wrapped lines get their full height
     title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     words.addWidget(title)
     if f.fix:
-        fix = QLabel(f.fix)
+        fix = QLabel(tr(f.fix))
         fix.setObjectName("cardFix")
         fix.setWordWrap(True)
         fix.setMinimumWidth(340)
         fix.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         words.addWidget(fix)
     layout.addLayout(words, 1)
-    chip = QLabel(f.area if f.area != "All" else "All clear")
+    chip = QLabel((tr(f.area) if f.area != "All" else tr("All clear")))
     chip.setObjectName("chip")
     layout.addWidget(chip, 0, Qt.AlignmentFlag.AlignTop)
     return card

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from sprigcast.core.lang import tr
 
 # Simple Icons paths, on a 24 x 24 box.
 LOGOS = {
