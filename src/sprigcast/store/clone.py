@@ -38,6 +38,7 @@ class CloneSource(Source):
     label = "Clone"
     defaults = {"source": ""}
     choices = {"source": _sources}
+    preview = True  # the pop-up shows the picked source live
     stop_may_wait = False
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
