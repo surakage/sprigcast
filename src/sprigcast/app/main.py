@@ -271,7 +271,10 @@ def second_launch(app) -> bool:
     def waiting() -> None:
         nonlocal notice
         if notice is None:
-            notice = StartingCard(brand_mark(), "SprigCast is still starting", "It opens by itself. Please wait")
+            if single_instance.last_silent:  # closed a moment ago and still finishing (tester row 109)
+                notice = StartingCard(brand_mark(), "SprigCast is still closing", "It opens again by itself. Please wait")
+            else:
+                notice = StartingCard(brand_mark(), "SprigCast is still starting", "It opens by itself. Please wait")
             notice.show()
         QApplication.processEvents()  # only this notice is on screen yet: keeps its dots moving
 

@@ -508,11 +508,12 @@ class ConnectionsPage(QWidget):
             text = "Off"
         elif server is None or not server.listening:
             error = getattr(server, "error", "")
-            text = f"Couldn't start: {error}. Try another port." if error else "Starts when you press Apply"
+            text = tr("Couldn't start: {error}. Try another port.", error=error) if error else "Starts when you press Apply"
         else:
             count = len(server.sessions)
-            apps = "no apps" if count == 0 else "1 app" if count == 1 else f"{count} apps"
-            text = f"On · {apps} connected"
+            # Whole sentences, so each language says it its own way (tester row 108: it stayed English)
+            text = (tr("On · no apps connected") if count == 0 else tr("On · 1 app connected") if count == 1
+                    else tr("On · {count} apps connected", count=count))
         self.remote.set_badge(text)
         self._fill_connected()
 

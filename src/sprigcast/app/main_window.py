@@ -1017,6 +1017,9 @@ class MainWindow(QMainWindow):
         self.source_list.sprig_dropped.connect(lambda part_id: self._sprig_dropped("", part_id))
         self.source_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.source_list.itemSelectionChanged.connect(self._refresh_properties)
+        # Nothing current any more, with no selection change to say so: the inspector kept the last leaf's size
+        # line ("1920x96", tester row 104).
+        self.source_list.currentRowChanged.connect(lambda row: row < 0 and self._refresh_properties())
         self.source_list.itemChanged.connect(self._on_source_toggled)
         self.source_list.itemDoubleClicked.connect(lambda *_: self._edit_source_settings())
         self.source_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -4069,6 +4072,9 @@ class MainWindow(QMainWindow):
         scene, row = self._scene(), self.source_list.currentRow()
         if scene is None or row < 0:
             return None
+        current = self.source_list.item(row)
+        if current is not None and not current.isSelected():
+            return None  # deselected (Ctrl+click, or the list cleared): the row stays current but isn't picked
         return len(scene.items) - 1 - row
 
     def _item(self) -> SceneItem | None:
