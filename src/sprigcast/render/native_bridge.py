@@ -495,7 +495,8 @@ class NativeCanvases:
                                              {cid: r.outgoing for cid, r in running.items()}, views, held)
         ended = [self._item_holds.pop(k)[1] for k, (token, _id) in list(self._item_holds.items())
                  if holds.get(k) != token]
-        built = native_snapshot.build(draws, effects, parts, self._hold_items(draws, parts, holds), split)
+        built = native_snapshot.build(draws, effects, parts, self._hold_items(draws, parts, holds), split,
+                                      collection.clones())
         self._guard("snapshot", native_snapshot.hand_over, self.engine, built, self.resources)
         for held_id in ended:  # let go once no snapshot draws from them: no frame without the item's picture
             self._guard("forget", self.engine.forget, held_id)
@@ -597,6 +598,7 @@ class NativeCanvases:
 
         old, new = move_pieces(running, canvas)
         sources = {s.id: s for s in collection.sources}
+        clones = collection.clones()
         made: dict[int, object] = {}
 
         def piece(p):
@@ -609,7 +611,7 @@ class NativeCanvases:
                 fx_struct = made.get(id(fx))
                 if fx_struct is None:
                     fx_struct = made[id(fx)] = native_snapshot.effects_struct(fx)
-            return p.source, part_id, p.quad, p.opacity, fx_struct
+            return clones.get(p.source, p.source), part_id, p.quad, p.opacity, fx_struct
 
         t = running.settings
         pairs = move.pair(old, new)

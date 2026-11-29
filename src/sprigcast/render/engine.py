@@ -224,6 +224,7 @@ class Engine:
         self._part_textures: dict = {}
         self._parts_used: set[str] = set()
         self._collection = collection.model_copy(deep=True)
+        self._clones: dict[str, str] = {}  # a Clone's id -> the source it shows (SceneCollection.clones)
         self._plan = None  # see _sprig_plan
         self._sources: dict[str, Source] = {}
         self._stopped_unknown: set[str] = set()  # sources whose plugin was removed while they ran
@@ -915,7 +916,7 @@ class Engine:
                     try:
                         self.events.put(
                             SourceInfo(
-                                sizes={sid: size_of(src) for sid, src in self._sources.items()},
+                                sizes=self._sizes(),
                                 statuses={sid: src.status for sid, src in self._sources.items()},
                             )
                         )
@@ -1471,6 +1472,7 @@ class Engine:
                 self._sources[source_id] = source
             elif existing.settings != settings:
                 self._safely(source_id, existing, "update", existing.update, settings)
+        self._clones = compositor.clones = self._collection.clones()
         self._sync_filters(compositor, wanted)
         self._sync_detail()
         compositor.downscale = {c.id: c.downscale for c in self._collection.canvases}
@@ -1595,6 +1597,23 @@ class Engine:
             self.mixer.remove_monitor_tap(self.monitor.write)
             self.monitor.stop()
 
+    def _sizes(self) -> dict[str, tuple[int, int]]:
+        """Every source's size. A Clone is the size of the source it shows (none while that one is gone)."""
+        sizes = {source_id: size_of(source) for source_id, source in self._sources.items()}
+        for clone, shown in self._clones.items():
+            if shown in sizes:
+                sizes[clone] = sizes[shown]
+            else:
+                sizes.pop(clone, None)
+        return sizes
+
+    def _with_cloned(self, found: set[str]) -> set[str]:
+        """`found` and the sources its Clones show: a source only a Clone shows stays awake and plays."""
+        clones = self._clones
+        if clones:
+            found.update([clones[s] for s in found if s in clones])
+        return found
+
     def _sync_filters(self, compositor, wanted: dict) -> None:
         """Hand each source's video filters to the compositor and keep its audio filter chain current."""
         from sprigcast.core.filters import freeze_of
@@ -1708,7 +1727,7 @@ class Engine:
                 if inner.id not in seen:
                     seen.add(inner.id)
                     stack.append(inner)
-        return shown
+        return self._with_cloned(shown)
 
     def _visible_sources(self) -> set[str]:
         """Sources actually showing in what's drawn: like _shown_sources, but items with their eye off (or
@@ -1721,7 +1740,7 @@ class Engine:
             drawn += [p for p in collection.part_scenes() if p.id == self.editing_part]
         for scene in drawn:
             _walk_visible(collection, configs, visible, scene, set(), (scene.id,))
-        return visible
+        return self._with_cloned(visible)
 
     def _on_air_visible(self) -> set[str]:
         """Like _visible_sources, for what's on air only (and a bloom fading out): no staged bloom, no sprig being
@@ -1739,7 +1758,7 @@ class Engine:
             for scene in scenes:
                 if scene is not None:
                     _walk_visible(collection, configs, visible, scene, set(), (scene.id,))
-        return visible
+        return self._with_cloned(visible)
 
     def _show_hidden(self, visible: set[str] | None = None) -> None:
         """Tell each awake source when its eye goes off or on (a video pauses, then starts over or carries on)."""
@@ -1960,7 +1979,7 @@ class Engine:
     def _move_layout(self, running: Running, canvas, hidden: frozenset = frozenset()) -> tuple[list, list]:
         """A Move's two blooms on a canvas as pieces (render/move.py flatten): the one it leaves, the one it goes
         to. The native engine takes them once, when the Move starts, and works out every frame itself."""
-        sizes = {source_id: size_of(source) for source_id, source in self._sources.items()}
+        sizes = self._sizes()
         return self._move_both(running.outgoing, self._collection.active_scene(canvas.id), sizes, hidden)
 
     def _move_frame(self, running: Running, canvas, progress: float, hidden: frozenset = frozenset()) -> list:
@@ -2801,7 +2820,7 @@ class Engine:
         self._mark("sources")
         with self._taps_lock:
             taps = {canvas_id: list(callbacks) for canvas_id, callbacks in self._taps.items() if callbacks}
-        sizes = {source_id: size_of(source) for source_id, source in self._sources.items()}
+        sizes = self._sizes()
         self._served_views = set()
         view_fx = self.view_effects
         if view_fx is not self._view_fx_seen and hasattr(compositor, "effects"):  # the Filters window's looks

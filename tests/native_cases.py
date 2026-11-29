@@ -33,6 +33,7 @@ class Case:
     times: tuple = (0.0,)  # drawn at each, the last one compared (barrel rolls keep state)
     # A transition onto the last scene: (outgoing SceneDraw, core/scene.py Transition, progress, wipe picture)
     transition: tuple | None = None
+    clones: dict = field(default_factory=dict)  # a Clone's id -> the source whose picture it draws
 
 
 def picture(w: int, h: int, seed: int = 0, alpha: bool = False) -> np.ndarray:
@@ -259,6 +260,19 @@ def cases(folder: Path) -> list[Case]:
         SceneItem(source="f", x=106, y=46, scale=0.8, rotation=5, align="top_left"),
     ])], mist))
 
+    # Clone: a picture drawn again with filters of its own (the first one's don't come along), a planar one too,
+    # and a Clone that has no filters under a source that does.
+    twins = {"a": VideoEffects(blur=6.0), "a2": VideoEffects(tilt=(0.0, 30.0, 0.0, 50.0, 0.0)),
+             "y2": VideoEffects(pixelate=5.0, shape=SHAPE_IDS["rounded"], roundness=0.3)}
+    out.append(Case("clone", [("a", pic, "RGBA", None), ("y", i420(pic), "I420/709/tv", None)],
+                    [bloom([SceneItem(source="a3", x=0, y=0, scale=3.4, align="top_left"),
+                            SceneItem(source="a", x=6, y=4, align="top_left"),
+                            SceneItem(source="a2", x=60, y=4, align="top_left"),
+                            SceneItem(source="y", x=6, y=48, align="top_left"),
+                            SceneItem(source="y2", x=60, y=48, scale=1.2, rotation=6, align="top_left"),
+                            SceneItem(source="gone", x=110, y=20, align="top_left")])],
+                    twins, clones={"a2": "a", "a3": "a", "y2": "y"}))
+
     # Transitions: a busy bloom changing to one that is partly see-through (the outgoing one shows through it).
     from sprigcast.core.scene import Transition
 
@@ -315,6 +329,8 @@ def draw_python(compositor, case: Case, nv12: tuple | None = None) -> np.ndarray
         compositor.upload(source_id, array, order, size)
     sizes = {s: layout_size(a, o, z) for s, a, o, z in case.uploads}
     compositor.effects = dict(case.effects)
+    compositor.clones = dict(case.clones)
+    sizes.update({clone: sizes[shown] for clone, shown in case.clones.items()})
     *sprigs, main = case.scenes
     for t in case.times:
         compositor.time = t
@@ -345,6 +361,7 @@ def draw_python(compositor, case: Case, nv12: tuple | None = None) -> np.ndarray
         compositor.end_transition(main.key)
     compositor.parts = {}
     compositor.effects = {}
+    compositor.clones = {}
     compositor._spins.clear()
     return data
 
@@ -357,7 +374,8 @@ def draw_native(device, case: Case, nv12: tuple | None = None) -> np.ndarray:
     for source_id, array, order, size in case.uploads:
         device.upload(source_id, array, order, size)
     old = case.transition[0] if case.transition else None
-    built = native_snapshot.build(case.scenes + ([old] if old else []), case.effects, case.parts)
+    built = native_snapshot.build(case.scenes + ([old] if old else []), case.effects, case.parts,
+                                  clones=case.clones)
     native_snapshot.hand_over(device, built, native_snapshot.Resources())
     main = case.scenes[-1]
     with sprigcore.Canvas(device, main.size[0], main.size[1]) as canvas:

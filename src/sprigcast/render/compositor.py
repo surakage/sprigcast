@@ -996,6 +996,7 @@ class Compositor:
         self.item_held: dict[str, tuple[object, moderngl.Texture | None]] = {}
         self.effects: dict[str, VideoEffects] = {}  # source id -> its video filters, set by the engine
         self.split_sources: frozenset[str] = frozenset()  # sources with a canvas's own filters (item keyed)
+        self.clones: dict[str, str] = {}  # a Clone's id -> the source whose picture it draws (its own filters)
         self._spins: dict[tuple[str, int], float] = {}  # (source id, run) -> when its barrel roll started
         self.downscale: dict[str, str] = {}  # canvas id -> how outputs smaller than it are scaled (Canvas.downscale)
         self.time = 0.0  # seconds, drives the Scroll filter
@@ -1382,6 +1383,7 @@ class Compositor:
         for piece in pieces:  # (source id, canvas id, quad, opacity[, effects key: an item's own[, frozen item]])
             source_id, canvas_id, quad, alpha = piece[:4]
             fx_key = piece[4] if len(piece) > 4 else source_id
+            source_id = self.clones.get(source_id, source_id)  # a Clone: that source's picture, its own filters
             part = self.parts.get((source_id, canvas_id))
             tex = part or self.textures.get(source_id)
             if tex is None:
@@ -1664,7 +1666,8 @@ class Compositor:
 
         part = self.parts.get((source_id, canvas_id))
         size = part.size if part is not None else source_sizes.get(source_id)
-        if not size or not size[0] or not size[1] or (part is None and source_id not in self.textures):
+        shown = self.clones.get(source_id, source_id)
+        if not size or not size[0] or not size[1] or (part is None and shown not in self.textures):
             return None
         scale = min(1.0, limit / max(size))
         out = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))

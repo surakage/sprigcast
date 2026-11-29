@@ -127,11 +127,12 @@ def item_struct(item: SceneItem, fade: float, effects: int, part: str | None) ->
 
 def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
           parts: dict[tuple[str, str], str] | None = None, holds: dict[str, str] | None = None,
-          split: frozenset = frozenset()) -> Built:
+          split: frozenset = frozenset(), clones: dict[str, str] | None = None) -> Built:
     """The snapshot of `scenes`. effects: source id -> its filters. parts: (source id, scene key) -> the key of
     the sprig drawing that placement shows (a sprig placed in a bloom). holds: item key -> the still copy that
     item is drawn from (an item frozen on its own, render/native_bridge.py): a plain picture in the item's place,
-    whether it shows a source or a sprig."""
+    whether it shows a source or a sprig. clones: a Clone's id -> the source whose picture it is drawn from (with
+    the Clone's own filters)."""
     parts = parts or {}
     holds = holds or {}
     entries, items, fx_list, fx_index = [], [], [], {}
@@ -165,7 +166,10 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
                 struct.source = sprigcore.key(held)
                 items.append(struct)
             else:
-                items.append(item_struct(item, fade, index, parts.get((item.source, draw.key))))
+                struct = item_struct(item, fade, index, parts.get((item.source, draw.key)))
+                if clones and item.source in clones:
+                    struct.source = sprigcore.key(clones[item.source])
+                items.append(struct)
         entries.append(sprigcore.SceneEntry(sprigcore.key(draw.key), int(draw.size[0]), int(draw.size[1]),
                                             first, len(items) - first))
     scene_arr = (sprigcore.SceneEntry * max(1, len(entries)))(*entries)

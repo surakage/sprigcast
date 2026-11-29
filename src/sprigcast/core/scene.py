@@ -350,6 +350,7 @@ class SceneFolder(BaseModel):
 PORTRAIT_TOP, PORTRAIT_BOTTOM = 0.12, 0.225
 CARD_ROW = 0.14  # a corner card's height, as a share of the canvas's short side (Stream timer, Now playing)
 PART_KIND = "scene"  # source kind that places a part inside another scene
+CLONE_KIND = "clone"  # source kind that shows another source's picture with filters of its own (store/clone.py)
 OVERLAY_SOURCE = "overlay~on~top"  # the Overlay's placement, only in the engine's copy (with_overlay)
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio")  # sounds: global, in no bloom, both shapes
 
@@ -1862,6 +1863,23 @@ class SceneCollection(BaseModel):
     @classmethod
     def from_json(cls, text: str) -> "SceneCollection":
         return cls.model_validate_json(text)
+
+    def clones(self) -> dict[str, str]:
+        """Each Clone's id -> the id of the source whose picture it shows (a clone of a clone: the first one's).
+        A clone whose source is gone, or that only leads back to itself, is left out: it draws nothing."""
+        of = {s.id: str(s.settings.get("source") or "") for s in self.sources if s.kind == CLONE_KIND}
+        if not of:
+            return {}
+        real = {s.id for s in self.sources if s.kind not in (CLONE_KIND, PART_KIND)}
+        found = {}
+        for clone in of:
+            at, seen = of[clone], {clone}
+            while at in of and at not in seen:
+                seen.add(at)
+                at = of[at]
+            if at in real:
+                found[clone] = at
+        return found
 
     def with_overlay(self) -> "SceneCollection":
         """This garden as the engine draws it: the Overlay placed last (on top) in every bloom that keeps it.
