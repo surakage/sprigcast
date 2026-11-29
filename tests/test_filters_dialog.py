@@ -141,17 +141,21 @@ def test_sound_filters_stay_apart_from_effects_and_are_a_to_z(app):
     assert ducking.settings["sound_id"] == "mic"
 
 
-def test_vst_filters_are_gone_and_old_ones_are_skipped(app):
-    """VST3 plug-ins ran someone else's native code inside SprigCast: removed (2026-11-17), see docs/REVISIT.md."""
+def test_old_vst_filters_are_dropped_and_new_ones_pass_sound_until_a_plugin_is_picked(app):
+    """VST3 plugins ran inside SprigCast until 2026-11-17 (saved as "plugin_file"): those leave gardens as they
+    load. Today's run in a helper (core/vst.py, user 2026-11-28); with no plugin picked the sound passes as is."""
     import numpy as np
 
     from sprigcast.core.filters import AudioChain, filter_kind
     from sprigcast.core.scene import Filter
 
-    assert filter_kind("vst") is None
+    old = SourceConfig(id="mic", kind="audio_input", name="Mic",
+                       filters=[{"id": "f1", "kind": "vst", "name": "VST", "settings": {"plugin_file": "Old.vst3"}}])
+    assert old.filters == []
+    assert filter_kind("vst") is not None
     block = np.full((1024, 2), 0.25, dtype=np.float32)
-    chain = AudioChain([Filter(id="f1", kind="vst", name="VST", settings={"plugin_file": "Old.vst3"})])
-    assert not chain.processors and np.array_equal(chain.process(block), block)  # a saved one just passes sound
+    chain = AudioChain([Filter(id="f2", kind="vst", name="VST", settings={})])
+    assert chain.processors and np.array_equal(chain.process(block), block)
 
 
 def test_sound_filters_drag_to_reorder(app):

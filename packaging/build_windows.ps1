@@ -85,6 +85,12 @@ $engineDir = Join-Path $build "python\Lib\site-packages\sprigcast\engine"
 New-Item -ItemType Directory -Force $engineDir | Out-Null
 Copy-Item (Join-Path $build "core\Release\sprigcore.dll") $engineDir
 Copy-Item (Join-Path $build "core\Release\SprigCastCapture.exe") $engineDir
+# The VST helper (native/vsthost, core/vst.py): VST3 plugins as a sound filter, each in a program of its own.
+cmake -S (Join-Path $root "native\vsthost") -B (Join-Path $build "vsthost") -A x64
+cmake --build (Join-Path $build "vsthost") --config Release --target SprigCastVst
+if ($LASTEXITCODE -ne 0) { throw "The VST helper didn't build" }
+Copy-Item (Join-Path $build "vsthost\Release\SprigCastVst.exe") $engineDir
+Copy-Item (Join-Path $build "vsthost\Release\VST3-SDK-LICENSE.txt") $engineDir
 
 # 2b3. Android Screen's phone sound helper (android/sound, SprigCast's own Java), compiled with the Android SDK the
 #      build machine has (GitHub's Windows runners come with one) into the small jar SprigCast copies to a phone.

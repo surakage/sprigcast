@@ -54,7 +54,7 @@ class Preview:
         self.listen = "off"
         self._speakers = speakers
         self._monitor = None  # audio/monitor.py's Monitor while listening
-        self._chain = AudioChain(filters)
+        self._chain = AudioChain(filters, role="draft")
         self._lock = threading.Lock()
         self._queue: deque[np.ndarray] = deque(maxlen=24)  # about half a second, if the worker falls behind
         self._wake = threading.Event()
@@ -88,7 +88,7 @@ class Preview:
         with self._lock:
             if self._chain.matches(filters) or self._chain.update(filters):
                 return
-            self._chain = AudioChain(filters)
+            self._chain = AudioChain(filters, role="draft")
 
     def set_listen(self, mode: str) -> None:
         self.listen = mode if mode in LISTEN else "off"

@@ -116,7 +116,7 @@ class SourceConfig(BaseModel):
     def _drop_retired_filters(cls, value):
         """Filters of features taken out of SprigCast (docs/REVISIT.md) leave older gardens as they load."""
         if isinstance(value, list):
-            return [f for f in value if not (isinstance(f, dict) and f.get("kind") in RETIRED_FILTER_KINDS)]
+            return [f for f in value if not (isinstance(f, dict) and _retired_filter(f))]
         return value
 
 
@@ -140,7 +140,16 @@ def source_id_prefix(kind: str) -> str:
     return known[0] if known else kind.replace("_", "-")
 
 
-RETIRED_FILTER_KINDS = ("vst", "background")  # VST3 sound filters, Background remover (removed 2026-11-17)
+RETIRED_FILTER_KINDS = ("background",)  # Background remover (removed 2026-11-17)
+
+
+def _retired_filter(flt: dict) -> bool:
+    """A filter of a feature taken out: the Background remover's, or a VST filter from before 2026-11-17 (it ran
+    plugins inside SprigCast, saved as "plugin_file"; today's runs them in a helper, saved as "plugin")."""
+    if flt.get("kind") in RETIRED_FILTER_KINDS:
+        return True
+    settings = flt.get("settings")
+    return flt.get("kind") == "vst" and isinstance(settings, dict) and "plugin_file" in settings
 
 ALIGNS = ("top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom", "bottom_right")
 BOUNDS = ("off", "fit", "fill", "stretch", "fill_same")  # off: drawn at its scale; else squeezed into a box of

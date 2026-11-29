@@ -24,6 +24,8 @@ the git history named in its entry, but rebuild it to today's rules rather than 
 - **Why:** a VST3 plug-in is someone else's native code loaded inside SprigCast. A bad plug-in can crash
   the whole app the same way TikTok chat did. It was never tried with a real plug-in (#253).
 - **To come back:** run plug-ins in a helper process, so a crash there only stops that one filter.
+- **Back:** 2026-11-29, that way (user 2026-11-28): `native/vsthost` (SprigCastVst) and `core/vst.py`. Old saved
+  VST filters (`plugin_file`) are still dropped as gardens load.
 
 ### Background remover (store plugin)
 - **Removed:** 2026-11-17 (#430). The plugin was `src/sprigcast/store/background_remover.py`, and its
@@ -101,7 +103,7 @@ once, the unkept suggested clips that Auto clip's `suggested.json` lists in the 
 `[InstallDelete]`, all but the camera folder), so a removed module or store plugin file can't linger in the install.
 Before that, Auto clip still showed in the plugin store after #454, and `plugin_store.catalog` now skips `RETIRED`
 ids as well. When someone takes out another feature, add its leftovers there
-and bump `VERSION`. Garden filters of removed kinds (`vst`, `background`) are dropped as gardens load
+and bump `VERSION`. Garden filters of removed kinds (`background`, and VST filters from before 2026-11-17) are dropped as gardens load
 (`core/scene.py` `RETIRED_FILTER_KINDS`).
 
 ## Kept, with what was measured (2026-11-17)

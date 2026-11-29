@@ -44,6 +44,12 @@ EXTRA = [
      "Not shipped with SprigCast: downloaded from Google on request, for Android Screen, into SprigCast's app "
      "data with Google's NOTICE.txt beside it. It runs as a separate program. Terms: "
      "https://developer.android.com/studio/terms"),
+    ("VST 3 SDK (inside SprigCastVst)", "MIT",
+     "SprigCast's VST helper, which runs VST3 plugins as a sound filter in a program of their own, is built with "
+     "Steinberg's VST 3 SDK (Copyright (c) 2026, Steinberg Media Technologies GmbH). Its license is "
+     "VST3-SDK-LICENSE.txt, next to the helper in SprigCast's engine folder. Source: "
+     "https://github.com/steinbergmedia/vst3sdk . VST is a registered trademark of Steinberg Media Technologies "
+     "GmbH."),
     ("Qt WebEngine with H.264/AAC", "LGPL 3.0",
      "An unmodified Qt WebEngine source release built with proprietary_codecs on, so web pages can play MP4 "
      "clips (packaging/webengine_codecs.py says how). H.264 and AAC may be covered by patents in some "
