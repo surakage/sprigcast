@@ -15,10 +15,15 @@ AppId={{6F0D2B1E-5C83-4E8B-9D57-3A2C5F1B7E44}
 AppName=SprigCast
 AppVersion={#AppVersion}
 AppPublisher=Slothbloom
-DefaultDirName={localappdata}\Programs\SprigCast
+; Who it's for, asked first: just you (your own folder, AppData\Local\Programs, no admin prompt: the default) or
+; everyone on this PC (Program Files, with Windows' admin prompt), as other streaming apps offer (user, 2026-11-29).
+; {autopf} is the folder for the mode picked. An update keeps the mode it was installed with (UsePreviousPrivileges);
+; installed for everyone, each update shows Windows' admin prompt.
+DefaultDirName={autopf}\SprigCast
 DefaultGroupName=SprigCast
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 OutputBaseFilename=SprigCast-Setup-{#AppVersion}
 SetupIconFile={#BuildDir}\sprigcast.ico
 UninstallDisplayIcon={app}\sprigcast.ico
@@ -567,6 +572,21 @@ begin
   RegDeleteKeyIfEmpty(HKCU, 'Software\Slothbloom');
 end;
 
+// "Also delete my SprigCast data": SprigCast's own folder goes whole too. Files SprigCast made there after Setup
+// (compiled files, a crash dump, an update's leftovers) kept it alive, so the next Setup asked whether to install
+// into a folder that already existed (user, 2026-11-29). Only a folder named SprigCast is removed whole: one
+// someone pointed Setup at that holds other things keeps everything but SprigCast's own files.
+procedure DeleteInstallFolder;
+var
+  Dir: String;
+begin
+  Dir := ExpandConstant('{app}');
+  if CompareText(ExtractFileName(RemoveBackslashUnlessRoot(Dir)), 'SprigCast') = 0 then
+    DelTree(Dir, True, True, True)
+  else
+    RemoveDir(Dir);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Registered: String;
@@ -583,5 +603,8 @@ begin
       RunElevated('regsvr32 /u /s "' + Registered + '" & regsvr32 /u /s "' + CameraDir() + '\sprigcast_camera32.dll" 2>nul');
   end
   else if (CurUninstallStep = usPostUninstall) and DeleteData then
+  begin
     DeleteSprigCastData();
+    DeleteInstallFolder();
+  end;
 end;
