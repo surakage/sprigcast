@@ -1600,7 +1600,8 @@ class Compositor:
         return [(cx + (x - cx) * ca - (y - cy) * sa, cy + (x - cx) * sa + (y - cy) * ca, u, v) for x, y, u, v in quad]
 
     def render_source(self, source_id: str, source_sizes: dict[str, tuple[int, int]], canvas_id: str,
-                      limit: int = 1920, raw: bool = False, fx: VideoEffects | None = None) -> np.ndarray | None:
+                      limit: int = 1920, raw: bool = False, fx: VideoEffects | None = None,
+                      room: float = 1.0) -> np.ndarray | None:
         """One source drawn on its own (with its filters, without them when raw: the Filters window's Before,
         or with `fx` instead: its unapplied changes), as an H x W x 4 RGBA array. For Snap and the Filters window."""
         from sprigcast.core.scene import SceneItem
@@ -1611,7 +1612,9 @@ class Compositor:
             return None
         scale = min(1.0, limit / max(size))
         out = (max(1, round(size[0] * scale)), max(1, round(size[1] * scale)))
-        scene = Scene(id="grab", name="grab", canvas=canvas_id, items=[SceneItem(source=source_id, scale=scale)])
+        # room under 1: drawn that much smaller in the middle (the Filters window, for a picture that leans)
+        scene = Scene(id="grab", name="grab", canvas=canvas_id, items=[SceneItem(
+            source=source_id, scale=scale * room, x=out[0] * (1 - room) / 2, y=out[1] * (1 - room) / 2)])
         target = self._target_sized("grab", out)
         swap = raw or fx is not None
         own = self.effects.pop(source_id, None) if swap else None  # back right after, on this thread
