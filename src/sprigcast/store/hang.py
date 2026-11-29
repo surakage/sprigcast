@@ -23,6 +23,7 @@ import time
 
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core.filters import Field, register_filter
+from sprigcast.core.lang import tr
 from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, not_here, on_air_sources,
                                     place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
@@ -157,8 +158,8 @@ def _hotkeys(collection):
     out = []
     for part in collection.parts():
         if _placed_in(collection, part):
-            out += [(f"hang:sprig:{part.id}:sideways", f"Flip {part.name} sideways"),
-                    (f"hang:sprig:{part.id}:upside_down", f"Hang {part.name} upside down")]
+            out += [(f"hang:sprig:{part.id}:sideways", tr("Flip {name} sideways", name=part.name)),
+                    (f"hang:sprig:{part.id}:upside_down", tr("Hang {name} upside down", name=part.name))]
     kinds = {s.id: s for s in collection.sources}
     for scene in collection.scenes:
         for item in scene.items:
@@ -166,8 +167,8 @@ def _hotkeys(collection):
             if source is None or not (source.kind in CAPTURES or any(e.kind == "hang" for e in item.effects)):
                 continue
             place = Place(scene, item, source)
-            out += [(f"hang:item:{place.id}:sideways", f"Flip {place.name} sideways"),
-                    (f"hang:item:{place.id}:upside_down", f"Hang {place.name} upside down")]
+            out += [(f"hang:item:{place.id}:sideways", tr("Flip {name} sideways", name=place.name)),
+                    (f"hang:item:{place.id}:upside_down", tr("Hang {name} upside down", name=place.name))]
     return out
 
 
@@ -178,7 +179,7 @@ def _run_hotkey(api, hid):
     if what == "sprig":
         sprig = next((p for p in api.col.parts() if p.id == ref), None)
         if sprig is None:
-            return "That sprig is gone."
+            return tr("That sprig is gone.")
         sources = _placed_in(api.col, sprig)
         showing = on_air_sources(api.col)
         if not any(s.id in showing for s in sources):  # flipping what isn't on air does nothing you'd see
@@ -187,7 +188,7 @@ def _run_hotkey(api, hid):
         return None
     place = target_by_id(api.col, ref)
     if place is None:
-        return "That's gone."
+        return tr("That's gone.")
     showing = place_on_air(api.col, place) if isinstance(place, Place) else place.id in on_air_sources(api.col)
     if not showing:
         return not_here(place.name)

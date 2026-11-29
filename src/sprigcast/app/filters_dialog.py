@@ -1835,9 +1835,9 @@ class FiltersDialog(CardWindow):
             note = info.act(flt, key)
         except Exception:  # noqa: BLE001
             log.exception("filters window: a filter's button failed")
-            note = "That didn't work"
+            note = tr("That didn't work")
         if note:
-            self._set_title(f"{info.label}  ·  {note}")
+            self._set_title(f"{tr(info.label)}  ·  {tr(note)}")
 
     def _save_look(self, path: str | None = None) -> Path | None:
         """Bake the selected Color Correction into a .cube file (in Documents\\SprigCast\\Looks by default)."""
