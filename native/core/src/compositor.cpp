@@ -220,6 +220,7 @@ float share_of(uint64_t bits) {
 
 constexpr int SHADER_FIRST_OWN = 5;  // core/shader_files.py FIRST_USER: the slots before it are the engine's
 constexpr size_t SHADER_BYTES = (SHADER_FIRST_OWN + SC_SHADER_SLOTS) * 16;
+constexpr int SHADER_ROOM_MAX = 4096;  // the most a stretched picture is drawn at for its look
 
 struct Renderer {
     sc_device &dev;
@@ -438,8 +439,17 @@ struct Renderer {
         if (shading || !p.view) return false;
         auto shader = comp.shaders.find(fx.shader);
         if (shader == comp.shaders.end() || !dev.vs || !shading_ready()) return false;
-        const int w = p.planar ? p.pic_w : p.tex_w, h = p.planar ? p.pic_h : p.tex_h;
+        int w = p.planar ? p.pic_w : p.tex_w, h = p.planar ? p.pic_h : p.tex_h;
         if (w < 1 || h < 1) return false;
+        // A picture smaller than its laid-out size is stretched (a color is 2 x 2, a gradient 256 wide): the look
+        // runs at the laid-out size, so its pixel-sized steps are screen pixels, not whole stretched pictures
+        // (Pocket Pixels drew nothing, Color Split lost red and blue: test rows 101, 102).
+        // render/compositor.py _shaded does the same.
+        const bool stretched = !p.planar && p.size_w > w && p.size_h > h;
+        if (stretched) {
+            w = std::min(p.size_w, SHADER_ROOM_MAX);
+            h = std::min(p.size_h, SHADER_ROOM_MAX);
+        }
         if (comp.shaded.size() > 256) comp.shaded.clear();
         Shaded &s = comp.shaded[std::make_pair(source, fx.shader)];
         if (s.started < 0) s.started = time;
@@ -458,7 +468,7 @@ struct Renderer {
         out.tex_w = w;
         out.tex_h = h;
         out.premul = true;
-        out.detail = p.detail;
+        out.detail = stretched ? 0 : p.detail;  // stretched: drawn at its laid-out size already
         out.size_w = p.size_w;
         out.size_h = p.size_h;
         if (comp.frame && s.frame == comp.frame && s.stamp == stamp && s.out.view && s.out.width == w &&
@@ -467,7 +477,7 @@ struct Renderer {
             return true;
         }
 
-        const bool plain = !p.planar && p.swizzle == 0 && p.premul;
+        const bool plain = !stretched && !p.planar && p.swizzle == 0 && p.premul;
         if (!plain && (s.flat.width != w || s.flat.height != h) &&
             make_target(dev.device.Get(), w, h, s.flat) != SC_OK)
             return false;
