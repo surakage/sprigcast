@@ -29,6 +29,8 @@ cbuffer Draw : register(b0) {
     float4 back_map;       // the quad's local 0..1 into the background picture's u, v: scale.xy, offset.zw
     float4 p8;             // bg_cut (the mask's edge, 0.5 = the model's own), bg_gamma, bg_light, unused
     float4 corner_w;       // how far each corner sits (the Tilt plugin): 1 = flat on the canvas
+    float4 blur_more;      // blur_kind, blur_angle (radians), the area's shape (negative = outside), its soft edge
+    float4 blur_area;      // where blur or pixelate works: center xy, half size zw (shares of the picture)
 };
 
 Texture2D tex : register(t0);
@@ -75,6 +77,9 @@ SamplerState clamp_s : register(s1);   // looks and shape pictures
 #define blur p5.y
 #define pixelate p5.z
 #define blackout p5.w
+#define blur_kind ((int)blur_more.x)
+#define blur_angle blur_more.y
+#define blur_edge blur_more.zw
 #define sil ((int)p6.x)
 #define sil_boost p6.y
 #define sil_px p6.z
@@ -278,6 +283,15 @@ float4 src(float2 st) {
 float4 blurred(float2 st, float2 r) {
     float4 acc = float4(0.0, 0.0, 0.0, 0.0);
     float total = 0.0;
+    if (blur_kind == 1) {  // motion: the same 25 looks, in a line
+        float2 along = float2(cos(blur_angle), -sin(blur_angle)) * r;
+        [loop] for (int j = 0; j < 25; j++) {
+            float4 m = src(clamp(st + along * (float(j) / 12.0 - 1.0), float2(0.0, 0.0), float2(1.0, 1.0)));
+            acc += premul ? m : float4(m.rgb * m.a, m.a);
+        }
+        acc /= 25.0;
+        return premul ? acc : float4(acc.rgb / max(acc.a, 0.0001), acc.a);
+    }
     [loop] for (int ring = 0; ring <= 2; ring++) {
         int n = ring == 0 ? 1 : 12;
         float w = ring == 0 ? 1.0 : (ring == 1 ? 0.8 : 0.45);
@@ -338,6 +352,25 @@ float hash(float2 p) {
     return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
 }
 
+// A whole number from a canvas pixel, the same on every graphics card (frosted glass's grain).
+uint grain(float2 p) {
+    uint h = uint(p.x) * 1664525u + uint(p.y) * 1013904223u + 374761393u;
+    h ^= h >> 15; h *= 2246822519u;
+    h ^= h >> 13; h *= 3266489917u;
+    return h ^ (h >> 16);
+}
+
+// How much of blur or pixelate this spot of the picture gets (1 = all of it).
+float blur_share(float2 st) {
+    if (blur_edge.x == 0.0) {
+        return 1.0;
+    }
+    float2 d = abs(st - blur_area.xy) / max(blur_area.zw, float2(0.0001, 0.0001));
+    float out_by = abs(blur_edge.x) > 1.5 ? length(d) : max(d.x, d.y);
+    float inside = 1.0 - smoothstep(1.0 - max(blur_edge.y, 0.0001), 1.0, out_by);
+    return blur_edge.x < 0.0 ? 1.0 - inside : inside;
+}
+
 float4 halo(float2 local, float2 frag) {
     float2 l = local * sil_map.xy + sil_map.zw;
     float a;
@@ -379,11 +412,35 @@ float4 ps_main(VOut i) : SV_Target {
     }
     float2 st = wrap ? frac(i.uv + scroll) : i.uv;
     float2 tpx = 1.0 / (planar > 0 ? plane_size : tex_size());
-    if (pixelate > 0.0) {
+    float2 plain_st = st;
+    float share = blur > 0.0 || pixelate > 0.0 ? blur_share(st) : 0.0;
+    if (pixelate > 0.0 && share > 0.0) {
         float2 cell = tpx * pixelate;
         st = clamp((floor(st / cell) + 0.5) * cell, tpx * 0.5, 1.0 - tpx * 0.5);
     }
-    float4 c = blur > 0.0 ? blurred(st, tpx * blur) : src(st);
+    float4 c;
+    if (blur > 0.0 && share > 0.0) {
+        float2 r = tpx * blur;
+        if (blur_kind == 2) {  // frosted glass: each canvas pixel looks a little way off, its own way
+            uint h = grain(frag);
+            float turn = float(h & 0xFFFFu) / 65535.0 * TAU;
+            float2 off = float2(cos(turn), sin(turn)) * sqrt(float(h >> 16) / 65535.0);
+            c = blurred(clamp(st + off * r, float2(0.0, 0.0), float2(1.0, 1.0)), r * 0.35);
+        } else {
+            c = blurred(st, r);
+        }
+    } else {
+        c = src(st);
+    }
+    if (share > 0.0 && share < 1.0) {  // the area's soft edge: part plain, part blurred
+        float4 plain = src(plain_st);
+        if (premul) {
+            c = lerp(plain, c, share);
+        } else {
+            float a = lerp(plain.a, c.a, share);
+            c = float4(lerp(plain.rgb * plain.a, c.rgb * c.a, share) / max(a, 0.0001), a);
+        }
+    }
     if (premul && c.a > 0.0) {
         c.rgb /= c.a;
     }

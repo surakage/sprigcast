@@ -239,6 +239,26 @@ def cases(folder: Path) -> list[Case]:
                             SceneItem(source="e", x=100, y=44, scale=0.9, rotation=8, align="top_left")])],
                     lean, times=(1.0, 1.3)))
 
+    # Mist's types and areas: a smear along an angle, frosted glass, blocks inside a hard box, a blur everywhere
+    # but a soft round area, and a frosted soft box on a see-through picture.
+    mist = {"a": VideoEffects(blur=9.0, blur_kind=1, blur_angle=30.0),
+            "b": VideoEffects(blur=6.0, blur_kind=2),
+            "c": VideoEffects(pixelate=6.0, blur_area=(1.0, 0.45, 0.5, 0.3, 0.25, 0.0)),
+            "d": VideoEffects(blur=7.0, blur_area=(-2.0, 0.5, 0.5, 0.35, 0.3, 0.4)),
+            "e": VideoEffects(blur=5.0, blur_kind=2, blur_area=(1.0, 0.5, 0.5, 0.35, 0.35, 0.5)),
+            "f": VideoEffects(blur=8.0, blur_kind=1, blur_angle=120.0, blur_area=(2.0, 0.4, 0.6, 0.4, 0.3, 0.3))}
+    out.append(Case("mist", [
+        ("a", pic, "RGBA", None), ("b", bgra, "BGRA", None), ("c", pic, "RGBA", None),
+        ("d", np.ascontiguousarray(pic[..., :3]), "RGB", None), ("e", soft, "RGBA", None), ("f", premul, "pBGRA", None),
+    ], [bloom([
+        SceneItem(source="a", x=4, y=4, scale=0.75, align="top_left"),
+        SceneItem(source="b", x=56, y=4, scale=0.75, align="top_left"),
+        SceneItem(source="c", x=108, y=4, scale=0.75, align="top_left"),
+        SceneItem(source="d", x=4, y=48, scale=0.75, align="top_left"),
+        SceneItem(source="e", x=58, y=46, scale=0.8, align="top_left"),
+        SceneItem(source="f", x=106, y=46, scale=0.8, rotation=5, align="top_left"),
+    ])], mist))
+
     # Transitions: a busy bloom changing to one that is partly see-through (the outgoing one shows through it).
     from sprigcast.core.scene import Transition
 

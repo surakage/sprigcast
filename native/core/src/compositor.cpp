@@ -44,6 +44,8 @@ struct DrawConstants {
     float back_map[4];
     float p8[4];
     float corner_w[4];
+    float blur_more[4];
+    float blur_area[4];
 };
 static_assert(sizeof(DrawConstants) % 16 == 0, "constant buffers come in 16-byte steps");
 
@@ -645,6 +647,8 @@ struct Renderer {
         set4(k.p4, shape, fx.roundness, fx.stretch ? 1 : 0, fx.feather);
         set4(k.border4, fx.border_color[0], fx.border_color[1], fx.border_color[2], fx.border);
         set4(k.p5, mask_luma ? 1 : 0, blur, pixelate, fx.blackout);
+        set4(k.blur_more, fx.blur_kind, fx.blur_angle * 3.14159265358979323846 / 180.0, fx.blur_area[0], fx.blur_area[5]);
+        set4(k.blur_area, fx.blur_area[1], fx.blur_area[2], fx.blur_area[3], fx.blur_area[4]);
 
         // The Background filter: the person found on the card (segmenter.h), the room blurred or a picture.
         ID3D11ShaderResourceView *person = nullptr, *behind = nullptr;

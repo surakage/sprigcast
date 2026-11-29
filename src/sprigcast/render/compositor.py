@@ -83,6 +83,10 @@ uniform sampler2D mask;
 uniform bool mask_luma;     // the shape picture has no transparency: white keeps, black cuts
 uniform float blur;         // source pixels; 0 = off
 uniform float pixelate;     // source pixels per block; 0 = off
+uniform int blur_kind;      // 0 an even blur, 1 a smear along blur_angle, 2 frosted glass
+uniform float blur_angle;   // radians, counterclockwise from pointing right
+uniform vec4 blur_area;     // where blur or pixelate works: center xy, half size zw (shares of the picture)
+uniform vec2 blur_edge;     // x: 0 everywhere, 1 a box, 2 round, negative = everywhere but there; y: soft edge
 uniform int sil;            // drawing a halo behind the source: 0 no, 1 soft (shadow, glow), 2 hard (stroke)
 uniform vec4 sil_map;       // halo quad local -> the source's own local: xy scale, zw offset
 uniform vec4 uv_rect;       // the source's uv at its top-left (xy) and bottom-right (zw) corners
@@ -262,6 +266,15 @@ const float TAU = 6.28318531;
 vec4 blurred(vec2 st, vec2 r) {
     vec4 acc = vec4(0.0);
     float total = 0.0;
+    if (blur_kind == 1) {  // motion: the same 25 looks, in a line
+        vec2 along = vec2(cos(blur_angle), -sin(blur_angle)) * r;
+        for (int i = 0; i < 25; i++) {
+            vec4 c = src(clamp(st + along * (float(i) / 12.0 - 1.0), vec2(0.0), vec2(1.0)));
+            acc += premul ? c : vec4(c.rgb * c.a, c.a);
+        }
+        acc /= 25.0;
+        return premul ? acc : vec4(acc.rgb / max(acc.a, 0.0001), acc.a);
+    }
     for (int ring = 0; ring <= 2; ring++) {
         int n = ring == 0 ? 1 : 12;
         float w = ring == 0 ? 1.0 : (ring == 1 ? 0.8 : 0.45);
@@ -313,6 +326,25 @@ float hash(vec2 p) {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
+// A whole number from a canvas pixel, the same on every graphics card (frosted glass's grain).
+uint grain(vec2 p) {
+    uint h = uint(p.x) * 1664525u + uint(p.y) * 1013904223u + 374761393u;
+    h ^= h >> 15; h *= 2246822519u;
+    h ^= h >> 13; h *= 3266489917u;
+    return h ^ (h >> 16);
+}
+
+// How much of blur or pixelate this spot of the picture gets (1 = all of it).
+float blur_share(vec2 st) {
+    if (blur_edge.x == 0.0) {
+        return 1.0;
+    }
+    vec2 d = abs(st - blur_area.xy) / max(blur_area.zw, vec2(0.0001));
+    float out_by = abs(blur_edge.x) > 1.5 ? length(d) : max(d.x, d.y);
+    float inside = 1.0 - smoothstep(1.0 - max(blur_edge.y, 0.0001), 1.0, out_by);
+    return blur_edge.x < 0.0 ? 1.0 - inside : inside;
+}
+
 vec4 halo() {
     vec2 l = local * sil_map.xy + sil_map.zw;
     float a;
@@ -355,11 +387,35 @@ void main() {
     }
     vec2 st = wrap ? fract(uv + scroll) : uv;
     vec2 tpx = 1.0 / (planar > 0 ? plane_size : vec2(textureSize(tex, 0)));
-    if (pixelate > 0.0) {
+    vec2 plain_st = st;
+    float share = blur > 0.0 || pixelate > 0.0 ? blur_share(st) : 0.0;
+    if (pixelate > 0.0 && share > 0.0) {
         vec2 cell = tpx * pixelate;
         st = clamp((floor(st / cell) + 0.5) * cell, tpx * 0.5, 1.0 - tpx * 0.5);   // never wraps round the edge
     }
-    vec4 c = blur > 0.0 ? blurred(st, tpx * blur) : src(st);
+    vec4 c;
+    if (blur > 0.0 && share > 0.0) {
+        vec2 r = tpx * blur;
+        if (blur_kind == 2) {  // frosted glass: each canvas pixel looks a little way off, its own way
+            uint h = grain(gl_FragCoord.xy);
+            float turn = float(h & 0xFFFFu) / 65535.0 * TAU;
+            vec2 off = vec2(cos(turn), sin(turn)) * sqrt(float(h >> 16) / 65535.0);
+            c = blurred(clamp(st + off * r, vec2(0.0), vec2(1.0)), r * 0.35);
+        } else {
+            c = blurred(st, r);
+        }
+    } else {
+        c = src(st);
+    }
+    if (share > 0.0 && share < 1.0) {  // the area's soft edge: part plain, part blurred
+        vec4 plain = src(plain_st);
+        if (premul) {
+            c = mix(plain, c, share);
+        } else {
+            float a = mix(plain.a, c.a, share);
+            c = vec4(mix(plain.rgb * plain.a, c.rgb * c.a, share) / max(a, 0.0001), a);
+        }
+    }
     if (premul && c.a > 0.0) {
         c.rgb /= c.a;
     }
@@ -1645,6 +1701,10 @@ class Compositor:
         p["sharpen"].value = fx.sharpen
         p["blur"].value = fx.blur
         p["pixelate"].value = fx.pixelate
+        p["blur_kind"].value = int(fx.blur_kind)
+        p["blur_angle"].value = math.radians(fx.blur_angle)
+        p["blur_area"].value = tuple(fx.blur_area[1:5])
+        p["blur_edge"].value = (fx.blur_area[0], fx.blur_area[5])
         p["key_mode"].value = fx.key_mode
         p["key_color"].value = fx.key_color
         p["similarity"].value = fx.similarity

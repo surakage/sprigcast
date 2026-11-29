@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 48
+#define SC_INTERFACE_VERSION 49
 
 enum {
     SC_OK = 0,
@@ -188,6 +188,10 @@ typedef struct sc_effects {
     float tilt[3];         /* leaned, turned and rolled in depth (v48, the Tilt plugin): degrees (core/filters.py tilted) */
     float tilt_depth;      /* 0..100: how strong near and far look; 0 = no depth */
     float tilt_spin;       /* turns a second it keeps turning */
+    int blur_kind;         /* what `blur` does (v49): 0 an even blur, 1 a smear along blur_angle, 2 frosted glass */
+    float blur_angle;      /* degrees, counterclockwise from pointing right */
+    float blur_area[6];    /* where blur or pixelate works: shape (0 everywhere, 1 box, 2 round; negative = everywhere
+                              but there), center x, y, half width, half height, soft edge: shares of the picture */
 } sc_effects;
 
 /* The Background filter (segmenter.h): the room behind a person found by a small model on the graphics card. */

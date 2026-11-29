@@ -430,3 +430,64 @@ def test_filters_that_cannot_be_folded_leave_the_source_plain(monkeypatch, caplo
         fx = filters.video_effects([Filter(id="f1", kind="blur", name="Blur", settings={})])
         filters.video_effects([Filter(id="f1", kind="blur", name="Blur", settings={})])
     assert not fx.active and len([r for r in caplog.records if "drawn without them" in r.message]) == 1
+
+
+def test_mist_has_types_and_areas():
+    """Mist: Blur, Frosted, Motion and Pixelate, everywhere or inside / outside a box or a round area."""
+    from sprigcast.core.filters import fields_for, video_effects
+    from sprigcast.core.scene import Filter
+
+    def fx(**settings):
+        return video_effects([Filter(id="m", kind="blur", name="Mist", settings=settings)])
+
+    plain = fx()
+    assert plain.blur == 8.0 and plain.blur_kind == 0 and plain.blur_area[0] == 0  # as it always was
+    motion = fx(mode="motion", size=20, angle=45)
+    assert (motion.blur, motion.blur_kind, motion.blur_angle, motion.pixelate) == (20.0, 1, 45.0, 0.0)
+    assert fx(mode="frosted").blur_kind == 2
+    boxed = fx(mode="pixelate", size=12, area="box", area_x=30, area_y=40, area_width=20, area_height=10, area_edge=0)
+    assert boxed.pixelate == 12.0 and boxed.blur == 0.0
+    assert boxed.blur_area == (1.0, 0.3, 0.4, 0.1, 0.05, 0.0)
+    assert fx(area="round", side="outside").blur_area[0] == -2.0
+    rows = {f.key: f.show_when for f in fields_for("blur", {})}
+    assert rows["mode"] is None and rows["size"] is None and rows["area"] is None
+    assert rows["angle"] == ("mode", ("motion",))  # nothing more shows until it's asked for
+    assert all(rows[key] == ("area", ("box", "round"))
+               for key in ("side", "area_x", "area_y", "area_width", "area_height", "area_edge"))
+
+
+def test_mist_blurs_only_its_area():
+    """The compositor leaves the picture outside a hard box as it was, and changes it inside."""
+    import numpy as np
+    import pytest
+
+    from sprigcast.core.filters import VideoEffects
+    from sprigcast.core.scene import Canvas, Scene, SceneItem
+
+    try:
+        from sprigcast.render.compositor import Compositor
+
+        comp = Compositor()
+    except Exception as exc:  # noqa: BLE001 (no OpenGL here)
+        pytest.skip(f"no OpenGL: {exc}")
+    rng = np.random.default_rng(3)
+    pic = np.zeros((40, 64, 4), np.uint8)
+    pic[..., :3] = rng.integers(0, 255, (40, 64, 3))
+    pic[..., 3] = 255
+    comp.upload("a", pic, "RGBA", None)
+    canvas = Canvas(id="h", width=64, height=40)
+    scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left")])
+
+    def drawn(fx):
+        comp.effects = {"a": fx}
+        comp.render(canvas, scene, {"a": (64, 40)})
+        return np.frombuffer(comp.read("h"), dtype=np.uint8).reshape(40, 64, 4).astype(int)
+
+    plain = drawn(VideoEffects())
+    for kind in (0, 1, 2):
+        inside = drawn(VideoEffects(blur=6.0, blur_kind=kind, blur_area=(1.0, 0.25, 0.5, 0.25, 0.5, 0.0)))
+        assert np.abs(inside[:, 34:] - plain[:, 34:]).max() <= 1  # the right half untouched
+        assert np.abs(inside[:, :30] - plain[:, :30]).mean() > 10  # the left half softened
+    outside = drawn(VideoEffects(pixelate=8.0, blur_area=(-1.0, 0.25, 0.5, 0.25, 0.5, 0.0)))
+    assert np.abs(outside[:, :30] - plain[:, :30]).max() <= 1 and np.abs(outside[:, 34:] - plain[:, 34:]).mean() > 10
+    comp.release()
