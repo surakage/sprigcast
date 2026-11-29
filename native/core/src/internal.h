@@ -92,6 +92,16 @@ struct Target {
     int width = 0, height = 0;
 };
 
+// A picture drawn through an item's own shader (sc_shader_set), kept from frame to frame: `flat` is the source's
+// picture as plain premultiplied RGBA when it isn't that already, `out` what the shader made of it.
+struct Shaded {
+    Target flat, out;
+    double started = -1;   // the time it was first drawn (the shader's elapsed_time_start and friends)
+    double used = 0;       // steady clock: unused ones let go of their textures (trim_staging)
+    uint64_t frame = 0;    // the engine frame `out` was drawn in, and with what (see Compositor::frame)
+    uint64_t stamp = 0;
+};
+
 // A source drawn from a list of other sources' pictures (sc_source_draws): drawn into `target` when the list changes.
 struct Drawn {
     int width = 0, height = 0;
@@ -120,9 +130,22 @@ struct Compositor {
     std::map<std::pair<uint64_t, int>, double> spins;    // (source, run) -> when its barrel roll started
     std::map<std::pair<uint64_t, int>, double> moves;    // (source, run) -> when its move started (Move plugin)
     std::shared_ptr<const Snapshot> snapshot;
+    // Items' own shaders (the Prism plugin), made the first time one is drawn.
+    ComPtr<ID3D11Buffer> shade_constants;
+    ComPtr<ID3D11SamplerState> border;                   // past the picture's edge is see-through
+    std::unordered_map<uint64_t, ComPtr<ID3D11PixelShader>> shaders;
+    std::map<std::pair<uint64_t, uint64_t>, Shaded> shaded;  // (source, shader)
+    // The engine counts its frames here: a picture already drawn through its shader this frame (the same item
+    // on a second canvas) is used again. 0 (a device used on its own) = drawn each time.
+    uint64_t frame = 0;
 };
 
 HRESULT compile(const char *source, size_t size, const char *entry, const char *profile, ComPtr<ID3DBlob> &out);
+// An item's own pixel shader (sc_shader_set) compiled, kept by its text for the life of the process. Fails with
+// SC_ERR_SHADER and the compiler's first complaint.
+int compile_shader(const char *hlsl, size_t size, ComPtr<ID3DBlob> &out);
+// Compiled code as shader `id` on a device. Takes device.lock.
+int shader_set_code(sc_device &dev, uint64_t id, const void *code, size_t size);
 // Compiles every shader the engine draws with into compile()'s cache, ahead of the first frame that needs it
 // (sc_engine_create runs it on a thread of its own): compiling one on the frame thread held a frame 2.3 s on the
 // software renderer (CI start-up check, 2026-11-19), and slow PCs are not much quicker.

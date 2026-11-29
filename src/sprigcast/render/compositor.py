@@ -6,14 +6,16 @@ import dataclasses
 import logging
 import math
 import os
+import random
 import re
 import sys
 import time
+import zlib
 
 import moderngl
 import numpy as np
 
-from sprigcast.core import looks
+from sprigcast.core import looks, shader_files
 from sprigcast.core.filters import VideoEffects
 from sprigcast.core.looks import SHAPE_IDS
 from sprigcast.core.scene import Canvas, Scene, Transition, item_key
@@ -946,6 +948,14 @@ class Compositor:
         self.looks: dict[str, moderngl.Texture3D | None] = {}
         self.masks: dict[str, tuple[moderngl.Texture, bool] | None] = {}
         self.load_errors: dict[str, str] = {}  # key -> why it couldn't be loaded (shown in the Filters window)
+        # Items' own shaders (the Shader plugin): key ("look:<name>" or a path) -> (the shader read, (program,
+        # vertex array, shader) or None); and what each item's shader last made: item key -> (texture,
+        # framebuffer, what it was made from, premultiplied), plus ("flat", item key) for planar sources.
+        self._shaders: dict[str, tuple] = {}
+        self._shader_targets: dict = {}
+        self._shader_started: dict[str, float] = {}
+        self._shader_sampler = self.ctx.sampler(repeat_x=False, repeat_y=False, border_color=(0.0, 0.0, 0.0, 0.0),
+                                                filter=(moderngl.LINEAR, moderngl.LINEAR))
         # When each output-only target was last drawn: ("nv12" | "scaled", key) or ("canvas", "clean:<id>" | "shot:<id>").
         # prune() lets go of the ones nobody has drawn for a while (see prune).
         self._used: dict[tuple, float] = {}
@@ -1321,12 +1331,15 @@ class Compositor:
             if len(piece) > 5 and piece[5] is not None:
                 tex = self._item_still(piece[5], tex)
             fx = self.effects.get(fx_key, NO_EFFECTS)
+            shaded = self._shaded(fx_key, source_id, tex, part is not None, fx) if fx.shader else None
+            if shaded is not None:
+                tex = shaded[0]
             if fx.spin[0]:
                 quad = self._spun(fx_key, quad, fx.spin)
             if fx.move[4]:
                 quad = self._moving(fx_key, quad, fx.move)
             self.vbo.write(np.array(quad, dtype="f4").tobytes())
-            planar = None if part is not None else self.planar.get(source_id)
+            planar = None if part is not None or shaded is not None else self.planar.get(source_id)
             if planar is not None:
                 self.program["planar"].value = planar[0]
                 self.program["yuv"].value = planar[1]
@@ -1337,6 +1350,9 @@ class Compositor:
                 self._applied = None
             planar_on = planar is not None
             detail = None if part is not None else self.detail.get(source_id)
+            if shaded is not None and planar_on:  # the shader's pass drew the planar picture flat (see _shaded)
+                planar_on = False
+                self._applied = None
             if detail is not None:
                 fx = self._in_detail(fx, detail[0])
                 picture = detail[1]
@@ -1348,7 +1364,8 @@ class Compositor:
                 self.program["quad_size"].value = (math.hypot(x1 - x0, y1 - y0), math.hypot(x2 - x0, y2 - y0))
             if alpha != opacity:
                 self.program["opacity"].value = opacity = alpha
-            self.program["premul"].value = part is not None or source_id in self.premultiplied
+            self.program["premul"].value = (shaded[1] if shaded is not None
+                                            else part is not None or source_id in self.premultiplied)
             tex.use(location=0)
             if fx.halos:
                 self._draw_halos(fx, quad)
@@ -1356,6 +1373,147 @@ class Compositor:
             self.vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
         if opacity != 1.0:
             self.program["opacity"].value = 1.0
+
+    # A source's own shader (the Shader plugin) ------------------------------------------------------
+
+    def _shader_program(self, key: str):
+        """(program, vertex array, the shader read) for "look:<name>" or a file, or None with the reason in
+        load_errors. Made once per file change."""
+        shader, why = shader_files.load(key)
+        known = self._shaders.get(key)
+        if known is not None and known[0] is shader:
+            return known[1]
+        if known is not None and known[1] is not None:
+            known[1][0].release()
+        made = None
+        if shader is None:
+            self.load_errors[key] = why
+        else:
+            try:
+                program = self.ctx.program(vertex_shader=shader_files.GLSL_VERTEX,
+                                           fragment_shader=shader_files.glsl(shader))
+                made = (program, self.ctx.vertex_array(program, []), shader)
+                self.load_errors.pop(key, None)
+            except Exception as exc:  # noqa: BLE001 (the graphics driver's words on a shader it won't take)
+                first = next((line for line in str(exc).splitlines() if "error" in line.lower()), str(exc)[:200])
+                self.load_errors[key] = f"This shader uses something SprigCast can't read yet ({first.strip()[:160]})"
+                log.info("shader %s couldn't be used: %s", "look" if key.startswith("look:") else "file", exc)
+        self._shaders[key] = (shader, made)
+        return made
+
+    def _flat(self, key: str, source_id: str, tex, planar):
+        """A source's picture as one plain texture with premultiplied colours, for a shader to read: a planar
+        (YUV) picture's planes put together, a see-through picture's colours scaled by how solid they are (as
+        the Direct3D engine hands it over, so a shader gives the same picture on both)."""
+        size = planar[2] if planar is not None else tex.size
+        target = self._shader_targets.get(("flat", key))
+        if target is None or target[0].size != size:
+            if target is not None:
+                target[1].release()
+                target[0].release()
+            flat = self.ctx.texture(size, 4)
+            flat.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            target = self._shader_targets[("flat", key)] = (flat, self.ctx.framebuffer(color_attachments=[flat]))
+        p = self.program
+        was = p["canvas_size"].value, p["opacity"].value
+        target[1].use()
+        target[1].clear(0.0, 0.0, 0.0, 0.0)
+        self._blend()
+        p["canvas_size"].value = (float(size[0]), float(size[1]))
+        if planar is not None:
+            p["planar"].value, p["yuv"].value, p["plane_size"].value = planar
+        else:
+            p["planar"].value = 0
+        p["opacity"].value = 1.0
+        p["premul"].value = False
+        self._applied = None
+        self._apply_effects(NO_EFFECTS, size)
+        w, h = float(size[0]), float(size[1])
+        self.vbo.write(np.array([(0, 0, 0, 0), (w, 0, 1, 0), (0, h, 0, 1), (w, h, 1, 1)], dtype="f4").tobytes())
+        tex.use(location=0)
+        self.vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
+        p["canvas_size"].value, p["opacity"].value = was
+        p["planar"].value = 0
+        self._applied = None
+        return target[0]
+
+    def _shaded(self, key: str, source_id: str, tex, is_part: bool, fx: VideoEffects):
+        """(the picture after the item's own shader, whether its colours are premultiplied), or None when the
+        shader can't be used (the picture is then drawn as it is; load_errors says why). Made once per frame."""
+        made = self._shader_program(fx.shader)
+        if made is None:
+            return None
+        program, vao, shader = made
+        done = self._shader_targets.get(key)
+        stamp = (self.time, tex.glo, fx.shader, fx.shader_values)
+        if done is not None and done[2] == stamp:
+            return done[0], done[3]
+        back = self.ctx.fbo
+        try:
+            planar = None if is_part else self.planar.get(source_id)
+            premul = True
+            if planar is not None or not (is_part or source_id in self.premultiplied):
+                tex = self._flat(key, source_id, tex, planar)
+            size = tex.size
+            if done is None or done[0].size != size:
+                if done is not None:
+                    done[1].release()
+                    done[0].release()
+                out = self.ctx.texture(size, 4)
+                out.filter = (moderngl.LINEAR, moderngl.LINEAR)
+                out.repeat_x = out.repeat_y = False
+                done = (out, self.ctx.framebuffer(color_attachments=[out]))
+            done[1].use()
+            self.ctx.disable(moderngl.BLEND)
+            given = dict(fx.shader_values)
+            types = {p.name: p.type for p in shader.params}
+            usual = {p.name: p.default for p in shader.params}
+            started = self._shader_started.setdefault(key, self.time)
+            clock = time.localtime()
+            numbers = {
+                "elapsed_time": self.time, "uv_size": (float(size[0]), float(size[1])),
+                "uv_pixel_interval": (1.0 / size[0], 1.0 / size[1]), "uv_offset": (0.0, 0.0),
+                "uv_scale": (1.0, 1.0), "rand_f": random.random(),
+                "rand_instance_f": (zlib.crc32(key.encode()) % 10007) / 10007.0,
+                "rand_activation_f": (zlib.crc32(f"{key}{started}".encode()) % 10007) / 10007.0, "loops": 0,
+                "local_time": clock.tm_hour * 3600.0 + clock.tm_min * 60.0 + clock.tm_sec,
+                "elapsed_time_start": self.time - started, "elapsed_time_show": self.time - started,
+                "elapsed_time_active": self.time - started, "elapsed_time_enable": self.time - started,
+            }
+            for name, value in numbers.items():
+                slot = program.get(name, None)
+                if slot is not None:
+                    slot.value = value
+            for name, type_ in types.items():
+                slot = program.get(name, None)
+                if slot is None:
+                    continue  # the shader doesn't use it
+                value = given.get(name, ())
+                if len(value) != shader_files.SIZES[type_]:
+                    value = usual[name]  # nothing saved for it (or an older file's): the file's own number
+                whole = type_.startswith(("int", "bool"))
+                value = tuple(int(v) if whole else float(v) for v in value)
+                slot.value = (bool(value[0]) if type_ == "bool" else value[0]) if len(value) == 1 else value
+            image = program.get("image", None)
+            if image is not None:
+                image.value = 0
+            tex.use(location=0)
+            self._shader_sampler.use(location=0)  # past the picture's edge is see-through, not the far side
+            try:
+                vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
+            finally:
+                self._shader_sampler.clear(location=0)
+            self._shader_targets[key] = (done[0], done[1], stamp, premul)
+            return done[0], premul
+        except Exception:  # noqa: BLE001 (one item's shader must never end the drawing)
+            if key not in self.load_errors:
+                log.exception("An item's shader couldn't be drawn (%s); it is drawn without it", key)
+            self.load_errors[fx.shader] = "This shader couldn't be drawn on this graphics card."
+            self._shaders[fx.shader] = (shader, None)
+            return None
+        finally:
+            back.use()
+            self._blend()
 
     def _in_detail(self, fx: VideoEffects, detail: float) -> VideoEffects:
         """The filters of a sharp source drawn with `detail` pixels per layout pixel: blur and pixelate are
@@ -1544,9 +1702,25 @@ class Compositor:
         for mask in self.masks.values():
             if mask is not None:
                 mask[0].release()
+        for known in self._shaders.values():
+            if known[1] is not None:
+                known[1][0].release()
+        self._shaders.clear()
         self.looks.clear()
         self.masks.clear()
         self.load_errors.clear()
+
+    def _old_shader_targets(self, idle_s: float) -> int:
+        """Let go of what items' shaders made, for items not drawn for a while."""
+        gone = [key for key, made in self._shader_targets.items()
+                if isinstance(key, str) and self.time - made[2][0] > idle_s]
+        for key in gone:
+            for entry in (self._shader_targets.pop(key), self._shader_targets.pop(("flat", key), None)):
+                if entry is not None:
+                    entry[1].release()
+                    entry[0].release()
+            self._shader_started.pop(key, None)
+        return len(gone)
 
     def read(self, canvas_id: str) -> bytes:
         """Return the canvas as tightly packed RGBA rows, top row first. Waits for the card (screenshots and
@@ -1752,6 +1926,7 @@ class Compositor:
         their two read-back buffers each) of a recording, stream or preview that ended, and source
         record's clean copy of a canvas. They used to stay until SprigCast closed. Returns how many."""
         now = time.monotonic() if now is None else now
+        self._old_shader_targets(idle_s)
 
         def keep(kind, key) -> float:
             if kind == "transition":

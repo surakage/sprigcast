@@ -375,6 +375,63 @@ int main() {
     sc_snapshot bad_snap = {&bad, 1, items, 2, nullptr, 0};
     CHECK(sc_snapshot_set(d2, &bad_snap) == SC_ERR_ARGUMENT);
     CHECK(sc_canvas_render(c2, 12345, 0.0) == SC_OK);  // an unknown scene: see-through
+    {  // An item's own shader (the Prism plugin): its picture goes through the shader, then is drawn as ever.
+        static const char FLIP[] =
+            "cbuffer Numbers : register(b0) {\n"
+            "    float elapsed_time : packoffset(c0.x);\n"
+            "    float2 uv_size : packoffset(c1.x);\n"
+            "    float4 add : packoffset(c5);\n"
+            "};\n"
+            "Texture2D image : register(t0);\n"
+            "SamplerState sc_sampler : register(s0);\n"
+            "struct VertData { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
+            "float4 sc_main(VertData v) : SV_Target {\n"
+            "    float4 c = image.Sample(sc_sampler, v.uv);\n"
+            "    float right_size = uv_size.x == 8.0 && uv_size.y == 8.0 ? 1.0 : 0.0;\n"
+            "    return float4(saturate(1.0 - c.rgb + add.rgb), c.a) * right_size;\n"
+            "}\n";
+        CHECK(sc_shader_set(d2, 77, FLIP, static_cast<int>(sizeof FLIP - 1)) == SC_OK);
+        static const char BROKEN[] = "float4 sc_main() : SV_Target { return nothing_here; }";
+        CHECK(sc_shader_set(d2, 78, BROKEN, static_cast<int>(sizeof BROKEN - 1)) == SC_ERR_SHADER);
+        CHECK(std::string(sc_last_error()).find("error") != std::string::npos);
+        sc_effects fx = {};
+        fx.key_color[1] = 1.0f;
+        fx.similarity = 0.4f;
+        fx.smoothness = 0.08f;
+        fx.spill = 0.1f;
+        fx.luma[1] = 1.0f;
+        fx.gamma = fx.contrast = fx.saturation = fx.opacity = fx.lut_amount = 1.0f;
+        fx.tint[0] = fx.tint[1] = fx.tint[2] = 1.0f;
+        fx.shader = 77;
+        const float add[4] = {0.0f, 0.0f, -1.0f, 0.0f};  // the file's first own number: blue taken out again
+        std::memcpy(fx.shader_numbers, add, sizeof add);
+        sc_item shown = items[0];
+        shown.effects = 0;
+        sc_scene one = {7, 32, 16, 0, 1};
+        sc_snapshot shaded = {&one, 1, &shown, 1, &fx, 1};
+        CHECK(sc_snapshot_set(d2, &shaded) == SC_OK);
+        CHECK(sc_canvas_render(c2, 7, 0.0) == SC_OK);
+        std::vector<uint8_t> got(32 * 16 * 4);
+        CHECK(sc_canvas_read_bgra(c2, got.data(), 32 * 4) == SC_OK);
+        Pixel was_red = at(got, 32, 1, 1), was_white = at(got, 32, 6, 6), outside = at(got, 32, 30, 14);
+        std::printf("shader pixels: red -> %d,%d,%d,%d white -> %d,%d,%d,%d\n", was_red.r, was_red.g, was_red.b,
+                    was_red.a, was_white.r, was_white.g, was_white.b, was_white.a);
+        CHECK(close_to(was_red.r, 0) && close_to(was_red.g, 255) && close_to(was_red.b, 0) && was_red.a == 255);
+        CHECK(close_to(was_white.r, 0) && close_to(was_white.g, 0) && close_to(was_white.b, 0) && was_white.a == 255);
+        CHECK(outside.a == 0);
+        fx.shader = 78;  // a shader that never compiled: the picture is drawn as it is
+        CHECK(sc_snapshot_set(d2, &shaded) == SC_OK);
+        CHECK(sc_canvas_render(c2, 7, 0.0) == SC_OK);
+        CHECK(sc_canvas_read_bgra(c2, got.data(), 32 * 4) == SC_OK);
+        CHECK(at(got, 32, 1, 1).r == 255 && at(got, 32, 1, 1).g == 0);
+        fx.shader = 77;
+        CHECK(sc_shader_set(d2, 77, nullptr, 0) == SC_OK);  // forgotten: as it is again
+        CHECK(sc_snapshot_set(d2, &shaded) == SC_OK);
+        CHECK(sc_canvas_render(c2, 7, 0.0) == SC_OK);
+        CHECK(sc_canvas_read_bgra(c2, got.data(), 32 * 4) == SC_OK);
+        CHECK(at(got, 32, 1, 1).r == 255 && at(got, 32, 1, 1).g == 0);
+        CHECK(sc_snapshot_set(d2, &snap) == SC_OK);
+    }
     // Transitions: at the start a fade shows the outgoing scene exactly; at the end, the incoming one.
     sc_transition fade = {};
     fade.mode = SC_TRANSITION_FADE;

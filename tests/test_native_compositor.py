@@ -54,6 +54,30 @@ def test_looks_and_shape_pictures_are_listed():
     assert built.looks == {"look:warm"} and built.masks == {"m.png"}
 
 
+def test_an_items_shader_goes_into_the_snapshot_with_its_numbers():
+    import struct
+
+    from sprigcast.core import shader_files
+
+    shader, _why = shader_files.load("look:duotone")
+    numbers = shader_files.values(shader, {"u_mix_amount": 0.5})
+    scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="a"), SceneItem(source="c")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (8, 8))],
+                                  {"a": VideoEffects(shader="look:duotone", shader_values=numbers),
+                                   "c": VideoEffects(shader="look:rainbow"), "x": VideoEffects(shader="no-such-file")})
+    assert built.shaders == {"look:duotone", "look:rainbow"}
+    still, moving = built.struct.effects[0], built.struct.effects[1]
+    assert still.shader == sprigcore.key("shader:look:duotone") and not still.shader_live
+    assert moving.shader == sprigcore.key("shader:look:rainbow") and moving.shader_live  # it turns with the time
+    slots = bytes(still.shader_numbers)
+    assert len(slots) == sprigcore.SHADER_SLOTS * 16
+    names = [p.name for p in shader.params]
+    at = names.index("mix_amount") * 16
+    assert struct.unpack_from("<f", slots, at)[0] == 0.5
+    unreadable = native_snapshot.effects_struct(VideoEffects(shader="no-such-file"))
+    assert unreadable.shader == 0  # drawn as it is
+
+
 def test_keys_are_stable_and_never_zero():
     assert sprigcore.key("horizontal") == sprigcore.key("horizontal") != sprigcore.key("vertical")
     assert all(sprigcore.key(str(i)) for i in range(1000))
@@ -119,6 +143,27 @@ def test_native_nv12_is_what_todays_compositor_gives_encoders(device, shape, tmp
     if not nc.close_enough(stats):
         Image.fromarray(got, "L").save(tmp_path / f"{name}-native.png")
     assert nc.close_enough(stats), f"{name}: {stats} (native picture in {tmp_path})"
+
+
+@needs_engine
+def test_a_shader_file_the_card_wont_take_says_why_and_the_picture_is_drawn_as_it_is(device, tmp_path):
+    """The reader passes anything shaped like a shader; the graphics card's compiler has the last word."""
+    bad = tmp_path / "bad.shader"
+    bad.write_text("float4 mainImage(VertData v_in) : TARGET { return image.Sample(textureSampler, v_in.uv) * nothing; }")
+    pic = nc.picture(32, 32)
+    scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    resources = native_snapshot.Resources()
+    drawn = []
+    for fx in (VideoEffects(), VideoEffects(shader=str(bad))):
+        device.upload("a", pic, "RGBA", None)
+        built = native_snapshot.build([native_snapshot.SceneDraw("h", scene, (32, 32))], {"a": fx})
+        native_snapshot.hand_over(device, built, resources)
+        with sprigcore.Canvas(device, 32, 32) as canvas:
+            canvas.render("h", 0.0)
+            drawn.append(bytes(canvas.read_bgra()))
+    assert "can't read yet" in resources.load_errors[str(bad)] and "nothing" in resources.load_errors[str(bad)]
+    assert drawn[0] == drawn[1]
+    device.forget("a")
 
 
 @needs_engine

@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 46
+#define SC_INTERFACE_VERSION 47
 
 enum {
     SC_OK = 0,
@@ -143,6 +143,8 @@ typedef struct sc_halo {
 } sc_halo;
 
 #define SC_MAX_HALOS 4
+/* An item's own shader (the Prism plugin): how many of the file's own numbers it takes, 16 bytes each. */
+#define SC_SHADER_SLOTS 27
 
 /* core/filters.py VideoEffects, field for field. */
 typedef struct sc_effects {
@@ -180,6 +182,9 @@ typedef struct sc_effects {
     float move_seconds;    /* 0 = no move */
     int move_run;          /* each play has its own: the move is timed from the first frame that run is drawn */
     int move_easing;       /* core/filters.py MOVE_EASINGS */
+    uint64_t shader;       /* the picture goes through this shader first (v47): set with sc_shader_set; 0 = none */
+    int shader_live;       /* it reads the time or random numbers: its picture changes every frame */
+    uint8_t shader_numbers[SC_SHADER_SLOTS * 16];  /* the file's own settings, a slot each (core/shader_files.py) */
 } sc_effects;
 
 /* The Background filter (segmenter.h): the room behind a person found by a small model on the graphics card. */
@@ -246,6 +251,12 @@ SC_API int sc_source_draws(sc_device *device, uint64_t id, int width, int height
 SC_API int sc_look_set(sc_device *device, uint64_t id, const float *table, int n);
 /* A shape picture: RGBA. luma = 1 when it has no transparency (white keeps, black cuts). */
 SC_API int sc_mask_set(sc_device *device, uint64_t id, const uint8_t *rgba, int width, int height, int luma);
+/* An item's own pixel shader (the Prism plugin): HLSL as core/shader_files.py hlsl() writes it (entry sc_main, the
+ * picture in t0, one sampler in s0, numbers in b0: five slots the engine fills, then SC_SHADER_SLOTS of the
+ * file's own from sc_effects.shader_numbers). An item whose effects name it has its picture drawn through it
+ * first, at the picture's own size; its other filters then work on what comes out. size <= 0 forgets it.
+ * SC_ERR_SHADER when it doesn't compile: sc_last_error() holds the compiler's first complaint. */
+SC_API int sc_shader_set(sc_device *device, uint64_t id, const char *hlsl, int size);
 /* Replaces what the device draws. The engine copies it: the caller's arrays can go right away. */
 SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot);
 /* Draws the snapshot's scene `scene` onto the canvas (see-through where nothing is), sprigs first. `time` is
@@ -505,6 +516,9 @@ SC_API int sc_capture_feed_state(sc_capture_feed *feed, int *state, int *width, 
 SC_API void sc_capture_feed_destroy(sc_capture_feed *feed);
 SC_API int sc_engine_look_set(sc_engine *engine, uint64_t id, const float *table, int n);
 SC_API int sc_engine_mask_set(sc_engine *engine, uint64_t id, const uint8_t *rgba, int width, int height, int luma);
+/* As sc_shader_set. The shader is compiled here, in the caller's thread (so SC_ERR_SHADER comes back right
+ * away and no frame waits for a compile), and drawn with from the next frame on. */
+SC_API int sc_engine_shader_set(sc_engine *engine, uint64_t id, const char *hlsl, int size);
 SC_API int sc_engine_snapshot_set(sc_engine *engine, const sc_snapshot *snapshot);
 /* Shows canvas `canvas` in the window `hwnd` (an HWND), fitted inside it with bars of `background` (0xRRGGBB),
  * at most `max_fps` times a second (0 = every frame). The window must stay open until the preview is detached.
