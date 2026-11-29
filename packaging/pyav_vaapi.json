@@ -1,0 +1,7 @@
+{
+ "about": "PyAV with VA-API for the Linux download (pyav_vaapi.py, .github/workflows/pyav-vaapi.yml). build_unix.sh installs this wheel over PyPI's av on Linux and packs the libva fallback.",
+ "tag": "pyav-19.0.2-vaapi-r1",
+ "av": "19.0.2",
+ "wheel": {"name": "av-19.0.2-cp312-abi3-manylinux_2_28_x86_64.whl", "sha256": "2f77297a3fad81f7b1000076907b760fdbee90f66cc07b717b1aacd4a777dd50"},
+ "fallback": {"name": "libva-fallback-x86_64.tar.gz", "sha256": "81da8d90059eed2d024e5f9bdeb52042216641ac90e900fd06678209954e37a4"}
+}

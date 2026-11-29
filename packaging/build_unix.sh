@@ -37,6 +37,29 @@ uv pip install --python "$python" --break-system-packages -r "$build/requirement
 uv pip install --python "$python" --break-system-packages --no-deps "$root"
 site="$("$python" -c "import sprigcast, os; print(os.path.dirname(os.path.dirname(sprigcast.__file__)))")"
 
+# 2a. On Linux (x86_64), PyAV with VA-API in place of PyPI's (pyav_vaapi.json): AMD and Intel graphics cards encode
+#     H.264 and HEVC. Same av version, same codecs and licence plus the VA-API encoders (checked when it was built).
+#     libva itself stays the PC's own; its fallback copy is packed in step 4 for a PC without one.
+vaapi_fallback=""
+if [ "$system" = linux ] && [ "$arch" = x86_64 ] && [ -f "$here/pyav_vaapi.json" ]; then
+  read -r tag wheel wheel_sha fallback fallback_sha want_av < <("$python" - "$here/pyav_vaapi.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(d["tag"], d["wheel"]["name"], d["wheel"]["sha256"], d["fallback"]["name"], d["fallback"]["sha256"], d["av"])
+PY
+)
+  locked="$("$python" -c "import importlib.metadata as m; print(m.version('av'))")"
+  [ "$locked" = "$want_av" ] || { echo "uv.lock has av $locked but pyav_vaapi.json pins $want_av: build that version first" >&2; exit 1; }
+  base="https://github.com/surakage/sprigcast/releases/download/$tag"
+  mkdir -p "$build/vaapi"
+  curl -fsSL --retry 4 -o "$build/vaapi/$wheel" "$base/$wheel"
+  curl -fsSL --retry 4 -o "$build/vaapi/$fallback" "$base/$fallback"
+  (cd "$build/vaapi" && printf '%s  %s\n%s  %s\n' "$wheel_sha" "$wheel" "$fallback_sha" "$fallback" | sha256sum -c -)
+  uv pip install --python "$python" --break-system-packages --no-deps --reinstall "$build/vaapi/$wheel"
+  vaapi_fallback="$build/vaapi/$fallback"
+  echo "PyAV with VA-API: $tag"
+fi
+
 # 2b. The VST helper (native/vsthost, core/vst.py) in sprigcast/engine, where core/vst.py looks for it.
 cmake -S "$root/native/vsthost" -B "$build/vsthost" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$build/vsthost" --config Release --target SprigCastVst -j 4
@@ -91,10 +114,36 @@ if [ "$system" = linux ]; then
   app="$build/SprigCast"
   mkdir -p "$app"
   mv "$build/python" "$app/python"
+  if [ -n "$vaapi_fallback" ]; then
+    # libva, libva-drm and libdrm from the build image, used only on a PC that has none (the launcher checks).
+    mkdir -p "$app/lib"
+    tar -C "$app/lib" -xzf "$vaapi_fallback"
+    mv "$app/lib/libva-fallback" "$app/lib/va-fallback"
+  fi
   cat > "$app/SprigCast" <<'SH'
 #!/bin/sh
 # Starts SprigCast with the Python next to this file, wherever the folder was unpacked.
+#   SprigCast --python ARGS   runs that Python with ARGS instead (for checks: SprigCast --python -c "import av")
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+# Graphics-card encoding (VA-API) needs libva and libdrm. Most desktops have them; on one that doesn't, the copies
+# in lib/va-fallback are used. Never both: the PC's own libva must match its own graphics drivers.
+fallback="$here/lib/va-fallback"
+if [ -d "$fallback" ]; then
+  known="$( (/sbin/ldconfig -p || ldconfig -p) 2>/dev/null)"
+  has() {
+    case "$known" in *"$1"*) return 0 ;; esac
+    for d in /usr/lib64 /usr/lib /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu; do [ -e "$d/$1" ] && return 0; done
+    return 1
+  }
+  extra=""
+  has libva-drm.so.2 || extra="$fallback/va"
+  has libdrm.so.2 || extra="${extra:+$extra:}$fallback/drm"
+  [ -n "$extra" ] && export LD_LIBRARY_PATH="$extra${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+if [ "${1:-}" = "--python" ]; then
+  shift
+  exec "$here/python/bin/python3.12" "$@"
+fi
 # (its own path: SprigCast keeps its entry in the desktop's apps list pointing here)
 SPRIGCAST_LAUNCHER="$here/SprigCast" exec "$here/python/bin/python3.12" -m sprigcast.app.main "$@"
 SH
