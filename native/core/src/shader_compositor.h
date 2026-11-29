@@ -422,7 +422,7 @@ float4 ps_main(VOut i) : SV_Target {
     if (blur > 0.0 && share > 0.0) {
         float2 r = tpx * blur;
         if (blur_kind == 2) {  // frosted glass: each canvas pixel looks a little way off, its own way
-            uint h = grain(frag);
+            uint h = grain(i.pos.xy);  // rows from the top, as the Python engine's gl_FragCoord counts them
             float turn = float(h & 0xFFFFu) / 65535.0 * TAU;
             float2 off = float2(cos(turn), sin(turn)) * sqrt(float(h >> 16) / 65535.0);
             c = blurred(clamp(st + off * r, float2(0.0, 0.0), float2(1.0, 1.0)), r * 0.35);

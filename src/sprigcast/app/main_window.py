@@ -5862,8 +5862,9 @@ class MainWindow(QMainWindow):
         elif kind == "pngtuber":
             dialog = self._pngtuber_dialog(f"New {name}", defaults, None, primary="Add")
         else:
+            more = {"grab": form_grab} if form_grab is not None else {}  # only a leaf with a Preview card has one
             dialog = SettingsDialog(f"New {name}", defaults, defaults, self, cls=cls, collection=self.collection,
-                                    grab=form_grab)
+                                    **more)
         try:
             if not modal(dialog):
                 return
@@ -6835,8 +6836,9 @@ class MainWindow(QMainWindow):
             else:
                 if getattr(cls, "preview", False):
                     leaf_grab = self._draft_grab(config.kind)  # its live Preview card: a draft beside the leaf
+                more = {"grab": leaf_grab} if leaf_grab is not None else {}
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
-                                        collection=self.collection, grab=leaf_grab)
+                                        collection=self.collection, **more)
             try:
                 if not modal(dialog):
                     return False
