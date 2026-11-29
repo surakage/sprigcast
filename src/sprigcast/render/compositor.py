@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 NO_EFFECTS = VideoEffects()
 SHADER_TIMED_FRAMES = 5  # a file's shader is timed for this many frames after it is read
 SHADER_TOO_SLOW_S = 1.0  # one frame longer than this: the shader is switched off until its file changes
+SHADER_SLOW_AFTER_FIRST_S = 0.25  # its later timed frames (the first one also sets the shader up on the card)
 
 
 VERTEX_SHADER = """
@@ -1583,7 +1584,7 @@ class Compositor:
             if watch:
                 timed[1] += 1
                 took = time.perf_counter() - began
-                if took > SHADER_TOO_SLOW_S:
+                if took > (SHADER_TOO_SLOW_S if timed[1] == 1 else min(SHADER_TOO_SLOW_S, SHADER_SLOW_AFTER_FIRST_S)):
                     # A file with a very long loop per pixel held every frame, and the window with it, for 10 to
                     # 70 s (Dew's row 98, 2026-11-28): it is switched off until the file changes.
                     log.warning("a shader took %.1f s for one frame and was switched off", took)
