@@ -322,6 +322,7 @@ class Scene(BaseModel):
     folder: str | None = None  # shows and main parts: the SceneFolder it's listed under (just for tidiness)
     states: list[SprigState] = Field(default_factory=list)  # main parts only: looks to switch between in Live
     state: str | None = None  # main parts only: the current state's name; None shows the sprig as built
+    overlay: bool = True  # shows only: the garden's Overlay (SceneCollection.overlay) is drawn on top of this one
     items: list[SceneItem] = Field(default_factory=list)  # index 0 draws first (bottom)
 
 
@@ -349,6 +350,7 @@ class SceneFolder(BaseModel):
 PORTRAIT_TOP, PORTRAIT_BOTTOM = 0.12, 0.225
 CARD_ROW = 0.14  # a corner card's height, as a share of the canvas's short side (Stream timer, Now playing)
 PART_KIND = "scene"  # source kind that places a part inside another scene
+OVERLAY_SOURCE = "overlay~on~top"  # the Overlay's placement, only in the engine's copy (with_overlay)
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio")  # sounds: global, in no bloom, both shapes
 
 
@@ -617,6 +619,9 @@ class SceneCollection(BaseModel):
     transition_rules: list[TransitionRule] = Field(default_factory=list)  # first match wins, see transition_for
     audio: AudioSettings = Field(default_factory=AudioSettings)
     hotkeys: dict[str, str] = Field(default_factory=dict)  # action -> key combo, e.g. "scene:brb" -> "Ctrl+Alt+2"
+    # The Overlay: a sprig (its main part's id) drawn on top of every bloom, in its layout for that canvas.
+    # A bloom leaves it out with Scene.overlay = False. See with_overlay.
+    overlay: str | None = None
 
     @model_validator(mode="after")
     def _check_references(self) -> "SceneCollection":
@@ -655,6 +660,9 @@ class SceneCollection(BaseModel):
         for source in self.sources:  # "SFX & alerts" is just "SFX" now (a name you typed yourself stays)
             if source.kind == "app_audio" and source.name == "SFX & alerts" and source.settings.get("preset") == "sfx":
                 source.name = "SFX"
+        if self.overlay is not None and not any(
+                s.id == self.overlay and s.kind == "part" and s.shape_of is None for s in self.scenes):
+            self.overlay = None  # its sprig was removed
         # Rules for blooms that were deleted since are dropped quietly.
         self.transition_rules = [r for r in self.transition_rules
                                  if r.from_scene in scene_ids | {ANY} and r.to_scene in scene_ids | {ANY}]
@@ -1815,6 +1823,8 @@ class SceneCollection(BaseModel):
         for scene in self.scenes:
             scene.items = [i for i in scene.items if i.source not in placed]
         self.sources = [s for s in self.sources if s.id not in placed]
+        if self.overlay == self.main_part(part).id:
+            self.overlay = None  # it was the Overlay: there is none now
         shapes = self.shapes(part)
         before = {s.id: s.name for s in self.sources}
         self.scenes = [s for s in self.scenes if s not in shapes]
@@ -1852,6 +1862,34 @@ class SceneCollection(BaseModel):
     @classmethod
     def from_json(cls, text: str) -> "SceneCollection":
         return cls.model_validate_json(text)
+
+    def with_overlay(self) -> "SceneCollection":
+        """This garden as the engine draws it: the Overlay placed last (on top) in every bloom that keeps it.
+        Changes this copy (call it on a snapshot, never on the garden being edited or saved).
+
+        The Overlay rides along as a placed sprig of its own (OVERLAY_SOURCE), so everything a sprig does goes on
+        working: its layout per canvas, its Live states, its sources waking and sounding. A sprig laid out for
+        another canvas's size is fitted whole and centered."""
+        part = next((s for s in self.scenes if s.id == self.overlay and s.kind == "part" and s.shape_of is None),
+                    None) if self.overlay else None
+        if part is None or any(s.id == OVERLAY_SOURCE for s in self.sources):
+            return self
+        sizes = {c.id: (c.width, c.height) for c in self.canvases}
+        placed = False
+        for scene in self.scenes:
+            if scene.kind != "show" or not scene.overlay or scene.canvas not in sizes:
+                continue
+            (cw, ch), (pw, ph) = sizes[scene.canvas], sizes.get(self.shape_for(part, scene.canvas).canvas, (0, 0))
+            if pw <= 0 or ph <= 0:
+                continue
+            k = min(cw / pw, ch / ph)
+            scene.items.append(SceneItem(source=OVERLAY_SOURCE, x=(cw - pw * k) / 2, y=(ch - ph * k) / 2, scale=k,
+                                         align="top_left", locked=True))
+            placed = True
+        if placed:
+            self.sources.append(SourceConfig(id=OVERLAY_SOURCE, kind=PART_KIND, name="Overlay",
+                                             settings={"scene": part.id}))
+        return self
 
     def snapshot(self) -> "SceneCollection":
         """A full copy, independent of this one, made in pydantic's compiled code. model_copy(deep=True) walks
