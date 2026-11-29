@@ -1,17 +1,21 @@
 # SprigCast tester guide
 
-Thanks for testing SprigCast! It's a free, open-source streaming app for Windows that sends a horizontal and a
+Thanks for testing SprigCast! It's a free, open-source streaming app for Windows, Mac and Linux that sends a horizontal and a
 vertical picture at the same time, to as many places as you like. This is a test build, so things may break.
 When they do, your reports are what get them fixed.
 
 ## 1. Download and install
 
-1. Download **SprigCast-Setup-….exe** (for example SprigCast-Setup-0.4.0.exe) from the tester page,
-   https://sprigcast.slothbloom.com/test . It always has the newest test build.
-2. Run it. SprigCast isn't signed yet, so Windows will probably say **"Windows protected your PC"**. Click
-   **More info**, then **Run anyway**. (Your antivirus may ask too. That's the same reason.)
-3. Setup installs for your Windows account only. Leave **SprigCast Camera** ticked if you want to use SprigCast
-   as a camera in other apps (TikTok LIVE Studio, Discord, Zoom); Windows asks your permission once for it.
+1. Download SprigCast from the tester page, https://sprigcast.slothbloom.com/test . It always has the newest
+   test build. On Windows that's **SprigCast-Setup-….exe**.
+2. Run it. SprigCast is signed, so Windows shows who made it. Because SprigCast is new, Windows may still say
+   **"Windows protected your PC"** for a while. If it does, click **More info**, then **Run anyway**.
+3. Setup asks who to install for: **Just for me** (the usual choice) or **Everyone** on this PC. Leave
+   **SprigCast Camera** ticked if you want to use SprigCast as a camera in other apps (TikTok LIVE Studio,
+   Discord, Zoom). Windows asks your permission once for it.
+4. **Mac:** pick **Mac (Apple chip)** or **Mac (Intel)** to match your Mac, unzip it and drag SprigCast to
+   Applications. It's notarized by Apple, so it opens normally. You need macOS 14 Sonoma or newer.
+   **Linux:** unpack the .tar.gz and run **SprigCast** inside it.
 
 You need Windows 10 (version 1809 or newer) or Windows 11, 64-bit. Most graphics cards from the last ten years
 work.
