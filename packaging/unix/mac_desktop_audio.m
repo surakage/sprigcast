@@ -14,6 +14,7 @@
 
 #import <AudioToolbox/AudioToolbox.h>
 #import <CoreAudio/AudioHardware.h>
+#import <CoreAudio/AudioHardwareTapping.h>  // AudioHardwareCreateProcessTap / DestroyProcessTap (macOS 14.2 SDK)
 #import <CoreAudio/CATapDescription.h>
 #import <Foundation/Foundation.h>
 #include <errno.h>
