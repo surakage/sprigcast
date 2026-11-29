@@ -5,7 +5,7 @@ can't encode on Linux the way OBS lets them. The workflow builds the same FFmpeg
 with --enable-vaapi added, then the same PyAV against it. This file holds its two small steps:
 
     python pyav_vaapi.py patch <pyav-ffmpeg>/scripts/build-ffmpeg.py
-        adds --enable-vaapi to FFmpeg's configure line (nothing else changes)
+        adds --enable-vaapi (and --disable-xlib, as PyPI's build has no X11) to FFmpeg's configure line
     python pyav_vaapi.py check <pypi-codecs.json> <pyav version>
         run by the Python that has the new wheel: same av version, every codec PyPI's wheel has, the VA-API
         encoders, and the same licence as PyPI's FFmpeg
@@ -33,7 +33,12 @@ def patch(script: str) -> None:
         raise SystemExit(f"build-ffmpeg.py changed: expected one {ANCHOR} line to add --enable-vaapi after")
     line = next(l for l in text.splitlines() if ANCHOR in l)
     indent = line[: len(line) - len(line.lstrip())]
-    text = text.replace(line, f'{line}\n{indent}"--enable-vaapi" if plat == "Linux" else "--disable-vaapi",')
+    # --disable-xlib: libva-devel pulls libX11 into the image, and FFmpeg would then link libva-x11 and libX11,
+    # which PyPI's build doesn't (its image has no X11). VA-API reaches the card through DRM (/dev/dri) anyway.
+    text = text.replace(
+        line,
+        f'{line}\n{indent}"--enable-vaapi" if plat == "Linux" else "--disable-vaapi",\n{indent}"--disable-xlib",',
+    )
     open(script, "w", encoding="utf-8").write(text)
     print("added --enable-vaapi to FFmpeg's configure line")
 
