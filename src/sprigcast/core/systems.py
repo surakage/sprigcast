@@ -23,6 +23,19 @@ def is_linux() -> bool:
     return sys.platform.startswith("linux")
 
 
+def is_windows() -> bool:
+    return sys.platform == "win32"
+
+
+def on_windows(windows: str, elsewhere: str) -> str:
+    """The words for this system: Settings said "Windows" on Linux in five places (Ubuntu test PC, row 87)."""
+    return windows if is_windows() else elsewhere
+
+
+def default_device_label() -> str:
+    return on_windows("Default (follows Windows)", "Default (follows the system)")
+
+
 def is_mac() -> bool:
     return sys.platform == "darwin"
 

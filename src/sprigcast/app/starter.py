@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.core import systems
 from sprigcast.app import theme
 from sprigcast.core.device_makers import label as camera_label
 from sprigcast.core.edit import cover
@@ -381,7 +382,7 @@ class StarterDialog(QDialog):
         self.mic = QComboBox()
         self.mic.setStyleSheet(style)
         self.mic.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mic.addItem(tr("Default mic (follows Windows)"), "default")
+        self.mic.addItem(tr(systems.on_windows("Default mic (follows Windows)", "Default mic (follows the system)")), "default")
         for name in mics:
             self.mic.addItem(sound_label(name), name)
         self.mic.addItem(tr("No mic"), None)
@@ -536,7 +537,7 @@ class StarterDialog(QDialog):
         self.desktop.setStyleSheet(style)
         self.desktop.setFixedHeight(BOX_HEIGHT)
         self.desktop.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.desktop.addItem(tr("Default speakers (follows Windows)"), "default")
+        self.desktop.addItem(tr(systems.on_windows("Default speakers (follows Windows)", "Default speakers (follows the system)")), "default")
         for name in speakers:
             self.desktop.addItem(sound_label(name), name)
         self.desktop.addItem(tr("No desktop sound"), None)

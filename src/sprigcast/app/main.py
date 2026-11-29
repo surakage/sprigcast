@@ -395,6 +395,9 @@ def run() -> None:
         app.shutdown()
         del app
         app = QApplication(sys.argv)
+        # The app that went took SprigCast's desktop name with it: GNOME's "is ready" notice then said "python3"
+        # with a plain icon on a scaled screen (Ubuntu test PC, build 23, row 100).
+        linux_desktop.name_app()
         logging.info("small screen: SprigCast draws itself at %s of the screen's text size so its window fits "
                      "(QT_SCALE_FACTOR)", refit)
     app.setApplicationName("SprigCast")
@@ -406,6 +409,12 @@ def run() -> None:
     from sprigcast.app import settings_keeper
 
     settings_keeper.restore(config_dir())  # any setting gone missing comes back from the copy (see there)
+    from PySide6.QtCore import QSettings as _Settings
+
+    if not _Settings().value("setup/getting_started_done", False, type=bool):  # getting_started.DONE: a new profile
+        from sprigcast.output import keys
+
+        keys.start_saved_list()  # Linux, macOS: the password store isn't asked about keys nobody has saved (row 88)
     app.aboutToQuit.connect(lambda: settings_keeper.keep(config_dir()))
     from PySide6.QtCore import QTimer
 

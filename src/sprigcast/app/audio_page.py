@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.core import systems
 from sprigcast.app import theme
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.names import sound_name_is_ours
@@ -465,7 +466,7 @@ class AudioPage(QWidget):
     def _combo(self, source: SourceConfig, names: list[str]) -> QComboBox:
         combo = QComboBox()
         combo.addItem(tr("None"), NO_DEVICE)  # takes the sound away on Save (user 2026-11-20: no way to remove it)
-        combo.addItem(tr("Default (follows Windows)"), "default")
+        combo.addItem(tr(systems.default_device_label()), "default")
         for name in names:
             combo.addItem(nice_device_name(name), name)
         current = str(source.settings.get("device", "default"))
@@ -529,7 +530,7 @@ class AudioPage(QWidget):
         form.setHorizontalSpacing(18)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.listen_through = QComboBox()
-        self.listen_through.addItem(tr("Default (follows Windows)"), "")
+        self.listen_through.addItem(tr(systems.default_device_label()), "")
         for name in speakers:
             self.listen_through.addItem(nice_device_name(name), name)
         if audio.monitor_device and self.listen_through.findData(audio.monitor_device) < 0:
@@ -542,6 +543,8 @@ class AudioPage(QWidget):
         self.windows_ducking_off = QCheckBox(tr("Stop Windows turning other apps down when a mic opens"))
         self.windows_ducking_off.setChecked(audio.windows_ducking_off)
         box.addWidget(self.windows_ducking_off)
+        if not systems.is_windows():
+            self.windows_ducking_off.hide()  # Windows' own setting: nothing to stop elsewhere
         return group
 
     def _push(self) -> QWidget:
