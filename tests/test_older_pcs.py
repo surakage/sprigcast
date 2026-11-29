@@ -275,3 +275,67 @@ def test_a_light_pc_never_optimized_is_reminded(monkeypatch):
     assert lowend.light_unset()
     monkeypatch.setattr(lowend, "stored_tier", lambda: "light")
     assert lowend.light_unset() == []
+
+
+def test_windows_without_opengl_3_3_draws_on_the_cpu(monkeypatch, tmp_path):
+    """Intel HD 3000 or no graphics driver on Windows: Qt's Mesa (opengl32sw.dll, shipped with SprigCast) draws
+    the picture on the CPU instead of SprigCast refusing to start."""
+    from sprigcast.render import software_gl
+
+    mesa = tmp_path / "opengl32sw.dll"
+    mesa.write_bytes(b"x")
+    monkeypatch.setattr(software_gl, "dll_path", lambda: mesa)
+    monkeypatch.setattr(software_gl, "ACTIVE", False)
+    calls = []
+
+    class Ctx:
+        info = {"GL_VERSION": "4.5 (Core Profile) Mesa", "GL_RENDERER": "llvmpipe (LLVM 15.0.7, 256 bits)"}
+
+    def fake(**kwargs):
+        calls.append(kwargs)
+        if kwargs.get("libgl") == str(mesa):
+            return Ctx()
+        raise RuntimeError("cannot create context")
+
+    monkeypatch.setattr(compositor.moderngl, "create_standalone_context", fake)
+    monkeypatch.setattr(compositor, "RENDERER", "")
+    ctx = compositor.create_context()
+    assert isinstance(ctx, Ctx) and software_gl.ACTIVE and software_gl.library() == str(mesa)
+    assert calls[-1] == {"require": 330, "libgl": str(mesa)}
+    facts = lowend.PcFacts(8, 16, "libx264", renderer=compositor.RENDERER)
+    assert any("without OpenGL 3.3" in r and "CPU draws" in r for r in lowend.weak_reasons(facts))
+    assert lowend.tier(facts) == "light"
+
+
+def test_without_mesa_the_message_still_says_what_to_do(monkeypatch):
+    from sprigcast.render import software_gl
+
+    monkeypatch.setattr(software_gl, "dll_path", lambda: None)  # Linux and macOS: their own drivers say
+    monkeypatch.setattr(software_gl, "ACTIVE", False)
+
+    class Probe:
+        info = {"GL_VERSION": "3.1.0 - Build 9.17", "GL_RENDERER": "Intel(R) HD Graphics 3000"}
+
+        def release(self):
+            pass
+
+    def fake(**kwargs):
+        if kwargs.get("require") == 330:
+            raise RuntimeError("cannot create context")
+        return Probe()
+
+    monkeypatch.setattr(compositor.moderngl, "create_standalone_context", fake)
+    with pytest.raises(compositor.GraphicsError):
+        compositor.create_context()
+    assert not software_gl.ACTIVE and software_gl.library() == "opengl32"
+
+
+def test_too_slow_for_480p30_streams_on_ultrafast():
+    from sprigcast.app.lowend import BARE_PRESET
+
+    crawl = optimize.PcProfile(threads=2, memory_gb=4.0, codec="libx264", x264_ms_720=400.0)
+    t = optimize.pc_target(crawl)
+    assert t.step == (480, 30) and t.preset == BARE_PRESET and t.light
+    from sprigcast.output.recorder import X264_PRESETS
+
+    assert X264_PRESETS[BARE_PRESET] == "ultrafast"

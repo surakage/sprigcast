@@ -23,6 +23,7 @@ LIGHT_STREAM_KBPS = 4000
 LIGHT_RECORDING_KBPS = 8000
 LIGHT_PRESET = "p3"
 CPU_PRESET = "p2"  # x264 on the CPU: superfast, a third less work than veryfast
+BARE_PRESET = "p1"  # x264 ultrafast: a PC too slow for even 480p30 on superfast still streams (the bare minimum)
 
 
 OLDER_BROWSER_FPS = 24  # browser sources on an older PC: alerts and widgets still look smooth
@@ -193,7 +194,10 @@ def weak_reasons(facts: PcFacts) -> list[str]:
     if facts.codec == "libx264" and not cpu_encodes(facts):  # older AMD graphics: said by older_reasons
         reasons.append("no graphics-card encoder, so the CPU encodes")
     if software_drawing(facts.renderer):
-        reasons.append(f"no graphics driver, so the CPU draws the picture too ({software_drawing(facts.renderer)})")
+        from sprigcast.render import software_gl
+
+        what = "graphics without OpenGL 3.3" if software_gl.ACTIVE else "no graphics driver"  # Windows: Qt's Mesa
+        reasons.append(f"{what}, so the CPU draws the picture too ({software_drawing(facts.renderer)})")
     return reasons + older_reasons(facts)
 
 

@@ -192,7 +192,10 @@ def _check_graphics(p: PcProfile) -> str:
 
         p.extra["renderer"] = compositor.RENDERER
         if software_drawing(compositor.RENDERER):
-            return f"No graphics driver: the CPU draws the picture ({software_drawing(compositor.RENDERER)})"
+            from sprigcast.render import software_gl
+
+            what = "Graphics without OpenGL 3.3" if software_gl.ACTIVE else "No graphics driver"
+            return f"{what}: the CPU draws the picture ({software_drawing(compositor.RENDERER)})"
     except Exception:
         pass
     return found
@@ -541,7 +544,7 @@ def target(p: PcProfile, encodes: int = 1) -> Target:
 
 def pc_target(p: PcProfile, encodes: int = 1) -> Target:
     """What one PC can carry for `encodes` encodes at once (streams plus recordings)."""
-    from sprigcast.app.lowend import CPU_PRESET, LIGHT_PRESET
+    from sprigcast.app.lowend import BARE_PRESET, CPU_PRESET, LIGHT_PRESET
 
     weak = bool(p.weak_reasons)
     encodes = max(1, encodes)
@@ -561,7 +564,9 @@ def pc_target(p: PcProfile, encodes: int = 1) -> Target:
             continue
         if _cpu_cost(speed, step) * encodes <= budget:
             return Target(step, preset, weak or step[0] < 1080 or step[1] < 60)
-    return Target(LADDER[-1], CPU_PRESET, True)
+    # Too slow for even 480p30 on superfast: ultrafast, the lightest x264 has, so the bare minimum still streams
+    # (user, 2026-11-29: "the bare minimum to stream is possible"). Softer pictures, about half the CPU.
+    return Target(LADDER[-1], BARE_PRESET, True)
 
 
 def _size_text(size: tuple[int, int]) -> str:
