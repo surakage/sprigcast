@@ -343,7 +343,8 @@ def test_the_engines_frame_loop_draws_like_todays_compositor(case, tmp_path):
     with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
         for source_id, array, order, size in case.uploads:
             eng.upload(source_id, array, order, size, keep=True)
-        native_snapshot.hand_over(eng, native_snapshot.build(case.scenes, case.effects, case.parts),
+        native_snapshot.hand_over(eng, native_snapshot.build(case.scenes, case.effects, case.parts,
+                                                             clones=case.clones),
                                   native_snapshot.Resources())
         eng.set_canvas(0, *main.size)
         eng.show(0, main.key)
@@ -437,7 +438,8 @@ def test_the_engines_outputs_in_memory_are_the_picture(shape, tmp_path):
     with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
         for source_id, array, order, layout in case.uploads:
             eng.upload(source_id, array, order, layout, keep=True)
-        native_snapshot.hand_over(eng, native_snapshot.build(case.scenes, case.effects, case.parts),
+        native_snapshot.hand_over(eng, native_snapshot.build(case.scenes, case.effects, case.parts,
+                                                             clones=case.clones),
                                   native_snapshot.Resources())
         eng.set_canvas(0, *main.size)
         eng.show(0, main.key)
