@@ -1402,8 +1402,10 @@ class Compositor:
         return made
 
     def _flat(self, key: str, source_id: str, tex, planar):
-        """A planar (YUV) source's picture as one plain texture, for a shader to read."""
-        size = planar[2]
+        """A source's picture as one plain texture with premultiplied colours, for a shader to read: a planar
+        (YUV) picture's planes put together, a see-through picture's colours scaled by how solid they are (as
+        the Direct3D engine hands it over, so a shader gives the same picture on both)."""
+        size = planar[2] if planar is not None else tex.size
         target = self._shader_targets.get(("flat", key))
         if target is None or target[0].size != size:
             if target is not None:
@@ -1415,9 +1417,13 @@ class Compositor:
         p = self.program
         was = p["canvas_size"].value, p["opacity"].value
         target[1].use()
-        self.ctx.disable(moderngl.BLEND)
+        target[1].clear(0.0, 0.0, 0.0, 0.0)
+        self._blend()
         p["canvas_size"].value = (float(size[0]), float(size[1]))
-        p["planar"].value, p["yuv"].value, p["plane_size"].value = planar
+        if planar is not None:
+            p["planar"].value, p["yuv"].value, p["plane_size"].value = planar
+        else:
+            p["planar"].value = 0
         p["opacity"].value = 1.0
         p["premul"].value = False
         self._applied = None
@@ -1445,8 +1451,8 @@ class Compositor:
         back = self.ctx.fbo
         try:
             planar = None if is_part else self.planar.get(source_id)
-            premul = is_part or source_id in self.premultiplied or planar is not None
-            if planar is not None:
+            premul = True
+            if planar is not None or not (is_part or source_id in self.premultiplied):
                 tex = self._flat(key, source_id, tex, planar)
             size = tex.size
             if done is None or done[0].size != size:

@@ -446,6 +446,7 @@ def test_spares_past_their_time_are_freed_a_few_each_frame():
     comp._used, comp._spare, comp._spare_textures, comp._to_free = {}, [], [], []
     comp._previewed, comp._previewed_full = set(), set()
     comp.targets, comp.nv12_targets, comp.scaled_targets, comp.full_pbos = {}, {}, {}, {}
+    comp._shader_targets, comp._shader_started, comp.time = {}, {}, 0.0
     now = time.monotonic()
     comp._spare = [(Thing((1920, 1080)), now) for _ in range(10)]  # 8 MB each
     comp.prune(now=now + comp.SPARE_KEEP_S + 1)

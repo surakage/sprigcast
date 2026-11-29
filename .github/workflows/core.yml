@@ -20,7 +20,8 @@ on:
             "src/sprigcast/store/pngtuber.py", "tests/test_native_pngtuber.py",
             "src/sprigcast/sources/capture.py", "tests/test_native_screen_capture.py",
             "src/sprigcast/sources/camera.py", "tests/test_native_camera.py",
-            "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py"]
+            "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py",
+            "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**"]
   pull_request:
     paths: ["native/core/**", ".github/workflows/core.yml", "src/sprigcast/sprigcore.py", "src/sprigcast/render/**",
             "src/sprigcast/core/filters.py", "src/sprigcast/core/scene.py", "tests/test_sprigcore.py",
@@ -36,7 +37,8 @@ on:
             "src/sprigcast/store/pngtuber.py", "tests/test_native_pngtuber.py",
             "src/sprigcast/sources/capture.py", "tests/test_native_screen_capture.py",
             "src/sprigcast/sources/camera.py", "tests/test_native_camera.py",
-            "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py"]
+            "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py",
+            "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**"]
 
 jobs:
   build:

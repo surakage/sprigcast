@@ -25,7 +25,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 46  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 47  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -90,6 +90,9 @@ class Halo(ctypes.Structure):
                 ("radius", ctypes.c_float), ("offset", ctypes.c_float * 2), ("boost", ctypes.c_float)]
 
 
+SHADER_SLOTS = 27  # include/sprigcore.h SC_SHADER_SLOTS: a shader file's own numbers (core/shader_files.py)
+
+
 class Effects(ctypes.Structure):
     """core/filters.py VideoEffects as the engine takes it (include/sprigcore.h sc_effects)."""
 
@@ -110,6 +113,7 @@ class Effects(ctypes.Structure):
         ("bg_gamma", ctypes.c_float), ("bg_light", ctypes.c_float), ("bg_room_light", ctypes.c_float),
         ("move_from", ctypes.c_float * 4), ("move_seconds", ctypes.c_float), ("move_run", ctypes.c_int),
         ("move_easing", ctypes.c_int),
+        ("shader", ctypes.c_uint64), ("shader_live", ctypes.c_int), ("shader_numbers", ctypes.c_ubyte * (SHADER_SLOTS * 16)),
     ]
 
 
@@ -349,6 +353,7 @@ def _lib():
         "sc_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
         "sc_look_set": (c_int, [vp, ctypes.c_uint64, vp, c_int]),
         "sc_mask_set": (c_int, [vp, ctypes.c_uint64, vp, c_int, c_int, c_int]),
+        "sc_shader_set": (c_int, [vp, ctypes.c_uint64, ctypes.c_char_p, c_int]),
         "sc_background_info": (c_int, [ctypes.POINTER(BackgroundStatus)]),
         "sc_snapshot_set": (c_int, [vp, ctypes.POINTER(Snapshot)]),
         "sc_canvas_render": (c_int, [vp, ctypes.c_uint64, ctypes.c_double]),
@@ -389,6 +394,7 @@ def _lib():
         "sc_page_target_destroy": (None, [vp]),
         "sc_engine_look_set": (c_int, [vp, ctypes.c_uint64, vp, c_int]),
         "sc_engine_mask_set": (c_int, [vp, ctypes.c_uint64, vp, c_int, c_int, c_int]),
+        "sc_engine_shader_set": (c_int, [vp, ctypes.c_uint64, ctypes.c_char_p, c_int]),
         "sc_engine_snapshot_set": (c_int, [vp, ctypes.POINTER(Snapshot)]),
         "sc_engine_preview_attach": (c_int, [vp, c_int, vp, c_int, ctypes.c_uint32, ctypes.POINTER(c_int)]),
         "sc_engine_preview_detach": (c_int, [vp, c_int]),
@@ -755,6 +761,12 @@ class Device:
         data = np.ascontiguousarray(rgba, dtype=np.uint8)
         _check(_need().sc_mask_set(self.handle, key(name), data.ctypes.data, data.shape[1], data.shape[0], int(luma)))
 
+    def set_shader(self, name: str, hlsl: str | None) -> None:
+        """An item's own shader (core/shader_files.py hlsl()); None forgets it. NativeError with the compiler's
+        first complaint when the graphics card's compiler won't take it."""
+        text = (hlsl or "").encode("utf-8")
+        _check(_need().sc_shader_set(self.handle, key(name), text or None, len(text)))
+
     def set_snapshot(self, snapshot: Snapshot) -> None:
         """What to draw from now on (render/native_snapshot.py builds it). The engine keeps its own copy."""
         _check(_need().sc_snapshot_set(self.handle, ctypes.byref(snapshot)))
@@ -1087,6 +1099,10 @@ class Engine:
         data = np.ascontiguousarray(rgba, dtype=np.uint8)
         _check(_need().sc_engine_mask_set(self.handle, key(name), data.ctypes.data, data.shape[1], data.shape[0],
                                           int(luma)))
+
+    def set_shader(self, name: str, hlsl: str | None) -> None:
+        text = (hlsl or "").encode("utf-8")
+        _check(_need().sc_engine_shader_set(self.handle, key(name), text or None, len(text)))
 
     def set_snapshot(self, snapshot: Snapshot) -> None:
         _check(_need().sc_engine_snapshot_set(self.handle, ctypes.byref(snapshot)))

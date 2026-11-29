@@ -219,6 +219,11 @@ struct MaskData {
     bool luma = false;
 };
 
+// An item's own shader (sc_engine_shader_set), compiled: no code = forget it.
+struct ShaderData {
+    std::vector<uint8_t> code;
+};
+
 struct SnapData {
     std::vector<sc_scene> scenes;
     std::vector<sc_item> items;
@@ -548,6 +553,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, DrawList> draws;                // the newest list per source, not yet sent
     std::unordered_map<uint64_t, LookData> looks;
     std::unordered_map<uint64_t, MaskData> masks;
+    std::unordered_map<uint64_t, ShaderData> shaders;
     std::shared_ptr<const SnapData> snapshot;
     bool snapshot_new = false;
     std::vector<PreviewCfg> previews;
@@ -589,6 +595,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, ComPtr<ID3D11Texture2D>> capture_staging;  // sc_engine_capture_read's, under `frame`
     std::unordered_map<uint64_t, LookData> kept_looks;
     std::unordered_map<uint64_t, MaskData> kept_masks;
+    std::unordered_map<uint64_t, ShaderData> kept_shaders;
     std::shared_ptr<const SnapData> kept_snapshot;
     std::deque<int64_t> rebuild_times;
     uint64_t next_pool = 1;
@@ -709,6 +716,7 @@ void give_up(sc_engine &e, const std::string &why) {
     e.kept_draws.clear();
     e.kept_looks.clear();
     e.kept_masks.clear();
+    e.kept_shaders.clear();
     e.kept_snapshot.reset();
     e.dead.store(true);
     {
@@ -718,6 +726,7 @@ void give_up(sc_engine &e, const std::string &why) {
         e.spare.clear();
         e.looks.clear();
         e.masks.clear();
+        e.shaders.clear();
     }
     log_line(SC_LOG_ERROR, "engine: " + why + "; the engine has stopped (SprigCast's own engine takes over)");
     e.changed.notify_all();
@@ -761,6 +770,8 @@ bool build(sc_engine &e) {
         for (auto &[id, look] : e.kept_looks) check(sc_look_set(e.dev, id, look.table.data(), look.n));
         for (auto &[id, m] : e.kept_masks)
             check(sc_mask_set(e.dev, id, m.rgba.data(), m.width, m.height, m.luma ? 1 : 0));
+        for (auto &[id, made] : e.kept_shaders)
+            check(sc::shader_set_code(*e.dev, id, made.code.data(), made.code.size()));
         if (e.kept_snapshot) {
             sc_snapshot v = view_of(*e.kept_snapshot);
             check(sc_snapshot_set(e.dev, &v));
@@ -1416,6 +1427,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
     std::set<uint64_t> forgets;
     std::unordered_map<uint64_t, LookData> looks;
     std::unordered_map<uint64_t, MaskData> masks;
+    std::unordered_map<uint64_t, ShaderData> shaders;
     std::shared_ptr<const SnapData> snapshot;
     std::vector<PreviewCfg> previews;
     std::vector<std::pair<uint64_t, std::shared_ptr<void>>> medias;
@@ -1464,13 +1476,18 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         forgets.swap(e.forgets);
         looks.swap(e.looks);
         masks.swap(e.masks);
+        shaders.swap(e.shaders);
         if (e.snapshot_new) snapshot = e.snapshot;
         e.snapshot_new = false;
         previews = e.previews;
         detach_seen = e.detach_asked;
     }
 
-    if (!forgets.empty() || !looks.empty() || !masks.empty() || snapshot) all_changed = true;
+    if (!forgets.empty() || !looks.empty() || !masks.empty() || !shaders.empty() || snapshot) all_changed = true;
+    {  // a new frame: pictures drawn through an item's shader are made once in it (Compositor::frame)
+        std::lock_guard<std::mutex> lock(e.dev->lock);
+        ++e.dev->comp.frame;
+    }
     for (uint64_t id : forgets) {
         at(e, "letting a source go", id);
         e.kept_sources.erase(id);
@@ -1753,6 +1770,15 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         check(sc_mask_set(e.dev, id, m.rgba.data(), m.width, m.height, m.luma ? 1 : 0));
         e.kept_masks[id] = std::move(m);
     }
+    for (auto &[id, made] : shaders) {
+        if (made.code.empty()) {
+            check(sc_shader_set(e.dev, id, nullptr, 0));
+            e.kept_shaders.erase(id);
+        } else {
+            check(sc::shader_set_code(*e.dev, id, made.code.data(), made.code.size()));
+            e.kept_shaders[id] = std::move(made);
+        }
+    }
     at(e, "setting looks, masks and the blooms");
     if (snapshot) {
         sc_snapshot v = view_of(*snapshot);
@@ -1976,7 +2002,7 @@ bool idle(sc_engine &e) {
     std::lock_guard<std::mutex> lock(e.state);
     if (std::any_of(std::begin(e.canvases), std::end(e.canvases), [](const CanvasCfg &c) { return c.width > 0; }))
         return false;
-    return e.previews.empty() && e.uploads.empty() && e.forgets.empty() && e.looks.empty() && e.masks.empty() &&
+    return e.previews.empty() && e.uploads.empty() && e.forgets.empty() && e.looks.empty() && e.masks.empty() && e.shaders.empty() &&
            !e.snapshot_new && !e.fault && e.detach_done == e.detach_asked && e.capture_wants.empty();
 }
 
@@ -2559,6 +2585,24 @@ SC_API int sc_engine_mask_set(sc_engine *engine, uint64_t id, const uint8_t *rgb
         m.rgba.assign(rgba, rgba + static_cast<size_t>(width) * height * 4);
         std::lock_guard<std::mutex> lock(engine->state);
         engine->masks[id] = std::move(m);
+        return SC_OK;
+    });
+}
+
+SC_API int sc_engine_shader_set(sc_engine *engine, uint64_t id, const char *hlsl, int size) {
+    return engine_call(engine, "sc_engine_shader_set", [&]() -> int {
+        if (!id || size > (1 << 20) || (size > 0 && !hlsl))
+            return fail(SC_ERR_ARGUMENT, "sc_engine_shader_set: bad shader");
+        ShaderData made;
+        if (size > 0) {
+            ComPtr<ID3DBlob> code;
+            const int compiled = sc::compile_shader(hlsl, static_cast<size_t>(size), code);
+            if (compiled != SC_OK) return compiled;
+            const auto *bytes = static_cast<const uint8_t *>(code->GetBufferPointer());
+            made.code.assign(bytes, bytes + code->GetBufferSize());
+        }
+        std::lock_guard<std::mutex> lock(engine->state);
+        engine->shaders[id] = std::move(made);
         return SC_OK;
     });
 }

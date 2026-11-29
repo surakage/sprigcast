@@ -24,7 +24,8 @@ float4 mainImage(VertData v_in) : TARGET
         + image.Sample(textureSampler, uv + float2(0.0, px.y * 2.0))
         + image.Sample(textureSampler, uv - float2(0.0, px.y * 2.0));
     c.rgb = lerp(c.rgb, max(c.rgb, soft.rgb * 0.25), glow);
-    float line_at = sin(uv.y * uv_size.y * 3.14159);
+    float rows = min(uv_size.y / 3.0, 320.0);
+    float line_at = sin(uv.y * rows * 3.14159);
     c.rgb = c.rgb * (1.0 - lines * 0.5 * (1.0 - line_at * line_at));
     float2 d = uv - 0.5;
     c.rgb = c.rgb * saturate(1.0 - dot(d, d) * corners * 2.0);

@@ -43,7 +43,7 @@ SLOTS = {
     "elapsed_time_active": (4, 0), "elapsed_time_enable": (4, 1),
 }
 FIRST_USER = 5
-MAX_PARAMS = 59  # 64 slots in all
+MAX_PARAMS = 27  # 32 slots in all (sprigcore.h SC_SHADER_SLOTS)
 
 SIZES = {"float": 1, "int": 1, "bool": 1, "float2": 2, "float3": 3, "float4": 4, "int2": 2, "int3": 3, "int4": 4}
 
@@ -472,6 +472,14 @@ def values(shader: Shader, settings: dict[str, Any]) -> tuple[tuple[str, tuple[f
                 numbers.append(float(base[key]))
         out.append((p.name, tuple(numbers)))
     return tuple(out)
+
+
+_LIVE = re.compile(r"\b(?:elapsed_time\w*|rand_f|local_time)\b")
+
+
+def live(shader: Shader) -> bool:
+    """True when its picture changes by itself from frame to frame: it reads the time or a new random number."""
+    return bool(_LIVE.search(shader.body))
 
 
 def slots(shader: Shader, numbers: tuple[tuple[str, tuple[float, ...]], ...]) -> bytes:

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from sprigcast import sprigcore
-from sprigcast.core import looks
+from sprigcast.core import looks, shader_files
 from sprigcast.core.filters import VideoEffects
 from sprigcast.core.scene import ALIGNS, BOUNDS, Scene, SceneItem, item_key
 
@@ -45,6 +45,7 @@ class Built:
     looks: set[str] = field(default_factory=set)   # looks and shape pictures its effects use
     masks: set[str] = field(default_factory=set)
     backdrops: set[str] = field(default_factory=set)  # the Background filter's pictures
+    shaders: set[str] = field(default_factory=set)    # items' own shaders (the Prism plugin)
 
 
 def _floats(target, values) -> None:
@@ -55,6 +56,9 @@ def _floats(target, values) -> None:
 def backdrop_name(path: str) -> str:
     """The id a Background filter's picture is loaded under (apart from the same file used as a shape)."""
     return "backdrop:" + path
+
+
+SHADER = "shader:"  # the id a shader is loaded under: this and its look's name or file
 
 
 def effects_struct(fx: VideoEffects) -> sprigcore.Effects:
@@ -82,6 +86,13 @@ def effects_struct(fx: VideoEffects) -> sprigcore.Effects:
     e.bg_gamma, e.bg_light, e.bg_room_light = fx.bg_gamma, fx.bg_light, fx.bg_room_light
     _floats(e.move_from, fx.move[:4])
     e.move_seconds, e.move_run, e.move_easing = float(fx.move[4]), int(fx.move[5]), int(fx.move[6])
+    if fx.shader:
+        shader, _why = shader_files.load(fx.shader)
+        if shader is not None:  # one that can't be read is left out: the picture is drawn as it is
+            e.shader = sprigcore.key(SHADER + fx.shader)
+            e.shader_live = int(shader_files.live(shader))
+            numbers = shader_files.slots(shader, fx.shader_values)[: ctypes.sizeof(e.shader_numbers)]
+            ctypes.memmove(e.shader_numbers, numbers, len(numbers))
     halos = fx.halos[: sprigcore.MAX_HALOS]
     e.halo_count = len(halos)
     for i, h in enumerate(halos):
@@ -120,7 +131,7 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
     parts = parts or {}
     holds = holds or {}
     entries, items, fx_list, fx_index = [], [], [], {}
-    used_looks, used_masks, used_backdrops = set(), set(), set()
+    used_looks, used_masks, used_backdrops, used_shaders = set(), set(), set(), set()
     for draw in scenes:
         first = len(items)
         for item in draw.scene.items:
@@ -141,6 +152,8 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
                         used_masks.add(fx.mask)
                     if fx.bg_mode and fx.bg_picture:
                         used_backdrops.add(fx.bg_picture)
+                    if fx.shader:
+                        used_shaders.add(fx.shader)
             fade = draw.fades.get(item.source, 1.0) if draw.fades else 1.0
             held = holds.get(item_key(draw.scene.id, item.source)) if holds else None
             if held is not None:
@@ -155,7 +168,7 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
     item_arr = (sprigcore.Item * max(1, len(items)))(*items)
     fx_arr = (sprigcore.Effects * max(1, len(fx_list)))(*fx_list)
     struct = sprigcore.Snapshot(scene_arr, len(entries), item_arr, len(items), fx_arr, len(fx_list))
-    return Built(struct, [scene_arr, item_arr, fx_arr], used_looks, used_masks, used_backdrops)
+    return Built(struct, [scene_arr, item_arr, fx_arr], used_looks, used_masks, used_backdrops, used_shaders)
 
 
 class Resources:
@@ -165,6 +178,7 @@ class Resources:
     def __init__(self):
         self.loaded: set[str] = set()
         self.load_errors: dict[str, str] = {}
+        self.shaders: dict[str, object] = {}  # look or file -> the shader read from it that the device has
 
     def ensure(self, device: sprigcore.Device, built: Built) -> None:
         for name in built.looks - self.loaded:
@@ -203,8 +217,29 @@ class Resources:
                 continue
             rgba.thumbnail((1920, 1920))
             device.set_mask(name, np.asarray(rgba, dtype=np.uint8), False)
+        for name in built.shaders:
+            shader, why = shader_files.load(name)
+            if name in self.shaders and self.shaders[name] is shader:
+                continue  # the device has it as the file is now
+            self.shaders[name] = shader
+            try:
+                if shader is None:
+                    self.load_errors[name] = why
+                    device.set_shader(SHADER + name, None)
+                    continue
+                device.set_shader(SHADER + name, shader_files.hlsl(shader))
+                self.load_errors.pop(name, None)
+            except sprigcore.NativeError as exc:
+                said = str(exc).split("shader: ", 1)[-1].strip()[:160]
+                self.load_errors[name] = f"This shader uses something SprigCast can't read yet ({said})"
+                log.info("shader %s couldn't be used: %s", "look" if name.startswith("look:") else "file", exc)
+                try:
+                    device.set_shader(SHADER + name, None)  # an older reading of the file isn't drawn in its place
+                except sprigcore.NativeError:
+                    pass
 
     def forget(self) -> None:
+        self.shaders.clear()
         self.loaded.clear()
         self.load_errors.clear()
 

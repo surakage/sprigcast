@@ -183,6 +183,19 @@ struct Piece {
     int size_w = 0, size_h = 0;   // the size the item is laid out with
 };
 
+void set_compositor_state(sc_device &dev);  // below: what every piece is drawn with
+
+// A number 0 <= x < 1 out of some bits (the shaders' rand_instance_f and rand_activation_f).
+float share_of(uint64_t bits) {
+    bits ^= bits >> 33;
+    bits *= 0xFF51AFD7ED558CCDull;
+    bits ^= bits >> 33;
+    return static_cast<float>(bits % 10007) / 10007.0f;
+}
+
+constexpr int SHADER_FIRST_OWN = 5;  // core/shader_files.py FIRST_USER: the slots before it are the engine's
+constexpr size_t SHADER_BYTES = (SHADER_FIRST_OWN + SC_SHADER_SLOTS) * 16;
+
 struct Renderer {
     sc_device &dev;
     const Snapshot &snap;
@@ -193,6 +206,7 @@ struct Renderer {
     ID3D11RenderTargetView *target = nullptr;
     int target_w = 0, target_h = 0;
     std::vector<uint64_t> through;  // the sprigs being drawn straight onto the target right now (see laid_over)
+    bool shading = false;  // inside shade(): the picture going in is drawn plain
 
     // The sprig this item shows, when it only lays that sprig over the whole target as it is: the same size, at
     // 0, 0, nothing cut, turned, faded or filtered. Its items are then drawn straight onto the target, which
@@ -359,11 +373,158 @@ struct Renderer {
         return ok;
     }
 
+    // What an item's own shader needs besides the shader: made the first time one is drawn.
+    bool shading_ready() {
+        auto &comp = dev.comp;
+        if (comp.border) return true;
+        D3D11_BUFFER_DESC cb = {};
+        cb.ByteWidth = static_cast<UINT>(SHADER_BYTES);
+        cb.Usage = D3D11_USAGE_DYNAMIC;
+        cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        ComPtr<ID3D11Buffer> numbers;
+        if (FAILED(dev.device->CreateBuffer(&cb, nullptr, &numbers))) return false;
+        D3D11_SAMPLER_DESC sd = {};
+        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
+        sd.MaxLOD = D3D11_FLOAT32_MAX;
+        ComPtr<ID3D11SamplerState> border;
+        if (FAILED(dev.device->CreateSamplerState(&sd, &border))) return false;
+        comp.shade_constants = numbers;
+        comp.border = border;  // last: it says the rest is ready
+        return true;
+    }
+
+    // The item's picture after its own shader (sc_shader_set, the Prism plugin), as a piece to draw in its place:
+    // the picture is drawn plain (premultiplied RGBA at its own size) when it isn't that already, then through the
+    // shader into a picture of the same size, and this renderer's target and drawing state are set again. False
+    // (the picture is drawn as it is) when the shader isn't there or the card refuses a texture.
+    // render/compositor.py _shaded does the same.
+    bool shade(uint64_t source, const Piece &p, const sc_effects &fx, Piece &out) {
+        auto &comp = dev.comp;
+        if (shading || !p.view) return false;
+        auto shader = comp.shaders.find(fx.shader);
+        if (shader == comp.shaders.end() || !dev.vs || !shading_ready()) return false;
+        const int w = p.planar ? p.pic_w : p.tex_w, h = p.planar ? p.pic_h : p.tex_h;
+        if (w < 1 || h < 1) return false;
+        if (comp.shaded.size() > 256) comp.shaded.clear();
+        Shaded &s = comp.shaded[std::make_pair(source, fx.shader)];
+        if (s.started < 0) s.started = time;
+        s.used = steady_s();
+
+        uint64_t stamp = 1469598103934665603ull;  // FNV-1a over what the picture is made from
+        const auto mix = [&stamp](const void *data, size_t size) {
+            const auto *bytes = static_cast<const uint8_t *>(data);
+            for (size_t i = 0; i < size; ++i) stamp = (stamp ^ bytes[i]) * 1099511628211ull;
+        };
+        mix(fx.shader_numbers, sizeof fx.shader_numbers);
+        mix(&time, sizeof time);
+        mix(&p.view, sizeof p.view);
+
+        out = Piece{};
+        out.tex_w = w;
+        out.tex_h = h;
+        out.premul = true;
+        out.detail = p.detail;
+        out.size_w = p.size_w;
+        out.size_h = p.size_h;
+        if (comp.frame && s.frame == comp.frame && s.stamp == stamp && s.out.view && s.out.width == w &&
+            s.out.height == h) {
+            out.view = s.out.view.Get();  // drawn already this frame (the same item on another canvas)
+            return true;
+        }
+
+        const bool plain = !p.planar && p.swizzle == 0 && p.premul;
+        if (!plain && (s.flat.width != w || s.flat.height != h) &&
+            make_target(dev.device.Get(), w, h, s.flat) != SC_OK)
+            return false;
+        if ((s.out.width != w || s.out.height != h) && make_target(dev.device.Get(), w, h, s.out) != SC_OK)
+            return false;
+
+        ID3D11RenderTargetView *was = target;
+        const int was_w = target_w, was_h = target_h;
+        ID3D11ShaderResourceView *none[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+        c->PSSetShaderResources(0, 5, none);  // `out` may be what the last piece was drawn from
+        ID3D11ShaderResourceView *picture = p.view;
+        if (!plain) {
+            const float clear[4] = {0, 0, 0, 0};
+            c->ClearRenderTargetView(s.flat.target.Get(), clear);
+            bind_target(s.flat.target.Get(), w, h);
+            Corner q[4] = {{0, 0, 0, 0}, {double(w), 0, 1, 0}, {0, double(h), 0, 1}, {double(w), double(h), 1, 1}};
+            Piece whole = p;
+            whole.detail = 0;
+            shading = true;
+            draw_piece(0, 1.0, whole, q, no_effects(), w, h);
+            shading = false;
+            c->PSSetShaderResources(0, 5, none);
+            picture = s.flat.view.Get();
+        }
+
+        // The numbers: the engine's own in the first slots (core/shader_files.py SLOTS), then the file's.
+        uint8_t numbers[SHADER_BYTES] = {};
+        const float since = static_cast<float>(time - s.started);
+        SYSTEMTIME clock;
+        GetLocalTime(&clock);
+        uint64_t start_bits = 0;
+        std::memcpy(&start_bits, &s.started, sizeof start_bits);
+        const uint64_t who = source * 0x9E3779B97F4A7C15ull ^ fx.shader;
+        const float engine_own[SHADER_FIRST_OWN][4] = {
+            {static_cast<float>(time), share_of(stamp), share_of(who),
+             share_of(who ^ start_bits)},
+            {static_cast<float>(w), static_cast<float>(h), 1.0f / w, 1.0f / h},
+            {0, 0, 1, 1},
+            {clock.wHour * 3600.0f + clock.wMinute * 60.0f + clock.wSecond, 0 /* loops: the int 0 */, since, since},
+            {since, since, 0, 0},
+        };
+        std::memcpy(numbers, engine_own, sizeof engine_own);
+        std::memcpy(numbers + sizeof engine_own, fx.shader_numbers, sizeof fx.shader_numbers);
+        const float whole_target[8] = {-1, 1, 2, -2, 1, 0, 0, 0};  // the plain drawing's rect (shader_draw.h)
+
+        bool drawn = false;
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        if (SUCCEEDED(c->Map(comp.shade_constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+            std::memcpy(mapped.pData, numbers, sizeof numbers);
+            c->Unmap(comp.shade_constants.Get(), 0);
+            if (SUCCEEDED(c->Map(dev.constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+                std::memcpy(mapped.pData, whole_target, sizeof whole_target);
+                c->Unmap(dev.constants.Get(), 0);
+                bind_target(s.out.target.Get(), w, h);
+                c->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+                ID3D11Buffer *corners[] = {dev.constants.Get()};
+                ID3D11Buffer *own[] = {comp.shade_constants.Get()};
+                ID3D11SamplerState *samplers[] = {comp.border.Get()};
+                c->VSSetShader(dev.vs.Get(), nullptr, 0);
+                c->VSSetConstantBuffers(0, 1, corners);
+                c->PSSetShader(shader->second.Get(), nullptr, 0);
+                c->PSSetConstantBuffers(0, 1, own);
+                c->PSSetSamplers(0, 1, samplers);
+                c->PSSetShaderResources(0, 1, &picture);
+                c->Draw(4, 0);
+                c->PSSetShaderResources(0, 5, none);
+                drawn = true;
+            }
+        }
+        set_compositor_state(dev);
+        if (was) {
+            bind_target(was, was_w, was_h);
+        } else {
+            c->OMSetRenderTargets(0, nullptr, nullptr);
+            target = nullptr;
+        }
+        if (!drawn) return false;
+        s.frame = comp.frame;
+        s.stamp = stamp;
+        out.view = s.out.view.Get();
+        return true;
+    }
+
     // A picture drawn into the quad `q` (canvas pixels and its u, v) with its filters: a scene's item, or a piece of
     // a Move.
-    void draw_piece(uint64_t source, double fade, const Piece &p, Corner (&q)[4], const sc_effects &fx,
+    void draw_piece(uint64_t source, double fade, const Piece &given, Corner (&q)[4], const sc_effects &fx,
                     int canvas_w, int canvas_h) {
         auto &comp = dev.comp;
+        Piece made;
+        const Piece &p = (fx.shader && shade(source, given, fx, made)) ? made : given;
 
         if (fx.spin_turns != 0.0f) {  // a barrel roll: eases in and out and lands where it began
             if (comp.spins.size() > 64) comp.spins.clear();
@@ -716,6 +877,9 @@ void sc::trim_staging(sc_device &dev, double now, double idle_s) {
         for (auto &t : s.nv12_staging) t.Reset();
         s.up_next = s.nv12_next = 0;
     }
+    // Pictures drawn through a shader that no item has shown for a while: two whole pictures each.
+    for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)
+        it = now - it->second.used >= idle_s ? dev.comp.shaded.erase(it) : std::next(it);
 }
 
 int sc::upload_bytes(const sc_upload &how, size_t &bytes) {
@@ -729,6 +893,46 @@ int sc::upload_bytes(const sc_upload &how, size_t &bytes) {
     if (planar && (w % 2 || h < 3)) return fail(SC_ERR_ARGUMENT, "Upload: bad planar size");
     if (fmt == SC_FMT_NV12 && (h % 3 || (h / 3) % 2)) return fail(SC_ERR_ARGUMENT, "Upload: bad NV12 size");
     bytes = static_cast<size_t>(h - 1) * stride + static_cast<size_t>(w) * bpp;
+    return SC_OK;
+}
+
+int sc::compile_shader(const char *hlsl, size_t size, ComPtr<ID3DBlob> &out) {
+    static std::mutex cache_lock;
+    static std::map<std::string, ComPtr<ID3DBlob>> cache;
+    const std::string text(hlsl, size);
+    {
+        std::lock_guard<std::mutex> lock(cache_lock);
+        auto found = cache.find(text);
+        if (found != cache.end()) {
+            out = found->second;
+            return SC_OK;
+        }
+    }
+    ComPtr<ID3DBlob> code, errors;
+    const HRESULT hr = D3DCompile(text.data(), text.size(), "shader", nullptr, nullptr, "sc_main", "ps_4_0",
+                                  D3DCOMPILE_OPTIMIZATION_LEVEL1, 0, code.GetAddressOf(), errors.GetAddressOf());
+    if (FAILED(hr) || !code) {
+        std::string said = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()),
+                                                errors->GetBufferSize()) : std::string("no message");
+        size_t from = said.find("error");
+        if (from == std::string::npos) from = 0;
+        said = said.substr(from, said.find_first_of("\r\n", from) - from).substr(0, 200);
+        while (!said.empty() && said.back() == '\0') said.pop_back();
+        return fail(SC_ERR_SHADER, "shader: " + said);
+    }
+    std::lock_guard<std::mutex> lock(cache_lock);
+    if (cache.size() >= 64) cache.clear();  // someone trying file after file: the newest are what's shown
+    cache[text] = code;
+    out = code;
+    return SC_OK;
+}
+
+int sc::shader_set_code(sc_device &dev, uint64_t id, const void *code, size_t size) {
+    std::lock_guard<std::mutex> lock(dev.lock);
+    ComPtr<ID3D11PixelShader> made;
+    const HRESULT hr = dev.device->CreatePixelShader(code, size, nullptr, &made);
+    if (FAILED(hr)) return fail_hr(SC_ERR_DEVICE, "CreatePixelShader (an item's shader)", hr);
+    dev.comp.shaders[id] = made;
     return SC_OK;
 }
 
@@ -865,7 +1069,7 @@ bool still_walk(const Snapshot &snap, uint64_t scene_id, const std::unordered_se
             const sc_effects &fx = snap.effects[static_cast<size_t>(it.effects)];
             // Filters that move on their own, frame by frame: Scroll, a barrel roll, the Background filter.
             if (fx.scroll[0] != 0.0f || fx.scroll[1] != 0.0f || fx.spin_turns != 0.0f || fx.move_seconds != 0.0f ||
-                fx.bg_mode != 0) {
+                fx.bg_mode != 0 || (fx.shader && fx.shader_live)) {
                 why = it.source;
                 return false;
             }
@@ -1128,6 +1332,21 @@ SC_API int sc_mask_set(sc_device *device, uint64_t id, const uint8_t *rgba, int 
         mask.height = height;
         device->comp.masks[id] = mask;
         return SC_OK;
+    });
+}
+
+SC_API int sc_shader_set(sc_device *device, uint64_t id, const char *hlsl, int size) {
+    return device_call(device, "sc_shader_set", [&]() -> int {
+        if (!id || size > (1 << 20) || (size > 0 && !hlsl)) return fail(SC_ERR_ARGUMENT, "sc_shader_set: bad shader");
+        if (size <= 0) {
+            std::lock_guard<std::mutex> lock(device->lock);
+            device->comp.shaders.erase(id);
+            return SC_OK;
+        }
+        ComPtr<ID3DBlob> code;
+        const int compiled = compile_shader(hlsl, static_cast<size_t>(size), code);
+        if (compiled != SC_OK) return compiled;
+        return shader_set_code(*device, id, code->GetBufferPointer(), code->GetBufferSize());
     });
 }
 
