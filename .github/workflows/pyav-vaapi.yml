@@ -59,7 +59,15 @@ jobs:
         env:
           CIBW_ARCHS: x86_64
           CIBW_BUILD: cp311-manylinux_x86_64
-          CIBW_BEFORE_ALL_LINUX: dnf -y install libva-devel
+          # Also packs the image's libva, libva-drm and libdrm (glibc 2.28) as the download's fallback for a PC
+          # with no libva of its own: the launcher uses them only then (packaging/build_unix.sh).
+          CIBW_BEFORE_ALL_LINUX: >-
+            dnf -y install libva-devel &&
+            mkdir -p /output/libva-fallback/va /output/libva-fallback/drm &&
+            cp -a /usr/lib64/libva.so.2* /usr/lib64/libva-drm.so.2* /output/libva-fallback/va/ &&
+            cp -a /usr/lib64/libdrm.so.2* /output/libva-fallback/drm/ &&
+            cp "$(rpm -ql libva | grep -m1 -E 'COPYING|LICENSE')" /output/libva-fallback/va/LICENSE-libva.txt &&
+            tar -C /output -czf /output/libva-fallback-x86_64.tar.gz libva-fallback
           CIBW_BEFORE_BUILD: python scripts/build-ffmpeg.py /tmp/vendor
           CIBW_REPAIR_WHEEL_COMMAND_LINUX: LD_LIBRARY_PATH=/tmp/vendor/lib:$LD_LIBRARY_PATH auditwheel repair --exclude 'libmvec*' --exclude 'libva*' --exclude 'libdrm*' -w {dest_dir} {wheel}
           CIBW_TEST_COMMAND: python -c "import dummy"
@@ -68,6 +76,7 @@ jobs:
           python scripts/grab.py
           cibuildwheel --output-dir output
           rm -f output/*.whl
+          cp output/libva-fallback-x86_64.tar.gz ../dist-fallback.tar.gz
           ls -l output
       - name: PyAV against it
         working-directory: pyav
@@ -82,11 +91,14 @@ jobs:
         run: |
           cp ../pyav-ffmpeg/output/ffmpeg-manylinux-x86_64.tar.gz .
           cibuildwheel --output-dir ../dist
+          mv ../dist-fallback.tar.gz ../dist/libva-fallback-x86_64.tar.gz
           ls -l ../dist
       - uses: actions/upload-artifact@v4
         with:
           name: pyav-vaapi
-          path: dist/*.whl
+          path: |
+            dist/*.whl
+            dist/libva-fallback-x86_64.tar.gz
           retention-days: 14
 
   check:
@@ -109,7 +121,14 @@ jobs:
           uv venv --python 3.12 new && uv pip install --python new dist/*.whl
           new/bin/python packaging/pyav_vaapi.py check pypi.json "$PYAV"
           new/bin/python -c "import av, fractions; c = av.CodecContext.create('libx264', 'w'); print('libx264 opens:', c.name)"
-          sha256sum dist/*.whl | tee SHA256-pyav-vaapi.txt
+      - name: With no libva on the PC, av loads from the fallback
+        run: |
+          sudo apt-get remove -y libva2 libva-drm2 || true
+          if ldconfig -p | grep -q 'libva-drm.so.2'; then echo "libva is still installed" >&2; exit 1; fi
+          if new/bin/python -c "import av" 2>/dev/null; then echo "av loaded without libva: the wheel bundles it after all" >&2; exit 1; fi
+          mkdir fallback && tar -C fallback -xzf dist/libva-fallback-x86_64.tar.gz
+          LD_LIBRARY_PATH="$PWD/fallback/libva-fallback/va" new/bin/python -c "import av; print('av', av.__version__, 'loads with the fallback libva')"
+          (cd dist && sha256sum *.whl libva-fallback-x86_64.tar.gz) | tee SHA256-pyav-vaapi.txt
       - uses: actions/upload-artifact@v4
         with:
           name: pyav-vaapi-sha256
@@ -129,7 +148,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="pyav-$PYAV-vaapi-r$REVISION"
-          (cd dist && sha256sum *.whl > SHA256.txt && cat SHA256.txt)
+          (cd dist && sha256sum *.whl libva-fallback-x86_64.tar.gz > SHA256.txt && cat SHA256.txt)
           printf 'PyAV %s with VA-API for the SprigCast Linux download, built from pyav-ffmpeg %s with --enable-vaapi added. Not a SprigCast release.\n' "$PYAV" "$FFMPEG_TAG" > notes.md
-          gh release create "$tag" dist/*.whl dist/SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "$tag" dist/*.whl dist/libva-fallback-x86_64.tar.gz dist/SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "PyAV $PYAV with VA-API (r$REVISION)" --notes-file notes.md --prerelease --latest=false
