@@ -8259,9 +8259,14 @@ class MainWindow(QMainWindow):
 
         from sprigcast.app import share_reports
 
+        from sprigcast.core import workers
+
         if self.streaming is not None or share_reports.asked():
             return  # asked after a later stream instead
-        quiet = self.recording is None and QApplication.activeModalWidget() is None and self.isActiveWindow()
+        # Not inside a wait either: an app's stream.start waiting on the places opened the card there and hung
+        # until a person answered it (sim PC, build 25, row 118).
+        quiet = (self.recording is None and not workers.answering() and QApplication.activeModalWidget() is None
+                 and self.isActiveWindow())
         if not quiet:
             if tries < share_reports.ASK_TRIES:
                 QTimer.singleShot(share_reports.ASK_AFTER_MS, self, lambda: self._ask_to_share(seconds, tries + 1))

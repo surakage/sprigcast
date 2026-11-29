@@ -127,6 +127,8 @@ def replay_path(folder: Path, canvas_id: str, when: datetime, container: str) ->
 class ReplayBuffer(Recorder):
     """A Recorder whose packets go to a rolling in-memory buffer of `seconds` instead of a file."""
 
+    file_kept = False  # not a recording kept as it is (output/recorder.py tidy_unfinished)
+
     # With the native engine, the engine's writer encodes on its own thread and hands the packets back here
     # (packets mode, _writer_after): they go to the buffer, a file and the streams as PyAV's do.
     packets_mode = True

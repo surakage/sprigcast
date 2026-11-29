@@ -361,6 +361,8 @@ class StreamTarget:
 
 
 class Streamer(Recorder):
+    file_kept = False  # not a recording kept as it is (output/recorder.py tidy_unfinished)
+
     eases = False  # a stream steers its bitrate instead (auto-pilot, backlog)
     allow_writer = False  # reconnects, bitrate steering and the backlog are its own (Recorder.uses_writer)
 
