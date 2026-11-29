@@ -784,6 +784,52 @@ def _stir_render() -> None:
     engine.stir()
 
 
+EMPTY_BYTES = 4096  # under this a recording holds its header and no picture (875 bytes on the sim PC, row 119)
+UNFINISHED = "recording/unfinished"  # recordings being written: one left here was cut by a crash or power cut
+_unfinished_lock = threading.Lock()
+
+
+def note_unfinished(path: Path, writing: bool, settings=None) -> None:
+    """Remember a recording while it is written, and forget it once it closes."""
+    from PySide6.QtCore import QSettings
+
+    with _unfinished_lock:
+        settings = settings if settings is not None else QSettings()
+        paths = [str(p) for p in (settings.value(UNFINISHED) or []) if str(p) != str(path)]
+        if writing:
+            paths.append(str(path))
+        settings.setValue(UNFINISHED, paths)
+
+
+def drop_if_empty(path: Path, why: str) -> bool:
+    """Remove a recording that holds only its header: there is nothing in it to watch, and the file can't be
+    opened (sim PC, build 25, row 119). Anything larger is left as it is."""
+    try:
+        if not path.is_file() or path.stat().st_size >= EMPTY_BYTES:
+            return False
+        path.unlink()
+    except OSError as exc:
+        log.info("recording: couldn't tidy an empty file (%s): %s", path.suffix or "no type", exc)
+        return False
+    log.info("recording: removed a file with no picture in it (%s)", why)
+    return True
+
+
+def tidy_unfinished(settings=None) -> int:
+    """At start: recordings a crash, a hard kill or a power cut left behind. One cut before its first frame
+    holds only its header and can't be opened, so it is removed; one with pictures in it is kept. Returns how
+    many were removed."""
+    from PySide6.QtCore import QSettings
+
+    settings = settings if settings is not None else QSettings()
+    with _unfinished_lock:
+        left = [Path(str(p)) for p in (settings.value(UNFINISHED) or [])]
+        settings.remove(UNFINISHED)
+    if left:
+        log.info("recording: %d recording(s) were cut short the last time SprigCast ran", len(left))
+    return sum(drop_if_empty(path, "cut short before its first frame") for path in left)
+
+
 class Recorder:
     """Encodes frames handed to push_frame() and audio handed to push_audio() into one file."""
 
@@ -1240,12 +1286,22 @@ class Recorder:
         self._extra_audio = streams[1:]
         return streams[0]
 
+    file_kept = True  # a recording the person keeps; a stream and the replay buffer write elsewhere
+
     def _run(self) -> None:
+        keep = self.file_kept and isinstance(self.path, Path)
+        if keep:
+            note_unfinished(self.path, True)
         try:
             self._session()
         except Exception as exc:
             log.exception("recording %s failed", self.path)
             self.error = str(exc) or exc.__class__.__name__
+            if keep:
+                drop_if_empty(self.path, "the recording failed before its first frame")
+        finally:
+            if keep:
+                note_unfinished(self.path, False)
 
     def _session(self) -> None:
         """Open the output, encode until stop() is called, then flush and close. Raises on failure."""

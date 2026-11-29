@@ -167,3 +167,27 @@ def test_the_import_hook_skips_while_live_and_copies_only_when_sending():
     start = text.index("wants_import_report")
     hook = text[start:text.index("entry = self.shelf.add_garden", start)]
     assert "not self.busy()" in hook and hook.index("model_copy") > hook.index("not self.busy()")
+
+
+def test_the_card_waits_while_an_app_waits_on_an_answer(monkeypatch):
+    """Row 118 (sim PC, build 25): the card opened inside an app's stream.start, which waited on the places
+    answering, and held that start until a person answered it. Inside a wait it asks again later instead."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import main_window
+    from sprigcast.core import workers
+
+    asks, later = [], []
+    monkeypatch.setattr(share_reports, "asked", lambda: False)
+    monkeypatch.setattr(share_reports, "maybe_ask", lambda *a: asks.append(a))
+    monkeypatch.setattr(main_window.QTimer, "singleShot", lambda ms, owner, step: later.append(step))
+    monkeypatch.setattr(QApplication, "activeModalWidget", staticmethod(lambda: None))
+    window = SimpleNamespace(streaming=None, recording=None, isActiveWindow=lambda: True)
+    monkeypatch.setattr(workers, "_answering", 1)
+    main_window.MainWindow._ask_to_share(window, 300)
+    assert not asks and len(later) == 1  # asked again a little later
+    monkeypatch.setattr(workers, "_answering", 0)
+    main_window.MainWindow._ask_to_share(window, 300)
+    assert len(asks) == 1

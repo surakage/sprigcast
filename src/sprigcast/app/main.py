@@ -459,6 +459,9 @@ def run() -> None:
 
     control_server.open_early(app)  # Streamer.bot and friends sign in while SprigCast starts (answered once it's up)
     crashed = crash_report.check(config_dir(), logbook.crash_log())  # did the last run close cleanly?
+    from sprigcast.output.recorder import tidy_unfinished
+
+    tidy_unfinished()  # a recording cut before its first frame holds only its header and can't be opened (row 119)
     app.aboutToQuit.connect(lambda: crash_report.closed_cleanly(config_dir()))
     # Windows' Restart Manager (the installer) and signing out ask through the session: the close log line says so
     app.commitDataRequest.connect(lambda _manager: app.setProperty("sprigcast_session_end", True))
