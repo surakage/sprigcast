@@ -15,8 +15,8 @@ on:
         description: PyAV version (must be av in uv.lock)
         default: "19.0.2"
       ffmpeg_tag:
-        description: The pyav-ffmpeg tag PyPI's wheel of that PyAV was built from
-        default: "9.0.2-1"
+        description: pyav-ffmpeg tag for that PyAV's FFmpeg (9.0.2-1 built PyPI's wheel, but its lamer source is gone; -4 is the same FFmpeg 9.0.2)
+        default: "9.0.2-4"
       revision:
         description: Release revision (pyav-<version>-vaapi-r<revision>)
         default: "1"
@@ -36,7 +36,7 @@ concurrency:
 
 env:
   PYAV: ${{ inputs.pyav || '19.0.2' }}
-  FFMPEG_TAG: ${{ inputs.ffmpeg_tag || '9.0.2-1' }}
+  FFMPEG_TAG: ${{ inputs.ffmpeg_tag || '9.0.2-4' }}
   REVISION: ${{ inputs.revision || '1' }}
 
 jobs:
@@ -69,11 +69,13 @@ jobs:
             cp "$(rpm -ql libva | grep -m1 -E 'COPYING|LICENSE')" /output/libva-fallback/va/LICENSE-libva.txt &&
             tar -C /output -czf /output/libva-fallback-x86_64.tar.gz libva-fallback
           CIBW_BEFORE_BUILD: python scripts/build-ffmpeg.py /tmp/vendor
+          CIBW_ENVIRONMENT_LINUX: PATH=/project/tools/bin:$PATH
           CIBW_REPAIR_WHEEL_COMMAND_LINUX: LD_LIBRARY_PATH=/tmp/vendor/lib:$LD_LIBRARY_PATH auditwheel repair --exclude 'libmvec*' --exclude 'libva*' --exclude 'libdrm*' -w {dest_dir} {wheel}
           CIBW_TEST_COMMAND: python -c "import dummy"
         run: |
           python scripts/cache.py
           python scripts/grab.py
+          if [ -f scripts/build-nasm.py ]; then python scripts/build-nasm.py tools/bin; fi
           cibuildwheel --output-dir output
           rm -f output/*.whl
           cp output/libva-fallback-x86_64.tar.gz ../dist-fallback.tar.gz
