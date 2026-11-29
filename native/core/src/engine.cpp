@@ -770,8 +770,8 @@ bool build(sc_engine &e) {
         for (auto &[id, look] : e.kept_looks) check(sc_look_set(e.dev, id, look.table.data(), look.n));
         for (auto &[id, m] : e.kept_masks)
             check(sc_mask_set(e.dev, id, m.rgba.data(), m.width, m.height, m.luma ? 1 : 0));
-        for (auto &[id, made] : e.kept_shaders)
-            check(sc::shader_set_code(*e.dev, id, made.code.data(), made.code.size()));
+        for (auto &[id, shader] : e.kept_shaders)
+            check(sc::shader_set_code(*e.dev, id, shader.code.data(), shader.code.size()));
         if (e.kept_snapshot) {
             sc_snapshot v = view_of(*e.kept_snapshot);
             check(sc_snapshot_set(e.dev, &v));
@@ -1770,13 +1770,13 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         check(sc_mask_set(e.dev, id, m.rgba.data(), m.width, m.height, m.luma ? 1 : 0));
         e.kept_masks[id] = std::move(m);
     }
-    for (auto &[id, made] : shaders) {
-        if (made.code.empty()) {
+    for (auto &[id, shader] : shaders) {
+        if (shader.code.empty()) {
             check(sc_shader_set(e.dev, id, nullptr, 0));
             e.kept_shaders.erase(id);
         } else {
-            check(sc::shader_set_code(*e.dev, id, made.code.data(), made.code.size()));
-            e.kept_shaders[id] = std::move(made);
+            check(sc::shader_set_code(*e.dev, id, shader.code.data(), shader.code.size()));
+            e.kept_shaders[id] = std::move(shader);
         }
     }
     at(e, "setting looks, masks and the blooms");
