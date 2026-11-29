@@ -848,7 +848,8 @@ class SettingsWindow(QDialog):
         self.start_with_windows.setEnabled(autostart.supported())
         self.start_with_windows.setToolTip(tr("When Windows starts it, SprigCast always opens minimized to the taskbar"))
         start_box.addWidget(self.start_with_windows)
-        self.start_with_windows.setVisible(autostart.supported())  # Windows only for now: not shown elsewhere
+        if not autostart.supported():
+            self.start_with_windows.hide()  # Windows only for now: not shown elsewhere
         self.start_minimized = QCheckBox(tr("Start minimized"))
         self.start_minimized.setChecked(q.value(autostart.START_MINIMIZED, False, type=bool))
         start_box.addWidget(self.start_minimized)
