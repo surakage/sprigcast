@@ -713,7 +713,6 @@ def cover_rect(picture: tuple[float, float], canvas: tuple[int, int]) -> tuple[f
     return 0.0, (1 - h) / 2, 1.0, h
 
 
-STRETCHED_MAX = 4  # a picture this small drawn bigger is a stretched one (a color source's 2 x 2)
 SHADER_ROOM_MAX = 4096  # the most a stretched picture is drawn at for a look
 
 
@@ -1527,12 +1526,13 @@ class Compositor:
         try:
             planar = None if is_part else self.planar.get(source_id)
             premul = True
-            # A color is a 2 x 2 picture stretched over its size: a look drawn at 2 x 2 had its pixel-sized steps
-            # the size of the whole picture, so Pocket Pixels drew nothing and Color Split lost red and blue
-            # (Ubuntu test PC, build 23, rows 101 and 102). Such a picture is drawn at its size first.
+            # A color is a 2 x 2 picture stretched over its size, a gradient 256 wide: a look drawn at that size had
+            # its pixel-sized steps the size of whole stretched pixels, so Pocket Pixels drew nothing and Color
+            # Split lost red and blue (Ubuntu test PC, build 23, rows 101 and 102). A picture smaller than its
+            # laid-out size is drawn at that size first (the Direct3D engine's shade() does the same).
             layout = None if is_part else getattr(self, "_sizes_now", {}).get(source_id)
             room = None
-            if layout and tex.size[0] <= STRETCHED_MAX and tex.size[1] <= STRETCHED_MAX and planar is None:
+            if layout and tex.size[0] < layout[0] and tex.size[1] < layout[1] and planar is None:
                 room = (max(1, min(int(layout[0]), SHADER_ROOM_MAX)), max(1, min(int(layout[1]), SHADER_ROOM_MAX)))
             if room is not None or planar is not None or not (is_part or source_id in self.premultiplied):
                 tex = self._flat(key, source_id, tex, planar, room)

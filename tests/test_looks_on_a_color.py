@@ -47,3 +47,21 @@ def test_pocket_pixels_draws_a_color(compositor):
 def test_color_split_keeps_red_and_blue_inside_the_picture(compositor):
     middle = _drawn(compositor, "split")[18, 32]
     assert tuple(middle[:3]) == PINK[:3]
+
+
+def test_a_stretched_bigger_picture_gets_its_look_at_the_drawn_size(compositor):
+    """A gradient is 256 wide stretched to its size: a look's pixel steps are screen pixels there too."""
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=64, height=36)],
+        sources=[SourceConfig(id="g", kind="color", name="G", settings={"width": 64, "height": 36})],
+        scenes=[Scene(id="s", name="S", canvas="h", items=[SceneItem(source="g")])], active_scenes={"h": "s"})
+    shader = shader_files.load("look:split")[0]
+    compositor.effects = {"g": VideoEffects(shader="look:split", shader_values=shader_files.values(shader, {}))}
+    compositor.upload("g", np.full((9, 16, 4), PINK, dtype=np.uint8))  # smaller than drawn, not tiny
+    before = set(compositor._shader_targets)
+    compositor.render(col.canvas("h"), col.scene("s"), {"g": (64, 36)})
+    compositor.effects = {}
+    made = [v for k, v in compositor._shader_targets.items() if k not in before and k[0] != "flat"]
+    drawn = np.frombuffer(compositor.read("h"), dtype=np.uint8).reshape(36, 64, 4)
+    assert tuple(drawn[18, 32][:3]) == PINK[:3]
+    assert made and all(out.size == (64, 36) for out, *_ in made)  # the look's picture is the drawn size
