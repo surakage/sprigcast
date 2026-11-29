@@ -193,6 +193,14 @@ def _never_back(key: str) -> bool:
             or key in leftovers.KEYS or key.startswith(tuple(f"{group}/" for group in leftovers.GROUPS)))
 
 
+def _live_name(key: str) -> str:
+    """A key of the kept copy as the settings name it. The copy is an .ini file, where the "general" group is
+    written as [%General] and read back by the next start as "General": a Mac's settings (a property list) tell
+    the two apart, so every general/ setting looked missing at each start and 14 "came back" (user's MacBook,
+    build 25, row 114)."""
+    return "general/" + key[len("General/"):] if key.startswith("General/") else key
+
+
 def restore(config: Path, settings=None) -> list[str]:
     """At start: put back any setting that's missing but was there at the last copy (any already there stay).
     The 2026-11-17 update lost the control/ and window/ groups and general/optimized while the rest stayed, so
@@ -205,11 +213,12 @@ def restore(config: Path, settings=None) -> list[str]:
         live = settings if settings is not None else QSettings()
         live.setFallbacksEnabled(False)  # missing means missing here, whatever a fallback place holds
         copy = _copy_of(config)
-        back = [key for key in copy.allKeys() if not live.contains(key) and not _never_back(key)]
+        named = {_live_name(key): key for key in copy.allKeys()}
+        back = [key for key in named if not live.contains(key) and not _never_back(key)]
         if LOCAL_KEY in back and live.contains(PASSWORD):
             back.remove(LOCAL_KEY)  # a new password made it go on purpose (apps get a new one)
         for key in back:
-            live.setValue(key, copy.value(key))
+            live.setValue(key, copy.value(named[key]))
         live.sync()
         if back:
             log.warning("settings: %d missing %s came back from the copy kept at %s: %s",

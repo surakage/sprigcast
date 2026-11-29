@@ -133,7 +133,7 @@ def direct_nvenc_ok() -> bool:
     with _checks:  # a stream and a recording starting together used to race here: one saw False mid-check
         if _direct_ok is None:
             ok = False
-            if nvenc_device() == "direct":
+            if sys.platform == "win32" and nvenc_device() == "direct":  # Direct3D: nothing to say elsewhere
                 try:
                     from sprigcast.output.nvenc_d3d11 import D3D11Encoder
 

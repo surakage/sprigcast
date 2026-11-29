@@ -192,3 +192,19 @@ def test_stream_says_when_it_is_back_live(caplog):
         log_live(SimpleNamespace(name="Twitch", reconnects=2))
     assert "stream Twitch live" in caplog.text
     assert "stream Twitch back live after 2 reconnects" in caplog.text
+
+
+def test_the_mac_app_and_the_linux_download_are_not_called_run_from_source(tmp_path):
+    """Row 117 (user's MacBook, build 25): the Mac app's report said "(run from source)"."""
+    from sprigcast.update import unix_download
+
+    mac = tmp_path / "SprigCast.app" / "Contents"
+    (mac / "MacOS").mkdir(parents=True)
+    (mac / "MacOS" / "SprigCast").write_bytes(b"")
+    (mac / "Resources" / "python" / "bin").mkdir(parents=True)
+    assert unix_download(str(mac / "Resources" / "python" / "bin" / "python3.12"))
+    linux = tmp_path / "linux" / "SprigCast"
+    (linux / "python" / "bin").mkdir(parents=True)
+    (linux / "SprigCast").write_bytes(b"")
+    assert unix_download(str(linux / "python" / "bin" / "python3.12"))
+    assert not unix_download(str(tmp_path / "src" / ".venv" / "bin" / "python"))
