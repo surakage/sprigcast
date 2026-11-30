@@ -347,7 +347,7 @@ class AudioPage(QWidget):
         box.addStretch(1)
         more = []
         if name == "Devices":
-            more = [lambda: self._hearing(devices.get("audio_output", [])), self._push]
+            more = [lambda: self._hearing(devices.get("playback", devices.get("audio_output", []))), self._push]
         if name == "Sounds":
             more = [self._ducking]
         for at, make in enumerate(more, 1):

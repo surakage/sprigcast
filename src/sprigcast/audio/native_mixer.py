@@ -78,7 +78,10 @@ def make_monitor(mixer, device: str | None = None):
     it mixes, else audio/monitor.py's Monitor. Same calls either way."""
     from sprigcast.audio.monitor import Monitor
 
-    if getattr(mixer, "native", False) and not os.environ.get("SPRIGCAST_NO_NATIVE_MONITOR"):
+    from sprigcast.audio import monitor
+
+    # The engine plays sound with WASAPI only: a Mac or Linux plays monitoring in Python (audio/monitor.py).
+    if getattr(mixer, "native", False) and monitor.BACKEND == "wasapi" and not os.environ.get("SPRIGCAST_NO_NATIVE_MONITOR"):
         return EngineMonitor(mixer, device)
     return Monitor(device)
 

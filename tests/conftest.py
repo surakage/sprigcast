@@ -189,3 +189,12 @@ def _capture_takes_the_windows_path(monkeypatch):
     from sprigcast.sources import x11_enum
 
     monkeypatch.setattr(x11_enum, "here", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def _sound_plays_the_windows_way(monkeypatch):
+    """Monitoring tests were written for Windows (the engine or PyAudioWPatch) and run on Linux CI too.
+    tests/test_monitor_mac_linux.py picks the Mac's and Linux's ways itself."""
+    from sprigcast.audio import monitor
+
+    monkeypatch.setattr(monitor, "BACKEND", "wasapi")

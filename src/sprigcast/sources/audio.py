@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
 import sys
 import threading
 import time
@@ -164,7 +165,14 @@ def list_audio_devices(loopback: bool, rescan: bool = True) -> list[AudioDevice]
 
 
 def list_playback_devices(rescan: bool = False) -> list[str]:
-    """Speakers, headphones and virtual cables SprigCast can play to (WASAPI outputs), by name."""
+    """Speakers, headphones and virtual cables SprigCast can play to, by name: WASAPI outputs on Windows, Core Audio
+    outputs on a Mac (through PortAudio, sounddevice), PulseAudio or PipeWire outputs on Linux."""
+    if sys.platform.startswith("linux"):
+        from sprigcast.sources import pulse
+
+        return [s["label"] for s in pulse.sinks()] if shutil.which("pactl") else []
+    if sys.platform == "darwin":
+        return mac_outputs()
     try:
         pa_mod = _pyaudio()
     except RuntimeError:
@@ -177,6 +185,24 @@ def list_playback_devices(rescan: bool = False) -> list[str]:
             if not info.get("isLoopbackDevice") and info["maxOutputChannels"] > 0 and name not in names:
                 names.append(name)
         return names
+
+
+def mac_outputs() -> list[str]:
+    """A Mac's playback devices (built-in speakers, headphones, AirPods, BlackHole...), by name."""
+    try:
+        import sounddevice
+    except (ImportError, OSError) as exc:
+        log.info("no Mac playback list: %s", exc)
+        return []
+    names: list[str] = []
+    try:
+        for info in sounddevice.query_devices():
+            name = str(info["name"])
+            if int(info["max_output_channels"]) > 0 and name not in names:
+                names.append(name)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not list playback devices: %s", exc)
+    return names
 
 
 _MAC_LOOPBACK = ("blackhole", "loopback", "soundflower", "background music", "eqmac", "existential audio")
