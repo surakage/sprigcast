@@ -157,6 +157,7 @@ class PageSound(QObject):
     def __init__(self, on_desktop=None):
         super().__init__()
         self.ring = AudioRing(capacity=SAMPLE_RATE)  # at most a second behind
+        self._heard = False  # said once in the log: the first sound this page sent to the mixer
         self.on_desktop = on_desktop
         self.on_desktop_reason = ""
         self._resamplers: dict[int, object] = {}
@@ -169,6 +170,9 @@ class PageSound(QObject):
             samples = np.frombuffer(base64.b64decode(data), dtype=np.float32).reshape(-1, 2)
         except ValueError:
             return
+        if not self._heard:
+            self._heard = True
+            log.info("browser source sound: the page's first sound reached the mixer (%d Hz)", rate)
         if rate != SAMPLE_RATE:
             stream = self._resamplers.get(rate)
             if stream is None:

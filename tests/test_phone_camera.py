@@ -304,14 +304,14 @@ def test_the_leaf_page_says_what_it_receives(server, caplog):
     view = server.view_url("code1")
     assert b"setCodecPreferences" in _get(view)[1]
     report = {"connection": "connected", "codec": "video/VP8", "frames": 12, "width": 1280, "height": 720,
-              "audio": "arriving", "player": "playing-4"}
+              "audio": "arriving", "player": "playing-4", "ears": "running"}
     with caplog.at_level(logging.INFO, logger="sprigcast.app.phone_server"):
         _get(view + "/report", json.dumps(report).encode())
         _get(view + "/report", json.dumps(report).encode())  # the same again: not logged twice
         _get(view + "/report", b"not json")
     lines = [r.getMessage() for r in caplog.records if "on this PC" in r.getMessage()]
     assert lines == ["phone camera: on this PC: connection connected, video video/VP8, pictures arriving (1280x720), "
-                     "sound arriving, player playing-4"]
+                     "sound arriving (heard by the page: running), player playing-4"]
     assert phone_server._report_line(json.dumps({"codec": "<script>x</script>", "frames": "lots"})).startswith(
         "connection -, video scriptx/script, no pictures yet")
 

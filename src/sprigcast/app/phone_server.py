@@ -138,7 +138,7 @@ def _report_line(text: str) -> str:
         return "the phone stopped sending; picture cleared (nothing new for 2 s)"
     return (f"connection {word('connection')}, video {word('codec')}, "
             f"{'pictures arriving' if pictures else 'no pictures yet'} ({number('width')}x{number('height')}), "
-            f"sound {word('audio')}, player {word('player')}")
+            f"sound {word('audio')} (heard by the page: {word('ears')}), player {word('player')}")
 
 
 def _report_size(text: str) -> tuple[int, int] | None:
@@ -863,7 +863,8 @@ async function report() {  // what this PC receives, for SprigCast's log
   if (!pc) return;
   const v = document.getElementById("v");
   const out = {connection: pc.connectionState, frames: 0, width: v.videoWidth, height: v.videoHeight,
-               codec: "-", audio: "-", player: v.paused ? "paused" : `playing-${v.readyState}`, cleared: cleared && seen};
+               codec: "-", audio: "-", player: v.paused ? "paused" : `playing-${v.readyState}`, cleared: cleared && seen,
+               ears: ears ? ears.state : "-"};
   try {
     const stats = await pc.getStats();
     stats.forEach((s) => {
