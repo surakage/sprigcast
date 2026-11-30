@@ -68,6 +68,24 @@ def sources() -> list[dict[str, str | bool]]:
     return out
 
 
+def sinks() -> list[dict[str, str]]:
+    """Every output (speakers, headphones, a virtual sink) as {"name", "label"}."""
+    out = []
+    for item in _pactl("sinks"):
+        name = str(item.get("name") or "")
+        if name:
+            out.append({"name": name, "label": str(item.get("description") or name)})
+    return out
+
+
+def find_sink(label: str) -> str | None:
+    """An output's name from the label SprigCast saved (its description), or None when it isn't plugged in."""
+    for item in sinks():
+        if label in (item["label"], item["name"]):
+            return item["name"]
+    return None
+
+
 def find(label: str) -> str | None:
     """A source's name from the label SprigCast saved (its description), or None when it isn't plugged in."""
     for item in sources():

@@ -8384,10 +8384,15 @@ class MainWindow(QMainWindow):
             return
 
         def scan() -> dict[str, list[str]]:  # restarts PortAudio (a few hundred ms on Windows): on a worker
-            return {
+            found = {
                 "audio_input": [d.name for d in list_audio_devices(loopback=False)],
                 "audio_output": [d.name for d in list_audio_devices(loopback=True, rescan=False)],  # one rescan
             }
+            if sys.platform != "win32":  # a Mac's or Linux's speakers aren't its desktop sound list: Listen through
+                from sprigcast.sources.audio import list_playback_devices
+
+                found["playback"] = list_playback_devices()
+            return found
 
         from sprigcast.core import workers
 

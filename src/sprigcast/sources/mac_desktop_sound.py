@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +28,7 @@ HELPER = "SprigCastDesktopAudio"
 ENV = "SPRIGCAST_DESKTOP_AUDIO_HELPER"  # another helper, for tests and development
 CHUNK = 4096 * 8  # bytes per read: about 21 ms at 48 kHz
 STATUS = {2: "desktop sound needs macOS 14.2 or newer", 3: "macOS refused to share what the Mac plays"}
+SILENT_SAY_S = 20.0  # only silence this long after starting is said once (nothing playing, or not allowed)
 
 
 def helper_path() -> Path | None:
@@ -126,6 +128,7 @@ def _capture(source, helper: Path, say_once) -> int | None:
         source.status = "capturing everything but SprigCast"
         frame = 4 * CHANNELS
         left = b""
+        started, heard = time.monotonic(), False
         while not (source._stop.is_set() or source._restart.is_set()):
             data = proc.stdout.read(CHUNK)
             if not data:
@@ -134,6 +137,13 @@ def _capture(source, helper: Path, say_once) -> int | None:
             whole = len(data) - len(data) % frame
             left = data[whole:]
             samples = np.frombuffer(data[:whole], dtype=np.float32).reshape(-1, CHANNELS)
+            if not heard:
+                if samples.size and float(np.abs(samples).max()) > 1e-4:
+                    heard = True
+                    say_once("desktop sound: hearing the Mac's sound")
+                elif time.monotonic() - started > SILENT_SAY_S:
+                    say_once(f"desktop sound: only silence for {SILENT_SAY_S:g} s (nothing playing, or macOS "
+                             "hasn't allowed recording the Mac's sound)")
             if resampler is not None:
                 samples = resampler.resample_chunk(samples)
             source.ring.write(np.ascontiguousarray(samples, dtype=np.float32))
