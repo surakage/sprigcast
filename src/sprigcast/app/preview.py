@@ -477,8 +477,8 @@ class Preview(QWidget):
             quad = item.quad(size) if size and size[0] and size[1] else None
             if not quad:
                 continue
-            tl, tr, bl, br = (self.to_widget(x, y) for x, y, _u, _v in quad)
-            shape = QPolygonF([tl, tr, br, bl])
+            top_left, top_right, bottom_left, bottom_right = (self.to_widget(x, y) for x, y, _u, _v in quad)
+            shape = QPolygonF([top_left, top_right, bottom_right, bottom_left])
             box = shape.boundingRect()
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -588,13 +588,13 @@ class Preview(QWidget):
         box = item.box(size) if size and size[0] and size[1] else None
         if not box:
             return
-        tl, tr, bl, br = (self.to_widget(x, y) for x, y in box)
+        top_left, top_right, bottom_left, bottom_right = (self.to_widget(x, y) for x, y in box)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         pen = QPen(ACCENT, 1.5)
         pen.setStyle(Qt.PenStyle.DashLine)
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPolygon(QPolygonF([tl, tr, br, bl]))
+        p.drawPolygon(QPolygonF([top_left, top_right, bottom_right, bottom_left]))
 
     def _paint_overflow(self, p: QPainter, rect: QRectF, band: int) -> None:
         """Show what's outside the canvas: each visible thing's box, hatched, where it hangs past the edge.
@@ -661,19 +661,19 @@ class Preview(QWidget):
         box = item.box(size)
         if not box:
             return
-        tl, tr, bl, br = (self.to_widget(x, y) for x, y in box)
+        top_left, top_right, bottom_left, bottom_right = (self.to_widget(x, y) for x, y in box)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(QPen(ACCENT, 1.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPolygon(QPolygonF([tl, tr, br, bl]))
+        p.drawPolygon(QPolygonF([top_left, top_right, bottom_right, bottom_left]))
         p.setBrush(ACCENT)
         half = HANDLE_PX / 2
-        for corner in (tl, tr, bl, br):
+        for corner in (top_left, top_right, bottom_left, bottom_right):
             p.drawRect(QRectF(corner.x() - half, corner.y() - half, HANDLE_PX, HANDLE_PX))
         # Side handles: drag to stretch (aspect unlocked) or, holding Alt, to crop that side.
         p.setBrush(QColor(theme.PANEL))
         p.setPen(QPen(ACCENT, 1.5))
-        for a_, b_ in ((tl, bl), (tr, br), (tl, tr), (bl, br)):
+        for a_, b_ in ((top_left, bottom_left), (top_right, bottom_right), (top_left, top_right), (bottom_left, bottom_right)):
             mid = (a_ + b_) / 2
             p.drawEllipse(mid, half * 0.9, half * 0.9)
         # The pin point: where it turns around, and what Place's X and Y measure.
