@@ -250,3 +250,8 @@ def test_closing_never_frees_an_apps_sound_while_its_thread_still_reads(monkeypa
     assert sorted(freed) == [11, 22]
     cap.close()  # and only once
     assert sorted(freed) == [11, 22]
+
+
+def test_windows_holds_a_second_of_sound_for_a_starved_reader():
+    """Mikedog151, build 27: at 20 ms, desktop sound ran dry for 3 minutes on a 4 GB PC at 100% CPU."""
+    assert app_audio.BUFFER_HNS >= 5_000_000  # at least half a second, in 100 ns units

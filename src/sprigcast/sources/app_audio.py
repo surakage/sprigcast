@@ -581,6 +581,11 @@ IID_CAPTURE = "C8ADBD64-E71E-48a0-A4DE-185C395CD317"
 LOOPBACK_PATH = "VAD\\Process_Loopback"
 FLAGS = 0x00020000 | 0x00040000 | 0x80000000 | 0x08000000  # loopback, event, auto-convert, good resampling
 SILENT = 0x2
+# What Windows holds for us between reads, in 100 ns units: 1 s. Shared mode still wakes the reader every device
+# period (about 10 ms), so this adds no delay; it only lets a starved reader catch up instead of losing sound. At
+# 20 ms, desktop sound ran dry for 3 minutes while Firefox and Windows Update held a 4 GB PC at 100%
+# (Mikedog151, build 27, 2026-11-29).
+BUFFER_HNS = 10_000_000
 
 
 def _method(ptr, index: int, *argtypes):
@@ -715,7 +720,7 @@ class _ProcessCapture:
 
             fmt = WaveFormat(3, CHANNELS, SAMPLE_RATE, SAMPLE_RATE * 4 * CHANNELS, 4 * CHANNELS, 32, 0)
             _method(self._client, 3, ctypes.c_int, wintypes.DWORD, ctypes.c_longlong, ctypes.c_longlong,
-                    ctypes.c_void_p, ctypes.c_void_p)(0, FLAGS, 200_000, 0, ctypes.byref(fmt), None)
+                    ctypes.c_void_p, ctypes.c_void_p)(0, FLAGS, BUFFER_HNS, 0, ctypes.byref(fmt), None)
             kernel32 = ctypes.windll.kernel32
             kernel32.CreateEventW.restype = wintypes.HANDLE
             self._event = kernel32.CreateEventW(None, False, False, None)
@@ -737,6 +742,9 @@ class _ProcessCapture:
         from ctypes import wintypes
 
         _com_init()
+        from sprigcast.core.pacing import raise_thread_priority
+
+        raise_thread_priority()  # sound first: a busy PC starves the reader before anything else
         kernel32 = ctypes.windll.kernel32
         get_buffer = _method(self._capture, 3, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_uint32),
                              ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p, ctypes.c_void_p)
