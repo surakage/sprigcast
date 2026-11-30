@@ -48,3 +48,42 @@ def test_streams_and_the_replay_buffer_are_not_tracked():
     from sprigcast.output.stream import Streamer
 
     assert recorder.Recorder.file_kept and not Streamer.file_kept and not ReplayBuffer.file_kept
+
+
+def test_a_recording_stopped_before_its_first_frame_reached_the_disk_leaves_no_file(tmp_path):
+    """Dew, build 26 (40 MB drive): "drive is almost full" stopped the recording 15 s in, before anything but the
+    header was written, and the unreadable 875-byte file stayed. A short recording that holds a picture is kept."""
+    import av
+    import numpy as np
+
+    path = tmp_path / "full.mkv"
+
+    class Stopped(recorder.Recorder):
+        def _session(self):
+            path.write_bytes(b"\x1a\x45\xdf\xa3" + b"\0" * 871)
+
+    rec = Stopped.__new__(Stopped)
+    rec.path, rec.error = path, None
+    rec._run()
+    assert rec.error is None and not path.exists()
+
+    short = tmp_path / "short.mkv"
+    with av.open(str(short), "w") as out:  # one tiny frame: a few hundred bytes, and it plays
+        stream = out.add_stream("ffv1", rate=30)
+        stream.width = stream.height = 16
+        stream.pix_fmt = "yuv420p"
+        frame = av.VideoFrame.from_ndarray(np.zeros((16, 16, 3), np.uint8), format="rgb24")
+        for packet in stream.encode(frame):
+            out.mux(packet)
+        for packet in stream.encode():
+            out.mux(packet)
+    assert short.stat().st_size < recorder.EMPTY_BYTES
+
+    class Short(recorder.Recorder):
+        def _session(self):
+            pass
+
+    rec = Short.__new__(Short)
+    rec.path, rec.error = short, None
+    rec._run()
+    assert short.exists()
