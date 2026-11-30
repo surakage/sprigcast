@@ -148,7 +148,13 @@ jobs:
           open "/Volumes/SprigCast"
           sleep 5
           mkdir -p packaging/shots
-          screencapture -x "packaging/shots/dmg-window-${{ matrix.runner }}.png"
+          shot="packaging/shots/dmg-window-${{ matrix.runner }}.png"
+          screencapture -x "$shot"
+          # Also in the log, as a small JPEG in base64 between markers, for a reader who can't fetch artifacts.
+          sips -s format jpeg -s formatOptions 70 -Z 1400 "$shot" --out "$RUNNER_TEMP/shot.jpg" >/dev/null
+          echo "----- dmg window jpeg base64 -----"
+          base64 -i "$RUNNER_TEMP/shot.jpg" | fold -w 4000
+          echo "----- end dmg window -----"
           osascript -e 'tell application "Finder" to close every window' || true
           hdiutil detach "/Volumes/SprigCast" || true
       - name: Keep the picture of the disk image's window (macOS)
