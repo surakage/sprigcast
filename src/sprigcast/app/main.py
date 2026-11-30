@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import faulthandler
 import logging
-import os
 import sys
 import threading
 from importlib import resources
@@ -14,6 +13,7 @@ from PySide6.QtCore import QCoreApplication, QStandardPaths, Qt
 from PySide6.QtWidgets import QApplication
 
 from sprigcast import __version__
+from sprigcast.app.restart import relaunch, restart_command  # noqa: F401 (restart_command: tests)
 from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr
 
@@ -681,7 +681,8 @@ def run() -> None:
     if app.property("sprigcast_restart"):  # Settings' Restart now
         if server is not None:
             server.close()  # let go first, or the new copy would only bring this closing one forward
-        relaunch()
+        if not app.property("sprigcast_restart_waiting"):  # Windows (Linux and a Mac started theirs at the click)
+            relaunch()
     sys.exit(code)
 
 
@@ -697,45 +698,6 @@ def since_launch() -> str:
         return f"; {time.time() - psutil.Process().create_time():.1f} s since the program was started"
     except Exception:  # noqa: BLE001
         return ""
-
-
-def restart_command(argv: list[str] | None = None, frozen: bool | None = None, launcher: str | None = None,
-                    mac_app: str | None = None) -> list[str]:
-    """How to start SprigCast again: the same program and arguments, without --safe-mode.
-
-    The Linux download starts through its SprigCast script (it picks the graphics libraries and says where the
-    app lives), and a Mac's through SprigCast.app: a restart goes the same way, as a click on the app would, not
-    straight to the Python inside (Ubuntu test PC, build 25, row 120: Restart now closed and nothing came back)."""
-    argv = list(sys.argv if argv is None else argv)
-    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
-    if frozen:
-        return [sys.executable, *(a for a in argv[1:] if a != "--safe-mode")]
-    args = [a for a in argv[1:] if a != "--safe-mode"]
-    if launcher is None:
-        from sprigcast.app.linux_desktop import LAUNCHER_ENV
-
-        launcher = os.environ.get(LAUNCHER_ENV) or None
-    if launcher and os.path.isfile(launcher) and os.access(launcher, os.X_OK):
-        return [launcher, *args]
-    if mac_app is None and sys.platform == "darwin":
-        from sprigcast import update_unix
-
-        found = update_unix.app_dir()
-        mac_app = str(found) if found is not None else None
-    if mac_app:
-        return ["/usr/bin/open", "-n", mac_app, *(["--args", *args] if args else [])]
-    return [sys.executable, *(a for a in argv if a != "--safe-mode")]
-
-
-def relaunch() -> None:
-    from PySide6.QtCore import QProcess
-
-    program, *args = restart_command()
-    started, pid = QProcess.startDetached(program, args)
-    if started:
-        logging.getLogger(__name__).info("restart: started %s (pid %s)", os.path.basename(program), pid)
-    else:
-        logging.getLogger(__name__).warning("restart: could not start %s", program)
 
 
 if __name__ == "__main__":

@@ -1203,3 +1203,24 @@ def test_appearance_choices_are_told_apart_by_screen_readers(app):
     assert pick.value() == 2 and not pick.buttons[1].isChecked()
     pick.set_value(None)
     assert pick.value() is None
+
+
+def test_the_new_copy_starts_once_the_old_one_has_ended(tmp_path):
+    """Row 120: the closing copy ended before it reached relaunch(). On Linux and a Mac the waiting shell is started
+    at the click, and starts the new copy only once the old one is gone, however it ended."""
+    import subprocess
+    import sys
+    import time
+
+    if sys.platform == "win32":
+        return
+    from sprigcast.app.restart import AFTER_EXIT
+
+    old = subprocess.Popen(["sleep", "0.6"])
+    mark = tmp_path / "started"
+    waiter = subprocess.Popen(["/bin/sh", "-c", AFTER_EXIT, "x", str(old.pid), "touch", str(mark)])
+    time.sleep(0.3)
+    assert not mark.exists()  # the old copy is still running
+    old.wait()
+    waiter.wait(timeout=5)
+    assert mark.exists()

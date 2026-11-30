@@ -8525,6 +8525,10 @@ class MainWindow(QMainWindow):
             return
         app = QApplication.instance()
         app.setProperty("sprigcast_restart", True)  # main() starts the new copy once this one has let go
+        if sys.platform != "win32":
+            from sprigcast.app.restart import start_after_exit
+
+            app.setProperty("sprigcast_restart_waiting", start_after_exit())
         self.close()
 
     def _poll_camera(self) -> None:
