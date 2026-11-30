@@ -30,6 +30,7 @@ from sprigcast import sprigcore
 from sprigcast.app import capture_helper
 from sprigcast.core.mailbox import FrameRing
 from sprigcast.core.source import Source, register
+from sprigcast.sources import x11_enum
 
 log = logging.getLogger(__name__)
 
@@ -322,7 +323,7 @@ class _CaptureSource(Source):
 
     def _supervise(self, stop: threading.Event | None = None) -> None:
         stop = stop or self._stop
-        if sys.platform.startswith("linux"):
+        if x11_enum.here():
             self._supervise_x11(stop)
             return
         began = time.monotonic()
@@ -424,8 +425,6 @@ class _CaptureSource(Source):
     def _supervise_x11(self, stop: threading.Event) -> None:
         """Linux: FFmpeg's x11grab (in the PyAV SprigCast ships) reads the screen or one window as X11 draws it.
         Found again every RETRY_SECONDS when it isn't there (a window closed and opened again)."""
-        from sprigcast.sources import x11_enum
-
         if not x11_enum.supported():
             self.status = "unavailable: screen capture needs an X11 session (Wayland comes later)"
             return
@@ -489,11 +488,13 @@ def bgrx_picture(frame) -> np.ndarray:
 class DisplayCaptureSource(_CaptureSource):
     """Settings: monitor (1-based index), cursor (bool)."""
 
-    channel_order = "BGRX" if sys.platform.startswith("linux") else "BGRA"  # X11's screen has no see-through
+    @property
+    def channel_order(self) -> str:  # type: ignore[override]
+        return "BGRX" if x11_enum.here() else "BGRA"  # X11's screen has no see-through
 
     def _target(self) -> dict[str, Any] | None:
         index = int(self.settings.get("monitor", 1))
-        if sys.platform.startswith("linux"):
+        if x11_enum.here():
             from sprigcast.sources.win32_enum import list_monitors
 
             monitors = list_monitors()
@@ -510,7 +511,9 @@ class WindowCaptureSource(_CaptureSource):
     restarted, or a browser whose title changes, is found again.
     """
 
-    channel_order = "BGRX" if sys.platform.startswith("linux") else "BGRA"
+    @property
+    def channel_order(self) -> str:  # type: ignore[override]
+        return "BGRX" if x11_enum.here() else "BGRA"
 
     def _target(self) -> dict[str, Any] | None:
         from sprigcast.sources.win32_enum import find_window
@@ -525,7 +528,7 @@ class WindowCaptureSource(_CaptureSource):
             window = find_window(title, process, **own)
         if window is None:
             return None
-        if sys.platform.startswith("linux"):
+        if x11_enum.here():
             return {"x11_window": window.hwnd}
         self._follow = None
         if self.settings.get("sprigcast", False) and self.settings.get("popups", True) and _is_own(window):

@@ -41,9 +41,9 @@ class WindowInfo:
 
 
 def list_monitors() -> list[MonitorInfo]:
-    if sys.platform.startswith("linux"):
-        from sprigcast.sources import x11_enum
+    from sprigcast.sources import x11_enum
 
+    if x11_enum.here():
         return x11_enum.list_monitors()
     if sys.platform != "win32":
         return []
@@ -124,9 +124,9 @@ FRAME_HOST = "applicationframehost.exe"  # Windows' frame around Store apps (Set
 def list_windows(include_own: bool = False) -> list[WindowInfo]:
     """Visible, titled, top-level windows that are not tool windows or cloaked UWP shells.
     include_own: SprigCast's own windows too (a window capture with Show SprigCast on)."""
-    if sys.platform.startswith("linux"):
-        from sprigcast.sources import x11_enum
+    from sprigcast.sources import x11_enum
 
+    if x11_enum.here():
         return x11_enum.list_windows(include_own)
     if sys.platform != "win32":
         return []

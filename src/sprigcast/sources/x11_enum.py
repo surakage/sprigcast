@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 
 from sprigcast.sources.win32_enum import MonitorInfo, WindowInfo
 
@@ -19,6 +20,11 @@ log = logging.getLogger(__name__)
 
 SKIPPED_TYPES = ("_NET_WM_WINDOW_TYPE_DOCK", "_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_SPLASH",
                  "_NET_WM_WINDOW_TYPE_TOOLBAR", "_NET_WM_WINDOW_TYPE_NOTIFICATION")
+
+
+def here() -> bool:
+    """Whether screen and window capture go through X11 here (Linux). Tests of the Windows path turn it off."""
+    return sys.platform.startswith("linux")
 
 
 def supported(environ=None) -> bool:

@@ -25,6 +25,7 @@ def xserver(monkeypatch):
     monkeypatch.setenv("DISPLAY", display)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    monkeypatch.setattr(x11_enum, "here", lambda: True)
     yield display
     proc.terminate()
     proc.wait(5)
