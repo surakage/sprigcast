@@ -122,7 +122,9 @@ class Fader(QWidget):
         # (user 2026-11-28, "bar is hard to distinguish").
         p.setPen(QPen(QColor(theme.BUTTON_EDGE), 1))
         p.setBrush(QColor(theme.FIELD))
-        p.drawRoundedRect(bar, 4, 4)
+        # On whole pixels: a 1 px edge on a pixel boundary is drawn as two half-strength pixels, which nearly
+        # vanished on the strip once the app's theme was on (1.45:1 against the strip, 2026-11-30).
+        p.drawRoundedRect(bar.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
         p.setPen(Qt.PenStyle.NoPen)
         if self.level > 0 and not self.muted:
             colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
