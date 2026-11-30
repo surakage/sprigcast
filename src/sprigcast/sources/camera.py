@@ -794,6 +794,7 @@ class _Feed:
         self.player = player
         watch = self._signal_watch()
         lost = None  # what the engine said when the camera went (the log says when it comes back)
+        lost_at = 0.0
         try:
             while not (self._stop.is_set() or self._restart.is_set()):
                 info = player.info()
@@ -827,7 +828,17 @@ class _Feed:
                     self.status = text
                     if lost is None:
                         log.warning("%s: %r went away: %s", self.id, device.name, text)
+                        lost_at = time.monotonic()
                     lost = text
+                    if time.monotonic() - lost_at > LOST_LOOK_AGAIN_S:
+                        # Unplugged and back, a card can come back under a new device path with other modes: the
+                        # engine kept trying the old ones and the PC's HD60 X stayed black for 12 min until SprigCast
+                        # restarted (row 131, 2026-11-29). Look the camera up again and choose its modes afresh.
+                        log.info("%s: %r still gone after %d s: looking it up again", self.id, device.name,
+                                 LOST_LOOK_AGAIN_S)
+                        forget_refusals(device.name)
+                        self._restart.set()
+                        break
                 player.set_shrink(self.shrink())
                 self._apply_delay(player, fresh=False)  # a source's Video delay changed, or a source came or went
                 if self._signal_came(player, w, h, watch):
@@ -1179,6 +1190,7 @@ _PER_SOURCE = ("pause_off_screen", "width", "height", "fps", "delay_ms")  # a sh
 # (_Feed.widen) and the longest delay (_Feed.delay)
 
 MAX_DELAY_MS = 1000
+LOST_LOOK_AGAIN_S = 10  # a camera gone this long is looked up again (a new device path, new modes)
 
 
 def delay_of(settings: dict[str, Any]) -> float:
