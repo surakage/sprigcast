@@ -90,9 +90,17 @@ rm -rf "$build/python/include" "$build/python/share" "$build/python/lib/python3.
        "$build/python/lib/python3.12/ensurepip" "$build/python/lib"/libtcl* "$build/python/lib"/libtk* \
        "$build/python/lib"/tcl* "$build/python/lib"/tk* "$build/python/lib"/itcl* "$build/python/lib"/thread*
 rm -rf "$site/pip" "$site"/pip-*.dist-info
-# Qt's own texts in other languages and Chromium's (SprigCast is in US English), and Qt's developer tools.
+# Qt's own texts and Chromium's in other languages, and Qt's developer tools. Qt's own words (file picker buttons,
+# a text box's menu) stay for the languages SprigCast speaks: the same files the Windows build keeps (prune.py
+# QT_WORDS), so the two never drift apart.
 qt="$site/PySide6"
-rm -f "$qt"/Qt/translations/*.qm "$qt"/assistant "$qt"/designer "$qt"/linguist "$qt"/lrelease "$qt"/lupdate \
+keep_qm="$("$python" -I "$here/qt_words.py")"
+for f in "$qt"/Qt/translations/*.qm; do
+  [ -e "$f" ] || continue
+  case " $keep_qm " in *" $(basename "$f") "*) ;; *) rm -f "$f" ;; esac
+done
+echo "Qt's own words kept: $(cd "$qt/Qt/translations" 2>/dev/null && ls $keep_qm 2>/dev/null | tr '\n' ' ')"
+rm -f "$qt"/assistant "$qt"/designer "$qt"/linguist "$qt"/lrelease "$qt"/lupdate \
       "$qt"/qmlls "$qt"/qmlformat "$qt"/qmllint "$qt"/qmlcachegen "$qt"/qmltyperegistrar "$qt"/qmlimportscanner \
       "$qt"/balsam "$qt"/balsamui "$qt"/qsb "$qt"/svgtoqml
 find "$qt" -path '*qtwebengine_locales*' -name '*.pak' ! -name 'en-US.pak' -delete 2>/dev/null || true
