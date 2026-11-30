@@ -1,4 +1,5 @@
-"""Render data/logo.svg into a Windows .ico for the installer and shortcuts.
+"""Render data/logo.svg into the app icon: a Windows .ico for the installer and shortcuts, and a Mac .icns for
+SprigCast.app (Contents/Resources/SprigCast.icns, named by CFBundleIconFile in packaging/unix/Info.plist).
 
 Every size is drawn straight from the vector (never scaled up from another size), on a
 transparent background, and the small sizes get a light edge sharpen and a wider outline so the S stays crisp on
@@ -11,6 +12,7 @@ import sys
 from pathlib import Path
 
 SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+MAC_SIZES = (32, 64, 128, 256, 512, 1024)  # the pixel sizes of the .icns entries Pillow writes (16 to 512 pt, 1x and 2x)
 SVG = Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "data" / "logo.svg"
 OUTLINE_PX = 0.9  # the dark outline never gets thinner than this on screen, or it blurs into a smudge
 
@@ -51,6 +53,10 @@ def render(size: int):
 
 
 def main(out: str) -> None:
+    if out.endswith(".icns"):
+        images = [render(size) for size in MAC_SIZES]
+        images[-1].save(out, format="ICNS", append_images=images[:-1])
+        return
     images = [render(size) for size in SIZES]
     big = images[-1]
     big.save(out, format="ICO", sizes=[(s, s) for s in SIZES], append_images=images[:-1])

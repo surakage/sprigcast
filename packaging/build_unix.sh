@@ -183,6 +183,11 @@ else
       -framework AudioToolbox -o "$app/Contents/MacOS/SprigCastDesktopAudio" "$here/unix/mac_desktop_audio.m"
   fi
   sed -e "s/@VERSION@/$version/g" -e "s/@SHOWN@/$shown/g" "$here/unix/Info.plist" > "$app/Contents/Info.plist"
+  # The app's icon in Finder, the Dock and Launchpad (CFBundleIconFile), drawn from data/logo.svg like the .ico.
+  QT_QPA_PLATFORM=offscreen "$app/Contents/Resources/python/bin/python3.12" -I "$here/make_icon.py" \
+    "$app/Contents/Resources/SprigCast.icns"
+  [ -s "$app/Contents/Resources/SprigCast.icns" ] || { echo "The app icon (SprigCast.icns) wasn't made" >&2; exit 1; }
+  echo "App icon: SprigCast.icns, $(wc -c < "$app/Contents/Resources/SprigCast.icns") bytes"
   cp "$app/Contents/Resources/python/LICENSE.txt" "$app/Contents/Resources/LICENSE.txt"
   if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
     # Signed with the Developer ID certificate, and notarized when the notary key is there (macos_sign.sh).

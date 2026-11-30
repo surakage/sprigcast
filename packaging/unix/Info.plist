@@ -6,6 +6,7 @@
   <key>CFBundleDisplayName</key><string>SprigCast</string>
   <key>CFBundleIdentifier</key><string>com.slothbloom.sprigcast</string>
   <key>CFBundleExecutable</key><string>SprigCast</string>
+  <key>CFBundleIconFile</key><string>SprigCast</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>
