@@ -1234,6 +1234,7 @@
  "Motion": "Mouvement",
  "Mouse pointer": "Pointeur de la souris",
  "Move": "Déplacer",
+ "Move SprigCast to Applications and open it from there to update in place.": "Déplace SprigCast dans Applications et ouvre-le depuis là pour le mettre à jour sur place.",
  "Move down": "Descendre",
  "Move something in a bloom the way its Move filter says (or back where it was).": "Déplacer un élément d'un bloom comme le dit son filtre Déplacer (ou le remettre en place).",
  "Move the selected sources into a new reusable {PART}, right where they are": "Déplacer les sources choisies dans un nouveau {PART} réutilisable, à la même place",

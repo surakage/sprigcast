@@ -108,6 +108,13 @@ def notes_html(markdown: str) -> str:
     return doc.toHtml()
 
 
+def update_unix_hint(why_not: str) -> str:
+    """What the update pop-up says when a Mac copy can't update where it is: move it to Applications."""
+    from sprigcast import update_unix
+
+    return update_unix.MOVE_TO_APPLICATIONS if update_unix.MOVE_TO_APPLICATIONS in why_not else ""
+
+
 class UpdatePrompt(QWidget):
     """What the pop-up shows: the sloth, the new version, what's new (scrolls), progress and the buttons.
 
@@ -279,6 +286,12 @@ class Updater(QObject):
         self.window = window
         self.busy = busy
         self.installed = update.can_update() if installed is None else bool(installed)
+        self.why_not = ""  # off Windows: why it opens the download page instead of updating in place
+        if installed is None and not self.installed and not update.windows():
+            from sprigcast import update_unix
+
+            self.why_not = update_unix.why_not()
+            log.info("updates: this copy can't update itself: %s", self.why_not)
         self.pending: Path | None = None  # a checked installer that runs when SprigCast closes
         self.restart = False
         self._checking = False
@@ -421,6 +434,8 @@ class Updater(QObject):
     def show_prompt(self, release: update.Release) -> None:
         dialog = self._popup("Update")
         prompt = UpdatePrompt(release, self.busy(), self.installed)
+        if not self.installed and update_unix_hint(self.why_not):
+            prompt.show_status(update_unix_hint(self.why_not))
         dialog.add_tab("update", tr("Update"), prompt)
         fit_to(dialog, prompt)
         prompt.later_button.clicked.connect(dialog.reject)

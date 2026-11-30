@@ -397,6 +397,9 @@ BLANK_TIPS = {
 }
 
 
+MAC_PICKER_AGE_S = 120.0  # a Mac's sound picker reuses a listing this fresh (made when the sound was shown)
+
+
 def close_reason(user: bool, app=None) -> str:
     """Why the window is closing, for the log: a restart, an installer or Windows signing out, or the window's
     own close (×, Alt+F4, the tray's Quit). StreamBridge 2026-11-20 couldn't tell a deliberate close from a crash."""
@@ -405,6 +408,10 @@ def close_reason(user: bool, app=None) -> str:
     if app is not None and app.property("sprigcast_signal"):
         return f"the system asked it to close ({app.property('sprigcast_signal')}: signing out, shutting down or kill)"
     if app is not None and app.property("sprigcast_session_end"):
+        if sys.platform == "darwin":  # every Mac quit comes this way, Quit in the menu or the Dock too (row 139)
+            return "macOS asked it to close (Quit in the menu or the Dock, an update, or logging out / shutting down)"
+        if sys.platform.startswith("linux"):
+            return "the desktop asked it to close (logging out or shutting down)"
         return "Windows asked it to close (an installer or update, or signing out / shutting down)"
     if user:
         return "the window was closed (×, Alt+F4 or Quit)"
@@ -4871,7 +4878,11 @@ class MainWindow(QMainWindow):
 
     def _pick_audio_device(self, kind: str, current: str = "default", title: str = "",
                            primary: str = "OK") -> str | None:
-        devices = list_audio_devices(loopback=(kind == "audio_output"))
+        if systems.is_mac():  # the listing a sound's controls asked for on showing: a fresh one held the window
+            # 710 ms at Change (Mac build 29, row 137)
+            devices = list_audio_devices(loopback=(kind == "audio_output"), rescan=False, max_age=MAC_PICKER_AGE_S)
+        else:
+            devices = list_audio_devices(loopback=(kind == "audio_output"))
         if not devices and systems.is_linux():
             from sprigcast.sources import pulse
 
@@ -5270,6 +5281,15 @@ class MainWindow(QMainWindow):
                                       else f"Every {SHOW}")
         self.build_tune.show_sound(self._sound_item(config))
         self.build_stage.right_stack.setCurrentIndex(1)
+        if config.kind in ("audio_input", "audio_output") and systems.is_mac():
+            self._warm_mac_sound_list()
+
+    def _warm_mac_sound_list(self) -> None:
+        """A Mac's mic listing, made on a worker while a sound's controls show, for Change to pick from at once."""
+        from sprigcast.core import workers
+        from sprigcast.sources import avfoundation
+
+        workers.run(avfoundation.list_devices, True, name="mac-sound-list")
 
     def _plays_in_popup(self) -> None:
         if self.selected_sound_id is None:
