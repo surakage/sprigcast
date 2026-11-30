@@ -742,9 +742,12 @@ class _ProcessCapture:
         from ctypes import wintypes
 
         _com_init()
-        from sprigcast.core.pacing import raise_thread_priority
+        from sprigcast.core.pacing import ABOVE_NORMAL, raise_thread_priority
 
-        raise_thread_priority()  # sound first: a busy PC starves the reader before anything else
+        # Ahead of the app's other threads, below the render thread: at "highest" each app's sound reader drew
+        # level with it, and cameras and capture cards turned laggy on the PC (build 29, 2026-11-30). The 1 s
+        # buffer above is what keeps a starved reader from losing sound.
+        raise_thread_priority(ABOVE_NORMAL)
         kernel32 = ctypes.windll.kernel32
         get_buffer = _method(self._capture, 3, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_uint32),
                              ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p, ctypes.c_void_p)
