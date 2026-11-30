@@ -762,6 +762,10 @@ class MainWindow(QMainWindow):
         self.updater = Updater(self, busy=lambda: self.streaming is not None or self.recording is not None)
         self.updater.start()
         QTimer.singleShot(2500, self._plugin_updates)  # say which store plugins updated at this start
+        if sys.platform == "darwin":  # opened from Downloads or the disk image: offer to move to Applications
+            from sprigcast.app import mac_move
+
+            QTimer.singleShot(3500, lambda: mac_move.offer(self))
         QTimer.singleShot(3000, self._needed_plugins_note)  # leaves waiting on a plugin this PC hasn't added
         from sprigcast.app import features
 

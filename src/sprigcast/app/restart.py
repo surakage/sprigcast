@@ -48,13 +48,13 @@ exec "$@"
 """
 
 
-def start_after_exit() -> bool:
+def start_after_exit(mac_app: str | None = None) -> bool:
     """Linux and a Mac: start the new copy from a small shell that waits for this one to end, started now, at the
     restart click. On the Ubuntu test PC (build 25, row 120) the closing copy ended before it reached relaunch():
     no new copy and no line to say why. The shell gives up after 60 s (the copy didn't close: it stays open)."""
     import subprocess
 
-    command = restart_command()
+    command = restart_command(mac_app=mac_app)  # mac_app: the copy just moved to Applications (mac_move)
     try:
         subprocess.Popen(["/bin/sh", "-c", AFTER_EXIT, "sprigcast-restart", str(os.getpid()), *command],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
