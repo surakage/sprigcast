@@ -799,6 +799,8 @@ def note_unfinished(path: Path, writing: bool, settings=None) -> None:
         if writing:
             paths.append(str(path))
         settings.setValue(UNFINISHED, paths)
+        if writing:  # on disk now: a hard kill seconds later must still find it (cloud sim, build 28, row 119)
+            settings.sync()
 
 
 def drop_if_empty(path: Path, why: str) -> bool:

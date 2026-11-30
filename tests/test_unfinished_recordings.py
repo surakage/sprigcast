@@ -87,3 +87,14 @@ def test_a_recording_stopped_before_its_first_frame_reached_the_disk_leaves_no_f
     rec.path, rec.error = short, None
     rec._run()
     assert short.exists()
+
+
+def test_a_recording_being_written_is_on_disk_at_once(tmp_path):
+    """Row 119, build 28 cloud sim: hard-killed 14 s into a recording, the next start found nothing to tidy, since
+    the note was still only in memory. It is in the file straight away now."""
+    ini = str(tmp_path / "s.ini")
+    path = tmp_path / "cut.mkv"
+    running = QSettings(ini, QSettings.Format.IniFormat)  # still open, as in the app when it's killed
+    recorder.note_unfinished(path, True, running)
+    on_disk = (tmp_path / "s.ini").read_text(encoding="utf-8") if (tmp_path / "s.ini").exists() else ""
+    assert "cut.mkv" in on_disk
