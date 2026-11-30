@@ -485,8 +485,9 @@ class _WasapiSource(Source):
             self.status = f"capturing {'the default microphone' if wanted == DEFAULT else wanted}"
             try:
                 stream = container.streams.audio[0]
-                for packet in container.demux(stream):
-                    if self._stop.is_set() or self._restart.is_set():
+                stopped = lambda: self._stop.is_set() or self._restart.is_set()  # noqa: E731
+                for packet in avfoundation.packets(container, stream, stopped):  # "nothing yet" isn't the end
+                    if stopped():
                         break
                     for frame in packet.decode():
                         for out in resampler.resample(frame):

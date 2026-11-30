@@ -151,6 +151,41 @@ def list_devices(fresh: bool = False) -> tuple[list[tuple[int, str]], list[tuple
         return found
 
 
+NOTHING_YET_GIVE_UP_S = 5.0  # a device that has had nothing for this long is taken as gone
+NOTHING_YET_NAP_S = 0.004
+
+
+def _nothing_yet(exc: BaseException) -> bool:
+    import errno
+
+    return isinstance(exc, BlockingIOError) or getattr(exc, "errno", None) in (errno.EAGAIN, errno.EWOULDBLOCK)
+
+
+def packets(container, stream, stopped, give_up_s: float = NOTHING_YET_GIVE_UP_S):
+    """container.demux(stream), going on through "nothing yet". FFmpeg's AVFoundation input answers a read before
+    the camera's or mic's next frame has come with EAGAIN ("Resource temporarily unavailable"); taken as fatal,
+    the built-in camera said unplugged and the mic restarted every 2 s (user's MacBook Pro, build 26, row 121).
+    It only gives up after give_up_s with nothing at all. stopped(): True ends it."""
+    waiting_since = None
+    while not stopped():
+        try:
+            for packet in container.demux(stream):
+                waiting_since = None
+                yield packet
+                if stopped():
+                    return
+            return  # the input ended
+        except Exception as exc:
+            if not _nothing_yet(exc):
+                raise
+            now = time.monotonic()
+            if waiting_since is None:
+                waiting_since = now
+            elif now - waiting_since > give_up_s:
+                raise
+            time.sleep(NOTHING_YET_NAP_S)
+
+
 def phone_screens() -> list[str]:
     """Plugged-in iPhones and iPads whose screens can be shown, by name."""
     return [name for _i, name in list_devices(fresh=True)[0] if is_phone_screen(name)]
