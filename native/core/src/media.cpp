@@ -907,13 +907,28 @@ void Core::open(Held &held, const std::string &file) {
                                                      static_cast<double>(max_h.load()) / std::max(1, given_h)});
         const int shown_w = std::max(2, static_cast<int>(given_w * fit_k) / 2 * 2);
         const int shown_h = std::max(2, static_cast<int>(given_h * fit_k) / 2 * 2);
-        char text[200];
+        char text[300];
         if (fit_k < 1.0)
             std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s at %.4g fps, shrunk to %dx%d as it is read",
                           given_w, given_h, gives.c_str(), rate, shown_w, shown_h);
         else
             std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s at %.4g fps", given_w, given_h,
                           gives.c_str(), rate);
+        sc::log_line(SC_LOG_INFO, text);
+        // Its colors as the camera tags them: an HDR game through a capture card (PQ, BT.2020) and the same card in
+        // SDR look alike in the log otherwise (the PC's HD60 X, 2026-11-30: "the game looked out of tone").
+        const AVCodecParameters *cp = v->codecpar;
+        const char *matrix = cp->color_space == AVCOL_SPC_BT709 ? "BT.709"
+                             : cp->color_space == AVCOL_SPC_BT2020_NCL || cp->color_space == AVCOL_SPC_BT2020_CL ? "BT.2020"
+                             : cp->color_space == AVCOL_SPC_BT470BG || cp->color_space == AVCOL_SPC_SMPTE170M ? "BT.601"
+                                                                                                           : "untagged";
+        const char *transfer = cp->color_trc == AVCOL_TRC_SMPTE2084      ? "PQ (HDR10)"
+                               : cp->color_trc == AVCOL_TRC_ARIB_STD_B67 ? "HLG (HDR)"
+                               : cp->color_trc == AVCOL_TRC_UNSPECIFIED  ? "untagged"
+                                                                         : "SDR";
+        const char *range = cp->color_range == AVCOL_RANGE_JPEG ? "full" : cp->color_range == AVCOL_RANGE_MPEG ? "TV" : "untagged";
+        std::snprintf(text, sizeof text, "media: the camera's colors: matrix %s, transfer %s, range %s", matrix, transfer,
+                      range);
         sc::log_line(SC_LOG_INFO, text);
     }
     auto decoder = [&](int index, bool video) -> AVCodecContext * {
