@@ -302,3 +302,23 @@ def test_first_time_chatters_get_a_tag():
     message = twitch.message_from_line(line)
     assert "first" in message.badges
     assert ">&nbsp;First&nbsp;<" in chat_panel.message_html(message)
+
+
+def test_mod_bar_wraps_instead_of_cutting_names_in_a_narrow_panel(app, monkeypatch):
+    """User, Mac 2026-11-30: in a narrow chat panel the mod bar's chips were squeezed until their names were cut
+    ("low", "Sub:"). They wrap to a second line instead, each as wide as its name."""
+    from sprigcast.app import chat_panel
+
+    panel = chat_panel.ChatPanel()
+    row = panel.mod_row
+    row.setParent(None)
+    for button in panel.mode_buttons.values():
+        button.setEnabled(True)
+    row.resize(220, row.layout().heightForWidth(220))
+    row.show()
+    app.processEvents()
+    buttons = [*panel.mode_buttons.values(), panel.clear_button]
+    assert all(b.width() >= b.sizeHint().width() for b in buttons)
+    assert len({b.y() for b in buttons}) > 1  # wrapped
+    row.close()
+    panel.close()

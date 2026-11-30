@@ -1052,11 +1052,13 @@ class ChatPanel(QWidget):
     def _mod_row(self) -> QWidget:
         """Slow, Followers, Subs, Emotes and Shield switch Twitch's chat modes; Clear empties the chat (it asks
         "Sure?" once). Shown with the Mod chip, while you read your Twitch chat signed in."""
+        from sprigcast.app.live_panel import FlowLayout
+
         row = QWidget()
         row.setObjectName("chatModRow")
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        # Wraps to a second line in a narrow panel: in one row the chips were squeezed until their names were
+        # cut ("low", "Subs" as "Sub:") on the Mac's 2026-11-30 test.
+        layout = FlowLayout(row, spacing=6)
         chip = CHIP_STYLE.replace("padding: 7px 16px", "padding: 4px 12px").replace("border-radius: 15px",
                                                                                       "border-radius: 12px")
         self.mode_buttons: dict[str, QPushButton] = {}
@@ -1070,7 +1072,6 @@ class ChatPanel(QWidget):
             button.clicked.connect(lambda on, m=mode: self._set_mode(m, on))
             layout.addWidget(button)
             self.mode_buttons[mode] = button
-        layout.addStretch(1)
         self.clear_button = QPushButton(tr("Clear"))
         self.clear_button.setToolTip(tr("Remove every message in your Twitch chat"))
         self.clear_button.setStyleSheet(chip)
