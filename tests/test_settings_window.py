@@ -406,7 +406,27 @@ def test_restart_command_keeps_arguments_but_not_safe_mode():
 
     assert restart_command(["SprigCast.exe", "--minimized", "--safe-mode"], frozen=True) == [
         sys.executable, "--minimized"]
-    assert restart_command(["run.py", "--safe-mode"], frozen=False) == [sys.executable, "run.py"]
+    assert restart_command(["run.py", "--safe-mode"], frozen=False, launcher="", mac_app="") == [
+        sys.executable, "run.py"]
+
+
+def test_a_restart_goes_through_the_download_s_own_launcher(tmp_path):
+    """Ubuntu test PC, build 25, row 120: Restart now closed SprigCast and nothing came back. The Linux download
+    starts through its SprigCast script and a Mac's through SprigCast.app, so a restart does too."""
+    from sprigcast.app.main import restart_command
+
+    script = tmp_path / "SprigCast"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+    main_py = "/x/SprigCast/python/lib/python3.12/site-packages/sprigcast/app/main.py"
+    assert restart_command([main_py, "--minimized", "--safe-mode"], frozen=False, launcher=str(script)) == [
+        str(script), "--minimized"]
+    assert restart_command([main_py], frozen=False, launcher="", mac_app="/Applications/SprigCast.app") == [
+        "/usr/bin/open", "-n", "/Applications/SprigCast.app"]
+    assert restart_command([main_py, "--minimized"], frozen=False, launcher="", mac_app="/A/SprigCast.app") == [
+        "/usr/bin/open", "-n", "/A/SprigCast.app", "--args", "--minimized"]
+    script.chmod(0o644)  # not a program (moved or broken): the Python that runs now, as before
+    assert restart_command([main_py], frozen=False, launcher=str(script), mac_app="")[1:] == [main_py]
 
 
 def test_repot_lives_with_the_recording_file_type(app):
