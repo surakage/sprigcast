@@ -981,8 +981,13 @@ class _Feed:
             target = shrunk_size((stream.codec_context.width, stream.codec_context.height), self._mode()[:2])
             if target is not None:
                 self.status += f", shrunk to {target[0]}x{target[1]}"
-            for packet in container.demux(stream):
-                if self._stop.is_set() or self._restart.is_set():
+            from sprigcast.sources import avfoundation
+
+            stopped = lambda: self._stop.is_set() or self._restart.is_set()  # noqa: E731
+            # "Nothing yet" (EAGAIN) between frames isn't an unplugged camera: a Mac's built-in one said so
+            # every 3 s (row 121).
+            for packet in avfoundation.packets(container, stream, stopped):
+                if stopped():
                     break
                 if skippable and packet.size:
                     now = time.monotonic()
