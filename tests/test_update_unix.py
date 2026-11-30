@@ -1,0 +1,86 @@
+"""Updates on a Mac and Linux (user 2026-11-29: Check for updates works there too, with the right Mac download)."""
+
+import os
+import subprocess
+import sys
+import tarfile
+import time
+
+from sprigcast import update, update_unix
+
+
+def test_each_computer_gets_its_own_download(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert update_unix.system_and_chip(arm64=True) == ("macos", "arm64")
+    assert update_unix.system_and_chip(arm64=False) == ("macos", "x86_64")  # the user's 2018 MacBook Pro
+    assert update_unix.archive_name("0.5.0", ("macos", "x86_64")) == "SprigCast-0.5.0-macos-x86_64.zip"
+    assert update_unix.hashes_name(("macos", "arm64")) == "SHA256-macos-arm64.txt"
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert update_unix.system_and_chip("x86_64") == ("linux", "x86_64")
+    assert update_unix.archive_name("0.5.0", ("linux", "x86_64")) == "SprigCast-0.5.0-linux-x86_64.tar.gz"
+
+
+def _release(names):
+    return {"tag_name": "test-0.5-27", "prerelease": True, "body": "notes",
+            "assets": [{"name": n, "browser_download_url": f"https://example.invalid/{n}", "size": 10} for n in names]}
+
+
+def test_a_release_offers_the_mac_its_own_chips_download(monkeypatch):
+    names = ["SprigCast-Setup-0.5.0.exe", "SHA256.txt", "SprigCast-0.5.0-macos-arm64.zip", "SHA256-macos-arm64.txt",
+             "SprigCast-0.5.0-macos-x86_64.zip", "SHA256-macos-x86_64.txt",
+             "SprigCast-0.5.0-linux-x86_64.tar.gz", "SHA256-linux-x86_64.txt"]
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(update_unix, "_apple_chip", lambda: False)
+    found = update.release_from_json(_release(names), tests=True)
+    assert found.installer_name == "SprigCast-0.5.0-macos-x86_64.zip"
+    assert found.hashes_url.endswith("SHA256-macos-x86_64.txt")
+    monkeypatch.setattr(update_unix, "_apple_chip", lambda: True)
+    assert update.release_from_json(_release(names), tests=True).installer_name.endswith("macos-arm64.zip")
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert update.release_from_json(_release(names), tests=True).installer_name == "SprigCast-Setup-0.5.0.exe"
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert update.release_from_json(_release(names[:2]), tests=True) is None  # no Mac download in it
+
+
+def test_the_app_is_found_only_in_a_download_and_never_from_source(tmp_path):
+    linux = tmp_path / "SprigCast"
+    (linux / "python" / "bin").mkdir(parents=True)
+    (linux / "SprigCast").write_text("#!/bin/sh\n")
+    assert update_unix.app_dir(str(linux / "python" / "bin" / "python3.12")) == linux
+    mac = tmp_path / "Applications" / "SprigCast.app"
+    (mac / "Contents" / "MacOS").mkdir(parents=True)
+    (mac / "Contents" / "MacOS" / "SprigCast").write_bytes(b"")
+    (mac / "Contents" / "Resources" / "python" / "bin").mkdir(parents=True)
+    assert update_unix.app_dir(str(mac / "Contents" / "Resources" / "python" / "bin" / "python3.12")) == mac
+    assert update_unix.app_dir(str(tmp_path / "src" / ".venv" / "bin" / "python")) is None
+    assert update_unix.can_replace(linux) and not update_unix.can_replace(None)
+
+
+def test_linux_unpacks_the_download_and_swaps_the_app_once_sprigcast_closes(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    built = tmp_path / "built" / "SprigCast"
+    built.mkdir(parents=True)
+    (built / "SprigCast").write_text("new")
+    archive = tmp_path / "Updates" / "SprigCast-0.5.0-linux-x86_64.tar.gz"
+    archive.parent.mkdir()
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(built, arcname="SprigCast")
+    staged = update_unix.unpack(archive, archive.parent)
+    assert (staged / "SprigCast").read_text() == "new" and update_unix.signature_problem(staged) is None
+    app = tmp_path / "home" / "SprigCast"
+    app.mkdir(parents=True)
+    (app / "SprigCast").write_text("old")
+    running = subprocess.Popen(["sleep", "1"])  # SprigCast, closing a moment later
+    update_unix.launch(staged, running.pid, False, archive.parent / update.HELPER_LOG, app=app)
+    running.wait()
+    deadline = time.monotonic() + 10
+    while (app / "SprigCast").read_text() != "new" and time.monotonic() < deadline:
+        time.sleep(0.1)
+    time.sleep(0.3)
+    assert (app / "SprigCast").read_text() == "new" and not (tmp_path / "home" / "SprigCast.old").exists()
+    assert "updated in place" in update.helper_report(archive.parent)
+
+
+def test_a_copy_run_from_source_is_sent_to_the_download_page(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert not update.can_update(os.path.join("/nowhere", ".venv", "bin", "python"))
