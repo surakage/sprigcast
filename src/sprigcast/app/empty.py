@@ -416,7 +416,7 @@ class SavedNote(QWidget):
         self.detail.setVisible(bool(detail))
         self.folder = folder
         self.on_click = on_click
-        self.open.setText(link or "Open folder")
+        self.open.setText(tr(link or "Open folder"))
         self.open.setVisible(folder is not None or on_click is not None)
         self._timer.setInterval(ms or self.SHOW_MS)
         self._fit()

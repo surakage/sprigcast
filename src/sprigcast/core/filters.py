@@ -768,6 +768,21 @@ def _hang_by_hand(flt) -> float:
     return known[1]
 
 
+def hand_hangs_due(now: float | None = None) -> list:
+    """Hangs switched on by hand whose "Flip back after" is up: the window switches them off. The picture only
+    changes when the engine is handed new filters, so a Hang added in the Filters window was still upside down at
+    37 s of 30 (Ubuntu test PC, build 25, row 105). Each is handed out once. Cheap when there are none."""
+    if not _hand_hung:
+        return []
+    now = time.time() if now is None else now
+    due = []
+    for key, (flt, until) in list(_hand_hung.items()):
+        if now >= until:
+            _hand_hung.pop(key, None)
+            due.append(flt)
+    return due
+
+
 def _hung(tilt, how: str) -> tuple[float, float, float, float, float]:
     """The Hang plugin's flip, as half a turn in depth (the engines' Tilt, so neither engine needs anything new):
     turned 180° about the upright line is the mirror image, leaned 180° is upside down, both is turned round.

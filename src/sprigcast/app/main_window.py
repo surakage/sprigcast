@@ -3701,6 +3701,28 @@ class MainWindow(QMainWindow):
             sizes[projector.canvas_id] = (max(old[0], pw), max(old[1], ph))
         return sizes
 
+    def _flip_back_hand_hangs(self) -> None:
+        """A Hang switched on in the Filters window flips back after its "Flip back after", as a redeem's does:
+        switched off, so the Filters window shows it off too (row 105)."""
+        from sprigcast.core.filters import hand_hangs_due
+
+        due = {getattr(flt, "id", None) for flt in hand_hangs_due()}
+        if not due:
+            return
+        # The engine draws from a copy: the filter is found again by its id in the garden (a source's own, or one
+        # placement's in a bloom).
+        col = self.collection
+        found = [f for s in col.sources for f in s.filters] + [
+            f for scene in col.scenes for item in scene.items for f in getattr(item, "effects", ())]
+        hung = [f for f in found if f.kind == "hang" and f.enabled and f.id in due and "until" not in f.settings]
+        if not hung:
+            return
+        for flt in hung:
+            flt.enabled = False
+        log.info("Hang: %d switched on by hand flipped back after its time", len(hung))
+        self._changed()
+        self._refresh_sources()
+
     def _poll_engine(self) -> None:
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
@@ -3719,6 +3741,7 @@ class MainWindow(QMainWindow):
             if preview.paused != off:
                 preview.paused = off
                 preview.update()
+        self._flip_back_hand_hangs()
         watched = self._watched_previews()
         if off:  # Preview while live: Off. Projectors still draw (they're what you asked to see).
             watched = watched_with_preview_off(watched, self.previews, self.projectors)
