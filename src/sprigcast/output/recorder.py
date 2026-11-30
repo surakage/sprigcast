@@ -805,7 +805,7 @@ def drop_if_empty(path: Path, why: str) -> bool:
     """Remove a recording that holds only its header: there is nothing in it to watch, and the file can't be
     opened (sim PC, build 25, row 119). Anything larger is left as it is."""
     try:
-        if not path.is_file() or path.stat().st_size >= EMPTY_BYTES:
+        if not path.is_file() or path.stat().st_size >= EMPTY_BYTES or _has_a_frame(path):
             return False
         path.unlink()
     except OSError as exc:
@@ -813,6 +813,20 @@ def drop_if_empty(path: Path, why: str) -> bool:
         return False
     log.info("recording: removed a file with no picture in it (%s)", why)
     return True
+
+
+def _has_a_frame(path: Path) -> bool:
+    """Whether a small file still holds a picture (a hard kill a moment in left a 3.5 KB file that plays: kept)."""
+    try:
+        import av
+
+        with av.open(str(path)) as container:
+            for _packet in container.demux(video=0):
+                if _packet.size:
+                    return True
+    except Exception:  # noqa: BLE001 (can't be opened: only its header, or not even that)
+        return False
+    return False
 
 
 def tidy_unfinished(settings=None) -> int:
@@ -1294,6 +1308,8 @@ class Recorder:
             note_unfinished(self.path, True)
         try:
             self._session()
+            if keep:  # stopped before any picture reached the disk (a full drive, row 119): nothing to keep
+                drop_if_empty(self.path, "stopped before its first frame reached the disk")
         except Exception as exc:
             log.exception("recording %s failed", self.path)
             self.error = str(exc) or exc.__class__.__name__
