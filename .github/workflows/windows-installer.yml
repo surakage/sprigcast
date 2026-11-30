@@ -435,10 +435,11 @@ jobs:
           path: ${{ runner.temp }}/setup-logs
           retention-days: 7
 
-  # The Linux and macOS test downloads (desktop-builds.yml), built beside the Windows installer. They never hold
-  # the Windows build back: it publishes its pre-release by itself, and "others-to-release" adds what was built.
+  # The Linux and macOS downloads (desktop-builds.yml), built beside the Windows installer for a test build and for a
+  # published release (v*: the in-app updater on a Mac or Linux PC looks for them there). They never hold the
+  # Windows build back: it publishes its release by itself, and "others-to-release" adds what was built.
   others:
-    if: startsWith(github.ref, 'refs/tags/test-') || (github.event_name == 'workflow_dispatch' && inputs.tester_tag != '')
+    if: startsWith(github.ref, 'refs/tags/test-') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tester_tag != '')
     uses: ./.github/workflows/desktop-builds.yml
     with:
       tester_tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tester_tag || github.ref_name }}
@@ -454,7 +455,7 @@ jobs:
           pattern: SprigCast-{linux,macos}-*
           merge-multiple: true
           path: others
-      - name: Add the Linux and macOS downloads to the test pre-release
+      - name: Add the Linux and macOS downloads to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tester_tag || github.ref_name }}

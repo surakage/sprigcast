@@ -5,8 +5,19 @@ This is an early test build. SprigCast on Linux starts, draws blooms from images
 pages, records and streams. It uses your graphics card's encoder when it can: NVIDIA, or VA-API on Intel and
 AMD graphics. Otherwise it uses the CPU encoder. Recordings can also be AV1.
 
-Not on Linux yet: microphone and desktop sound, screen and window capture, the virtual camera, global
-hotkeys and in-app updates. They are being built.
+Microphones, desktop sound and the sound of one app work, and so do webcams and capture cards. Global
+hotkeys work in an X11 session; on Wayland they work only while SprigCast's window is in front. SprigCast
+updates itself from inside the app.
+
+Not on Linux yet: screen and window capture and the virtual camera. They are being built.
+
+What it needs
+-------------
+- Sound: PulseAudio 16 or newer, or PipeWire, with pulseaudio-utils (pactl and parec). Ubuntu 22.04 and
+  newer have these already.
+- Stream keys: GNOME Keyring or KWallet.
+- Graphics card encoding (VA-API): your system's VA drivers (mesa-va-drivers on AMD, intel-media-driver
+  on Intel).
 
 Start it
 --------
@@ -16,7 +27,6 @@ Start it
 After the first start SprigCast is in your desktop's apps list too, with its own name and icon. If you move
 the folder, start it once from the new place.
 
-Stream keys are kept in your desktop's password store (GNOME Keyring or KWallet).
 
 Send us what you find
 ---------------------
