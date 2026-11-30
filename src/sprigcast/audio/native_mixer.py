@@ -240,7 +240,7 @@ class LevelLog:
                 self._silent[sid] = -1
                 blocked = microphone_blocked()
                 log.warning("sound %s: only silence from %s for %d min, though the device is open. %s", sid,
-                            device or "the Windows default", minutes + 1,
+                            device or "the default output", minutes + 1,
                             "Windows' microphone privacy is keeping it from desktop apps: turn on Settings > Privacy "
                             "> Microphone > \"Let desktop apps access your microphone\"" if blocked else
                             "A capture card: is the console sending sound over HDMI (stereo, PCM)? A microphone: "
@@ -742,7 +742,7 @@ class NativeMixer:
                 why = f"its device couldn't be read ({exc})"
         if key is not None and key == sound.refused:
             key, why = None, "the engine couldn't capture its device"
-        self._say_capture(sid, sound, f"the engine captures {key[0] or 'the Windows default'}" if key is not None
+        self._say_capture(sid, sound, f"the engine captures {key[0] or 'the default device'}" if key is not None
                           else f"Python captures it: {why}")
         if key == sound.capture_key:
             return
