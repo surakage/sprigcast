@@ -49,6 +49,43 @@ def test_a_camera_going_and_coming_back_is_logged(monkeypatch, caplog):
     assert feed.status == "capturing 64x48"
 
 
+def test_a_camera_gone_a_while_is_looked_up_again(monkeypatch, caplog):
+    """Row 131 (the PC, 2026-11-29): the HD60 X dropped out and came back under a new device path; the engine kept
+    trying the old path's modes and the picture stayed black until SprigCast restarted. Gone past LOST_LOOK_AGAIN_S,
+    the feed now restarts, finding the camera and choosing its modes afresh."""
+    feed = camera._Feed("cam", {"name": "HD60", "width": 64, "height": 48, "fps": 30})
+    clock = iter([100.0, 100.0, 105.0, 105.0, 111.0, 111.0])
+    monkeypatch.setattr(camera.time, "monotonic", lambda: next(clock, 200.0))
+
+    class Player:
+        def __init__(self, playing=True):
+            pass
+
+        def set_picture(self, *a):
+            pass
+
+        def set_device(self, *a):
+            pass
+
+        def set_shrink(self, *a):
+            pass
+
+        def info(self):
+            return SimpleNamespace(faulted=False, status_text="camera disconnected, retrying: I/O error", width=0,
+                                   height=0)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(sprigcore, "MediaPlayer", Player)
+    monkeypatch.setattr(camera, "_engine_choices", lambda f, d: ("lavfi", [("x", "")]))
+    monkeypatch.setattr(feed._restart, "wait", lambda t: None)
+    monkeypatch.setattr(feed, "_signal_came", lambda *a: False)
+    caplog.set_level(logging.INFO, logger=camera.log.name)
+    feed._run_engine(camera.CameraDevice(0, "HD60", ""))
+    assert feed._restart.is_set()
+    assert any("still gone after 10 s: looking it up again" in r.getMessage() for r in caplog.records)
+
 def test_reports_name_each_capture_device_and_how_it_opened(monkeypatch):
     """User 2026-11-27: track which capture devices testers use. The tester report and the stream report carry a
     Capture devices section: the device, the mode asked for, what it gave and what it offers."""
