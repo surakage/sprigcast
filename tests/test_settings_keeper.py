@@ -212,3 +212,41 @@ def test_starting_the_copying_program_never_holds_the_caller(tmp_path, live, mon
         time.sleep(0.02)
     assert _wait_for_copies() and settings_keeper.path(config).is_file()
     assert started_on == ["sprigcast-settings-copy-start"]
+
+
+def test_on_a_mac_the_general_settings_are_never_taken_for_missing(tmp_path, live):
+    """Row 114 (user's MacBook, build 25): the next start reads the kept copy's [%General] group back as
+    "General"; a Mac's property list tells that from "general", so all 14 general/ settings "came back" at each
+    start, written again under a second name."""
+
+    class PropertyList:  # names kept exactly as written, as on a Mac
+        def __init__(self, values):
+            self.values = dict(values)
+
+        def setFallbacksEnabled(self, on):
+            pass
+
+        def contains(self, key):
+            return key in self.values
+
+        def value(self, key, default=None, type=None):  # noqa: A002 (QSettings' own name)
+            return self.values.get(key, default)
+
+        def setValue(self, key, value):
+            self.values[key] = value
+
+        def sync(self):
+            pass
+
+    made = tmp_path / "made"
+    settings_keeper.keep(made, live)
+    # The next start is a new program: Qt reads the file afresh there (in this one it remembers what it wrote).
+    config = tmp_path / "next-start"
+    config.mkdir()
+    settings_keeper.path(config).write_bytes(settings_keeper.path(made).read_bytes())
+    assert any(key.startswith("General/") for key in settings_keeper._copy_of(config).allKeys())
+    mac = PropertyList({key: live.value(key) for key in live.allKeys()})
+    assert settings_keeper.restore(config, mac) == []
+    del mac.values["general/optimized"]
+    assert settings_keeper.restore(config, mac) == ["general/optimized"]
+    assert not any(key.startswith("General/") for key in mac.values)

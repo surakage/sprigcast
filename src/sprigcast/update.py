@@ -350,6 +350,17 @@ def installed_dir(executable: str | None = None) -> Path | None:
     return app if (app / "unins000.exe").exists() else None
 
 
+def unix_download(executable: str | None = None) -> bool:
+    """Whether this is the Mac app or the Linux download (packaging/build_unix.sh), not a copy run from source:
+    its Python sits beside the app's own launcher (Linux: SprigCast/python/bin, the launcher SprigCast/SprigCast;
+    Mac: Contents/Resources/python/bin, the launcher Contents/MacOS/SprigCast)."""
+    parents = Path(executable or sys.executable).resolve().parents
+    try:
+        return (parents[2] / "SprigCast").is_file() or (parents[3] / "MacOS" / "SprigCast").is_file()
+    except IndexError:
+        return False
+
+
 def _ps_quote(text: str) -> str:
     return text.replace("'", "''")
 

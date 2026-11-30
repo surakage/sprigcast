@@ -214,7 +214,10 @@ def pc_lines() -> list[str]:
 
     # Installed: Setup's folder (its own Python, never a frozen exe): "(run from source)" was said on an installed
     # build (Mikedog151's report, 2026-11-23).
-    installed = getattr(sys, "frozen", False) or installed_dir() is not None
+    from sprigcast.update import unix_download
+
+    # A Mac or Linux download too: "(run from source)" was said on the Mac app (user's MacBook, row 117).
+    installed = getattr(sys, "frozen", False) or installed_dir() is not None or unix_download()
     lines = [f"SprigCast {_version()}{'' if installed else ' (run from source)'}",
              f"{_system_word()}: {_windows()}"]
     try:

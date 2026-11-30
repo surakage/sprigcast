@@ -19,6 +19,7 @@ dependencies = [
     "soxr>=0.3",  # resampling to 48 kHz
     "keyring>=25",  # stream keys in Windows Credential Manager (M8)
     "pynput>=1.7; sys_platform == 'win32'",  # global hotkeys (M10)
+    "python-xlib>=0.33; sys_platform == 'linux'",  # global hotkeys on Linux (X11 key grabs, app/hotkeys_x11.py)
     "psutil>=5.9",  # CPU and memory in the stats panel (M10)
     "winrt-Windows.Media.Control>=3.0; sys_platform == 'win32'",  # Now playing store plugin: the song Windows says is playing (loaded only while on screen)
     "winrt-runtime>=3.0; sys_platform == 'win32'",

@@ -59,6 +59,7 @@ def test_global_hook_gets_pynput_combos(monkeypatch):
     import types
 
     app = QApplication.instance() or QApplication([])  # noqa: F841
+    monkeypatch.setattr(sys, "platform", "win32")  # pynput is Windows' (Mac and Linux: test_hotkeys_mac_linux)
     started = {}
 
     class FakeGlobalHotKeys:

@@ -204,6 +204,7 @@ def test_encoder_check_waits_instead_of_racing(monkeypatch):
     monkeypatch.setattr(nvenc_d3d11, "D3D11Encoder", Slow)
     monkeypatch.setattr(recorder, "_direct_ok", None)
     monkeypatch.setattr(recorder, "nvenc_device", lambda: "direct")
+    monkeypatch.setattr(recorder.sys, "platform", "win32")  # Direct3D's NVENC: checked on Windows only
     answers = []
     threads = [threading.Thread(target=lambda: answers.append(recorder.direct_nvenc_ok())) for _ in range(3)]
     for t in threads:

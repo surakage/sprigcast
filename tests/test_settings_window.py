@@ -89,6 +89,9 @@ def test_bad_hotkey_blocks_save_in_the_hotkeys_window(app, monkeypatch):
     edits[1].setKeySequence(QKeySequence("Ctrl+C"))  # every app copies with it
     w.save_button.click()
     assert "copy" in shown[1] and col.hotkeys == {}
+    from sprigcast.app import hotkeys
+
+    monkeypatch.setattr(hotkeys.sys, "platform", "win32")  # Windows keeps every Windows-key combo
     edits[1].setKeySequence(QKeySequence("Meta+D"))
     w.save_button.click()
     assert "Windows" in shown[2]
