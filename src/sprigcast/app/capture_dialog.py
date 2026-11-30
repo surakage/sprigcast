@@ -25,6 +25,8 @@ when it's long.
 
 from __future__ import annotations
 
+import sys
+
 from typing import Any, Callable
 
 from PySide6.QtCore import QFileInfo, QSize, Qt
@@ -82,7 +84,10 @@ class DisplayCaptureDialog(CardDialog):
         self.show_own = Switch()
         self.show_own.setChecked(bool(settings.get("sprigcast", False)))
         self.show_own.setAccessibleName(tr("Show SprigCast"))
-        options.addLayout(_row(tr("Show SprigCast"), tr(self.show_own)))
+        if sys.platform == "win32":  # only Windows can keep SprigCast out of a screen capture (Privacy)
+            options.addLayout(_row(tr("Show SprigCast"), tr(self.show_own)))
+        else:
+            self.show_own.hide()
         self.ok = self.add_buttons(tr("Save"))
         from sprigcast.app.source_preview import add_preview
 

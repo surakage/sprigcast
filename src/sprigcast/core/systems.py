@@ -44,7 +44,13 @@ def has(feature: str) -> bool:
     (user 2026-11-29): a feature that isn't here is hidden, never shown as "not available"."""
     windows_only = {"virtual_camera", "screen_capture", "game_capture", "process_priority", "enhanced_broadcasting",
                     "camera_controls"}
-    return sys.platform == "win32" or feature not in windows_only
+    if sys.platform == "win32" or feature not in windows_only:
+        return True
+    if feature == "screen_capture" and is_linux():  # X11's own screen grab; Wayland lets no app see the screen
+        from sprigcast.sources import x11_enum
+
+        return x11_enum.supported()
+    return False
 
 
 def runs_here(made_for) -> bool:
@@ -87,7 +93,10 @@ def log_dir() -> Path | None:
 
 def start_line() -> str:
     """One line for the log at start, so a report from a Linux PC or a Mac says what to expect."""
-    return f"{name()}: not built yet here: " + "; ".join(sorted(NOT_YET))
+    left = list(NOT_YET)
+    if is_linux() and has("screen_capture"):  # Linux on X11: screens and windows are in, a game's own capture isn't
+        left = ["Game capture" if item == "Screen, window and game capture" else item for item in left]
+    return f"{name()}: not built yet here: " + "; ".join(sorted(left))
 
 
 def mend_general_settings(settings=None) -> int:
