@@ -131,6 +131,8 @@ def test_engine_hands_push_to_talk_and_listen_through_to_the_mixer(monkeypatch):
 def test_push_key_says_when_the_whole_combo_is_down(monkeypatch):
     from sprigcast.app.hotkeys import PushKey
 
+    monkeypatch.setattr(sys, "platform", "win32")  # pynput is Windows' (Mac and Linux: test_hotkeys_mac_linux)
+
     class Listener:
         made = []
 
