@@ -84,3 +84,25 @@ def test_linux_unpacks_the_download_and_swaps_the_app_once_sprigcast_closes(tmp_
 def test_a_copy_run_from_source_is_sent_to_the_download_page(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert not update.can_update(os.path.join("/nowhere", ".venv", "bin", "python"))
+
+
+def test_the_log_and_the_pop_up_say_why_a_mac_copy_cant_update(tmp_path, monkeypatch):
+    """Mac build 29 (2026-11-30, row 138): Check for updates sent the user to the download page and nothing said
+    why. A copy macOS runs from its read-only translocated copy is told to move to Applications."""
+    from sprigcast.app import updates
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    translocated = "/private/var/folders/x/T/AppTranslocation/ABC/d/SprigCast.app/Contents/Resources/python/bin/py"
+    why = update_unix.why_not(translocated)
+    assert "App Translocation" in why and updates.update_unix_hint(why) == update_unix.MOVE_TO_APPLICATIONS
+    assert update_unix.why_not(str(tmp_path / "src" / ".venv" / "bin" / "python")).startswith("run from source")
+    mac = tmp_path / "Applications" / "SprigCast.app"
+    (mac / "Contents" / "MacOS").mkdir(parents=True)
+    (mac / "Contents" / "MacOS" / "SprigCast").write_text("")
+    (mac / "Contents" / "Resources" / "python" / "bin").mkdir(parents=True)
+    python = str(mac / "Contents" / "Resources" / "python" / "bin" / "python3.12")
+    assert update_unix.why_not(python) == ""
+    monkeypatch.setattr(update_unix, "can_replace", lambda app: False)
+    why = update_unix.why_not(python)
+    assert "can't be written" in why and str(tmp_path) not in why  # the folder by kind, never its path
+    assert updates.update_unix_hint(why) == update_unix.MOVE_TO_APPLICATIONS

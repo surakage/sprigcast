@@ -119,12 +119,13 @@ class PortAudio:
         cls._open_streams = max(0, cls._open_streams - 1)
 
 
-def list_audio_devices(loopback: bool, rescan: bool = True) -> list[AudioDevice]:
+def list_audio_devices(loopback: bool, rescan: bool = True, max_age: float | None = None) -> list[AudioDevice]:
     """WASAPI microphones (loopback=False) or desktop sound to capture (loopback=True).
 
     Desktop sound is every output device ("what you hear"), plus a mixer app's mixes, which Windows
     lists as recording devices (Wave Link Stream...). Mixer app devices come first.
-    rescan=False reuses the last scan: a rescan restarts PortAudio (a few hundred ms on Windows).
+    rescan=False reuses the last scan: a rescan restarts PortAudio (a few hundred ms on Windows). On a Mac,
+    max_age reuses a listing up to that many seconds old (a fresh one is most of a second).
 
     On a Mac the microphones come from AVFoundation (sources/avfoundation.py). Its desktop sound is "default"
     (everything the Mac plays, through SprigCast's helper: mac_desktop_sound) plus any loopback driver the Mac
@@ -141,7 +142,8 @@ def list_audio_devices(loopback: bool, rescan: bool = True) -> list[AudioDevice]
         from sprigcast.sources import avfoundation
 
         try:
-            mics = [AudioDevice(name, False) for _i, name in avfoundation.list_devices(fresh=rescan)[1]]
+            ages = {} if max_age is None else {"max_age": max_age}
+            mics = [AudioDevice(name, False) for _i, name in avfoundation.list_devices(fresh=rescan, **ages)[1]]
         except Exception as exc:  # noqa: BLE001
             log.warning("could not list microphones: %s", exc)
             return []

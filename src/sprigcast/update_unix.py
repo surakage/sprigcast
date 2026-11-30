@@ -81,6 +81,40 @@ def can_replace(app: Path | None) -> bool:
     return app is not None and os.access(app.parent, os.W_OK) and os.access(app, os.W_OK)
 
 
+MOVE_TO_APPLICATIONS = "Move SprigCast to Applications and open it from there to update in place."
+
+
+def why_not(executable: str | None = None) -> str:
+    """Why this copy can't update itself ("" when it can), for the log and the update pop-up. Paths are only named
+    by kind, never in full (no personal data in logs). Mac build 29 (2026-11-30): Check for updates sent the
+    user to the download page with nothing in the log saying why."""
+    raw = Path(executable or sys.executable)
+    if "/AppTranslocation/" in str(raw):  # macOS runs a downloaded app from a read-only copy until it's moved
+        return "macOS runs it from a read-only copy (App Translocation). " + MOVE_TO_APPLICATIONS
+    app = app_dir(executable)
+    if app is None:
+        return "run from source, not from the SprigCast app"
+    if can_replace(app):
+        return ""
+    if "/Volumes/" in str(app):
+        return "it runs from the disk image. " + MOVE_TO_APPLICATIONS
+    return f"its folder ({place_kind(app.parent)}) can't be written by this account. " + (
+        MOVE_TO_APPLICATIONS if sys.platform == "darwin" else "Move the SprigCast folder somewhere you can write.")
+
+
+def place_kind(folder: Path) -> str:
+    """A folder by kind for the log: Applications, Downloads, Desktop, the home folder or elsewhere."""
+    home = Path.home()
+    for kind, where in (("Applications", Path("/Applications")), ("your Applications", home / "Applications"),
+                        ("Downloads", home / "Downloads"), ("Desktop", home / "Desktop"), ("home", home)):
+        try:
+            if folder == where or folder.is_relative_to(where):
+                return kind
+        except (OSError, ValueError):
+            continue
+    return "elsewhere"
+
+
 def unpack(archive: Path, folder: Path) -> Path:
     """Unpack the checked download into folder/staged and return the new app inside it."""
     staged = folder / STAGED

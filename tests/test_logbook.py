@@ -1,6 +1,5 @@
 import logging
 import os
-import time
 from datetime import datetime
 
 import pytest
@@ -15,7 +14,7 @@ def test_setup_logs_to_todays_file_and_prunes_old_ones(tmp_path, monkeypatch):
     monkeypatch.setattr(logbook, "_crash_file", object())  # leave pytest's own faulthandler alone
     old = tmp_path / "sprigcast 2026-01-01.log"
     old.write_text("old")
-    os.utime(old, (time.time() - 30 * 86400,) * 2)
+    os.utime(old, (datetime(2026, 11, 14, 9, 0).timestamp() - 30 * 86400,) * 2)  # old by the day it runs as
     path = logbook.setup(datetime(2026, 11, 14, 9, 0))
     try:
         logging.getLogger("sprigcast.test").info("hello logbook")

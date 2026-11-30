@@ -2,6 +2,7 @@
 on close, engine.stop joining it)."""
 
 import os
+import sys
 import threading
 import time
 
@@ -40,7 +41,7 @@ def test_closing_hides_at_once_and_stops_the_engine_after(tmp_path, monkeypatch)
 
 
 
-def test_the_log_says_why_sprigcast_closed():
+def test_the_log_says_why_sprigcast_closed(monkeypatch):
     """StreamBridge 2026-11-20: closes for installs and restart tests looked like SprigCast ending by itself."""
     from PySide6.QtWidgets import QApplication
 
@@ -51,7 +52,12 @@ def test_the_log_says_why_sprigcast_closed():
     assert "closed itself" in close_reason(False, app)
     app.setProperty("sprigcast_session_end", True)
     try:
+        monkeypatch.setattr(sys, "platform", "win32")
         assert "installer" in close_reason(True, app)
+        monkeypatch.setattr(sys, "platform", "darwin")  # Mac build 29: a Mac quit said "Windows asked" (row 139)
+        assert close_reason(True, app).startswith("macOS asked it to close")
+        monkeypatch.setattr(sys, "platform", "linux")
+        assert "Windows" not in close_reason(True, app)
         app.setProperty("sprigcast_restart", True)
         assert "restarts" in close_reason(False, app)
     finally:

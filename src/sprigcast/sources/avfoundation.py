@@ -113,14 +113,15 @@ def parse_listing(lines: list[str]) -> tuple[list[tuple[int, str]], list[tuple[i
     return video, audio
 
 
-def list_devices(fresh: bool = False) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
-    """(cameras, microphones) on this Mac; empty lists anywhere else or when FFmpeg can't say."""
+def list_devices(fresh: bool = False, max_age: float = LIST_TTL_S) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+    """(cameras, microphones) on this Mac; empty lists anywhere else or when FFmpeg can't say. A listing up to
+    max_age seconds old is reused (a fresh one takes most of a second)."""
     global _cached
     if not available():
         return [], []
     with _lock:
         now = time.monotonic()
-        if not fresh and _cached is not None and now - _cached[0] < LIST_TTL_S:
+        if not fresh and _cached is not None and now - _cached[0] < max_age:
             return _cached[1]
         import av
         import av.logging as avlog
