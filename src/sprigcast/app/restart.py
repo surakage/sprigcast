@@ -39,13 +39,16 @@ def restart_command(argv: list[str] | None = None, frozen: bool | None = None, l
 
 AFTER_EXIT = r"""
 pid="$1"; shift
+echo "$(date '+%F %T') waiting for SprigCast ($pid) to close"
 waited=0
 while kill -0 "$pid" 2>/dev/null; do
   sleep 0.25; waited=$((waited + 1))
-  [ "$waited" -ge 240 ] && exit 1
+  if [ "$waited" -ge 240 ]; then echo "$(date '+%F %T') it didn't close in 60 s: not starting another"; exit 1; fi
 done
+echo "$(date '+%F %T') closed; starting $1"
 exec "$@"
 """
+HELPER_LOG = "restart-helper.log"  # in the logs folder: what the waiting shell did (row 120)
 
 
 def start_after_exit(mac_app: str | None = None) -> bool:
@@ -54,15 +57,31 @@ def start_after_exit(mac_app: str | None = None) -> bool:
     no new copy and no line to say why. The shell gives up after 60 s (the copy didn't close: it stays open)."""
     import subprocess
 
+    import shutil
+
     command = restart_command(mac_app=mac_app)  # mac_app: the copy just moved to Applications (mac_move)
+    helper = ["/bin/sh", "-c", AFTER_EXIT, "sprigcast-restart", str(os.getpid()), *command]
+    # Linux: in a systemd scope of its own. Started from GNOME's desktop, the waiting shell sat in SprigCast's app
+    # scope and went with it as it closed: nothing started again and nothing said why (Ubuntu PC, build 29, row 120).
+    if sys.platform.startswith("linux") and shutil.which("systemd-run"):
+        helper = ["systemd-run", "--user", "--scope", "--quiet", "--collect", *helper]
     try:
-        subprocess.Popen(["/bin/sh", "-c", AFTER_EXIT, "sprigcast-restart", str(os.getpid()), *command],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        from sprigcast.app.logbook import log_dir
+
+        out = open(log_dir() / HELPER_LOG, "a", encoding="utf-8")  # noqa: SIM115 - handed to the helper
+    except OSError:
+        out = subprocess.DEVNULL
+    try:
+        subprocess.Popen(helper, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                          start_new_session=True, close_fds=True)
     except OSError as exc:
         log.warning("restart: couldn't wait to start again (%s)", exc)
         return False
-    log.info("restart: %s starts once this copy has closed", os.path.basename(command[0]))
+    finally:
+        if out is not subprocess.DEVNULL:
+            out.close()
+    log.info("restart: %s starts once this copy has closed (%s)", os.path.basename(command[0]),
+             "in a scope of its own" if helper[0] == "systemd-run" else "waiting in a shell")
     return True
 
 

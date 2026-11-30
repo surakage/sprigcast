@@ -2022,6 +2022,7 @@
  "Sound in the Sound card": "Sonido en la tarjeta Sonido",
  "Sound move": "Movimiento con sonido",
  "Sound name": "Nombre del sonido",
+ "Sound needs PipeWire's tools (the pipewire-bin package) or pulseaudio-utils.": "El sonido necesita las herramientas de PipeWire (el paquete pipewire-bin) o pulseaudio-utils.",
  "Sound to": "Sonido a",
  "Sounds": "Sonidos",
  "Sounds set to Both or Just me under Sounds play here": "Los sonidos con Ambos o Solo yo en Los sonidos suenan aquí",
