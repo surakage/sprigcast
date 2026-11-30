@@ -13,8 +13,9 @@ When they do, your reports are what get them fixed.
 3. Setup asks who to install for: **Just for me** (the usual choice) or **Everyone** on this PC. Leave
    **SprigCast Camera** ticked if you want to use SprigCast as a camera in other apps (TikTok LIVE Studio,
    Discord, Zoom). Windows asks your permission once for it.
-4. **Mac:** pick **Mac (Apple chip)** or **Mac (Intel)** to match your Mac, unzip it and drag SprigCast to
-   Applications. It's notarized by Apple, so it opens normally. You need macOS 14 Sonoma or newer.
+4. **Mac:** pick **Mac (Apple chip)** or **Mac (Intel)** to match your Mac. Open the .dmg and drag
+   SprigCast onto Applications in the window that opens. It's notarized by Apple, so it opens normally.
+   You need macOS 14 Sonoma or newer.
    **Linux:** unpack the .tar.gz and run **SprigCast** inside it.
 
 You need Windows 10 (version 1809 or newer) or Windows 11, 64-bit. Most graphics cards from the last ten years

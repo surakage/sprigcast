@@ -41,6 +41,7 @@ site="$("$python" -c "import sprigcast, os; print(os.path.dirname(os.path.dirnam
 #     H.264 and HEVC. Same av version, same codecs and licence plus the VA-API encoders (checked when it was built).
 #     libva itself stays the PC's own; its fallback copy is packed in step 4 for a PC without one.
 vaapi_fallback=""
+dmg=""  # the Mac disk image's name (step 4)
 if [ "$system" = linux ] && [ "$arch" = x86_64 ] && [ -f "$here/pyav_vaapi.json" ]; then
   read -r tag wheel wheel_sha fallback fallback_sha want_av < <("$python" - "$here/pyav_vaapi.json" <<'PY'
 import json, sys
@@ -90,12 +91,38 @@ rm -rf "$build/python/include" "$build/python/share" "$build/python/lib/python3.
        "$build/python/lib/python3.12/ensurepip" "$build/python/lib"/libtcl* "$build/python/lib"/libtk* \
        "$build/python/lib"/tcl* "$build/python/lib"/tk* "$build/python/lib"/itcl* "$build/python/lib"/thread*
 rm -rf "$site/pip" "$site"/pip-*.dist-info
-# Qt's own texts in other languages and Chromium's (SprigCast is in US English), and Qt's developer tools.
+# Qt's own texts and Chromium's in other languages, and Qt's developer tools. Qt's own words (file picker buttons,
+# a text box's menu) stay for the languages SprigCast speaks: the same files the Windows build keeps (prune.py
+# QT_WORDS), so the two never drift apart.
 qt="$site/PySide6"
-rm -f "$qt"/Qt/translations/*.qm "$qt"/assistant "$qt"/designer "$qt"/linguist "$qt"/lrelease "$qt"/lupdate \
+keep_qm="$("$python" -I "$here/qt_words.py")"
+for f in "$qt"/Qt/translations/*.qm; do
+  [ -e "$f" ] || continue
+  case " $keep_qm " in *" $(basename "$f") "*) ;; *) rm -f "$f" ;; esac
+done
+echo "Qt's own words kept: $(cd "$qt/Qt/translations" 2>/dev/null && ls $keep_qm 2>/dev/null | tr '\n' ' ')"
+rm -f "$qt"/assistant "$qt"/designer "$qt"/linguist "$qt"/lrelease "$qt"/lupdate \
       "$qt"/qmlls "$qt"/qmlformat "$qt"/qmllint "$qt"/qmlcachegen "$qt"/qmltyperegistrar "$qt"/qmlimportscanner \
       "$qt"/balsam "$qt"/balsamui "$qt"/qsb "$qt"/svgtoqml
 find "$qt" -path '*qtwebengine_locales*' -name '*.pak' ! -name 'en-US.pak' -delete 2>/dev/null || true
+# Linux: the X11 helper libraries Qt's xcb plugin needs that a stock desktop may lack (Ubuntu has no
+# libxcb-cursor, so under "Ubuntu on Xorg" Qt found no platform plugin and SprigCast didn't start). They go in
+# Qt's own lib folder, which libQt6XcbQpa looks in first ($ORIGIN). Copied from the build image (Ubuntu 22.04,
+# older than any desktop that runs this, and libxcb keeps its ABI).
+if [ "$system" = linux ]; then
+  for lib in libxcb-cursor.so.0 libxcb-icccm.so.4 libxcb-image.so.0 libxcb-keysyms.so.1 libxcb-render-util.so.0 \
+             libxcb-util.so.1; do
+    from="$( (/sbin/ldconfig -p || ldconfig -p) 2>/dev/null | awk -v n="$lib" '$1 == n && /x86-64/ { print $NF; exit }')"
+    [ -n "$from" ] && [ -e "$from" ] || { echo "$lib isn't on the build machine: install it before building" >&2; exit 1; }
+    cp -L "$from" "$qt/Qt/lib/$lib"
+  done
+  # Each one must now load from the download, not the build machine.
+  for lib in libxcb-cursor.so.0 libxcb-image.so.0 libxcb-util.so.1; do
+    ldd "$qt/Qt/lib/libQt6XcbQpa.so.6" | grep -q "$lib => $qt/Qt/lib/$lib" \
+      || { echo "Qt's xcb library doesn't load the bundled $lib" >&2; exit 1; }
+  done
+  echo "X11 libraries bundled for Qt's xcb plugin (libxcb-cursor and five more)"
+fi
 find "$build/python" -type d \( -name tests -o -name test \) -path '*site-packages*' -prune -exec rm -rf {} + 2>/dev/null || true
 
 # SprigCast's license and every bundled part's license.
@@ -211,8 +238,25 @@ else
   fi
   ditto -c -k --sequesterRsrc "$build/pack" "$out/$name"  # ditto keeps the links and the signature a Mac app needs
   launcher="$app/Contents/MacOS/SprigCast"
+
+  # The disk image people download: SprigCast beside an Applications shortcut, on a window that says to drag
+  # one onto the other. The .zip stays beside it: in-app updates (update_unix.py) download the zip.
+  dmg="SprigCast-$version-macos-$arch.dmg"
+  QT_QPA_PLATFORM=offscreen "$app/Contents/Resources/python/bin/python3.12" -I "$here/make_dmg_background.py" \
+    "$build/dmg-art"
+  # One .tiff holding both sizes, so a Retina screen gets the sharp picture.
+  tiffutil -cathidpicheck "$build/dmg-art/background.png" "$build/dmg-art/background@2x.png" \
+    -out "$build/dmg-art/background.tiff"
+  uvx --from "dmgbuild==1.6.7" dmgbuild -s "$here/unix/dmg_settings.py" -D app="$app" \
+    -D background="$build/dmg-art/background.tiff" "SprigCast" "$out/$dmg"
+  if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+    "$here/macos_sign.sh" "$out/$dmg"  # signed, and notarized and stapled when the notary key is there
+  fi
+  echo "Disk image: $dmg, $(du -h "$out/$dmg" | cut -f1)"
 fi
 
-(cd "$out" && { command -v sha256sum >/dev/null && sha256sum "$name" || shasum -a 256 "$name"; } > "SHA256-$system-$arch.txt")
+(cd "$out" && {
+  for f in "$name" ${dmg:+"$dmg"}; do command -v sha256sum >/dev/null && sha256sum "$f" || shasum -a 256 "$f"; done
+} > "SHA256-$system-$arch.txt")
 echo "Built $out/$name ($shown), $(du -h "$out/$name" | cut -f1)"
 echo "$launcher" > "$build/launcher.txt"

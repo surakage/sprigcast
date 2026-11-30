@@ -50,7 +50,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri libopengl0 libxkbcommon0 \
             libdbus-1-3 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2 libfontconfig1 \
-            libxcb-cursor0 libpulse0 libva2 libva-drm2 libdrm2
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-util1 \
+            libpulse0 libva2 libva-drm2 libdrm2
       # Mac signing (packaging/macos_sign.sh): the Developer ID certificate goes into a keychain of its own for
       # this run only. Without the repository's secrets (or from a fork) the app is signed ad hoc, as before.
       # Every Mac build is signed; only test builds (tester_tag) are sent to Apple for notarizing.
@@ -138,6 +139,34 @@ jobs:
           if ldconfig -p | grep -q 'libva-drm.so.2'; then echo "libva is still installed" >&2; exit 1; fi
           if "$PY" -c "import av" 2>/dev/null; then echo "av loaded with no libva: the fallback isn't being tested" >&2; exit 1; fi
           "$LAUNCHER" --python -c "import av, os; print('av', av.__version__, 'loads with', os.environ['LD_LIBRARY_PATH'])"
+      # The disk image's window as a Mac shows it, for a look before a build goes out (no effect on the build).
+      - name: Picture of the disk image's window (macOS)
+        if: matrix.system == 'macos'
+        continue-on-error: true
+        run: |
+          dmg="$(ls packaging/out/SprigCast-*.dmg)"
+          hdiutil attach "$dmg"
+          open "/Volumes/SprigCast"
+          sleep 5
+          mkdir -p packaging/shots
+          shot="packaging/shots/dmg-window-${{ matrix.runner }}.png"
+          screencapture -x "$shot"
+          # Also in the log, as a small JPEG in base64 between markers, for a reader who can't fetch artifacts.
+          sips -s format jpeg -s formatOptions 70 -Z 1400 "$shot" --out "$RUNNER_TEMP/shot.jpg" >/dev/null
+          echo "----- dmg window jpeg base64 -----"
+          base64 -i "$RUNNER_TEMP/shot.jpg" | fold -w 4000
+          echo "----- end dmg window -----"
+          osascript -e 'tell application "Finder" to close every window' || true
+          hdiutil detach "/Volumes/SprigCast" || true
+      - name: Keep the picture of the disk image's window (macOS)
+        if: matrix.system == 'macos'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmg-window-${{ matrix.runner }}
+          path: packaging/shots
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Keep the logs of a start that failed
         if: failure()
         uses: actions/upload-artifact@v4

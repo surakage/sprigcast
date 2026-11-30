@@ -4,6 +4,7 @@
 # (desktop-builds.yml) puts the certificate in a keychain of its own and passes the notary API key.
 #
 #   macos_sign.sh <SprigCast.app>
+#   macos_sign.sh <SprigCast-....dmg>    the disk image around the (already signed) app: signed, notarized, stapled
 #
 # Needs: MACOS_SIGN_IDENTITY (the certificate's name, "Developer ID Application: ... (TEAMID)", or its SHA-1), and for
 # notarizing NOTARY_KEY_FILE (the .p8 key), NOTARY_KEY_ID and NOTARY_ISSUER. Without the notary values the app
@@ -15,6 +16,59 @@ here="$(cd "$(dirname "$0")" && pwd)"
 entitlements="$here/unix/entitlements.plist"
 identity="$MACOS_SIGN_IDENTITY"
 sign=(codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$identity")
+
+# Notarize and staple, so the first open works even offline. Apple usually answers in minutes, but a new
+# developer account's first submissions can take hours: after NOTARY_WAIT_MINUTES (20) the download ships
+# signed but not stapled. Gatekeeper then asks Apple online, which passes once Apple has finished.
+#   notarize <file to send> <what to staple> <spctl check...>
+notarize() {
+  local send="$1" target="$2"
+  shift 2
+  if [ -z "${NOTARY_KEY_FILE:-}" ] || [ -z "${NOTARY_KEY_ID:-}" ] || [ -z "${NOTARY_ISSUER:-}" ]; then
+    echo "no notary key: signed only, not notarized"
+    return 0
+  fi
+  local auth=(--key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+  json() { /usr/bin/python3 -c 'import json, sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1"; }
+  local sent id status minute
+  sent="$(xcrun notarytool submit "$send" "${auth[@]}" --output-format json)" || { echo "$sent"; echo "couldn't send $(basename "$target") to Apple" >&2; exit 1; }
+  echo "$sent"
+  id="$(printf '%s' "$sent" | json id)"
+  [ -n "$id" ] || { echo "Apple gave no submission id" >&2; exit 1; }
+  status="In Progress"
+  for minute in $(seq 1 "${NOTARY_WAIT_MINUTES:-20}"); do
+    sleep 60
+    status="$(xcrun notarytool info "$id" "${auth[@]}" --output-format json 2>/dev/null | json status || true)"
+    echo "Apple, after $minute min: ${status:-no answer}"
+    [ "$status" = "In Progress" ] || [ -z "$status" ] || break
+  done
+  case "$status" in
+    Accepted)
+      xcrun stapler staple "$target"
+      xcrun stapler validate "$target"
+      spctl --assess --verbose=2 "$@" "$target"
+      echo "notarized and stapled: $(basename "$target")"
+      ;;
+    "In Progress" | "")
+      echo "::warning::Apple is still checking $(basename "$target") (submission $id). It is signed; macOS accepts it once Apple finishes, but this download isn't stapled."
+      ;;
+    *)
+      xcrun notarytool log "$id" "${auth[@]}" || true
+      echo "Apple didn't accept $(basename "$target") for notarizing ($status)" >&2
+      exit 1
+      ;;
+  esac
+}
+
+# A disk image: the app inside was signed and notarized first, so the image itself only needs its own
+# signature and ticket (Gatekeeper checks it when it is opened from Downloads).
+if [[ "$app" == *.dmg ]]; then
+  codesign --force --timestamp --sign "$identity" "$app"
+  codesign --verify --strict --verbose=2 "$app"
+  echo "signed $(basename "$app") as $identity"
+  notarize "$app" "$app" --type open --context context:primary-signature
+  exit 0
+fi
 
 # Paths under Contents/Resources, deepest first, NUL-separated: "files" lists every Mach-O file (by its magic
 # bytes), "bundles" every .framework and .app. Python, since the Mac's own awk and cut can't handle
@@ -76,41 +130,7 @@ done
 codesign --verify --deep --strict --verbose=2 "$app"
 echo "signed $app as $identity"
 
-# 4. Notarize and staple, so the first open works even offline. Apple usually answers in minutes, but a new
-#    developer account's first submissions can take hours: after NOTARY_WAIT_MINUTES (20) the download ships
-#    signed but not stapled. Gatekeeper then asks Apple online, which passes once Apple has finished.
-if [ -n "${NOTARY_KEY_FILE:-}" ] && [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_ISSUER:-}" ]; then
-  auth=(--key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
-  json() { /usr/bin/python3 -c 'import json, sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1"; }
-  zip="$(mktemp -d)/SprigCast-notarize.zip"
-  ditto -c -k --keepParent "$app" "$zip"
-  sent="$(xcrun notarytool submit "$zip" "${auth[@]}" --output-format json)" || { echo "$sent"; echo "couldn't send the app to Apple" >&2; exit 1; }
-  echo "$sent"
-  id="$(printf '%s' "$sent" | json id)"
-  [ -n "$id" ] || { echo "Apple gave no submission id" >&2; exit 1; }
-  status="In Progress"
-  for minute in $(seq 1 "${NOTARY_WAIT_MINUTES:-20}"); do
-    sleep 60
-    status="$(xcrun notarytool info "$id" "${auth[@]}" --output-format json 2>/dev/null | json status || true)"
-    echo "Apple, after $minute min: ${status:-no answer}"
-    [ "$status" = "In Progress" ] || [ -z "$status" ] || break
-  done
-  case "$status" in
-    Accepted)
-      xcrun stapler staple "$app"
-      xcrun stapler validate "$app"
-      spctl --assess --type execute --verbose=2 "$app"
-      echo "notarized and stapled"
-      ;;
-    "In Progress" | "")
-      echo "::warning::Apple is still checking the app (submission $id). It is signed; macOS accepts it once Apple finishes, but this download isn't stapled."
-      ;;
-    *)
-      xcrun notarytool log "$id" "${auth[@]}" || true
-      echo "Apple didn't accept the app for notarizing ($status)" >&2
-      exit 1
-      ;;
-  esac
-else
-  echo "no notary key: signed only, not notarized"
-fi
+# 4. Notarize and staple the app (sent as a zip; the ticket is stapled onto the app itself).
+zip="$(mktemp -d)/SprigCast-notarize.zip"
+ditto -c -k --keepParent "$app" "$zip"
+notarize "$zip" "$app" --type execute
