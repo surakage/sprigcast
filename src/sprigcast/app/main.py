@@ -13,6 +13,7 @@ from PySide6.QtCore import QCoreApplication, QStandardPaths, Qt
 from PySide6.QtWidgets import QApplication
 
 from sprigcast import __version__
+from sprigcast.app.restart import relaunch, restart_command  # noqa: F401 (restart_command: tests)
 from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr
 
@@ -680,7 +681,8 @@ def run() -> None:
     if app.property("sprigcast_restart"):  # Settings' Restart now
         if server is not None:
             server.close()  # let go first, or the new copy would only bring this closing one forward
-        relaunch()
+        if not app.property("sprigcast_restart_waiting"):  # Windows (Linux and a Mac started theirs at the click)
+            relaunch()
     sys.exit(code)
 
 
@@ -696,22 +698,6 @@ def since_launch() -> str:
         return f"; {time.time() - psutil.Process().create_time():.1f} s since the program was started"
     except Exception:  # noqa: BLE001
         return ""
-
-
-def restart_command(argv: list[str] | None = None, frozen: bool | None = None) -> list[str]:
-    """How to start SprigCast again: the same program and arguments, without --safe-mode."""
-    argv = list(sys.argv if argv is None else argv)
-    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
-    args = [a for a in (argv[1:] if frozen else argv) if a != "--safe-mode"]
-    return [sys.executable, *args]
-
-
-def relaunch() -> None:
-    from PySide6.QtCore import QProcess
-
-    program, *args = restart_command()
-    if not QProcess.startDetached(program, args):
-        logging.getLogger(__name__).warning("restart: could not start %s", program)
 
 
 if __name__ == "__main__":
