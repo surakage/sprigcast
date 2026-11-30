@@ -1224,3 +1224,23 @@ def test_the_new_copy_starts_once_the_old_one_has_ended(tmp_path):
     old.wait()
     waiter.wait(timeout=5)
     assert mark.exists()
+
+
+def test_on_linux_the_waiting_shell_gets_a_scope_of_its_own_and_a_log(tmp_path, monkeypatch):
+    """Row 120 (Ubuntu PC, build 29): from GNOME's desktop the waiting shell went with SprigCast as it closed and
+    nothing started again. On Linux it runs in a systemd scope of its own, and writes what it did to the logs."""
+    import sys
+
+    from sprigcast.app import restart
+
+    started = []
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr("shutil.which", lambda tool: "/usr/bin/" + tool)
+    monkeypatch.setenv("SPRIGCAST_LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(restart, "restart_command", lambda mac_app=None: ["/opt/SprigCast/SprigCast"])
+    monkeypatch.setattr("subprocess.Popen", lambda args, **kw: started.append((args, kw)))
+    assert restart.start_after_exit()
+    args, kw = started[0]
+    assert args[:5] == ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
+    assert args[-1] == "/opt/SprigCast/SprigCast" and kw["start_new_session"]
+    assert (tmp_path / restart.HELPER_LOG).exists()
