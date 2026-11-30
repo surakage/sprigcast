@@ -9,6 +9,13 @@ the same two small tools on both (from pulseaudio-utils, there by default on Ubu
     parec --monitor-stream=N ...     one app's sound only (Application Audio)
 
 "@DEFAULT_SOURCE@" and "@DEFAULT_MONITOR@" follow the system's default mic and output as they change.
+
+A stock Ubuntu 24.04 runs PipeWire without pulseaudio-utils (Dew's Ubuntu PC, build 29, row 143: no sound at all).
+There, PipeWire's own tools do the same jobs (TOOLS == "pipewire"):
+
+    pw-dump                          every node: microphones (Audio/Source), outputs (Audio/Sink), apps' streams
+    pw-record --raw ... -            a microphone, an output's sound (stream.capture.sink) or one app's stream
+    pw-play --raw ... -              monitoring (audio/monitor.py)
 """
 
 from __future__ import annotations
@@ -27,15 +34,60 @@ log = logging.getLogger(__name__)
 DEFAULT_MIC = "@DEFAULT_SOURCE@"
 DEFAULT_OUTPUT = "@DEFAULT_MONITOR@"
 CHUNK = 4096 * 8  # bytes per read: about 21 ms of 48 kHz stereo float
-NEEDS = "needs PulseAudio or PipeWire with pulseaudio-utils (pactl and parec)"
+NEEDS = ("needs PipeWire or PulseAudio with their tools: install pipewire-bin (pw-record) or pulseaudio-utils "
+         "(pactl and parec)")
 LIST_TTL_S = 1.0  # a picker opening and a source starting share one listing
 
 _lock = threading.Lock()
 _cached: dict[str, tuple[float, list[dict]]] = {}
 
 
+def tools() -> str:
+    """Which tools this Linux has: "pulse" (pactl and parec, on PulseAudio or PipeWire), "pipewire" (PipeWire's own
+    pw-dump and pw-record) or "" (no sound)."""
+    if shutil.which("pactl") and shutil.which("parec"):
+        return "pulse"
+    if shutil.which("pw-dump") and shutil.which("pw-record"):
+        return "pipewire"
+    return ""
+
+
 def available() -> bool:
-    return bool(shutil.which("pactl") and shutil.which("parec"))
+    return bool(tools())
+
+
+def _pw_nodes() -> list[dict]:
+    """PipeWire's audio nodes from pw-dump, as {"id", "serial", "class", "name", "label", "pid", "app"}."""
+    with _lock:
+        now = time.monotonic()
+        hit = _cached.get("pw-dump")
+        if hit is not None and now - hit[0] < LIST_TTL_S:
+            return hit[1]
+        try:
+            out = subprocess.run(["pw-dump"], capture_output=True, timeout=3, check=True)
+            dump = json.loads(out.stdout.decode("utf-8", "replace") or "[]")
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            log.info("pw-dump couldn't list the sound devices: %s", exc)
+            dump = []
+        found = []
+        for item in dump if isinstance(dump, list) else []:
+            if not isinstance(item, dict) or item.get("type") != "PipeWire:Interface:Node":
+                continue
+            props = (item.get("info") or {}).get("props") or {}
+            kind = str(props.get("media.class") or "")
+            if kind not in ("Audio/Source", "Audio/Sink", "Audio/Duplex", "Stream/Output/Audio"):
+                continue
+            name = str(props.get("node.name") or "")
+            try:
+                pid = int(props.get("application.process.id") or 0)
+            except (TypeError, ValueError):
+                pid = 0
+            found.append({"id": int(item.get("id") or 0), "serial": str(props.get("object.serial") or item.get("id")),
+                          "class": kind, "name": name, "label": str(props.get("node.description") or name),
+                          "pid": pid,
+                          "app": str(props.get("application.process.binary") or props.get("application.name") or "")})
+        _cached["pw-dump"] = (now, found)
+        return found
 
 
 def _pactl(what: str) -> list[dict]:
@@ -58,6 +110,15 @@ def _pactl(what: str) -> list[dict]:
 
 def sources() -> list[dict[str, str | bool]]:
     """Every source as {"name", "label", "monitor"}: monitors carry what an output plays."""
+    if tools() == "pipewire":  # an output's sound is read from the output itself (stream.capture.sink)
+        out: list[dict[str, str | bool]] = []
+        for node in _pw_nodes():
+            if node["class"] in ("Audio/Source", "Audio/Duplex") and node["name"]:
+                out.append({"name": node["name"], "label": node["label"], "monitor": False})
+            elif node["class"] == "Audio/Sink" and node["name"]:
+                out.append({"name": node["name"] + ".monitor", "label": "Monitor of " + node["label"],
+                            "monitor": True})
+        return out
     out = []
     for item in _pactl("sources"):
         name = str(item.get("name") or "")
@@ -70,6 +131,8 @@ def sources() -> list[dict[str, str | bool]]:
 
 def sinks() -> list[dict[str, str]]:
     """Every output (speakers, headphones, a virtual sink) as {"name", "label"}."""
+    if tools() == "pipewire":
+        return [{"name": n["name"], "label": n["label"]} for n in _pw_nodes() if n["class"] == "Audio/Sink" and n["name"]]
     out = []
     for item in _pactl("sinks"):
         name = str(item.get("name") or "")
@@ -96,6 +159,9 @@ def find(label: str) -> str | None:
 
 def app_streams() -> list[dict[str, str | int]]:
     """Apps playing sound now: {"index", "pid", "app"} per stream."""
+    if tools() == "pipewire":  # a stream is read by its serial (pw-record --target)
+        return [{"index": int(n["serial"]) if str(n["serial"]).isdigit() else n["id"], "pid": n["pid"], "app": n["app"]}
+                for n in _pw_nodes() if n["class"] == "Stream/Output/Audio"]
     out = []
     for item in _pactl("sink-inputs"):
         props = item.get("properties") or {}
@@ -114,9 +180,10 @@ class Parec:
 
     def __init__(self, ring, owner: str, device: str | None = None, stream: int | None = None):
         self.ring, self.owner = ring, owner
-        args = ["parec", "--format=float32le", "--rate=48000", "--channels=2", "--latency-msec=20",
-                "--client-name=SprigCast", f"--stream-name={owner}"]
-        args += [f"--monitor-stream={stream}"] if stream is not None else ["-d", device or DEFAULT_MIC]
+        args = (record_args(owner, device, stream) if tools() == "pipewire" else
+                ["parec", "--format=float32le", "--rate=48000", "--channels=2", "--latency-msec=20",
+                 "--client-name=SprigCast", f"--stream-name={owner}"]
+                + ([f"--monitor-stream={stream}"] if stream is not None else ["-d", device or DEFAULT_MIC]))
         self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, bufsize=0)
         self.alive = True
@@ -156,6 +223,31 @@ class Parec:
                 proc.wait(timeout=2)
         if self._thread is not threading.current_thread():
             self._thread.join(timeout=2)
+
+
+def record_args(owner: str, device: str | None = None, stream: int | None = None) -> list[str]:
+    """pw-record reading 48 kHz stereo float to its stdout: a mic, an output's sound or one app's stream."""
+    args = ["pw-record", "--raw", "--format=f32", "--rate=48000", "--channels=2",
+            "-P", f"media.name=SprigCast {owner}", "-P", "node.name=SprigCast"]
+    if stream is not None:
+        args += ["--target", str(stream)]
+    else:
+        target = device or DEFAULT_MIC
+        if target == DEFAULT_OUTPUT:
+            args += ["-P", "stream.capture.sink=true"]  # the default output's sound
+        elif target.endswith(".monitor"):
+            args += ["-P", "stream.capture.sink=true", "--target", target[: -len(".monitor")]]
+        elif target != DEFAULT_MIC:
+            args += ["--target", target]
+    return [*args, "-"]
+
+
+def play_args(sink: str | None, rate: int) -> list[str]:
+    """pw-play taking 48 kHz stereo float on its stdin, for monitoring (audio/monitor.py)."""
+    args = ["pw-play", "--raw", "--format=f32", f"--rate={rate}", "--channels=2", "-P", "media.name=SprigCast Monitoring"]
+    if sink:
+        args += ["--target", sink]
+    return [*args, "-"]
 
 
 class SumRing:

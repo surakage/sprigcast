@@ -92,7 +92,7 @@ def test_linux_lists_its_outputs_and_plays_through_pacat(monkeypatch):
     monkeypatch.setattr(pulse, "_pactl", lambda what: [{"name": "alsa_output.pci.analog-stereo",
                                                         "description": "Built-in Audio Analog Stereo"}] if what == "sinks" else [])
     monkeypatch.setattr(audio.sys, "platform", "linux")
-    monkeypatch.setattr(audio.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(pulse.shutil, "which", lambda name: f"/usr/bin/{name}")
     assert audio.list_playback_devices() == ["Built-in Audio Analog Stereo"]
 
     got = {}

@@ -237,21 +237,26 @@ class Monitor:
         """PulseAudio or PipeWire: pacat plays 48 kHz stereo float on the default output or a named one."""
         from sprigcast.sources import pulse
 
-        if not shutil.which("pacat"):
-            self.status = "error: needs pacat (pulseaudio-utils)"
+        native = not shutil.which("pacat") and bool(shutil.which("pw-play"))  # PipeWire without pulseaudio-utils
+        if not shutil.which("pacat") and not native:
+            self.status = "error: needs pw-play (pipewire-bin) or pacat (pulseaudio-utils)"
             log.warning("monitor: %s", self.status)
             return
         said = ""
         while not self._stop.is_set():
             proc = None
             try:
-                args = ["pacat", "--playback", "--raw", "--format=float32le", f"--rate={SAMPLE_RATE}", "--channels=2",
-                        f"--latency-msec={int(LATENCY_S * 500)}", "--client-name=SprigCast", "--stream-name=Monitoring"]
+                sink = None
                 if self.device:
                     sink = pulse.find_sink(self.device)
                     if sink is None:
                         raise RuntimeError(f"{self.device} isn't plugged in")
-                    args.append(f"--device={sink}")
+                if native:
+                    args = pulse.play_args(sink, SAMPLE_RATE)
+                else:
+                    args = ["pacat", "--playback", "--raw", "--format=float32le", f"--rate={SAMPLE_RATE}",
+                            "--channels=2", f"--latency-msec={int(LATENCY_S * 500)}", "--client-name=SprigCast",
+                            "--stream-name=Monitoring"] + ([f"--device={sink}"] if sink else [])
                 ring = self._open_ring(SAMPLE_RATE)
                 proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL)

@@ -2010,6 +2010,7 @@
  "Sound in the Sound card": "Son dans la carte Son",
  "Sound move": "Mouvement au son",
  "Sound name": "Nom du son",
+ "Sound needs PipeWire's tools (the pipewire-bin package) or pulseaudio-utils.": "Le son a besoin des outils de PipeWire (le paquet pipewire-bin) ou de pulseaudio-utils.",
  "Sound to": "Son vers",
  "Sounds": "Sons",
  "Sounds set to Both or Just me under Sounds play here": "Les sons réglés sur Les deux ou Moi seul dans Les sons jouent ici",

@@ -4891,8 +4891,8 @@ class MainWindow(QMainWindow):
             from sprigcast.sources import pulse
 
             if not pulse.available():  # Default still works once they're in; nothing to pick without them
-                msgbox.information(self, tr("SprigCast"), tr("Sound needs PulseAudio or PipeWire with "
-                                                             "pulseaudio-utils (pactl and parec)."))
+                msgbox.information(self, tr("SprigCast"), tr("Sound needs PipeWire's tools (the pipewire-bin "
+                                                             "package) or pulseaudio-utils."))
                 return None
         elif not devices and not (systems.is_mac() and kind == "audio_output"):  # a Mac's default needs no list
             msgbox.information(self, tr("SprigCast"), tr("Audio capture is only available on Windows."))

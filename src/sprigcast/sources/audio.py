@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import re
-import shutil
 import sys
 import threading
 import time
@@ -172,7 +171,7 @@ def list_playback_devices(rescan: bool = False) -> list[str]:
     if sys.platform.startswith("linux"):
         from sprigcast.sources import pulse
 
-        return [s["label"] for s in pulse.sinks()] if shutil.which("pactl") else []
+        return [s["label"] for s in pulse.sinks()] if pulse.available() else []
     if sys.platform == "darwin":
         return mac_outputs()
     try:
