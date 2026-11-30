@@ -1,0 +1,150 @@
+"""Updates for the Mac app and the Linux download, as Setup does them on Windows.
+
+Each release carries one download per system and chip (packaging/build_unix.sh):
+SprigCast-<version>-macos-arm64.zip, -macos-x86_64.zip and -linux-x86_64.tar.gz, each with its fingerprint in
+SHA256-<system>-<chip>.txt. A Mac gets the download for its own chip: an Intel copy running on Apple Silicon
+(Rosetta) moves to the Apple-chip one.
+
+The download is checked against its fingerprint, unpacked next to it and, on a Mac, Apple's signature on the new
+app is checked. Once SprigCast closes, a small shell script puts the new app where the old one was (the old one
+is kept until the new one is in place) and starts it again when asked. What it did goes into the helper's log,
+which the next start reads, as on Windows.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+STAGED = "staged"  # where a checked download is unpacked, in the downloads folder
+WAIT_S = 120  # how long the script waits for SprigCast to close
+
+
+def system_and_chip(machine: str | None = None, arm64: bool | None = None) -> tuple[str, str] | None:
+    """("macos", "arm64"), ("macos", "x86_64"), ("linux", "x86_64") ... for this computer; None on Windows."""
+    if sys.platform == "darwin":
+        if arm64 is None:
+            arm64 = _apple_chip()
+        return "macos", "arm64" if arm64 else "x86_64"
+    if sys.platform.startswith("linux"):
+        chip = (machine or platform.machine()).lower()
+        return "linux", "arm64" if chip in ("aarch64", "arm64") else chip
+    return None
+
+
+def _apple_chip() -> bool:
+    """An Apple chip, even when this copy is the Intel one running through Rosetta."""
+    try:
+        out = subprocess.run(["sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() == "1"
+    except (OSError, subprocess.SubprocessError):
+        return platform.machine() == "arm64"
+
+
+def archive_name(version: str, where: tuple[str, str] | None = None) -> str | None:
+    where = where or system_and_chip()
+    if where is None:
+        return None
+    system, chip = where
+    return f"SprigCast-{version}-{system}-{chip}." + ("zip" if system == "macos" else "tar.gz")
+
+
+def hashes_name(where: tuple[str, str] | None = None) -> str | None:
+    where = where or system_and_chip()
+    return f"SHA256-{where[0]}-{where[1]}.txt" if where else None
+
+
+def app_dir(executable: str | None = None) -> Path | None:
+    """The app this copy runs from: SprigCast.app on a Mac, the SprigCast folder on Linux. None when run from
+    source (the layout packaging/build_unix.sh makes is checked, as update.unix_download does)."""
+    parents = Path(executable or sys.executable).resolve().parents
+    try:
+        if (parents[2] / "SprigCast").is_file() and (parents[2] / "python").is_dir():
+            return parents[2]  # Linux: SprigCast/python/bin/python3.12
+        if (parents[3] / "MacOS" / "SprigCast").is_file() and parents[4].suffix == ".app":
+            return parents[4]  # Mac: SprigCast.app/Contents/Resources/python/bin/python3.12
+    except IndexError:
+        pass
+    return None
+
+
+def can_replace(app: Path | None) -> bool:
+    """Whether SprigCast may put a new app where this one is (its folder can be written, as /Applications can by
+    the Mac's administrators)."""
+    return app is not None and os.access(app.parent, os.W_OK) and os.access(app, os.W_OK)
+
+
+def unpack(archive: Path, folder: Path) -> Path:
+    """Unpack the checked download into folder/staged and return the new app inside it."""
+    staged = folder / STAGED
+    shutil.rmtree(staged, ignore_errors=True)
+    staged.mkdir(parents=True)
+    if archive.suffix == ".zip":  # ditto keeps the links and the signature a Mac app needs
+        subprocess.run(["ditto", "-x", "-k", str(archive), str(staged)], check=True, capture_output=True,
+                       timeout=600)
+        found = next(staged.rglob("SprigCast.app"), None)
+    else:
+        subprocess.run(["tar", "-xzf", str(archive), "-C", str(staged)], check=True, capture_output=True,
+                       timeout=600)
+        found = staged / "SprigCast" if (staged / "SprigCast" / "SprigCast").is_file() else None
+    if found is None:
+        raise OSError("the download doesn't hold SprigCast")
+    return found
+
+
+def signature_problem(app: Path) -> str | None:
+    """A Mac: None when Apple's check of the new app's signature passes, else a short reason. Linux: None."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        result = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True,
+                                text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"The new app's signature couldn't be checked ({exc})."
+    if result.returncode != 0:
+        log.warning("update: codesign: %s", (result.stderr or "").strip()[-300:])
+        return "macOS doesn't trust the new app's signature."
+    return None
+
+
+SCRIPT = r"""
+pid="$1"; new="$2"; app="$3"; restart="$4"; log="$5"; mac="$6"
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$log"; }
+waited=0
+while kill -0 "$pid" 2>/dev/null; do
+  sleep 1; waited=$((waited + 1))
+  if [ "$waited" -ge "$WAIT" ]; then say "SprigCast didn't close in $WAIT s: the update waits for the next time"; exit 1; fi
+done
+old="$app.old"
+rm -rf "$old"
+if mv "$app" "$old" && mv "$new" "$app"; then
+  rm -rf "$old"
+  say "updated in place after ${waited} s"
+else
+  [ -e "$app" ] || mv "$old" "$app"
+  say "couldn't put the new app in place; the one you had stays"
+fi
+if [ "$restart" = 1 ]; then
+  if [ "$mac" = 1 ]; then open "$app"; else nohup "$app/SprigCast" >/dev/null 2>&1 & fi
+fi
+"""
+
+
+def launch(new_app: Path, pid: int, restart: bool, log_file: Path, app: Path | None = None) -> None:
+    """Start the script that swaps the apps once SprigCast (pid) has closed. It outlives SprigCast."""
+    app = app or app_dir()
+    if app is None:
+        raise OSError("SprigCast isn't running from its app here")
+    script = SCRIPT.replace("$WAIT", str(WAIT_S))
+    subprocess.Popen(["/bin/sh", "-c", script, "sprigcast-update", str(pid), str(new_app), str(app),
+                      "1" if restart else "0", str(log_file), "1" if sys.platform == "darwin" else "0"],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True, close_fds=True)
+    log.info("update: the new app goes in once SprigCast closes (restart=%s)", restart)

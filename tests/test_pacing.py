@@ -50,10 +50,14 @@ def test_tidy_freezes_what_survives_and_settle_frees_cycles_from_the_show():
     from sprigcast.core import pacing
 
     pacing.tidy()
-    before = gc.get_freeze_count()
     kept = [[n] for n in range(1000)]
+    assert any(o is kept[0] for o in gc.get_objects())
     frozen, _ms = pacing.tidy()
-    assert frozen >= before + 1000  # the survivors are frozen: later collections skip them
+    # the survivors are frozen: later collections skip them. Checked by the objects themselves, not by the
+    # freeze count, which also drops whenever an older frozen object (another test's leftover) is freed.
+    assert frozen >= 1000
+    seen = {id(o) for o in gc.get_objects()}
+    assert not any(id(k) in seen for k in kept)
     loop = []
     loop.append(loop)  # a cycle that dies after being frozen
     pacing.tidy()
