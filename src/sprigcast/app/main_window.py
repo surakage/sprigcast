@@ -755,6 +755,7 @@ class MainWindow(QMainWindow):
         self.updater = Updater(self, busy=lambda: self.streaming is not None or self.recording is not None)
         self.updater.start()
         QTimer.singleShot(2500, self._plugin_updates)  # say which store plugins updated at this start
+        QTimer.singleShot(3000, self._needed_plugins_note)  # leaves waiting on a plugin this PC hasn't added
         from sprigcast.app import features
 
         if self.collection.recording.clips_on_start and features.on("clips"):  # once the renderer has frames
@@ -7129,6 +7130,24 @@ class MainWindow(QMainWindow):
         cut = max(text.find("): "), text.find("). "))
         title, detail = (text[:cut + 1], text[cut + 3:]) if cut > 0 else (text, "")
         self._saved_note(tr(title), detail=detail, kind="warn", ms=ms)
+
+    def _needed_plugins_note(self) -> None:
+        """Once at start: a note naming the store plugins the garden's leaves and effects wait on. A PNGtuber
+        failed to start 30 times on the PC with nothing saying its plugin was missing (row 132, 2026-11-29)."""
+        from sprigcast import plugin_store
+
+        try:
+            plugins = plugin_store.needed(self.collection, getattr(self, "plugins_dir", None))
+        except Exception:  # noqa: BLE001 - a heads-up, never in the way of starting
+            log.exception("plugin store: couldn't work out which plugins the garden needs")
+            return
+        if not plugins:
+            return
+        for plugin, names in plugins:
+            log.warning("plugin store: %s waits on the %s plugin, not added on this PC", ", ".join(names), plugin.id)
+        titles = ", ".join(plugin.name for plugin, _names in plugins)
+        self._saved_note(tr("Add {value} for your leaves to work", value=titles),
+                         detail=tr("Tools → Plugin store"), kind="warn", ms=12000)
 
     def _plugin_updates(self) -> None:
         """Say which store plugins updated ("Death count updated" + what's new), and put in updates held while
