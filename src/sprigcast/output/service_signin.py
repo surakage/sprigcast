@@ -123,8 +123,14 @@ def setting(name: str) -> str:
     return value or DEFAULTS.get(name, "")
 
 
+# TikTok's sign-in stays hidden everywhere until TikTok approves the app (user 2026-11-30). Set True then.
+TIKTOK_APPROVED = False
+
+
 def available(service: str) -> bool:
     """Is sign-in offered for this service (SprigCast registered with it)?"""
+    if service == "tiktok" and not TIKTOK_APPROVED:
+        return False
     return service in ("youtube", "kick", "tiktok") and bool(setting(f"{service}/client_id"))
 
 

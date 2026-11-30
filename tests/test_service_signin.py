@@ -376,3 +376,14 @@ def test_tiktok_sign_out_revokes_through_the_helper(monkeypatch):
     stream_details.sign_out("tiktok")
     assert posts == [(service_signin.helper_url(), {"service": "tiktok", "grant_type": "revoke", "token": "ref"})]
     assert stream_details.account("tiktok") == "" and not stream_details.get_key(stream_details.TOKEN_REF["tiktok"])
+
+
+def test_tiktok_sign_in_stays_hidden_until_tiktok_approves(monkeypatch):
+    """User 2026-11-30: no TikTok sign-in anywhere (Settings → Stream, Accounts) until TikTok approves the app."""
+    from sprigcast.app import accounts_page
+
+    monkeypatch.setattr(service_signin, "setting", lambda name: {"tiktok/client_id": "tt-key", "kick/client_id": "k"}.get(name, ""))
+    assert not service_signin.available("tiktok") and not accounts_page.offered("tiktok")
+    assert service_signin.available("kick")
+    monkeypatch.setattr(service_signin, "TIKTOK_APPROVED", True)
+    assert service_signin.available("tiktok")
