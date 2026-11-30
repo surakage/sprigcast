@@ -93,6 +93,7 @@ _going = None  # the same window between its last pop-up closing and its own clo
 
 WM_CLOSE = 0x0010
 WM_SYSCOMMAND, SC_CLOSE = 0x0112, 0xF060
+WM_ENABLE = 0x000A
 
 
 def _main_window():
@@ -184,7 +185,12 @@ def _close_now(window) -> None:
 
 class _CloseWatch:
     """While a pop-up is open on Windows, watches for the main window's close message. Installed only for that
-    time: a Python filter on every native message all the time would cost the UI thread."""
+    time: a Python filter on every native message all the time would cost the UI thread.
+
+    It also keeps the main window's frame free. Qt turns a window under a pop-up off as Windows sees it, so its
+    title bar didn't drag, snap, maximize or minimize until the pop-up was closed: on a first start, Optimize held
+    the window where it opened (user's recording, 2026-11-29). Windows turns it back on at once. Qt still keeps
+    clicks and keys inside the window from it while the pop-up is up, and the pop-up stays above it."""
 
     def __init__(self, dialog, window):
         from PySide6.QtCore import QAbstractNativeEventFilter
@@ -197,6 +203,7 @@ class _CloseWatch:
                 return False, 0
 
         self.dialog, self.window, self.hwnd, self.fired = dialog, window, int(window.winId()), False
+        self.stopped = self.freed = False
         self.filter = Filter()
 
     @classmethod
@@ -213,6 +220,7 @@ class _CloseWatch:
                 return None
             watch = cls(dialog, window)
             QCoreApplication.instance().installNativeEventFilter(watch.filter)
+            watch.free_frame_soon()  # once the pop-up is up and Qt has turned the window off
             return watch
         except Exception:  # noqa: BLE001 (a pop-up always opens, watched or not)
             return None
@@ -224,6 +232,9 @@ class _CloseWatch:
             from ctypes import wintypes
 
             msg = wintypes.MSG.from_address(int(message))
+            if msg.message == WM_ENABLE and not msg.wParam and int(msg.hWnd or 0) == self.hwnd:
+                self.free_frame_soon()  # Qt turned the window off under the pop-up: its frame is turned back on
+                return
             closing = msg.message == WM_CLOSE or (msg.message == WM_SYSCOMMAND and (int(msg.wParam) & 0xFFF0) == SC_CLOSE)
             if closing and int(msg.hWnd or 0) == self.hwnd:
                 from PySide6.QtCore import QTimer
@@ -233,7 +244,30 @@ class _CloseWatch:
         except Exception:  # noqa: BLE001
             pass
 
+    def free_frame_soon(self) -> None:
+        """Turn the main window back on for Windows (EnableWindow) a turn of events later, outside Qt's own
+        handling of the message that turned it off."""
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(0, self.free_frame)
+
+    def free_frame(self) -> None:
+        if self.stopped:
+            return  # the pop-up has closed: Qt turns the window on itself
+        try:
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            if not user32.IsWindowEnabled(self.hwnd):
+                user32.EnableWindow(self.hwnd, True)
+                if not self.freed:
+                    self.freed = True
+                    log.info("pop-up up: the main window can still be moved, snapped, maximized and minimized")
+        except Exception:  # noqa: BLE001 (a pop-up works the same without it)
+            pass
+
     def stop(self) -> None:
+        self.stopped = True
         try:
             from PySide6.QtCore import QCoreApplication
 

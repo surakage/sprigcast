@@ -85,3 +85,42 @@ def test_it_is_still_closing_right_after_the_last_pop_up_returns(app):
     for _ in range(5):
         app.processEvents()
     assert window.asked == 1 and not m.closing()
+
+
+def test_the_main_window_frame_stays_free_under_a_pop_up(app, monkeypatch):
+    """User's recording, 2026-11-29: Optimize on a first start held the main window where it opened. Qt turns a
+    window under a pop-up off as Windows sees it (no drag, snap or maximize). Each time it does, the watch turns
+    it back on, and leaves it to Qt once the pop-up has closed."""
+    import ctypes
+    from ctypes import wintypes
+
+    from sprigcast.app import modal as m
+
+    calls, enabled = [], {"on": False}
+
+    class User32:
+        def IsWindowEnabled(self, hwnd):
+            return enabled["on"]
+
+        def EnableWindow(self, hwnd, on):
+            calls.append((hwnd, bool(on)))
+            enabled["on"] = bool(on)
+
+    class WinDLL:
+        user32 = User32()
+
+    monkeypatch.setattr(ctypes, "windll", WinDLL(), raising=False)
+    window = Window()
+    window.show()
+    watch = m._CloseWatch(QDialog(window), window)
+    msg = wintypes.MSG()
+    msg.hWnd, msg.message, msg.wParam = watch.hwnd, m.WM_ENABLE, 0
+    watch.saw(b"windows_generic_MSG", ctypes.addressof(msg))  # Qt turned the window off
+    app.processEvents()
+    assert calls == [(watch.hwnd, True)] and not watch.fired
+    watch.free_frame()
+    assert len(calls) == 1  # already on: nothing more
+    enabled["on"] = False
+    watch.stop()
+    watch.free_frame()
+    assert len(calls) == 1  # closed: Qt turns it back on itself
