@@ -24,7 +24,6 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-JOIN_SECONDS = 0.5  # on close: how long to wait for the worker to notice the cancel
 
 
 class Job:
@@ -127,14 +126,11 @@ class SignInDialog(CardDialog):
             self._show_error(self._job.error)
 
     def done(self, result: int) -> None:  # noqa: D401 (Qt override)
-        """Closing cancels the sign-in and waits a moment for the worker; it stops the loopback server."""
+        """Closing cancels the sign-in. The worker sees that within a moment and stops the loopback server itself;
+        it touches nothing of the dialog's, so the window doesn't wait for it (it used to wait up to 0.5 s, and
+        each Cancel froze the window that long: tester PC, build 28)."""
         self._cancel.set()
         self._timer.stop()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(JOIN_SECONDS)
-            if thread.is_alive():  # in a web call: it ends by itself (10 s at most) and touches nothing of ours
-                log.info("sign-in: %s worker still finishing a web call after close", self.service)
         super().done(result)
 
 

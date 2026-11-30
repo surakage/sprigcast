@@ -60,8 +60,10 @@ def test_the_worker_gets_no_window_and_ends_when_closed():
     assert thread._target is signin_dialog._work and signin_dialog._work.__closure__ is None
     assert not any(isinstance(arg, QObject) for arg in thread._args)
     assert not isinstance(getattr(thread._args[0], "__self__", None), QObject)  # a bound method of the flow
+    began = time.monotonic()
     dialog.reject()
-    assert not thread.is_alive()  # cancelled and joined on close
+    assert time.monotonic() - began < 0.05  # the window doesn't wait for the worker (tester PC, build 28)
+    assert _wait_until(lambda: not thread.is_alive())  # it sees the cancel and ends by itself
     dialog.deleteLater()
 
 
