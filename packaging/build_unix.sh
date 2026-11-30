@@ -41,6 +41,7 @@ site="$("$python" -c "import sprigcast, os; print(os.path.dirname(os.path.dirnam
 #     H.264 and HEVC. Same av version, same codecs and licence plus the VA-API encoders (checked when it was built).
 #     libva itself stays the PC's own; its fallback copy is packed in step 4 for a PC without one.
 vaapi_fallback=""
+dmg=""  # the Mac disk image's name (step 4)
 if [ "$system" = linux ] && [ "$arch" = x86_64 ] && [ -f "$here/pyav_vaapi.json" ]; then
   read -r tag wheel wheel_sha fallback fallback_sha want_av < <("$python" - "$here/pyav_vaapi.json" <<'PY'
 import json, sys
@@ -211,8 +212,25 @@ else
   fi
   ditto -c -k --sequesterRsrc "$build/pack" "$out/$name"  # ditto keeps the links and the signature a Mac app needs
   launcher="$app/Contents/MacOS/SprigCast"
+
+  # The disk image people download: SprigCast beside an Applications shortcut, on a window that says to drag
+  # one onto the other. The .zip stays beside it: in-app updates (update_unix.py) download the zip.
+  dmg="SprigCast-$version-macos-$arch.dmg"
+  QT_QPA_PLATFORM=offscreen "$app/Contents/Resources/python/bin/python3.12" -I "$here/make_dmg_background.py" \
+    "$build/dmg-art"
+  # One .tiff holding both sizes, so a Retina screen gets the sharp picture.
+  tiffutil -cathidpicheck "$build/dmg-art/background.png" "$build/dmg-art/background@2x.png" \
+    -out "$build/dmg-art/background.tiff"
+  uvx --from "dmgbuild==1.6.7" dmgbuild -s "$here/unix/dmg_settings.py" -D app="$app" \
+    -D background="$build/dmg-art/background.tiff" "SprigCast" "$out/$dmg"
+  if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+    "$here/macos_sign.sh" "$out/$dmg"  # signed, and notarized and stapled when the notary key is there
+  fi
+  echo "Disk image: $dmg, $(du -h "$out/$dmg" | cut -f1)"
 fi
 
-(cd "$out" && { command -v sha256sum >/dev/null && sha256sum "$name" || shasum -a 256 "$name"; } > "SHA256-$system-$arch.txt")
+(cd "$out" && {
+  for f in "$name" ${dmg:+"$dmg"}; do command -v sha256sum >/dev/null && sha256sum "$f" || shasum -a 256 "$f"; done
+} > "SHA256-$system-$arch.txt")
 echo "Built $out/$name ($shown), $(du -h "$out/$name" | cut -f1)"
 echo "$launcher" > "$build/launcher.txt"

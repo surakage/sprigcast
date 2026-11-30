@@ -138,6 +138,28 @@ jobs:
           if ldconfig -p | grep -q 'libva-drm.so.2'; then echo "libva is still installed" >&2; exit 1; fi
           if "$PY" -c "import av" 2>/dev/null; then echo "av loaded with no libva: the fallback isn't being tested" >&2; exit 1; fi
           "$LAUNCHER" --python -c "import av, os; print('av', av.__version__, 'loads with', os.environ['LD_LIBRARY_PATH'])"
+      # The disk image's window as a Mac shows it, for a look before a build goes out (no effect on the build).
+      - name: Picture of the disk image's window (macOS)
+        if: matrix.system == 'macos'
+        continue-on-error: true
+        run: |
+          dmg="$(ls packaging/out/SprigCast-*.dmg)"
+          hdiutil attach "$dmg"
+          open "/Volumes/SprigCast"
+          sleep 5
+          mkdir -p packaging/shots
+          screencapture -x "packaging/shots/dmg-window-${{ matrix.runner }}.png"
+          osascript -e 'tell application "Finder" to close every window' || true
+          hdiutil detach "/Volumes/SprigCast" || true
+      - name: Keep the picture of the disk image's window (macOS)
+        if: matrix.system == 'macos'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmg-window-${{ matrix.runner }}
+          path: packaging/shots
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Keep the logs of a start that failed
         if: failure()
         uses: actions/upload-artifact@v4
