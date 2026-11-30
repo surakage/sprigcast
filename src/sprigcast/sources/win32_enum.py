@@ -1,6 +1,6 @@
 """List monitors and top-level windows on Windows with ctypes (no extra dependencies).
 
-On other platforms both functions return empty lists, so the rest of the app still runs.
+On Linux (X11) the same lists come from sources/x11_enum.py; on a Mac both are empty for now.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ class MonitorInfo:
     width: int
     height: int
     primary: bool
+    x: int = 0  # where it sits on the desktop (Linux: where X11 grabs from)
+    y: int = 0
 
     @property
     def label(self) -> str:
@@ -39,6 +41,10 @@ class WindowInfo:
 
 
 def list_monitors() -> list[MonitorInfo]:
+    from sprigcast.sources import x11_enum
+
+    if x11_enum.here():
+        return x11_enum.list_monitors()
     if sys.platform != "win32":
         return []
     from ctypes import wintypes
@@ -118,6 +124,10 @@ FRAME_HOST = "applicationframehost.exe"  # Windows' frame around Store apps (Set
 def list_windows(include_own: bool = False) -> list[WindowInfo]:
     """Visible, titled, top-level windows that are not tool windows or cloaked UWP shells.
     include_own: SprigCast's own windows too (a window capture with Show SprigCast on)."""
+    from sprigcast.sources import x11_enum
+
+    if x11_enum.here():
+        return x11_enum.list_windows(include_own)
     if sys.platform != "win32":
         return []
     from ctypes import wintypes

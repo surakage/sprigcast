@@ -180,3 +180,12 @@ def _every_feature_offered(monkeypatch):
 
     monkeypatch.setattr(systems, "has", lambda feature: True)
     monkeypatch.setattr(systems, "runs_here", lambda made_for: True)
+
+
+@pytest.fixture(autouse=True)
+def _capture_takes_the_windows_path(monkeypatch):
+    """The capture tests were written for Windows and run on Linux CI too, so they keep the Windows path there.
+    tests/test_linux_screen_capture.py turns X11 back on."""
+    from sprigcast.sources import x11_enum
+
+    monkeypatch.setattr(x11_enum, "here", lambda: False)

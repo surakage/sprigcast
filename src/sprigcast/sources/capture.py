@@ -18,6 +18,8 @@ is captured. When the helper can't, the engine captures itself (SPRIGCAST_CAPTUR
 from __future__ import annotations
 
 import logging
+import os
+import sys
 import threading
 import time
 from typing import Any
@@ -28,6 +30,7 @@ from sprigcast import sprigcore
 from sprigcast.app import capture_helper
 from sprigcast.core.mailbox import FrameRing
 from sprigcast.core.source import Source, register
+from sprigcast.sources import x11_enum
 
 log = logging.getLogger(__name__)
 
@@ -320,6 +323,9 @@ class _CaptureSource(Source):
 
     def _supervise(self, stop: threading.Event | None = None) -> None:
         stop = stop or self._stop
+        if x11_enum.here():
+            self._supervise_x11(stop)
+            return
         began = time.monotonic()
         windows_capture_cls = None
         quick = 0  # quick looks left after a target closed
@@ -414,12 +420,87 @@ class _CaptureSource(Source):
                 time.sleep(QUICK_RETRY_SECONDS)
 
 
+    # Linux (X11) --------------------------------------------------------------------------
+
+    def _supervise_x11(self, stop: threading.Event) -> None:
+        """Linux: FFmpeg's x11grab (in the PyAV SprigCast ships) reads the screen or one window as X11 draws it.
+        Found again every RETRY_SECONDS when it isn't there (a window closed and opened again)."""
+        if not x11_enum.supported():
+            self.status = "unavailable: screen capture needs an X11 session (Wayland comes later)"
+            return
+        told = None
+        while not stop.is_set():
+            self._restart.clear()
+            target = self._target()
+            if target is None:
+                self.status = "waiting for target"
+                self._restart.wait(RETRY_SECONDS)
+                continue
+            try:
+                self._grab_x11(target, stop)
+                told = None
+            except Exception as exc:  # noqa: BLE001 (the window closed, the screen changed)
+                if str(exc) != told:
+                    told = str(exc)
+                    log.info("%s: X11 capture stopped: %s", self.id, exc)
+            if not (stop.is_set() or self._restart.is_set()):
+                self._closed()
+                self.status = "waiting for target"
+                self._restart.wait(QUICK_RETRY_SECONDS * 4)
+
+    def _grab_x11(self, target: dict[str, Any], stop: threading.Event) -> None:
+        import av
+
+        display = os.environ.get("DISPLAY", ":0")
+        fps = max(1, min(60, int(float(self.settings.get("fps_limit", 0) or 0) or self.canvas_fps or 30)))
+        options = {"framerate": str(fps), "draw_mouse": "1" if self.settings.get("cursor", True) else "0"}
+        if "x11_window" in target:
+            options["window_id"] = str(int(target["x11_window"]))
+            url = display
+        else:
+            x, y, width, height = target["x11_box"]
+            options["video_size"] = f"{width}x{height}"
+            url = f"{display}+{x},{y}"
+        container = av.open(url, format="x11grab", options=options)
+        try:
+            stream = container.streams.video[0]
+            self.status = f"capturing {stream.codec_context.width}x{stream.codec_context.height} @ {fps}"
+            for packet in container.demux(stream):
+                if stop.is_set() or self._restart.is_set():
+                    return
+                for frame in packet.decode():
+                    if not self._due():
+                        continue
+                    self._frames.put(bgrx_picture(frame))
+                    self._size = (frame.width, frame.height)
+        finally:
+            container.close()
+
+
+def bgrx_picture(frame) -> np.ndarray:
+    """An x11grab frame (bgr0: blue, green, red, one unused byte) as height x width x 4, rows unpadded."""
+    plane = frame.planes[0]
+    rows = np.frombuffer(plane, dtype=np.uint8).reshape(frame.height, plane.line_size)
+    return rows[:, : frame.width * 4].reshape(frame.height, frame.width, 4)
+
+
 @register("display_capture")
 class DisplayCaptureSource(_CaptureSource):
     """Settings: monitor (1-based index), cursor (bool)."""
 
+    @property
+    def channel_order(self) -> str:  # type: ignore[override]
+        return "BGRX" if x11_enum.here() else "BGRA"  # X11's screen has no see-through
+
     def _target(self) -> dict[str, Any] | None:
-        return {"monitor_index": int(self.settings.get("monitor", 1))}
+        index = int(self.settings.get("monitor", 1))
+        if x11_enum.here():
+            from sprigcast.sources.win32_enum import list_monitors
+
+            monitors = list_monitors()
+            found = next((m for m in monitors if m.index == index), monitors[0] if monitors else None)
+            return None if found is None else {"x11_box": (found.x, found.y, found.width, found.height)}
+        return {"monitor_index": index}
 
 
 @register("window_capture")
@@ -429,6 +510,10 @@ class WindowCaptureSource(_CaptureSource):
     The window is looked up by its process and title every time capture (re)starts, so a game that is
     restarted, or a browser whose title changes, is found again.
     """
+
+    @property
+    def channel_order(self) -> str:  # type: ignore[override]
+        return "BGRX" if x11_enum.here() else "BGRA"
 
     def _target(self) -> dict[str, Any] | None:
         from sprigcast.sources.win32_enum import find_window
@@ -443,6 +528,8 @@ class WindowCaptureSource(_CaptureSource):
             window = find_window(title, process, **own)
         if window is None:
             return None
+        if x11_enum.here():
+            return {"x11_window": window.hwnd}
         self._follow = None
         if self.settings.get("sprigcast", False) and self.settings.get("popups", True) and _is_own(window):
             display = _display_of(window.hwnd)
