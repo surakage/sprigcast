@@ -561,7 +561,8 @@ def drain_log() -> int:
             # than ten times a minute (app/logbook.py Floods), and every engine line was that one message. The
             # PC's camera lines never reached the log after a start with ten engine lines before them (2026-11-21).
             log.log(_LEVELS.get(int(level) if level.isdigit() else 20, logging.INFO), "engine: " + message)
-            if "the camera gives " in message:  # for the reports' Capture devices (sources/camera.py capture_lines)
+            # For the reports' Capture devices (sources/camera.py capture_lines): what it sends, and its colors.
+            if "the camera gives " in message or "the camera's colors" in message:
                 camera_said.append(message.strip())
                 del camera_said[:-6]
             moved += 1

@@ -255,3 +255,14 @@ def test_closing_never_frees_an_apps_sound_while_its_thread_still_reads(monkeypa
 def test_windows_holds_a_second_of_sound_for_a_starved_reader():
     """Mikedog151, build 27: at 20 ms, desktop sound ran dry for 3 minutes on a 4 GB PC at 100% CPU."""
     assert app_audio.BUFFER_HNS >= 5_000_000  # at least half a second, in 100 ns units
+
+
+def test_the_sound_reader_stays_below_the_render_thread():
+    """PC build 29 (2026-11-30): each app's sound reader ran at "highest", level with the render thread, and the
+    cameras and capture card turned laggy. Only the render thread runs at "highest"."""
+    import inspect
+
+    from sprigcast.sources import app_audio
+
+    text = inspect.getsource(app_audio._ProcessCapture)
+    assert "raise_thread_priority(ABOVE_NORMAL)" in text and "raise_thread_priority()" not in text
