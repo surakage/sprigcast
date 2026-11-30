@@ -98,3 +98,43 @@ def test_a_recording_being_written_is_on_disk_at_once(tmp_path):
     recorder.note_unfinished(path, True, running)
     on_disk = (tmp_path / "s.ini").read_text(encoding="utf-8") if (tmp_path / "s.ini").exists() else ""
     assert "cut.mkv" in on_disk
+
+
+def _tap():
+    from sprigcast.output.shared import FileTap
+
+    class Tap(FileTap):
+        def _ask(self, job, wait=True):
+            return job()
+
+    tap = Tap()
+    tap._init_file_tap(("audio",))
+    return tap
+
+
+def test_recordings_through_the_shared_encoders_are_noted_and_tidied(tmp_path):
+    """Dew, build 29 (cloud sim): the app records through the shared encoders (output/shared.py), which never
+    noted or tidied a file, so a full disk or a hard kill still left the 875-byte file. Noted on disk as it
+    starts, a header-only file removed when it closes, and forgotten once closed."""
+    path = tmp_path / "horizontal.mkv"
+    killed = _tap()
+    killed.start_file(path)
+    path.write_bytes(b"\0" * 875)
+    assert recorder.tidy_unfinished() == 1 and not path.exists()  # the next start after a hard kill
+
+    full = _tap()
+    full.start_file(path)
+    path.write_bytes(b"\0" * 875)
+    full.file_error = "No space left on device"
+    full._close_file()
+    assert not path.exists()
+    assert recorder.tidy_unfinished() == 0
+
+
+def test_a_shared_recording_with_pictures_is_kept(tmp_path):
+    path = tmp_path / "kept.mkv"
+    tap = _tap()
+    tap.start_file(path)
+    path.write_bytes(b"\0" * 200_000)
+    tap._close_file()
+    assert path.exists() and recorder.tidy_unfinished() == 0

@@ -17,7 +17,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from sprigcast.output.recorder import container_for, recording_path, resolve_codec, shrink_to
+from sprigcast.output.recorder import (container_for, drop_if_empty, note_unfinished, recording_path, resolve_codec,
+                                       shrink_to)
 from sprigcast.output.replay import PacketFile, ReplayBuffer, _Packet, chapter_list, replay_path
 
 log = logging.getLogger(__name__)
@@ -26,6 +27,14 @@ log = logging.getLogger(__name__)
 def part_path(first: Path, number: int) -> Path:
     """The file a split recording goes on in: "SprigCast 2026-11-16 19-10-53 horizontal part 2.mkv"."""
     return first.with_name(f"{first.stem} part {number}{first.suffix}")
+
+
+def _quietly(job, *args) -> None:
+    """Housekeeping that must never stop a recording starting or ending."""
+    try:
+        job(*args)
+    except Exception:  # noqa: BLE001
+        log.exception("recording: unfinished-file bookkeeping failed")
 
 
 class FileTap:
@@ -70,6 +79,10 @@ class FileTap:
         """Start writing everything from the next keyframe (asked for right away) to `path`. Returns the list
         that fills with the files written (`path`, then "<name> part 2" and on when it splits)."""
         parts: list[Path] = []
+
+        # Remembered on disk before anything is written: a hard kill a moment in must still find it at the next
+        # start (row 119, cloud sim build 29: recordings go through here, never through Recorder._run).
+        _quietly(note_unfinished, path, True)
 
         def job():
             if self.file is not None or self.file_path is not None:
@@ -292,6 +305,7 @@ class FileTap:
                 self._close_engine_file(ended)
             except Exception as exc:  # noqa: BLE001 - the encoder goes on
                 self.file_error = self.file_error or str(exc) or exc.__class__.__name__
+        path = self.file_path
         out, self.file_path, self._closing = self.file, None, False
         self._paused = self._resuming = False
         if out is not None:
@@ -299,7 +313,19 @@ class FileTap:
                 self._finish_part()
             except Exception as exc:
                 self.file_error = self.file_error or str(exc) or exc.__class__.__name__
+        if path is not None:
+            self._tidy_file(path)
         self._file_done.set()
+
+    def _tidy_file(self, path: Path) -> None:
+        """A recording just closed: a file holding only its header (a full drive, a failure before the first
+        picture) is removed, and it is no longer one a crash could leave unfinished (row 119)."""
+
+        why = ("the recording failed before its first frame" if self.file_error
+               else "stopped before its first frame reached the disk")
+        for part in dict.fromkeys([path, *self.file_parts]):
+            _quietly(drop_if_empty, part, why)
+        _quietly(note_unfinished, path, False)
 
     def _before_close(self, container) -> bool:
         self._close_file(ended=True)  # after the encoder's last packets are flushed into it
