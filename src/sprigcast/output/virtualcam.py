@@ -71,9 +71,14 @@ def windows_build() -> int:
     return real_build()
 
 
+def on_linux() -> bool:
+    """Whether the camera is Linux's v4l2loopback one. (Tests of the Windows camera, run on Linux CI, turn it off.)"""
+    return sys.platform.startswith("linux")
+
+
 def supported() -> tuple[bool, str]:
     """(can this PC have the camera, why not)."""
-    if sys.platform.startswith("linux"):
+    if on_linux():
         from sprigcast.output import linux_camera
 
         return linux_camera.supported()
@@ -158,7 +163,7 @@ def camera_log() -> Path:
 
 
 def installed() -> bool:
-    if sys.platform.startswith("linux"):
+    if on_linux():
         from sprigcast.output import linux_camera
 
         return linux_camera.device() is not None
@@ -248,7 +253,7 @@ def _elevated(command: str) -> bool:
 
 def set_up() -> bool:
     """Copy the camera to Program Files and register it (one administrator prompt). Linux: load v4l2loopback."""
-    if sys.platform.startswith("linux"):
+    if on_linux():
         from sprigcast.output import linux_camera
 
         return linux_camera.set_up()
@@ -282,7 +287,7 @@ def _install_step(src: Path, dll: Path, stamp: str | None = None) -> str:
 
 
 def remove() -> bool:
-    if sys.platform.startswith("linux"):
+    if on_linux():
         from sprigcast.output import linux_camera
 
         return linux_camera.remove()
@@ -360,7 +365,7 @@ class SharedBlock:
 
 def open_block() -> SharedBlock | None:
     """The camera's block if an app has the camera open right now, else None. Linux: the v4l2loopback device."""
-    if sys.platform.startswith("linux"):
+    if on_linux():
         from sprigcast.output import linux_camera
 
         return linux_camera.open_block()
@@ -435,7 +440,7 @@ class VirtualCamera:
 
     def start(self) -> bool:
         """Add SprigCast Camera to Windows for as long as SprigCast runs. Linux: the device is there once set up."""
-        if sys.platform.startswith("linux"):
+        if on_linux():
             from sprigcast.output import linux_camera
 
             if linux_camera.device() is None:

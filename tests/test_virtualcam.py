@@ -2,8 +2,16 @@ import ctypes
 import time
 import types
 
+import pytest
+
 from sprigcast.output import virtualcam
 from sprigcast.output.virtualcam import HEADER, MAGIC, SharedBlock, VirtualCamera
+
+
+@pytest.fixture(autouse=True)
+def _the_windows_camera(monkeypatch):
+    """These tests are of the Windows camera and run on Linux CI too: Linux's own is in test_linux_camera.py."""
+    monkeypatch.setattr(virtualcam, "on_linux", lambda: False)
 
 
 def _block(size=HEADER + 64 * 64 * 3 // 2):
@@ -103,7 +111,7 @@ def test_off_canvas_is_skipped_and_closed_block_is_reopened_later():
 
 
 def test_not_supported_off_windows(monkeypatch):
-    monkeypatch.setattr(virtualcam.sys, "platform", "linux")
+    monkeypatch.setattr(virtualcam.sys, "platform", "darwin")  # (Linux has its own camera: test_linux_camera.py)
     ok, why = virtualcam.supported()
     assert not ok and "Windows" in why
     assert virtualcam.open_block() is None and not virtualcam.installed()
