@@ -96,7 +96,7 @@ register_filter("move_sound", "Sound move", "video", [
     Field("loud", "Reacts above", -30.0, -60.0, 0.0, 1.0, " dB"),
 ])(None)
 
-if systems.has("camera_controls"):  # Windows' camera controls (DirectShow): offered only there
+if systems.has("camera_controls"):  # a camera's own pan, tilt and zoom: Windows (DirectShow) and Linux (V4L2)
     register_filter("move_camera", "Camera move", "video", [
         Field("use_pan", "Pan", False),
         Field("pan", "Pan to", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_pan", (True,))),
