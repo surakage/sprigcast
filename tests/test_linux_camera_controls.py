@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import struct
 
+from sprigcast.core import systems as _systems
 from sprigcast.sources import camera_control as cc
+
+REAL_HAS = _systems.has  # taken when the file loads: conftest offers everything during each test
 
 
 class FakeV4L2:
@@ -76,8 +79,6 @@ def test_linux_offers_camera_move(monkeypatch):
     import sys
 
     from sprigcast.core import systems
-
-    from test_platform_only import REAL_HAS
 
     monkeypatch.setattr(systems, "has", REAL_HAS)
     monkeypatch.setattr(sys, "platform", "linux")
