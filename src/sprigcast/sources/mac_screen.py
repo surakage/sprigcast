@@ -1,0 +1,205 @@
+"""Screens and windows on a Mac, for Display Capture and Window Capture, through ScreenCaptureKit.
+
+SprigCast's small helper (packaging/unix/mac_screen.m, Contents/MacOS/SprigCastScreen in the app) lists what can be
+captured and captures one screen or one window. Its pictures go into a shared file it makes (three slots of 32-bit
+BGRA), so a 1080p60 screen never crosses a pipe; its stdout says which slot holds each new picture. The helper
+stops when its stdin closes, so it never outlives SprigCast.
+
+macOS asks the person once before an app may record the screen (Privacy & Security > Screen & System Audio
+Recording). Until they allow it, the helper is refused and the source's status says what to switch on.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import mmap
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+from sprigcast.sources.win32_enum import MonitorInfo, WindowInfo
+
+log = logging.getLogger(__name__)
+
+HELPER = "SprigCastScreen"
+ENV = "SPRIGCAST_SCREEN_HELPER"  # another helper, for tests and development
+LIST_TTL_S = 2.0  # a picker opening and a source starting share one listing
+REFUSED = ("refused: allow SprigCast under System Settings > Privacy & Security > Screen & System Audio Recording, "
+           "then start SprigCast again")
+EXITS = {2: "waiting for target", 3: REFUSED}
+
+_lock = threading.Lock()
+_listed: dict[bool, tuple[float, dict]] = {}
+_said: set[str] = set()
+
+
+def here() -> bool:
+    """Whether screen and window capture go through ScreenCaptureKit here (a Mac)."""
+    return sys.platform == "darwin"
+
+
+def helper_path() -> Path | None:
+    """The helper inside SprigCast.app (Contents/MacOS, next to the launcher), or ENV's."""
+    given = os.environ.get(ENV)
+    if given:
+        return Path(given) if Path(given).exists() else None
+    try:
+        contents = Path(sys.executable).resolve().parents[3]  # Contents/Resources/python/bin/python3.12
+    except IndexError:
+        return None
+    found = contents / "MacOS" / HELPER
+    return found if found.exists() else None
+
+
+def supported() -> bool:
+    return here() and helper_path() is not None
+
+
+def _say_once(text: str) -> None:
+    if text not in _said:
+        _said.add(text)
+        log.info("Mac screens: %s", text)
+
+
+def listing(include_own: bool = False, fresh: bool = False) -> dict:
+    """{"displays": [...], "windows": [...]} from the helper, kept LIST_TTL_S. Empty lists when it can't list."""
+    helper = helper_path()
+    if helper is None:
+        return {"displays": [], "windows": []}
+    with _lock:
+        kept = _listed.get(include_own)
+        if kept is not None and not fresh and time.monotonic() - kept[0] < LIST_TTL_S:
+            return kept[1]
+        args = [str(helper), "list", *(["--own"] if include_own else [])]
+        got: dict = {"displays": [], "windows": []}
+        try:
+            done = subprocess.run(args, capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
+            if done.returncode == 0:
+                got = json.loads(done.stdout.decode("utf-8", "replace").strip() or "{}")
+                got.setdefault("displays", [])
+                got.setdefault("windows", [])
+            else:
+                _say_once(REFUSED if done.returncode == 3 else
+                          f"listing failed ({done.returncode}): {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            _say_once(f"listing failed: {exc}")
+        _listed[include_own] = (time.monotonic(), got)
+        return got
+
+
+def list_monitors() -> list[MonitorInfo]:
+    """Each screen, the main one first as Monitor 1 (as on Windows), then left to right."""
+    displays = sorted(listing()["displays"], key=lambda d: (not d.get("main"), d.get("x", 0), d.get("y", 0)))
+    return [MonitorInfo(index=i + 1, name=str(d["id"]), width=int(d["width"]), height=int(d["height"]),
+                        primary=bool(d.get("main")), x=int(d.get("x", 0)), y=int(d.get("y", 0)))
+            for i, d in enumerate(displays)]
+
+
+def list_windows(include_own: bool = False) -> list[WindowInfo]:
+    """Windows on screen with a title; process is the app's bundle id (stays the same when its title changes)."""
+    return [WindowInfo(hwnd=int(w["id"]), title=str(w.get("title") or ""), process=str(w.get("bundle") or w.get("app") or ""),
+                       app=str(w.get("app") or ""), pid=int(w.get("pid") or 0))
+            for w in listing(include_own)["windows"]]
+
+
+def display_id(index: int) -> int | None:
+    """The display id for Monitor <index> (1-based), the first one when that one is gone."""
+    monitors = list_monitors()
+    found = next((m for m in monitors if m.index == index), monitors[0] if monitors else None)
+    return None if found is None else int(found.name)
+
+
+class Capture:
+    """One running helper. take() gives the newest picture (height x width x 4 BGRA) or None."""
+
+    def __init__(self, target: dict, fps: int, cursor: bool, max_height: int = 0):
+        helper = helper_path()
+        if helper is None:
+            raise OSError("the screen helper isn't in this SprigCast")
+        args = [str(helper), "capture", "--fps", str(int(fps)), "--cursor", "1" if cursor else "0"]
+        if "mac_window" in target:
+            args += ["--window", str(int(target["mac_window"]))]
+        else:
+            args += ["--display", str(int(target["mac_display"]))]
+        if max_height:
+            args += ["--max-height", str(int(max_height))]
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self._map: mmap.mmap | None = None
+        self._slot_bytes = 0
+        self._latest: tuple[int, int, int, int] | None = None
+        self._count = 0
+        self._taken = 0
+        self.size = (0, 0)
+        self.error = ""
+        self.alive = True
+        self._lock = threading.Lock()
+        self._thread = threading.Thread(target=self._read, name="mac-screen", daemon=True)
+        self._thread.start()
+
+    def _read(self) -> None:
+        try:
+            for raw in self.proc.stdout:
+                parts = raw.decode("utf-8", "replace").split()
+                if len(parts) == 4 and parts[0] == "shm":
+                    path, self._slot_bytes = parts[1], int(parts[2])
+                    with open(path, "r+b") as f:
+                        self._map = mmap.mmap(f.fileno(), self._slot_bytes * int(parts[3]))
+                    try:
+                        os.unlink(path)  # mapped: the file needn't stay in the folder
+                    except OSError:
+                        pass
+                elif len(parts) == 5 and parts[0] == "frame":
+                    slot, w, h, stride = (int(p) for p in parts[1:])
+                    with self._lock:
+                        self._latest = (slot, w, h, stride)
+                        self._count += 1
+                        self.size = (w, h)
+        except (OSError, ValueError):
+            pass
+        self.alive = False
+        try:
+            text = (self.proc.stderr.read() or b"").decode("utf-8", "replace").strip()
+            self.error = text.splitlines()[0][:200] if text else ""
+        except (OSError, ValueError):
+            self.error = ""
+
+    def take(self) -> np.ndarray | None:
+        """The newest picture since the last take, copied out of its slot (the helper fills the other two)."""
+        with self._lock:
+            latest, count = self._latest, self._count
+        if latest is None or count == self._taken or self._map is None:
+            return None
+        self._taken = count
+        slot, w, h, stride = latest
+        rows = np.frombuffer(self._map, dtype=np.uint8, count=stride * h, offset=slot * self._slot_bytes)
+        return rows.reshape(h, stride)[:, : w * 4].reshape(h, w, 4).copy()
+
+    def exit_code(self) -> int | None:
+        return self.proc.poll()
+
+    def close(self) -> None:
+        self.alive = False
+        proc = self.proc
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()  # the helper stops when its stdin closes
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=2)
+        self._thread.join(timeout=2)
+        if self._map is not None:
+            try:
+                self._map.close()
+            except (BufferError, ValueError):
+                pass
+            self._map = None

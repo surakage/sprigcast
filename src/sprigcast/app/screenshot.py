@@ -27,6 +27,7 @@ SLOW_SHOT_MS = 250.0
 _SHOT_LOG = Every(3600)
 
 WAIT_S = 0.5  # long enough for a frame even at a slow 10 fps
+SLOW_WAIT_S = 2.0  # ...and on a busy PC: a 2-CPU Linux PC recording with x264 had none in 0.5 s (Dew, row 157)
 # Qt's PNG "quality" is zlib's effort backwards: 50 is about half the time of the default at 1080p
 # (80 ms against 160), for files a little larger.
 PNG_QUALITY = 50
@@ -69,13 +70,21 @@ def grab(engine, canvas_ids: list[str], timeout: float = WAIT_S) -> dict[str, QI
 
         taps[canvas_id] = tap
         engine.add_frame_tap(_tap_key(canvas_id), tap)
+    began = time.monotonic()
+    ticks = getattr(engine, "_ticks", None)
     try:
-        done.wait(timeout)
+        if not done.wait(timeout) and timeout >= WAIT_S:
+            done.wait(max(0.0, SLOW_WAIT_S - timeout))  # a busy PC: a little longer, rather than no picture
     finally:
         for canvas_id, tap in taps.items():
             engine.remove_frame_tap(_tap_key(canvas_id), tap)
     with lock:
         frames = dict(got)
+    missing = [c for c in canvas_ids if c not in frames]
+    if missing:
+        now_ticks = getattr(engine, "_ticks", None)
+        log.info("screenshot: no picture of %s in %.1f s (engine frames %s -> %s)", ", ".join(missing),
+                 time.monotonic() - began, ticks, now_ticks)
     images = {**read, **{canvas_id: QImage(f.data, f.width, f.height, f.width * 4,
                                            QImage.Format.Format_RGBA8888_Premultiplied)
                          for canvas_id, f in frames.items()}}

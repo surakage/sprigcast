@@ -62,7 +62,9 @@ def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str
         ("Clips and screenshots", [(SAVE_REPLAY, "Save a clip"), (TOGGLE_CLIPS, "Keep clips ready on / off"),
                                    (SCREENSHOT, "Take a screenshot")]),
     ]
-    blooms = [(SCENE_PREFIX + scene.id, f"{scene.name} ({canvas.id})")
+    # (A vertical twin is already named "... (vertical)": not "(vertical) (vertical)", Dew row 159.)
+    blooms = [(SCENE_PREFIX + scene.id, scene.name if scene.name.endswith(f"({canvas.id})")
+               else f"{scene.name} ({canvas.id})")
               for canvas in collection.canvases for scene in collection.scenes_for(canvas.id)]
     groups.append(("Show a bloom", blooms))
     sounds = [(MUTE_ALL, "Mute everything / unmute")]

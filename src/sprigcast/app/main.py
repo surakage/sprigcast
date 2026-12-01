@@ -672,7 +672,8 @@ def run() -> None:
     pacing.use_exit_guard()  # closing can't hang for ever (pacing.exit_guard)
     from sprigcast.app import unix_signals
 
-    unix_signals.install(app, window)  # Linux and macOS: signing out or shutting down is a clean close
+    # Linux and macOS: signing out or shutting down is a clean close, even if the system ends it part way
+    unix_signals.install(app, window, lambda: crash_report.closed_cleanly(config_dir()))
     from sprigcast.core import crash_test
 
     crash_test.schedule(QTimer.singleShot)  # SPRIGCAST_CRASH_TEST: crash on purpose, for testing the crash guard

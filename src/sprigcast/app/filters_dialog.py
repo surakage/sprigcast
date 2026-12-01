@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSlider,
     QSpinBox,
     QStyle,
@@ -1437,6 +1438,9 @@ class FiltersDialog(CardWindow):
         # The picked filter's name (and a plugin's note), over its settings.
         self.title = QLabel("")
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 650; background: transparent;")
+        # A long note wraps under the name rather than widening the window (Dew row 162).
+        self.title.setWordWrap(True)
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         # A plugin filter that reports how it's doing ("Downloading 40%"): its note beside the name, kept fresh.
         self._status_timer = QTimer(self)
         self._status_timer.setInterval(500)

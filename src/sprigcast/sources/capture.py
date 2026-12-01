@@ -30,7 +30,7 @@ from sprigcast import sprigcore
 from sprigcast.app import capture_helper
 from sprigcast.core.mailbox import FrameRing
 from sprigcast.core.source import Source, register
-from sprigcast.sources import x11_enum
+from sprigcast.sources import mac_screen, x11_enum
 
 log = logging.getLogger(__name__)
 
@@ -326,6 +326,9 @@ class _CaptureSource(Source):
         if x11_enum.here():
             self._supervise_x11(stop)
             return
+        if mac_screen.here():
+            self._supervise_mac(stop)
+            return
         began = time.monotonic()
         windows_capture_cls = None
         quick = 0  # quick looks left after a target closed
@@ -477,6 +480,65 @@ class _CaptureSource(Source):
             container.close()
 
 
+    # A Mac (ScreenCaptureKit) ----------------------------------------------------------------------
+
+    def _supervise_mac(self, stop: threading.Event) -> None:
+        """A Mac: SprigCast's ScreenCaptureKit helper (sources/mac_screen.py) captures the screen or one window.
+        Found again every RETRY_SECONDS when it isn't there (a window closed and opened again)."""
+        from sprigcast.sources import mac_screen
+
+        if not mac_screen.supported():
+            self.status = "unavailable: this SprigCast has no screen helper"
+            return
+        told = None
+        while not stop.is_set():
+            self._restart.clear()
+            target = self._target()
+            if target is None:
+                self.status = "waiting for target"
+                self._restart.wait(RETRY_SECONDS)
+                continue
+            said = self._grab_mac(target, stop)
+            if said and said != told:
+                told = said
+                log.info("%s: Mac screen capture stopped: %s", self.id, said)
+            if not (stop.is_set() or self._restart.is_set()):
+                self._closed()
+                self.status = said if said == mac_screen.REFUSED else "waiting for target"
+                self._restart.wait(RETRY_SECONDS if said == mac_screen.REFUSED else QUICK_RETRY_SECONDS * 4)
+
+    def _grab_mac(self, target: dict[str, Any], stop: threading.Event) -> str:
+        """Capture until stopped or the helper ends; returns why it ended ("" when stopped)."""
+        from sprigcast.sources import mac_screen
+
+        fps = max(1, min(60, int(float(self.settings.get("fps_limit", 0) or 0) or self.canvas_fps or 30)))
+        try:
+            grab = mac_screen.Capture(target, fps, bool(self.settings.get("cursor", True)),
+                                      max_height=int(self.settings.get("max_height", 0) or 0))
+        except OSError as exc:
+            return str(exc)
+        try:
+            shown = False
+            while not (stop.is_set() or self._restart.is_set()):
+                picture = grab.take()
+                if picture is not None:
+                    if not shown:
+                        shown = True
+                        self.status = f"capturing {picture.shape[1]}x{picture.shape[0]} @ {fps}"
+                    if self._due():
+                        self._frames.put(picture)
+                        self._size = (picture.shape[1], picture.shape[0])
+                elif not grab.alive and grab.exit_code() is not None:
+                    code = grab.exit_code()
+                    return mac_screen.EXITS.get(code, grab.error or f"the helper ended ({code})")
+                if self._should_retarget():
+                    return ""
+                stop.wait(0.004)
+            return ""
+        finally:
+            grab.close()
+
+
 def bgrx_picture(frame) -> np.ndarray:
     """An x11grab frame (bgr0: blue, green, red, one unused byte) as height x width x 4, rows unpadded."""
     plane = frame.planes[0]
@@ -500,6 +562,9 @@ class DisplayCaptureSource(_CaptureSource):
             monitors = list_monitors()
             found = next((m for m in monitors if m.index == index), monitors[0] if monitors else None)
             return None if found is None else {"x11_box": (found.x, found.y, found.width, found.height)}
+        if mac_screen.here():
+            display = mac_screen.display_id(index)
+            return None if display is None else {"mac_display": display}
         return {"monitor_index": index}
 
 
@@ -530,6 +595,8 @@ class WindowCaptureSource(_CaptureSource):
             return None
         if x11_enum.here():
             return {"x11_window": window.hwnd}
+        if mac_screen.here():
+            return {"mac_window": window.hwnd}
         self._follow = None
         if self.settings.get("sprigcast", False) and self.settings.get("popups", True) and _is_own(window):
             display = _display_of(window.hwnd)

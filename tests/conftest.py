@@ -183,6 +183,15 @@ def _every_feature_offered(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _awake_holds_nothing(monkeypatch):
+    """A test that starts a recording on Linux or a Mac would start systemd-inhibit or caffeinate (core/awake.py):
+    tests/test_awake.py checks those with stand-ins."""
+    from sprigcast.core import awake
+
+    monkeypatch.setattr(awake, "_hold_elsewhere", lambda: [])
+
+
+@pytest.fixture(autouse=True)
 def _capture_takes_the_windows_path(monkeypatch):
     """The capture tests were written for Windows and run on Linux CI too, so they keep the Windows path there.
     tests/test_linux_screen_capture.py turns X11 back on."""
