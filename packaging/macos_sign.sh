@@ -126,16 +126,25 @@ for helper in "$app/Contents/MacOS/"*; do
   "${sign[@]}" "$helper" >/dev/null
   echo "signed helper $(basename "$helper")"
 done
+# The Mac virtual camera (a system extension, built only with its provisioning profile inside): sandboxed, in
+# the app group it shares with the app (camera_extension.entitlements). Signed before the app that holds it.
+for ext in "$app/Contents/Library/SystemExtensions/"*.systemextension; do
+  [ -d "$ext" ] || continue
+  [ -f "$ext/Contents/embedded.provisionprofile" ] || { echo "$(basename "$ext") has no provisioning profile" >&2; exit 1; }
+  codesign --force --timestamp --options runtime --entitlements "$here/unix/camera_extension.entitlements" \
+    --sign "$identity" "$ext" >/dev/null
+  echo "signed camera extension $(basename "$ext")"
+done
 # The app's own signature. With the Developer ID provisioning profile (the Mac virtual camera's system extension
-# and app group), the profile goes inside and the app gets the extra rights it grants (entitlements-camera-host.plist,
-# when the camera is built). Without it, the plain entitlements: rights a profile grants make an app without one
-# refuse to start.
+# and app group), the profile goes inside and the main program gets the extra rights it grants
+# (entitlements_camera_install.plist, when the camera is built); the other helpers keep the usual ones. Without
+# the profile, the plain entitlements: rights a profile grants make an app without one refuse to start.
 app_sign=("${sign[@]}")
 if [ -n "${MACOS_PROFILE_APP_FILE:-}" ] && [ -f "$MACOS_PROFILE_APP_FILE" ]; then
   cp "$MACOS_PROFILE_APP_FILE" "$app/Contents/embedded.provisionprofile"
   echo "app provisioning profile embedded"
-  if [ -f "$here/unix/entitlements-camera-host.plist" ]; then
-    app_sign=(codesign --force --timestamp --options runtime --entitlements "$here/unix/entitlements-camera-host.plist"
+  if [ -f "$here/unix/entitlements_camera_install.plist" ]; then
+    app_sign=(codesign --force --timestamp --options runtime --entitlements "$here/unix/entitlements_camera_install.plist"
               --sign "$identity")
     echo "app signed with the camera host's entitlements"
   fi
