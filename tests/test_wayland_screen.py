@@ -136,7 +136,7 @@ def test_an_older_portal_is_asked_without_what_it_doesnt_know():
     assert "persist_mode" not in chosen and "restore_token" not in chosen and "cursor_mode" not in chosen
 
 
-def test_a_closed_question_is_cancelled():
+def test_a_closed_question_is_canceled():
     portal = FakePortal(answer=1)
     share = wayland_screen.Share(wayland_screen.MONITOR, cursor=False, connect=lambda: portal)
     with pytest.raises(wayland_screen.Cancelled):
@@ -276,7 +276,7 @@ def test_a_display_capture_shows_the_shared_screen_and_keeps_the_pick(wayland, m
         source.stop()
 
 
-def test_a_cancelled_question_waits_until_the_leaf_asks_again(wayland, monkeypatch):
+def test_a_canceled_question_waits_until_the_leaf_asks_again(wayland, monkeypatch):
     answers = [1, 0]
     portals = []
 

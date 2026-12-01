@@ -39,7 +39,7 @@ PORTAL_PATH = "/org/freedesktop/portal/desktop"
 SCREENCAST = "org.freedesktop.portal.ScreenCast"
 REQUEST = "org.freedesktop.portal.Request"
 
-CANCELLED = "The screen share was cancelled. Double-click the leaf to pick again."
+CANCELLED = "The screen share was canceled. Double-click the leaf to pick again."
 EXITS = {4: "the screen share stopped"}
 
 
@@ -220,7 +220,7 @@ class Share:
                         raise Cancelled("the system didn't answer") from None
         code, results = answer.body
         if code != 0:
-            raise Cancelled("cancelled" if code == 1 else "refused")
+            raise Cancelled("canceled" if code == 1 else "refused")
         return {key: value[1] for key, value in results.items()}
 
     def open(self, stop: threading.Event | None = None) -> tuple[int, int]:
