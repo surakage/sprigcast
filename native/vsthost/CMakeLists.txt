@@ -35,7 +35,8 @@ set(sources src/vsthost.cpp
 if(WIN32)
     list(APPEND sources ${SDK}/public.sdk/source/vst/hosting/module_win32.cpp)
 elseif(APPLE)
-    list(APPEND sources ${SDK}/public.sdk/source/vst/hosting/module_mac.mm)
+    list(APPEND sources ${SDK}/public.sdk/source/vst/hosting/module_mac.mm src/vsthost_mac.mm)
+    set_source_files_properties(src/vsthost_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set_source_files_properties(${SDK}/public.sdk/source/vst/hosting/module_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 else()
     list(APPEND sources ${SDK}/public.sdk/source/vst/hosting/module_linux.cpp)
@@ -48,8 +49,12 @@ if(WIN32)
     target_compile_definitions(SprigCastVst PRIVATE UNICODE _UNICODE NOMINMAX)
     target_link_options(SprigCastVst PRIVATE /ENTRY:wmainCRTStartup)
 elseif(APPLE)
-    target_link_libraries(SprigCastVst PRIVATE "-framework CoreFoundation" "-framework Foundation")
+    target_link_libraries(SprigCastVst PRIVATE "-framework CoreFoundation" "-framework Foundation" "-framework Cocoa")
 else()
+    # The plugin's window is an X11 one (on X11, or XWayland on a Wayland desktop). Only Xlib's headers here:
+    # libX11 itself is loaded when a window is first opened (vsthost.cpp X11Calls).
+    find_package(X11 REQUIRED)
+    target_include_directories(SprigCastVst PRIVATE ${X11_INCLUDE_DIR})
     target_link_libraries(SprigCastVst PRIVATE rt pthread ${CMAKE_DL_LIBS} stdc++fs)
 endif()
 
