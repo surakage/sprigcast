@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The app's main program when SprigCast Camera is built in (macos_sign.sh, with the app's provisioning profile):
+     everything entitlements.plist has, which this replaces, plus the right to turn the camera's system extension on
+     and off (the launcher's camera install, macos_camera_install.m) and SprigCast's app group. macos_sign.sh fills in
+     @TEAM_ID@. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <key>com.apple.security.device.camera</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <key>com.apple.developer.system-extension.install</key>
+  <true/>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>@TEAM_ID@.com.slothbloom.sprigcast</string>
+    <string>group.com.slothbloom.sprigcast</string>
+  </array>
+</dict>
+</plist>

@@ -15,6 +15,9 @@ copies frames in. When nothing watches, SprigCast does no camera work at all.
 On Linux the camera is a v4l2loopback device named "SprigCast Camera" (linux_camera below): setting it up loads
 the kernel module with that name (one administrator prompt through pkexec) and keeps it for later starts. Apps
 see it like any webcam; SprigCast writes NV12 frames to it while the camera is on.
+
+On a Mac the camera is a camera extension inside SprigCast.app (mac_camera below): setting it up asks macOS to turn
+it on (the person allows it once in System Settings), and a small helper feeds it frames while an app watches.
 """
 
 from __future__ import annotations
@@ -76,12 +79,21 @@ def on_linux() -> bool:
     return sys.platform.startswith("linux")
 
 
+def on_mac() -> bool:
+    """Whether the camera is the Mac's camera extension."""
+    return sys.platform == "darwin"
+
+
 def supported() -> tuple[bool, str]:
     """(can this PC have the camera, why not)."""
     if on_linux():
         from sprigcast.output import linux_camera
 
         return linux_camera.supported()
+    if on_mac():
+        from sprigcast.output import mac_camera
+
+        return mac_camera.supported()
     if sys.platform != "win32":
         return False, "The SprigCast camera needs Windows."
     if bundled_dll() is None and registered_path() is None:  # a dev checkout can use the installed camera
@@ -167,6 +179,10 @@ def installed() -> bool:
         from sprigcast.output import linux_camera
 
         return linux_camera.device() is not None
+    if on_mac():
+        from sprigcast.output import mac_camera
+
+        return mac_camera.installed()
     return registered_path() is not None
 
 
@@ -237,6 +253,14 @@ _looked = False
 def look_ahead() -> None:
     """Compare the DLLs on a worker (once, at start), so the camera window opens without reading them."""
     global _looked
+    if on_mac() and not _looked:  # is the Mac's camera extension on (a helper run), asked once ahead
+        _looked = True
+        from sprigcast.core import workers
+        from sprigcast.output import mac_camera
+
+        if mac_camera.bundled():
+            workers.run(mac_camera.installed, name="camera-check")
+        return
     if sys.platform == "win32" and not _looked:
         _looked = True
         from sprigcast.core import workers
@@ -257,6 +281,10 @@ def set_up() -> bool:
         from sprigcast.output import linux_camera
 
         return linux_camera.set_up()
+    if on_mac():
+        from sprigcast.output import mac_camera
+
+        return mac_camera.set_up()
     src = bundled_dll()
     if src is None:
         return False
@@ -291,6 +319,10 @@ def remove() -> bool:
         from sprigcast.output import linux_camera
 
         return linux_camera.remove()
+    if on_mac():
+        from sprigcast.output import mac_camera
+
+        return mac_camera.remove()
     dll, dll32 = install_dir() / DLL_NAME, install_dir() / DLL32_NAME
     return _elevated(f'regsvr32 /u /s "{dll}" & regsvr32 /u /s "{dll32}" 2>nul')
 
@@ -369,6 +401,10 @@ def open_block() -> SharedBlock | None:
         from sprigcast.output import linux_camera
 
         return linux_camera.open_block()
+    if on_mac():
+        from sprigcast.output import mac_camera
+
+        return mac_camera.open_block()
     if sys.platform != "win32":
         return None
     k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
@@ -448,6 +484,15 @@ class VirtualCamera:
                 return False
             self.error, self.privacy = "", False
             log.info("virtual camera on (v4l2loopback %s)", linux_camera.device())
+            return True
+        if on_mac():
+            from sprigcast.output import mac_camera
+
+            if not mac_camera.installed():
+                self.error = "Set up the camera first."
+                return False
+            self.error, self.privacy = "", False
+            log.info("virtual camera on (camera extension)")
             return True
         path = registered_path()
         if path is None:
