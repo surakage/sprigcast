@@ -285,7 +285,10 @@ begin
   Result := True;
   if (CurPageID <> WhoPage.ID) or (WhoPage.SelectedValueIndex <> 1) or IsAdminInstallMode then
     Exit;
-  Params := '/ALLUSERS /whochosen=1 /LANG=' + ActiveLanguage;
+  // Everything this Setup was started with (/LOG, /DIR, the updater's switches) goes along.
+  Params := GetCmdTail + ' /ALLUSERS /whochosen=1';
+  if Pos('/LANG=', Uppercase(GetCmdTail)) = 0 then
+    Params := Params + ' /LANG=' + ActiveLanguage;
   if not ShellExec('runas', ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewNoWait, Code) then
   begin
     Log('Setup for everyone didn''t start: ' + SysErrorMessage(Code));
