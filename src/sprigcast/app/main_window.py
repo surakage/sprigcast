@@ -9653,7 +9653,7 @@ class MainWindow(QMainWindow):
         picked = pick_codec()
         codec = codec_short(picked)
         # Every graphics-chip encoder counts (VideoToolbox, VA-API and Media Foundation read as "none" before: a
-        # Mac always showed the warning, 2026-11-29). An Intel Mac records on it and streams with x264.
+        # Mac always showed the warning, 2026-11-29). An Intel Mac streams on it too since 2026-12-01.
         gpu = is_hardware(picked)
         tip = (f"Recording and streaming use {codec}" if gpu and streams_here(picked)
                else f"Recordings use {codec}; streams use x264 on the CPU, as Apple's encoder on an Intel Mac "

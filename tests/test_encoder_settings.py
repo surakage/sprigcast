@@ -67,11 +67,12 @@ def test_a_mac_uses_videotoolbox_and_an_intel_mac_streams_with_x264(monkeypatch)
     assert recorder.resolve_codec(EncoderSettings(), streaming=True) == "h264_videotoolbox"
     opts = recorder.video_options("h264_videotoolbox", EncoderSettings(rate_control="cbr"), 6000)
     assert opts["constant_bit_rate"] == "1" and opts["allow_sw"] == "0" and opts["realtime"] == "1"
-    monkeypatch.setattr(recorder, "apple_silicon", lambda: False)  # an Intel Mac
-    assert recorder.encoder_choices(streaming=True) == ["libx264"]
-    assert recorder.resolve_codec(EncoderSettings(), streaming=True) == "libx264"
+    monkeypatch.setattr(recorder, "apple_silicon", lambda: False)  # an Intel Mac streams on its chip too (2026-12-01)
+    assert recorder.encoder_choices(streaming=True) == ["h264_videotoolbox", "libx264"]
+    assert recorder.resolve_codec(EncoderSettings(), streaming=True) == "h264_videotoolbox"
     assert recorder.resolve_codec(EncoderSettings(), streaming=False) == "h264_videotoolbox"
-    assert "constant_bit_rate" not in recorder.video_options("h264_videotoolbox", EncoderSettings(rate_control="cbr"), 6000)
+    opts = recorder.video_options("h264_videotoolbox", EncoderSettings(rate_control="cbr"), 6000)
+    assert "constant_bit_rate" not in opts and opts["maxrate"] == "6000k" and opts["bufsize"] == "6000k"
     assert recorder.codec_short("hevc_videotoolbox") == "VideoToolbox HEVC"
 
 
