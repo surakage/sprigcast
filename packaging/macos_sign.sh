@@ -126,13 +126,37 @@ for helper in "$app/Contents/MacOS/"*; do
   "${sign[@]}" "$helper" >/dev/null
   echo "signed helper $(basename "$helper")"
 done
+# The camera's entitlements name the team (@TEAM_ID@: a team-prefixed app group works on macOS 14 with no profile
+# entry, and the camera's Mach service): a copy with the team filled in, from the app's profile, else from the
+# certificate's name ("Developer ID Application: … (TEAMID)").
+team_id=""
+if [ -n "${MACOS_PROFILE_APP_FILE:-}" ] && [ -f "$MACOS_PROFILE_APP_FILE" ]; then
+  profile_plist="$(mktemp)"
+  security cms -D -i "$MACOS_PROFILE_APP_FILE" > "$profile_plist" 2>/dev/null || true
+  team_id="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$profile_plist" 2>/dev/null || true)"
+fi
+if [ -z "$team_id" ]; then
+  team_id="$(security find-identity -v -p codesigning | grep -F "$identity" | sed -nE 's/.*\(([A-Z0-9]{10})\)".*/\1/p' | head -1 || true)"
+fi
+with_team() {  # <plist> -> path of a copy with @TEAM_ID@ filled in
+  local out
+  out="$(mktemp -d)/$(basename "$1")"
+  if grep -q '@TEAM_ID@' "$1"; then
+    [ -n "$team_id" ] || { echo "no team ID for $(basename "$1")" >&2; exit 1; }
+    sed "s/@TEAM_ID@/$team_id/g" "$1" > "$out"
+  else
+    cp "$1" "$out"
+  fi
+  echo "$out"
+}
+
 # The Mac virtual camera (a system extension, built only with its provisioning profile inside): sandboxed, in
 # the app group it shares with the app (camera_extension.entitlements). Signed before the app that holds it.
 for ext in "$app/Contents/Library/SystemExtensions/"*.systemextension; do
   [ -d "$ext" ] || continue
   [ -f "$ext/Contents/embedded.provisionprofile" ] || { echo "$(basename "$ext") has no provisioning profile" >&2; exit 1; }
-  codesign --force --timestamp --options runtime --entitlements "$here/unix/camera_extension.entitlements" \
-    --sign "$identity" "$ext" >/dev/null
+  codesign --force --timestamp --options runtime \
+    --entitlements "$(with_team "$here/unix/camera_extension.entitlements")" --sign "$identity" "$ext" >/dev/null
   echo "signed camera extension $(basename "$ext")"
 done
 # The app's own signature. With the Developer ID provisioning profile (the Mac virtual camera's system extension
@@ -144,8 +168,8 @@ if [ -n "${MACOS_PROFILE_APP_FILE:-}" ] && [ -f "$MACOS_PROFILE_APP_FILE" ]; the
   cp "$MACOS_PROFILE_APP_FILE" "$app/Contents/embedded.provisionprofile"
   echo "app provisioning profile embedded"
   if [ -f "$here/unix/entitlements_camera_install.plist" ]; then
-    app_sign=(codesign --force --timestamp --options runtime --entitlements "$here/unix/entitlements_camera_install.plist"
-              --sign "$identity")
+    app_sign=(codesign --force --timestamp --options runtime
+              --entitlements "$(with_team "$here/unix/entitlements_camera_install.plist")" --sign "$identity")
     echo "app signed with the camera host's entitlements"
   fi
 fi
