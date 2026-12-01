@@ -270,12 +270,21 @@ def _upload_on_worker(check: optimize.Check, probe: optimize.PcProfile, results:
     results.put((probe, result))
 
 
+SET_UP = "Optimize"  # the Paths menu's name for it (user 2026-12-01: one word; one feature, not two)
+GROUP_ICONS = {"Video": "monitor", "Stream": "broadcast", "Recording": "record", "Encoder": "gear"}
+
+
 class OptimizeWizard(CardWindow):
     """Three pages: Start, Checking, Suggestions. ``chosen`` holds the ticked changes after Apply."""
 
     def __init__(self, collection: SceneCollection, waiting_fps: dict[str, int] | None = None,
-                 first_run: bool = False, parent: QWidget | None = None, run_in_thread: bool = True):
+                 first_run: bool = False, parent: QWidget | None = None, run_in_thread: bool = True,
+                 one_click: bool = False):
+        # one_click (user 2026-12-01: Optimize and Auto setup are one thing): no questions. It checks the PC for
+        # what this path does (its places, recording if it records) and shows what it sets and why (page 3);
+        # Adjust opens the hands-on suggestions (page 2), Done keeps what it set.
         super().__init__("Optimize for this PC", parent, (680, 620))
+        self.one_click = one_click
         self.setMinimumSize(640, 600)
         self.collection = collection
         self.waiting_fps = waiting_fps or {}
@@ -291,9 +300,10 @@ class OptimizeWizard(CardWindow):
         self.pages.addWidget(self._start_page(first_run))
         self.pages.addWidget(self._check_page())
         self.pages.addWidget(self._result_page())
+        self.pages.addWidget(self._done_page())  # Auto setup's: what it set, and why it fits
 
         self.back = QPushButton(tr("Back"))
-        self.back.clicked.connect(lambda: (self.pages.setCurrentIndex(0), self._show_buttons()))
+        self.back.clicked.connect(self._back)
         self.cancel = QPushButton((tr("Not now") if first_run else tr("Cancel")))
         self.cancel.clicked.connect(self.reject)
         for quiet in (self.back, self.cancel):
@@ -330,6 +340,12 @@ class OptimizeWizard(CardWindow):
         self._retest_timer.setInterval(100)
         self._retest_timer.timeout.connect(self._retest_poll)
         self._show_buttons()
+        if one_click:
+            self.wants_stream.setChecked(any(o.enabled and o.type == "stream" for o in collection.outputs))
+            self.wants_record.setChecked(bool(collection.recording.canvases))
+            if not (self.wants_stream.isChecked() or self.wants_record.isChecked()):
+                self.wants_stream.setChecked(True)
+            QTimer.singleShot(0, self.start_checks)
 
     # Pages -------------------------------------------------------------------------
 
@@ -527,9 +543,23 @@ class OptimizeWizard(CardWindow):
 
     # Flow ------------------------------------------------------------------------------
 
+    def _back(self) -> None:
+        page = self.pages.currentIndex()
+        if page == 3:  # Adjust: the hands-on suggestions, as they were ticked
+            self.pages.setCurrentIndex(2)
+        elif page == 2 and self.one_click:  # back to what it sets, with any ticks changed
+            self.chosen = self._ticked()
+            self._fill_done()
+            self.pages.setCurrentIndex(3)
+        else:
+            self.pages.setCurrentIndex(0)
+        self._show_buttons()
+        self._fit_height()
+
     def _show_buttons(self) -> None:
         page = self.pages.currentIndex()
-        self.back.setVisible(page == 2)
+        self.back.setVisible(page in (2, 3))
+        self.back.setText(tr("Adjust") if page == 3 else tr("Back"))
         self.go.setVisible(page != 1)
         if page == 0:
             self.go.setText(tr("Check my PC"))
@@ -537,12 +567,18 @@ class OptimizeWizard(CardWindow):
         elif page == 2:
             self.go.setText(tr("Apply"))
             self.go.setEnabled(bool(self.plan and self.plan.changes))
+        elif page == 3:
+            self.go.setText(tr("Done"))
+            self.go.setEnabled(True)
+        self.cancel.setVisible(page != 3)
 
     def _next(self) -> None:
         if self.pages.currentIndex() == 0:
             self.start_checks()
         elif self.pages.currentIndex() == 2:
             self._apply()
+        elif self.pages.currentIndex() == 3:
+            self.accept()
 
     def start_checks(self) -> None:
         self.profile = optimize.PcProfile(wants_stream=self.wants_stream.isChecked(),
@@ -610,6 +646,13 @@ class OptimizeWizard(CardWindow):
         self._show_upload_source()
         self.profile.extra.pop(optimize.QUALITY, None)
         self._fill_plan()
+        if self.one_click:
+            self.chosen = self._ticked()  # the suggestions Apply would take; applied when the page closes
+            self._fill_done()
+            self.pages.setCurrentIndex(3)
+            self._show_buttons()
+            self._fit_height()
+            return
         self.pages.setCurrentIndex(2)
         self._show_buttons()
         self._fit_height()
@@ -751,12 +794,115 @@ class OptimizeWizard(CardWindow):
         self.notes.setVisible(bool(self.plan.notes))
         QTimer.singleShot(0, self, self._fit_height)  # once the chips and notes just changed are laid out
 
+    def _done_page(self) -> QWidget:
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(10)
+        box.addWidget(_label(tr("SET FOR THIS PC"), f"color: {theme.MUTED}; font-size: 9pt; letter-spacing: 1px;"))
+        self.done_title = _label("", TITLE_STYLE.replace("15pt", "20pt"))
+        box.addWidget(self.done_title)
+        self.done_why = _label("", f"color: {theme.MUTED};")
+        box.addWidget(self.done_why)
+        self.done_facts = QGridLayout()  # this PC as it was checked: processor, memory, encoder, upload
+        self.done_facts.setSpacing(8)
+        self.done_facts.setColumnStretch(CHIPS_A_ROW, 1)
+        box.addLayout(self.done_facts)
+        gauges = QHBoxLayout()
+        self.done_pc = Gauge("PC room used")
+        self.done_upload = Gauge("Upload used")
+        gauges.addWidget(self.done_pc)
+        gauges.addWidget(self.done_upload)
+        box.addLayout(gauges)
+        self.done_changes = QGroupBox(tr("What changed"))
+        self.done_rows = QVBoxLayout(self.done_changes)
+        self.done_rows.setSpacing(10)
+        box.addWidget(self.done_changes)
+        self.done_note = _label("", f"{theme.NOTE_STYLE} padding: 8px 10px;")
+        box.addWidget(self.done_note)
+        box.addStretch(1)
+        return page
+
+    def _fill_done(self) -> None:
+        """Auto setup's last page: the quality it picked and why, the PC it checked, and each change (was → now)."""
+        from sprigcast.app import icons
+
+        quality = self.plan.quality
+        kbps = optimize.STEP_KBPS[quality]
+        streams = [k for _, step, k in optimize.stream_steps(self.profile, self.collection, quality,
+                                                             optimize._budget(self.profile, self.collection))
+                   if step == quality]
+        kbps = streams[0] if streams else kbps
+        self.done_title.setText(tr("{name}  <span style='font-size:13pt; font-weight:normal; color:{SELECT_TEXT}'>{value} · {kbps} kbps</span>", name=optimize.STAGE_NAME[quality], SELECT_TEXT=theme.SELECT_TEXT, value=optimize.step_text(quality), kbps=kbps))
+        if optimize.upload_is_the_limit(self.profile, self.collection):
+            why = tr("The sharpest your upload carries smoothly.")
+        else:
+            why = tr("The sharpest this PC runs smoothly, with room left for your game.")
+        light = self.profile.weak_reasons
+        if light:
+            why += " " + tr("Kept light: {value}.", value=", ".join(light))
+        self.done_why.setText(why)
+        while self.done_facts.count():
+            item = self.done_facts.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        p = self.profile
+        facts = [p.cpu_name or tr("Processor"), f"{p.memory_gb:.0f} GB" if p.memory_gb else "",
+                 tr("Graphics-card encoder") if p.hardware else tr("CPU encoder")]
+        usable = optimize.usable_upload(p)
+        if p.wants_stream and usable:
+            facts.append(tr("Upload {value} Mbps", value=f"{usable / 1000:.1f}"))
+        for n, fact in enumerate(filter(None, facts)):
+            self.done_facts.addWidget(_chip(fact, theme.ACCENT), n // CHIPS_A_ROW, n % CHIPS_A_ROW)
+        pc, upload = optimize.room(p, self.collection, quality)
+        self.done_pc.set(pc, "Graphics-card encoder" if p.hardware else "CPU encoder")
+        self.done_upload.setVisible(p.wants_stream)
+        self.done_upload.set(upload, f"of {usable / 1000:.1f} Mbps" if upload is not None and usable else "Not tested")
+        while self.done_rows.count():
+            item = self.done_rows.takeAt(0)
+            if item.layout():
+                while item.layout().count():
+                    inner = item.layout().takeAt(0)
+                    if inner.widget():
+                        inner.widget().deleteLater()
+            if item.widget():
+                item.widget().deleteLater()
+        for change in self.chosen:
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            mark = QLabel()
+            mark.setPixmap(icons.pixmap(GROUP_ICONS.get(change.group, "bolt"), theme.ACCENT, 18))
+            mark.setFixedWidth(22)
+            row.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+            words = QVBoxLayout()
+            words.setSpacing(1)
+            words.addWidget(_label(tr(change.label), f"color: {theme.TEXT_BRIGHT}; font-weight: bold;"))
+            if change.now:
+                words.addWidget(_label(tr("was {value}", value=tr(change.now)), f"color: {theme.MUTED};"))
+            row.addLayout(words, 1)
+            self.done_rows.addLayout(row)
+        if not self.chosen:
+            self.done_rows.addWidget(_label(tr("Everything already fits this PC. Nothing to change."),
+                                            f"color: {theme.TEXT};"))
+        waits = any(change.fps or change.size for change in self.chosen)
+        self.done_note.setText(tr("The canvas changes after a restart.") if waits else "")
+        self.done_note.setVisible(waits)
+
+    def _ticked(self) -> list:
+        return [self.change_list.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self.change_list.count())
+                if self.change_list.item(i).checkState() == Qt.CheckState.Checked
+                and self.change_list.item(i).data(Qt.ItemDataRole.UserRole) is not None]
+
     def _apply(self) -> None:
-        self.chosen = [self.change_list.item(i).data(Qt.ItemDataRole.UserRole)
-                       for i in range(self.change_list.count())
-                       if self.change_list.item(i).checkState() == Qt.CheckState.Checked
-                       and self.change_list.item(i).data(Qt.ItemDataRole.UserRole) is not None]
+        self.chosen = self._ticked()
         self.accept()
+
+    def reject(self) -> None:
+        if self.pages.currentIndex() == 3:  # Auto setup's done page: closing it keeps what it set
+            self.accept()
+            return
+        super().reject()
 
     def done(self, result: int) -> None:
         self._timer.stop()

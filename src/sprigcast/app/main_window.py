@@ -9314,7 +9314,9 @@ class MainWindow(QMainWindow):
         return True
 
     def open_optimizer(self, first_run: bool = False, wants: tuple[bool, bool] | None = None) -> bool:
-        """The Optimize for this PC wizard: check the PC, suggest settings. True if any were applied."""
+        """Optimize for this PC: check the PC, set what fits and say why (Fine-tune for the hands-on choices).
+        Only the first start asks what SprigCast is for first. True if any settings were applied."""
+        one_click = not first_run
         from sprigcast.app import lowend
         from PySide6.QtWidgets import QDialog
 
@@ -9323,7 +9325,8 @@ class MainWindow(QMainWindow):
         if self.streaming is not None or self.recording is not None or self.replay is not None:
             msgbox.information(self, tr("Optimize for this PC"), tr("Stop streaming, recording and the replay buffer first."))
             return False
-        wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self)
+        wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self,
+                                one_click=one_click)
         if wants is not None:  # Get started already asked: live, record
             wizard.wants_stream.setChecked(wants[0])
             wizard.wants_record.setChecked(wants[1])

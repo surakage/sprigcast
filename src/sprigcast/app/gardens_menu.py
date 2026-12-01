@@ -270,6 +270,12 @@ class GardenControl:
 
     def _build(self, menu: QMenu, kind: str, entries) -> None:
         menu.clear()
+        if kind == "path":  # one click: the settings for this path's places that fit this PC (app/wizard.py)
+            from sprigcast.app import icons
+            from sprigcast.app.wizard import SET_UP
+
+            menu.addAction(icons.icon("bolt", theme.ACCENT), tr(SET_UP)).triggered.connect(lambda: self.w.open_optimizer())
+            menu.addSeparator()
         menu.addAction(tr("New…")).triggered.connect(lambda: self._ask_new(kind, copy=False))
         menu.addAction(tr("Duplicate…")).triggered.connect(lambda: self._ask_new(kind, copy=True))
         menu.addAction(tr("Rename…")).triggered.connect(lambda: self._ask_rename(kind))
