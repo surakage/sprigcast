@@ -105,6 +105,9 @@ class Checkup:
     camera_sizes: dict[str, tuple[tuple[int, int], tuple[int, int]]] = field(default_factory=dict)
     busy_apps: list[tuple[str, float]] | None = None  # other programs' CPU, (name, % of the whole PC); None: not asked
     unreachable: list[str] = field(default_factory=list)  # places whose server wouldn't connect (output/preflight.py)
+    # (what, seconds): what has had Python draw the picture next to the native engine (render/engine.py slow_drawing)
+    slow_drawing: tuple[str, float] | None = None
+    slow_sources: dict[str, float] = field(default_factory=dict)  # source id -> ms per picture, drawn less often
 
 
 class PeakWatch:
@@ -139,6 +142,8 @@ def examine(c: Checkup) -> list[Finding]:
     found += _sources(c)
     found += _oversized(c)
     found += _busy(c)
+    found += _slow_drawing(c)
+    found += _slow_sources(c)
     found += [Finding("warning", tr("Places"), tr(line)) for line in c.unreachable]
     if c.recording_planned and c.free_gb is not None and c.free_gb < LOW_DISK_GB:
         found.append(Finding("warning", tr("Disk"), tr("Only {free_gb} GB free for recordings: clear some space or pick another folder in Settings → Recording.", free_gb=format(c.free_gb, '.1f'))))
@@ -360,6 +365,37 @@ def _oversized(c: Checkup) -> list[Finding]:
         smaller = " or ".join(f"{p}p" for p in (1080, 720) if min(used) <= p < min(given)) or f"{min(used)}p"
         found.append(Finding("info", tr("Sources"), tr("{name} sends {value} x {value2} for a {value3} x {value4} source: set the device or console to output {smaller}.", name=s.name, value=given[0], value2=given[1], value3=used[0], value4=used[1], smaller=smaller)))
     return found
+
+
+SLOW_LASTS_S = 10.0  # Python drawing next to the native engine this long is worth saying (a screenshot is a blink)
+PASSING = ("a picture asked for", "a transition")  # over by themselves in a moment
+
+
+def _slow_drawing(c: Checkup) -> list[Finding]:
+    """Part of the picture drawn by Python next to the native engine, the way a filter window once made every
+    preview lag (2026-11-30): it only showed in the log. Said in plain words, with what to close."""
+    if c.slow_drawing is None:
+        return []
+    why, seconds = c.slow_drawing
+    if seconds < SLOW_LASTS_S or why in PASSING:
+        return []
+    canvases = {canvas.id for canvas in c.collection.canvases}
+    if why in ("the sprig open in Build", "Build's edited bloom"):
+        text = tr("Build makes SprigCast work harder while it's open: close Build before you go live.")
+    elif why.startswith("view:"):
+        text = tr("A projector or preview window makes SprigCast work harder: close the ones you don't need while live.")
+    elif why in canvases:
+        text = tr("The {canvas} canvas makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.", canvas=why)
+    else:
+        text = tr("Part of the picture makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.")
+    return [Finding("warning", tr("PC"), text)]
+
+
+def _slow_sources(c: Checkup) -> list[Finding]:
+    """Sources so slow to draw that they're drawn every 2nd-4th frame (render/engine.py _charge)."""
+    names = {s.id: s.name for s in c.collection.sources}
+    return [Finding("info", tr("Sources"), tr("{name} is slow to draw ({ms} ms a picture), so it moves less smoothly: turn off a filter on it or make it smaller.", name=names[sid], ms=format(ms, '.0f')))
+            for sid, ms in sorted(c.slow_sources.items(), key=lambda kv: -kv[1]) if sid in names]
 
 
 def _busy(c: Checkup) -> list[Finding]:

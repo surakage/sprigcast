@@ -1795,3 +1795,27 @@ def test_a_picture_for_the_window_only_is_taken_when_due_and_the_ticks_between_r
     # failed with "'tuple' object has no attribute 'data'" and showed no picture (a tester's PC, 2026-11-28).
     assert all((f.width, f.height, f.fmt) == (64, 36, "nv12") and len(f.data) == 64 * 36 * 3 // 2 for f in got)
     assert engine.rested_ticks >= 60, engine.rested_ticks
+
+
+def test_stream_doctor_hears_what_python_draws_and_since_when(monkeypatch):
+    """Stream doctor says it when Python draws next to the native engine for a while (app/doctor.py)."""
+    from sprigcast.render import engine as engine_module
+
+    engine, fake = _engine(), FakeCompositor()
+    engine.previews = frozenset({"h"})
+    assert engine.slow_drawing() is None
+    got = []
+    engine.add_frame_tap("h", got.append)  # full size RGBA: only Python's compositor makes it
+    _run(engine, fake, 0.5)
+    monkeypatch.setattr(engine_module.time, "perf_counter", lambda: 40.0)
+    assert engine.slow_drawing() == ("h", 30.0)  # since the first tick it drew, at 10.0
+    engine.remove_frame_tap("h", got.append)
+    _run(engine, fake, 0.5)
+    assert engine.slow_drawing() is None
+
+
+def test_stream_doctor_hears_which_sources_are_drawn_less_often():
+    engine = _engine()
+    engine._source_ms.update({"slow": 12.0, "fine": 2.0})
+    engine._source_every.update({"slow": 3, "fine": 1})
+    assert engine.slow_sources() == {"slow": 12.0}

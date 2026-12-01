@@ -108,6 +108,8 @@ def setup(now: datetime | None = None) -> Path | None:
         return None
     handler.setFormatter(privacy.ScrubbingFormatter(_Formatter(FORMAT)))
     handler.setLevel(logging.INFO)
+    handler = OffThread(handler)  # the file is written on its own thread: a slow disk never holds a caller
+    handler.setLevel(logging.INFO)
     handler.addFilter(Floods())
     quiet_live_flv()
     root = logging.getLogger()
@@ -134,6 +136,12 @@ def setup(now: datetime | None = None) -> Path | None:
     logging.getLogger("sprigcast").info("SprigCast %s started; logs in %s%s", _version(), folder,
                                         f" ({removed} older than {keep_days()} days removed)" if removed else "")
     return path
+
+
+def flush() -> None:
+    """Everything logged so far is in the file (a report about to read it)."""
+    if _handler is not None:
+        _handler.flush()
 
 
 def _sweep(folder: Path, today: Path) -> None:
@@ -201,6 +209,67 @@ def crash_dumps_all_threads(platform: str | None = None) -> bool:
     mid-line with "access violation" and SprigCast died (2026-11-17 20:57, live, Heavy test, menu sweep).
     The thread the note is about is the one that's stopped, so reading only its own stack is safe."""
     return (platform or sys.platform) != "win32"
+
+
+class OffThread(logging.Handler):
+    """Hands each line to `target` on a thread of its own. Writing the log on the thread that logged held the whole
+    app on the user's MacBook: 7.3 s with Settings open, the render thread inside the file's flush (row 113, SC-E2SLME).
+    Now a line costs the caller a queue put; the file can be as slow as it likes.
+
+    Each line's text is made here, on the caller's thread (its arguments may change after), its traceback too;
+    `target` adds the time and layout and writes it. flush() waits until everything queued is written."""
+
+    def __init__(self, target: logging.Handler):
+        super().__init__()
+        self.target = target
+        self._queue: queue.SimpleQueue = queue.SimpleQueue()
+        self._thread = threading.Thread(target=self._write, name="log-writer", daemon=True)
+        self._thread.start()
+        import atexit
+
+        atexit.register(self.close)  # what's queued reaches the file as SprigCast ends
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            import copy
+
+            line = copy.copy(record)
+            line.msg, line.args = record.getMessage(), None
+            if record.exc_info:
+                line.exc_text = record.exc_text or logging.Formatter().formatException(record.exc_info)
+                line.exc_info = None
+            self._queue.put(line)
+        except Exception:  # noqa: BLE001
+            self.handleError(record)
+
+    def _write(self) -> None:
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            if isinstance(item, threading.Event):
+                try:
+                    self.target.flush()
+                finally:
+                    item.set()
+                continue
+            try:
+                self.target.handle(item)
+            except Exception:  # noqa: BLE001 never let one line stop the writer
+                pass
+
+    def flush(self) -> None:
+        if self._thread.is_alive():
+            done = threading.Event()
+            self._queue.put(done)
+            done.wait(5.0)
+
+    def close(self) -> None:
+        if self._thread.is_alive():
+            self._queue.put(None)
+            self._thread.join(5.0)
+        self.target.close()
+        super().close()
 
 
 class Floods(logging.Filter):

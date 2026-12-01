@@ -8,7 +8,7 @@ Four filters, each added from a source's Filters window:
               and something else to do too (show it, hide it at the end, bring it to the front, play its video...).
   Move value  slide one of its settings, or one of a filter's (blur strength, a text's size, a color).
   Sound move  bounce, grow or wobble while a mic or another sound is loud.
-  Camera move turn a webcam's own pan, tilt and zoom (cameras that can, on Windows).
+  Camera move turn a webcam's own pan, tilt and zoom (cameras that can: on Windows and Linux, and USB webcams on a Mac).
 Each one plays with its hotkey (Tools → Hotkeys → Plugins) or from an app:
     {"do": "move.play", "source": "Cam", "in": "Main"}
     {"do": "move.play", "source": "Logo"}                every place Logo shows on air
@@ -96,7 +96,7 @@ register_filter("move_sound", "Sound move", "video", [
     Field("loud", "Reacts above", -30.0, -60.0, 0.0, 1.0, " dB"),
 ])(None)
 
-if systems.has("camera_controls"):  # Windows' camera controls (DirectShow): offered only there
+if systems.has("camera_controls"):  # a camera's own pan, tilt and zoom: Windows, Linux and USB webcams on a Mac
     register_filter("move_camera", "Camera move", "video", [
         Field("use_pan", "Pan", False),
         Field("pan", "Pan to", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_pan", (True,))),
@@ -472,7 +472,7 @@ def _camera_trip(place_id, name, path, index, wants, seconds, easing, hold, run)
     if camera is None:
         import logging
 
-        logging.getLogger(__name__).info("camera move: %s has no controls Windows can turn", name or "the camera")
+        logging.getLogger(__name__).info("camera move: %s has no controls this system can turn", name or "the camera")
         return
     try:
         if wants is None:

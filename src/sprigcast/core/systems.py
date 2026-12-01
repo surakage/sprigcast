@@ -48,6 +48,12 @@ def has(feature: str) -> bool:
         return True
     if feature == "virtual_camera" and is_linux():  # v4l2loopback (output/linux_camera.py)
         return True
+    if feature == "camera_controls" and is_linux():  # V4L2's pan, tilt and zoom (sources/camera_control.py)
+        return True
+    if feature == "camera_controls" and is_mac():  # a plugged-in USB webcam's, through SprigCast's helper in the app
+        from sprigcast.sources import camera_control
+
+        return camera_control.mac_helper_path() is not None
     if feature == "virtual_camera" and is_mac():  # a camera extension in the app (output/mac_camera.py)
         from sprigcast.output import mac_camera
 

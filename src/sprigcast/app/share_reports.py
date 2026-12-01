@@ -132,6 +132,9 @@ def make(target: Path, stream_report: Path | None, *, collection=None, log_folde
         if stream_report is not None and stream_report.is_file():
             tester_report._copy_scrubbed(z, f"logs/{stream_report.name}", stream_report, scrub)
         day_log = folder / f"sprigcast {now:%Y-%m-%d}.log"
+        from sprigcast.app import logbook
+
+        logbook.flush()  # the lines still on their way to the file go in too
         if day_log.is_file():
             tester_report._copy_scrubbed(z, f"logs/{day_log.name}", day_log, scrub, DAY_LOG_TAIL)
     return target

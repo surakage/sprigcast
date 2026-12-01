@@ -126,3 +126,42 @@ def test_engine_lines_are_not_held_back_as_one_repeated_message(monkeypatch, cap
         assert sprigcore.drain_log() == 30
     kept = [r for r in caplog.records if floods.filter(r)]
     assert len(kept) == 30 and kept[-1].getMessage() == "engine: media: line 29" and not kept[-1].args
+
+
+def test_the_log_file_is_written_off_the_callers_thread(tmp_path):
+    """Row 113: the render thread sat 7.3 s in the log file's flush on the user's MacBook."""
+    import threading
+    import time
+
+    class Slow(logging.Handler):
+        def __init__(self):
+            super().__init__()
+            self.lines, self.threads, self.gate = [], set(), threading.Event()
+
+        def emit(self, record):
+            self.gate.wait(5)  # a disk that doesn't answer
+            self.threads.add(threading.current_thread().name)
+            self.lines.append(self.format(record))
+
+    slow = Slow()
+    handler = logbook.OffThread(slow)
+    log = logging.getLogger("sprigcast.test-offthread")
+    log.propagate = False
+    log.addHandler(handler)
+    try:
+        values = [1]
+        started = time.monotonic()
+        log.info("value %s", values)
+        values.append(2)  # changed after: the line keeps what it said
+        try:
+            raise ValueError("boom")
+        except ValueError:
+            log.exception("failed")
+        assert time.monotonic() - started < 0.5  # the caller never waited for the disk
+        slow.gate.set()
+        handler.flush()
+        assert slow.lines[0] == "value [1]" and "ValueError: boom" in slow.lines[1]
+        assert slow.threads == {"log-writer"}
+    finally:
+        log.removeHandler(handler)
+        handler.close()
