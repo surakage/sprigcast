@@ -614,13 +614,17 @@ def adapters() -> list[dict]:
 HYBRID: tuple[str, str] | None = None  # set at start (app/main.py): a hybrid laptop's two chips, by name
 
 
-def hybrid_split(cards: list[dict]) -> tuple[str, str] | None:
+def hybrid_split(cards: list[dict], chosen: str = "") -> tuple[str, str] | None:
     """(the card SprigCast draws on, the chip the screen is on) for a hybrid laptop, else None: a hardware card with
     no screen wired to it while another one has the screens. An engine DLL from before screens were counted says 0
-    for every card, so nothing is seen there."""
+    for every card, so nothing is seen there. chosen: the card picked in Settings (core/graphics_card.py) by name;
+    drawing on one that has the screens is no split."""
     hardware = [c for c in cards if not c.get("software")]
     blind = [c for c in hardware if not c.get("screens")]
     shown = [c for c in hardware if c.get("screens")]
+    picked = next((c for c in hardware if chosen and c["name"] == chosen), None)
+    if picked is not None:
+        blind = [picked] if not picked.get("screens") else []
     if not blind or not shown:
         return None
     return blind[0]["name"], shown[0]["name"]

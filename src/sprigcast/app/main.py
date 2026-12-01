@@ -342,14 +342,21 @@ def run() -> None:
         logging.info("drawing on the CPU would use %s threads, leaving one core for the window (LP_NUM_THREADS=%s; "
                      "a graphics driver ignores it)", spared, spared)
     from sprigcast import sprigcore
+    from sprigcast.core import graphics_card
 
+    graphics_card.remember_start()  # Settings says a new choice waits for a restart
+    if systems.is_linux():  # the card chosen in Settings, before anything draws (Settings → General → This PC)
+        graphics_card.apply_linux()
     if sprigcore.engine_choice() == "native":  # the default on Windows (docs/native-engine.md)
         cards = sprigcore.adapters()
         logging.info("native engine: %s, cards %s",
                      "loaded" if sprigcore.available() else "not available, using the Python engine",
                      [c["name"] + (f" ({c['screens']} screen{'s' if c['screens'] != 1 else ''})"
                                    if c.get("screens") else "") for c in cards])
-        split = sprigcore.hybrid_split(cards)
+        picked = graphics_card.chosen()
+        if picked:
+            logging.info("graphics card: %s chosen in Settings", picked)
+        split = sprigcore.hybrid_split(cards, picked)
         if split is not None:  # (app/main_window.py _hybrid_previews)
             sprigcore.HYBRID = split
             logging.info("hybrid laptop: SprigCast draws on %s, the screen is on %s: previews at 15 a second, "
