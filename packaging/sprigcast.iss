@@ -112,7 +112,10 @@ Name: "{autoprograms}\SprigCast"; Filename: "{app}\python\SprigCast.exe"; IconFi
 Name: "{autodesktop}\SprigCast"; Filename: "{app}\python\SprigCast.exe"; IconFilename: "{app}\sprigcast.ico"; WorkingDir: "{app}"; Check: WantsDesktopShortcut
 
 [Run]
-Filename: "{app}\python\SprigCast.exe"; Description: "Start SprigCast now"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\python\SprigCast.exe"; Description: "Start SprigCast now"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: not HandingBack
+; Started again for everyone from the Who page: the first Setup (the user's own, not elevated) starts SprigCast,
+; or it would run as the administrator, with another account's settings when someone else typed the password.
+Filename: "{cmd}"; Parameters: "/c type nul > ""{param:handback}"""; Description: "Start SprigCast now"; Flags: postinstall skipifsilent runhidden; Check: HandingBack
 ; An update from inside SprigCast (app/updates.py) runs Setup silently with /restartapp=1: start it again
 ; once everything, the camera step included, is done.
 Filename: "{app}\python\SprigCast.exe"; WorkingDir: "{app}"; Flags: nowait postinstall skipifnotsilent; Check: RestartAfterUpdate
@@ -153,6 +156,12 @@ var
 function WhoChosen: Boolean;
 begin
   Result := ExpandConstant('{param:whochosen|0}') = '1';
+end;
+
+// The file the elevated Setup writes when "Start SprigCast now" is ticked, for the first Setup to see.
+function HandingBack: Boolean;
+begin
+  Result := ExpandConstant('{param:handback|}') <> '';
 end;
 
 function WantsDesktopShortcut: Boolean;
@@ -228,7 +237,7 @@ begin
   if IsAdminInstallMode then WhoPage.SelectedValueIndex := 1 else WhoPage.SelectedValueIndex := 0;
 
   // How much room it needs, up front.
-  WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption + #13#10#13#10 + WizardForm.DiskSpaceLabel.Caption;
+  WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption + #13#10 + WizardForm.DiskSpaceLabel.Caption;
 
   ExtrasPage := CreateCustomPage(wpSelectDir, 'Extras', 'Pick what to add.');
   Top := ScaleY(4);
@@ -276,28 +285,43 @@ begin
     Result := WhoChosen;
 end;
 
-// Everyone: start Setup again with Windows' admin prompt, carrying on where this one is, and close this one.
+// Everyone: start Setup again with Windows' admin prompt and wait for it out of sight. When it's done, this copy
+// (the user's own, not elevated) starts SprigCast if asked, then closes.
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   Code: Integer;
-  Params: String;
+  Tail, Params, Flag, Dir: String;
 begin
   Result := True;
   if (CurPageID <> WhoPage.ID) or (WhoPage.SelectedValueIndex <> 1) or IsAdminInstallMode then
     Exit;
-  // Everything this Setup was started with (/LOG, /DIR, the updater's switches) goes along.
-  Params := GetCmdTail + ' /ALLUSERS /whochosen=1';
-  if Pos('/LANG=', Uppercase(GetCmdTail)) = 0 then
+  // Everything this Setup was started with (/LOG, /DIR, the updater's switches) goes along, but /CURRENTUSER.
+  Tail := GetCmdTail;
+  StringChangeEx(Tail, '/CURRENTUSER', '', True);
+  Flag := ExpandConstant('{tmp}\start-sprigcast.flag');
+  DeleteFile(Flag);
+  Params := Tail + ' /ALLUSERS /whochosen=1 /handback="' + Flag + '"';
+  if Pos('/LANG=', Uppercase(Tail)) = 0 then
     Params := Params + ' /LANG=' + ActiveLanguage;
-  if not ShellExec('runas', ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewNoWait, Code) then
+  WizardForm.Hide;
+  if not ShellExec('runas', ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
   begin
+    WizardForm.Show;
     Log('Setup for everyone didn''t start: ' + SysErrorMessage(Code));
     MsgBox('Windows didn''t give the administrator''s OK, so SprigCast can''t install for everyone. ' +
            'Pick Just for me, or try again.', mbInformation, MB_OK);
     Result := False;
     Exit;
   end;
-  Log('Setup started again for everyone; this copy closes');
+  Log('Setup for everyone finished');
+  if FileExists(Flag) and
+     RegQueryStringValue(HKLM64, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0D2B1E-5C83-4E8B-9D57-3A2C5F1B7E44}_is1',
+                         'InstallLocation', Dir) then
+  begin
+    Dir := RemoveBackslashUnlessRoot(Dir);
+    if not ShellExec('open', Dir + '\python\SprigCast.exe', '', Dir, SW_SHOWNORMAL, ewNoWait, Code) then
+      Log('SprigCast didn''t start: ' + SysErrorMessage(Code));
+  end;
   HandedOver := True;
   Result := False;
   WizardForm.Close;
