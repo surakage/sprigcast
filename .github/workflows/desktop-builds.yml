@@ -62,6 +62,8 @@ jobs:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          MACOS_PROFILE_APP: ${{ secrets.MACOS_PROFILE_APP }}
+          MACOS_PROFILE_CAMERA: ${{ secrets.MACOS_PROFILE_CAMERA }}
           NOTARIZE: ${{ (inputs.tester_tag != '' || inputs.notarize == true) && 'true' || 'false' }}
         run: |
           if [ -z "$MACOS_CERT_P12" ]; then echo "No Apple certificate in the repository: signed ad hoc"; exit 0; fi
@@ -83,11 +85,25 @@ jobs:
             printf '%s\n' "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"
             echo "notary_key=$RUNNER_TEMP/notary.p8" >> "$GITHUB_OUTPUT"
           fi
+          # The Developer ID provisioning profiles the Mac virtual camera needs (a system extension and the app
+          # group it shares with the app). Without them the build carries no camera rights, as before.
+          for which in app camera; do
+            var="MACOS_PROFILE_$(echo "$which" | tr a-z A-Z)"
+            [ -n "${!var}" ] || { echo "No $which provisioning profile in the repository"; continue; }
+            file="$RUNNER_TEMP/$which.provisionprofile"
+            printf '%s' "${!var}" | base64 --decode > "$file"
+            security cms -D -i "$file" > "$RUNNER_TEMP/$which-profile.plist" \
+              || { echo "::error::$var isn't a provisioning profile"; exit 1; }
+            echo "$which profile: $(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/$which-profile.plist"), until $(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' "$RUNNER_TEMP/$which-profile.plist")"
+            echo "profile_$which=$file" >> "$GITHUB_OUTPUT"
+          done
       - name: Build
         env:
           TESTER_TAG: ${{ inputs.tester_tag }}
           MACOS_SIGN_IDENTITY: ${{ steps.apple.outputs.identity }}
           NOTARY_KEY_FILE: ${{ steps.apple.outputs.notary_key }}
+          MACOS_PROFILE_APP_FILE: ${{ steps.apple.outputs.profile_app }}
+          MACOS_PROFILE_CAMERA_FILE: ${{ steps.apple.outputs.profile_camera }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: ./packaging/build_unix.sh
@@ -95,7 +111,7 @@ jobs:
         if: always() && steps.apple.outputs.identity != ''
         run: |
           security delete-keychain "$RUNNER_TEMP/sprigcast-signing.keychain-db" || true
-          rm -f "$RUNNER_TEMP/notary.p8"
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP"/*.provisionprofile "$RUNNER_TEMP"/*-profile.plist
       - name: The built copy's pieces load
         run: |
           launcher="$(cat packaging/build/launcher.txt)"
