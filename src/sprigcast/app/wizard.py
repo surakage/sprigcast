@@ -270,12 +270,20 @@ def _upload_on_worker(check: optimize.Check, probe: optimize.PcProfile, results:
     results.put((probe, result))
 
 
+SET_UP = "Set it up for me"
+
+
 class OptimizeWizard(CardWindow):
     """Three pages: Start, Checking, Suggestions. ``chosen`` holds the ticked changes after Apply."""
 
     def __init__(self, collection: SceneCollection, waiting_fps: dict[str, int] | None = None,
-                 first_run: bool = False, parent: QWidget | None = None, run_in_thread: bool = True):
-        super().__init__("Optimize for this PC", parent, (680, 620))
+                 first_run: bool = False, parent: QWidget | None = None, run_in_thread: bool = True,
+                 one_click: bool = False):
+        # one_click: Paths → Set it up for me (user 2026-12-01). No questions: it checks the PC for what this path
+        # does (its places, recording if it records), applies every suggestion ticked by default, and closes;
+        # the main window then lists what changed.
+        super().__init__(SET_UP if one_click else "Optimize for this PC", parent, (680, 620))
+        self.one_click = one_click
         self.setMinimumSize(640, 600)
         self.collection = collection
         self.waiting_fps = waiting_fps or {}
@@ -330,6 +338,12 @@ class OptimizeWizard(CardWindow):
         self._retest_timer.setInterval(100)
         self._retest_timer.timeout.connect(self._retest_poll)
         self._show_buttons()
+        if one_click:
+            self.wants_stream.setChecked(any(o.enabled and o.type == "stream" for o in collection.outputs))
+            self.wants_record.setChecked(bool(collection.recording.canvases))
+            if not (self.wants_stream.isChecked() or self.wants_record.isChecked()):
+                self.wants_stream.setChecked(True)
+            QTimer.singleShot(0, self.start_checks)
 
     # Pages -------------------------------------------------------------------------
 
@@ -610,6 +624,9 @@ class OptimizeWizard(CardWindow):
         self._show_upload_source()
         self.profile.extra.pop(optimize.QUALITY, None)
         self._fill_plan()
+        if self.one_click:
+            self._apply()  # the ticked suggestions, as Apply would take them
+            return
         self.pages.setCurrentIndex(2)
         self._show_buttons()
         self._fit_height()

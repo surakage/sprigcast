@@ -650,3 +650,27 @@ def test_a_lighter_cpu_preset_reaches_the_setting_x264_follows():
     assert wanted["preset"] == "p2" and wanted["x264_preset"] == "superfast"
     card = optimize.PcProfile(threads=16, memory_gb=32.0, codec="h264_nvenc")
     assert "x264_preset" not in optimize._encoder_wanted(card, optimize.target(card, 2), enc)
+
+
+def test_set_it_up_for_me_checks_and_applies_in_one_click(monkeypatch):
+    """Paths → Set it up for me (user 2026-12-01): no questions, Optimize's ticked suggestions, then it closes."""
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from sprigcast.app import optimize
+    from sprigcast.app.wizard import OptimizeWizard
+
+    app = QApplication.instance() or QApplication([])
+
+    def fake(p):
+        p.threads, p.memory_gb, p.codec, p.upload_kbps = 16, 32.0, "h264_nvenc", 20000
+        return "fake"
+
+    monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("all", "Everything", fake)])
+    c = _collection()
+    w = OptimizeWizard(c, run_in_thread=False, one_click=True)
+    assert w.windowTitle() == "Set it up for me"
+    assert w.wants_stream.isChecked()  # the path streams
+    w.test_upload.setChecked(False)
+    app.processEvents()  # the checks start by themselves
+    assert w.result() == QDialog.DialogCode.Accepted
+    assert w.chosen and all(ch in w.plan.changes for ch in w.chosen)

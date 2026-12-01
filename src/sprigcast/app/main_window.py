@@ -9312,7 +9312,18 @@ class MainWindow(QMainWindow):
                                      8000)
         return True
 
-    def open_optimizer(self, first_run: bool = False, wants: tuple[bool, bool] | None = None) -> bool:
+    def set_it_up(self) -> bool:
+        """Paths → Set it up for me (user 2026-12-01): Optimize's checks and its ticked suggestions for this path,
+        in one click, then the list of what changed."""
+        from sprigcast.app.wizard import SET_UP
+
+        if self.streaming is not None or self.recording is not None or self.replay is not None:
+            msgbox.information(self, tr(SET_UP), tr("Stop streaming, recording and the replay buffer first."))
+            return False
+        return self.open_optimizer(one_click=True)
+
+    def open_optimizer(self, first_run: bool = False, wants: tuple[bool, bool] | None = None,
+                       one_click: bool = False) -> bool:
         """The Optimize for this PC wizard: check the PC, suggest settings. True if any were applied."""
         from sprigcast.app import lowend
         from PySide6.QtWidgets import QDialog
@@ -9322,7 +9333,8 @@ class MainWindow(QMainWindow):
         if self.streaming is not None or self.recording is not None or self.replay is not None:
             msgbox.information(self, tr("Optimize for this PC"), tr("Stop streaming, recording and the replay buffer first."))
             return False
-        wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self)
+        wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self,
+                                one_click=one_click)
         if wants is not None:  # Get started already asked: live, record
             wizard.wants_stream.setChecked(wants[0])
             wizard.wants_record.setChecked(wants[1])
@@ -9333,6 +9345,10 @@ class MainWindow(QMainWindow):
                  "applied" if accepted and wizard.chosen else "closed without changes",
                  height, fps_q, len(wizard.chosen) if accepted else 0)
         if not accepted or not wizard.chosen:
+            if one_click and accepted:
+                from sprigcast.app.wizard import SET_UP
+
+                msgbox.information(self, tr(SET_UP), tr("Everything already fits this PC. Nothing to change."))
             return False
         fps = wizard.plan.apply(wizard.chosen)
         for change in wizard.chosen:
@@ -9348,6 +9364,12 @@ class MainWindow(QMainWindow):
         self._after_settings()
         self.statusBar().showMessage(
             "Optimized for this PC." + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
+        if one_click:
+            from sprigcast.app.wizard import SET_UP
+
+            lines = "\n".join(f"•  {tr(change.label)}" for change in wizard.chosen)
+            more = "\n\n" + tr("Restart SprigCast for the new canvas settings.") if waits else ""
+            msgbox.information(self, tr(SET_UP), tr("Set up for this PC:") + "\n\n" + lines + more)
         return True
 
     def _health_records(self) -> list:
