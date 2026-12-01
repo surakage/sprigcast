@@ -1109,7 +1109,7 @@ class CameraTab(QWidget):
         works = QHBoxLayout()
         works.setSpacing(8)
         self.works_with: list[QLabel] = []
-        for name in ("TikTok LIVE Studio", "Zoom", "Discord", "OBS", "Browsers"):
+        for name in ((("TikTok LIVE Studio",) if systems.is_windows() else ()) + ("Zoom", "Discord", "OBS", "Browsers")):
             chip = QLabel(tr(name))
             chip.setObjectName("worksWith")
             chip.setToolTip(tr("Lists it as \u201cSprigCast Camera\u201d. If the app wants another shape than what "
