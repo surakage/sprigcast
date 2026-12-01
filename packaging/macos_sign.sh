@@ -126,7 +126,21 @@ for helper in "$app/Contents/MacOS/"*; do
   "${sign[@]}" "$helper" >/dev/null
   echo "signed helper $(basename "$helper")"
 done
-"${sign[@]}" "$app"
+# The app's own signature. With the Developer ID provisioning profile (the Mac virtual camera's system extension
+# and app group), the profile goes inside and the app gets the extra rights it grants (entitlements-camera-host.plist,
+# when the camera is built). Without it, the plain entitlements: rights a profile grants make an app without one
+# refuse to start.
+app_sign=("${sign[@]}")
+if [ -n "${MACOS_PROFILE_APP_FILE:-}" ] && [ -f "$MACOS_PROFILE_APP_FILE" ]; then
+  cp "$MACOS_PROFILE_APP_FILE" "$app/Contents/embedded.provisionprofile"
+  echo "app provisioning profile embedded"
+  if [ -f "$here/unix/entitlements-camera-host.plist" ]; then
+    app_sign=(codesign --force --timestamp --options runtime --entitlements "$here/unix/entitlements-camera-host.plist"
+              --sign "$identity")
+    echo "app signed with the camera host's entitlements"
+  fi
+fi
+"${app_sign[@]}" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 echo "signed $app as $identity"
 
