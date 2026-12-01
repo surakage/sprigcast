@@ -161,7 +161,10 @@ def rest(save_power: bool = False) -> bool:
     if save_power != _state["saving"]:
         _state["saving"] = save_power
         stop_power_throttling(off=not save_power)
-        log.info("rest mode: Windows power saving %s", "on (window out of sight)" if save_power else "off")
+        if sys.platform == "win32":
+            log.info("rest mode: Windows power saving %s", "on (window out of sight)" if save_power else "off")
+        else:  # (nothing to ask the system for here: Dew row 160 read "Windows" in a Linux log)
+            log.info("rest mode: %s", "window out of sight" if save_power else "window in sight again")
         changed = True
     return changed
 

@@ -17,11 +17,12 @@ def test_sigterm_closes_the_window_and_ends_the_app_once():
     from sprigcast.app.main_window import close_reason
 
     app = QApplication.instance() or QApplication([])
-    closed, quits = [], []
+    closed, quits, noted = [], [], []
 
     class Window(QWidget):
         def closeEvent(self, event):  # noqa: N802
             closed.append(event.spontaneous())
+            assert noted == [1]  # the clean-close note came first (a shutdown may end it part way, row 164)
 
     window = Window()
     window.show()
@@ -29,7 +30,7 @@ def test_sigterm_closes_the_window_and_ends_the_app_once():
     old_fd = signal.set_wakeup_fd(-1)
     app.aboutToQuit.connect(lambda: quits.append(1))
     try:
-        assert unix_signals.install(app, window)
+        assert unix_signals.install(app, window, lambda: noted.append(1))
         os.kill(os.getpid(), signal.SIGTERM)
         os.kill(os.getpid(), signal.SIGTERM)  # asked twice: closed once
         until = time.monotonic() + 3

@@ -37,6 +37,17 @@ def test_actions_list_every_scene_and_the_toggles():
                    "screenshot", "scene:a", "scene:b", "mute_all", "toggle_mode"]
 
 
+def test_a_vertical_twin_is_named_once():
+    """Dew row 159: the list read "Be right back (vertical) (vertical)"."""
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=16, height=9), Canvas(id="vertical", width=9, height=16)],
+        scenes=[Scene(id="a", name="Be right back", canvas="horizontal"),
+                Scene(id="b", name="Be right back (vertical)", canvas="vertical")],
+    )
+    labels = dict(actions(col))
+    assert labels["scene:a"] == "Be right back (horizontal)" and labels["scene:b"] == "Be right back (vertical)"
+
+
 def test_falls_back_to_window_shortcuts_without_a_global_hook(monkeypatch):
     import sys
 

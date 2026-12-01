@@ -104,6 +104,8 @@ def probably_has_key(key_ref: str | None) -> bool:
     """Cheap guess for hints: an output only gets a key_ref when a key is saved for it."""
     if not key_ref:
         return False
+    if key_ref not in _present and known_missing(key_ref):  # Linux/Mac: the saved list says so before the store
+        return False  # answers (Dew row 161: "Ready" right after a restart, then "Needs a stream key")
     return _present.get(key_ref, True)
 
 

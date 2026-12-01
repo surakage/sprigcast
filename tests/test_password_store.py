@@ -82,3 +82,16 @@ def test_the_settings_folder_is_this_users_alone(tmp_path, monkeypatch):
     assert systems.private_settings(folder) and folder.stat().st_mode & 0o777 == 0o700
     monkeypatch.setattr(sys, "platform", "win32")
     assert not systems.private_settings(folder)
+
+
+def test_a_key_not_on_the_saved_list_is_missing_from_the_start(monkeypatch):
+    """Dew row 161: right after a restart the Twitch tile said "Ready", then "Needs a stream key" once the store
+    answered. Where SprigCast keeps the list of saved keys (Linux, macOS), the guess follows it."""
+    from sprigcast.output import keys
+
+    monkeypatch.setattr(keys, "_saved_list", lambda: ["sprigcast/out-1"])
+    monkeypatch.setattr(keys, "_present", {})
+    assert keys.probably_has_key("sprigcast/out-1")
+    assert not keys.probably_has_key("sprigcast/out-2")
+    monkeypatch.setattr(keys, "_saved_list", lambda: None)  # Windows: no list, the hopeful guess as before
+    assert keys.probably_has_key("sprigcast/out-2")
