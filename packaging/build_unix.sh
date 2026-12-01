@@ -209,6 +209,12 @@ else
     clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework Foundation -framework CoreAudio \
       -framework AudioToolbox -o "$app/Contents/MacOS/SprigCastDesktopAudio" "$here/unix/mac_desktop_audio.m"
   fi
+  # Display and Window Capture on a Mac: a small ScreenCaptureKit helper (sources/mac_screen.py), its own
+  # process next to the launcher, signed and notarized with the app.
+  clang -fobjc-arc -O2 -Wall -Werror=unguarded-availability-new -mmacosx-version-min=14.0 \
+    -framework Foundation -framework ScreenCaptureKit \
+    -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework AppKit \
+    -o "$app/Contents/MacOS/SprigCastScreen" "$here/unix/mac_screen.m"
   sed -e "s/@VERSION@/$version/g" -e "s/@SHOWN@/$shown/g" "$here/unix/Info.plist" > "$app/Contents/Info.plist"
   # The app's icon in Finder, the Dock and Launchpad (CFBundleIconFile), drawn from data/logo.svg like the .ico.
   QT_QPA_PLATFORM=offscreen "$app/Contents/Resources/python/bin/python3.12" -I "$here/make_icon.py" \

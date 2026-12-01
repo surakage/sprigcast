@@ -1,0 +1,120 @@
+"""Display and Window Capture on a Mac (user 2026-12-01: build what Mac and Linux are missing). The helper is
+ScreenCaptureKit, so it only runs on a Mac; a stand-in with the same lines and shared file checks SprigCast's side."""
+
+from __future__ import annotations
+
+import json
+import sys
+import textwrap
+import time
+
+import pytest
+
+from sprigcast.sources import mac_screen
+
+FAKE = textwrap.dedent('''
+    import json, mmap, os, sys, tempfile, time
+    args = sys.argv[1:]
+    if args[0] == "list":
+        windows = [{"id": 7, "title": "Notes", "app": "Notes", "bundle": "com.apple.Notes", "pid": 50,
+                    "width": 800, "height": 600}]
+        if "--own" in args:
+            windows.append({"id": 9, "title": "SprigCast", "app": "SprigCast", "bundle": "", "pid": os.getppid(),
+                            "width": 1200, "height": 800})
+        print(json.dumps({"displays": [{"id": 2, "width": 1280, "height": 800, "x": 1440, "y": 0, "main": False},
+                                       {"id": 1, "width": 2880, "height": 1800, "x": 0, "y": 0, "main": True}],
+                          "windows": windows}))
+        sys.exit(0)
+    if "--window" in args and args[args.index("--window") + 1] == "404":
+        print("not found", file=sys.stderr); sys.exit(2)
+    if "--display" in args and args[args.index("--display") + 1] == "403":
+        print("refused: declined", file=sys.stderr); sys.exit(3)
+    w, h, stride = 6, 4, 32
+    slot = stride * h
+    fd, path = tempfile.mkstemp()
+    os.ftruncate(fd, slot * 3)
+    shared = mmap.mmap(fd, slot * 3)
+    print(f"shm {path} {slot} 3", flush=True)
+    for n in range(3):
+        for row in range(h):
+            for col in range(w):
+                shared[n * slot + row * stride + col * 4: n * slot + row * stride + col * 4 + 4] = bytes([n, row, col, 255])
+        print(f"frame {n} {w} {h} {stride}", flush=True)
+        time.sleep(0.05)
+    sys.stdin.read()
+''')
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch):
+    if sys.platform == "win32":
+        pytest.skip("the stand-in is a shell script")
+    helper = tmp_path / "SprigCastScreen"
+    helper.write_text(f"#!{sys.executable}\n" + FAKE)
+    helper.chmod(0o755)
+    monkeypatch.setenv(mac_screen.ENV, str(helper))
+    mac_screen._listed.clear()
+    return helper
+
+
+def test_screens_and_windows_are_listed_main_screen_first(fake, monkeypatch):
+    monitors = mac_screen.list_monitors()
+    assert [(m.index, m.name, m.width, m.primary) for m in monitors] == [(1, "1", 2880, True), (2, "2", 1280, False)]
+    assert mac_screen.display_id(2) == 2 and mac_screen.display_id(9) == 1  # a screen gone: the first one
+    windows = mac_screen.list_windows()
+    assert [(w.hwnd, w.title, w.process, w.app) for w in windows] == [(7, "Notes", "com.apple.Notes", "Notes")]
+    assert len(mac_screen.list_windows(include_own=True)) == 2
+
+
+def test_pictures_come_through_the_shared_file(fake):
+    grab = mac_screen.Capture({"mac_display": 1}, fps=30, cursor=True)
+    try:
+        pictures = []
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and len(pictures) < 1:
+            got = grab.take()
+            if got is not None:
+                pictures.append(got)
+            time.sleep(0.01)
+        time.sleep(0.3)
+        newest = grab.take()
+        assert pictures and pictures[0].shape == (4, 6, 4)
+        assert newest is not None and newest[0, 0, 0] == 2  # the newest slot, not one behind
+        assert newest[3, 5].tolist() == [2, 3, 5, 255]
+        assert grab.take() is None  # nothing new since
+        assert grab.size == (6, 4)
+    finally:
+        grab.close()
+    assert grab.exit_code() is not None  # it stops when its stdin closes
+
+
+def test_a_refused_or_missing_target_says_why(fake):
+    grab = mac_screen.Capture({"mac_display": 403}, fps=30, cursor=True)
+    grab._thread.join(timeout=5)
+    assert grab.proc.wait(timeout=5) == 3 and mac_screen.EXITS[3] == mac_screen.REFUSED
+    grab.close()
+    grab = mac_screen.Capture({"mac_window": 404}, fps=30, cursor=True)
+    assert grab.proc.wait(timeout=5) == 2
+    grab.close()
+
+
+def test_display_and_window_capture_aim_at_the_mac_helper(fake, monkeypatch):
+    from sprigcast.sources import capture, x11_enum
+
+    monkeypatch.setattr(x11_enum, "here", lambda: False)
+    monkeypatch.setattr(mac_screen, "here", lambda: True)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    display = capture.DisplayCaptureSource("d", {"monitor": 2})
+    assert display._target() == {"mac_display": 2}
+    window = capture.WindowCaptureSource("w", {"title": "Notes", "process": "com.apple.Notes"})
+    assert window._target() == {"mac_window": 7}
+    from sprigcast.core import systems
+
+    assert systems.has("screen_capture")
+
+
+def test_the_listing_is_one_line_of_json(fake):
+    import subprocess
+
+    out = subprocess.run([str(fake), "list"], capture_output=True, check=True).stdout
+    assert set(json.loads(out)) == {"displays", "windows"}

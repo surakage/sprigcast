@@ -50,6 +50,10 @@ def has(feature: str) -> bool:
         from sprigcast.sources import x11_enum
 
         return x11_enum.supported()
+    if feature == "screen_capture" and is_mac():  # ScreenCaptureKit, through SprigCast's helper in the app
+        from sprigcast.sources import mac_screen
+
+        return mac_screen.supported()
     return False
 
 
