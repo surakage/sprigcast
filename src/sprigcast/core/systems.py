@@ -48,10 +48,10 @@ def has(feature: str) -> bool:
         return True
     if feature == "virtual_camera" and is_linux():  # v4l2loopback (output/linux_camera.py)
         return True
-    if feature == "screen_capture" and is_linux():  # X11's own screen grab; Wayland lets no app see the screen
-        from sprigcast.sources import x11_enum
+    if feature == "screen_capture" and is_linux():  # X11's own screen grab, or Wayland's screen-sharing portal
+        from sprigcast.sources import wayland_screen, x11_enum
 
-        return x11_enum.supported()
+        return wayland_screen.supported() if wayland_screen.session() else x11_enum.supported()
     if feature == "screen_capture" and is_mac():  # ScreenCaptureKit, through SprigCast's helper in the app
         from sprigcast.sources import mac_screen
 
@@ -100,7 +100,7 @@ def log_dir() -> Path | None:
 def start_line() -> str:
     """One line for the log at start, so a report from a Linux PC or a Mac says what to expect."""
     left = list(NOT_YET)
-    if is_linux() and has("screen_capture"):  # Linux on X11: screens and windows are in, a game's own capture isn't
+    if is_linux() and has("screen_capture"):  # Linux on X11 or Wayland: screens and windows are in, a game's own capture isn't
         left = ["Game capture" if item == "Screen, window and game capture" else item for item in left]
     return f"{name()}: not built yet here: " + "; ".join(sorted(left))
 

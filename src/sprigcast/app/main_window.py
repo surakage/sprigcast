@@ -5820,6 +5820,11 @@ class MainWindow(QMainWindow):
         else:  # text, browser: their own starting settings
             cls = source_class(kind)
             settings.update(dict(getattr(cls, "defaults", {}) or {}))
+        if kind in ("display_capture", "window_capture"):
+            from sprigcast.sources import wayland_screen
+
+            if wayland_screen.session():  # the system asks which one as soon as the leaf shows
+                settings["wayland"] = True
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=label, settings=settings)
         self._add_item(config)
         if kind == "game_capture":
@@ -6164,9 +6169,26 @@ class MainWindow(QMainWindow):
         config.settings = {**config.settings, "loop": on}
         self._changed()
 
+    def _wayland_pick(self, settings: dict, what: str) -> dict | None:
+        """Wayland: the system itself asks which screen or window to share, once the leaf shows. A new leaf just
+        starts; an existing one is asked whether to share another (the kept answer is left, the system asks)."""
+        keep = {"monitor": settings.get("monitor", 1), "title": settings.get("title", ""),
+                "process": settings.get("process", ""), "cursor": settings.get("cursor", True)}
+        if not settings.get("wayland"):
+            return {**settings, **keep, "wayland": True}
+        question = tr("Share another screen? Your system will ask which one.") if what == "screen" else \
+            tr("Share another window? Your system will ask which one.")
+        if msgbox.question(self, tr("Pick again"), question) != QMessageBox.StandardButton.Yes:
+            return None
+        return {**settings, **keep, "pick": int(settings.get("pick", 0) or 0) + 1}
+
     def _display_dialog(self, settings: dict) -> dict | None:
         """Screen capture's card: which screen and the mouse pointer. None when cancelled or not on Windows."""
         from sprigcast.app.capture_dialog import DisplayCaptureDialog
+        from sprigcast.sources import wayland_screen
+
+        if wayland_screen.session():
+            return self._wayland_pick(settings, "screen")
 
         monitors = list_monitors()
         if not monitors:
@@ -6183,6 +6205,11 @@ class MainWindow(QMainWindow):
     def _window_dialog(self, settings: dict, has_sound: bool) -> tuple[dict, bool] | None:
         """Window capture's card: (settings, window sound on), or None when cancelled or not on Windows."""
         from sprigcast.app.capture_dialog import WindowCaptureDialog
+        from sprigcast.sources import wayland_screen
+
+        if wayland_screen.session():
+            picked = self._wayland_pick(settings, "window")
+            return None if picked is None else (picked, has_sound)
 
         windows = list_windows()
         if not windows and not settings.get("title"):
@@ -6205,6 +6232,12 @@ class MainWindow(QMainWindow):
         settings = {"monitor": monitor.index, "cursor": True} if monitor is not None else \
             self._display_dialog({"monitor": 1, "cursor": True})
         if settings is None:
+            return
+        if settings.get("wayland"):  # the system asks which screen once the leaf shows
+            config = SourceConfig(id=self.collection.new_id("display"), kind="display_capture", name=tr("Screen"),
+                                  settings=settings)
+            self._add_item(config)
+            self.statusBar().showMessage(tr("Your system will ask which screen to share."), 8000)
             return
         if monitor is None:
             monitor = next((m for m in list_monitors() if m.index == settings["monitor"]), None)
@@ -6275,7 +6308,11 @@ class MainWindow(QMainWindow):
                 return
             settings, sound = picked
         title, process = str(settings["title"]), str(settings["process"])
-        name = ask_name(self, window_name(title, process), title)
+        if settings.get("wayland"):  # the system asks which window once the leaf shows
+            name = ask_name(self, tr("Window"), "")
+            self.statusBar().showMessage(tr("Your system will ask which window to share."), 8000)
+        else:
+            name = ask_name(self, window_name(title, process), title)
         config = SourceConfig(id=self.collection.new_id("window"), kind="window_capture", name=name,
                               settings=settings)
         self._add_item(config)

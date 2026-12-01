@@ -9,13 +9,19 @@ Microphones, desktop sound and the sound of one app work, and so do webcams and 
 hotkeys work in an X11 session; on Wayland they work only while SprigCast's window is in front. SprigCast
 updates itself from inside the app.
 
-Not on Linux yet: screen and window capture and the virtual camera. They are being built.
+Screen and window capture work too. In an X11 session you pick the screen or window in SprigCast. On
+Wayland your desktop asks which screen or window to share the first time the leaf shows, and remembers it;
+double-click the leaf to share another one.
+
+Not on Linux yet: game capture and the virtual camera. They are being built.
 
 What it needs
 -------------
 - Sound: PulseAudio 16 or newer, or PipeWire, with pulseaudio-utils (pactl and parec). Ubuntu 22.04 and
   newer have these already.
 - Stream keys: GNOME Keyring or KWallet.
+- Screen capture on Wayland: PipeWire 0.3.48 or newer and your desktop's screen-sharing portal
+  (xdg-desktop-portal-gnome or -kde). Ubuntu 22.04 and newer have these already.
 - Graphics card encoding (VA-API): your system's VA drivers (mesa-va-drivers on AMD, intel-media-driver
   on Intel).
 

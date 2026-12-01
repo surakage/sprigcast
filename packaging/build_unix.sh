@@ -192,6 +192,23 @@ fi
 SPRIGCAST_LAUNCHER="$here/SprigCast" exec "$here/python/bin/python3.12" -m sprigcast.app.main "$@"
 SH
   chmod +x "$app/SprigCast"
+  # Wayland's screen and window capture: SprigCastPipeWire reads the stream the desktop's screen-sharing portal
+  # hands over (unix/linux_pipewire_screen.c). It links the desktop's own libpipewire-0.3, which every Wayland
+  # desktop that shares screens has. CI builds must have it; a local build without the headers leaves it out.
+  if pkg-config --exists libpipewire-0.3 2>/dev/null; then
+    # shellcheck disable=SC2046
+    # (-Werror on CI only: a newer distro's PipeWire headers may add a warning to someone's local build)
+    cc -O2 -Wall ${GITHUB_ACTIONS:+-Werror} $(pkg-config --cflags libpipewire-0.3) -o "$app/SprigCastPipeWire" \
+      "$here/unix/linux_pipewire_screen.c" $(pkg-config --libs libpipewire-0.3)
+    floor="$(objdump -T "$app/SprigCastPipeWire" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+    echo "Wayland screen-share helper built (SprigCastPipeWire, needs ${floor:-glibc ?}, PipeWire $(pkg-config --modversion libpipewire-0.3)+)"
+    "$app/SprigCastPipeWire" --check
+  elif [ -n "${GITHUB_ACTIONS:-}" ]; then
+    echo "libpipewire-0.3 headers are missing (apt install libpipewire-0.3-dev)" >&2
+    exit 1
+  else
+    echo "No libpipewire-0.3 headers: this build has no Wayland screen capture" >&2
+  fi
   cp "$app/python/LICENSE.txt" "$app/LICENSE.txt"
   cp "$here/unix/README-linux.txt" "$app/README.txt"
   name="SprigCast-$version-linux-$arch.tar.gz"
