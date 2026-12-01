@@ -470,13 +470,18 @@ def test_instant_replay_keeping_a_camera_is_drawn_by_the_engine_in_a_slot_of_its
     assert engine._native.views == {}
 
 
-def test_a_projector_watching_a_view_is_still_drawn_by_python():
+def test_a_projector_watching_a_view_is_drawn_by_the_engine():
+    """User 2026-12-01: nothing else may slow SprigCast down the way Filters did. A projector (full-size RGBA, a
+    screen) had Python's compositor draw the whole picture every frame; the engine draws it in a slot of its own
+    and it is copied back like a preview."""
     engine, fake = _engine(), FakeCompositor()
     engine.set_view("screen", "h", "bloom", "a")
     got = []
     engine.add_frame_tap("view:screen", got.append)  # full-size RGBA: a screen
     _run(engine, fake, seconds=0.25)
-    assert got and fake.rendered and engine._native.views == {}
+    assert set(engine._native.views) == {"screen"}
+    assert got and got[-1].data[:1] == b"n" and (got[-1].width, got[-1].height) == (64, 36)
+    assert not any(str(r).startswith("view:") for r in fake.rendered)
 
 
 def test_a_bloom_pictured_off_air_is_the_engines_and_python_draws_nothing():

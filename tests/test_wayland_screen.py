@@ -269,7 +269,9 @@ def test_a_display_capture_shows_the_shared_screen_and_keeps_the_pick(wayland, m
         source.stop()
         source.start()  # a bloom switched back: the kept pick, no question
         deadline = time.monotonic() + 5
-        while len(portals) < 2 and time.monotonic() < deadline:
+        # (until the second portal was asked to select, not only made: CI once read it in between)
+        while time.monotonic() < deadline and not (
+                len(portals) >= 2 and any(name == "SelectSources" for name, _body in portals[1].calls)):
             time.sleep(0.02)
         assert _options(portals[1], "SelectSources")["restore_token"] == ("s", "token-1")
     finally:

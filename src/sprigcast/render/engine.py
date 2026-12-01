@@ -540,9 +540,21 @@ class Engine:
         current = self.views  # one look: set_view (any thread) swaps in a new dict
         for name in sorted(current):
             outputs = taps.get(f"view:{name}", ())
-            if not outputs or any(size is None for _cb, size in outputs):
+            if not outputs:
                 continue
+            screens = [size is None for _cb, size in outputs]
+            if any(screens) and not all(screens):
+                continue  # a screen and an NV12 output on one view: Python's (none does this today)
             canvas_id, kind, ref = current[name]
+            if all(screens):
+                # Only screens watch it (a bloom, sprig or source projector): the engine draws it in a slot of its
+                # own and copies it back like a preview (_screen_view). Python's compositor drew the whole picture
+                # for it every frame for as long as the projector was open, like Filters before #1095.
+                if not os.environ.get("SPRIGCAST_NO_NATIVE_PROJECTOR"):
+                    canvas, scene = self._view_scene(name, sizes)
+                    if canvas is not None and scene is not None:
+                        views[name] = (canvas, scene)
+                continue
             if kind == "bloom" and canvas_id in enabled and ref == active.get(canvas_id):
                 riders.setdefault(canvas_id, []).append(name)
                 continue
@@ -661,6 +673,8 @@ class Engine:
             outputs = taps.get(f"view:{name}", ())
             if not outputs or name in self._served_views:
                 continue
+            if native is not None and self._screen_view(native, name, outputs, now):
+                continue
             if native is not None and name in self._engine_views:
                 key, view_canvas = view_key(name), self._engine_views[name][0]
                 keys = self._output_keys(native, outputs)
@@ -694,6 +708,34 @@ class Engine:
                     callback(frame)
                 except Exception:
                     log.exception("frame tap for view %s failed", name)
+
+    def _screen_view(self, native, name: str, outputs, now: float) -> bool:
+        """A view only screens watch (a projector), drawn by the native engine: its newest picture at full size,
+        at most preview_fps times a second, handed to each of them. False when the engine doesn't draw it."""
+        from sprigcast.render.native_bridge import view_key
+
+        if not outputs or any(size is not None for _cb, size in outputs) or not self._engine_shows(native, name):
+            return False
+        canvas = self._engine_views[name][0]
+        key = view_key(name)
+        native.watch(key, (canvas.width, canvas.height), self.preview_fps)
+        due = self._view_at.get(name, -1.0) + 1 / self.preview_fps - 0.002
+        if now < due:
+            self._next_preview = min(self._next_preview, due)
+            return True
+        got = native.take(key)
+        if got is None:
+            return True
+        self._view_at[name] = now
+        self._next_preview = min(self._next_preview, now + 1 / self.preview_fps - 0.002)
+        data, w, h = got
+        frame = Frame(key, w, h, data, now)
+        for callback, _size in outputs:
+            try:
+                callback(frame)
+            except Exception:
+                log.exception("frame tap for view %s failed", name)
+        return True
 
     def _on_air_view(self, name: str, canvas, drawn: dict | None) -> dict | None:
         """A view of the bloom on air on a canvas drawn this tick: that canvas's frames this tick, to share.
@@ -2356,6 +2398,9 @@ class Engine:
             outputs = [*taps.get(key, ()), *self._rider_outputs(key, taps)]
             if key.startswith("clean:") and self._engine_cleans(native, key[6:], outputs) is not None:
                 continue  # Source record's copy, drawn by the engine
+            if key.startswith("view:") and outputs and all(size is None for _cb, size in outputs) \
+                    and self._engine_shows(native, key[5:]):
+                continue  # a projector, drawn by the engine and copied back like a preview
             if not key.startswith("view:") and key not in canvases:
                 return key  # a screenshot, source record, or the like
             if not native.serves(key, self._output_keys(native, outputs)):
