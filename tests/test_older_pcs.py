@@ -341,18 +341,16 @@ def test_too_slow_for_480p30_streams_on_ultrafast():
     assert X264_PRESETS[BARE_PRESET] == "ultrafast"
 
 
-def test_an_intel_mac_is_planned_on_x264_and_kept_at_720p(monkeypatch):
-    """The user's 2018 MacBook Pro (6 cores, 12 threads): Apple's encoder records, x264 streams, and Optimize
-    offered 1080p60 on the CPU at 70% before any game (2026-11-29)."""
+def test_an_intel_mac_streams_on_apples_encoder(monkeypatch):
+    """The user's 2018 MacBook Pro (6 cores, 12 threads): x264 streamed there and Optimize offered 1080p60 on the
+    CPU at 70% before any game (2026-11-29). Since 2026-12-01 Apple's encoder streams too, held to the bitrate."""
     import sprigcast.output.recorder as recorder
 
     monkeypatch.setattr(recorder, "apple_silicon", lambda: False)
     mac = optimize.PcProfile(threads=12, memory_gb=16.0, codec="h264_videotoolbox", x264_ms_720=1.0,
                              cpu_name="Intel(R) Core(TM) i7-8850H CPU @ 2.60GHz")
-    assert mac.intel_mac and not mac.hardware and mac.used_codec == "libx264"
+    assert mac.intel_mac and mac.hardware and mac.used_codec == "h264_videotoolbox"
     assert not mac.weak_reasons  # it has a graphics-chip encoder: "no graphics-card encoder" isn't said
-    t = optimize.pc_target(mac)
-    assert t.step[0] <= 720
     monkeypatch.setattr(recorder, "apple_silicon", lambda: True)
     m2 = optimize.PcProfile(threads=12, memory_gb=16.0, codec="h264_videotoolbox", cpu_name="Apple M2 Pro")
     assert not m2.intel_mac and m2.hardware and optimize.pc_target(m2).step == (1080, 60)

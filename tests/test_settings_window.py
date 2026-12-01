@@ -320,7 +320,7 @@ def test_tier_on_an_intel_mac(monkeypatch):
 
     monkeypatch.setattr(recorder, "apple_silicon", lambda: False)
     big = PcFacts(12, 16, "h264_videotoolbox", cpu_name="Intel(R) Core(TM) i7-8850H CPU @ 2.60GHz")
-    assert tier(big) == "balanced"  # it streams with x264 there: never the heaviest settings
+    assert tier(big) == "balanced"  # a hot laptop with a small graphics chip: never the heaviest settings
     monkeypatch.setattr(recorder, "apple_silicon", lambda: True)
     assert tier(PcFacts(12, 16, "h264_videotoolbox", cpu_name="Apple M2 Pro")) == "best"
 

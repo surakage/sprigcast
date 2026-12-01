@@ -66,18 +66,18 @@ class PcProfile:
 
     @property
     def used_codec(self) -> str:
-        """The encoder Optimize plans for: x264 where the CPU should encode, else the one found. An Intel Mac
-        records on Apple's encoder but streams with x264 (recorder.streams_here), so it's planned as x264."""
+        """The encoder Optimize plans for: x264 where the CPU should encode, else the one found (an Intel Mac
+        streams on Apple's encoder too since 2026-12-01, recorder.streams_here)."""
         from sprigcast.output.recorder import streams_here
 
         return "libx264" if self.cpu_encodes or not streams_here(self.codec) else self.codec
 
     @property
     def intel_mac(self) -> bool:
-        """Apple's encoder found, but it can't stream here: an Intel Mac, a laptop that slows down when it runs hot."""
-        from sprigcast.output.recorder import family, streams_here
+        """An Intel Mac (Apple's encoder without Apple Silicon): a laptop that slows down when it runs hot."""
+        from sprigcast.output.recorder import apple_silicon, family
 
-        return family(self.codec) == "videotoolbox" and not streams_here(self.codec)
+        return family(self.codec) == "videotoolbox" and not apple_silicon()
 
     @property
     def weak_reasons(self) -> list[str]:
@@ -572,9 +572,9 @@ def pc_target(p: PcProfile, encodes: int = 1) -> Target:
         # 720p60 at 4500 kbps on both canvases (sim PC, 2026-11-28). (CPU encoding alone doesn't make a PC small.)
         if small and (step[0] > 720 or step[1] > 30):
             continue
-        # An Intel Mac streams with x264 in a laptop that slows down as it heats up: 720p at most. The speed test
+        # An Intel Mac streaming with x264 in a laptop that slows down as it heats up: 720p at most. The speed test
         # put the user's 2018 MacBook Pro (6 cores) at 1080p60, 70% full before any game (2026-11-29).
-        if p.intel_mac and step[0] > 720:
+        if p.intel_mac and p.used_codec == "libx264" and step[0] > 720:
             continue
         if _cpu_cost(speed, step) * encodes <= budget:
             return Target(step, preset, weak or step[0] < 1080 or step[1] < 60)

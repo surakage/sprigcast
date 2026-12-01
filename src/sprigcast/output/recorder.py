@@ -448,9 +448,11 @@ def apple_silicon() -> bool:
 
 
 def streams_here(codec: str) -> bool:
-    """An Intel Mac's VideoToolbox has no steady (CBR) bitrate, which streaming sites want: it records, and x264
-    streams there, as other streaming apps do. Every other encoder can stream."""
-    return family(codec) != "videotoolbox" or apple_silicon()
+    """Whether this encoder may stream. Every one may now (user 2026-12-01: lighter on older Macs): an Intel Mac's
+    VideoToolbox has no CBR, so it streams with its bitrate held to the setting over each second (DataRateLimits,
+    _videotoolbox_options), which sites take as well. Before, x264 streamed there and kept the CPU busy (the
+    user's 2018 MacBook Pro). Kept as one place to say no again."""
+    return True
 
 
 def resolve_codec(enc=None, streaming: bool = False) -> str:
@@ -667,7 +669,8 @@ def _svtav1_options(enc) -> dict[str, str]:
 
 def _videotoolbox_options(codec: str, enc, k: int) -> dict[str, str]:
     """Apple's encoder: on the graphics chip only (no quiet CPU fallback inside it: SprigCast's own x264 takes over
-    if it fails), each frame handed back as soon as it's done. CBR needs Apple Silicon (streams_here)."""
+    if it fails), each frame handed back as soon as it's done. CBR needs Apple Silicon; an Intel Mac gets the
+    bitrate as a ceiling over each second instead (streams_here)."""
     if codec == "prores_videotoolbox":
         return {"profile": "standard", "allow_sw": "0"}  # ProRes 422: a fixed quality, no bitrate to set
     opts = {"realtime": "1", "allow_sw": "0", "prio_speed": "1" if enc.preset in ("p1", "p2", "p3") else "0"}
@@ -675,6 +678,8 @@ def _videotoolbox_options(codec: str, enc, k: int) -> dict[str, str]:
         opts["profile"] = enc.profile if enc.profile in ("baseline", "main", "high") else "high"
     if enc.rate_control == "cbr" and apple_silicon():
         opts["constant_bit_rate"] = "1"
+    elif enc.rate_control == "cbr":  # an Intel Mac: never over the bitrate in any one second (streams_here)
+        opts.update(maxrate=f"{k}k", bufsize=f"{k}k")
     elif enc.rate_control != "cqp":
         opts.update(maxrate=f"{int(k * 1.5)}k", bufsize=f"{k * 2}k")
     return opts

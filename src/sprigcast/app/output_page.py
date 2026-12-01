@@ -138,7 +138,7 @@ class EncoderForm(QGroupBox):
         self.encoder = QComboBox()
         best = pick_codec()
         if streaming and not streams_here(best):
-            best = "libx264"  # an Intel Mac: Apple's encoder records, x264 streams (recorder.streams_here)
+            best = "libx264"  # an encoder that may not stream (recorder.streams_here; none today)
         self.encoder.addItem(tr("Best on this PC ({value})", value=tr(codec_label(best))), "auto")
         for codec in encoder_choices(streaming):
             self.encoder.addItem(tr(codec_label(codec)), codec)

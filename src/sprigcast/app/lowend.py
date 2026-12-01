@@ -475,13 +475,14 @@ TIER_SETTING = "general/pc_tier"
 
 def tier(facts: PcFacts) -> str:
     """"light" for a weak or older PC, "best" for one with room to spare, else "balanced"."""
-    from sprigcast.output.recorder import is_hardware, streams_here
+    from sprigcast.output.recorder import apple_silicon, is_hardware
 
     if weak_reasons(facts):
         return "light"
-    # An Intel Mac records on its graphics chip but streams with x264 on the CPU (recorder.streams_here), in a
-    # laptop that slows down when it runs hot (the user's 2018 MacBook Pro): never the heaviest settings there.
-    if facts.threads >= 12 and facts.memory_gb >= 15 and is_hardware(facts.codec) and streams_here(facts.codec):
+    # An Intel Mac draws on a small graphics chip in a laptop that slows down when it runs hot (the user's 2018
+    # MacBook Pro): never the heaviest settings there, even though it now streams on Apple's encoder too.
+    intel_mac = facts.codec.endswith("_videotoolbox") and not apple_silicon()
+    if facts.threads >= 12 and facts.memory_gb >= 15 and is_hardware(facts.codec) and not intel_mac:
         return "best"
     return "balanced"
 
