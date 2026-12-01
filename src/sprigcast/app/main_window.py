@@ -9345,10 +9345,6 @@ class MainWindow(QMainWindow):
                  "applied" if accepted and wizard.chosen else "closed without changes",
                  height, fps_q, len(wizard.chosen) if accepted else 0)
         if not accepted or not wizard.chosen:
-            if one_click and accepted:
-                from sprigcast.app.wizard import SET_UP
-
-                msgbox.information(self, tr(SET_UP), tr("Everything already fits this PC. Nothing to change."))
             return False
         fps = wizard.plan.apply(wizard.chosen)
         for change in wizard.chosen:
@@ -9364,12 +9360,6 @@ class MainWindow(QMainWindow):
         self._after_settings()
         self.statusBar().showMessage(
             "Optimized for this PC." + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
-        if one_click:
-            from sprigcast.app.wizard import SET_UP
-
-            lines = "\n".join(f"•  {tr(change.label)}" for change in wizard.chosen)
-            more = "\n\n" + tr("Restart SprigCast for the new canvas settings.") if waits else ""
-            msgbox.information(self, tr(SET_UP), tr("Set up for this PC:") + "\n\n" + lines + more)
         return True
 
     def _health_records(self) -> list:

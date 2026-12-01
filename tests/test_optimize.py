@@ -668,9 +668,13 @@ def test_set_it_up_for_me_checks_and_applies_in_one_click(monkeypatch):
     monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("all", "Everything", fake)])
     c = _collection()
     w = OptimizeWizard(c, run_in_thread=False, one_click=True)
-    assert w.windowTitle() == "Set it up for me"
+    assert w.windowTitle() == "Auto setup"
     assert w.wants_stream.isChecked()  # the path streams
     w.test_upload.setChecked(False)
     app.processEvents()  # the checks start by themselves
-    assert w.result() == QDialog.DialogCode.Accepted
+    assert w.pages.currentIndex() == 3 and w.go.text() == "Done" and not w.cancel.isVisible()
     assert w.chosen and all(ch in w.plan.changes for ch in w.chosen)
+    assert w.done_rows.count() == len(w.chosen)  # one row for each change, was and now
+    assert w.done_title.text().startswith(optimize.STAGE_NAME[w.plan.quality])
+    w.reject()  # closing the done page keeps what it set
+    assert w.result() == QDialog.DialogCode.Accepted
