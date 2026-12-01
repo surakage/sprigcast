@@ -1,6 +1,6 @@
 """List monitors and top-level windows on Windows with ctypes (no extra dependencies).
 
-On Linux (X11) the same lists come from sources/x11_enum.py; on a Mac both are empty for now.
+On Linux (X11) the same lists come from sources/x11_enum.py, on a Mac from sources/mac_screen.py.
 """
 
 from __future__ import annotations
@@ -45,6 +45,10 @@ def list_monitors() -> list[MonitorInfo]:
 
     if x11_enum.here():
         return x11_enum.list_monitors()
+    if sys.platform == "darwin":
+        from sprigcast.sources import mac_screen
+
+        return mac_screen.list_monitors()
     if sys.platform != "win32":
         return []
     from ctypes import wintypes
@@ -128,6 +132,10 @@ def list_windows(include_own: bool = False) -> list[WindowInfo]:
 
     if x11_enum.here():
         return x11_enum.list_windows(include_own)
+    if sys.platform == "darwin":
+        from sprigcast.sources import mac_screen
+
+        return mac_screen.list_windows(include_own)
     if sys.platform != "win32":
         return []
     from ctypes import wintypes

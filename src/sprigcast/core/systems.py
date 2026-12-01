@@ -46,10 +46,16 @@ def has(feature: str) -> bool:
                     "camera_controls"}
     if sys.platform == "win32" or feature not in windows_only:
         return True
+    if feature == "virtual_camera" and is_linux():  # v4l2loopback (output/linux_camera.py)
+        return True
     if feature == "screen_capture" and is_linux():  # X11's own screen grab, or Wayland's screen-sharing portal
         from sprigcast.sources import wayland_screen, x11_enum
 
         return wayland_screen.supported() if wayland_screen.session() else x11_enum.supported()
+    if feature == "screen_capture" and is_mac():  # ScreenCaptureKit, through SprigCast's helper in the app
+        from sprigcast.sources import mac_screen
+
+        return mac_screen.supported()
     return False
 
 

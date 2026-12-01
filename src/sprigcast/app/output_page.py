@@ -28,6 +28,7 @@ from sprigcast.app import theme
 from sprigcast.app.segmented import Segmented
 from sprigcast.core.scene import EncoderSettings, SceneCollection
 from sprigcast.core.lang import tr
+from sprigcast.core import systems
 
 RATE_CONTROLS = {"cbr": "Constant Bitrate (CBR)", "vbr": "Variable Bitrate (VBR)", "cqp": "Constant Quality (CQP)"}
 PRESETS = {
@@ -1108,7 +1109,7 @@ class CameraTab(QWidget):
         works = QHBoxLayout()
         works.setSpacing(8)
         self.works_with: list[QLabel] = []
-        for name in ("TikTok LIVE Studio", "Zoom", "Discord", "OBS", "Browsers"):
+        for name in ((("TikTok LIVE Studio",) if systems.is_windows() else ()) + ("Zoom", "Discord", "OBS", "Browsers")):
             chip = QLabel(tr(name))
             chip.setObjectName("worksWith")
             chip.setToolTip(tr("Lists it as \u201cSprigCast Camera\u201d. If the app wants another shape than what "
@@ -1197,7 +1198,8 @@ class CameraTab(QWidget):
 
     def _set_up(self) -> None:
         if self.vc.set_up():
-            self.status.setText(tr("Waiting for Windows… say Yes on its prompt."))
+            self.status.setText(tr(systems.on_windows("Waiting for Windows… say Yes on its prompt.",
+                                                      "Waiting for your password…")))
             self._ticks = 0
             self._timer.start()
 
