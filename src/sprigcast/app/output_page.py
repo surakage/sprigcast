@@ -28,6 +28,7 @@ from sprigcast.app import theme
 from sprigcast.app.segmented import Segmented
 from sprigcast.core.scene import EncoderSettings, SceneCollection
 from sprigcast.core.lang import tr
+from sprigcast.core import systems
 
 RATE_CONTROLS = {"cbr": "Constant Bitrate (CBR)", "vbr": "Variable Bitrate (VBR)", "cqp": "Constant Quality (CQP)"}
 PRESETS = {
@@ -1197,7 +1198,8 @@ class CameraTab(QWidget):
 
     def _set_up(self) -> None:
         if self.vc.set_up():
-            self.status.setText(tr("Waiting for Windows… say Yes on its prompt."))
+            self.status.setText(tr(systems.on_windows("Waiting for Windows… say Yes on its prompt.",
+                                                      "Waiting for your password…")))
             self._ticks = 0
             self._timer.start()
 

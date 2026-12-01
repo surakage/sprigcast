@@ -11,6 +11,10 @@ Frames travel through a shared-memory block the camera creates while an app is w
 sprigcast_camera.cpp; Local\\SprigCastCamera for DirectShow). The camera writes the size it wants and a
 heartbeat; SprigCast then taps what Settings says to show at that size as NV12, scaled on the GPU, and
 copies frames in. When nothing watches, SprigCast does no camera work at all.
+
+On Linux the camera is a v4l2loopback device named "SprigCast Camera" (linux_camera below): setting it up loads
+the kernel module with that name (one administrator prompt through pkexec) and keeps it for later starts. Apps
+see it like any webcam; SprigCast writes NV12 frames to it while the camera is on.
 """
 
 from __future__ import annotations
@@ -69,6 +73,10 @@ def windows_build() -> int:
 
 def supported() -> tuple[bool, str]:
     """(can this PC have the camera, why not)."""
+    if sys.platform.startswith("linux"):
+        from sprigcast.output import linux_camera
+
+        return linux_camera.supported()
     if sys.platform != "win32":
         return False, "The SprigCast camera needs Windows."
     if bundled_dll() is None and registered_path() is None:  # a dev checkout can use the installed camera
@@ -150,6 +158,10 @@ def camera_log() -> Path:
 
 
 def installed() -> bool:
+    if sys.platform.startswith("linux"):
+        from sprigcast.output import linux_camera
+
+        return linux_camera.device() is not None
     return registered_path() is not None
 
 
@@ -235,7 +247,11 @@ def _elevated(command: str) -> bool:
 
 
 def set_up() -> bool:
-    """Copy the camera to Program Files and register it (one administrator prompt)."""
+    """Copy the camera to Program Files and register it (one administrator prompt). Linux: load v4l2loopback."""
+    if sys.platform.startswith("linux"):
+        from sprigcast.output import linux_camera
+
+        return linux_camera.set_up()
     src = bundled_dll()
     if src is None:
         return False
@@ -266,6 +282,10 @@ def _install_step(src: Path, dll: Path, stamp: str | None = None) -> str:
 
 
 def remove() -> bool:
+    if sys.platform.startswith("linux"):
+        from sprigcast.output import linux_camera
+
+        return linux_camera.remove()
     dll, dll32 = install_dir() / DLL_NAME, install_dir() / DLL32_NAME
     return _elevated(f'regsvr32 /u /s "{dll}" & regsvr32 /u /s "{dll32}" 2>nul')
 
@@ -339,7 +359,11 @@ class SharedBlock:
 
 
 def open_block() -> SharedBlock | None:
-    """The camera's block if an app has the camera open right now, else None."""
+    """The camera's block if an app has the camera open right now, else None. Linux: the v4l2loopback device."""
+    if sys.platform.startswith("linux"):
+        from sprigcast.output import linux_camera
+
+        return linux_camera.open_block()
     if sys.platform != "win32":
         return None
     k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
@@ -410,7 +434,16 @@ class VirtualCamera:
     # On and off ------------------------------------------------------------------------
 
     def start(self) -> bool:
-        """Add SprigCast Camera to Windows for as long as SprigCast runs."""
+        """Add SprigCast Camera to Windows for as long as SprigCast runs. Linux: the device is there once set up."""
+        if sys.platform.startswith("linux"):
+            from sprigcast.output import linux_camera
+
+            if linux_camera.device() is None:
+                self.error = "Set up the camera first."
+                return False
+            self.error, self.privacy = "", False
+            log.info("virtual camera on (v4l2loopback %s)", linux_camera.device())
+            return True
         path = registered_path()
         if path is None:
             self.error = "Set up the camera first."

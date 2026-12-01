@@ -20,7 +20,8 @@ def test_windows_has_everything_and_others_only_theirs(monkeypatch):
                                         "enhanced_broadcasting"))
     for other in ("darwin", "linux"):
         _as(monkeypatch, other)
-        assert not systems.has("virtual_camera") and not systems.has("enhanced_broadcasting")
+        assert not systems.has("enhanced_broadcasting")
+        assert systems.has("virtual_camera") == (other == "linux")  # v4l2loopback (2026-12-01); a Mac's comes later
         assert systems.has("sound")  # anything not listed is everywhere
 
 
