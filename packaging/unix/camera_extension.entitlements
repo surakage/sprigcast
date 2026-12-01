@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SprigCast Camera's system extension (mac_camera_extension.m): sandboxed, as macOS requires of a camera
+     extension, and in SprigCast's app group, which its Mach service name starts with (mac_camera_Info.plist).
+     The team-prefixed group works on macOS 14; the group. one is the registered group macOS 15 and newer know.
+     macos_sign.sh fills in @TEAM_ID@. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>@TEAM_ID@.com.slothbloom.sprigcast</string>
+    <string>group.com.slothbloom.sprigcast</string>
+  </array>
+</dict>
+</plist>

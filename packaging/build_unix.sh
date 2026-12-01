@@ -218,8 +218,11 @@ else
   app="$build/SprigCast.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   mv "$build/python" "$app/Contents/Resources/python"
-  # The app's main program: a small native launcher, so Apple can sign and notarize it (macos_sign.sh).
-  clang -O2 -Wall -mmacosx-version-min=11.0 -o "$app/Contents/MacOS/SprigCast" "$here/unix/macos_launcher.c"
+  # The app's main program: a small native launcher, so Apple can sign and notarize it (macos_sign.sh). It also
+  # turns SprigCast Camera's system extension on and off (SprigCast --camera install, macos_camera_install.m).
+  clang -O2 -Wall -fobjc-arc -mmacosx-version-min=11.0 -DSPRIGCAST_CAMERA -framework Foundation \
+    -framework SystemExtensions -o "$app/Contents/MacOS/SprigCast" "$here/unix/macos_launcher.c" \
+    "$here/unix/macos_camera_install.m"
   # Desktop sound (sources on a Mac): a small helper that taps what the Mac plays (Core Audio process tap,
   # macOS 14.2+). It runs as its own process next to the launcher and is signed and notarized with the app.
   if [ -f "$here/unix/mac_desktop_audio.m" ]; then
@@ -232,6 +235,29 @@ else
     -framework Foundation -framework ScreenCaptureKit \
     -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework AppKit \
     -o "$app/Contents/MacOS/SprigCastScreen" "$here/unix/mac_screen.m"
+  # SprigCast Camera (output/mac_camera.py): a camera extension apps list as a webcam, and the helper that feeds it
+  # SprigCast's frames. Both are always compiled, so every build checks them; the camera goes into the app only
+  # with the Developer ID provisioning profiles a system extension needs (desktop-builds.yml, macos_sign.sh).
+  camera_flags=(-fobjc-arc -O2 -Wall -Werror=unguarded-availability-new -mmacosx-version-min=14.0
+                -framework Foundation -framework CoreMediaIO -framework CoreMedia -framework CoreVideo)
+  clang "${camera_flags[@]}" -o "$build/camera-extension" "$here/unix/mac_camera_extension.m"
+  clang "${camera_flags[@]}" -o "$build/SprigCastCameraFeed" "$here/unix/mac_camera_feed.m"
+  if [ -n "${MACOS_SIGN_IDENTITY:-}" ] && [ -f "${MACOS_PROFILE_APP_FILE:-}" ] && [ -f "${MACOS_PROFILE_CAMERA_FILE:-}" ]; then
+    # The team ID the extension's Mach service name starts with (CI's MACOS_SIGN_IDENTITY is a SHA-1, not a name).
+    security cms -D -i "$MACOS_PROFILE_APP_FILE" > "$build/app-profile.plist"
+    team="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$build/app-profile.plist")"
+    [ -n "$team" ] || { echo "The app's provisioning profile names no team" >&2; exit 1; }
+    ext="$app/Contents/Library/SystemExtensions/com.slothbloom.sprigcast.camera.systemextension"
+    mkdir -p "$ext/Contents/MacOS"
+    cp "$build/camera-extension" "$ext/Contents/MacOS/com.slothbloom.sprigcast.camera"
+    sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/${GITHUB_RUN_NUMBER:-1}/g" -e "s/@TEAM_ID@/$team/g" \
+      "$here/unix/mac_camera_Info.plist" > "$ext/Contents/Info.plist"
+    cp "$MACOS_PROFILE_CAMERA_FILE" "$ext/Contents/embedded.provisionprofile"
+    cp "$build/SprigCastCameraFeed" "$app/Contents/MacOS/SprigCastCameraFeed"
+    echo "SprigCast Camera built in (camera extension and its feed helper)"
+  else
+    echo "No signing certificate or no provisioning profiles: this build has no SprigCast Camera"
+  fi
   sed -e "s/@VERSION@/$version/g" -e "s/@SHOWN@/$shown/g" "$here/unix/Info.plist" > "$app/Contents/Info.plist"
   # The app's icon in Finder, the Dock and Launchpad (CFBundleIconFile), drawn from data/logo.svg like the .ico.
   QT_QPA_PLATFORM=offscreen "$app/Contents/Resources/python/bin/python3.12" -I "$here/make_icon.py" \

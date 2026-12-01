@@ -8729,6 +8729,7 @@ class MainWindow(QMainWindow):
                 self._offer_camera_privacy(virtualcam.privacy_block() or virtualcam.PRIVACY_HINT)
 
     CAMERA_SETUP_WAIT_S = 30.0
+    CAMERA_SETUP_WAIT_MAC_S = 120.0
     CAMERA_UPDATE_OFFER_MS = 8000
     CAMERA_UPDATE_SKIPPED = "camera/update_skipped"  # the bundled camera someone said "Not now" to
 
@@ -8780,8 +8781,9 @@ class MainWindow(QMainWindow):
                 self, tr("SprigCast Camera"),
                 ("SprigCast Camera needs setting up once so other apps can see it."
                  if fresh else "SprigCast Camera needs a quick update.")
-                + systems.on_windows("\nWindows will ask for permission.",
-                                     "\nYour system will ask for your password."),
+                + ("\nmacOS will ask you to allow it in System Settings." if systems.is_mac() else
+                   systems.on_windows("\nWindows will ask for permission.",
+                                      "\nYour system will ask for your password.")),
                 QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
             if answer != QMessageBox.StandardButton.Ok:
                 return "The camera isn't set up yet." if fresh else ""
@@ -8789,11 +8791,16 @@ class MainWindow(QMainWindow):
                 return systems.on_windows("Setup didn't start. Try again and allow Windows' prompt.",
                                           "Setup didn't start. Try again and enter your password.")
             if fresh:  # the prompt runs on its own: wait for the camera to appear
-                end = time.monotonic() + self.CAMERA_SETUP_WAIT_S
+                # (on a Mac the person goes to System Settings and switches it on, which takes longer)
+                end = time.monotonic() + (self.CAMERA_SETUP_WAIT_MAC_S if systems.is_mac() else
+                                          self.CAMERA_SETUP_WAIT_S)
                 while not virtualcam.installed() and time.monotonic() < end:
                     QApplication.processEvents()
                     time.sleep(0.1)
                 if not virtualcam.installed():
+                    if systems.is_mac():
+                        return ("Setup didn't finish. In System Settings > General > Login Items & Extensions, "
+                                "switch on SprigCast Camera, then try again.")
                     return systems.on_windows("Setup didn't finish. Try again and allow Windows' prompt.",
                                               "Setup didn't finish. Try again and enter your password.")
         blocked = virtualcam.privacy_block()

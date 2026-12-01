@@ -48,6 +48,10 @@ def has(feature: str) -> bool:
         return True
     if feature == "virtual_camera" and is_linux():  # v4l2loopback (output/linux_camera.py)
         return True
+    if feature == "virtual_camera" and is_mac():  # a camera extension in the app (output/mac_camera.py)
+        from sprigcast.output import mac_camera
+
+        return mac_camera.bundled()
     if feature == "screen_capture" and is_linux():  # X11's own screen grab, or Wayland's screen-sharing portal
         from sprigcast.sources import wayland_screen, x11_enum
 
