@@ -58,6 +58,7 @@ static NSDictionary *colors(void) {
 @property(nonatomic, strong) SCStream *sink;
 - (void)sourceStarted:(BOOL)on;
 - (void)sinkStarted:(BOOL)on client:(CMIOExtensionClient *)client;
+- (NSString *)watchedText;
 @end
 
 @implementation SCStream
@@ -117,10 +118,6 @@ static NSDictionary *colors(void) {
     return YES;
 }
 
-@end
-
-@interface SCDevice ()
-- (NSString *)watchedText;
 @end
 
 @implementation SCDevice {
