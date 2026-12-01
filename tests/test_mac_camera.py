@@ -297,3 +297,27 @@ def test_the_mac_build_compiles_the_camera_and_puts_it_in_only_with_the_profiles
     assert '"$MACOS_PROFILE_CAMERA_FILE" "$ext/Contents/embedded.provisionprofile"' in script
     launcher = (UNIX / "macos_launcher.c").read_text()
     assert 'strcmp(argv[1], "--camera")' in launcher
+
+
+def test_macos_refusing_the_apps_location_says_to_move_it(tmp_path, monkeypatch):
+    launcher = tmp_path / "SprigCast"
+    launcher.write_text("")
+    monkeypatch.setattr(mac_camera, "launcher_path", lambda: launcher)
+    monkeypatch.setattr(mac_camera, "bundled", lambda: True)
+    monkeypatch.setattr(mac_camera, "in_applications", lambda base=None: True)
+    monkeypatch.setattr(mac_camera, "_refused_location", False)
+
+    class Proc:
+        stdout = iter(["failed 4\n"])
+
+        def wait(self):
+            return 1
+
+    assert mac_camera._ask("install", popen=lambda args, **kw: Proc(), opener=lambda: None)
+    assert wait_for(lambda: mac_camera.supported() == (False, mac_camera.APPLICATIONS))
+
+
+def test_the_launcher_says_when_the_build_has_no_camera():
+    installer = (UNIX / "macos_camera_install.m").read_text()
+    assert 'say("missing")' in installer
+    assert installer.index('say("missing")') < installer.index("submitRequest")

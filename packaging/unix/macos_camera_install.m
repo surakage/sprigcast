@@ -6,7 +6,8 @@
  *   done            the camera is on (or off, for remove)
  *   reboot          done once the Mac restarts
  *   failed <code>   macOS said no (OSSystemExtensionError code)
- *   timeout         no answer within ten minutes */
+ *   timeout         no answer within ten minutes
+ *   missing         this build has no SprigCast Camera */
 #import <Foundation/Foundation.h>
 #import <SystemExtensions/SystemExtensions.h>
 #include <stdio.h>
@@ -57,6 +58,13 @@ int sprigcast_camera(const char *what) {
         if (!remove && !(what && strcmp(what, "install") == 0)) {
             fprintf(stderr, "SprigCast: --camera install or --camera remove\n");
             return 2;
+        }
+        /* A build without the camera (no provisioning profiles) has no extension to ask about. */
+        NSString *ext = [[NSBundle mainBundle].bundlePath
+            stringByAppendingPathComponent:@"Contents/Library/SystemExtensions/com.slothbloom.sprigcast.camera.systemextension"];
+        if (![[NSFileManager defaultManager] fileExistsAtPath:ext]) {
+            say("missing");
+            return 1;
         }
         SCAsker *asker = [[SCAsker alloc] init];
         dispatch_queue_t main = dispatch_get_main_queue();

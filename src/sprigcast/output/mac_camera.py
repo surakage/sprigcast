@@ -38,6 +38,7 @@ RESTART_S = 5.0  # a feed helper that stopped is started again after this long
 SETTINGS_PAGE = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
 APPLICATIONS = "Move SprigCast to your Applications folder, open it from there, then try again."
 MISSING = "This copy of SprigCast came without the camera. Download the latest one."
+NOT_IN_APPLICATIONS = 4  # OSSystemExtensionErrorUnsupportedParentBundleLocation
 
 
 # Where things are -------------------------------------------------------------------------
@@ -88,9 +89,12 @@ def in_applications(base: Path | None = None) -> bool:
 def supported() -> tuple[bool, str]:
     if not bundled():
         return False, MISSING
-    if not in_applications():
+    if not in_applications() or _refused_location:
         return False, APPLICATIONS
     return True, ""
+
+
+_refused_location = False  # macOS said the app isn't somewhere it turns cameras on from (a moved or odd path)
 
 
 # Is it on -----------------------------------------------------------------------------------
@@ -147,7 +151,7 @@ def _ask(what: str, popen=subprocess.Popen, opener=None) -> bool:
     open_settings = opener or (lambda: subprocess.Popen(["open", SETTINGS_PAGE]))
 
     def follow():
-        global _checked
+        global _checked, _refused_location
         for line in proc.stdout:
             word = line.strip()
             if not word:
@@ -158,6 +162,8 @@ def _ask(what: str, popen=subprocess.Popen, opener=None) -> bool:
                     open_settings()  # where the person allows it
                 except OSError:
                     pass
+            if word == f"failed {NOT_IN_APPLICATIONS}":
+                _refused_location = True  # supported() now says to move the app
             if word in ("done", "reboot") or word.startswith("failed"):
                 _checked = None  # look again
         proc.wait()
