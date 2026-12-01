@@ -1,12 +1,16 @@
-"""A webcam's own pan, tilt and zoom, for the Move plugin's camera moves (Windows and Linux).
+"""A webcam's own pan, tilt and zoom, for the Move plugin's camera moves (Windows, Linux and macOS).
 
 Windows lets an app turn a camera's controls through DirectShow (IAMCameraControl) while another part of the app
 reads its picture: the controls belong to the device, not to whoever opened it. Written from Microsoft's public
 DirectShow interface descriptions with ctypes, so there's nothing extra to install.
 
 On Linux the same controls are V4L2's (V4L2_CID_PAN/TILT/ZOOM_ABSOLUTE, LinuxCameraControl): the camera's device
-opened a second time, which V4L2 allows while SprigCast reads its picture. A Mac has no such controls for most
-webcams, so camera moves aren't offered there.
+opened a second time, which V4L2 allows while SprigCast reads its picture.
+
+On a Mac (MacCameraControl) a plugged-in USB webcam turns through SprigCast's small helper
+(packaging/unix/mac_camera_move.m, Contents/MacOS/SprigCastCameraMove), which speaks the USB Video Class's own
+controls. A Mac's built-in camera can't turn, but camera moves stay on Macs for the webcams people plug in (user
+2026-12-01: judge a Mac by what can be plugged into it, not by what's built in).
 
 Use it from one worker thread (open_camera, then range/get/set, then close on that same thread): the calls can
 block for a moment while the camera turns.
@@ -202,11 +206,114 @@ def open_linux_camera(name: str, path: str, opener=os.open, cameras=None, ioctl=
     return control
 
 
-def open_camera(name: str, path: str, index: int | None) -> CameraControl | LinuxCameraControl | None:
+# macOS: SprigCastCameraMove ----------------------------------------------------------------------------------
+
+MAC_HELPER = "SprigCastCameraMove"
+MAC_ENV = "SPRIGCAST_CAMERA_MOVE_HELPER"  # another helper, for tests and development
+MAC_NAMES = {PAN: "pan", TILT: "tilt", ZOOM: "zoom"}
+MAC_TIMEOUT_S = 5.0  # a stuck USB request mustn't hold a camera move forever
+
+
+def mac_helper_path():
+    """The helper inside SprigCast.app (Contents/MacOS, next to the launcher), or MAC_ENV's."""
+    from pathlib import Path
+
+    given = os.environ.get(MAC_ENV)
+    if given:
+        return Path(given) if Path(given).exists() else None
+    try:
+        contents = Path(sys.executable).resolve().parents[3]  # Contents/Resources/python/bin/python3.12
+    except IndexError:
+        return None
+    found = contents / "MacOS" / MAC_HELPER
+    return found if found.exists() else None
+
+
+class MacCameraControl:
+    """One USB webcam's pan, tilt and zoom on a Mac, through the helper: its ranges from its first lines, then one
+    answer line for each get or set."""
+
+    def __init__(self, process, ranges: dict[int, tuple[int, int, int, int]]):
+        self._process = process
+        self._ranges = ranges
+
+    def range(self, prop: int) -> tuple[int, int, int, int] | None:
+        return self._ranges.get(prop) if self._process is not None else None
+
+    def _ask(self, line: str) -> str:
+        if self._process is None:
+            return ""
+        try:
+            self._process.stdin.write(line + "\n")
+            self._process.stdin.flush()
+            return (self._process.stdout.readline() or "").strip()
+        except (OSError, ValueError):
+            self.close()
+            return ""
+
+    def get(self, prop: int) -> int | None:
+        if prop not in self._ranges:
+            return None
+        answer = self._ask(f"get {MAC_NAMES[prop]}").split()
+        return int(answer[1]) if len(answer) == 2 and answer[0] == "value" else None
+
+    def set(self, prop: int, value: int) -> bool:
+        if prop not in self._ranges:
+            return False
+        return self._ask(f"set {MAC_NAMES[prop]} {int(value)}") == "ok"
+
+    def close(self) -> None:
+        process, self._process = self._process, None
+        if process is None:
+            return
+        try:
+            process.stdin.close()
+            process.wait(timeout=MAC_TIMEOUT_S)
+        except Exception:  # noqa: BLE001 stuck on the camera: it goes anyway
+            process.kill()
+
+
+def open_mac_camera(name: str, helper=None, popen=None) -> MacCameraControl | None:
+    """The USB webcam with this name (AVFoundation's, as the camera list shows it), or None when it can't turn."""
+    import subprocess
+
+    helper = helper if helper is not None else mac_helper_path()
+    if helper is None or not name:
+        return None
+    try:
+        process = (popen or subprocess.Popen)([str(helper), name], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                              stderr=subprocess.DEVNULL, text=True, bufsize=1)
+    except OSError as exc:
+        log.info("camera controls: the Mac helper didn't start (%s)", exc)
+        return None
+    words = {v: k for k, v in MAC_NAMES.items()}
+    ranges: dict[int, tuple[int, int, int, int]] = {}
+    while True:
+        line = (process.stdout.readline() or "").strip()
+        parts = line.split()
+        if parts[:1] == ["range"] and len(parts) == 6 and parts[1] in words:
+            try:
+                lo, hi, step, default = (int(x) for x in parts[2:])
+            except ValueError:
+                continue
+            ranges[words[parts[1]]] = (lo, hi, max(1, step), default)
+            continue
+        if line == "ready" and ranges:
+            return MacCameraControl(process, ranges)
+        log.info("camera controls: %s can't turn on this Mac (%s)", name or "the camera",
+                 line[5:] if line.startswith("none ") else "no answer")
+        MacCameraControl(process, {}).close()
+        return None
+
+
+def open_camera(name: str, path: str, index: int | None,
+                ) -> CameraControl | LinuxCameraControl | MacCameraControl | None:
     """The camera with this device path (else the index-th video device, the order the camera list uses).
-    None on a Mac, or when the camera has no controls the system can turn."""
+    None when the camera has no controls the system can turn."""
     if sys.platform.startswith("linux"):
         return open_linux_camera(name, path)
+    if sys.platform == "darwin":
+        return open_mac_camera(name)
     if sys.platform != "win32":
         return None
     ole32 = ctypes.windll.ole32
