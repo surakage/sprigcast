@@ -342,6 +342,9 @@ def plugin_lines(plugins_dir: Path | None) -> list[str]:
 
 def _log_files(folder: Path, now: datetime, days: int, limit: int = MAX_LOG_BYTES) -> list[Path]:
     """Day logs and stream reports from the last `days` days, newest first, within `limit` bytes."""
+    from sprigcast.app import logbook
+
+    logbook.flush()  # the lines still on their way to the file go in too
     cutoff = (now - timedelta(days=days)).timestamp()
     files = []
     for path in [*folder.glob("sprigcast *.log"), *folder.glob("stream *.txt")]:
