@@ -341,6 +341,10 @@ class Engine:
         self._native = None
         self._engine_edits = False  # this tick the native engine draws the sprig open in Build (PART_VIEW)
         self._python_drew = True  # last tick Python's compositor drew something (always, without the native engine)
+        # Since when (perf_counter) and for what Python has drawn next to the native engine: Stream doctor says so
+        # when it lasts (the filter lag of 2026-11-30 only showed in the log)
+        self._slow_since: float | None = None
+        self._slow_why: str | None = None
         self._refresh_outputs = False  # refresh_outputs() asked: outputs are made again next tick
         self._refresh_waiting = False  # ...and is waiting for the native engine's stuck frame
         self._held_back: dict = {}  # source id -> (frame, channel order, layout): pictures Python's compositor skipped
@@ -2379,6 +2383,19 @@ class Engine:
     def _python_draws(self, native, taps: dict) -> bool:
         return self._why_python(native, taps) is not None
 
+    def slow_drawing(self) -> tuple[str, float] | None:
+        """What has had Python draw the picture next to the native engine, and for how many seconds, or None.
+        Stream doctor tells the streamer when it lasts (app/doctor.py _slow_drawing)."""
+        since, why = self._slow_since, self._slow_why
+        if since is None or why is None:
+            return None
+        return why, max(0.0, time.perf_counter() - since)
+
+    def slow_sources(self) -> dict[str, float]:
+        """Sources drawn less often because each picture takes over SOURCE_BUDGET_MS: {source id: average ms}."""
+        every = dict(self._source_every)
+        return {sid: ms for sid, ms in dict(self._source_ms).items() if every.get(sid, 1) > 1}
+
     def _why_python(self, native, taps: dict) -> str | None:
         """With the native engine drawing the previews: does Python's compositor still draw anything this tick
         (an output, a screenshot, a transition, Build's edited bloom, the Part editor, a canvas the native engine
@@ -2880,6 +2897,12 @@ class Engine:
         self._engine_edits = self._engine_shows(native, PART_VIEW)
         why = "no native engine" if native is None else self._why_python(native, taps)
         self._python_drew = why is not None
+        if native is None or why is None:
+            self._slow_since = None
+        else:
+            if self._slow_since is None:
+                self._slow_since = now
+            self._slow_why = why
         said = getattr(self, "_python_said", (None, -1e9))
         if native is not None and (why is None) != (said[0] is None) and now - said[1] >= PYTHON_SAID_EVERY_S:
             # Said when it changes (at most every PYTHON_SAID_EVERY_S): the PC's log (2026-11-30) showed Python

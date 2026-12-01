@@ -10011,6 +10011,8 @@ class MainWindow(QMainWindow):
             upload_kbps=doctor.usable_upload(QSettings()),
             unreachable=[] if self.streaming is not None else list(getattr(self, "_unreachable_lines", [])),
             camera_sizes=self._camera_sizes(),
+            slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
+            slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
         )
 
     def _camera_sizes(self) -> dict:
