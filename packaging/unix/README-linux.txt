@@ -20,8 +20,8 @@ What it needs
 - Sound: PulseAudio 16 or newer, or PipeWire, with pulseaudio-utils (pactl and parec). Ubuntu 22.04 and
   newer have these already.
 - Stream keys: GNOME Keyring or KWallet.
-- Screen capture on Wayland: PipeWire and your desktop's screen-sharing portal (xdg-desktop-portal-gnome
-  or -kde). Ubuntu 22.04 and newer have these already.
+- Screen capture on Wayland: PipeWire 0.3.48 or newer and your desktop's screen-sharing portal
+  (xdg-desktop-portal-gnome or -kde). Ubuntu 22.04 and newer have these already.
 - Graphics card encoding (VA-API): your system's VA drivers (mesa-va-drivers on AMD, intel-media-driver
   on Intel).
 

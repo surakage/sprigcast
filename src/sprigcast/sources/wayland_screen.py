@@ -67,8 +67,51 @@ def helper_path() -> Path | None:
     return Path(found) if found else None
 
 
+def helper_env(environ=None) -> dict:
+    """The desktop's own library path for the helper: not the download's (the launcher may add its libva
+    fallback), so libpipewire loads with the desktop's own libraries beside it."""
+    env = dict(os.environ if environ is None else environ)
+    launcher = env.get("SPRIGCAST_LAUNCHER", "").strip()
+    paths = [p for p in env.get("LD_LIBRARY_PATH", "").split(":") if p]
+    if launcher:
+        own = str(Path(launcher).parent)
+        paths = [p for p in paths if not (p == own or p.startswith(own + os.sep))]
+    if paths:
+        env["LD_LIBRARY_PATH"] = ":".join(paths)
+    else:
+        env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
+_works: dict[str, str] = {}
+
+
+def helper_problem(run=subprocess.run) -> str:
+    """"" when the helper starts here, else why not (asked once per helper). An older system can lack the
+    C library or PipeWire it was built against: then screen capture isn't offered, rather than failing later."""
+    helper = helper_path()
+    if helper is None:
+        return "this SprigCast has no screen-share helper"
+    key = str(helper)
+    if key not in _works:
+        try:
+            done = run([key, "--check"], capture_output=True, timeout=5, env=helper_env())
+            text = (done.stdout or b"").decode("utf-8", "replace").strip()
+            if done.returncode == 0 and text.startswith("ok"):
+                _works[key] = ""
+                log.info("screen share: helper ready (PipeWire %s)", text[2:].strip() or "?")
+            else:
+                said = (done.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+                _works[key] = f"the screen-share helper can't start here ({said[0][:160] if said else done.returncode})"
+                log.info("screen share: %s", _works[key])
+        except (OSError, subprocess.SubprocessError) as exc:
+            _works[key] = f"the screen-share helper can't start here ({exc})"
+            log.info("screen share: %s", _works[key])
+    return _works[key]
+
+
 def supported(environ=None) -> bool:
-    return session(environ) and helper_path() is not None
+    return session(environ) and helper_path() is not None and not helper_problem()
 
 
 # The restore tokens: {leaf id: {"token": ..., "pick": n}}. A token is good for one more start; the portal
@@ -239,7 +282,7 @@ class HelperFrames:
 
     def __init__(self, args: list[str], pass_fds: tuple[int, ...] = (), name: str = "screen-frames", popen=None):
         self.proc = (popen or subprocess.Popen)(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                                 stderr=subprocess.PIPE, pass_fds=pass_fds)
+                                                 stderr=subprocess.PIPE, pass_fds=pass_fds, env=helper_env())
         self._map: mmap.mmap | None = None
         self._slot_bytes = 0
         self._latest: tuple[int, int, int, int] | None = None

@@ -197,9 +197,12 @@ SH
   # desktop that shares screens has. CI builds must have it; a local build without the headers leaves it out.
   if pkg-config --exists libpipewire-0.3 2>/dev/null; then
     # shellcheck disable=SC2046
-    cc -O2 -Wall -Werror $(pkg-config --cflags libpipewire-0.3) -o "$app/SprigCastPipeWire" \
+    # (-Werror on CI only: a newer distro's PipeWire headers may add a warning to someone's local build)
+    cc -O2 -Wall ${GITHUB_ACTIONS:+-Werror} $(pkg-config --cflags libpipewire-0.3) -o "$app/SprigCastPipeWire" \
       "$here/unix/linux_pipewire_screen.c" $(pkg-config --libs libpipewire-0.3)
-    echo "Wayland screen-share helper built (SprigCastPipeWire)"
+    floor="$(objdump -T "$app/SprigCastPipeWire" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+    echo "Wayland screen-share helper built (SprigCastPipeWire, needs ${floor:-glibc ?}, PipeWire $(pkg-config --modversion libpipewire-0.3)+)"
+    "$app/SprigCastPipeWire" --check
   elif [ -n "${GITHUB_ACTIONS:-}" ]; then
     echo "libpipewire-0.3 headers are missing (apt install libpipewire-0.3-dev)" >&2
     exit 1

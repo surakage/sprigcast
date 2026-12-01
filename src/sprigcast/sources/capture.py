@@ -485,8 +485,9 @@ class _CaptureSource(Source):
     def _supervise_wayland(self, stop: threading.Event) -> None:
         """Wayland: the desktop asks which screen or window to share (once: its answer is kept per leaf), then
         SprigCastPipeWire reads the stream. A cancelled question waits for the leaf to ask again (double-click)."""
-        if wayland_screen.helper_path() is None:
-            self.status = "unavailable: this SprigCast has no screen-share helper"
+        problem = wayland_screen.helper_problem()
+        if problem:
+            self.status = f"unavailable: {problem}"
             return
         while not stop.is_set():
             self._restart.clear()

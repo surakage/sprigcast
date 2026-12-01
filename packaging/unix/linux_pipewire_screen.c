@@ -1,6 +1,7 @@
 // SprigCastPipeWire: one PipeWire video stream (a screen or a window the desktop's screen-sharing portal handed
 // SprigCast on Wayland) as pictures for SprigCast's Display Capture and Window Capture.
 //
+//   SprigCastPipeWire --check   prints "ok" and exits 0 when it and libpipewire load here (SprigCast asks once)
 //   SprigCastPipeWire --fd N --node ID [--max-height H]
 //       --fd: the PipeWire connection the portal opened (OpenPipeWireRemote), inherited from SprigCast.
 //       --node: the stream's node id from the portal's Start answer.
@@ -181,6 +182,12 @@ static long arg_long(int argc, char **argv, const char *name, long fallback) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--check") == 0) {
+        pw_init(&argc, &argv);
+        printf("ok %s\n", pw_get_library_version());
+        pw_deinit();
+        return 0;
+    }
     long fd = arg_long(argc, argv, "--fd", -1), node = arg_long(argc, argv, "--node", -1);
     if (fd < 0 || node < 0) {
         say("usage: SprigCastPipeWire --fd N --node ID [--max-height H]");

@@ -149,6 +149,8 @@ def test_a_closed_question_is_cancelled():
 FAKE = textwrap.dedent('''
     import mmap, os, sys, tempfile, time
     args = sys.argv[1:]
+    if args == ["--check"]:
+        print("ok 1.0.5"); sys.exit(0)
     if args[args.index("--node") + 1] == "404":
         print("the screen was taken away", file=sys.stderr); sys.exit(4)
     os.write(int(args[args.index("--fd") + 1]), b"?")  # the portal's connection came through
@@ -178,6 +180,7 @@ def fake(tmp_path, monkeypatch):
     helper.write_text(f"#!{sys.executable}\n" + FAKE)
     helper.chmod(0o755)
     monkeypatch.setenv(wayland_screen.ENV, str(helper))
+    wayland_screen._works.clear()
     return helper
 
 
@@ -332,7 +335,10 @@ def test_screen_capture_is_offered_on_wayland_only_with_the_helper(monkeypatch):
     monkeypatch.setattr(wayland_screen, "helper_path", lambda: None)
     assert not systems.has("screen_capture")
     monkeypatch.setattr(wayland_screen, "helper_path", lambda: "/opt/SprigCast/SprigCastPipeWire")
+    monkeypatch.setattr(wayland_screen, "helper_problem", lambda: "")
     assert systems.has("screen_capture")
+    monkeypatch.setattr(wayland_screen, "helper_problem", lambda: "the screen-share helper can't start here")
+    assert not systems.has("screen_capture")
     assert not systems.has("game_capture")
 
 
@@ -346,3 +352,29 @@ def test_the_download_has_the_helper_beside_the_launcher(tmp_path, monkeypatch):
 def test_pictures_are_bgrx(wayland):
     assert _source("display").channel_order == "BGRX"
     assert _source("window").channel_order == "BGRX"
+
+
+def test_a_helper_that_cant_start_here_hides_screen_capture(tmp_path, monkeypatch):
+    """Built on Ubuntu 22.04: an older C library or PipeWire can't load it. Asked once, said plainly."""
+    helper = tmp_path / "SprigCastPipeWire"
+    helper.write_text("#!/bin/sh\necho \"version \\`GLIBC_2.34' not found\" >&2\nexit 1\n")
+    helper.chmod(0o755)
+    monkeypatch.setenv(wayland_screen.ENV, str(helper))
+    wayland_screen._works.clear()
+    assert "can't start here" in wayland_screen.helper_problem() and "GLIBC_2.34" in wayland_screen.helper_problem()
+    monkeypatch.setattr(wayland_screen, "session", lambda environ=None: True)
+    assert not wayland_screen.supported()
+    monkeypatch.setattr(x11_enum, "here", lambda: True)
+    source = _source("display")
+    source._supervise_wayland(threading.Event())
+    assert source.status.startswith("unavailable: the screen-share helper can't start here")
+    wayland_screen._works.clear()
+
+
+def test_the_helper_gets_the_desktops_own_libraries():
+    env = wayland_screen.helper_env({"SPRIGCAST_LAUNCHER": "/opt/SprigCast/SprigCast",
+                                     "LD_LIBRARY_PATH": "/opt/SprigCast/lib/va-fallback/va:/usr/local/lib"})
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    env = wayland_screen.helper_env({"SPRIGCAST_LAUNCHER": "/opt/SprigCast/SprigCast",
+                                     "LD_LIBRARY_PATH": "/opt/SprigCast/lib/va-fallback/drm"})
+    assert "LD_LIBRARY_PATH" not in env
