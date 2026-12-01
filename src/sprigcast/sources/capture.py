@@ -30,7 +30,7 @@ from sprigcast import sprigcore
 from sprigcast.app import capture_helper
 from sprigcast.core.mailbox import FrameRing
 from sprigcast.core.source import Source, register
-from sprigcast.sources import x11_enum
+from sprigcast.sources import wayland_screen, x11_enum
 
 log = logging.getLogger(__name__)
 
@@ -425,8 +425,11 @@ class _CaptureSource(Source):
     def _supervise_x11(self, stop: threading.Event) -> None:
         """Linux: FFmpeg's x11grab (in the PyAV SprigCast ships) reads the screen or one window as X11 draws it.
         Found again every RETRY_SECONDS when it isn't there (a window closed and opened again)."""
+        if wayland_screen.session():
+            self._supervise_wayland(stop)
+            return
         if not x11_enum.supported():
-            self.status = "unavailable: screen capture needs an X11 session (Wayland comes later)"
+            self.status = "unavailable: screen capture needs an X11 or Wayland desktop"
             return
         told = None
         while not stop.is_set():
@@ -477,6 +480,86 @@ class _CaptureSource(Source):
             container.close()
 
 
+    # Linux (Wayland) ----------------------------------------------------------------------
+
+    def _supervise_wayland(self, stop: threading.Event) -> None:
+        """Wayland: the desktop asks which screen or window to share (once: its answer is kept per leaf), then
+        SprigCastPipeWire reads the stream. A cancelled question waits for the leaf to ask again (double-click)."""
+        if wayland_screen.helper_path() is None:
+            self.status = "unavailable: this SprigCast has no screen-share helper"
+            return
+        while not stop.is_set():
+            self._restart.clear()
+            target = self._target()
+            if target is None or "wayland" not in target:
+                self.status = "waiting for target"
+                self._restart.wait(RETRY_SECONDS)
+                continue
+            said = self._grab_wayland(target, stop)
+            if stop.is_set() or self._restart.is_set():
+                continue
+            if said != wayland_screen.CANCELLED:
+                self._closed()
+            else:
+                self.status = said
+                while not (stop.is_set() or self._restart.is_set()):
+                    self._restart.wait(RETRY_SECONDS)  # until the leaf asks again
+                continue
+            if said:
+                log.info("%s: screen share ended: %s", self.id, said)
+            self.status = "waiting for target"
+            self._restart.wait(QUICK_RETRY_SECONDS * 4)
+
+    def _grab_wayland(self, target: dict[str, Any], stop: threading.Event) -> str:
+        """Share until stopped or the stream ends; returns why it ended ("" when stopped)."""
+        pick = int(self.settings.get("pick", 0) or 0)
+        token = wayland_screen.restore_token(self.id, pick)
+        share = wayland_screen.Share(int(target["wayland"]), bool(self.settings.get("cursor", True)), token)
+        self.status = "starting the screen share" if token else "waiting for your answer to the system's screen-share question"
+        grab = None
+        try:
+            try:
+                fd, node = share.open(stop)
+            except wayland_screen.Cancelled as exc:
+                if stop.is_set() or self._restart.is_set():
+                    return ""
+                log.info("%s: screen share not started (%s)", self.id, exc)
+                if token:  # the kept pick no longer works (the window closed): ask again next time
+                    wayland_screen.keep_token(self.id, pick, "")
+                    return "the kept screen share didn't come back"
+                return wayland_screen.CANCELLED
+            except Exception as exc:  # noqa: BLE001 (no portal, no session bus)
+                return f"the screen-share portal can't be reached ({exc})"
+            if share.new_token:
+                wayland_screen.keep_token(self.id, pick, share.new_token)
+            try:
+                grab = wayland_screen.start_helper(fd, node)
+            except OSError as exc:
+                return str(exc)
+            finally:
+                os.close(fd)  # the helper has its own copy
+            fps = max(1, min(60, int(float(self.settings.get("fps_limit", 0) or 0) or self.canvas_fps or 30)))
+            shown = False
+            while not (stop.is_set() or self._restart.is_set()):
+                picture = grab.take()
+                if picture is not None:
+                    if not shown:
+                        shown = True
+                        self.status = f"capturing {picture.shape[1]}x{picture.shape[0]} @ {fps}"
+                    if self._due():
+                        self._frames.put(picture)
+                        self._size = (picture.shape[1], picture.shape[0])
+                elif not grab.alive and grab.exit_code() is not None:
+                    code = grab.exit_code()
+                    return wayland_screen.EXITS.get(code, grab.error or f"the helper ended ({code})")
+                stop.wait(0.004)
+            return ""
+        finally:
+            if grab is not None:
+                grab.close()
+            share.close()
+
+
 def bgrx_picture(frame) -> np.ndarray:
     """An x11grab frame (bgr0: blue, green, red, one unused byte) as height x width x 4, rows unpadded."""
     plane = frame.planes[0]
@@ -494,6 +577,8 @@ class DisplayCaptureSource(_CaptureSource):
 
     def _target(self) -> dict[str, Any] | None:
         index = int(self.settings.get("monitor", 1))
+        if wayland_screen.session():
+            return {"wayland": wayland_screen.MONITOR}
         if x11_enum.here():
             from sprigcast.sources.win32_enum import list_monitors
 
@@ -518,6 +603,8 @@ class WindowCaptureSource(_CaptureSource):
     def _target(self) -> dict[str, Any] | None:
         from sprigcast.sources.win32_enum import find_window
 
+        if wayland_screen.session():
+            return {"wayland": wayland_screen.WINDOW}
         title, process = str(self.settings.get("title", "")), str(self.settings.get("process", ""))
         if not title and not process:  # a Window Capture just added from + Add: nothing picked yet
             return None

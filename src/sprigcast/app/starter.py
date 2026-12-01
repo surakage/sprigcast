@@ -378,7 +378,7 @@ class StarterDialog(QDialog):
             self.screen.addItem(tr(monitor.label), monitor)
         if monitors:
             self.screen.setCurrentIndex(1 + next((i for i, m in enumerate(monitors) if m.primary), 0))
-        if systems.has("screen_capture"):
+        if systems.has("screen_capture") and monitors:  # (Wayland lists none: the system asks later)
             form.addRow(_row_label("Screen (for Gaming)", self.screen), self.screen)
         else:  # no screen capture on this system yet: not asked (user 2026-11-29)
             self.screen.setCurrentIndex(0)
