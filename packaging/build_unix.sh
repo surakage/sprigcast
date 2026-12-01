@@ -211,7 +211,8 @@ else
   fi
   # Display and Window Capture on a Mac: a small ScreenCaptureKit helper (sources/mac_screen.py), its own
   # process next to the launcher, signed and notarized with the app.
-  clang -fobjc-arc -O2 -Wall -mmacosx-version-min=14.0 -framework Foundation -framework ScreenCaptureKit \
+  clang -fobjc-arc -O2 -Wall -Werror=unguarded-availability-new -mmacosx-version-min=14.0 \
+    -framework Foundation -framework ScreenCaptureKit \
     -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework AppKit \
     -o "$app/Contents/MacOS/SprigCastScreen" "$here/unix/mac_screen.m"
   sed -e "s/@VERSION@/$version/g" -e "s/@SHOWN@/$shown/g" "$here/unix/Info.plist" > "$app/Contents/Info.plist"
