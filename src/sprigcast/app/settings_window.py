@@ -99,7 +99,8 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Close to the tray", "General", False),
     ("Ask before stopping a recording", "General", False), ("Keep logs", "General", False),
     ("This PC", "General", False), ("Optimize for this PC", "General", False),
-    ("Process priority", "General", False), ("Sources not on screen", "General", False),
+    ("Process priority", "General", False), ("Graphics card", "General", False),
+    ("Sources not on screen", "General", False),
     ("Preview", "General", False), ("Preview while live", "General", False), ("Preview speed", "General", False),
     ("Places to stream", "Stream/Places", False), ("Stream key", "Stream/Places", False),
     ("Server", "Stream/Places", False), ("Resolution", "Stream/Places", False),
@@ -141,13 +142,17 @@ SEARCH: list[tuple[str, str, bool]] = [
 # Each system shows only what works there (user 2026-11-29): a setting that isn't here isn't found either.
 ONLY_WITH = {"Process priority": "process_priority", "Twitch Enhanced Broadcasting": "enhanced_broadcasting",
              "Virtual camera": "virtual_camera", "Windows ducking": "windows", "Hide from screen capture": "windows",
-             "Privacy": "windows"}
+             "Privacy": "windows", "Graphics card": "graphics_card"}
 
 
 def searchable() -> list[tuple[str, str, bool]]:
     """SEARCH without what this system doesn't have."""
     def here(label: str) -> bool:
         need = ONLY_WITH.get(label)
+        if need == "graphics_card":  # two or more cards, on Windows or Linux
+            from sprigcast.core import graphics_card
+
+            return graphics_card.offered()
         return need is None or (sys.platform == "win32" if need == "windows" else systems.has(need))
 
     return [entry for entry in SEARCH if here(entry[0])]
@@ -1290,6 +1295,19 @@ class SettingsWindow(QDialog):
         self.priority.setToolTip(tr("Above normal keeps the stream smooth while a game uses the CPU"))
         if systems.has("process_priority"):  # a Mac or Linux won't raise an app's priority without admin rights
             form.addRow(tr("Process priority"), self.priority)
+        from sprigcast.core import graphics_card
+
+        self.graphics_card = None
+        gpus = graphics_card.cards()
+        if graphics_card.offered(gpus):  # two or more cards, on Windows or Linux (core/graphics_card.py)
+            self.graphics_card = QComboBox()
+            self.graphics_card.addItem(tr("Automatic"), graphics_card.AUTOMATIC)
+            for gpu in sorted(gpus, key=lambda c: c.name.lower()):
+                self.graphics_card.addItem(gpu.name, gpu.key)
+            self.graphics_card.setCurrentIndex(max(0, self.graphics_card.findData(graphics_card.chosen())))
+            self.graphics_card.setToolTip(tr("Automatic uses the fastest card.\nA new choice is used after a restart."))
+            self.graphics_card.currentIndexChanged.connect(lambda _i: self._show_restart_note())
+            form.addRow(tr("Graphics card"), self.graphics_card)
         self.sleep_sources = QComboBox()
         for key, label in SLEEP_CHOICES.items():
             self.sleep_sources.addItem(tr(label), key)
@@ -1694,6 +1712,11 @@ class SettingsWindow(QDialog):
 
         if self.share_streams.isChecked() != share_reports.enabled(settings):  # untouched: still asked after a stream
             share_reports.set_enabled(self.share_streams.isChecked(), settings)
+        from sprigcast.core import graphics_card
+
+        if self.graphics_card is not None and self.graphics_card.currentData() != graphics_card.chosen():
+            graphics_card.choose(self.graphics_card.currentData(), settings)
+            log.info("graphics card: %s chosen, used from the next start", self.graphics_card.currentText())
         level = self.priority.currentData()
         if level != priority.chosen():
             priority.remember(level, settings)
@@ -1732,12 +1755,18 @@ class SettingsWindow(QDialog):
                      before or "nothing")
 
     def _show_restart_note(self) -> None:
+        from sprigcast.core import graphics_card
+
         canvas = bool(pending_video())
         looks = appearance_waiting()
+        box = self.__dict__.get("graphics_card")  # (getattr would make the General page to find it)
+        card = graphics_card.STARTED_WITH is not None and box is not None and \
+            box.currentData() != graphics_card.STARTED_WITH
         # A new language waits for a restart too: it said nothing, and Restart now wasn't offered (Dew's row 107).
-        waiting = canvas or looks or language_waiting()
+        waiting = canvas or looks or language_waiting() or card
         text = tr("Canvas changes wait for a restart") if canvas else \
             tr("Language changes after a restart") if language_waiting() else \
+            tr("Graphics card changes after a restart") if card else \
             tr("Theme, text size and colors change after a restart")
         self.restart_note.setText((tr(text) if waiting else ""))
         self.restart_note.setVisible(waiting)

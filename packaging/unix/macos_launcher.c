@@ -8,7 +8,15 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifdef SPRIGCAST_CAMERA
+int sprigcast_camera(const char *what);  /* macos_camera_install.m */
+#endif
+
 int main(int argc, char **argv) {
+#ifdef SPRIGCAST_CAMERA
+    /* SprigCast Camera's system extension: only the app's main program may turn it on or off. */
+    if (argc >= 2 && strcmp(argv[1], "--camera") == 0) return sprigcast_camera(argc >= 3 ? argv[2] : NULL);
+#endif
     char found[PATH_MAX], self[PATH_MAX], python[PATH_MAX];
     uint32_t size = sizeof found;
     if (_NSGetExecutablePath(found, &size) != 0 || realpath(found, self) == NULL) {

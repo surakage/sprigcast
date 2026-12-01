@@ -225,7 +225,11 @@ class NativeCanvases:
         from sprigcast.core.scene import drawing_fps
 
         self.fps = drawing_fps(collection.canvases)
-        self.engine = sprigcore.Engine(warp=warp, fps=(self.fps, 1))
+        from sprigcast.core import graphics_card
+
+        # The card chosen in Settings (Automatic: Windows' high-performance one, the engine's own pick)
+        self.engine = sprigcore.Engine(adapter=-1 if warp else graphics_card.engine_adapter(), warp=warp,
+                                       fps=(self.fps, 1))
         self.resources = native_snapshot.Resources()
         self.failed = False
         self._slots: dict[str, int] = {}

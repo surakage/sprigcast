@@ -7,8 +7,8 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.5 (not released yet)
 
-Your phone as a camera or a screen, a Control API that other apps can build on, and a long list of fixes from
-real streams and a tester's low-end PC. Everything here was merged after Beta 0.4 and went to testers as test
+SprigCast on a Mac and Linux, your phone as a camera or a screen, a Control API that other apps can build on,
+and a long list of fixes from real streams and a tester's low-end PC. Everything here was merged after Beta 0.4 and went to testers as test
 builds from 2026-11-25 on.
 
 ### Added
@@ -63,9 +63,10 @@ builds from 2026-11-25 on.
 - Preview on/off on a canvas's right-click and a Preview while live switch in Settings, with tour stops (#986).
 - Live's canvas card on a canvas's right-click (#989).
 - Animated chat emotes, plus 7TV, BetterTTV and FrankerFaceZ emotes (#1000).
-- Linux and macOS test downloads, with an app entry and icon on Linux. They use the Python engine and have no
-  sound capture, screen capture or graphics card encoders yet; the Mac build isn't signed (#1005, #1007, #1010,
-  #1037).
+- Linux and macOS downloads, with an app entry and icon on Linux and the SprigCast icon on a Mac (#1005, #1007,
+  #1010, #1037, #1075). The Mac download is a disk image: open it and drag SprigCast onto Applications. It's
+  signed with SprigCast's Developer ID and notarized by Apple, for Intel and Apple Silicon Macs on macOS 14 or
+  newer, and offers to move itself to Applications when opened from elsewhere (#1049, #1057, #1078, #1090).
 - A Steady bitrate switch in Settings → Stream → Quality → Fine tuning, on by default (#1005).
 - Light / Dark switch in Settings → Appearance, with five light themes (#1021).
 - Seeds: small scripts that tend your stream, in Tools → Seeds, with a memory cap (#1025, #1028, #1029).
@@ -77,6 +78,19 @@ builds from 2026-11-25 on.
 - VST plugins as a sound filter, each in a helper program of its own (#1038).
 - Hang: flip a game sideways or hang it upside down, then it flips back (#1039).
 - Spanish and French, picked in Settings → Appearance → Language (#1040).
+- On a Mac: cameras and microphones, desktop sound and one app's sound, Display Capture and Window Capture,
+  Phone Screen for iPhones and Android phones, global hotkeys and push to talk, and start at sign-in (#1062,
+  #1064, #1068, #1069, #1072, #1097).
+- On Linux: sound and cameras, desktop sound with PulseAudio or only PipeWire, screen and window capture on X11
+  and on Wayland, SprigCast Camera through v4l2loopback, global hotkeys and start at sign-in (#1068, #1069, #1072,
+  #1081, #1093, #1096, #1098, #1099).
+- Check for updates and in-app updates on a Mac and Linux, and Restart now there (#1073, #1076).
+- Listen through and monitoring on a Mac and Linux (#1084).
+- Encoders on a Mac and Linux: Apple's own chip (VideoToolbox H.264 and HEVC), Intel and AMD graphics on Linux
+  (VA-API), SVT-AV1 recordings everywhere and Apple ProRes 422 recordings on a Mac (#1047, #1051, #1055, #1056).
+- VST plugin windows on a Mac and Linux (#1101).
+- Setup asks who SprigCast is for, just you or everyone on this PC, on a page of its own. Delete everything in
+  the uninstaller also removes the install folder. The Windows installer is signed (#1053, #1054, #1094).
 
 ### Changed
 
@@ -117,6 +131,14 @@ builds from 2026-11-25 on.
   work (#1020).
 - Reports list capture devices, who switched a place off, and what the processor and disks did during long waits
   (#1001, #1002, #1013).
+- Each system shows only what works well there; anything else is hidden or has that system's own way (#1069).
+- PCs without OpenGL 3.3 draw on the processor, and below 480p30 the processor encoder uses its fastest preset
+  (#1059).
+- Intel Macs show the real processor name and never get the heaviest settings; Optimize keeps an Intel Mac at
+  720p and App Nap no longer slows SprigCast (#1058, #1061).
+- Filters no longer hands the picture to Python, so previews stay smooth with it open (#1095).
+- TikTok's sign-in is hidden until TikTok approves the app; streaming with a TikTok key still works (#1082).
+- A stretched picture's look (a color or a gradient) runs at its drawn size in both engines (#1052).
 
 ### Fixed
 
@@ -199,6 +221,24 @@ builds from 2026-11-25 on.
 - The Build canvas tabs and an open sprig show the same canvas (#1034).
 - Settings → Audio device lists keep their bottom edge (#1042).
 - Fixes from tester reports on 27 Nov (#993).
+- Pop-ups no longer hold the main window still on Windows (#1074).
+- A recording stopped before its first frame reached the disk leaves no file, a full disk no longer leaves an
+  empty one, and recordings cut by a crash or a hard kill are found and tidied at the next start (#1070, #1079,
+  #1085).
+- An app's stream start never waits on the share card (#1070).
+- Desktop sound keeps up on a busy PC, and cancelling a sign-in no longer joins the place (#1086).
+- A camera that comes back on a new path is found again, and a garden says which store plugins it waits on
+  (#1088).
+- Mac cameras and mics: a pause between frames is no longer taken as unplugged (#1080).
+- Mac: settings are kept between runs, text draws faster and the wording fits a Mac (#1071).
+- A Browser source with an empty page no longer errors in the preview (#1083).
+- Chat's mod bar wraps in a narrow panel instead of cutting its names (#1089).
+- Hang flips back after a hand switch, and note buttons follow the chosen language (#1048, #1077).
+- Prism's looks on a color source in the OpenGL engine; Android Screen is listed once in + Add (#1045).
+- Linux fits 1024x768 beside GNOME's dock, shows no keyring box at a fresh start, uses SprigCast's name in GNOME,
+  starts under X11 (bundled libxcb-cursor) and has no Windows words (#1043, #1044, #1078, #1096, #1100).
+- Qt's own buttons and menus show in Spanish and French on a Mac and Linux too (#1078).
+- Logs say whether a phone camera's sound reaches the mixer, and name each camera's colors (#1087, #1091).
 
 ## Beta 0.4 (2026-11-24)
 
