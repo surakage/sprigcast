@@ -366,6 +366,7 @@ struct Core : std::enable_shared_from_this<Core> {
     bool blank = false;
     int width = 0, height = 0;
     int given_width = 0, given_height = 0;  // what the file or device gives, before it is fitted
+    int hdr = 0;                 // tagged HDR: 1 PQ, 2 HLG (core/hdr_follow.py adds the HDR look)
     double duration = 0;         // 0 = unknown
     bool has_video = true;
     bool parked = false;         // asleep
@@ -1460,6 +1461,10 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             height = size_h;
             given_width = video ? held.vdec->width : 0;
             given_height = video ? held.vdec->height : 0;
+            hdr = !video ? 0
+                  : held.vdec->color_trc == AVCOL_TRC_SMPTE2084   ? 1
+                  : held.vdec->color_trc == AVCOL_TRC_ARIB_STD_B67 ? 2
+                                                                   : 0;
             status = "ok";
         }
         // Times in the file can start above 0 (MPEG-TS, some MP4s): count from the file's start.
@@ -2024,6 +2029,7 @@ SC_API int sc_media_info_get(sc_media *media, sc_media_info *out) {
         out->hardware = c.on_card;
         out->given_width = c.given_width;
         out->given_height = c.given_height;
+        out->hdr = c.hdr;
         std::snprintf(out->status, sizeof out->status, "%s", c.status.c_str());
         return SC_OK;
     });

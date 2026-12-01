@@ -3829,6 +3829,7 @@ class MainWindow(QMainWindow):
                 if self._start_sizes:
                     self._place_new_sources(event.sizes)
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
+                turned = self._follow_hdr() or turned
                 moved, touched = self.collection.keep_cards_put(event.sizes)  # a clock card's box grew or shrank
                 moved = moved or turned
                 if moved:
@@ -10014,6 +10015,20 @@ class MainWindow(QMainWindow):
             slow_drawing=self.engine.slow_drawing() if hasattr(self.engine, "slow_drawing") else None,
             slow_sources=self.engine.slow_sources() if hasattr(self.engine, "slow_sources") else {},
         )
+
+    def _follow_hdr(self) -> bool:
+        """A camera or capture card turned HDR or SDR: SprigCast's HDR look goes on or off (core/hdr_follow.py)."""
+        from sprigcast.core import hdr_follow
+
+        changed = False
+        for source_id, source in list(self.engine._sources.items()):
+            hdr = getattr(getattr(source, "_feed", None), "hdr", None)
+            if hdr is None:
+                continue
+            config = next((s for s in self.collection.sources if s.id == source_id), None)
+            if config is not None and hdr_follow.follow(config, hdr):
+                changed = True
+        return changed
 
     def _camera_sizes(self) -> dict:
         """Each open camera or capture card: (the size its device delivers, the size its source uses)."""

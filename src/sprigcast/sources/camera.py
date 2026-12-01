@@ -24,6 +24,7 @@ import numpy as np
 
 from sprigcast import sprigcore
 from sprigcast.core.frames import picture_array, reformat
+from sprigcast.core.hdr_follow import hdr_of_trc
 from sprigcast.core.mailbox import Mailbox
 from sprigcast.core.source import Source, register
 
@@ -649,6 +650,7 @@ class _Feed:
         self._engine_refused = False  # the engine's player couldn't: Python reads it from now on
         self.picture: tuple[int, int] | None = None  # the size the engine's player plays (its own mode's, at times)
         self.given: tuple[int, int] | None = None  # the size the device really delivers, before it is fitted
+        self.hdr: int | None = None  # tagged HDR (core/hdr_follow.py PQ, HLG) or 0; None until a picture comes
 
     def start(self, after: "_Feed | None" = None) -> None:
         """after: the same camera still closing after a sleep(); this feed opens it once that's done."""
@@ -808,6 +810,7 @@ class _Feed:
                     self.picture = (info.width, info.height)
                     given = (getattr(info, "given_width", 0), getattr(info, "given_height", 0))
                     self.given = given if min(given) > 0 else self.picture
+                    self.hdr = int(getattr(info, "hdr", 0))  # core/hdr_follow.py
                     _note_capture(self, device.name)
                     if getattr(self, "asked_first", None):
                         if not_given(device.name, (w, h), self.given):
@@ -1006,6 +1009,7 @@ class _Feed:
                         continue
                     last = now
                 for frame in packet.decode():
+                    self.hdr = hdr_of_trc(frame.color_trc)  # core/hdr_follow.py
                     base = target or (frame.width, frame.height)
                     shrink = self.shrink()
                     if shrink < 1.0:  # shown small everywhere: made that small here, as videos are
