@@ -652,8 +652,8 @@ def test_a_lighter_cpu_preset_reaches_the_setting_x264_follows():
     assert "x264_preset" not in optimize._encoder_wanted(card, optimize.target(card, 2), enc)
 
 
-def test_set_it_up_for_me_checks_and_applies_in_one_click(monkeypatch):
-    """Paths → Set it up for me (user 2026-12-01): no questions, Optimize's ticked suggestions, then it closes."""
+def test_optimize_checks_and_sets_in_one_click(monkeypatch):
+    """Optimize (user 2026-12-01: one feature): no questions, what it sets and why, Fine-tune for the choices."""
     from PySide6.QtWidgets import QApplication, QDialog
 
     from sprigcast.app import optimize
@@ -668,11 +668,15 @@ def test_set_it_up_for_me_checks_and_applies_in_one_click(monkeypatch):
     monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("all", "Everything", fake)])
     c = _collection()
     w = OptimizeWizard(c, run_in_thread=False, one_click=True)
-    assert w.windowTitle() == "Auto setup"
     assert w.wants_stream.isChecked()  # the path streams
     w.test_upload.setChecked(False)
     app.processEvents()  # the checks start by themselves
-    assert w.pages.currentIndex() == 3 and w.go.text() == "Done" and not w.cancel.isVisible()
+    assert w.pages.currentIndex() == 3 and w.go.text() == "Done" and w.cancel.isHidden()
+    assert not w.back.isHidden() and w.back.text() == "Adjust"
+    w.back.click()  # the hands-on suggestions, then back to what it sets
+    assert w.pages.currentIndex() == 2 and w.back.text() == "Back"
+    w.back.click()
+    assert w.pages.currentIndex() == 3
     assert w.chosen and all(ch in w.plan.changes for ch in w.chosen)
     assert w.done_rows.count() == len(w.chosen)  # one row for each change, was and now
     assert w.done_title.text().startswith(optimize.STAGE_NAME[w.plan.quality])

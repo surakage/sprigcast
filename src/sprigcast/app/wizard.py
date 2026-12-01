@@ -270,7 +270,7 @@ def _upload_on_worker(check: optimize.Check, probe: optimize.PcProfile, results:
     results.put((probe, result))
 
 
-SET_UP = "Auto setup"  # Paths menu, one click (user 2026-12-01: one or two words)
+SET_UP = "Optimize"  # the Paths menu's name for it (user 2026-12-01: one word; one feature, not two)
 GROUP_ICONS = {"Video": "monitor", "Stream": "broadcast", "Recording": "record", "Encoder": "gear"}
 
 
@@ -280,10 +280,10 @@ class OptimizeWizard(CardWindow):
     def __init__(self, collection: SceneCollection, waiting_fps: dict[str, int] | None = None,
                  first_run: bool = False, parent: QWidget | None = None, run_in_thread: bool = True,
                  one_click: bool = False):
-        # one_click: Paths → Set it up for me (user 2026-12-01). No questions: it checks the PC for what this path
-        # does (its places, recording if it records), applies every suggestion ticked by default, and closes;
-        # the main window then lists what changed.
-        super().__init__(SET_UP if one_click else "Optimize for this PC", parent, (680, 620))
+        # one_click (user 2026-12-01: Optimize and Auto setup are one thing): no questions. It checks the PC for
+        # what this path does (its places, recording if it records) and shows what it sets and why (page 3);
+        # Adjust opens the hands-on suggestions (page 2), Done keeps what it set.
+        super().__init__("Optimize for this PC", parent, (680, 620))
         self.one_click = one_click
         self.setMinimumSize(640, 600)
         self.collection = collection
@@ -303,7 +303,7 @@ class OptimizeWizard(CardWindow):
         self.pages.addWidget(self._done_page())  # Auto setup's: what it set, and why it fits
 
         self.back = QPushButton(tr("Back"))
-        self.back.clicked.connect(lambda: (self.pages.setCurrentIndex(0), self._show_buttons()))
+        self.back.clicked.connect(self._back)
         self.cancel = QPushButton((tr("Not now") if first_run else tr("Cancel")))
         self.cancel.clicked.connect(self.reject)
         for quiet in (self.back, self.cancel):
@@ -543,9 +543,23 @@ class OptimizeWizard(CardWindow):
 
     # Flow ------------------------------------------------------------------------------
 
+    def _back(self) -> None:
+        page = self.pages.currentIndex()
+        if page == 3:  # Adjust: the hands-on suggestions, as they were ticked
+            self.pages.setCurrentIndex(2)
+        elif page == 2 and self.one_click:  # back to what it sets, with any ticks changed
+            self.chosen = self._ticked()
+            self._fill_done()
+            self.pages.setCurrentIndex(3)
+        else:
+            self.pages.setCurrentIndex(0)
+        self._show_buttons()
+        self._fit_height()
+
     def _show_buttons(self) -> None:
         page = self.pages.currentIndex()
-        self.back.setVisible(page == 2)
+        self.back.setVisible(page in (2, 3))
+        self.back.setText(tr("Adjust") if page == 3 else tr("Back"))
         self.go.setVisible(page != 1)
         if page == 0:
             self.go.setText(tr("Check my PC"))
@@ -785,7 +799,7 @@ class OptimizeWizard(CardWindow):
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(10)
-        box.addWidget(_label(tr("AUTO SETUP"), f"color: {theme.MUTED}; font-size: 9pt; letter-spacing: 1px;"))
+        box.addWidget(_label(tr("SET FOR THIS PC"), f"color: {theme.MUTED}; font-size: 9pt; letter-spacing: 1px;"))
         self.done_title = _label("", TITLE_STYLE.replace("15pt", "20pt"))
         box.addWidget(self.done_title)
         self.done_why = _label("", f"color: {theme.MUTED};")

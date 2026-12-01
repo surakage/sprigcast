@@ -9312,19 +9312,10 @@ class MainWindow(QMainWindow):
                                      8000)
         return True
 
-    def set_it_up(self) -> bool:
-        """Paths → Set it up for me (user 2026-12-01): Optimize's checks and its ticked suggestions for this path,
-        in one click, then the list of what changed."""
-        from sprigcast.app.wizard import SET_UP
-
-        if self.streaming is not None or self.recording is not None or self.replay is not None:
-            msgbox.information(self, tr(SET_UP), tr("Stop streaming, recording and the replay buffer first."))
-            return False
-        return self.open_optimizer(one_click=True)
-
-    def open_optimizer(self, first_run: bool = False, wants: tuple[bool, bool] | None = None,
-                       one_click: bool = False) -> bool:
-        """The Optimize for this PC wizard: check the PC, suggest settings. True if any were applied."""
+    def open_optimizer(self, first_run: bool = False, wants: tuple[bool, bool] | None = None) -> bool:
+        """Optimize for this PC: check the PC, set what fits and say why (Fine-tune for the hands-on choices).
+        Only the first start asks what SprigCast is for first. True if any settings were applied."""
+        one_click = not first_run
         from sprigcast.app import lowend
         from PySide6.QtWidgets import QDialog
 

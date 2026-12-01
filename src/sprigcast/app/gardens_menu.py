@@ -274,7 +274,7 @@ class GardenControl:
             from sprigcast.app import icons
             from sprigcast.app.wizard import SET_UP
 
-            menu.addAction(icons.icon("bolt", theme.ACCENT), tr(SET_UP)).triggered.connect(lambda: self.w.set_it_up())
+            menu.addAction(icons.icon("bolt", theme.ACCENT), tr(SET_UP)).triggered.connect(lambda: self.w.open_optimizer())
             menu.addSeparator()
         menu.addAction(tr("New…")).triggered.connect(lambda: self._ask_new(kind, copy=False))
         menu.addAction(tr("Duplicate…")).triggered.connect(lambda: self._ask_new(kind, copy=True))
