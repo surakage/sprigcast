@@ -471,7 +471,14 @@ class NativeCanvases:
         running = {cid: r for cid, r in (transitions or {}).items() if native_transition(r)}
         for canvas in collection.canvases:  # canvases get their slots before any view does
             self._slot(canvas.id)
-        views = {name: view for name, view in (views or {}).items() if self._slot(view_key(name)) is not None}
+        views = views or {}
+        placed = {name: view for name, view in views.items() if self._slot(view_key(name)) is not None}
+        left_out = sorted(set(views) - set(placed))
+        if left_out and left_out != getattr(self, "_left_out", None):
+            log.info("native engine: no canvas slot left for %s (%d slots, taken by %s): Python's compositor draws it",
+                     ", ".join(left_out), sprigcore.ENGINE_CANVASES, ", ".join(sorted(self._slots)))
+        self._left_out = left_out
+        views = placed
         for gone in [key for key in self._slots if key.startswith("view:") and key[5:] not in views]:
             self.set_outputs(gone, ())
             slot = self._slots.pop(gone)  # its slot is free for another view from now on
