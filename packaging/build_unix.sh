@@ -235,6 +235,11 @@ else
     -framework Foundation -framework ScreenCaptureKit \
     -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework AppKit \
     -o "$app/Contents/MacOS/SprigCastScreen" "$here/unix/mac_screen.m"
+  # Camera move on a Mac (sources/camera_control.py): a plugged-in USB webcam's own pan, tilt and zoom, through
+  # the USB Video Class's controls. Its own process next to the launcher, signed and notarized with the app.
+  clang -fobjc-arc -O2 -Wall -Werror=unguarded-availability-new -mmacosx-version-min=14.0 \
+    -framework Foundation -framework AVFoundation -framework IOKit \
+    -o "$app/Contents/MacOS/SprigCastCameraMove" "$here/unix/mac_camera_move.m"
   # SprigCast Camera (output/mac_camera.py): a camera extension apps list as a webcam, and the helper that feeds it
   # SprigCast's frames. Both are always compiled, so every build checks them; the camera goes into the app only
   # with the Developer ID provisioning profiles a system extension needs (desktop-builds.yml, macos_sign.sh).
