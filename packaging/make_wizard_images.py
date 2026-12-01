@@ -1,7 +1,11 @@
 """Draw the installer's brand art as BMPs, at each size Inno Setup picks from for the screen's scaling.
 
-side-*.bmp: the tall picture on the Welcome and Finish pages (the mascot on Night Canopy).
+back-*.bmp: the background behind every page (WizardBackImageFile, Inno Setup 6.7): Night Canopy, dark at the top and
+    a low green canopy glow at the bottom, as the installer the user liked (2026-11-30) has its own colours.
+side-*.bmp: the tall picture on the Welcome and Finish pages (the mascot on the same background).
 top-*.bmp: the small square at the top right of every other page (the app icon on the header colour).
+
+The background changes only from top to bottom, so the side picture, drawn on the same rows, meets it with no seam.
 """
 
 from __future__ import annotations
@@ -24,9 +28,37 @@ TEXT = "#f2f7f3"
 MUTED = "#8b9a92"
 ACCENT = "#4fd88f"
 
+GLOW = "#1f3a2c"  # the canopy glow at the bottom of the background
+
 # The sizes Inno Setup 6 lists for 100% to 250% scaling.
 SIDE_SIZES = [(164, 314), (192, 386), (246, 459), (273, 556), (328, 604), (355, 700), (410, 797)]
 TOP_SIZES = [(55, 55), (64, 68), (83, 80), (92, 97), (110, 106), (119, 123), (138, 140)]
+# The whole wizard window (the modern style at 100% to 250%), background only, so a stretch doesn't show.
+BACK_SIZES = [(620, 440), (775, 550), (930, 660), (1085, 770), (1240, 880), (1550, 1100)]
+SIDE_SHARE = 0.87  # how much of the window's height the side picture covers (above the buttons), from its top
+
+
+def _paint_back(p, w: int, h: int) -> None:
+    """The page background: Night Canopy at the top, warming to a green canopy glow at the bottom. Top to bottom
+    only, the same on every row, so pictures drawn on it at the same height meet it with no seam."""
+    from PySide6.QtGui import QColor, QLinearGradient
+
+    fall = QLinearGradient(0, 0, 0, h)
+    fall.setColorAt(0.0, QColor(PAGE))
+    fall.setColorAt(0.45, QColor(PAGE))
+    fall.setColorAt(0.8, QColor("#14231b"))
+    fall.setColorAt(1.0, QColor(GLOW))
+    p.fillRect(0, 0, w, h, fall)
+
+
+def _back(w: int, h: int):
+    from PySide6.QtGui import QImage, QPainter
+
+    image = QImage(w, h, QImage.Format.Format_RGB32)
+    p = QPainter(image)
+    _paint_back(p, w, h)
+    p.end()
+    return image
 
 
 def _side(w: int, h: int):
@@ -38,15 +70,7 @@ def _side(w: int, h: int):
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-    p.fillRect(0, 0, w, h, QColor(PAGE))
-    # A low canopy glow from the bottom, so the panel has depth but no edge against the page.
-    fall = QLinearGradient(0, 0, 0, h)
-    fall.setColorAt(0.0, QColor(PAGE))
-    fall.setColorAt(0.55, QColor(PAGE))
-    canopy = QColor(CANOPY)
-    canopy.setAlpha(150)
-    fall.setColorAt(1.0, canopy)
-    p.fillRect(0, 0, w, h, fall)
+    _paint_back(p, w, round(h / SIDE_SHARE))  # the page's own background, row for row
     # A soft glow behind the mascot.
     glow = QRadialGradient(QPointF(w / 2, h * 0.70), w * 0.62)
     glow.setColorAt(0.0, QColor(79, 216, 143, 46))
@@ -85,13 +109,19 @@ def _side(w: int, h: int):
     small = picture.scaled(round(sw), round(sh), Qt.AspectRatioMode.IgnoreAspectRatio,
                            Qt.TransformationMode.SmoothTransformation)
     p.drawImage(QPointF((w - small.width()) / 2, h - small.height()), small)
-    # Melt the right edge into the page colour: no seam where the picture meets the text.
+    p.end()
+    # Melt the right edge into the background: no seam where the picture meets the text.
+    plain = _back(w, round(h / SIDE_SHARE)).copy(0, 0, w, h).convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    ramp = QPainter(plain)
+    ramp.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
     edge = QLinearGradient(w * 0.82, 0, w, 0)
-    clear = QColor(PAGE)
-    clear.setAlpha(0)
-    edge.setColorAt(0.0, clear)
-    edge.setColorAt(1.0, QColor(PAGE))
-    p.fillRect(QRectF(w * 0.82, 0, w * 0.18 + 1, h), edge)
+    edge.setColorAt(0.0, QColor(0, 0, 0, 0))
+    edge.setColorAt(1.0, QColor(0, 0, 0, 255))
+    ramp.fillRect(0, 0, round(w * 0.82), h, QColor(0, 0, 0, 0))
+    ramp.fillRect(QRectF(w * 0.82, 0, w * 0.18 + 1, h), edge)
+    ramp.end()
+    p = QPainter(image)
+    p.drawImage(0, 0, plain)
     p.end()
     return image
 
@@ -128,6 +158,8 @@ def main(out: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for w, h in SIDE_SIZES:
         _save_bmp(_side(w, h), folder / f"side-{w}x{h}.bmp")
+    for w, h in BACK_SIZES:
+        _save_bmp(_back(w, h), folder / f"back-{w}x{h}.bmp")
     for w, h in TOP_SIZES:
         _save_bmp(_top(w, h), folder / f"top-{w}x{h}.bmp")
 

@@ -15,15 +15,17 @@ AppId={{6F0D2B1E-5C83-4E8B-9D57-3A2C5F1B7E44}
 AppName=SprigCast
 AppVersion={#AppVersion}
 AppPublisher=Slothbloom
-; Who it's for, asked first: just you (your own folder, AppData\Local\Programs, no admin prompt: the default) or
-; everyone on this PC (Program Files, with Windows' admin prompt), as other streaming apps offer (user, 2026-11-29).
-; {autopf} is the folder for the mode picked. An update keeps the mode it was installed with (UsePreviousPrivileges);
-; installed for everyone, each update shows Windows' admin prompt.
+; Who it's for, a page of the wizard after Welcome (user, 2026-12-01: "a selection instead of separate popup"): just
+; you (your own folder, AppData\Local\Programs, no admin prompt: the default) or everyone on this PC (Program Files).
+; Everyone starts Setup again with Windows' admin prompt and /ALLUSERS, carrying on from the next page (WhoPage).
+; {autopf} is the folder for the mode picked. An update keeps the mode it was installed with (UsePreviousPrivileges)
+; and skips the page; installed for everyone, each update shows Windows' admin prompt.
 DefaultDirName={autopf}\SprigCast
 DefaultGroupName=SprigCast
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=commandline
+UsePreviousPrivileges=yes
 OutputBaseFilename=SprigCast-Setup-{#AppVersion}
 SetupIconFile={#BuildDir}\sprigcast.ico
 UninstallDisplayIcon={app}\sprigcast.ico
@@ -34,6 +36,8 @@ WizardStyle=modern dark hidebevels
 WizardBackColor=#0e1311
 WizardImageBackColor=#0e1311
 WizardSmallImageBackColor=#0e1311
+; Night Canopy behind every page, a green canopy glow at the bottom (make_wizard_images.py back-*.bmp).
+WizardBackImageFile={#BuildDir}\wizard\back-*.bmp
 ; While SprigCast runs, Setup and Uninstall ask you to close it first, so files aren't left behind and a running
 ; copy doesn't outlive its uninstall. A silent Setup closes it itself (InitializeSetup).
 AppMutex={#AppMutexName}
@@ -58,21 +62,14 @@ DisableReadyPage=yes
 
 [Messages]
 SetupWindowTitle=%1 Setup
-; The install-mode question Setup asks first on a PC without SprigCast (PrivilegesRequiredOverridesAllowed=dialog):
-; Inno's own small window, in our words (Dew's pictures 2026-11-29). An update keeps the mode it was installed with.
-PrivilegesRequiredOverrideTitle=Install SprigCast
-PrivilegesRequiredOverrideInstruction=Who uses SprigCast on this PC?
-PrivilegesRequiredOverrideText1=Install it just for you, or for everyone who signs in here. Everyone needs an administrator's OK.
-PrivilegesRequiredOverrideText2=Install it just for you, or for everyone who signs in here. Everyone needs an administrator's OK.
-PrivilegesRequiredOverrideAllUsers=&Everyone (Program Files)
-PrivilegesRequiredOverrideAllUsersRecommended=&Everyone (Program Files)
-PrivilegesRequiredOverrideCurrentUser=Just for &me
-PrivilegesRequiredOverrideCurrentUserRecommended=Just for &me (recommended)
+; What it needs, on the Welcome page and under Install location.
+DiskSpaceGBLabel=It needs about [gb] GB of free space.
+DiskSpaceMBLabel=It needs about [mb] MB of free space.
 WelcomeLabel1=Welcome to SprigCast
 WelcomeLabel2=A light, open-source studio for streaming and recording, with horizontal and vertical canvases at once.%n%n{#AppShown}
 WizardSelectDir=Install location
 SelectDirDesc=Where SprigCast goes.
-SelectDirLabel3=SprigCast installs for your account only, so it needs no administrator rights.
+SelectDirLabel3=
 SelectDirBrowseLabel=Click Next to use this folder, or Browse to pick another.
 WizardInstalling=Installing
 InstallingLabel=Setting up SprigCast. This takes a moment.
@@ -115,7 +112,10 @@ Name: "{autoprograms}\SprigCast"; Filename: "{app}\python\SprigCast.exe"; IconFi
 Name: "{autodesktop}\SprigCast"; Filename: "{app}\python\SprigCast.exe"; IconFilename: "{app}\sprigcast.ico"; WorkingDir: "{app}"; Check: WantsDesktopShortcut
 
 [Run]
-Filename: "{app}\python\SprigCast.exe"; Description: "Start SprigCast now"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\python\SprigCast.exe"; Description: "Start SprigCast now"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: not HandingBack
+; Started again for everyone from the Who page: the first Setup (the user's own, not elevated) starts SprigCast,
+; or it would run as the administrator, with another account's settings when someone else typed the password.
+Filename: "{cmd}"; Parameters: "/c type nul > ""{param:handback}"""; Description: "Start SprigCast now"; Flags: postinstall skipifsilent runhidden; Check: HandingBack
 ; An update from inside SprigCast (app/updates.py) runs Setup silently with /restartapp=1: start it again
 ; once everything, the camera step included, is done.
 Filename: "{app}\python\SprigCast.exe"; WorkingDir: "{app}"; Flags: nowait postinstall skipifnotsilent; Check: RestartAfterUpdate
@@ -148,7 +148,21 @@ const
 
 var
   ExtrasPage: TWizardPage;
+  WhoPage: TInputOptionWizardPage;
   DesktopBox, CameraBox: TNewCheckBox;
+  HandedOver: Boolean;  // Setup started again for everyone: this copy closes without asking
+
+// Started again for everyone from the Who page (/whochosen=1): Welcome and Who are already done.
+function WhoChosen: Boolean;
+begin
+  Result := ExpandConstant('{param:whochosen|0}') = '1';
+end;
+
+// The file the elevated Setup writes when "Start SprigCast now" is ticked, for the first Setup to see.
+function HandingBack: Boolean;
+begin
+  Result := ExpandConstant('{param:handback|}') <> '';
+end;
 
 function WantsDesktopShortcut: Boolean;
 begin
@@ -215,6 +229,16 @@ begin
     WizardForm.WelcomeLabel2.Caption := '{#AppShown}. Your blooms, sprigs and settings stay as they are.';
   end;
 
+  // Who uses it, as a page of its own instead of Inno's separate pop-up (user, 2026-12-01).
+  WhoPage := CreateInputOptionPage(wpWelcome, 'Who uses SprigCast?', 'Install it just for you, or for everyone who signs in here.',
+    'Just for you goes in your own folder. Everyone goes in Program Files and needs an administrator''s OK.', True, False);
+  WhoPage.Add('Just for me (recommended)');
+  WhoPage.Add('Everyone on this PC');
+  if IsAdminInstallMode then WhoPage.SelectedValueIndex := 1 else WhoPage.SelectedValueIndex := 0;
+
+  // How much room it needs, up front.
+  WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption + #13#10 + WizardForm.DiskSpaceLabel.Caption;
+
   ExtrasPage := CreateCustomPage(wpSelectDir, 'Extras', 'Pick what to add.');
   Top := ScaleY(4);
   Top := AddOption(DesktopBox, 'Desktop shortcut', 'Start SprigCast from your desktop.', Top,
@@ -241,6 +265,72 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = ExtrasPage.ID then
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  if CurPageID = wpSelectDir then
+  begin
+    if IsAdminInstallMode then
+      WizardForm.SelectDirLabel.Caption := 'SprigCast installs for everyone on this PC.'
+    else
+      WizardForm.SelectDirLabel.Caption := 'SprigCast installs for your account only, so it needs no administrator''s OK.';
+  end;
+end;
+
+// The Who page shows on a new install only: an update keeps its mode, and a Setup started again for everyone
+// carries on from Install location. Welcome is skipped then too.
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if (PageID = WhoPage.ID) then
+    Result := WhoChosen or (WizardForm.PrevAppDir <> '')
+  else if (PageID = wpWelcome) then
+    Result := WhoChosen;
+end;
+
+// Everyone: start Setup again with Windows' admin prompt and wait for it out of sight. When it's done, this copy
+// (the user's own, not elevated) starts SprigCast if asked, then closes.
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Code: Integer;
+  Tail, Params, Flag, Dir: String;
+begin
+  Result := True;
+  if (CurPageID <> WhoPage.ID) or (WhoPage.SelectedValueIndex <> 1) or IsAdminInstallMode then
+    Exit;
+  // Everything this Setup was started with (/LOG, /DIR, the updater's switches) goes along, but /CURRENTUSER.
+  Tail := GetCmdTail;
+  StringChangeEx(Tail, '/CURRENTUSER', '', True);
+  Flag := ExpandConstant('{tmp}\start-sprigcast.flag');
+  DeleteFile(Flag);
+  Params := Tail + ' /ALLUSERS /whochosen=1 /handback="' + Flag + '"';
+  if Pos('/LANG=', Uppercase(Tail)) = 0 then
+    Params := Params + ' /LANG=' + ActiveLanguage;
+  WizardForm.Hide;
+  if not ShellExec('runas', ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
+  begin
+    WizardForm.Show;
+    Log('Setup for everyone didn''t start: ' + SysErrorMessage(Code));
+    MsgBox('Windows didn''t give the administrator''s OK, so SprigCast can''t install for everyone. ' +
+           'Pick Just for me, or try again.', mbInformation, MB_OK);
+    Result := False;
+    Exit;
+  end;
+  Log('Setup for everyone finished');
+  if FileExists(Flag) and
+     RegQueryStringValue(HKLM64, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0D2B1E-5C83-4E8B-9D57-3A2C5F1B7E44}_is1',
+                         'InstallLocation', Dir) then
+  begin
+    Dir := RemoveBackslashUnlessRoot(Dir);
+    if not ShellExec('open', Dir + '\python\SprigCast.exe', '', Dir, SW_SHOWNORMAL, ewNoWait, Code) then
+      Log('SprigCast didn''t start: ' + SysErrorMessage(Code));
+  end;
+  HandedOver := True;
+  Result := False;
+  WizardForm.Close;
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  if HandedOver then
+    Confirm := False;
 end;
 
 function OneOrZero(Value: Boolean): String;
