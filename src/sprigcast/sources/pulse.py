@@ -52,6 +52,48 @@ def tools() -> str:
     return ""
 
 
+_raw: list[bool] = []
+
+
+def pw_raw() -> bool:
+    """Whether pw-record and pw-play take --raw (PipeWire 1.2 and later). Ubuntu 24.04's 1.0.5 doesn't: "pw-record:
+    unrecognized option '--raw'" (Dew's Ubuntu PC, build 30, row 143). Without it they read and write a WAV file:
+    SprigCast skips the header pw-record writes and gives pw-play one of its own."""
+    if not _raw:
+        try:
+            done = subprocess.run(["pw-record", "--help"], capture_output=True, timeout=5)
+            _raw.append(b"--raw" in done.stdout + done.stderr)
+        except (OSError, subprocess.SubprocessError):
+            _raw.append(True)
+        if not _raw[0]:
+            log.info("pw-record has no --raw (an older PipeWire): sound goes through WAV headers")
+    return _raw[0]
+
+
+def wav_header(rate: int, channels: int = 2) -> bytes:
+    """A WAV header for 32-bit float of unknown length, for pw-play without --raw."""
+    import struct
+
+    block = 4 * channels
+    fmt = struct.pack("<HHIIHH", 3, channels, rate, rate * block, block, 32)
+    return (b"RIFF" + struct.pack("<I", 0xFFFFFFFF) + b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt
+            + b"data" + struct.pack("<I", 0xFFFFFFFF))
+
+
+def skip_wav_header(data: bytes) -> bytes | None:
+    """The sound after a WAV header at the start of `data`, or None while the header isn't all there yet."""
+    if not data.startswith(b"RIFF"):
+        return data if len(data) >= 4 else None
+    at = data.find(b"data", 12)
+    if at < 0 or len(data) < at + 8:
+        return None if len(data) < 65536 else data  # no header after 64 KB: take it as it comes
+    return data[at + 8:]
+
+
+def tool_name() -> str:
+    return "pw-record" if tools() == "pipewire" else "parec"
+
+
 def available() -> bool:
     return bool(tools())
 
@@ -175,11 +217,24 @@ def app_streams() -> list[dict[str, str | int]]:
     return out
 
 
+def said_why(text: str) -> str:
+    """The line of a tool's error output that says what went wrong, not the last line of its usage text (build 30:
+    "parec ended:   -q  --quality  Resampler quality...")."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line in lines:
+        if any(word in line.lower() for word in ("error", "unrecognized", "invalid", "failed", "not found", "no such",
+                                                 "refused", "can't", "cannot")):
+            return line[:200]
+    return lines[0][:200] if lines else ""
+
+
 class Parec:
     """One parec reading into `ring` (an AudioRing) on its own thread until closed or it ends."""
 
     def __init__(self, ring, owner: str, device: str | None = None, stream: int | None = None):
         self.ring, self.owner = ring, owner
+        self.tool = tool_name()
+        self._header = self.tool == "pw-record" and not pw_raw()  # a WAV header comes first
         args = (record_args(owner, device, stream) if tools() == "pipewire" else
                 ["parec", "--format=float32le", "--rate=48000", "--channels=2", "--latency-msec=20",
                  "--client-name=SprigCast", f"--stream-name={owner}"]
@@ -199,6 +254,12 @@ class Parec:
                 if not data:
                     break
                 data = left + data
+                if self._header:
+                    after = skip_wav_header(data)
+                    if after is None:
+                        left = data
+                        continue
+                    self._header, data = False, after
                 whole = len(data) - len(data) % 8
                 left = data[whole:]
                 if whole:
@@ -207,8 +268,8 @@ class Parec:
             pass
         self.alive = False
         try:
-            self.error = (self.proc.stderr.read() or b"").decode("utf-8", "replace").strip().splitlines()[-1:][0]
-        except (OSError, ValueError, IndexError):
+            self.error = said_why((self.proc.stderr.read() or b"").decode("utf-8", "replace"))
+        except (OSError, ValueError):
             self.error = ""
 
     def close(self) -> None:
@@ -227,7 +288,7 @@ class Parec:
 
 def record_args(owner: str, device: str | None = None, stream: int | None = None) -> list[str]:
     """pw-record reading 48 kHz stereo float to its stdout: a mic, an output's sound or one app's stream."""
-    args = ["pw-record", "--raw", "--format=f32", "--rate=48000", "--channels=2",
+    args = ["pw-record", *(["--raw"] if pw_raw() else []), "--format=f32", "--rate=48000", "--channels=2",
             "-P", f"media.name=SprigCast {owner}", "-P", "node.name=SprigCast"]
     if stream is not None:
         args += ["--target", str(stream)]
@@ -244,7 +305,7 @@ def record_args(owner: str, device: str | None = None, stream: int | None = None
 
 def play_args(sink: str | None, rate: int) -> list[str]:
     """pw-play taking 48 kHz stereo float on its stdin, for monitoring (audio/monitor.py)."""
-    args = ["pw-play", "--raw", "--format=f32", f"--rate={rate}", "--channels=2", "-P", "media.name=SprigCast Monitoring"]
+    args = ["pw-play", *(["--raw"] if pw_raw() else []), "--format=f32", f"--rate={rate}", "--channels=2", "-P", "media.name=SprigCast Monitoring"]
     if sink:
         args += ["--target", sink]
     return [*args, "-"]

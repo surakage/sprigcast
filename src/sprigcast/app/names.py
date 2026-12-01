@@ -93,10 +93,12 @@ _CAPTURE = re.compile(r"capturing (\d+)x(\d+)(?: @ (\d+))?(?:, using (\d+))?(?:,
 
 
 def _res(w: int, h: int, fps: str | None) -> str:
-    """1920x1080 @ 60 -> '1080p60'; odd sizes keep W×H."""
+    """1920x1080 @ 60 -> '1080p60'; odd sizes keep W×H, with the rate after a space: '1280×800 60 fps' (it read
+    "1280×80060" on the Ubuntu PC, build 30, row 148)."""
     tall = min(w, h) if w * 9 == h * 16 or h * 9 == w * 16 or w * 3 == h * 4 else None
-    label = f"{tall}p" if tall else f"{w}×{h}"
-    return label + (fps or "")
+    if tall:
+        return f"{tall}p" + (fps or "")
+    return f"{w}×{h}" + (f" {fps} fps" if fps else "")
 
 
 def short_status(status: str) -> str:

@@ -260,6 +260,8 @@ class Monitor:
                 ring = self._open_ring(SAMPLE_RATE)
                 proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL)
+                if native and not pulse.pw_raw():  # an older pw-play reads a WAV file: it gets a header first
+                    proc.stdin.write(pulse.wav_header(SAMPLE_RATE))
                 self.status = f"playing on {self.device or 'the default output'}"
                 if said != self.status:
                     log.info("monitor: %s", self.status)

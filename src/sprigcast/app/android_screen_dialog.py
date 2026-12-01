@@ -123,7 +123,7 @@ def download_adb(progress=None, cancelled=lambda: False) -> str:
 
 class AndroidScreenDialog(CardDialog):
     def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, lister=None, grab=None):
-        super().__init__("Phone Screen", parent, width=460)
+        super().__init__(tr("Phone Screen"), parent, width=460)
         self.settings_in = {**android_screen.DEFAULTS, **settings}
         self._lister = lister or android_screen.list_phones
         self._found: list | None = None

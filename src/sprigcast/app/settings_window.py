@@ -531,7 +531,7 @@ class SettingsWindow(QDialog):
         self.search.setPlaceholderText(tr("Search"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(156)
-        completer = QCompleter(QStringListModel([label for label, _where, _x in searchable()]), self.search)
+        completer = QCompleter(QStringListModel([tr(label) for label, _where, _x in searchable()]), self.search)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.activated.connect(self.find)
@@ -638,12 +638,16 @@ class SettingsWindow(QDialog):
         words = text.lower().split()
         if not words:
             return
-        hits = [(label, where, x) for label, where, x in searchable() if all(w in label.lower() for w in words)]
+        # In the language picked and in English (Dew's Ubuntu PC in French, build 30: "language" found nothing).
+        def said(label: str) -> str:
+            return f"{label}\n{tr(label)}".lower()
+
+        hits = [(label, where, x) for label, where, x in searchable() if all(w in said(label) for w in words)]
         if not hits:
-            hits = [(label, where, x) for label, where, x in searchable() if any(w in label.lower() for w in words)]
+            hits = [(label, where, x) for label, where, x in searchable() if any(w in said(label) for w in words)]
         if not hits:
             return
-        label, where, expert = next((h for h in hits if h[0].lower() == text.lower()), hits[0])
+        label, where, expert = next((h for h in hits if text.lower() in (h[0].lower(), tr(h[0]).lower())), hits[0])
         if expert and not self.expert.isChecked():
             self.expert.setChecked(True)
         self.open_tab(where)

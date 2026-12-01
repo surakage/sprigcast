@@ -4157,11 +4157,11 @@ class MainWindow(QMainWindow):
         if scene is None or self._has_content(scene):
             return None
         if scene.kind == "part":
-            return f"Empty {PART}", f"+ Add a camera, screen, text or another {PART}"
+            return tr("Empty sprig"), tr("+ Add a camera, screen, text or another sprig")
         sprig = self.collection.bloom_sprig(scene)
         if sprig is None:
-            return f"Empty {SHOW}", f"+ Add {a(PART)} to fill it"
-        return f"{sprig.name} is empty", "Double-click to open it and add things"
+            return tr("Empty bloom"), tr("+ Add a sprig to fill it")
+        return tr("{name} is empty", name=sprig.name), tr("Double-click to open it and add things")
 
     def _refresh_previews(self) -> None:
         self._sync_engine_staged()
@@ -5761,6 +5761,7 @@ class MainWindow(QMainWindow):
     def _add_blank(self, kind: str, label: str) -> None:
         """+ Add: the leaf goes in at once, named after the entry; double-click it to pick its screen, window,
         camera, device or file (user, 2026-11-20). Sounds go in Sound, ready to use with Windows' default."""
+        label = tr(label)  # the new leaf's name in the language picked (build 30: "Display Capture" in French)
         if kind == "audio_input" or kind == "audio_output":
             has_default = any(c.kind == kind and str(c.settings.get("device", "default")) == "default"
                               and not self.collection.device_off(c) for c in self.collection.sources)

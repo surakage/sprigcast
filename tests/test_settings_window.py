@@ -1244,3 +1244,20 @@ def test_on_linux_the_waiting_shell_gets_a_scope_of_its_own_and_a_log(tmp_path, 
     assert args[:5] == ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
     assert args[-1] == "/opt/SprigCast/SprigCast" and kw["start_new_session"]
     assert (tmp_path / restart.HELPER_LOG).exists()
+
+
+def test_search_finds_a_setting_in_the_language_picked_and_in_english(app):
+    """Dew's Ubuntu PC in French, build 30 (row 147): searching "language" didn't find Language."""
+    from sprigcast.core import lang
+
+    lang.use("fr")
+    try:
+        w = _window(_collection())
+        w.find("langue")
+        assert w.current_tab() == "Appearance"
+        w.find("stream delay")
+        w.find("language")
+        assert w.current_tab() == "Appearance"
+        w.close()
+    finally:
+        lang.use("en")

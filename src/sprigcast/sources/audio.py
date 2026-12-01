@@ -475,15 +475,23 @@ class _WasapiSource(Source):
                 continue
             plain = "the default " + ("output" if self.loopback else "microphone")
             self.status = f"capturing {plain if wanted == DEFAULT else wanted}"
-            log.info("%s: %s through PulseAudio/PipeWire", self.id, self.status)
-            said = None
+            if not (said or "").startswith(f"{reader.tool} ended"):  # not again after each quick ending
+                log.info("%s: %s through PulseAudio/PipeWire (%s)", self.id, self.status, reader.tool)
+            began = time.monotonic()
             while reader.alive and not (self._stop.is_set() or self._restart.is_set()):
                 self._restart.wait(0.5)
             reader.close()
             if not (self._stop.is_set() or self._restart.is_set()):
                 self.status = "device lost, retrying"
-                log.info("%s: parec ended: %s", self.id, reader.error or "no reason given")
+                ended = f"{reader.tool} ended: {reader.error or 'no reason given'}"
+                if time.monotonic() - began >= 10 * RETRY_SECONDS:
+                    said = None  # it ran a good while: a new ending is news
+                if ended != said:
+                    log.info("%s: %s (trying again every %g s; said once)", self.id, ended, RETRY_SECONDS)
+                said = ended if ended != said else said
                 self._restart.wait(RETRY_SECONDS)
+            else:
+                said = None
 
     def _run_mac(self) -> None:
         """A Mac microphone through FFmpeg's AVFoundation input: its sound turned into 48 kHz stereo float as it
