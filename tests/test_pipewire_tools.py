@@ -27,6 +27,7 @@ def _pipewire(monkeypatch):
     monkeypatch.setattr(pulse.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(DUMP)
                                                                                              .encode(), b""))
     pulse._cached.clear()
+    monkeypatch.setattr(pulse, "_raw", [True])
 
 
 def test_pipewire_alone_lists_mics_outputs_and_apps(monkeypatch):
@@ -57,3 +58,28 @@ def test_no_sound_tools_says_what_to_install(monkeypatch):
     monkeypatch.setattr(pulse.shutil, "which", lambda tool: None)
     assert pulse.tools() == "" and not pulse.available()
     assert "pipewire-bin" in pulse.NEEDS and "pulseaudio-utils" in pulse.NEEDS
+
+
+def test_an_older_pw_record_without_raw_reads_through_a_wav_header(monkeypatch):
+    """Build 30, Dew's Ubuntu 24.04.5: pw-record 1.0.5 said "unrecognized option '--raw'". Without it, it writes
+    a WAV header first: SprigCast skips it, and gives pw-play one of its own."""
+    import numpy as np
+
+    monkeypatch.setattr(pulse, "_raw", [])
+    monkeypatch.setattr(pulse.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a, 0, b"  -h, --help  Show this help\n  -r, --remote  Remote daemon name\n", b""))
+    assert not pulse.pw_raw()
+    assert "--raw" not in pulse.record_args("mic") and "--raw" not in pulse.play_args(None, 48000)
+    sound = np.arange(8, dtype=np.float32).tobytes()
+    header = pulse.wav_header(48000)
+    assert header[:4] == b"RIFF" and header[8:12] == b"WAVE" and len(header) == 44
+    assert pulse.skip_wav_header(header[:20]) is None  # not all there yet
+    assert pulse.skip_wav_header(header + sound) == sound
+    assert pulse.skip_wav_header(sound) == sound  # no header: as it comes
+
+
+def test_the_log_names_what_went_wrong_not_the_end_of_the_usage_text():
+    usage = ("pw-record: unrecognized option '--raw'\npw-record [options] [<file>|-]\n"
+             "  -q  --quality  Resampler quality (0 - 15) (default 4)\n")
+    assert pulse.said_why(usage) == "pw-record: unrecognized option '--raw'"
+    assert pulse.said_why("") == ""

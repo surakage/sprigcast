@@ -531,7 +531,7 @@ class SettingsWindow(QDialog):
         self.search.setPlaceholderText(tr("Search"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(156)
-        completer = QCompleter(QStringListModel([label for label, _where, _x in searchable()]), self.search)
+        completer = QCompleter(QStringListModel([tr(label) for label, _where, _x in searchable()]), self.search)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.activated.connect(self.find)
@@ -638,15 +638,57 @@ class SettingsWindow(QDialog):
         words = text.lower().split()
         if not words:
             return
-        hits = [(label, where, x) for label, where, x in searchable() if all(w in label.lower() for w in words)]
+        # In the language picked and in English (Dew's Ubuntu PC in French, build 30: "language" found nothing).
+        def said(label: str) -> str:
+            return f"{label}\n{tr(label)}".lower()
+
+        hits = [(label, where, x) for label, where, x in searchable() if all(w in said(label) for w in words)]
         if not hits:
-            hits = [(label, where, x) for label, where, x in searchable() if any(w in label.lower() for w in words)]
+            hits = [(label, where, x) for label, where, x in searchable() if any(w in said(label) for w in words)]
         if not hits:
             return
-        label, where, expert = next((h for h in hits if h[0].lower() == text.lower()), hits[0])
+        label, where, expert = next((h for h in hits if text.lower() in (h[0].lower(), tr(h[0]).lower())), hits[0])
         if expert and not self.expert.isChecked():
             self.expert.setChecked(True)
         self.open_tab(where)
+        self._reveal(label)
+
+    def _reveal(self, label: str) -> QWidget | None:
+        """Scroll the page to the row a search found and put the keyboard there. Dew's Ubuntu PC (build 30, row
+        147): "language" opened Appearance, and Language sat out of sight at the bottom of Text and colors."""
+        from PySide6.QtWidgets import QAbstractButton, QFormLayout, QGroupBox, QLabel, QScrollArea
+
+        if self.__dict__.get("_slices"):
+            self._flush_slices()
+        page = self.stack.currentWidget()
+        if page is None:
+            return None
+        wanted = {label.lower(), tr(label).lower()}
+
+        def text_of(w) -> str:
+            text = w.title() if isinstance(w, QGroupBox) else w.text() if isinstance(w, (QLabel, QAbstractButton)) else ""
+            return text.replace("&", "").rstrip(":").strip().lower()
+
+        found = next((w for w in page.findChildren(QWidget) if w.isVisibleTo(page) and text_of(w) in wanted), None)
+        if found is None:
+            return None
+        target = found
+        form = found.parentWidget().layout() if found.parentWidget() is not None else None
+        if isinstance(form, QFormLayout) and isinstance(found, QLabel):  # a form's label: its field takes the keys
+            for row in range(form.rowCount()):
+                item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+                if item is not None and item.widget() is found:
+                    field = form.itemAt(row, QFormLayout.ItemRole.FieldRole)
+                    target = field.widget() if field is not None and field.widget() is not None else found
+                    break
+        holder = found.parentWidget()
+        while holder is not None and not isinstance(holder, QScrollArea):
+            holder = holder.parentWidget()
+        if holder is not None:
+            holder.ensureWidgetVisible(found, 50, 50)
+        if target.focusPolicy() != Qt.FocusPolicy.NoFocus:
+            target.setFocus(Qt.FocusReason.OtherFocusReason)
+        return target
 
     def _show_sub(self, tab: str) -> None:
         sub = self._subs.pop(tab, "")

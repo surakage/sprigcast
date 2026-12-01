@@ -71,7 +71,7 @@ class ShapeTile(QAbstractButton):
 
 class NewPartDialog(CardDialog):
     def __init__(self, collection: SceneCollection, show: Scene | None, parent: QWidget | None = None):
-        super().__init__(f"New {PART}", parent, width=460)
+        super().__init__(tr("New sprig"), parent, width=460)
         self.name = self.line_edit(EXAMPLES)
         self.body.addWidget(field_label(tr("Name")))
         self.body.addWidget(self.name)

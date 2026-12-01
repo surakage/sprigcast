@@ -46,9 +46,10 @@ while kill -0 "$pid" 2>/dev/null; do
   if [ "$waited" -ge 240 ]; then echo "$(date '+%F %T') it didn't close in 60 s: not starting another"; exit 1; fi
 done
 echo "$(date '+%F %T') closed; starting $1"
-exec "$@"
+exec "$@" >/dev/null 2>&1
 """
-HELPER_LOG = "restart-helper.log"  # in the logs folder: what the waiting shell did (row 120)
+HELPER_LOG = "restart-helper.log"  # in the logs folder: what the waiting shell did (row 120), not the new copy's
+# own output (it has its own log: build 30 had its whole stdout pile up here)
 
 
 def start_after_exit(mac_app: str | None = None) -> bool:

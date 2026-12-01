@@ -75,3 +75,9 @@ def test_sort_skips_a_leading_emoji_and_counts_numbers():
     names = ["Window Capture", "🟣 Webcam", "🟣 Elgato", "Chat 10", "chat 2", "★ Alerts"]
     assert sorted(names, key=sort_key) == ["★ Alerts", "chat 2", "Chat 10", "🟣 Elgato", "🟣 Webcam", "Window Capture"]
     assert sorted(names, key=sort_key, reverse=True)[0] == "Window Capture"
+
+
+def test_an_odd_size_keeps_its_frame_rate_apart():
+    """Ubuntu PC, build 30 (row 148): 1280x800 at 60 read "1280×80060"."""
+    assert status_summary("capturing 1280x800 @ 60") == "1280×800 60 fps"
+    assert status_summary("capturing 1146x890") == "1146×890"
