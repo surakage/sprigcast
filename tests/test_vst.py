@@ -153,3 +153,18 @@ def test_the_filters_window_keeps_the_plugins_settings_and_takes_what_its_window
     d._show_status()
     assert d._current().settings["state"] == "AAAA."  # turned in the plugin's window: the draft takes it
     d.reject()
+
+
+@needs_helper
+def test_a_plugin_without_a_window_says_so_and_its_helper_can_still_close():
+    """Dew row 163: "Open plugin window" that couldn't open left the helper marked as showing a window, so the
+    Filters window's copy of the plugin ran until SprigCast closed. (Linux and Mac have plugin windows now.)"""
+    host = vst.Host(PLUGIN, _gain_state(1.0))
+    try:
+        assert _wait(lambda: host.ready), host.note()
+        assert not host.has_window  # the SDK's sample plugin has none
+        host.open_window()
+        assert _wait(lambda: host.problem == "This plugin has no window of its own"), host.problem
+        assert not host.window_open
+    finally:
+        host.close()

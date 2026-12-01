@@ -190,7 +190,9 @@ class Host:
             elif what == "closed":
                 self.window_open = False
             elif what == "problem":
-                self.problem = rest
+                # (a window that couldn't open isn't open: left marked open, the Filters window's copy of the
+                # plugin never closed, Dew row 163)
+                self.problem, self.window_open = rest, False
                 log.info("vst: %s: %s", self.name, rest)
         code = proc.wait()
         if self._closed:

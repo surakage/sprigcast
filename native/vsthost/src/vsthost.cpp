@@ -47,6 +47,14 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
+#if defined(__APPLE__)
+#include "vsthost_mac.h"
+#elif !defined(_WIN32)
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <poll.h>
+#endif
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -377,6 +385,8 @@ void audio_loop() {
     }
 }
 
+void wake();  // the main thread, when a command came in (below, with each system's window)
+
 void read_loop() {
     std::string buffer;
     char chunk[4096];
@@ -398,18 +408,14 @@ void read_loop() {
             commands.push_back(std::move(line));
         }
         command_ready.notify_one();
-#if defined(_WIN32)
-        PostThreadMessageW(main_thread, WM_APP, 0, 0);
-#endif
+        wake();
     }
     {
         std::lock_guard<std::mutex> hold(command_lock);
         commands.push_back("quit");  // SprigCast closed our input: it's gone, so are we
     }
     command_ready.notify_one();
-#if defined(_WIN32)
-    PostThreadMessageW(main_thread, WM_APP, 0, 0);
-#endif
+    wake();
 }
 
 void send_state() {
@@ -423,7 +429,8 @@ void send_state() {
     say("state\t" + text);
 }
 
-// The plugin's window (Windows; on other systems the filter works without one for now) ------------------------
+// The plugin's window: its own on Windows (HWND), on a Mac (NSView, vsthost_mac.mm) and on Linux (an X11 window,
+// on X11 or through XWayland). It lives on the main thread, which also runs the plugin's run loop on Linux.
 
 #if defined(_WIN32)
 HWND window = nullptr;
@@ -528,10 +535,288 @@ void open_editor() {
     ShowWindow(window, SW_SHOWNORMAL);
     SetForegroundWindow(window);
 }
+#elif defined(__APPLE__)
+IPtr<IPlugView> view;
+
+class Frame : public U::Implements<U::Directly<IPlugFrame>> {
+public:
+    tresult PLUGIN_API resizeView(IPlugView *v, ViewRect *size) override {
+        if (!mac_window::is_open() || !size) return kInvalidArgument;
+        mac_window::resize(size->getWidth(), size->getHeight());
+        if (v) v->onSize(size);
+        return kResultOk;
+    }
+};
+IPtr<Frame> frame;
+
+void close_editor() {
+    if (!mac_window::is_open()) return;
+    if (view) {
+        view->setFrame(nullptr);
+        view->removed();
+        view = nullptr;
+    }
+    mac_window::close();
+    send_state();
+    say("closed");
+}
+
+void on_window_resized(int width, int height) {
+    if (!view || view->canResize() != kResultTrue) return;
+    ViewRect size(0, 0, width, height);
+    view->onSize(&size);
+}
+
+void open_editor() {
+    if (mac_window::is_open()) {
+        mac_window::show();
+        return;
+    }
+    if (!plugin || !plugin->controller) {
+        problem("This plugin has no window of its own");
+        return;
+    }
+    view = owned(plugin->controller->createView(ViewType::kEditor));
+    if (!view || view->isPlatformTypeSupported(kPlatformTypeNSView) != kResultTrue) {
+        view = nullptr;
+        problem("This plugin has no window of its own");
+        return;
+    }
+    ViewRect size;
+    if (view->getSize(&size) != kResultOk || size.getWidth() < 1) size = ViewRect(0, 0, 640, 400);
+    void *content = mac_window::open(plugin->name + "  \xC2\xB7  SprigCast", size.getWidth(), size.getHeight(),
+                                     view->canResize() == kResultTrue, close_editor, on_window_resized);
+    if (!content) {
+        view = nullptr;
+        problem("The plugin's window couldn't be made");
+        return;
+    }
+    frame = owned(new Frame);
+    view->setFrame(frame);
+    if (view->attached(content, kPlatformTypeNSView) != kResultOk) {
+        view->setFrame(nullptr);
+        view = nullptr;
+        mac_window::close();
+        problem("The plugin's window couldn't be shown");
+        return;
+    }
+    mac_window::show();
+}
 #else
-void open_editor() { problem("Plugin windows come to this system later"); }
-void close_editor() {}
+// Linux: an X11 window the plugin's view is put in (X11EmbedWindowID), and the run loop the plugin asks its frame
+// for (Linux::IRunLoop): its own file descriptors and timers are served by the main thread's poll().
+Display *x_display = nullptr;
+::Window x_window = 0;
+Atom wm_delete = 0;
+IPtr<IPlugView> view;
+
+struct LoopTimer {
+    Linux::ITimerHandler *handler;
+    double every;
+    double next;
+};
+std::vector<std::pair<Linux::IEventHandler *, int>> loop_fds;
+std::vector<LoopTimer> loop_timers;
+
+class Frame : public U::Implements<U::Directly<IPlugFrame, Linux::IRunLoop>> {
+public:
+    tresult PLUGIN_API resizeView(IPlugView *v, ViewRect *size) override {
+        if (!x_window || !size || size->getWidth() < 1 || size->getHeight() < 1) return kInvalidArgument;
+        XResizeWindow(x_display, x_window, static_cast<unsigned>(size->getWidth()),
+                      static_cast<unsigned>(size->getHeight()));
+        XFlush(x_display);
+        if (v) v->onSize(size);
+        return kResultOk;
+    }
+    tresult PLUGIN_API registerEventHandler(Linux::IEventHandler *handler, Linux::FileDescriptor fd) override {
+        if (!handler || fd < 0) return kInvalidArgument;
+        loop_fds.emplace_back(handler, fd);
+        return kResultOk;
+    }
+    tresult PLUGIN_API unregisterEventHandler(Linux::IEventHandler *handler) override {
+        const auto before = loop_fds.size();
+        loop_fds.erase(std::remove_if(loop_fds.begin(), loop_fds.end(),
+                                      [handler](const auto &entry) { return entry.first == handler; }),
+                       loop_fds.end());
+        return loop_fds.size() == before ? kInvalidArgument : kResultOk;
+    }
+    tresult PLUGIN_API registerTimer(Linux::ITimerHandler *handler, Linux::TimerInterval ms) override {
+        if (!handler) return kInvalidArgument;
+        const double every = std::max<double>(static_cast<double>(ms), 1.0) / 1000.0;
+        loop_timers.push_back({handler, every, now_s() + every});
+        return kResultOk;
+    }
+    tresult PLUGIN_API unregisterTimer(Linux::ITimerHandler *handler) override {
+        const auto before = loop_timers.size();
+        loop_timers.erase(std::remove_if(loop_timers.begin(), loop_timers.end(),
+                                         [handler](const LoopTimer &t) { return t.handler == handler; }),
+                          loop_timers.end());
+        return loop_timers.size() == before ? kInvalidArgument : kResultOk;
+    }
+};
+IPtr<Frame> frame;
+
+void close_editor() {
+    if (!x_window) return;
+    if (view) {
+        view->setFrame(nullptr);
+        view->removed();
+        view = nullptr;
+    }
+    loop_fds.clear();  // (a plugin unregisters its own in removed(); none may outlive its window)
+    loop_timers.clear();
+    const ::Window gone = x_window;
+    x_window = 0;
+    XDestroyWindow(x_display, gone);
+    XFlush(x_display);
+    send_state();
+    say("closed");
+}
+
+void open_editor() {
+    if (x_window) {
+        XMapRaised(x_display, x_window);
+        XFlush(x_display);
+        return;
+    }
+    if (!plugin || !plugin->controller) {
+        problem("This plugin has no window of its own");
+        return;
+    }
+    view = owned(plugin->controller->createView(ViewType::kEditor));
+    if (!view || view->isPlatformTypeSupported(kPlatformTypeX11EmbedWindowID) != kResultTrue) {
+        view = nullptr;
+        problem("This plugin has no window of its own");
+        return;
+    }
+    if (!x_display) {
+        x_display = XOpenDisplay(nullptr);  // X11, or XWayland on a Wayland desktop
+        if (!x_display) {
+            view = nullptr;
+            problem("Plugin windows need X11 or XWayland on this desktop");
+            return;
+        }
+        wm_delete = XInternAtom(x_display, "WM_DELETE_WINDOW", False);
+    }
+    ViewRect size;
+    if (view->getSize(&size) != kResultOk || size.getWidth() < 1) size = ViewRect(0, 0, 640, 400);
+    const int screen = DefaultScreen(x_display);
+    x_window = XCreateSimpleWindow(x_display, RootWindow(x_display, screen), 0, 0,
+                                   static_cast<unsigned>(size.getWidth()), static_cast<unsigned>(size.getHeight()), 0,
+                                   BlackPixel(x_display, screen), BlackPixel(x_display, screen));
+    if (!x_window) {
+        view = nullptr;
+        problem("The plugin's window couldn't be made");
+        return;
+    }
+    const std::string title = plugin->name + "  \xC2\xB7  SprigCast";
+    XStoreName(x_display, x_window, title.c_str());
+    XChangeProperty(x_display, x_window, XInternAtom(x_display, "_NET_WM_NAME", False),
+                    XInternAtom(x_display, "UTF8_STRING", False), 8, PropModeReplace,
+                    reinterpret_cast<const unsigned char *>(title.data()), static_cast<int>(title.size()));
+    XSetWMProtocols(x_display, x_window, &wm_delete, 1);
+    if (view->canResize() != kResultTrue) {  // a fixed-size plugin: the window manager keeps it that size
+        XSizeHints *hints = XAllocSizeHints();
+        if (hints) {
+            hints->flags = PMinSize | PMaxSize;
+            hints->min_width = hints->max_width = size.getWidth();
+            hints->min_height = hints->max_height = size.getHeight();
+            XSetWMNormalHints(x_display, x_window, hints);
+            XFree(hints);
+        }
+    }
+    XSelectInput(x_display, x_window, StructureNotifyMask);
+    XMapRaised(x_display, x_window);
+    XFlush(x_display);
+    frame = owned(new Frame);
+    view->setFrame(frame);
+    if (view->attached(reinterpret_cast<void *>(static_cast<uintptr_t>(x_window)), kPlatformTypeX11EmbedWindowID) !=
+        kResultOk) {
+        view->setFrame(nullptr);
+        view = nullptr;
+        XDestroyWindow(x_display, x_window);
+        x_window = 0;
+        XFlush(x_display);
+        problem("The plugin's window couldn't be shown");
+        return;
+    }
+    XFlush(x_display);
+}
+
+void x_events() {
+    while (x_display && XPending(x_display) > 0) {
+        XEvent event;
+        XNextEvent(x_display, &event);
+        if (!x_window || event.xany.window != x_window) continue;
+        if (event.type == ClientMessage && static_cast<Atom>(event.xclient.data.l[0]) == wm_delete) {
+            close_editor();
+        } else if (event.type == ConfigureNotify && view && view->canResize() == kResultTrue) {
+            ViewRect size(0, 0, event.xconfigure.width, event.xconfigure.height);
+            ViewRect now;
+            if (view->getSize(&now) != kResultOk || now.getWidth() != size.getWidth() ||
+                now.getHeight() != size.getHeight())
+                view->onSize(&size);
+        }
+    }
+}
+
+// Waits up to `ms` for a command, an X event or one of the plugin's own; serves the plugin's timers and fds.
+int command_pipe[2] = {-1, -1};
+
+void wait_for_work(int ms) {
+    std::vector<pollfd> fds;
+    fds.push_back({command_pipe[0], POLLIN, 0});
+    if (x_display) fds.push_back({ConnectionNumber(x_display), POLLIN, 0});
+    const size_t first_plugin = fds.size();
+    const auto handlers = loop_fds;  // (a handler may unregister itself while being served)
+    for (const auto &entry : handlers) fds.push_back({entry.second, POLLIN, 0});
+    double wait = ms / 1000.0;
+    const double now = now_s();
+    for (const auto &t : loop_timers) wait = std::min(wait, std::max(0.0, t.next - now));
+    if (::poll(fds.data(), fds.size(), static_cast<int>(wait * 1000.0)) > 0) {
+        if (fds[0].revents & POLLIN) {
+            char drain[64];
+            while (::read(command_pipe[0], drain, sizeof drain) == static_cast<ssize_t>(sizeof drain)) {
+            }
+        }
+        for (size_t i = first_plugin; i < fds.size(); ++i) {
+            if (!(fds[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+            auto *handler = handlers[i - first_plugin].first;
+            const bool still = std::any_of(loop_fds.begin(), loop_fds.end(),
+                                           [handler](const auto &entry) { return entry.first == handler; });
+            if (still) handler->onFDIsSet(fds[i].fd);
+        }
+    }
+    x_events();
+    const double later = now_s();
+    const auto timers = loop_timers;
+    for (const auto &t : timers) {
+        if (t.next > later) continue;
+        auto found = std::find_if(loop_timers.begin(), loop_timers.end(),
+                                  [&t](const LoopTimer &mine) { return mine.handler == t.handler; });
+        if (found == loop_timers.end()) continue;
+        found->next = later + found->every;
+        t.handler->onTimer();
+    }
+}
+
+void wake_main() {
+    if (command_pipe[1] >= 0) {
+        const char one = 1;
+        (void)!::write(command_pipe[1], &one, 1);
+    }
+}
 #endif
+
+void wake() {
+#if defined(_WIN32)
+    PostThreadMessageW(main_thread, WM_APP, 0, 0);
+#elif defined(__APPLE__)
+    mac_window::wake();
+#else
+    wake_main();
+#endif
+}
 
 // Commands, on the main thread (a plugin's controller and window belong to it).
 void run(const std::string &line) {
@@ -639,12 +924,25 @@ int start(const std::vector<std::string> &args) {
         std::string line;
         while (!quitting && take(line)) run(line);
     }
-#else
+#elif defined(__APPLE__)
     while (!quitting) {
-        {
+        if (mac_window::active()) {
+            mac_window::pump(0.25);  // the window's events and the plugin's timers; a command wakes it
+        } else {
             std::unique_lock<std::mutex> hold(command_lock);
             command_ready.wait_for(hold, std::chrono::milliseconds(250), [] { return !commands.empty(); });
         }
+        std::string line;
+        while (!quitting && take(line)) run(line);
+        tick();
+    }
+#else
+    if (::pipe(command_pipe) == 0) {
+        ::fcntl(command_pipe[0], F_SETFL, O_NONBLOCK);
+        ::fcntl(command_pipe[1], F_SETFL, O_NONBLOCK);
+    }
+    while (!quitting) {
+        wait_for_work(250);
         std::string line;
         while (!quitting && take(line)) run(line);
         tick();
