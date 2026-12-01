@@ -53,7 +53,10 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <dlfcn.h>
 #include <poll.h>
+
+#include <type_traits>
 #endif
 
 using namespace Steinberg;
@@ -605,6 +608,37 @@ void open_editor() {
 #else
 // Linux: an X11 window the plugin's view is put in (X11EmbedWindowID), and the run loop the plugin asks its frame
 // for (Linux::IRunLoop): its own file descriptors and timers are served by the main thread's poll().
+// libX11 is loaded when a window is first asked for, not linked: a desktop without it (no X11, no XWayland)
+// still runs the plugin, only without its window.
+struct X11Calls {
+#define X11_CALL(name) decltype(&::X##name) name = nullptr;
+    X11_CALL(AllocSizeHints) X11_CALL(ChangeProperty) X11_CALL(CreateSimpleWindow) X11_CALL(DestroyWindow)
+    X11_CALL(Flush) X11_CALL(Free) X11_CALL(InternAtom) X11_CALL(MapRaised) X11_CALL(NextEvent) X11_CALL(OpenDisplay)
+    X11_CALL(Pending) X11_CALL(ResizeWindow) X11_CALL(SelectInput) X11_CALL(SetWMNormalHints) X11_CALL(SetWMProtocols)
+    X11_CALL(StoreName)
+#undef X11_CALL
+    bool loaded = false;
+
+    bool load() {
+        if (loaded) return true;
+        void *lib = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL);
+        if (!lib) return false;
+        bool all = true;
+        auto get = [&](auto &call, const char *symbol) {
+            call = reinterpret_cast<std::remove_reference_t<decltype(call)>>(dlsym(lib, symbol));
+            all = all && call != nullptr;
+        };
+        get(AllocSizeHints, "XAllocSizeHints"); get(ChangeProperty, "XChangeProperty");
+        get(CreateSimpleWindow, "XCreateSimpleWindow"); get(DestroyWindow, "XDestroyWindow"); get(Flush, "XFlush");
+        get(Free, "XFree"); get(InternAtom, "XInternAtom"); get(MapRaised, "XMapRaised"); get(NextEvent, "XNextEvent");
+        get(OpenDisplay, "XOpenDisplay"); get(Pending, "XPending"); get(ResizeWindow, "XResizeWindow");
+        get(SelectInput, "XSelectInput"); get(SetWMNormalHints, "XSetWMNormalHints");
+        get(SetWMProtocols, "XSetWMProtocols"); get(StoreName, "XStoreName");
+        loaded = all;
+        return all;
+    }
+} x11;
+
 Display *x_display = nullptr;
 ::Window x_window = 0;
 Atom wm_delete = 0;
@@ -622,9 +656,9 @@ class Frame : public U::Implements<U::Directly<IPlugFrame, Linux::IRunLoop>> {
 public:
     tresult PLUGIN_API resizeView(IPlugView *v, ViewRect *size) override {
         if (!x_window || !size || size->getWidth() < 1 || size->getHeight() < 1) return kInvalidArgument;
-        XResizeWindow(x_display, x_window, static_cast<unsigned>(size->getWidth()),
+        x11.ResizeWindow(x_display, x_window, static_cast<unsigned>(size->getWidth()),
                       static_cast<unsigned>(size->getHeight()));
-        XFlush(x_display);
+        x11.Flush(x_display);
         if (v) v->onSize(size);
         return kResultOk;
     }
@@ -667,16 +701,16 @@ void close_editor() {
     loop_timers.clear();
     const ::Window gone = x_window;
     x_window = 0;
-    XDestroyWindow(x_display, gone);
-    XFlush(x_display);
+    x11.DestroyWindow(x_display, gone);
+    x11.Flush(x_display);
     send_state();
     say("closed");
 }
 
 void open_editor() {
     if (x_window) {
-        XMapRaised(x_display, x_window);
-        XFlush(x_display);
+        x11.MapRaised(x_display, x_window);
+        x11.Flush(x_display);
         return;
     }
     if (!plugin || !plugin->controller) {
@@ -690,18 +724,23 @@ void open_editor() {
         return;
     }
     if (!x_display) {
-        x_display = XOpenDisplay(nullptr);  // X11, or XWayland on a Wayland desktop
+        if (!x11.load()) {
+            view = nullptr;
+            problem("Plugin windows need X11 or XWayland on this desktop (libX11)");
+            return;
+        }
+        x_display = x11.OpenDisplay(nullptr);  // X11, or XWayland on a Wayland desktop
         if (!x_display) {
             view = nullptr;
             problem("Plugin windows need X11 or XWayland on this desktop");
             return;
         }
-        wm_delete = XInternAtom(x_display, "WM_DELETE_WINDOW", False);
+        wm_delete = x11.InternAtom(x_display, "WM_DELETE_WINDOW", False);
     }
     ViewRect size;
     if (view->getSize(&size) != kResultOk || size.getWidth() < 1) size = ViewRect(0, 0, 640, 400);
     const int screen = DefaultScreen(x_display);
-    x_window = XCreateSimpleWindow(x_display, RootWindow(x_display, screen), 0, 0,
+    x_window = x11.CreateSimpleWindow(x_display, RootWindow(x_display, screen), 0, 0,
                                    static_cast<unsigned>(size.getWidth()), static_cast<unsigned>(size.getHeight()), 0,
                                    BlackPixel(x_display, screen), BlackPixel(x_display, screen));
     if (!x_window) {
@@ -710,43 +749,43 @@ void open_editor() {
         return;
     }
     const std::string title = plugin->name + "  \xC2\xB7  SprigCast";
-    XStoreName(x_display, x_window, title.c_str());
-    XChangeProperty(x_display, x_window, XInternAtom(x_display, "_NET_WM_NAME", False),
-                    XInternAtom(x_display, "UTF8_STRING", False), 8, PropModeReplace,
+    x11.StoreName(x_display, x_window, title.c_str());
+    x11.ChangeProperty(x_display, x_window, x11.InternAtom(x_display, "_NET_WM_NAME", False),
+                    x11.InternAtom(x_display, "UTF8_STRING", False), 8, PropModeReplace,
                     reinterpret_cast<const unsigned char *>(title.data()), static_cast<int>(title.size()));
-    XSetWMProtocols(x_display, x_window, &wm_delete, 1);
+    x11.SetWMProtocols(x_display, x_window, &wm_delete, 1);
     if (view->canResize() != kResultTrue) {  // a fixed-size plugin: the window manager keeps it that size
-        XSizeHints *hints = XAllocSizeHints();
+        XSizeHints *hints = x11.AllocSizeHints();
         if (hints) {
             hints->flags = PMinSize | PMaxSize;
             hints->min_width = hints->max_width = size.getWidth();
             hints->min_height = hints->max_height = size.getHeight();
-            XSetWMNormalHints(x_display, x_window, hints);
-            XFree(hints);
+            x11.SetWMNormalHints(x_display, x_window, hints);
+            x11.Free(hints);
         }
     }
-    XSelectInput(x_display, x_window, StructureNotifyMask);
-    XMapRaised(x_display, x_window);
-    XFlush(x_display);
+    x11.SelectInput(x_display, x_window, StructureNotifyMask);
+    x11.MapRaised(x_display, x_window);
+    x11.Flush(x_display);
     frame = owned(new Frame);
     view->setFrame(frame);
     if (view->attached(reinterpret_cast<void *>(static_cast<uintptr_t>(x_window)), kPlatformTypeX11EmbedWindowID) !=
         kResultOk) {
         view->setFrame(nullptr);
         view = nullptr;
-        XDestroyWindow(x_display, x_window);
+        x11.DestroyWindow(x_display, x_window);
         x_window = 0;
-        XFlush(x_display);
+        x11.Flush(x_display);
         problem("The plugin's window couldn't be shown");
         return;
     }
-    XFlush(x_display);
+    x11.Flush(x_display);
 }
 
 void x_events() {
-    while (x_display && XPending(x_display) > 0) {
+    while (x_display && x11.Pending(x_display) > 0) {
         XEvent event;
-        XNextEvent(x_display, &event);
+        x11.NextEvent(x_display, &event);
         if (!x_window || event.xany.window != x_window) continue;
         if (event.type == ClientMessage && static_cast<Atom>(event.xclient.data.l[0]) == wm_delete) {
             close_editor();

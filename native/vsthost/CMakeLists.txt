@@ -51,9 +51,11 @@ if(WIN32)
 elseif(APPLE)
     target_link_libraries(SprigCastVst PRIVATE "-framework CoreFoundation" "-framework Foundation" "-framework Cocoa")
 else()
-    # The plugin's window is an X11 one (on X11, or XWayland on a Wayland desktop): libX11 is on every desktop.
+    # The plugin's window is an X11 one (on X11, or XWayland on a Wayland desktop). Only Xlib's headers here:
+    # libX11 itself is loaded when a window is first opened (vsthost.cpp X11Calls).
     find_package(X11 REQUIRED)
-    target_link_libraries(SprigCastVst PRIVATE rt pthread ${CMAKE_DL_LIBS} stdc++fs X11::X11)
+    target_include_directories(SprigCastVst PRIVATE ${X11_INCLUDE_DIR})
+    target_link_libraries(SprigCastVst PRIVATE rt pthread ${CMAKE_DL_LIBS} stdc++fs)
 endif()
 
 # The kit's MIT license goes wherever the program goes (packaging copies both).
