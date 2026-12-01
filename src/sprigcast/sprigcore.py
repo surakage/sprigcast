@@ -38,7 +38,7 @@ UPLOAD_KEEP = 1
 # Screen capture in the engine (sc_engine_source_capture): flags, then how a capture is doing.
 SCREEN_CURSOR, SCREEN_BORDER, SCREEN_OPAQUE = 1, 2, 4
 SCREEN_NONE, SCREEN_STARTING, SCREEN_RUNNING, SCREEN_ENDED, SCREEN_REFUSED = 0, 1, 2, 3, 4
-ENGINE_CANVASES = 4
+ENGINE_CANVASES = 8  # SC_ENGINE_CANVASES: was 4, and Filters' two views with Build or Instant replay left one out (PC 2026-11-30)
 ENGINE_OUTPUTS = 4  # NV12 outputs per canvas (SC_ENGINE_OUTPUTS)
 OUTPUT_SHARE = 1  # an output whose frames stay on the card as NV12 textures (SC_OUTPUT_SHARE)
 SCALE_MODES = {"bilinear": 0, "area": 1, "bicubic": 2, "lanczos": 3}  # render/compositor.py SCALE_MODES

@@ -218,7 +218,10 @@ PREVIEW_SLOW_PCT, PREVIEW_SLOW_AFTER_S, PREVIEW_SLOW_FPS = 97.0, 20.0, 5  # stil
 # under "pinned": the previews then never eased, while 14 of every 30 frames went undrawn for a whole hour's
 # stream (a Radeon R2, a tester, 2026-11-28). This share of frames undrawn counts as busy, like a pinned card.
 PREVIEW_EASE_UNDRAWN, PREVIEW_CALM_UNDRAWN = 0.10, 0.02
-PREVIEW_CALM_AFTER_BEHIND_S = 300.0  # eased for that: back to 30 only after a long calm, or it goes back and forth
+# Eased for that: back to 30 only after a longer calm, or it goes back and forth. From a few a second it first steps
+# back to 15 after PREVIEW_CALM_AFTER_S. The PC on 2026-11-30 waited 300 s at 5 a second for one step straight to
+# 30, and the previews looked stuck until a restart.
+PREVIEW_CALM_AFTER_BEHIND_S = 120.0
 
 
 # Kinds that have their own button or dock; everything else with a `label` goes under + → Plugins.
@@ -3604,6 +3607,11 @@ class MainWindow(QMainWindow):
             self._eased_behind = behind
             log.info("%s for %.0f s: previews at 15 a second until it calms down; by card: %s",
                      why, PREVIEW_EASE_AFTER_S, gpu_usage.cards_line() or "unknown")
+        elif eased and calm and getattr(self, "_eased_behind", False) and getattr(self, "_previews_slow", False) \
+                and now - self._gpu_calm_since >= PREVIEW_CALM_AFTER_S:
+            self._previews_slow = False  # a step at a time: 15 a second now, 30 after another calm spell
+            self._gpu_calm_since = now
+            log.info("graphics card caught up: previews back to 15 a second")
         elif eased and calm and now - self._gpu_calm_since >= (
                 PREVIEW_CALM_AFTER_BEHIND_S if getattr(self, "_eased_behind", False) else PREVIEW_CALM_AFTER_S):
             self._previews_eased = self._previews_slow = self._eased_behind = False

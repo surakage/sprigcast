@@ -211,11 +211,16 @@ def test_frames_the_engine_leaves_undrawn_ease_the_previews_too(monkeypatch):
         clock[0] = float(t)
         ease(60.0, 0.30)
     assert w._previews_slow  # still behind at 15 a second: a few a second
-    for t in range(34, 100, 2):
+    for t in range(34, 70, 2):
         clock[0] = float(t)
         ease(40.0, 0.0)
-    assert w._previews_eased  # a minute's calm isn't enough after that: it would go back and forth
-    for t in range(100, 340, 2):
+    # half a minute's calm: a step back to 15 a second (the PC, 2026-11-30, sat at 5 until a restart)
+    assert w._previews_eased and not w._previews_slow
+    for t in range(70, 150, 2):
+        clock[0] = float(t)
+        ease(40.0, 0.0)
+    assert w._previews_eased  # straight back to 30 would go back and forth: a longer calm first
+    for t in range(150, 200, 2):
         clock[0] = float(t)
         ease(40.0, 0.0)
     assert not w._previews_eased and not w._previews_slow

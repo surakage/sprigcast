@@ -394,7 +394,7 @@ enum {
     SC_UPLOAD_KEEP = 1,  /* keep a copy so the picture comes back after a rebuild: for pictures that don't change */
 };
 
-#define SC_ENGINE_CANVASES 4  /* canvas slots: the horizontal and vertical canvases and room for more */
+#define SC_ENGINE_CANVASES 8  /* canvas slots: the horizontal and vertical canvases and room for views (Filters takes two) */
 #define SC_ENGINE_OUTPUTS 4  /* NV12 outputs per canvas: a recording and streams of different sizes */
 /* Frames wait for Python's render tick to take them. A tick of 35-40 ms (a heavy bloom, a slow source) left 2-3
  * frames waiting and the oldest went: 482 recording frames over 10 minutes in the first native PC run

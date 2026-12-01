@@ -93,6 +93,7 @@ CHARGE_CAP_MS = 4 * SOURCE_BUDGET_MS  # the most one frame adds to a source's av
 BUDGET_MARGIN = 0.8  # ...and drawn more often again only under this share of the lower step's budget
 WAKE_WAIT_S = 2.0  # a switch to a bloom whose camera is closed shows the old bloom until it opens, at most this
 STAGED_VIEW = "~next:"  # + canvas id: the engine's view of the bloom Build edits there (Engine._native_views)
+PYTHON_SAID_EVERY_S = 10.0  # how often the log may say who draws the picture
 PART_VIEW = "~part"  # the engine's view of the sprig open in Build
 CLEAN_VIEW = "~clean:"  # + canvas id: the engine's view of the bloom on air without Source record's left-out sources
 LATE_CARRIED = "late tick, no frame lost: the engine drew and handed on every frame itself"
@@ -2334,16 +2335,19 @@ class Engine:
                     log.exception("frame tap for %s failed", canvas.id)
 
     def _python_draws(self, native, taps: dict) -> bool:
+        return self._why_python(native, taps) is not None
+
+    def _why_python(self, native, taps: dict) -> str | None:
         """With the native engine drawing the previews: does Python's compositor still draw anything this tick
         (an output, a screenshot, a transition, Build's edited bloom, the Part editor, a canvas the native engine
-        doesn't show)? If not, it skips the sprigs too."""
+        doesn't show)? If not, it skips the sprigs too. Returns what it draws for, or None."""
         from sprigcast.render.native_bridge import native_soon, native_transition
 
         # (A switch waiting for a picture isn't a reason: the engine draws the bloom held, and the sources waited
         # for are copied for Python's compositor on their own, see `awaited` in _tick. Counting it as one had
         # Python draw every sprig and copy every source of every canvas for the whole wait.)
         if self._grabs or (self.editing_part and not self._engine_shows(native, PART_VIEW)):
-            return True
+            return "a picture asked for" if self._grabs else "the sprig open in Build"
         canvases = {c.id for c in self._collection.canvases if c.enabled}
         riding = {f"view:{name}" for names in self._riders.values() for name in names}
         for key in {*taps, *self._riders}:
@@ -2353,16 +2357,16 @@ class Engine:
             if key.startswith("clean:") and self._engine_cleans(native, key[6:], outputs) is not None:
                 continue  # Source record's copy, drawn by the engine
             if not key.startswith("view:") and key not in canvases:
-                return True  # a screenshot, source record, or the like
+                return key  # a screenshot, source record, or the like
             if not native.serves(key, self._output_keys(native, outputs)):
-                return True  # a projector, or an output only Python can make
+                return key  # a projector, an output only Python can make, or a view with no engine slot left
         if any(not native_transition(r) and not native_soon(r) for r in self._transitions.values()):
-            return True  # a stinger or move transition that is Python's
+            return "a transition"  # a stinger or move transition that is Python's
         active = self._collection.active_scenes
         if any(scene_id != active.get(canvas_id) and not self._engine_shows(native, STAGED_VIEW + canvas_id)
                for canvas_id, scene_id in self.staged.items()):
-            return True  # Build's edited bloom, when the engine has no canvas slot left for it
-        return any(c.enabled and not native.draws(c.id) for c in self._collection.canvases)
+            return "Build's edited bloom"  # when the engine has no canvas slot left for it
+        return next((c.id for c in self._collection.canvases if c.enabled and not native.draws(c.id)), None)
 
     def _preview_size(self, key: str, canvas_size: tuple[int, int]) -> tuple[int, int] | None:
         """The size to copy a preview at, or None for full size (shown big, or size unknown)."""
@@ -2829,7 +2833,17 @@ class Engine:
         else:
             self._engine_views, self._riders = {}, {}
         self._engine_edits = self._engine_shows(native, PART_VIEW)
-        self._python_drew = native is None or self._python_draws(native, taps)
+        why = "no native engine" if native is None else self._why_python(native, taps)
+        self._python_drew = why is not None
+        said = getattr(self, "_python_said", (None, -1e9))
+        if native is not None and (why is None) != (said[0] is None) and now - said[1] >= PYTHON_SAID_EVERY_S:
+            # Said when it changes (at most every PYTHON_SAID_EVERY_S): the PC's log (2026-11-30) showed Python
+            # drawing from the moment Filters opened, and nothing told whether the native engine took it back.
+            if why is None:
+                log.info("the native engine carries the picture again")
+            else:
+                log.info("Python draws the picture too, for %s", why)
+            self._python_said = (why, now)
         if self._python_drew:
             self._busy_at = now
         if self._held_back:

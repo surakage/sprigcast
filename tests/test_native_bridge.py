@@ -253,6 +253,24 @@ def test_a_full_size_rgba_output_is_still_drawn_by_python_while_the_preview_is_n
     assert engine._native.outputs["h"] == ([], "bicubic")
 
 
+def test_the_log_says_when_python_draws_and_when_the_native_engine_takes_the_picture_back(caplog):
+    """PC 2026-11-30: Python drew from the moment Filters opened, and nothing in the log said whether the native
+    engine ever took the picture back."""
+    caplog.set_level("INFO", logger="sprigcast.render.engine")
+    engine, fake = _engine(), FakeCompositor()
+    engine.previews = frozenset({"h"})
+    got = []
+    engine.add_frame_tap("h", got.append)  # full size RGBA: only Python's compositor makes it
+    _run(engine, fake, 0.5)
+    assert "Python draws the picture too, for h" in caplog.text
+    assert "carries the picture again" not in caplog.text
+    engine.remove_frame_tap("h", got.append)
+    _run(engine, fake, 11.0)
+    assert not engine._python_drew
+    assert "the native engine carries the picture again" in caplog.text
+    assert caplog.text.count("Python draws the picture too") == 1
+
+
 def test_recordings_and_streams_take_the_native_engines_frames():
     engine, fake = _engine(), FakeCompositor()
     engine.previews = frozenset({"h"})
@@ -1403,7 +1421,8 @@ def test_a_still_bloom_is_kept_and_a_moving_one_is_drawn_every_frame():
         bridge.close()
 
 
-def test_views_take_the_free_canvas_slots_and_give_them_back(monkeypatch):
+def test_views_take_the_free_canvas_slots_and_give_them_back(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="sprigcast.render.native_bridge")
     class Slots(FakeEngine):
         def __init__(self, **_):
             super().__init__()
@@ -1436,6 +1455,15 @@ def test_views_take_the_free_canvas_slots_and_give_them_back(monkeypatch):
     many = {f"v{n}": (h, camera) for n in range(sprigcore.ENGINE_CANVASES)}
     bridge.sync(col, {}, _plain_state, False, views=many)  # more than there are slots: the rest stay with Python
     assert sum(key.startswith("view:") for key in bridge._slots) == sprigcore.ENGINE_CANVASES - 2
+    assert "no canvas slot left for v6, v7" in caplog.text  # the log says which view Python draws, and why
+
+
+def test_filters_two_views_fit_beside_both_canvases_build_and_instant_replay():
+    """PC 2026-11-30: with four slots, Filters' Before and After beside the two canvases and one more view left a
+    view to Python's compositor, which then drew every source and sprig while Filters was open."""
+    from sprigcast import sprigcore
+
+    assert sprigcore.ENGINE_CANVASES >= 2 + 2 + 2
 
 
 def test_a_screenshot_of_a_canvas_the_engine_draws_is_read_from_the_engine():
