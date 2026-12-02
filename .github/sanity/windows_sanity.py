@@ -206,6 +206,7 @@ found = {}
 for check in optimize.CHECKS:
     if check.key == "upload" or not check.when(p):
         continue  # (no stream from the runner: no upload test)
+    print("check", check.key, file=sys.stderr, flush=True)  # the last one named is the one a crash was in
     try:
         found[check.key] = check.run(p)
     except Exception as exc:
@@ -299,6 +300,10 @@ def main() -> int:
             fail(f"{step.__name__}: {exc}")
     if LOGS.is_dir():
         shutil.copytree(LOGS, OUT / "Logs", dirs_exist_ok=True)
+        said = [line for log in sorted(LOGS.glob("*.log"), key=lambda f: f.stat().st_mtime)[-2:]
+                for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+                if any(word in line for word in ("WARNING", "ERROR", "recording", "graphics", "engine", "Traceback"))]
+        print("---- the last two logs' warnings, errors and recording lines ----", *said[-150:], sep="\n", flush=True)
     (OUT / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     print(f"{len(results['failures'])} failure(s)", flush=True)
     return 1 if results["failures"] else 0
