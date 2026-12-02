@@ -1164,7 +1164,8 @@ class LiveSide(QWidget):
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             label.setMinimumWidth(40)
         note.setTextFormat(Qt.TextFormat.RichText)
-        note.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px;")
+        note.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px; font-weight: 600;")
+        name.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")  # (mockup: heavy)
         for label in (tile, name, note):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         words = QVBoxLayout()

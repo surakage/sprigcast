@@ -336,7 +336,9 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
 # Light mode: (what is read, what it is read on, the least contrast). Text reads at 4.5 or better and an edge that
 # marks a field at 3 (WCAG's own lines), whatever the theme's hue: yellow and green are far brighter than blue or
 # purple at one lightness, so turning the lightness over alone left Morning Canopy's button text at 3.5.
-LIGHT_READS = (("MUTED", "RAISED", 4.5), ("MUTED", "BG", 4.5), ("LABEL", "BG", 7.0), ("WARN", "RAISED", 4.5),
+# (User rule 2026-12-02: "text that look faded is darken": Light's soft text is held to 6.5, well past the 4.5
+# line, so secondary words never wash into a pale card or window.)
+LIGHT_READS = (("MUTED", "RAISED", 6.5), ("MUTED", "BG", 6.5), ("LABEL", "BG", 9.0), ("WARN", "RAISED", 4.5),
                ("BAD", "RAISED", 4.5), ("INFO", "RAISED", 4.5), ("ACCENT", "RAISED", 4.5), ("ACCENT_HOVER", "RAISED", 5.0),
                ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 7.0), ("FIELD_EDGE", "SECTION", 3.0),
                ("FIELD_EDGE", "FIELD", 3.0), ("BUTTON_EDGE", "PANEL", 2.2), ("CARD_EDGE", "PANEL", 1.9),
