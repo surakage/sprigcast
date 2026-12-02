@@ -12,7 +12,7 @@ BRITISH = re.compile(r"(?i)\b(centre[sd]?|centring|colour(s|ed|ful|ing)?|behavio
 # file:line: why it stays
 KEEP = {
     "output/nvenc_d3d11.py:417",  # a log line
-    "core/style.py:60",  # custom looks also accept "colour" when people type it
+    "core/style.py:62",  # custom looks also accept "colour" when people type it
 }
 
 
