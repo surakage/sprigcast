@@ -51,6 +51,8 @@ LEFT_WIDTH = 290
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the side columns and the gaps give up room,
 # so the canvas and Sound keep theirs. NARROW_UNDER is the stage's width where that starts.
 NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 216, 284, 12
+# Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
+SMALL_UNDER, SMALL_LEFT = 1000, 184
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
 
 
@@ -183,14 +185,18 @@ class BuildStage(QWidget):
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """As narrow as the narrow layout goes: the window can then be made that small, and set_narrow follows."""
         hint = super().minimumSizeHint()
-        if self.narrow:
-            return hint
-        saved = 2 * (20 - NARROW_GAP) + 2 * (22 - NARROW_GAP) + LEFT_WIDTH - NARROW_LEFT + RIGHT_WIDTH - NARROW_RIGHT
+        left = self.rail_panel.width() if self.rail_panel.minimumWidth() == self.rail_panel.maximumWidth() else 0
+        saved = 0
+        if not self.narrow:
+            saved += 2 * (20 - NARROW_GAP) + 2 * (22 - NARROW_GAP) + RIGHT_WIDTH - NARROW_RIGHT
+        saved += max(0, (left or self.rail_panel.minimumWidth()) - SMALL_LEFT)  # down to the small list
         return QSize(hint.width() - saved, hint.height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self.set_narrow(self.width() < NARROW_UNDER)
+        small = self.width() < SMALL_UNDER
+        self.rail_panel.setFixedWidth(SMALL_LEFT if small else NARROW_LEFT if self.narrow else LEFT_WIDTH)
 
     def set_narrow(self, narrow: bool) -> None:
         if narrow == self.narrow:

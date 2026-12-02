@@ -688,7 +688,14 @@ class MainWindow(QMainWindow):
         self.meter_label.setToolTip(tr(self._meter_tip))
         self.stats_strip = StatsStrip(self.status, self.meter_label, self.stats_panel)
         self.stats_strip.on_open = self._refresh_stats_panel
-        self.statusBar().addPermanentWidget(self.stats_strip)
+        # Version 1: no status bar. Its messages show in a small card at the bottom (app/notes.py); the numbers it
+        # showed are in the status pill, which (and Ctrl+Shift+S) opens the same "all the numbers" card.
+        from sprigcast.app.notes import Notes
+
+        self.notes = Notes(self)
+        self.stats_strip.hide()
+        self.stats_strip.anchor = lambda: (self.live_side.garden if self.live_side.garden.isVisible()
+                                           else getattr(self, "mode_bar", None))
         self._build_menu()
         self.meter_timer = QTimer(self)
         self.meter_timer.timeout.connect(self._refresh_meter)
@@ -967,6 +974,19 @@ class MainWindow(QMainWindow):
         chip = getattr(getattr(self, "live_panel", None), "transition_chip", None)
         if chip is not None:
             chip.setText(tr("{value}  ▾", value=summary(self.collection.transition)))
+            self._hold_blooms_width()
+
+    def _hold_blooms_width(self) -> None:
+        """The Blooms card never narrower than its title row (Blooms, the transition chip, Edit): in a half-screen
+        window the chip and Edit were cut off behind the card's edge (Version 1)."""
+        tiles = getattr(self, "live_tiles", None)
+        if tiles is None:
+            return
+        self.live_panel.layout().activate()
+        tiles.setMinimumWidth(self.live_panel.minimumSizeHint().width())
+        stage = getattr(self, "live_stage", None)
+        if stage is not None:
+            stage._set_least()
 
     def _build_transition_menu(self) -> None:
         """The Live chip's menu: pick a transition in one click, or open the panel for its settings."""
@@ -989,8 +1009,30 @@ class MainWindow(QMainWindow):
         self._show_transition_chip()
 
     def _show_transitions_panel(self) -> None:
+        if self.mode == "live" and getattr(self, "live_stage", None) is not None:
+            self._open_live_transitions()
+            return
         self.panels.set_shown("transitions", True)
         self.panels.select("transitions")
+
+    def _open_live_transitions(self) -> None:
+        """Live: the transition's settings (type, length, the bloom-to-bloom table's gear) in a card under the
+        Blooms chip; it closes on a click anywhere else, like a menu."""
+        card = self.live_stage.transitions_card
+        chip = self.live_panel.transition_chip
+        card.setParent(self, Qt.WindowType.Popup)
+        card.setMinimumSize(300, 0)
+        card.adjustSize()
+        width = max(card.sizeHint().width(), 320)
+        card.resize(width, max(card.sizeHint().height(), 220))
+        corner = chip.mapToGlobal(chip.rect().bottomLeft())
+        screen = (chip.screen() or self.screen()).availableGeometry()
+        x = max(screen.left() + 8, min(corner.x(), screen.right() - width - 8))
+        y = corner.y() + 6
+        if y + card.height() > screen.bottom() - 8:  # no room under it (the chip is low on the screen): above
+            y = chip.mapToGlobal(chip.rect().topLeft()).y() - card.height() - 6
+        card.move(x, y)
+        card.show()
 
     # Window layout ---------------------------------------------------------------
 
@@ -2535,8 +2577,9 @@ class MainWindow(QMainWindow):
         self.live_tiles.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         self.live_tiles.setWidget(self.live_panel)
         self.live_stage.tiles_slot.addWidget(self.live_tiles, 1)
-        self.live_panel.transition_chip.hide()  # the Transitions card beside the blooms shows it now
+        # Version 1: the transition is the chip in Blooms' title; its settings open from the chip's menu.
         self._build_live_transitions()
+        self._hold_blooms_width()
         self.modes.addWidget(self.live_stage)  # page 1
         self._thumbs_at = 0.0
         self._thumb_seen: dict[str, str | None] = {}  # Build: the bloom each preview showed at the last look
@@ -7951,8 +7994,9 @@ class MainWindow(QMainWindow):
         try:
             if not hasattr(self, "_header_parts"):  # innermost first
                 self._header_parts = list(reversed(bar.findChildren(QWidget)))
-            for level in range(10):
+            for level in range(11):
                 self._header_level = level
+                self.live_side.set_header_bare(level >= 10)  # a half-screen window: Record as its dot
                 self.live_side.garden.set_compact(min(level, 6) - 1)
                 # Then tighter gaps, then the logo without its name.
                 spacing = 10 if level >= 4 else 18
@@ -9276,7 +9320,8 @@ class MainWindow(QMainWindow):
             log.info("window %s: checking for news every %d ms", "out of sight" if wanted > 33 else "shown", wanted)
 
     def _show_render_health(self, event) -> None:
-        """One plain word in the status bar (Smooth / Busy / Struggling); the numbers are in its tooltip."""
+        """One plain word (Smooth / Busy / Struggling) that colors the status pill and is in its tooltip; the numbers are
+        in the stats card (Ctrl+Shift+S)."""
         health = getattr(self, "_health", None)
         if health is not None:
             health.render(event)
@@ -9569,7 +9614,9 @@ class MainWindow(QMainWindow):
         level = ("bad" if ram_high or word == "Struggling" else
                  "warning" if dropped or word == "Busy" or rec_warning or self._overload_text() else "good")
         self.live_side.garden.setToolTip(tr("Garden check: how SprigCast and your streams are doing. Click for everything.")
-                                         + (tr(" Recording: {warning}", warning=tr(rec_warning)) if rec_warning else ""))
+                                         + " " + tr("Drawing: {word}.", word=tr(word))
+                                         + (tr(" Recording: {warning}", warning=tr(rec_warning)) if rec_warning else "")
+                                         + " " + tr("All the numbers: Ctrl+Shift+S"))
         self.live_side.garden.set_numbers("  ·  ".join(parts), level, sample.get("cpu"))
         QTimer.singleShot(0, self, self._fit_header)
 

@@ -27,12 +27,16 @@ def text() -> str:
 
 
 def install(window) -> QLabel:
-    """A label at the right of the window's status bar, shown only while the warning holds."""
+    """A label in the window's notes card (at the bottom), shown only while the warning holds."""
     label = QLabel()
     label.setObjectName("engineWarning")
     label.setStyleSheet(f"color: {theme.WARN}; padding: 0 10px;")
     label.hide()
-    window.statusBar().addPermanentWidget(label)
+    notes = getattr(window, "notes", None)
+    if notes is not None:  # Version 1: no status bar; it stays in the window's notes card while it holds
+        notes.add_lasting(label)
+    else:
+        window.statusBar().addPermanentWidget(label)
 
     def refresh() -> None:
         now = text()

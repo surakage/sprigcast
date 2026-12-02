@@ -117,6 +117,9 @@ class StatsStrip(QWidget):
             panel.label.setStyleSheet("background: transparent;")
         self.card.resize(420, 300)
         self.on_open = None  # set by the window: fill the numbers before the card shows
+        # Version 1: the strip itself is gone with the status bar; the card opens under this widget (the status
+        # pill, or the header in Build), right-aligned, when the window gives one.
+        self.anchor = None
 
     def is_open(self) -> bool:
         return self.card.isVisible()
@@ -127,8 +130,13 @@ class StatsStrip(QWidget):
             return
         if self.on_open is not None:
             self.on_open()
-        corner = self.mapToGlobal(self.rect().topRight())
-        self.card.move(corner.x() - self.card.width(), corner.y() - self.card.height() - 8)
+        under = self.anchor() if callable(self.anchor) else None
+        if under is not None:
+            corner = under.mapToGlobal(under.rect().bottomRight())
+            self.card.move(corner.x() - self.card.width(), corner.y() + 8)
+        else:
+            corner = self.mapToGlobal(self.rect().topRight())
+            self.card.move(corner.x() - self.card.width(), corner.y() - self.card.height() - 8)
         self.card.show()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 (Qt naming)
