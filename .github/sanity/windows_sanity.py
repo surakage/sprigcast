@@ -228,7 +228,7 @@ def run_optimize() -> None:
     try:
         results["optimize"] = {**json.loads(line), "seconds": round(time.monotonic() - began, 1)}
     except ValueError:
-        results["optimize"] = {"error": (done.stderr or done.stdout)[-2000:]}
+        results["optimize"] = {"error": f"exit {done.returncode}: " + (done.stderr or done.stdout)[-3000:]}
         fail("Optimize didn't finish")
     if results["optimize"].get("tier") is None and "error" not in results["optimize"]:
         fail("Optimize didn't save this PC's tier (row 178)")
@@ -261,7 +261,9 @@ def record_and_switch() -> None:
         file = Path(stopped.get("file", "")) if ok and isinstance(stopped, dict) else None
         size = file.stat().st_size if file and file.is_file() else 0
         results["recording"] = {"seconds": RECORD_S, "doctor_warnings": warnings, "file": str(file or ""),
-                                "mb": round(size / 1e6, 1), "samples": stats}
+                                "mb": round(size / 1e6, 1), "start": answer, "stop": stopped, "samples": stats}
+        print("recording", json.dumps({k: v for k, v in results["recording"].items() if k != "samples"})[:1500],
+              json.dumps(stats[-1:])[:1500], flush=True)
         if size < 1e6:
             fail(f"the {RECORD_S} s recording is {size} bytes")
         ok, listed, _ms = client.do("blooms.list")
