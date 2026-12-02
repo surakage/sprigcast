@@ -315,7 +315,7 @@ class Strip(QFrame):
         self._shown = shown
         self.full_name = sound.name
         metrics = QFontMetrics(_bold(self.name.font()))
-        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 36))
+        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 48))
         self.name.setToolTip(tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group))))  # the type in words too
         if self.fader.db != sound.volume_db:
             self.fader.db = sound.volume_db

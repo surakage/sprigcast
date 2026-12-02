@@ -12,7 +12,7 @@ import sys
 import time
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QStandardPaths, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen, QTransform
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QTransform
 from PySide6.QtWidgets import QApplication
 from sprigcast.core.lang import tr
 
@@ -782,7 +782,26 @@ def _set_symbol_fallbacks(app: QApplication) -> None:
     from sprigcast.core import system_fonts
 
     font = app.font()
-    font.setFamilies([font.family(), *system_fonts.symbols()])
+    font.setFamilies([*(font.families() or [font.family()]), *system_fonts.symbols()])
+    app.setFont(font)
+
+
+def _set_brand_font(app: QApplication) -> None:
+    """The app's text in SprigCast's own font (Nunito, shipped in data/fonts) on Windows, Mac and Linux, so every
+    screen reads as the Version 1 mockups do (user 2026-12-02; before, each system used its own font). The
+    system's font stays next in line for anything Nunito has no letters for (Chinese, Japanese, Korean)."""
+    if os.environ.get("SPRIGCAST_SYSTEM_FONT"):
+        return
+    from sprigcast.core.painted import brand_fonts
+
+    families = brand_fonts()
+    if not families:
+        return  # couldn't load it: the system's font, as before
+    font = app.font()
+    font.setFamilies([families[0], *[f for f in (font.families() or [font.family()]) if f != families[0]]])
+    font.setWeight(QFont.Weight.DemiBold)  # the mockups' body text is 600 (Nunito's Regular is thin on dark surfaces)
+    if font.pointSizeF() > 0:  # Nunito is drawn smaller than a system font of the same size: a step up (mockup: 13.5 px)
+        font.setPointSizeF(font.pointSizeF() + 1)
     app.setFont(font)
 
 
@@ -1000,6 +1019,7 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
     looks_applied += 1  # widgets that remember their measurements measure again (live_stage.Elided)
     if _system_style is None:
         _system_style = app.style().name()
+        _set_brand_font(app)
         _set_symbol_fallbacks(app)
         _set_text_size(app)
     if wanted == "system":

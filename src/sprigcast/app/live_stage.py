@@ -83,8 +83,8 @@ class Switch(QCheckBox):
 def heading(text: str, size: int = 14) -> QLabel:
     label = QLabel(tr(text))
     font = label.font()
-    font.setPixelSize(size + 2)
-    font.setWeight(font.Weight.DemiBold)
+    font.setPixelSize(size + 3)
+    font.setWeight(font.Weight.ExtraBold)  # (V1 mockup: card titles 17 px, heavy)
     label.setFont(font)
     label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
     label.setMinimumWidth(label.sizeHint().width())  # a card title is never cut, whatever the language
@@ -105,22 +105,25 @@ HEADER_PILL_HEIGHT = 40
 _PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px;"  # inside the 1 px edge
 HEADER_RECORD_STYLE = theme.button_style(20, "0 20px", extra=_PIN)
 HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE + (
-    f"QPushButton {{ background: {theme.LIVE}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
-    f" QPushButton:hover {{ background: {theme.LIVE_HOVER}; border-color: {theme.LIVE_HOVER}; }}"
+    f"QPushButton {{ background: {theme.raised(theme.LIVE, 0.10, -0.06)}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
+    f" QPushButton:hover {{ background: {theme.raised(theme.LIVE_HOVER, 0.08, -0.05)}; border-color: {theme.LIVE_HOVER}; }}"
 )
 # A place whose server won't connect, named beside Go live before it's pressed: amber, never pink (pink is Live).
 HEADER_WARN_STYLE = theme.button_style(20, "0 16px", extra=_PIN) + (
     f"QPushButton {{ color: {theme.WARN}; border-color: {theme.WARN}; background: transparent; }}"
     f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; border-color: {theme.WARN}; }}")
 HEADER_GO_STYLE = (
-    f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border: none; border-radius: 20px;"
-    f" padding: 0 26px; font-size: 15px; font-weight: 700;"
-    f" min-height: {HEADER_PILL_HEIGHT}px; max-height: {HEADER_PILL_HEIGHT}px; }}"
-    f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}"
+    # V1 mockup: Go Live is lit from above (a bright top fading to the accent) inside a deeper green edge.
+    f"QPushButton {{ background: {theme.raised(theme.ACCENT, 0.12, -0.06)}; color: {theme.ACCENT_TEXT};"
+    f" border: 1px solid {theme.shade(theme.ACCENT, -0.25)}; border-radius: 20px;"
+    f" padding: 0 26px; font-size: 16px; font-weight: 800;"
+    f" min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px; }}"
+    f"QPushButton:hover {{ background: {theme.raised(theme.ACCENT_HOVER, 0.10, -0.05)}; }}"
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
 )
 HEADER_END_STYLE = HEADER_GO_STYLE + (
-    f"QPushButton {{ background: {theme.LIVE}; color: #ffffff; }} QPushButton:hover {{ background: {theme.LIVE_HOVER}; }}"
+    f"QPushButton {{ background: {theme.raised(theme.LIVE, 0.10, -0.06)}; color: #ffffff;"
+    f" border-color: {theme.LIVE_EDGE}; }} QPushButton:hover {{ background: {theme.raised(theme.LIVE_HOVER, 0.08, -0.05)}; }}"
 )
 
 VIEWS = (  # (key, label, icon, tooltip): which canvases Live's stage shows
@@ -149,14 +152,14 @@ TILE_SIZE = 22  # a tool's colored icon tile in the bar (icons.tile_icon)
 BAR_BUTTON_STYLE = (
     # The height lives here: the app's QPushButton min-height would otherwise win over setFixedHeight,
     # squash the pills to 18 px and turn their round ends square.
-    f"QPushButton {{ background: transparent; color: {theme.TEXT}; border: none; border-radius: 16px;"
-    f" padding: 0 14px; font-weight: 600; min-height: {BAR_HEIGHT}px; max-height: {BAR_HEIGHT}px; }}"
-    f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
+    f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: none; border-radius: 13px;"
+    f" padding: 0 18px; font-weight: 700; min-height: {BAR_HEIGHT}px; max-height: {BAR_HEIGHT}px; }}"
+    f"QPushButton:hover {{ background: {theme.RAISED}; color: {theme.TEXT}; }}"
     f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
 )
 # Clip, Screenshot, Virtual Cam and its gear are actions, not a pick-one switch: each gets the button shape.
 BAR_ACTION_STYLE = theme.button_style(
-    16, "0 14px", extra=f"min-height: {BAR_HEIGHT - 2}px; max-height: {BAR_HEIGHT - 2}px;")
+    13, "0 14px", extra=f"min-height: {BAR_HEIGHT - 2}px; max-height: {BAR_HEIGHT - 2}px;")
 
 BAR_TIGHT = "QPushButton { padding: 0 8px; }"  # the narrow layout's pills (BarGroup.set_tight)
 
@@ -164,13 +167,17 @@ BAR_TIGHT = "QPushButton { padding: 0 8px; }"  # the narrow layout's pills (BarG
 class BarGroup(QFrame):
     """A soft pill holding a few quiet buttons (icon and a word), like a segmented control."""
 
-    def __init__(self):
+    def __init__(self, track: bool = True):
+        """track=True: a pick-one switch in a dark rounded strip (Both | Horizontal | Vertical). False: separate
+        raised buttons side by side with nothing behind them (Clip, Screenshot, Virtual Cam), as the V1 mockup."""
         super().__init__()
         self.setObjectName("barGroup")
-        self.setStyleSheet(f"#barGroup {{ background: {theme.RAISED}; border-radius: 20px; }}")
+        self.track = track
+        self.setStyleSheet(f"#barGroup {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                           " border-radius: 16px; }" if track else "#barGroup { background: transparent; border: none; }")
         self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(4, 4, 4, 4)
-        self.row.setSpacing(2)
+        self.row.setContentsMargins(*((3, 3, 3, 3) if track else (0, 0, 0, 0)))
+        self.row.setSpacing(2 if track else 8)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.worded: list[tuple[QPushButton, str]] = []  # (button, its style) for each button with a word
         self.tight = False
@@ -191,15 +198,21 @@ class BarGroup(QFrame):
         self.bare = bare
         for button, _style in self.worded:
             button.setText("" if bare else button.property("word"))
+            shape = getattr(button, "_shape_icon", None)
+            if shape is not None:  # a view's shape icon stands in for its word; with the word it isn't drawn
+                button.setIcon(shape if bare else QIcon())
 
     def add(self, text: str, icon_name: str, tip: str, checkable: bool = False, tile: str = "") -> QPushButton:
         button = QPushButton(tt(text))
         if tile:  # icon style B: a white icon on its own colored tile (Clip, Screenshot, Virtual Cam)
             button.setIcon(icons.tile_icon(icon_name, tile, TILE_SIZE))
             button.setIconSize(QSize(TILE_SIZE, TILE_SIZE))
-        else:
-            button.setIcon(icons.icon(icon_name, theme.MUTED, 16))
+        elif checkable and text:  # Both | Horizontal | Vertical: words alone (mockup); the icon only when bare
+            button._shape_icon = icons.icon(icon_name, theme.MUTED, 16)
             button.setIconSize(QSize(16, 16))
+        else:
+            button.setIcon(icons.icon(icon_name, theme.TEXT_BRIGHT, 18))
+            button.setIconSize(QSize(18, 18))
         style = BAR_BUTTON_STYLE if checkable else BAR_ACTION_STYLE
         button.setStyleSheet(style)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -778,7 +791,7 @@ class LiveSide(QWidget):
             button.clicked.connect(lambda _=False, k=key: self._view_clicked(k))
             self.view_buttons[key] = button
         bar.addWidget(self.view_group)
-        self.tools_group = BarGroup()
+        self.tools_group = BarGroup(track=False)
         self.clip = self.tools_group.add("Clip", "clip", "", tile=theme.TOOL_TILES["clip"])
         self.clip.clicked.connect(on_clip)
         self._clip_on, self._clip_seconds = False, 30
