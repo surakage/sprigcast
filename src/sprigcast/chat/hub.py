@@ -14,7 +14,8 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QSettings, Signal
 
-from sprigcast.chat import PLATFORMS, ChatMessage, hidden, make_reader, word_filter
+from sprigcast.chat import PLATFORMS, ChatMessage, follows, hidden, make_reader, word_filter
+from sprigcast.chat.follows import FollowWatch
 from sprigcast.chat.extra_emotes import EXTRA
 from sprigcast.chat.feed import FEED
 from sprigcast.core import privacy
@@ -32,6 +33,8 @@ class ChatHub(QObject):
     cleared = Signal(str, str)  # platform, user id ("" = everyone)
     changed = Signal()  # which chats are read, or one's state, changed
     hid = Signal(str)  # an account was hidden: its lines leave (the name, without capitals)
+    activity = Signal(object)  # a follow (ChatMessage, kind "Follow"): for the Activity tab only, never chat
+    follow_note = Signal(str, str)  # platform, why follows can't be seen ("" once they can)
 
     def __init__(self, names: Callable[[], dict[str, str]], parent: QObject | None = None):
         super().__init__(parent)
@@ -43,6 +46,9 @@ class ChatHub(QObject):
         self.hidden: frozenset[str] = frozenset(hidden.load())  # accounts whose lines are never shown
         self.set_word_filter(*word_filter.load())
         EXTRA.enabled = str(QSettings().value(EXTRA_SETTING, True)).lower() in ("true", "1")
+        self.follows = FollowWatch(self)
+        self.follows.message.connect(self._message)
+        self.follows.note.connect(self.follow_note)
 
     def want(self, reason: str, on: bool) -> None:
         before = bool(self.reasons)
@@ -78,6 +84,7 @@ class ChatHub(QObject):
                 self.states[platform] = "connecting"
             privacy.remember_name(name)  # never in the log
             reader.start(name)
+        self.follows.watch(follows.own_channels(wanted))
         self.changed.emit()
 
     def check_now(self) -> None:
@@ -123,6 +130,9 @@ class ChatHub(QObject):
             return
         if not message.at:
             message.at = time.time()
+        if message.kind == follows.KIND:
+            self.activity.emit(message)
+            return
         if EXTRA.enabled:  # 7TV, BetterTTV and FrankerFaceZ words become pictures
             self._extra(message.platform)
             EXTRA.apply(message)

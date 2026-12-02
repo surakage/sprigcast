@@ -891,6 +891,8 @@ class MainWindow(QMainWindow):
 
         self.activity_panel = activity_panel.ActivityPanel()
         self.chat_panel.hub.message.connect(self.activity_panel.add)
+        self.chat_panel.hub.activity.connect(self.activity_panel.add)
+        self.chat_panel.hub.follow_note.connect(self.activity_panel.set_note)
         self.panels.add(Panel(activity_panel.KEY, "Activity", self.activity_panel, on_show=self.chat_panel.activate),
                         shown_in=("live",))
 

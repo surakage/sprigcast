@@ -57,3 +57,58 @@ def test_add_filter_and_clear():
     assert panel.events == [] and not panel.empty.isHidden()
     panel.deleteLater()
     app.processEvents()
+
+
+def test_kick_follow_comes_through_as_a_follow():
+    m = message_from_event("channel.followed", {"follower": {"username": "moss", "user_id": 9}})
+    assert (m.kind, m.text, m.notice) == ("Follow", "moss followed", True)
+
+
+def test_follows_skip_who_already_followed_and_add_new_ones_oldest_first():
+    from sprigcast.chat import follows
+
+    QApplication.instance() or QApplication([])
+    watch = follows.FollowWatch()
+    got = []
+    watch.message.connect(got.append)
+    watch.on = {"twitch"}
+    watch._take("twitch", [("2", "b"), ("1", "a")], "")  # the first look: already following
+    assert got == []
+    watch._take("twitch", [("4", "d"), ("3", "c"), ("2", "b")], "")
+    assert [m.text for m in got] == ["c followed", "d followed"]
+    watch._take("twitch", [("4", "d"), ("3", "c")], "")
+    assert len(got) == 2
+    notes = []
+    watch.note.connect(lambda p, t: notes.append((p, t)))
+    watch._take("twitch", [], "Connect Twitch again once to see follows.")
+    assert notes == [("twitch", "Connect Twitch again once to see follows.")]
+
+
+def test_youtube_follows_read_as_subscribers():
+    e = activity_panel.event_from(ChatMessage(platform="youtube", user="", text="ana subscribed", notice=True,
+                                              kind="Follow"))
+    assert (e.kind, e.detail) == ("Subscriber", "ana subscribed")
+
+
+def test_follows_go_to_activity_not_chat():
+    from sprigcast.chat.hub import ChatHub
+
+    QApplication.instance() or QApplication([])
+    hub = ChatHub(lambda: {})
+    chat, activity = [], []
+    hub.message.connect(chat.append)
+    hub.activity.connect(activity.append)
+    hub._message(ChatMessage(platform="kick", user="", text="moss followed", notice=True, kind="Follow"))
+    hub._message(ChatMessage(platform="kick", user="", text="moss subscribed", notice=True, kind="Sub"))
+    assert [m.kind for m in activity] == ["Follow"] and [m.kind for m in chat] == ["Sub"]
+
+
+def test_only_your_own_signed_in_channel_is_watched(monkeypatch):
+    from sprigcast.chat import follows
+    from sprigcast.output import stream_details
+
+    monkeypatch.setattr(stream_details, "account", lambda p: {"twitch": "Fern", "youtube": "Fern TV"}.get(p, ""))
+    assert follows.own_channels({"twitch": "fern", "youtube": "@fern", "kick": "fern"}) == {"twitch", "youtube"}
+    assert follows.own_channels({"twitch": "someoneelse"}) == set()
+    monkeypatch.setattr(stream_details, "account", lambda p: "")
+    assert follows.own_channels({"twitch": "fern", "youtube": "@fern"}) == set()

@@ -1,9 +1,9 @@
-"""Activity: the built-in tab beside Chat (Version 1). Subs, gift subs, raids, cheers, Super Chats and memberships
-from the chats you read, newest first, each on a small card: the platform's logo, what it was, who and how much, and
-how long ago. Filter by platform with the pills at the top; ⋯ clears the list.
+"""Activity: the built-in tab beside Chat (Version 1). Follows, subs, gift subs, raids, cheers, Super Chats and
+memberships from the chats you read, newest first, each on a small card: the platform's logo, what it was, who and how
+much, and how long ago. Filter by platform with the pills at the top; ⋯ clears the list.
 
-It is fed by the same chat readers as the Chat tab (chat/hub.py): nothing more connects for it. Follows are not in
-any platform's chat, so they don't show here.
+It is fed by the same chat readers as the Chat tab (chat/hub.py). Follows aren't in Twitch or YouTube chat, so for
+your own channel the hub looks them up with your sign-in (chat/follows.py); Kick's come through its chat relay.
 """
 
 from __future__ import annotations
@@ -57,7 +57,8 @@ def event_from(message: ChatMessage) -> Event | None:
     if message.kind == "Super Chat" and message.amount:
         said = message.text.split(": ", 1)[1] if ": " in message.text else ""
         detail = f"{message.user} · {message.amount}" + (f" “{said}”" if said else "")
-    return Event(message.platform, message.kind, detail, message.at or time.time())
+    kind = "Subscriber" if message.kind == "Follow" and message.platform == "youtube" else message.kind  # YouTube's word
+    return Event(message.platform, kind, detail, message.at or time.time())
 
 
 def age(seconds: float) -> str:
@@ -159,7 +160,15 @@ class ActivityPanel(QWidget):
                              " { background: transparent; }")
         scroll.setWidget(self.list_box)
         root.addWidget(scroll, 1)
-        self.empty = QLabel(tr("Subs, raids, cheers and Super Chats show up here."))
+        self.notes: dict[str, str] = {}  # platform -> why its follows can't be seen
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.note.setMinimumWidth(1)
+        self.note.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px; padding: 0 6px;")
+        self.note.hide()
+        root.insertWidget(1, self.note)
+        self.empty = QLabel(tr("Follows, subs, raids, cheers and Super Chats show up here."))
         self.empty.setWordWrap(True)
         self.empty.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.empty.setMinimumWidth(1)
@@ -200,6 +209,15 @@ class ActivityPanel(QWidget):
         clear.triggered.connect(self.clear)
         menu.exec(self.more.mapToGlobal(self.more.rect().bottomLeft()))
         menu.deleteLater()
+
+    def set_note(self, platform: str, text: str) -> None:
+        """Why a platform's follows can't be seen (for example an older Twitch sign-in), or "" once they can."""
+        if text:
+            self.notes[platform] = text
+        else:
+            self.notes.pop(platform, None)
+        self.note.setText("\n".join(tr(t) for t in sorted(set(self.notes.values()))))
+        self.note.setVisible(bool(self.notes))
 
     def add(self, message: ChatMessage) -> None:
         """A chat message from the readers: kept and shown when it is an event."""
