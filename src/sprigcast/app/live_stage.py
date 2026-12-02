@@ -95,18 +95,22 @@ def pill(text: str, style: str = "") -> QPushButton:
 
 # The header's Record and Go live: shorter than the old card's big button, still round (radius = half).
 HEADER_PILL_HEIGHT = 40
-HEADER_RECORD_STYLE = theme.button_style(20, "0 20px")
+# Their height is pinned in the style too: the app's QPushButton min-height otherwise won over setFixedHeight once
+# the theme was applied, and Record came out 20 px tall, too short for its round ends (CI, 2026-12-02).
+_PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px;"  # inside the 1 px edge
+HEADER_RECORD_STYLE = theme.button_style(20, "0 20px", extra=_PIN)
 HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE + (
     f"QPushButton {{ background: {theme.LIVE}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
     f" QPushButton:hover {{ background: {theme.LIVE_HOVER}; border-color: {theme.LIVE_HOVER}; }}"
 )
 # A place whose server won't connect, named beside Go live before it's pressed: amber, never pink (pink is Live).
-HEADER_WARN_STYLE = theme.button_style(20, "0 16px") + (
+HEADER_WARN_STYLE = theme.button_style(20, "0 16px", extra=_PIN) + (
     f"QPushButton {{ color: {theme.WARN}; border-color: {theme.WARN}; background: transparent; }}"
     f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; border-color: {theme.WARN}; }}")
 HEADER_GO_STYLE = (
     f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border: none; border-radius: 20px;"
-    f" padding: 0 26px; font-size: 15px; font-weight: 700; }}"
+    f" padding: 0 26px; font-size: 15px; font-weight: 700;"
+    f" min-height: {HEADER_PILL_HEIGHT}px; max-height: {HEADER_PILL_HEIGHT}px; }}"
     f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}"
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
 )
