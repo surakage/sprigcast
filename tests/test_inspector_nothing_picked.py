@@ -40,3 +40,27 @@ def test_size_line_goes_when_nothing_is_picked(qapp, tmp_path, monkeypatch):
         assert w.prop_status.text() == ""
     finally:
         w.close()
+
+
+def test_the_problem_line_follows_the_pictures_state(qapp, tmp_path, monkeypatch):
+    """Row 176 (build 31): a picture picked after "no picture picked" kept the old problem on the card."""
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.events import SourceInfo
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+        sources=[SourceConfig(id="p", kind="image", name="P", settings={"path": ""})],
+        scenes=[Scene(id="a", name="A", canvas="horizontal", items=[SceneItem(source="p")])],
+        active_scenes={"horizontal": "a"})
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        w.source_statuses["p"] = "no picture picked"
+        w.source_list.setCurrentRow(0)
+        assert not w.prop_problem.isHidden()
+        w.engine.events.put(SourceInfo(sizes={"p": (640, 360)}, statuses={"p": "ok"}))
+        w._poll_engine()
+        assert w.prop_problem.isHidden()
+    finally:
+        w.close()

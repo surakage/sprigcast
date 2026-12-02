@@ -462,6 +462,8 @@ def recording_start_words(session, settings) -> str:
 
 
 RECORD_SHORT_SAY = 0.02  # this share of a recording left out by a busy encoder is said while recording
+RECORD_STEP_DOWN = 0.25  # a recording that lost this share of its frames makes the next one a step lighter
+OVERLOAD_RESAY_S = 120  # an encoder still behind is said again this often
 RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time is said while recording
 
 
@@ -3845,6 +3847,12 @@ class MainWindow(QMainWindow):
                     preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
                 self._refresh_source_labels()
                 selected = self._item()
+                shown = getattr(self, "_problem_for", None)  # (source, status) the Properties card last showed
+                if selected is not None and shown is not None and shown[0] == selected.source and \
+                        shown[1] != self.source_statuses.get(selected.source, ""):
+                    # its state changed under the card: a picture picked after "no picture picked" kept saying
+                    # so (Ubuntu VM, build 31, row 176)
+                    self._refresh_properties()
                 if selected is not None and self.spin["w"].value() == 0 and selected.source in self.source_sizes:
                     self._updating = True
                     self._show_spin_values(selected)  # its size just became known
@@ -4578,7 +4586,8 @@ class MainWindow(QMainWindow):
             )
             self.prop_status.setText(self._status_text(item.source))
             self.prop_status.setVisible(bool(self.prop_status.text()))  # no empty line's gap
-            problem = plain_problem(self.source_statuses.get(item.source, ""), config.kind)
+            self._problem_for = (item.source, self.source_statuses.get(item.source, ""))
+            problem = plain_problem(self._problem_for[1], config.kind)
             self.prop_problem.setVisible(problem is not None)
             if problem is not None:
                 self.prop_problem_text.setText(tr(problem[0]))
@@ -7607,6 +7616,8 @@ class MainWindow(QMainWindow):
                         if missing >= 0.01 and (eased or missed or session.dropped) else "",
                         f"; errors: {errors}" if errors else "")
         self._rest_soon()
+        if missing >= RECORD_STEP_DOWN and not errors:
+            self._step_down_recording(session, missing)
         from sprigcast.output.naming import finish_later
 
         # MP4s were written crash-safe: now plain MP4s (with their chapter marks), in the background.
@@ -7623,6 +7634,21 @@ class MainWindow(QMainWindow):
             mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
             if repot and mkvs and not low_disk:  # a repotted copy needs room the drive hasn't got
                 self.repot(mkvs, delete)
+
+    def _step_down_recording(self, session, missing: float) -> None:
+        """A recording that lost much of its picture: the next one is one step lighter by itself, and a note that
+        stays a minute says so (row 175: 99% missing, and nothing stepped down)."""
+        from sprigcast.output.encoder_load import make_lighter
+
+        codec = str(getattr(session.recorders[0][1], "codec", "") or "") if getattr(session, "recorders", None) else ""
+        done = make_lighter(self.collection, ["recording"], {"recording": codec})
+        if done:
+            self._changed()
+        log.warning("recording lost about %.0f%% of its frames: %s", missing * 100,
+                    "the next one is a step lighter (%s)" % codec if done else "already as light as it goes")
+        self._saved_note(tr("About {value}% of this recording's frames are missing", value=format(missing * 100, ".0f")),
+                         detail=("Your next recording uses a lighter setting" if done else
+                                 "Try a smaller size or frame rate in Settings → Video"), kind="warn", ms=60000)
 
     def _refresh_recording_status(self) -> None:
         session = self.recording
@@ -9567,6 +9593,7 @@ class MainWindow(QMainWindow):
         if busy and busy != getattr(self, "_overload_logged", None):
             log.warning("encoder can't keep up: %s (codec %s)", " and ".join(busy),
                         ", ".join(watch.codecs.get(k, "?") for k in busy))
+        if busy:
             self._offer_lighter(busy)
         self._overload_logged = busy
         self._watch_card_encoder()
@@ -9593,17 +9620,21 @@ class MainWindow(QMainWindow):
                          detail="Fewer outputs or a lower frame rate frees it", kind="warn", ms=20000)
 
     def _offer_lighter(self, busy: list[str]) -> None:
-        """The first overload of a session: say so right away with the one-tap fix, not only in Garden check."""
-        if getattr(self, "_lighter_offered", False):
+        """An overload: say so right away with the one-tap fix, not only in Garden check, and again every
+        OVERLOAD_RESAY_S while it lasts. Said once a session, a 46 min recording lost 99% of its frames with one
+        note at the start (Ubuntu VM, build 31, row 175)."""
+        now = time.monotonic()
+        said = getattr(self, "_lighter_offered", None)
+        if said is not None and now - said < OVERLOAD_RESAY_S:
             return
-        self._lighter_offered = True
+        self._lighter_offered = now
 
         def tap() -> None:
             self._saved_note(self._make_encoding_lighter())
 
         self._saved_note(tr("The encoder can't keep up with the {value}", value=' and '.join(busy)),
-                         detail="A faster preset fixes it", link="Make it lighter", on_click=tap, kind="warn",
-                         ms=20000)
+                         detail="Frames are going missing. A faster preset fixes it", link="Make it lighter",
+                         on_click=tap, kind="warn", ms=30000)
 
     def _overload_text(self) -> str:
         watch = getattr(self, "_encoder_watch", None)
