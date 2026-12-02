@@ -319,7 +319,7 @@ struct Source {
     sc_mixer_source_settings settings{};
     std::deque<float> queued;  // pushed samples, interleaved
     bool primed = false;       // a block ahead was queued: plays from it
-    bool eased = true;         // the next pushed block starts from silence: eases up (declick)
+    bool eased = false;        // it ran dry: the next pushed block eases up from silence (declick)
     float last[2] = {0.0f, 0.0f};  // the last pushed frame played, eased down from when it runs dry
     sc_media *media = nullptr; // read straight from the engine's player instead
     int media_asleep = 0;
