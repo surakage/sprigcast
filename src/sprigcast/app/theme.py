@@ -390,6 +390,16 @@ TOOL_TILES = {
 }
 
 
+# An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.
+BARE_ICON_STYLE = (
+    "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 9px; padding: 0;"
+    " min-height: 0; min-width: 0; }"
+    "QPushButton:hover { background: rgba(255, 255, 255, 18); }"
+    f"QPushButton:focus {{ border-color: {ACCENT}; }}"
+    "QPushButton:disabled { background: transparent; }"
+)
+
+
 def edit_icon(button) -> None:
     """The pencil tile on a card's Edit button (Blooms, Sound, Destinations: Version 1)."""
     from PySide6.QtCore import QSize
