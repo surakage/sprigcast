@@ -1171,14 +1171,14 @@ def test_gear_opens_the_place_pop_up_and_saves_or_removes(app, monkeypatch):
     screen = QGuiApplication.primaryScreen().availableGeometry()
     assert dialog.width() <= 1600 and dialog.height() <= screen.height()
     # A half-screen window: one column, Picture under Connection, and nothing past the card's edge.
-    monkeypatch.setattr(place_dialog, "_room", lambda: 900)
+    monkeypatch.setattr(place_dialog, "_room", lambda: 760)
     narrow = PlaceDialog(col, "tw")
     narrow.show()
     QApplication.processEvents()
     QApplication.processEvents()
     top = narrow.page._connection.mapTo(narrow, narrow.page._connection.rect().topLeft())
     under = narrow.page.video_box.mapTo(narrow, narrow.page.video_box.rect().topLeft())
-    assert under.x() == top.x() and under.y() > top.y() and narrow.width() <= 900
+    assert under.x() == top.x() and under.y() > top.y() and narrow.width() <= 760
     narrow.reject()
     page.enabled.setChecked(True)
     dialog.save_button.click()

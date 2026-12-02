@@ -212,7 +212,7 @@ PAGE_STYLE = (
     f"#streamCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 20px; }}"
     f"#streamCard QLabel {{ color: {theme.LABEL}; }}"
     f"#streamLabel {{ color: {theme.LABEL}; }}"
-    f"#streamCard QLabel#streamStrong {{ color: {theme.TEXT}; font-weight: 700; }}"
+    f"#streamCard QLabel#streamStrong {{ color: {theme.TEXT}; font-weight: 600; }}"
     f"#streamMuted {{ color: {theme.MUTED}; }}"
     "#streamScroll, #streamForm { background: transparent; }"
     f"#streamWarn {{ color: {theme.WARN}; }}"
@@ -926,12 +926,12 @@ class StreamPage(QWidget):
         self.size.clear()
         for w, h in sizes_for(canvas):
             native = (w, h) == (canvas.width, canvas.height)
-            self.size.addItem(f"{w}×{h}" + (tr("  (canvas)") if native else ""), "" if native else f"{w}x{h}")
+            self.size.addItem(f"{w}×{h}", "" if native else f"{w}x{h}")  # (no "(canvas)": user 2026-12-02)
         index = self.size.findData(f"{size[0]}x{size[1]}" if size else "")
         self.size.setCurrentIndex(max(0, index))
         self.fps.clear()
         for rate in sorted({canvas.fps, 30} if canvas.fps > 30 else {canvas.fps}, reverse=True):
-            self.fps.addItem(f"{rate} fps" + (tr("  (canvas)") if rate == canvas.fps else ""), (0 if rate == canvas.fps else rate))
+            self.fps.addItem(f"{rate} fps", (0 if rate == canvas.fps else rate))  # (no "(canvas)": user 2026-12-02)
         self.fps.setCurrentIndex(max(0, self.fps.findData(fps or 0)))
         self._loading = loading
 

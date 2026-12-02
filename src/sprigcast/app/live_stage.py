@@ -50,11 +50,14 @@ SMALL_UNDER, SMALL_MIN_WIDTH = 1000, 780
 
 
 class Switch(QCheckBox):
-    """A small on/off switch: a pill with a round seed for a knob that sprouts, green, when on."""
+    """An on/off switch (V1 mockup): a green pill with a round white knob when on, a quiet pill with a grey knob
+    when off."""
+
+    W, H = 40, 22
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setFixedSize(30, 16)
+        self.setFixedSize(self.W, self.H)
 
     def hitButton(self, pos) -> bool:  # noqa: N802 (Qt naming): the whole pill is clickable
         return self.rect().contains(pos)
@@ -65,16 +68,15 @@ class Switch(QCheckBox):
         p.setPen(Qt.PenStyle.NoPen)
         on = self.isChecked()
         track = QColor(theme.ACCENT if on else theme.EDGE_STRONG)
+        knob_color = QColor("#ffffff" if on else theme.MUTED)
         if not self.isEnabled():
             track.setAlpha(110)
+            knob_color.setAlpha(170)
         p.setBrush(track)
-        p.drawRoundedRect(QRectF(0, 0, 30, 16), 8, 8)
-        # The knob is a round seed, like the radio choices: plain when off, sprouting when on.
-        knob = QRectF(16 if on else 2, 2, 12, 12)
-        p.setBrush(QColor(theme.TEXT_BRIGHT if on else theme.MUTED))
-        p.drawEllipse(knob)
-        if on:
-            theme.paint_sprout(p, knob, theme.ACCENT_DARK)
+        p.drawRoundedRect(QRectF(0, 0, self.W, self.H), self.H / 2, self.H / 2)
+        size = self.H - 6
+        p.setBrush(knob_color)
+        p.drawEllipse(QRectF(self.W - 3 - size if on else 3, 3, size, size))
         p.end()
 
 

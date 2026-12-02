@@ -470,10 +470,28 @@ GO_LIVE_STYLE = (  # Go live waits in calm green; once on air the button turns L
     f"QPushButton:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}"
     f"QPushButton:disabled {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
 )
+def shade(color: str, step: float) -> str:
+    """`color` a step lighter (step > 0) or darker (step < 0), hue kept: the stops of a shaded button."""
+    import colorsys
+
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(color))
+    light = max(0.0, min(1.0, light + step))
+    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
+
+
+def raised(color: str, top: float = 0.09, bottom: float = -0.03) -> str:
+    """A shaded fill, lit from above (V1 "Option B" buttons): lighter at the top, the color in the middle, a touch
+    darker at the foot. One gradient in the style sheet, no shadow or effect: as cheap to draw as a flat fill."""
+    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(color, top)}, stop:0.5 {shade(color, top / 4)},"
+            f" stop:1 {shade(color, bottom)})")
+
+
 PRIMARY_STYLE = (  # the one big "do it" button on a panel, such as Go
     f"QPushButton {{ font-weight: bold; padding: 6px 28px; }}"
-    f"QPushButton:enabled {{ background: {ACCENT}; color: {ACCENT_TEXT}; border: 1px solid {ACCENT}; }}"
-    f"QPushButton:enabled:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}"
+    # V1 (mockup "Option B"): the go button is lit from above, a bright top fading to the accent, with a deeper edge.
+    f"QPushButton:enabled {{ background: {raised(ACCENT, 0.12, -0.06)}; color: {ACCENT_TEXT};"
+    f" border: 1px solid {shade(ACCENT, -0.25)}; }}"
+    f"QPushButton:enabled:hover {{ background: {raised(ACCENT_HOVER, 0.10, -0.05)}; border-color: {shade(ACCENT, -0.25)}; }}"
 )
 NOTE_STYLE = f"background: {SELECT_BG}; color: {SELECT_TEXT}; border-radius: 12px;"  # inline notes and banners
 MUTED_STYLE = f"color: {MUTED}"
@@ -487,9 +505,9 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
     parts = [x.strip() for x in selector.split(",")]
     sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
     return (
-        f"{sel('')} {{ background: {BUTTON}; color: {TEXT}; border: 1px solid {BUTTON_EDGE};"
+        f"{sel('')} {{ background: {raised(BUTTON)}; color: {TEXT}; border: 1px solid {BUTTON_EDGE};"
         f" border-top-color: {BUTTON_TOP}; border-radius: {radius}px; padding: {padding}; font-weight: 600; {extra} }}"
-        f"{sel(':hover')} {{ background: {BUTTON_HOVER}; border-color: {BUTTON_EDGE_HOVER}; }}"
+        f"{sel(':hover')} {{ background: {raised(BUTTON_HOVER)}; border-color: {BUTTON_EDGE_HOVER}; }}"
         f"{sel(':pressed')} {{ background: {BUTTON_PRESSED}; border-color: {BUTTON_EDGE}; }}"
         f"{sel(':checked')} {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"
         f"{sel(':disabled')} {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"

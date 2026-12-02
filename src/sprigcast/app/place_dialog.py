@@ -7,7 +7,7 @@ Connection (and Twitch's Enhanced Broadcasting) on the left, Picture on the righ
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
@@ -19,7 +19,7 @@ from sprigcast.core.scene import SceneCollection
 
 EXPERT = "settings/expert"  # (settings_window.EXPERT: the same Expert settings switch)
 WIDE, NARROW = 1040, 960  # Twitch has Enhanced Broadcasting too
-LABEL_W, FIELD_W, CANVAS_W = 96, 120, 232  # the mockup's label column, number boxes and canvas switch
+LABEL_W, FIELD_W, CANVAS_W, EXTRA_W = 96, 120, 232, 206  # the mockup's label column, number boxes and canvas switch
 
 
 def _room() -> int:
@@ -84,6 +84,14 @@ class PlaceDialog(CardDialog):
         close.setToolTip(tt("Close"))
         close.setAccessibleName(tt("Close"))
         close.clicked.connect(self.reject)
+        # Same icon scheme in both modes (mockup): the round × keeps Dark's raised disc and white cross in Light.
+        close.setStyleSheet(
+            "QPushButton { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #43554b, stop:0.5 #334139,"
+            " stop:1 #2a3530); border: 1px solid #1b2420; border-radius: 15px; padding: 0;"
+            " min-height: 30px; max-height: 30px; min-width: 30px; max-width: 30px; }"
+            "QPushButton:hover { background: #43554b; }")
+        close.setIcon(icons.icon("close", "#eef5f0", 14))
+        close.setIconSize(QSize(13, 13))
         hero.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
 
         # Two columns: Connection and Enhanced Broadcasting | Picture
@@ -108,7 +116,8 @@ class PlaceDialog(CardDialog):
         page.remove_button.clicked.disconnect()
         page.remove_button.clicked.connect(self._remove)
         self.save_button = QPushButton(tt("Save"))
-        self.save_button.setStyleSheet(PRIMARY_PILL)
+        self.save_button.setStyleSheet(PRIMARY_PILL + "QPushButton { font-size: 15px; font-weight: 800;"
+                                       " padding: 9px 30px; border-radius: 19px; }")  # the mockup's big Save
         self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_button.setDefault(True)
         self.save_button.clicked.connect(self._save)
@@ -136,7 +145,7 @@ class PlaceDialog(CardDialog):
             layout.setHorizontalSpacing(12)
             layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for label in form.findChildren(QLabel, "streamLabel"):
-            label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")  # (mockup)
+            label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 500; background: transparent;")  # (mockup)
             label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             label.setFixedWidth(LABEL_W)
             label.setWordWrap(label.sizeHint().width() > LABEL_W)
@@ -162,13 +171,23 @@ class PlaceDialog(CardDialog):
             for i in range(box.count()):
                 box.setStretch(i, 0)
             box.addStretch(1)
+        page.extra_canvas.setFixedWidth(EXTRA_W)  # as long as the mockup's, not across the card
+        for card in (page._connection, page.enhanced_box, page.video_box):  # titles as the mockup: 17 px, heavy
+            head = card.layout().itemAt(0).layout()
+            for i in range(head.count() if head is not None else 0):
+                title = head.itemAt(i).widget()
+                if isinstance(title, QLabel) and title.text():
+                    font = title.font()
+                    font.setPixelSize(17)
+                    font.setWeight(font.Weight.ExtraBold)
+                    title.setFont(font)
         # Remove as the mockup draws it: red words in a red edge, no fill.
         page.remove_button.setStyleSheet(theme.button_style(12, "4px 12px") + (
             f"QPushButton {{ background: transparent; color: {theme.BAD}; border-color: {theme.BAD}; }}"
             f"QPushButton:hover {{ background: {theme.RAISED}; }}"))
         # The heading's words, as the mockup: bright and bold, the name a little smaller.
         for label in (page.enabled_label, page.bandwidth_label):
-            label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 700; background: transparent;")
+            label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; font-size: 14px; background: transparent;")
         font = page.hero.font()
         font.setPixelSize(20)
         font.setWeight(font.Weight.Black)
