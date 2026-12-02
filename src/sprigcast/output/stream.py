@@ -72,6 +72,13 @@ SERVICES: dict[str, Service] = {
     # the site's own numbers weren't found; the limit is then left open (50000) rather than made up.
     "facebook": Service("Facebook", "", 50000, "horizontal",
                         "Server and key: Facebook Live Producer → Go live → Streaming software.", 1920, 60, 6000),
+    # Instagram Live (user 2026-12-02): no open API; a professional account's Live Producer on instagram.com gives an
+    # RTMPS server and a key that are new every time, and the streamer still presses Go live on Instagram. Its
+    # picture is the phone's: 9:16, 720x1280 at 30 fps (Instagram's own advice), so the vertical canvas.
+    "instagram": Service("Instagram", "", 6000, "vertical",
+                         "Server and key: instagram.com → Create → Live → Streaming software (professional "
+                         "accounts). The key is new each time: paste the new one, then press Go live on "
+                         "Instagram too.", 1280, 30, 3500),
     # BEAM and SharePlay: asked for by name (user, 2026-11-20). Their pages could not be read for the menu path,
     # so the line only says the site gives both.
     "beam": Service("BEAM", "", 50000, "horizontal", "Server and key: from your BEAM stream settings.",
