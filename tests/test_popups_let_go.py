@@ -97,14 +97,21 @@ def test_the_settings_warm_up_leaves_nothing_behind(tmp_path, monkeypatch):
     app = QApplication.instance()
 
     def settle():
-        end = time.monotonic() + 2
+        # Each round lets go only once its page is all made: with a fixed 300 ms a slow runner let the first round
+        # go half made, so the second made the rest for the first time and those first-time objects counted as kept.
+        end = time.monotonic() + 15
         while time.monotonic() < end:
             app.processEvents()
-            if not any(isinstance(x, SettingsWindow) and x.isVisible() for x in QApplication.topLevelWidgets()):
+            open_ = [x for x in QApplication.topLevelWidgets() if isinstance(x, SettingsWindow) and x.isVisible()]
+            if not open_:
                 app.processEvents()  # its deleteLater
                 break
+            for x in open_:
+                if x._fill_tab is None and not x._slices:
+                    x.hide()  # what the warm-up's own timer does, once it is all made
+                    x.deleteLater()
 
-    monkeypatch.setattr(type(w), "WARM_SETTINGS_MS", 300)
+    monkeypatch.setattr(type(w), "WARM_SETTINGS_MS", 60_000)
     import threading
 
     from sprigcast.core import warm

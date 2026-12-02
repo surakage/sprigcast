@@ -37,13 +37,16 @@ from sprigcast.app import icons, platform_logos, theme
 from sprigcast.core.lang import tr, tt
 
 SIDE_WIDTH = 360  # Chat beside the canvases, Destinations under it
-BOTTOM_HEIGHT = 300  # the Blooms | Sound | Transitions row under the canvas
+BOTTOM_HEIGHT = 300  # the Blooms | Sound | Destinations row under the canvas
 GAP = 20
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
 # width give up room so the canvases keep theirs. NARROW_UNDER is the stage's width where that starts.
 NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 284
-NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 205, "transitions": 190}
+NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 205}
 NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide screen leaves 1008)
+# Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER, Clip, Screenshot and Virtual Cam show
+# their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
+SMALL_UNDER, SMALL_MIN_WIDTH = 1000, 780
 
 
 class Switch(QCheckBox):
@@ -177,6 +180,14 @@ class BarGroup(QFrame):
         for button, style in self.worded:
             button.setStyleSheet(style + (BAR_TIGHT if tight else ""))
 
+    def set_bare(self, bare: bool) -> None:
+        """A half-screen window (Version 1): the buttons show their icons alone (their tooltips say what each does)."""
+        if bare == getattr(self, "bare", False):
+            return
+        self.bare = bare
+        for button, _style in self.worded:
+            button.setText("" if bare else button.property("word"))
+
     def add(self, text: str, icon_name: str, tip: str, checkable: bool = False) -> QPushButton:
         button = QPushButton(tt(text))
         button.setIcon(icons.icon(icon_name, theme.MUTED, 16))
@@ -190,6 +201,7 @@ class BarGroup(QFrame):
             button.setStyleSheet(style + "QPushButton { padding: 0; }")
         else:
             self.worded.append((button, style))
+            button.setProperty("word", tt(text))
         button.setToolTip(tr(tip))
         button.setCheckable(True)  # the camera and clips show on/off; the view buttons pick one
         if not checkable:
@@ -952,6 +964,16 @@ class LiveSide(QWidget):
         self.camera_note.setText(error)
         self.camera_note.setVisible(bool(error) and not on)
 
+    def set_header_bare(self, bare: bool) -> None:
+        """The header's last saving in a half-screen window (Version 1): Record shows its dot alone (its tooltip
+        says what it does) and Go live gives up a little of its width."""
+        if bare == getattr(self, "_header_bare", False):
+            return
+        self._header_bare = bare
+        self.record.setText("" if bare else tt("Record"))
+        self.record.setMinimumWidth(HEADER_PILL_HEIGHT if bare else 0)
+        self.live.setMinimumWidth(120 if bare else 150)
+
     def set_recording(self, on: bool, paused: bool = False) -> None:
         """The button always says Record: pink means on (and plain again while paused). Pause shows beside it
         while recording."""
@@ -1320,8 +1342,10 @@ class LiveStage(QWidget):
         │ the canvases                         │ │            │
         │ [Both|Horizontal|Vertical] [Clip|…]  │ │            │
         └──────────────────────────────────────┘ └────────────┘
-        [Blooms] [Sound] [Transitions]            [Destinations]
-    """
+        [Blooms (Fade · 0.3 s ▾)] [Sound]          [Destinations]
+
+    Version 1: the transition is the chip in Blooms' title; its settings open from the chip's menu (the old
+    Transitions card is kept, unshown, as their pop-up's home)."""
 
     def __init__(self, side: LiveSide):
         super().__init__()
@@ -1331,7 +1355,7 @@ class LiveStage(QWidget):
         root = self.root_box = QVBoxLayout(self)
         root.setContentsMargins(GAP, 8, GAP, GAP)  # one gap size around and between every card
         root.setSpacing(GAP)
-        self.narrow, self._blooms_wide = False, False
+        self.narrow, self.small, self._blooms_wide = False, False, False
         top = self.top_row = QHBoxLayout()
         top.setSpacing(GAP)
         self.card = StageCard()
@@ -1339,15 +1363,15 @@ class LiveStage(QWidget):
         top.addWidget(self.card, 1)
         top.addWidget(side)  # Chat (and any other Live panels), as tall as the stage
         root.addLayout(top, 1)
-        # Under it all: Blooms | Sound | Transitions | Destinations (as wide as Chat above it).
+        # Under it all: Blooms | Sound | Destinations (as wide as Chat above it).
         self.bottom = QWidget()
         row = QHBoxLayout(self.bottom)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(GAP)
         self.blooms_card, self.transitions_card = side_card(), side_card()
-        self.shares = {self.blooms_card: 5, side.sound_card: 7, self.transitions_card: 3}
+        self.shares = {self.blooms_card: 5, side.sound_card: 7}
         # Each card keeps enough room for its own controls; past that they share by these weights.
-        self.least = {self.blooms_card: 240, side.sound_card: 225, self.transitions_card: 235}
+        self.least = {self.blooms_card: 240, side.sound_card: 225}
         for card, share in self.shares.items():
             card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             card.setMinimumWidth(self.least[card])
@@ -1371,7 +1395,7 @@ class LiveStage(QWidget):
         """Each bottom card's least width, for the layout in use."""
         if self.narrow:
             least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide else "blooms"],
-                     self.side.sound_card: NARROW_LEAST["sound"], self.transitions_card: NARROW_LEAST["transitions"]}
+                     self.side.sound_card: NARROW_LEAST["sound"]}
         else:  # two lists side by side need a little more
             least = {**self.least, self.blooms_card: 360 if self._blooms_wide else 200}
         for card, width in least.items():
@@ -1383,7 +1407,15 @@ class LiveStage(QWidget):
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """As narrow as the narrow layout goes: the window can then be made that small, and set_narrow follows."""
         hint = super().minimumSizeHint()
-        return hint if self.narrow else QSize(min(hint.width(), NARROW_MIN_WIDTH), hint.height())
+        if self.small:
+            return hint
+        return QSize(min(hint.width(), SMALL_MIN_WIDTH), hint.height())
+
+    def set_small(self, small: bool) -> None:
+        if small == self.small:
+            return
+        self.small = small
+        self.side.tools_group.set_bare(small)
 
     def set_narrow(self, narrow: bool) -> None:
         if narrow == self.narrow:
@@ -1417,5 +1449,6 @@ class LiveStage(QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self.set_narrow(self.width() < NARROW_UNDER)
+        self.set_small(self.width() < SMALL_UNDER)
         # About a third of the screen, so a small laptop screen still has a canvas worth looking at.
         self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, int(self.height() * 0.32))))

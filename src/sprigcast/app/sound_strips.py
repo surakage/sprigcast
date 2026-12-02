@@ -427,12 +427,16 @@ class SoundStrips(QFrame):
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Find a sound"))
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedSize(172, 26)  # room for Title Case pills in the 1008-wide narrow layout
+        # Up to 172 wide; down to 110 in a half-screen window (Version 1), so Title Case pills keep their room.
+        self.search.setFixedHeight(26)
+        self.search.setMinimumWidth(110)
+        self.search.setMaximumWidth(172)
+        self.search.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.search.setStyleSheet(f"QLineEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG};"
                                   f" border-radius: 13px; padding: 0px 12px; color: {theme.TEXT}; }}"
                                   f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
         self.search.textChanged.connect(lambda _t: self._filter())
-        find.addWidget(self.search)
+        find.addWidget(self.search, 1)
         self.chips: dict[str, QPushButton] = {}
         for key, text in (("all", "All"), ("here", "This bloom")):
             chip = QPushButton(tt(text))

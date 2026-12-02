@@ -423,3 +423,50 @@ def test_a_narrow_bloom_tile_shows_the_whole_name_on_three_lines_and_is_tall_eno
     tile.resize(two, tile.height())  # wider: two lines again, at the two-line height
     assert tile._lines(tile._text_width()) == ["★ Starting", "Soon"] and tile.height() == BloomTile.TALL
     tile.close()
+
+
+def test_a_half_screen_window_fits_with_nothing_cut_off(app, tmp_path, monkeypatch):
+    """Version 1 (user 2026-12-02): a window snapped to half of a 1920 screen is 960 wide. Live and Build both fit:
+    Clip, Screenshot and Virtual Cam show their icons alone, Build's blooms list narrows, the Transitions card is
+    the chip in Blooms' title, and that title row (Blooms, the chip, Edit) stays inside its card."""
+    from sprigcast.app import build_stage
+
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        for mode in ("live", "build", "live"):
+            w._set_mode(mode)
+            w.resize(944, 1000)  # 960 less a window frame
+            for _ in range(10):
+                app.processEvents()
+            assert w.width() == 944, (mode, w.minimumSizeHint())
+            assert w.mode_bar.sizeHint().width() <= w.width(), (mode, w._header_level)
+        stage, side = w.live_stage, w.live_side
+        assert stage.small and side.clip.text() == "" and not side.clip.icon().isNull()
+        assert not stage.transitions_card.isVisible()
+        card = stage.blooms_card
+        for part in (w.live_panel.transition_chip, w.live_panel.edit_button):
+            right = part.mapTo(card, part.rect().topRight()).x()
+            assert part.isVisible() and right < card.width(), (part.text(), right, card.width())
+        assert w.build_stage.rail_panel.width() == build_stage.SMALL_LEFT
+        w.resize(1440, 860)
+        for _ in range(10):
+            app.processEvents()
+        assert not stage.small and side.clip.text() == "Clip"
+    finally:
+        w.close()
+
+
+def test_the_transition_settings_open_from_the_blooms_chip_on_live(app, tmp_path, monkeypatch):
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("live")
+        app.processEvents()
+        w._show_transitions_panel()
+        app.processEvents()
+        card = w.live_stage.transitions_card
+        assert card.isVisible() and card.isWindow() and w.live_transitions.isVisibleTo(card)
+        card.close()
+    finally:
+        w.close()
