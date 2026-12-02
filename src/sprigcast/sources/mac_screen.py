@@ -36,6 +36,7 @@ EXITS = {2: "waiting for target", 3: REFUSED}
 
 _lock = threading.Lock()
 _listed: dict[bool, tuple[float, dict]] = {}
+_refreshing: set[bool] = set()
 _said: set[str] = set()
 
 
@@ -67,11 +68,68 @@ def _say_once(text: str) -> None:
         log.info("Mac screens: %s", text)
 
 
+def _on_ui_thread() -> bool:
+    return threading.current_thread() is threading.main_thread()
+
+
+def _refresh_later(include_own: bool) -> None:
+    """A new listing on a worker; the next ask gets it."""
+    with _lock:
+        if include_own in _refreshing:
+            return
+        _refreshing.add(include_own)
+
+    def job() -> None:
+        try:
+            listing(include_own, fresh=True)
+        finally:
+            with _lock:
+                _refreshing.discard(include_own)
+
+    threading.Thread(target=job, name="mac-screen-list", daemon=True).start()
+
+
+def _allowed() -> bool:
+    """macOS already lets SprigCast record the screen. Asks nothing: listing before then would bring up the
+    permission question for someone who opened + Add for a camera."""
+    try:
+        import ctypes
+        import ctypes.util
+
+        graphics = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics") or
+                                           "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        graphics.CGPreflightScreenCaptureAccess.restype = ctypes.c_bool
+        return bool(graphics.CGPreflightScreenCaptureAccess())
+    except (OSError, AttributeError):
+        return False
+
+
+def warm() -> None:
+    """List on a worker (+ Add opening), so the Display or Window capture card opens without waiting on the helper."""
+    if not here() or helper_path() is None:
+        return
+    kept = _listed.get(False)
+    if kept is not None and time.monotonic() - kept[0] < LIST_TTL_S:
+        return
+    if kept is None and not _allowed():
+        return
+    _refresh_later(False)
+
+
 def listing(include_own: bool = False, fresh: bool = False) -> dict:
-    """{"displays": [...], "windows": [...]} from the helper, kept LIST_TTL_S. Empty lists when it can't list."""
+    """{"displays": [...], "windows": [...]} from the helper, kept LIST_TTL_S. Empty lists when it can't list.
+
+    On the UI thread a held listing comes back at once, however old, and a new one is made on a worker: the
+    helper's listing held the Display capture card 0.5-1.1 s on the Mac (build 32, row 189)."""
     helper = helper_path()
     if helper is None:
         return {"displays": [], "windows": []}
+    if not fresh and _on_ui_thread():
+        kept = _listed.get(include_own)
+        if kept is not None and kept[1].get("displays"):
+            if time.monotonic() - kept[0] >= LIST_TTL_S:
+                _refresh_later(include_own)
+            return kept[1]
     with _lock:
         kept = _listed.get(include_own)
         if kept is not None and not fresh and time.monotonic() - kept[0] < LIST_TTL_S:

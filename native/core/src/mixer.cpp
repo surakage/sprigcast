@@ -40,6 +40,7 @@ constexpr size_t LEAD = BLOCK;                            // ... and plays once 
 // ran dry about once a second (PC 2026-11-21: the Elgato HD60 X, 30 gaps every 30 s). Each time it runs dry it keeps
 // half a block more ahead, up to four blocks (85 ms); after a calm minute it gives a quarter block back. One that
 // stays well ahead of that for two seconds (a capture whose clock runs fast) drops the extra, so the delay can't build.
+constexpr int DECLICK = RATE / 200;  // 5 ms: a pushed sound eases down where it runs dry, and up where it's back
 constexpr size_t CUSHION_STEP = BLOCK / 2;
 constexpr size_t MAX_CUSHION = BLOCK * 4;
 // What a sound may ask to keep ahead (sc_mixer_source_cushion): a phone's sound, which shows a quarter second late
@@ -318,6 +319,8 @@ struct Source {
     sc_mixer_source_settings settings{};
     std::deque<float> queued;  // pushed samples, interleaved
     bool primed = false;       // a block ahead was queued: plays from it
+    bool eased = false;        // it ran dry: the next pushed block eases up from silence (declick)
+    float last[2] = {0.0f, 0.0f};  // the last pushed frame played, eased down from when it runs dry
     sc_media *media = nullptr; // read straight from the engine's player instead
     int media_asleep = 0;
     std::vector<float> held;   // the delay's samples between blocks
@@ -412,6 +415,35 @@ struct sc_mixer {
         }
     }
 
+    // A pushed sound that runs dry eases down from its last frame over DECLICK frames, and eases up when it comes
+    // back, instead of jumping to silence and back: a phone turned while a game played popped each time (Mac
+    // build 32, row 188), and a capture card's gaps clicked the same way.
+    static void declick(Source &s, float *b, int filled) {
+        if (filled > 0 && s.eased) {
+            const int k = std::min(DECLICK, filled);
+            for (int i = 0; i < k; ++i) {
+                const float g = static_cast<float>(i) / DECLICK;
+                b[2 * i] *= g;
+                b[2 * i + 1] *= g;
+            }
+        }
+        if (filled > 0) {
+            s.last[0] = b[2 * (filled - 1)];
+            s.last[1] = b[2 * (filled - 1) + 1];
+            s.eased = false;
+        }
+        if (filled < BLOCK) {
+            const int k = std::min(DECLICK, BLOCK - filled);
+            for (int i = 0; i < k; ++i) {
+                const float g = 1.0f - static_cast<float>(i) / DECLICK;
+                b[2 * (filled + i)] = s.last[0] * g;
+                b[2 * (filled + i) + 1] = s.last[1] * g;
+            }
+            s.last[0] = s.last[1] = 0.0f;
+            s.eased = true;
+        }
+    }
+
     // One sound's next block into s.block: pushed samples or the player's, then mono, balance and delay.
     void read(Source &s) {
         float *b = s.block.data();
@@ -427,6 +459,7 @@ struct sc_mixer {
                 const size_t have = std::min(s.queued.size(), static_cast<size_t>(BLOCK * 2));
                 std::copy(s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>(have), b);
                 s.queued.erase(s.queued.begin(), s.queued.begin() + static_cast<std::ptrdiff_t>(have));
+                declick(s, b, static_cast<int>(have / 2));
                 if (have < static_cast<size_t>(BLOCK * 2)) {  // ran dry: waits for a block (and its cushion) again
                     s.primed = false;
                     ++s.underruns;

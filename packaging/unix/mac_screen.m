@@ -42,8 +42,10 @@ static SCShareableContent *shareable(BOOL *refused) {
     __block SCShareableContent *got = nil;
     __block NSError *failed = nil;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    // Not only what's on this Space: Safari full screen (its own Space) or on another desktop was missing from
+    // the list (Mac build 32, row 195). Windows off screen are listed only with a title of their own (list()).
     [SCShareableContent getShareableContentExcludingDesktopWindows:YES
-                                               onScreenWindowsOnly:YES
+                                               onScreenWindowsOnly:NO
                                                  completionHandler:^(SCShareableContent *content, NSError *error) {
         got = content;
         failed = error;
@@ -87,6 +89,7 @@ static int list(BOOL own) {
         SCRunningApplication *app = w.owningApplication;
         if (app == nil || (app.processID == parent && !own)) continue;  // SprigCast's own: only with --own
         NSString *title = w.title ?: @"";
+        if (!w.onScreen && (title.length == 0 || app.bundleIdentifier.length == 0)) continue;  // hidden helpers
         if (title.length == 0) title = app.applicationName ?: @"";
         if (title.length == 0) continue;
         [windows addObject:@{@"id": @(w.windowID), @"title": title, @"app": app.applicationName ?: @"",
@@ -238,6 +241,9 @@ static int capture(NSArray<NSString *> *args) {
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         [NSApplication sharedApplication];  // ScreenCaptureKit wants a connection to the window server
+        // ... but no Dock icon of its own: each Window capture leaf added another SprigCast to the Dock (Mac build
+        // 32, row 196).
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         NSMutableArray<NSString *> *args = [NSMutableArray array];
         for (int i = 1; i < argc; ++i) [args addObject:@(argv[i])];
         if (args.count > 0 && [args[0] isEqualToString:@"list"]) return list([args containsObject:@"--own"]);

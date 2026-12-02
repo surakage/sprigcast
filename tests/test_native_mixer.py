@@ -138,13 +138,17 @@ def test_a_pushed_sound_that_runs_dry_is_silent_then_waits_for_a_whole_block(mix
     mixer.push(s, tone(0.5, BLOCK // 2))
     mixer.tick(2)  # plays the block, then runs dry
     blocks = take_all(mixer, tap, 1)
-    assert np.allclose(blocks[0][1], 0.5) and np.allclose(blocks[1][1], 0.0)
+    dry = blocks[1][1][0]
+    assert np.allclose(blocks[0][1], 0.5)
+    # Run dry, it eases down from its last sample over 5 ms instead of jumping to silence (row 188), then is silent
+    assert dry[0, 0] == pytest.approx(0.5) and 0 < dry[120, 0] < 0.5 and np.allclose(dry[240:], 0.0)
     assert mixer.levels(s)[3] == 1
     for _ in range(20):  # never more than 200 ms queued: the oldest goes
         mixer.push(s, tone(0.5))
     play(mixer, {}, 10)
     blocks = take_all(mixer, tap, 1)
-    assert sum(1 for _, data, _ in blocks if np.allclose(data, 0.5)) == 9
+    # (the first after running dry eases up over its first 5 ms)
+    assert sum(1 for _, data, _ in blocks if np.allclose(data[:, 240:], 0.5)) == 9
 
 
 def test_a_sound_arriving_in_uneven_bursts_keeps_a_little_more_ahead(mixer):

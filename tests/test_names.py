@@ -81,3 +81,12 @@ def test_an_odd_size_keeps_its_frame_rate_apart():
     """Ubuntu PC, build 30 (row 148): 1280x800 at 60 read "1280×80060"."""
     assert status_summary("capturing 1280x800 @ 60") == "1280×800 60 fps"
     assert status_summary("capturing 1146x890") == "1146×890"
+
+
+def test_a_mac_window_is_named_after_its_app_not_its_bundle_id():
+    """Row 197 (Mac build 32): a Finder window's leaf was named "Com.apple.finder"."""
+    from sprigcast.app.names import window_name
+
+    assert window_name("Downloads", "com.apple.finder") == "Finder"
+    assert window_name("YouTube", "com.google.Chrome") == "Chrome"
+    assert window_name("x", "chrome.exe") == "Chrome"

@@ -1647,7 +1647,7 @@
  "Preview while live": "Vista previa en directo",
  "Privacy": "Privacidad",
  "Private": "Privado",
- "ProRes is for editing: about 1 GB a minute at 1080p60. It's always recorded as MKV.": "ProRes es para editar: unos 1 GB por minuto a 1080p60. Siempre se graba en MKV.",
+ "ProRes is for editing: about 1 GB a minute at 1080p60. It's recorded as MOV or MKV.": "ProRes es para editar: unos 1 GB por minuto a 1080p60. Se graba en MOV o MKV.",
  "Process priority": "Prioridad del proceso",
  "Processor": "Procesador",
  "Profile": "Perfil",
@@ -2818,5 +2818,8 @@
  "▶ Show": "▶ Mostrar",
  "●  Connected": "●  Conectado",
  "✓ Added": "✓ Añadido",
- "✓ Opened": "✓ Abierto"
+ "✓ Opened": "✓ Abierto",
+ "MOV (Apple's QuickTime: for Final Cut and iMovie, ProRes too)": "MOV (QuickTime de Apple: para Final Cut e iMovie, también ProRes)",
+ "Then delete the MOV": "Luego borrar el MOV",
+ "Copies the MOV into an MP4 in seconds: same video and sound, no quality change": "Copia el MOV a un MP4 en segundos: mismo vídeo y sonido, sin cambio de calidad"
 }

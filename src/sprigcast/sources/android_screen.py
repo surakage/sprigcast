@@ -72,6 +72,7 @@ SOUND_ON_PHONE = "/data/local/tmp/sprigcast-sound.jar"
 SOUND_CLASS = "com.slothbloom.sprigcast.Sound"
 SOUND_START = b"SPRIGCAST-SOUND-START\n"  # the helper's line just before its sound
 SOUND_RATE = 48000
+DECLICK_FRAMES = 240  # 5 ms at 48 kHz: the phone's sound eases down where it runs dry, so it doesn't pop
 SHOW_AFTER_S = 0.25  # each picture (and the sound with it) shows this late, so the pictures the phone sends
 # while it turns, before SprigCast knows (sideways, the phone's own spinning screenshot, the old shape: PC
 # 2026-11-26), are taken back before they ever show
@@ -438,6 +439,8 @@ class AndroidScreenSource(Source):
         self._sound_lock = threading.Lock()
         self._sound: list[np.ndarray] = []
         self._sound_frames = 0
+        self._dry = True  # nothing handed on yet, or it ran dry: the next sound eases up (_declick)
+        self._last = np.zeros(2, dtype=np.float32)
         self._sound_thread: threading.Thread | None = None
         self._sound_proc: subprocess.Popen | None = None
         self._sound_given_up = False
@@ -538,7 +541,26 @@ class AndroidScreenSource(Source):
                 else:
                     self._sound[0] = chunk[take:]
             self._sound_frames -= filled
+            self._declick(out, filled)
         return out
+
+    def _declick(self, out: np.ndarray, filled: int) -> None:
+        """Where the phone's sound runs dry it eases down from its last sample, and where it comes back it eases
+        up, instead of jumping: a phone turned while a game played popped each time, its sound held up a moment
+        as its screen started again (Mac build 32, row 188). With the sound lock held."""
+        ramp = DECLICK_FRAMES
+        if filled and self._dry:
+            k = min(ramp, filled)
+            out[:k] *= np.linspace(0.0, 1.0, ramp, dtype=np.float32)[:k, None]
+        if filled:
+            self._last = out[filled - 1].copy()
+            self._dry = False
+        if filled < len(out):
+            k = min(ramp, len(out) - filled)
+            if np.any(self._last):
+                out[filled:filled + k] = self._last[None, :] * np.linspace(1.0, 0.0, ramp, dtype=np.float32)[:k, None]
+            self._last = np.zeros(2, dtype=np.float32)
+            self._dry = True
 
     # With the engine's mixer the sound's lateness (SHOW_AFTER_S, to stay with the pictures) is kept queued in the
     # engine instead of here: Python held up for a moment (a busy 4 GB PC, 2026-11-27: "ran dry" up to 40 times in

@@ -66,6 +66,31 @@ def test_screens_and_windows_are_listed_main_screen_first(fake, monkeypatch):
     assert len(mac_screen.list_windows(include_own=True)) == 2
 
 
+def test_the_ui_thread_never_waits_on_a_held_listing(fake, monkeypatch):
+    """Row 189: the Display capture card waited 0.5-1.1 s on the helper; a held listing comes back at once."""
+    mac_screen.list_monitors()
+    old = mac_screen._listed[False]
+    mac_screen._listed[False] = (old[0] - 60, old[1])  # well past LIST_TTL_S
+    ran = []
+    monkeypatch.setattr(mac_screen.subprocess, "run", lambda *a, **k: ran.append(a) or pytest.fail("waited"))
+    started = []
+    monkeypatch.setattr(mac_screen, "_refresh_later", lambda own: started.append(own))
+    assert [m.index for m in mac_screen.list_monitors()] == [1, 2]
+    assert started == [False] and not ran
+
+
+def test_warming_asks_nothing_before_the_mac_allows_recording(fake, monkeypatch):
+    monkeypatch.setattr(mac_screen, "here", lambda: True)
+    monkeypatch.setattr(mac_screen, "_allowed", lambda: False)
+    started = []
+    monkeypatch.setattr(mac_screen, "_refresh_later", lambda own: started.append(own))
+    mac_screen.warm()
+    assert started == []
+    monkeypatch.setattr(mac_screen, "_allowed", lambda: True)
+    mac_screen.warm()
+    assert started == [False]
+
+
 def test_pictures_come_through_the_shared_file(fake):
     grab = mac_screen.Capture({"mac_display": 1}, fps=30, cursor=True)
     try:

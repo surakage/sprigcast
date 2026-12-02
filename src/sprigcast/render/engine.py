@@ -251,6 +251,7 @@ class Engine:
         self._sprigs_held: frozenset = frozenset()  # canvases whose new bloom's sprigs weren't drawn this tick
         self._woke = 0  # sources woken this tick (the waking-frame log line)
         self._tick_now = 0.0
+        self._tap_last: dict[int, float] = {}  # id(tap callback) -> when it last took a frame (_tap_due)
         self._clean_scenes: dict[str, tuple] = {}  # canvas id -> (bloom on air, left out, the bloom without them)
         self._stirred = True  # something was asked of the render thread since its last working tick: no rest
         self._busy_at = float("-inf")  # the last tick that did something only Python does
@@ -2251,6 +2252,19 @@ class Engine:
                 log.exception("frame tap for %s failed", target.id)
         return True
 
+    def _tap_due(self, callback, canvas_fps: int, now: float) -> bool:
+        """Whether a tap capped below the canvas's rate (tap_fps) takes this frame. The Mac's virtual camera runs
+        at 30 fps, yet each 60 fps frame was read back for it at 1080p: 13-29 ms a frame on a 2018 MacBook Pro's
+        UHD 630, 1605 frames not drawn in time and "Struggling" at 8% CPU (Mac build 32, rows 192 and 198)."""
+        cap = _tap_fps(callback)
+        if not cap or canvas_fps <= cap:
+            return True
+        last = self._tap_last.get(id(callback), -1.0)
+        if now - last < 1.0 / cap - 0.25 / canvas_fps:  # a quarter frame early still counts: ticks jitter
+            return False
+        self._tap_last[id(callback)] = now
+        return True
+
     def _output_frame(self, compositor, canvas, callback, nv12_size, now: float, made: dict):
         """_frame for one output. An encoder that takes frames on the card (SprigCast's NVENC, see
         render/gpu_share.py) gets a GpuFrame instead, with no read-back; when none can be made this tick it gets
@@ -2996,6 +3010,8 @@ class Engine:
                     self.frames[canvas.id].put(shown)
                 self._mark(f"{canvas.id} preview copy")
             for callback, nv12_size in outputs:
+                if not self._tap_due(callback, canvas.fps, now):
+                    continue
                 frame = self._output_frame(compositor, canvas, callback, nv12_size, now, frames)
                 self._mark(f"{canvas.id} read back")
                 if frame is None:
@@ -3016,6 +3032,11 @@ class Engine:
         if self._grabs:
             self._serve_grabs(compositor, sizes)
             self._mark("snapshots")
+
+
+def _tap_fps(callback) -> int:
+    """The most frames a second a tap takes (its owner's tap_fps), 0 for every frame."""
+    return int(getattr(getattr(callback, "__self__", None), "tap_fps", 0) or 0)
 
 
 def views_step(tapped, part: bool) -> str:

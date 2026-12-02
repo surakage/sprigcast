@@ -121,10 +121,11 @@ def finish_mp4(path: Path, chapters: list[dict] | None = None) -> bool:
         log.warning("not finishing %s as a plain MP4: the drive has no room for a second copy (it plays as it is)",
                     path.name)
         return False
-    temp = path.with_name(f"{path.stem}.finishing.mp4")
+    kind = "mov" if path.suffix.lower() == ".mov" else "mp4"  # a Mac's MOV is finished the same way, as a MOV
+    temp = path.with_name(f"{path.stem}.finishing.{kind}")
     began = time.monotonic()
     try:
-        with av.open(str(path)) as src, av.open(str(temp), "w", format="mp4", options={"movflags": "faststart"}) as dst:
+        with av.open(str(path)) as src, av.open(str(temp), "w", format=kind, options={"movflags": "faststart"}) as dst:
             pairs = {s.index: dst.add_stream_from_template(s) for s in src.streams if s.type in ("video", "audio")}
             for stream in src.streams:
                 title = stream.metadata.get("title")
@@ -148,7 +149,7 @@ def finish_mp4(path: Path, chapters: list[dict] | None = None) -> bool:
 
 def finish_later(paths: list[Path], done=None, chapters: dict | None = None) -> threading.Thread | None:
     """finish_mp4() each MP4 on a background thread (a big file takes a few seconds of disk)."""
-    mp4s = [p for p in paths if p.suffix.lower() == ".mp4"]
+    mp4s = [p for p in paths if p.suffix.lower() in (".mp4", ".mov")]
     if not mp4s:
         return None
 
