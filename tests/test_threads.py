@@ -459,12 +459,15 @@ def test_a_long_wait_says_what_sprigcast_and_the_disks_did_meanwhile(monkeypatch
     """Little CPU and busy disks: the PC was bringing pages back. Lots of CPU: SprigCast's own step was long."""
     from sprigcast.core import pacing
 
+    # A stall watch an earlier test started in this process keeps noting every second: only this test notes here.
+    note_work = pacing.note_work
+    monkeypatch.setattr(pacing, "note_work", lambda *a, **k: None)
     monkeypatch.setattr(pacing, "_work", {"at": float("-inf"), "cpu": 0.0, "disk": None})
     assert pacing.work_meanwhile(5.0) == ""  # nothing noted yet: nothing to compare with
     monkeypatch.setattr(pacing, "_disk_counts", lambda: (1_000_000_000, 50_000_000, 100.0))
     monkeypatch.setattr(pacing.time, "process_time", lambda: 20.0)
-    pacing.note_work(100.0)
-    pacing.note_work(102.0)  # too soon: the first note stays
+    note_work(100.0)
+    note_work(102.0)  # too soon: the first note stays
     assert pacing._work["at"] == 100.0
     said = pacing.work_meanwhile(112.0, cpu=20.4, disk=(1_212_000_000, 53_000_000, 111.0))
     assert said == ("; in the 12 s before, SprigCast used 0.4 s of CPU; the disks read 212 MB, wrote 3 MB and were "
@@ -472,7 +475,7 @@ def test_a_long_wait_says_what_sprigcast_and_the_disks_did_meanwhile(monkeypatch
     assert pacing.work_meanwhile(112.0, cpu=20.4, disk=None).startswith("; in the 12 s before")
     # A wait of the window's own that began before the newest note is compared with the note before it ("in the
     # 0 s before" for a 4 s wait, 2026-11-28).
-    pacing.note_work(111.0)
+    note_work(111.0)
     assert pacing.work_meanwhile(112.0, cpu=20.4, since=108.0).startswith("; in the 12 s before")
     assert pacing.work_meanwhile(112.0, cpu=20.4, since=111.5).startswith("; in the 1 s before")
 
