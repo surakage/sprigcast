@@ -326,3 +326,20 @@ def shrink_after_start(screen, environ=None, platform: str | None = None) -> str
         return None
     env["QT_SCALE_FACTOR"] = f"{factor:g}"
     return env["QT_SCALE_FACTOR"]
+
+
+def usable_threads() -> int:
+    """The CPU threads SprigCast may run on: fewer than the PC has when it was started pinned to some (start
+    /affinity, taskset, a container's limit). Optimize planned for all 4 of a runner pinned to 2 (Dew row 182)."""
+    import os
+
+    try:
+        return max(1, len(os.sched_getaffinity(0)))  # Linux
+    except (AttributeError, OSError):
+        pass
+    try:
+        import psutil
+
+        return max(1, len(psutil.Process().cpu_affinity()))  # Windows
+    except Exception:  # noqa: BLE001 (no psutil, or a Mac: no affinity there)
+        return os.cpu_count() or 1

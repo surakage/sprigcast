@@ -14,3 +14,13 @@ def test_each_system_gets_its_own_fonts():
         named = {*system_fonts.sans(platform), system_fonts.mono(platform), *system_fonts.symbols(platform),
                  *system_fonts.choices(platform)}
         assert not named & windows_only, platform  # a Mac asked for Consolas searched every font it has
+
+
+def test_usable_threads_follow_the_cpus_the_app_is_pinned_to(monkeypatch):
+    """Row 182: Optimize counted all 4 threads of a PC SprigCast was pinned to 2 of."""
+    import os
+
+    from sprigcast.core import systems
+
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1}, raising=False)
+    assert systems.usable_threads() == 2

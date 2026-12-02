@@ -229,6 +229,17 @@ class OffThread(logging.Handler):
 
         atexit.register(self.close)  # what's queued reaches the file as SprigCast ends
 
+    def handle(self, record: logging.LogRecord):
+        """As logging.Handler.handle, without its lock: emit() only copies the line and queues it, and the queue
+        is safe across threads. With the lock, the window waited 2,774 ms on it in _start_recording while another
+        thread was inside emit() (Windows runner, build 32, Dew row 183)."""
+        rv = self.filter(record)
+        if isinstance(rv, logging.LogRecord):
+            record = rv
+        if rv:
+            self.emit(record)
+        return rv
+
     def emit(self, record: logging.LogRecord) -> None:
         try:
             import copy

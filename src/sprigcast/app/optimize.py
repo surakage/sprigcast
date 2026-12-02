@@ -170,9 +170,9 @@ def _cpu_name() -> str:
 
 
 def _check_cpu(p: PcProfile) -> str:
-    import os
+    from sprigcast.core import systems
 
-    p.threads = os.cpu_count() or 1
+    p.threads = systems.usable_threads()
     p.cpu_name = _cpu_name()
     threads = f"{p.threads} thread{'s' if p.threads != 1 else ''}"
     return f"{p.cpu_name}, {threads}" if p.cpu_name else threads
