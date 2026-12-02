@@ -1072,8 +1072,13 @@ class MainWindow(QMainWindow):
         self.inside_empty = EmptyState(tr("Nothing here yet. Add a camera, screen, text or sprig."), tr("+ Add something"),
                                        lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8)
         self.inside_empty.hide()
+        # Stretches around the empty note: with the list hidden nothing else took the spare height, so it was
+        # shared out and the Leaves title sat a third of the way down the card (user's Mac, 2026-12-02). They
+        # take nothing while the list (stretch 1) shows.
+        self.build_stage.left.addStretch(0)
         self.build_stage.left.addWidget(self.inside_empty)
         self.build_stage.left.addWidget(self.panels.cards["build"], 1)  # panels you choose for Build
+        self.build_stage.left.addStretch(0)
 
     def _fill_bloom_add_menu(self, menu: QMenu, parts: list[Scene]) -> None:
         """+ Add in a bloom: its sprigs, by folder, and New sprig. Sources are added inside a sprig."""
