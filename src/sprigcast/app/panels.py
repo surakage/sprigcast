@@ -38,7 +38,7 @@ MODES = ("live", "build")
 WHERE = {"live": "Live: right column", "build": "Build: left rail"}
 
 TAB_STYLE = (
-    f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: none; border-radius: 12px;"
+    f"QPushButton {{ background: transparent; color: {theme.SEG_TEXT}; border: none; border-radius: 12px;"
     f" padding: 5px 12px; font-weight: 600; }}"
     f"QPushButton:hover {{ color: {theme.TEXT}; background: {theme.RAISED}; }}"
     f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"

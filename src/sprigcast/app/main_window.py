@@ -2940,7 +2940,7 @@ class MainWindow(QMainWindow):
             # (V1 mockup ".seg": a sunken strip with an edge; the picked one wears the picked green, so it is seen.)
             f"#modePills {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
             f"#modePills QToolButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 17px;"
-            f" color: {theme.MUTED}; background: transparent; font-weight: 600; }}"
+            f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
             f"#modePills QToolButton:hover {{ color: {theme.TEXT}; }}"
             f"#modePills QToolButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
             f" border-color: {theme.SELECT_EDGE if theme.mode_in_use == 'light' else theme.SELECT_BG}; font-weight: 700; }}"

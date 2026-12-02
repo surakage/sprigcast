@@ -541,6 +541,9 @@ PRIMARY_STYLE = (  # the one big "do it" button on a panel, such as Go
     f" border: 1px solid {shade(ACCENT, -0.25)}; }}"
     f"QPushButton:enabled:hover {{ background: {raised(ACCENT_HOVER, 0.10, -0.05)}; border-color: {shade(ACCENT, -0.25)}; }}"
 )
+# The unpicked words of a pick-one switch (Live | Build, Both | Horizontal | Vertical, a card's tabs): soft in Dark;
+# in Light the label ink, or they melt into the pale strip (user 2026-12-02: "these text should be darker").
+SEG_TEXT = LABEL if mode_in_use == "light" else MUTED
 GO_FILL, GO_FILL_HOVER, GO_RIM = raised(ACCENT, 0.12, -0.06), raised(ACCENT_HOVER, 0.10, -0.05), shade(ACCENT, -0.25)
 LIVE_FILL, LIVE_FILL_HOVER = raised(LIVE, 0.10, -0.06), raised(LIVE_HOVER, 0.08, -0.05)
 # (Every "go" and on-air button is raised like the rest: these replace the flat ones defined above the helpers.)

@@ -152,7 +152,7 @@ TILE_SIZE = 22  # a tool's colored icon tile in the bar (icons.tile_icon)
 BAR_BUTTON_STYLE = (
     # The height lives here: the app's QPushButton min-height would otherwise win over setFixedHeight,
     # squash the pills to 18 px and turn their round ends square.
-    f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: none; border-radius: 13px;"
+    f"QPushButton {{ background: transparent; color: {theme.SEG_TEXT}; border: none; border-radius: 13px;"
     f" padding: 0 18px; font-weight: 700; min-height: {BAR_HEIGHT}px; max-height: {BAR_HEIGHT}px; }}"
     f"QPushButton:hover {{ background: {theme.RAISED}; color: {theme.TEXT}; }}"
     f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
