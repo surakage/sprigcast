@@ -45,7 +45,7 @@ BADGE_QUIET = "#222c27"
 SUN = "#f2cf63"
 MOON = "#dfeee6"
 
-FAMILIES = ["Nunito", "Segoe UI Variable Display", "Segoe UI", "Inter", "Arial"]
+FAMILIES = list(style.OWN_FONT)  # Nunito, then this system's own (core/system_fonts.py)
 LOOK_BASE = {"text_color": TEXT, "card_color": CARD, "accent_color": ACCENT, "corners": "leaf"}
 PLAIN = style.resolve({}, LOOK_BASE)
 SMALL_PARTS = ("label", "date", "line")  # what "hide:" calls the small words

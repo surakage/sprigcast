@@ -28,17 +28,19 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Iterable
 
+from sprigcast.core import system_fonts
+
 CORNERS = (("round", "Round"), ("leaf", "Leaf"), ("square", "Square"))
 CORNER_NAMES = {key for key, _ in CORNERS}
-FONTS = ("Nunito", "Arial", "Bahnschrift", "Calibri", "Cascadia Code", "Comic Sans MS", "Consolas", "Georgia",
-         "Impact", "Segoe Print", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana")
+
+FONTS = ("Nunito", *system_fonts.choices())  # the Font box's short list: this system's own fonts
 # Font names to Windows font files, for plugins that draw with Pillow (the chat box) rather than Qt.
 FONT_FILES = {"arial": "arial.ttf", "bahnschrift": "bahnschrift.ttf", "calibri": "calibri.ttf",
               "cascadia code": "CascadiaCode.ttf", "comic sans ms": "comic.ttf", "consolas": "consola.ttf",
               "georgia": "georgia.ttf", "impact": "impact.ttf", "nunito": "", "segoe print": "segoepr.ttf",
               "segoe ui": "segoeui.ttf", "tahoma": "tahoma.ttf", "times new roman": "times.ttf",
               "trebuchet ms": "trebuc.ttf", "verdana": "verdana.ttf"}
-OWN_FONT = ["Nunito", "Segoe UI Variable Display", "Segoe UI", "Inter", "Arial"]  # SprigCast's, in order
+OWN_FONT = ["Nunito", *system_fonts.sans()]  # SprigCast's, then this system's own (core/system_fonts.py)
 
 # The keys that go on the Style tab of a plugin's settings (show_* ones too).
 STYLE_KEYS = ("text_color", "card_color", "accent_color", "bubble_color", "background_color", "outline_color",

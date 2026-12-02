@@ -74,7 +74,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 * {{ box-sizing: border-box; }}
 body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
   background: radial-gradient(1200px 600px at 50% -10%, #16261e 0%, #0e1311 60%) #0e1311;
-  color: #e6ede8; font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }}
+  color: #e6ede8; font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, "Helvetica Neue", "Noto Sans", system-ui, sans-serif; }}
 .card {{ width: 100%; max-width: 420px; background: #151c19; border: 1px solid #1f2825; border-radius: 22px;
   padding: 36px 32px 30px; text-align: center; box-shadow: 0 24px 60px rgba(0, 0, 0, .45); }}
 .brand {{ display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 28px;

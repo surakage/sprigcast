@@ -250,6 +250,16 @@ def needs_update() -> bool:
 _looked = False
 
 
+def installed_known() -> bool:
+    """Whether installed() answers at once. On a Mac the first answer runs a helper (1.7 s on the user's 2018
+    MacBook Pro, Dew row 172): look_ahead asks it on a worker, and callers on the window's thread wait for it."""
+    if not on_mac():
+        return True
+    from sprigcast.output import mac_camera
+
+    return not mac_camera.bundled() or mac_camera.known()
+
+
 def look_ahead() -> None:
     """Compare the DLLs on a worker (once, at start), so the camera window opens without reading them."""
     global _looked

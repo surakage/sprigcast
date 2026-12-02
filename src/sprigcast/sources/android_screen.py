@@ -54,6 +54,7 @@ TURN_CHECK_S = 0.7  # how often the phone's turn is looked at while recording
 WATCH_EVERY_S = 0.2  # how often the phone itself looks at its turn, sending each answer down one adb shell
 WATCH_FRESH_S = 1.0  # the watcher's answer older than this (it stopped): looked at the old way
 WATCH_MARK = "SPRIGCAST-LOOK"
+FIRST_PICTURE_S = 6.0  # a new recording sends its first picture at once: none this long and it is started again
 HOLD_MOST_S = 3.0  # a turned phone's last good picture stays at most this long while the next recording starts
 BOXED = 0.3  # dark this far in from both ends of the long side: the other shape boxed inside this one
 _TURN_WORDS = "'SurfaceOrientation|orientation=|mCurrentRotation|mRotation='"  # grep on the phone: a short answer
@@ -851,6 +852,19 @@ class AndroidScreenSource(Source):
                 self._look_now.clear()
                 if self._engine is not None:
                     self._engine_look(mine)
+                if self._current < mine and time.monotonic() - began > FIRST_PICTURE_S and not self._stop.is_set():
+                    # The phone took the recording but never sent a picture: after nine turns in 18 s the leaf
+                    # froze on its last picture with nothing in the log (user's Mac, Dew row 169). Said, then
+                    # started again.
+                    log.info("%s: no picture from the phone in %.0f s, starting its screen again", self.id,
+                             FIRST_PICTURE_S)
+                    with self._lock:
+                        proc = self._procs.get(mine)
+                    if proc is not None:
+                        _end(proc)
+                    failed += 1
+                    self._stop.wait(min(RETRY_S * 2 ** min(failed, 4), 30.0))
+                    break
                 watched = self._watched
                 fresh = watched is not None and time.monotonic() - watched[1] < WATCH_FRESH_S
                 if fresh and watched[0] != turned and not self._stop.is_set():

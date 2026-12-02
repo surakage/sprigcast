@@ -173,7 +173,7 @@ class WebPageDialog(CardDialog):
         self.css.setFixedHeight(96)
         self.css.setStyleSheet(f"QPlainTextEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG};"
                                f" border-radius: 14px; padding: 8px; color: {theme.TEXT};"
-                               " font-family: Consolas, 'Cascadia Mono', monospace; }")
+                               f" {theme.MONO_CSS} }}")
         self.body.addWidget(self.css_toggle)
         self.body.addWidget(self.css)
         self._show_css(self.css.toPlainText().strip() not in ("", DEFAULT_CSS))
