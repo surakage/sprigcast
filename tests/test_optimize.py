@@ -682,3 +682,20 @@ def test_optimize_checks_and_sets_in_one_click(monkeypatch):
     assert w.done_title.text().startswith(optimize.STAGE_NAME[w.plan.quality])
     w.reject()  # closing the done page keeps what it set
     assert w.result() == QDialog.DialogCode.Accepted
+
+
+def test_a_pc_that_draws_on_its_cpu_keeps_room_for_drawing():
+    """Ubuntu virtual PC, build 31 (Dew row 167): 720p30 on x264 left the encoder behind within a second at
+    "95% PC room used", as the speed test times the encode alone while the CPU draws every picture too."""
+    gpu = optimize.PcProfile(threads=8, memory_gb=16.0, codec="libx264", x264_ms_720=4.0)
+    cpu = optimize.PcProfile(threads=8, memory_gb=16.0, codec="libx264", x264_ms_720=4.0,
+                             extra={"renderer": "llvmpipe (LLVM 17.0.6, 256 bits)"})
+    assert optimize.software_drawn(cpu) and not optimize.software_drawn(gpu)
+    assert optimize._px(optimize.pc_target(cpu).step) < optimize._px(optimize.pc_target(gpu).step)
+
+
+def test_the_x264_speed_test_keeps_its_slower_half(monkeypatch):
+    """One reading swung from 18.7 to 7.9 ms two minutes apart (Dew row 166): the slower of two halves is kept."""
+    ticks = iter([0.0, 0.2, 1.0, 1.8])  # 200 ms, then 800 ms, for 20 frames each
+    monkeypatch.setattr(optimize.time, "perf_counter", lambda: next(ticks))
+    assert optimize.x264_speed(frames=40) == 40.0

@@ -242,12 +242,19 @@ def x264_speed(frames: int = 40, width: int = 1280, height: int = 720) -> float 
                              format="yuv420p") for i in range(8)]
         for i in range(5):  # warm up: the first frames pay for setting up threads
             ctx.encode(pictures[i % 8])
-        start = time.perf_counter()
-        for i in range(frames):
-            pictures[i % 8].pts = i + 5
-            ctx.encode(pictures[i % 8])
+        # Two halves, the slower one kept: one reading swung from 18.7 to 7.9 ms two minutes apart (start-up
+        # work beside it on a 4 thread virtual PC, Dew row 166). Planning on the slower is the safe side.
+        half, passes, n = max(1, frames // 2), [], 5
+        for _ in range(2):
+            start = time.perf_counter()
+            for _ in range(half):
+                pictures[n % 8].pts = n
+                ctx.encode(pictures[n % 8])
+                n += 1
+            passes.append((time.perf_counter() - start) * 1000 / half)
         ctx.encode(None)
-        return (time.perf_counter() - start) * 1000 / frames
+        log.info("x264 speed test: %s ms a 720p frame", " / ".join(f"{ms:.1f}" for ms in passes))
+        return max(passes)
     except Exception as exc:
         log.info("x264 speed test failed: %s", exc)
         return None
@@ -552,6 +559,18 @@ def target(p: PcProfile, encodes: int = 1) -> Target:
     return Target(tuple(chosen), t.preset, t.light) if chosen else t
 
 
+SOFTWARE_DRAWING_SHARE = 0.5  # of the x264 budget left when the CPU also draws every picture (no graphics driver)
+
+
+def software_drawn(p: PcProfile) -> bool:
+    from sprigcast.app import lowend
+
+    try:
+        return bool(lowend.software_drawing(p.facts.renderer))
+    except Exception:  # noqa: BLE001  (a profile without facts: a test, a tool)
+        return False
+
+
 def pc_target(p: PcProfile, encodes: int = 1) -> Target:
     """What one PC can carry for `encodes` encodes at once (streams plus recordings)."""
     from sprigcast.app.lowend import BARE_PRESET, CPU_PRESET, LIGHT_PRESET
@@ -563,6 +582,10 @@ def pc_target(p: PcProfile, encodes: int = 1) -> Target:
     if p.x264_ms_720 is None:
         return Target((720, 30), CPU_PRESET, True)
     budget = CPU_BUDGET_WEAK if weak else CPU_BUDGET
+    if software_drawn(p):
+        # The CPU draws the picture too: the speed test times the encode alone, and 720p30 picked from it left
+        # the encoder behind within a second at "95% PC room used" (Ubuntu virtual PC, Dew row 167).
+        budget *= SOFTWARE_DRAWING_SHARE
     small = p.threads <= 4 or 0 < p.memory_gb < 9 or p.older
     preset = CPU_PRESET if weak else "p3"  # superfast or veryfast
     speed = p.x264_ms_720 * (0.7 if weak else 1.0)  # superfast is about a third less work than veryfast
@@ -1030,7 +1053,8 @@ def room(p: PcProfile, c: SceneCollection, step: tuple[int, int]) -> tuple[int, 
     else:
         weak = bool(p.weak_reasons)
         ms = (p.x264_ms_720 or 12.0) * (0.7 if weak else 1.0)
-        pc = sum(_cpu_cost(ms, s) for s in steps) / (CPU_BUDGET_WEAK if weak else CPU_BUDGET)
+        share = SOFTWARE_DRAWING_SHARE if software_drawn(p) else 1.0
+        pc = sum(_cpu_cost(ms, s) for s in steps) / ((CPU_BUDGET_WEAK if weak else CPU_BUDGET) * share)
     upload = None
     usable = usable_upload(p)
     if usable and p.wants_stream:
