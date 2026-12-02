@@ -711,3 +711,13 @@ def test_a_light_pc_fits_its_recordings_even_when_set_up_for_streaming():
     optimize.plan(p, c).apply()
     assert c.recording.short_side is not None and c.recording.short_side <= 720
     assert c.recording.bitrate_kbps <= 8000 and c.recording.encoder.x264_preset != "veryfast"
+
+
+def test_a_720p_canvas_streams_twitch_at_4500_not_6000():
+    """Row 191 (Mac build 32): on a 1280x720 canvas Twitch got 720p60 at 6000 kbps, its 1080p number."""
+    c = _collection()
+    c.canvases[0].width, c.canvases[0].height = 1280, 720
+    p = optimize.PcProfile(**STRONG, upload_kbps=40000)
+    optimize.plan(p, c).apply()
+    tw = c.outputs[0]
+    assert (tw.fps, tw.bitrate_kbps) == (60, 4500)

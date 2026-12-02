@@ -1116,6 +1116,10 @@ class MainWindow(QMainWindow):
         The device lists are read when their submenu opens, so opening + Add stays instant."""
         menu = self.add_source_menu
         menu.clear()
+        if systems.is_mac():  # screens listed on a worker now, not when the Display capture card opens (row 189)
+            from sprigcast.sources import mac_screen
+
+            mac_screen.warm()
         scene = self._scene()
         parts = [p for p in self.collection.parts() if scene is None or not self.collection.contains(p, scene.id)]
         if scene is not None and scene.kind == "show":  # blooms hold sprigs only
@@ -9397,9 +9401,10 @@ class MainWindow(QMainWindow):
         accepted = modal(wizard) == QDialog.DialogCode.Accepted
         plan = getattr(wizard, "plan", None)
         height, fps_q = getattr(plan, "quality", (0, 0))
-        log.info("optimize: %s; quality %dp%d, %d change(s) ticked",
-                 "applied" if accepted and wizard.chosen else "closed without changes",
-                 height, fps_q, len(wizard.chosen) if accepted else 0)
+        log.info("optimize: %s; the PC carries up to %dp%d (canvases %s), %d change(s) ticked",
+                 "applied" if accepted and wizard.chosen else "closed without changes", height, fps_q,
+                 ", ".join(f"{cv.id} {cv.width}x{cv.height}" for cv in self.collection.canvases if cv.enabled),
+                 len(wizard.chosen) if accepted else 0)
         if not accepted or not wizard.chosen:
             return False
         fps = wizard.plan.apply(wizard.chosen)

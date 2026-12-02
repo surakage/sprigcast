@@ -462,6 +462,9 @@ class VirtualCamera:
 
     def __init__(self, engine, canvases, open_block=open_block, clock=now_ms, choice=lambda: "auto",
                  scenes=lambda: []):
+        # The Mac's SprigCast Camera runs at 30 fps (packaging/unix/mac_camera_extension.m): the engine reads back
+        # no more frames for it than that (engine._tap_due, Mac build 32 row 192).
+        self.tap_fps = 30 if on_mac() else 0
         self.engine = engine
         self.canvases = canvases  # callable: the collection's canvases (id, width, height, enabled)
         # callable: what to show: "auto" (the canvas shaped like the app's request), "canvas:<id>",

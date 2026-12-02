@@ -1016,8 +1016,11 @@ def _plan_streams(p: PcProfile, c: SceneCollection, t: Target, budget: float) ->
         service = SERVICES.get(o.service or "custom", SERVICES["custom"])
         step = _best_step(t, service, canvas, budget)
         ideal = STEP_KBPS[step]
-        if step == _best_step(optimize_top, service, canvas, float("inf")):
-            ideal = max(ideal, service.kbps)  # the service's own best: its usual bitrate (YouTube 9000)
+        if step == _best_step(optimize_top, service, canvas, float("inf")) and \
+                step[0] >= service.long_side * 9 // 16:
+            # the service's own best at its full size: its usual bitrate (YouTube 9000). A 720p canvas keeps
+            # 720p60's 4500: Twitch got 6000 there on the Mac (build 32, row 191).
+            ideal = max(ideal, service.kbps)
         kbps = max(800, int(min(ideal, budget, service.max_kbps) // 100 * 100))
         out.append((o, step, kbps))
     shared: dict[tuple, int] = {}

@@ -62,6 +62,8 @@ def sound_name_is_ours(name: str, kind: str, device: str) -> bool:
 def window_name(title: str, process: str = "") -> str:
     """A window is named after its app ('chrome.exe' -> 'Chrome'), else the last part of its title."""
     app = re.sub(r"\.exe$", "", (process or "").rsplit("\\", 1)[-1].rsplit("/", 1)[-1], flags=re.IGNORECASE)
+    if re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+){2,}", app):  # a Mac's bundle id: com.apple.finder -> Finder
+        app = app.rsplit(".", 1)[-1]  # (a leaf was named "Com.apple.finder", Mac build 32, row 197)
     if app:
         return app[:1].upper() + app[1:] if app.islower() else app
     part = (title or "").rsplit(" - ", 1)[-1].strip()
