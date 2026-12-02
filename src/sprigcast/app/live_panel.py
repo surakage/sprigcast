@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import (
     QColor,
     QDrag,
@@ -204,12 +204,34 @@ class BloomTile(QPushButton):
 
     NARROW = 112  # a wrapping tile under this width gives the name the room at its edges
 
+    ROOMY = 150  # from this width a row shows its number on the left and a small picture (Version 1)
+    NUMBER_W, PIC_W, PIC_H = 22, 30, 20
+
+    def _roomy(self) -> bool:
+        return self.width() >= self.ROOMY
+
+    def _number_w(self) -> int:
+        """The number's column: 22 px for 1-9, wider for a hotkey such as Ctrl+F1 (never more than 80)."""
+        if not self.key:
+            return 0
+        if getattr(self, "_number_for", None) != self.key:
+            self._number_for = self.key
+            self._number_w_now = min(80, max(self.NUMBER_W, QFontMetrics(self._small_font()).horizontalAdvance(self.key) + 10))
+        return self._number_w_now
+
+    def _pic_left(self) -> float:
+        return 12 + self._number_w()
+
     def _text_left(self) -> float:
+        if self._roomy():
+            return self._pic_left() + self.PIC_W + 10
         return 28 if self.wrap and self.width() < self.NARROW else 32
 
     def _text_width(self) -> float:
         """Room for the name. A narrow wrapping tile (two shapes side by side on a 1024 x 768 screen) keeps less
         air at its ends: "Gameplay" behind an emoji was cut to "Gamepl…" there (sim PC row 69, 2026-11-28)."""
+        if self._roomy():
+            return self.width() - self._text_left() - 14
         edges = 36 if self.wrap and self.width() < self.NARROW else 46
         return self.width() - edges - self._key_width()
 
@@ -234,13 +256,29 @@ class BloomTile(QPushButton):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         text = QFontMetrics(self.font()).horizontalAdvance(self.text())
-        return QSize(min(240, text + 50 + self._key_width()), self.HEIGHT)
+        return QSize(min(240, text + 50 + self._key_width() + self.PIC_W), self.HEIGHT)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(60, self.HEIGHT)
 
     def set_thumb(self, image: QImage | None) -> None:
         self.thumb = image
+        self._small_pic = None  # made again, once, at its next paint
+        if self._roomy() and self.isVisible():
+            self.update()
+
+    def _pic(self, ratio: float) -> QImage | None:
+        """The bloom's last picture at the row's little size, scaled once per new picture (not on every paint)."""
+        if self.thumb is None or self.thumb.isNull():
+            return None
+        small = getattr(self, "_small_pic", None)
+        if small is None or small.devicePixelRatio() != ratio:
+            small = self.thumb.scaled(round(self.PIC_W * ratio), round(self.PIC_H * ratio),
+                                      Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                      Qt.TransformationMode.SmoothTransformation)
+            small.setDevicePixelRatio(ratio)
+            self._small_pic = small
+        return small
 
     def set_key(self, key: str) -> None:
         self.key = key
@@ -248,7 +286,7 @@ class BloomTile(QPushButton):
         self.update()
 
     def _key_width(self) -> int:
-        if not self.key or 0 < self.width() < 150:
+        if not self.key or 0 < self.width() < 150 or self._roomy():  # (a roomy row shows it on the left)
             return 0  # a narrow tile gives its name the room: the key still works, and its tooltip says it
         if getattr(self, "_key_for", None) != self.key:  # measured once per key (it was on every paint)
             small = QFont(self.font())
@@ -266,6 +304,7 @@ class BloomTile(QPushButton):
     def changeEvent(self, event) -> None:  # noqa: N802
         if event.type() == event.Type.FontChange:
             self._key_for = self._shown_for = self._small = self._look = self._font_for = None  # measured again
+            self._number_for = None
         super().changeEvent(event)
 
     def _shown_text(self, width: float) -> str:
@@ -305,8 +344,9 @@ class BloomTile(QPushButton):
         ratio = self.devicePixelRatioF()
         enabled = self.isEnabled()
         hover = enabled and self.underMouse()
+        pic = self.thumb.cacheKey() if self._roomy() and self.thumb is not None else 0
         look = (self.width(), self.height(), ratio, hover, self.isChecked(), enabled, self.text(), self.key,
-                self.colour, self.wrap, theme.looks_applied)
+                self.colour, self.wrap, theme.looks_applied, pic)
         if getattr(self, "_look", None) != look:
             picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             picture.setDevicePixelRatio(ratio)
@@ -321,7 +361,8 @@ class BloomTile(QPushButton):
         p = QPainter(device)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         outer = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        radius = min(outer.height(), self.HEIGHT - 2) / 2  # a two-line tile keeps the pill's round ends
+        # A roomy row is a soft rounded box (the Version 1 list); a narrow tile keeps the pill's round ends.
+        radius = 10 if self._roomy() else min(outer.height(), self.HEIGHT - 2) / 2
         theme.paint_button(p, outer, radius, hover)
         p.setPen(Qt.PenStyle.NoPen)
         on_air = self.isChecked()
@@ -329,7 +370,35 @@ class BloomTile(QPushButton):
         if not on_air and self.colour:
             dot = dot.lighter(260)  # folder colours arrive darkened for the old picture tiles
         p.setBrush(dot)
-        p.drawEllipse(QRectF(16, outer.center().y() - 4, 8, 8))
+        if self._roomy():  # Version 1: its number, then a little picture of it (its folder colour until it has one)
+            if self.key:
+                p.save()
+                p.setPen(QColor(theme.MUTED))
+                p.setFont(self._small_font())
+                p.drawText(QRectF(10, 0, self._number_w(), self.height()), Qt.AlignmentFlag.AlignCenter,
+                           QFontMetrics(self._small_font()).elidedText(self.key, Qt.TextElideMode.ElideRight, self._number_w()))
+                p.restore()
+            box = QRectF(self._pic_left(), outer.center().y() - self.PIC_H / 2, self.PIC_W, self.PIC_H)
+            pic = self._pic(device.devicePixelRatio())
+            clip = QPainterPath()
+            clip.addRoundedRect(box, 4, 4)
+            if pic is not None:
+                p.save()
+                p.setClipPath(clip)
+                p.drawImage(box.topLeft() + QPointF((box.width() - pic.width() / pic.devicePixelRatio()) / 2,
+                                                    (box.height() - pic.height() / pic.devicePixelRatio()) / 2), pic)
+                p.restore()
+            else:
+                shade = QColor(self.colour).lighter(160) if self.colour else QColor(theme.STAGE_EMPTY)
+                p.setBrush(shade)
+                p.drawPath(clip)
+            if on_air:
+                p.setPen(QPen(QColor(theme.LIVE), 1.5))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(clip)
+                p.setPen(Qt.PenStyle.NoPen)
+        else:
+            p.drawEllipse(QRectF(16, outer.center().y() - 4, 8, 8))
         p.setPen(QColor(theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
         p.setFont(self.font())
         key_w = self._key_width()

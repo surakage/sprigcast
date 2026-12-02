@@ -379,15 +379,10 @@ def tile_for_white(color: str) -> str:
     return ink_on(color, "#ffffff", INK_TILE)
 
 
-# Icon style B (Version 1): the Live screen's tools carry a small colored tile under a white icon (icons.tile_icon).
-# Each tool keeps its own hue, the same in every theme (deepened in Light by tile_for_white).
-TOOL_TILES = {
-    "clip": "#8b5cf6",  # violet
-    "screenshot": "#3b82f6",  # blue
-    "camera": "#14b8a6",  # teal
-    "edit": "#64748b",  # slate: a quiet tool
-    "add": "#22c55e",  # green: add
-}
+# Icon style B (Version 1): the Live screen's tools carry the icon pack's colored tile (icons.tile_icon, icon_pack.TILE).
+# The same in every theme: icons never change between Dark and Light.
+TOOL_TILES = {"clip": "violet", "screenshot": "blue", "camera": "teal", "edit": "slate", "add": "green",
+              "record": "amber"}
 
 
 def edit_icon(button) -> None:

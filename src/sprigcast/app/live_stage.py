@@ -732,7 +732,7 @@ class LiveSide(QWidget):
         head.setSpacing(12)
         self.garden = GardenCheck()  # the status pill: the window places it in the middle of the top bar
         self.record = pill("Record", HEADER_RECORD_STYLE)
-        self.record.setIcon(_dot_icon(theme.MUTED))
+        self._record_icon(on=False, lit=False)
         self.record.setToolTip(tr("Record the canvases ticked in Controls, to your recordings folder"))
         self.record.clicked.connect(on_record)
         head.addWidget(self.record)
@@ -807,7 +807,7 @@ class LiveSide(QWidget):
         top.addWidget(heading(tr("Destinations")), 1)
         # Version 1: an icon-only Add, last in the row (Details, Edit, +), its plus on a green tile.
         self.add_place = QPushButton()
-        self.add_place.setIcon(icons.tile_icon("plus", theme.TOOL_TILES["add"], 18))
+        self.add_place.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 18))
         self.add_place.setIconSize(QSize(18, 18))
         self.add_place.setStyleSheet(theme.LINK_STYLE + "QPushButton { padding: 4px 5px; }")
         self.add_place.setAccessibleName(tr("Add"))
@@ -985,12 +985,21 @@ class LiveSide(QWidget):
         self.record.setMinimumWidth(HEADER_PILL_HEIGHT if bare else 0)
         self.live.setMinimumWidth(120 if bare else 150)
 
+    def _record_icon(self, on: bool, lit: bool) -> None:
+        """Idle: icon style B's orange tile (Version 1). Recording: a white dot on the pink button; paused: a pink dot."""
+        if on:
+            self.record.setIcon(_dot_icon("#ffffff" if lit else theme.LIVE))
+            self.record.setIconSize(QSize(10, 10))
+        else:
+            self.record.setIcon(icons.tile_icon("record", theme.TOOL_TILES["record"], 20))
+            self.record.setIconSize(QSize(20, 20))
+
     def set_recording(self, on: bool, paused: bool = False) -> None:
         """The button always says Record: pink means on (and plain again while paused). Pause shows beside it
         while recording."""
         lit = on and not paused
         self.record.setStyleSheet(HEADER_RECORDING_STYLE if lit else HEADER_RECORD_STYLE)
-        self.record.setIcon(_dot_icon("#ffffff" if lit else theme.LIVE if on else theme.MUTED))
+        self._record_icon(on, lit)
         self.record.setToolTip((tr("Paused. Click to stop and save.") if paused else (tr("Recording. Click to stop.") if on else tr("Record the canvases ticked in Controls, to your recordings folder"))))
         self.pause.setVisible(on)
         self.pause.setText((tr("Resume") if paused else tr("Pause")))

@@ -1,0 +1,96 @@
+"""The Version 1 icon pack (Petal's set, mockups/icons.html, approved 2026-12-02 as icon style B).
+
+Each icon is a 24 x 24 drawing in two tones: lines, a lighter fill for its body ("T_") and small solid parts ("S_").
+Drawn two ways, each once per colour and size and then cached (icons.py):
+- line: on a plain or round button, in one colour, the body filled faintly (20 %);
+- tile: white body and dark lines on a small rounded tile in the icon's own colour with a lit top edge.
+Icons never change between Dark and Light (user 2026-12-02: same icon scheme).
+"""
+from __future__ import annotations
+
+PATHS = {
+    'menu': '<path d="M4 7h16M4 12h16M4 17h16" stroke-width="2.6"/>',
+    'search': '<circle T_ cx="10.5" cy="10.5" r="6" stroke-width="2.4"/><path d="M15.2 15.2L20 20" stroke-width="2.6"/>',
+    'record': '<circle T_ cx="12" cy="12" r="8.5"/><circle S_ cx="12" cy="12" r="3.8"/>',
+    'live': '<circle S_ cx="12" cy="12" r="2.6"/><path d="M8 8.2a5.4 5.4 0 0 0 0 7.6M16 8.2a5.4 5.4 0 0 1 0 7.6M5.2 5.4a9.4 9.4 0 0 0 0 13.2M18.8 5.4a9.4 9.4 0 0 1 0 13.2"/>',
+    'clip': '<path T_ d="M4 9.5h16v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 9.5l.6-3.2a1.6 1.6 0 0 1 1.9-1.3l12.6 2.4M9 5.6l-1 3.9M14 6.6l-1 2.9"/>',
+    'shot': '<path T_ d="M3.5 8.5a2 2 0 0 1 2-2h2.2l1.5-2.2h5.6l1.5 2.2h2.2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.8" r="3.6"/>',
+    'vcam': '<rect T_ x="3" y="6.5" width="12.5" height="11" rx="2.6"/><path T_ d="M15.5 10.5l5.5-3v9l-5.5-3z"/>',
+    'sound': '<path T_ d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.5a8 8 0 0 1 0 11"/>',
+    'mute': '<path T_ d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
+    'mic': '<rect T_ x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.8 11.5a6.2 6.2 0 0 0 12.4 0M12 17.8v3"/>',
+    'add': '<circle T_ cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>',
+    'edit': '<path T_ d="M15.5 4.5l4 4L9 19H5v-4z"/><path d="M13 7l4 4"/>',
+    'bloom': '<g T_><circle cx="12.00" cy="7.00" r="3.5"/><circle cx="16.76" cy="10.45" r="3.5"/><circle cx="14.94" cy="16.05" r="3.5"/><circle cx="9.06" cy="16.05" r="3.5"/><circle cx="7.24" cy="10.45" r="3.5"/></g><circle S_ cx="12" cy="12" r="2"/>',
+    'sprig': '<path d="M12 21c0-5-1-9 0-13.5"/><path T_ d="M12 12.5c2-4 5-6 8.5-6.5-1 3.5-4.5 6-8.5 6.5z"/><path T_ d="M11.7 16c-2-3.5-4.8-5-8.2-5 1.2 3.2 4.4 5 8.2 5z"/>',
+    'leaf': '<path T_ d="M5 19C5 10 10 5 19.5 4.5 19.5 14 14 19 5 19z"/><path d="M5 19l9-9"/>',
+    'garden': '<path T_ d="M6 14h12l-1.4 6.2a1 1 0 0 1-1 .8H8.4a1 1 0 0 1-1-.8z"/><path d="M12 14V8"/><path T_ d="M12 9c1.4-2.8 3.5-4 6-4.2-.7 2.6-3.1 4-6 4.2zM12 10.5c-1.3-2.2-3.2-3.3-5.5-3.3.8 2.2 2.9 3.3 5.5 3.3z"/>',
+    'dest': '<path T_ d="M3.5 11.2L20.5 4 15 20.5l-3.6-7z"/><path d="M11.4 13.5L20.5 4"/>',
+    'chat': '<path T_ d="M4 6.5a2.5 2.5 0 0 1 2.5-2.5h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/><circle S_ cx="8.5" cy="10" r="1.1"/><circle S_ cx="12" cy="10" r="1.1"/><circle S_ cx="15.5" cy="10" r="1.1"/>',
+    'hotkey': '<rect T_ x="3" y="6" width="18" height="12" rx="2.6"/><path d="M7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8 14h8"/>',
+    'palette': '<path T_ d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 1.8-1 1.3-2-.6-1.3.2-2.5 1.6-2.5h2a3.6 3.6 0 0 0 3.6-3.6C20.5 7.4 16.7 3.5 12 3.5z"/><circle S_ cx="7.8" cy="11" r="1.2"/><circle S_ cx="10.5" cy="7.4" r="1.2"/><circle S_ cx="15" cy="7.8" r="1.2"/>',
+    'mixer': '<path d="M6 4v16M12 4v16M18 4v16"/><rect T_ x="3.8" y="12" width="4.4" height="3.6" rx="1.2"/><rect T_ x="9.8" y="6.5" width="4.4" height="3.6" rx="1.2"/><rect T_ x="15.8" y="14" width="4.4" height="3.6" rx="1.2"/>',
+    'monitor': '<rect T_ x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M12 16.5v3.5M8 20h8"/>',
+    'plug': '<path T_ d="M7 9h10v3a5 5 0 0 1-10 0z"/><path d="M9.5 9V4.5M14.5 9V4.5M12 17v3.5"/>',
+    'home': '<path T_ d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="M10 20.5v-5h4v5"/>',
+    'filters': '<circle T_ cx="9" cy="9.5" r="5"/><circle T_ cx="15" cy="9.5" r="5"/><circle T_ cx="12" cy="14.5" r="5"/>',
+    'shapes': '<rect T_ x="3.5" y="3.5" width="10" height="10" rx="2"/><circle T_ cx="15" cy="15" r="5.5"/>',
+    'eye': '<path T_ d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+    'fade': '<rect T_ x="3" y="5" width="11" height="11" rx="2"/><rect x="10" y="8" width="11" height="11" rx="2"/>',
+    'health': '<path T_ d="M12 20s-8-4.6-8-10.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.6C20 15.4 12 20 12 20z"/><path d="M5.5 12.5h3l1.5-2.5 2 4.5 1.5-2h3"/>',
+    'lock': '<rect T_ x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2.5"/>',
+    'folder': '<path T_ d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+    'trash': '<path T_ d="M6 7.5h12l-1 12a1.5 1.5 0 0 1-1.5 1.4h-7A1.5 1.5 0 0 1 7 19.5z"/><path d="M4.5 7.5h15M9.5 7.5V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2.5M10.5 11v6M13.5 11v6"/>',
+    'pin': '<path T_ d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5z"/><path d="M12 12v8.5"/>',
+}
+
+# The tile colours (top, bottom, edge and lines), as in the mockups.
+TILE = {
+    "green": ("#6fe3a3", "#2fae6b", "#155c38"),
+    "blue": ("#8cc2ff", "#3d7fd6", "#1b3f73"),
+    "violet": ("#cfa6ff", "#8a55d6", "#46257a"),
+    "amber": ("#ffd27a", "#e09a2a", "#7a4a0c"),
+    "teal": ("#7fe6d9", "#2aa596", "#0f544c"),
+    "orange": ("#ffb27a", "#e8702e", "#7a330c"),
+    "slate": ("#c4d2ca", "#7f948a", "#36443d"),
+    "rose": ("#ff9ab8", "#e43a72", "#7a1238"),
+}
+
+# Each icon's own tile colour.
+KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", "live": "green", "clip": "violet",
+        "shot": "blue", "vcam": "teal", "sound": "orange", "mute": "slate", "mic": "green", "add": "green",
+        "edit": "slate", "bloom": "green", "sprig": "green", "leaf": "green", "garden": "green", "dest": "blue",
+        "chat": "violet", "hotkey": "slate", "palette": "violet", "mixer": "orange", "monitor": "blue",
+        "plug": "teal", "home": "green", "filters": "violet", "shapes": "blue", "eye": "teal", "fade": "blue",
+        "health": "green", "lock": "amber", "folder": "amber", "trash": "slate", "pin": "orange"}
+
+# The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
+APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",
+             "clip": "clip", "shutter": "shot", "camera": "vcam", "speaker": "sound", "speaker-off": "mute",
+             "mic": "mic", "pencil": "edit", "bloom": "bloom", "leaf": "leaf", "tree": "garden",
+             "chat": "chat", "keyboard": "hotkey", "monitor": "monitor", "plug": "plug", "eye": "eye",
+             "lock": "lock", "folder": "folder", "trash": "trash"}
+
+
+def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000") -> bytes:
+    """The SVG of pack icon `name`: mode "line" in `colour`, or "tile" (white body, `edge` lines)."""
+    body = PATHS[name]
+    if mode == "tile":
+        stroke, width = edge, "1.7"
+        t = f'fill="#ffffff" stroke="{edge}" stroke-width="1.3"'
+        s = f'fill="{edge}" stroke="none"'
+    else:
+        stroke, width = colour, "1.8"
+        t = f'fill="{colour}" fill-opacity="0.2" stroke="{colour}"'
+        s = f'fill="{colour}" stroke="none"'
+    import re
+
+    def part(match: re.Match) -> str:  # a part's own stroke width (the search ring's) wins over the body's
+        tag = match.group(0)
+        style = t
+        if "stroke-width" in tag:
+            style = re.sub(r' stroke-width="[^"]*"', "", style)
+        return tag.replace("T_", style)
+    body = re.sub(r"<[^>]*T_[^>]*>", part, body).replace("S_", s)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="{stroke}" '
+            f'stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">{body}</g></svg>').encode()
