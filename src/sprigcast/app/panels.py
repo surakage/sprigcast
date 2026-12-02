@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -89,17 +90,33 @@ class PanelCard(QFrame):
         root.setContentsMargins(14, 12, 14, 14)
         root.setSpacing(10)
         top = QHBoxLayout()
-        top.setSpacing(4)
+        top.setSpacing(6)
+        # Version 1: the tabs share one dark pill that fills the row, with + at its end (the panels this screen
+        # can show, ticked when shown: what the Panels menu had), then ↗ and × as round buttons.
+        pill = self.tab_pill = QFrame()
+        pill.setObjectName("panelTabs")
+        pill.setStyleSheet(f"#panelTabs {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
+                           f" border-radius: 16px; }}")
+        pill_row = QHBoxLayout(pill)
+        pill_row.setContentsMargins(3, 3, 3, 3)
+        pill_row.setSpacing(2)
         self.tabs = QHBoxLayout()
-        self.tabs.setSpacing(4)
-        top.addLayout(self.tabs)
-        top.addStretch(1)
+        self.tabs.setSpacing(2)
+        pill_row.addLayout(self.tabs, 1)
+        self.add = QPushButton("+")
+        self.add.setToolTip(tr("Panels to show here"))
+        self.add.setAccessibleName(tr("Add a panel"))
+        self.add.setStyleSheet(TAB_STYLE + "QPushButton { padding: 5px 10px; font-size: 15px; }")
+        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add.clicked.connect(self._open_add)
+        pill_row.addWidget(self.add)
+        top.addWidget(pill, 1)
         self.pop = QPushButton("↗")
         self.pop.setToolTip(tr("Pop out to its own window"))
-        self.pop.setStyleSheet(theme.button_style(12, "0px", extra="font-size: 14px;"))
-        self.pop.setFixedSize(26, 26)  # round, the same size as the × beside it
+        self.pop.setStyleSheet(theme.button_style(15, "0px", extra="font-size: 14px; min-height: 28px; max-height: 28px;"))
+        self.pop.setFixedSize(30, 30)  # round, the same size as the × beside it
         self.pop.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.close_button = theme.make_cross(QPushButton(), 26)
+        self.close_button = theme.make_cross(QPushButton(), 30)
         self.close_button.setToolTip(tr("Hide this panel (Panels menu brings it back)"))
         for button in (self.pop, self.close_button):
             top.addWidget(button)
@@ -116,6 +133,17 @@ class PanelCard(QFrame):
         self.current: str | None = None
         self.hide()
 
+    def _open_add(self) -> None:
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(self)
+        theme.rounded_menus(menu)
+        self.manager.fill_menu(menu, self.manager.menu_extras())
+        try:
+            menu.exec(self.add.mapToGlobal(self.add.rect().bottomLeft()))
+        finally:
+            menu.deleteLater()
+
     def show_panels(self, panels: list[Panel], active: str | None) -> None:
         for button in self.buttons.values():
             self.group.removeButton(button)
@@ -131,6 +159,7 @@ class PanelCard(QFrame):
             button = QPushButton(tt(panel.title))
             button.setCheckable(True)
             button.setStyleSheet(TAB_STYLE)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)  # tabs share the pill
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _=False, k=panel.key: self.manager.select(k, self.mode))
             self.group.addButton(button)
@@ -151,6 +180,8 @@ class PanelCard(QFrame):
         self.current = key
         self.buttons[key].setChecked(True)
         self.stack.setCurrentWidget(panel.widget)
+        for i in range(self.stack.count()):  # the tabs behind stay hidden (fill shows each one it shelves back)
+            self.stack.widget(i).setVisible(self.stack.widget(i) is panel.widget)
         if panel.on_show is not None and self.isVisible():
             panel.on_show()
 
@@ -207,6 +238,7 @@ class Panels(QObject):
         self.mode = "build"
         self._shelf = QWidget(parent)  # panels not on screen wait here, hidden
         self._shelf.hide()
+        self.menu_extras: Callable[[], list] = lambda: []  # Web panels… and Reset panels (the window sets it)
 
     # Panels ---------------------------------------------------------------------------
 

@@ -31,6 +31,8 @@ class ChatMessage:
     ratios: dict[str, float] = field(default_factory=dict)  # emote id -> width / height, for those that aren't square
     action: bool = False  # "/me waves"
     notice: bool = False  # subs, raids and other events the platform announces
+    amount: str = ""  # a cheer's bits, for the Activity tab ("100 bits")
+    kind: str = ""  # what the event is, for the Activity tab: "Sub", "Gift Subs", "Raid", "Cheer", "Super Chat"...
     at: float = 0.0  # when it arrived here (time.time()), for the Chat panel's times
 
 

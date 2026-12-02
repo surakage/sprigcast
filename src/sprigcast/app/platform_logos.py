@@ -97,3 +97,31 @@ def icon(service: str | None, size: int = 20, letters: str = "") -> QIcon:
     for ratio in (1.0, 2.0, 3.0):
         out.addPixmap(tile(service, size, letters, theme.RAISED_HOVER, theme.TEXT, ratio))
     return out
+
+
+def mark(service: str, size: int = 18, ratio: float = 2.0) -> QPixmap:
+    """The platform's logo alone, in its own colour (no tile): the Chat board's header and lines (Version 1,
+    logos only). A place without a logo gets its letters on the neutral tile instead."""
+    key = ("mark", service, size, ratio)
+    if key in _made:
+        return _made[key]
+    if not has_logo(service):
+        from sprigcast.app import theme
+
+        return tile(service, size, (TILES.get(service) or (service[:2].title(),))[0], theme.RAISED_HOVER, theme.TEXT,
+                    ratio)
+    from PySide6.QtSvg import QSvgRenderer
+
+    colour = TILES[service][1] if service in TILES else "#ffffff"
+    if QColor(colour).lightness() < 40:  # a black logo (TikTok) on a dark panel: white instead
+        colour = "#ffffff"
+    pix = QPixmap(round(size * ratio), round(size * ratio))
+    pix.setDevicePixelRatio(ratio)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="{colour}" d="{LOGOS[service]}"/></svg>'
+    QSvgRenderer(QByteArray(svg.encode())).render(p, QRectF(0, 0, size, size))
+    p.end()
+    _made[key] = pix
+    return pix

@@ -38,8 +38,9 @@ CLIPS_SCOPE = "channel:manage:clips"
 # The Chat panel's mod bar: slow, followers-only, subscribers-only and emote-only modes, and Shield Mode.
 SETTINGS_SCOPE = "moderator:manage:chat_settings"
 SHIELD_SCOPE = "moderator:manage:shield_mode"
+FOLLOWERS_SCOPE = "moderator:read:followers"  # new follows on the Activity tab (chat/follows.py)
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
-          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE}")
+          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {FOLLOWERS_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
