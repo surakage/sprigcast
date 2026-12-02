@@ -699,3 +699,15 @@ def test_the_x264_speed_test_keeps_its_slower_half(monkeypatch):
     ticks = iter([0.0, 0.2, 1.0, 1.8])  # 200 ms, then 800 ms, for 20 frames each
     monkeypatch.setattr(optimize.time, "perf_counter", lambda: next(ticks))
     assert optimize.x264_speed(frames=40) == 40.0
+
+
+def test_a_light_pc_fits_its_recordings_even_when_set_up_for_streaming():
+    """Row 175 (build 32): Get started said "stream", Optimize picked 480p30 and left recordings at 1080p, 12000
+    kbps and veryfast, and a 48 min recording lost 99% of its frames."""
+    c = _collection()
+    c.recording.encoder.x264_preset = "veryfast"
+    p = optimize.PcProfile(threads=4, memory_gb=8.0, codec="libx264", x264_ms_720=17.0, upload_kbps=20000,
+                           wants_record=False)
+    optimize.plan(p, c).apply()
+    assert c.recording.short_side is not None and c.recording.short_side <= 720
+    assert c.recording.bitrate_kbps <= 8000 and c.recording.encoder.x264_preset != "veryfast"

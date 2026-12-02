@@ -807,9 +807,10 @@ def light_canvas_sizes(p: PcProfile, c: SceneCollection) -> dict[str, tuple[int,
 def recording_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
     from sprigcast.app.lowend import LIGHT_RECORDING_KBPS
 
-    if not p.wants_record:
-        return []
     t = target(p, _encodes(p, c))
+    if not p.wants_record and not t.light:
+        return []  # (a light PC's recordings are fitted even when Get started said "stream": a 1080p recording
+        # left at 12000 kbps lost 99% of its frames on one, Dew row 175, build 32)
     r = c.recording
     recorded = [cv for cv in c.canvases if cv.enabled and cv.id in r.canvases]
     if not recorded:
@@ -855,7 +856,7 @@ def encoder_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
 
     changes = []
     for wanted_for, enc, on in (("Stream", c.stream_encoder, p.wants_stream),
-                                ("Recording", c.recording.encoder, p.wants_record)):
+                                ("Recording", c.recording.encoder, p.wants_record or t.light)):
         wanted = _encoder_wanted(p, t, enc) if on else {}
         if on and p.cpu_encodes and lowend.to_cpu(enc, p.codec):
             wanted["encoder"] = "libx264"
@@ -1061,3 +1062,24 @@ def room(p: PcProfile, c: SceneCollection, step: tuple[int, int]) -> tuple[int, 
         sent = sum(k + c.stream_encoder.audio_kbps for _, _, k in streams)
         upload = round(100 * sent / usable)
     return round(100 * pc), upload
+
+
+def step_down_recording(c: SceneCollection, codec: str = "") -> list[str]:
+    """After a recording that lost most of its frames: the next one a whole step lighter. One rung smaller (1080p
+    to 720p to 480p) with that size's bitrate, and the encoder one preset faster. A preset alone took a 1080p
+    recording from 99% missing to 98% (Ubuntu VM, build 32, row 175). Returns what changed, in words."""
+    from sprigcast.output.encoder_load import make_lighter
+
+    r = c.recording
+    recorded = [cv for cv in c.canvases if cv.enabled and cv.id in r.canvases]
+    canvas_short = max((min(cv.width, cv.height) for cv in recorded), default=1080)
+    now = min(r.short_side or canvas_short, canvas_short)
+    done = []
+    smaller = next((rung for rung in (720, 480) if rung < now), None)
+    if smaller is not None:
+        r.short_side = smaller
+        r.bitrate_kbps = min(r.bitrate_kbps, RECORDING_KBPS[smaller])
+        done.append(f"{smaller}p at {r.bitrate_kbps} kbps")
+    if make_lighter(c, ["recording"], {"recording": codec}):
+        done.append("a faster preset")
+    return done

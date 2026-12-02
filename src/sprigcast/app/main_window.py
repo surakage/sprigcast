@@ -7636,19 +7636,28 @@ class MainWindow(QMainWindow):
                 self.repot(mkvs, delete)
 
     def _step_down_recording(self, session, missing: float) -> None:
-        """A recording that lost much of its picture: the next one is one step lighter by itself, and a note that
-        stays a minute says so (row 175: 99% missing, and nothing stepped down)."""
-        from sprigcast.output.encoder_load import make_lighter
+        """A recording that lost much of its picture: the next one is a whole step lighter by itself (smaller,
+        lower bitrate, faster preset), and a note that stays a minute says so (row 175: 99% missing twice)."""
+        from sprigcast.app.optimize import step_down_recording
 
         codec = str(getattr(session.recorders[0][1], "codec", "") or "") if getattr(session, "recorders", None) else ""
-        done = make_lighter(self.collection, ["recording"], {"recording": codec})
+        done = step_down_recording(self.collection, codec)
         if done:
             self._changed()
         log.warning("recording lost about %.0f%% of its frames: %s", missing * 100,
-                    "the next one is a step lighter (%s)" % codec if done else "already as light as it goes")
-        self._saved_note(tr("About {value}% of this recording's frames are missing", value=format(missing * 100, ".0f")),
-                         detail=("Your next recording uses a lighter setting" if done else
-                                 "Try a smaller size or frame rate in Settings → Video"), kind="warn", ms=60000)
+                    "the next one is lighter: " + ", ".join(done) if done else "already as light as it goes")
+        self._step_down_note = (tr("About {value}% of this recording's frames are missing", value=format(missing * 100, ".0f")),
+                                ("Your next recording is lighter: " + ", ".join(done) if done else
+                                 "Try a smaller canvas or 30 fps in Settings → Video"))
+        self._say_step_down()
+
+    def _say_step_down(self) -> None:
+        """The step-down note, said after the stop's own notes (Saved..., Repot) so they don't cover it."""
+        note = getattr(self, "_step_down_note", None)
+        if note is None:
+            return
+        self._step_down_note = None
+        QTimer.singleShot(1500, self, lambda: self._saved_note(note[0], detail=note[1], kind="warn", ms=60000))
 
     def _refresh_recording_status(self) -> None:
         session = self.recording

@@ -114,3 +114,18 @@ def test_linux_lists_v4l2_cameras(tmp_path):
     found = camera.v4l2_cameras(str(tmp_path))
     assert [(c.index, c.name, c.path) for c in found] == [(0, "HD Pro Webcam C920", "/dev/video0"),
                                                           (2, "Cam Link 4K", "/dev/video2")]
+
+
+def test_the_process_list_reads_proc_like_psutil(tmp_path):
+    """Row 184 (build 32): psutil's scan in five App sound rows held the window 9 s. /proc is read directly."""
+    from sprigcast.sources.app_audio import _proc_processes
+
+    for pid, stat, cmd in ((1, b"1 (systemd) S 0 1 1", b"/sbin/init\0"),
+                           (42, b"42 (Web Content (x)) S 1 42 42", b""),
+                           (77, b"77 (gnome-text-edit) S 42 77", b"/usr/bin/gnome-text-editor\0--new\0")):
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "stat").write_bytes(stat)
+        (tmp_path / str(pid) / "cmdline").write_bytes(cmd)
+    (tmp_path / "self").mkdir()
+    assert sorted(_proc_processes(str(tmp_path))) == [(1, 0, "systemd"), (42, 1, "Web Content (x)"),
+                                                      (77, 42, "gnome-text-editor")]
