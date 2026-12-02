@@ -260,13 +260,14 @@ def test_automatic_checks_respect_the_setting_and_the_wait(qt, monkeypatch):
     updater.check(manual=False)
     assert started == [(False,)]
     updater._checking = False
-    updater.check(manual=False)  # checked moments ago
+    updater.check(manual=False)  # the opening check is made once a run: nothing else is automatic
     assert started == [(False,)]
     updater.check(manual=True)  # asking always checks
     assert started == [(False,), (True,)]
     updater._checking = False
-    updater.check(manual=False, at_start=True)  # a test build's first check of a run doesn't wait 3 hours
-    assert started == [(False,), (True,), (False,)]
+    updater.check(manual=True)  # and again, as often as you ask
+    assert started == [(False,), (True,), (True,)]
+    assert not hasattr(updater, "_timer")  # no check on a timer while SprigCast stays open (user 2026-12-02)
 
 
 def test_a_finished_download_while_live_installs_on_quit(qt, monkeypatch, tmp_path):
@@ -435,7 +436,7 @@ def test_test_builds_default_to_both_and_check_more_often(monkeypatch):
     assert update.default_channel({"kind": "test", "test": 1}) == update.BOTH
     monkeypatch.setattr(update, "build_stamp", lambda: {"kind": "test", "test": 4})
     QSettings().remove(updates.CHANNEL)
-    assert updates.channel() == update.BOTH and updates.check_every_s() == updates.TEST_CHECK_EVERY_S
+    assert updates.channel() == update.BOTH
     QSettings().setValue(updates.CHANNEL, update.TESTS)
     assert updates.channel() == update.TESTS
     QSettings().setValue(updates.CHANNEL, "weird")
@@ -527,9 +528,9 @@ def test_a_failed_check_says_why_and_where_to_get_it_by_hand():
     assert offline.endswith("sprigcast.slothbloom.com.") and "github" not in offline.lower()
 
 
-def test_no_automatic_check_is_made_while_live_or_recording(qt, monkeypatch):
-    """User 2026-11-28: no check every few hours while live or recording; it is made once both are off. The check
-    when SprigCast opens and one you ask for yourself are still made."""
+def test_only_the_opening_check_and_asked_checks_are_made(qt, monkeypatch):
+    """User 2026-12-02: updates are looked for two ways only: once when SprigCast opens, and when you ask. Both are
+    made even while live (an update found by the opening check is offered once you're off air)."""
     import threading
 
     updater, state, _shown, _ = _updater(qt, monkeypatch, busy=True)
@@ -543,17 +544,11 @@ def test_no_automatic_check_is_made_while_live_or_recording(qt, monkeypatch):
             pass
 
     monkeypatch.setattr(threading, "Thread", NoThread)
-    updater.check(manual=False, timed=True)  # one of the checks every few hours
-    assert asked == [] and not updater._checking
-    updater._show_waiting()
-    assert asked == []  # still live
-    state["busy"] = False
-    updater._show_waiting()
-    assert asked == [(False,)]  # made now that the stream is over
+    updater.check(manual=False)  # the check when SprigCast opens
+    assert asked == [(False,)]
     updater._checking = False
-    state["busy"] = True
+    updater._show_waiting()
+    updater.check(manual=False)
+    assert asked == [(False,)]  # never a second automatic one in the same run
     updater.check(manual=True)
     assert asked[-1] == (True,) and len(asked) == 2  # asked for by hand: made even while live
-    updater._checking = False
-    updater.check(manual=False, at_start=True)
-    assert len(asked) == 3  # the check when SprigCast opens is made as always
