@@ -2992,6 +2992,13 @@ class MainWindow(QMainWindow):
             self._offline_clock = text
             if getattr(self, "_side_parts", None):
                 return  # recording: the clock stays (see _side_status)
+        # The same words again (each change to a place, a filter or a leaf asks): nothing to restyle or fit. Each
+        # ask restyled the clock and refitted the whole header; on a software-drawn Linux PC that was 13 of the
+        # window's 32 freezes while filters were changed (Dew, build 33).
+        # (Only while the clock still shows what was set here: recording writes its own time into it.)
+        said = (text, live, getattr(self, "_header_is_short", False), self.mode_clock.text())
+        if said == getattr(self, "_clock_said", None) and not getattr(self, "_fitting", False):
+            return
         self.mode_clock.setTextFormat(Qt.TextFormat.PlainText)
         short = not live and getattr(self, "_header_is_short", False)
         self.mode_clock.setText((text.split("  ·  ")[0] if short else tr(text)))
@@ -3003,6 +3010,7 @@ class MainWindow(QMainWindow):
         self.mode_clock.setFont(font)
         self.mode_clock.setStyleSheet(f"color: {theme.LIVE_TEXT if live else theme.MUTED}; padding-left: 6px;")
         self._hold_clock_width()
+        self._clock_said = (text, live, getattr(self, "_header_is_short", False), self.mode_clock.text())
         if not getattr(self, "_fitting", False):  # (asked by the fit itself: _header_short)
             QTimer.singleShot(0, self, self._fit_header)
 
