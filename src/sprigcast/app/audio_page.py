@@ -466,7 +466,7 @@ class AudioPage(QWidget):
     def _combo(self, source: SourceConfig, names: list[str]) -> QComboBox:
         combo = QComboBox()
         combo.addItem(tr("None"), NO_DEVICE)  # takes the sound away on Save (user 2026-11-20: no way to remove it)
-        combo.addItem(tr(systems.default_device_label()), "default")
+        combo.addItem(tr(systems.default_device_label(source.kind)), "default")
         for name in names:
             combo.addItem(nice_device_name(name), name)
         current = str(source.settings.get("device", "default"))

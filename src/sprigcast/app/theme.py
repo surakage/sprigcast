@@ -696,12 +696,14 @@ def _set_symbol_fallbacks(app: QApplication) -> None:
     Without this, Qt looks for a missing glyph through its generic fallback list, which loads large
     Chinese and Japanese fonts (SimSun, MingLiU, Microsoft YaHei, ~120 MB of RAM) on the way.
     """
-    if os.environ.get("SPRIGCAST_NO_SYMBOL_FONTS"):
+    # Windows only: a Mac's and Linux's own fallback (Core Text, fontconfig) already find Apple's and Noto's
+    # symbols. Named there, a missing family changed every text's width (the 1024x768 cut-off test, 2026-12-02).
+    if sys.platform != "win32" or os.environ.get("SPRIGCAST_NO_SYMBOL_FONTS"):
         return
     from sprigcast.core import system_fonts
 
     font = app.font()
-    font.setFamilies([font.family(), *system_fonts.symbols()])  # each system's own (Apple's, Noto's)
+    font.setFamilies([font.family(), *system_fonts.symbols()])
     app.setFont(font)
 
 

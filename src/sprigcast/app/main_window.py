@@ -4727,7 +4727,7 @@ class MainWindow(QMainWindow):
             return self._app_sound_text(config)
         if config.kind in ("audio_input", "audio_output"):
             device = str(config.settings.get("device", "default") or "default")
-            return systems.default_device_label() if device == "default" else sound_label(device)
+            return systems.default_device_label(config.kind) if device == "default" else sound_label(device)
         if config.kind == "media":
             path = str(config.settings.get("path", "") or "")
             return Path(path).name if path else "No file yet"
@@ -4911,7 +4911,7 @@ class MainWindow(QMainWindow):
                  "; ".join(names[1:]))
         if current not in names:  # not plugged in right now: still listed, and picked
             names.append(current)
-        labels = [systems.default_device_label()] + [sound_label(n) for n in names[1:]]
+        labels = [systems.default_device_label(kind)] + [sound_label(n) for n in names[1:]]
         start = names.index(current) if current in names else 0
         title = title or ("Desktop audio" if kind == "audio_output" else "Microphone")
         at = popups.ask_choice(self, title, "Device", labels, start, primary)
