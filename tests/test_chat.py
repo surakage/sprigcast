@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 
 from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from sprigcast.chat import ChatMessage  # noqa: E402
 from sprigcast.chat import twitch  # noqa: E402
@@ -441,11 +441,13 @@ def test_hidden_accounts_never_show_and_a_line_can_hide_its_sender(app, monkeypa
     message = panel.view.message_at(QPoint(20, int(rect.center().y())))
     assert message is not None and message.user == "Nightbot"
     menu = panel.view.line_menu(message)
-    labels = [a.text() for a in menu.actions() if not a.isSeparator()]
-    assert labels == ["Reply to Nightbot", "Hide Nightbot", "Copy Message"]
-    next(a for a in menu.actions() if a.text() == "Reply to Nightbot").trigger()
+    labels = [a.text() for a in menu.actions() if not a.isSeparator() and a.text()]
+    assert labels == ["Reply", "Hide", "Copy Message"]
+    head = menu.actions()[0].defaultWidget()  # who it is, on top: the logo and the name
+    assert "Nightbot" in [label.text() for label in head.findChildren(QLabel)]
+    next(a for a in menu.actions() if a.text() == "Reply").trigger()
     assert panel.say.text() == "@Nightbot "
-    next(a for a in menu.actions() if a.text() == "Hide Nightbot").trigger()
+    next(a for a in menu.actions() if a.text() == "Hide").trigger()
     assert [m.user for m in panel.view.messages] == ["fern", "oak"]  # gone from the panel...
     assert [line.message.user for line in FEED.snapshot()[1]] == ["fern", "oak"]  # ...and from chat on your stream
     assert hidden.load() == ["nightbot"]
@@ -601,7 +603,7 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
 
     def labels(message):
         menu = panel.view.line_menu(message)
-        return menu, [a.text() for a in menu.actions() if not a.isSeparator()]
+        return menu, [a.text() for a in menu.actions() if not a.isSeparator() and a.text()]
 
     def settle(until):
         for _ in range(200):
@@ -612,11 +614,10 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
         app.processEvents()
 
     menu, names = labels(fern)
-    assert names == ["Reply to Fern", "Hide Fern", "Timeout Fern", "Ban Fern", "Delete Message", "Block Fern",
-                     "Copy Message"]
-    assert labels(me)[1] == ["Reply to Surakage", "Hide Surakage", "Copy Message"]  # never yourself
-    assert labels(oak)[1] == ["Hide Oak", "Copy Message"]  # not signed in to Kick: nothing to offer there
-    timeout = next(a for a in menu.actions() if a.text() == "Timeout Fern").menu()
+    assert names == ["Reply", "Hide", "Copy Message", "Delete Message", "Timeout", "Ban", "Block"]
+    assert labels(me)[1] == ["Reply", "Hide", "Copy Message"]  # never yourself
+    assert labels(oak)[1] == ["Hide", "Copy Message"]  # not signed in to Kick: nothing to offer there
+    timeout = next(a for a in menu.actions() if a.text() == "Timeout").menu()
     assert [a.text() for a in timeout.actions()] == ["1 minute", "10 minutes", "1 hour", "1 day"]
     timeout.actions()[1].trigger()
     settle(lambda: done and fern not in panel.view.messages)
@@ -626,8 +627,8 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
 
     QSettings().setValue(sd.ACCOUNT_SETTING.format("kick"), "moss")
     menu, names = labels(oak)
-    assert names == ["Reply to Oak", "Hide Oak", "Timeout Oak", "Ban Oak", "Copy Message"]
-    ban = next(a for a in menu.actions() if a.text() == "Ban Oak").menu()
+    assert names == ["Reply", "Hide", "Copy Message", "Timeout", "Ban"]
+    ban = next(a for a in menu.actions() if a.text() == "Ban").menu()
     assert [a.text() for a in ban.actions()] == ["Ban for Good"]  # the second step is the "are you sure?"
     ban.actions()[0].trigger()
     settle(lambda: offered)

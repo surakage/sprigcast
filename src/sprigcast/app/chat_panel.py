@@ -471,16 +471,21 @@ class ChatView(QTextBrowser):
         return self.messages[block.blockNumber()]
 
     def line_menu(self, message: ChatMessage) -> QMenu:
-        """Reply, Hide and Copy for one line (made here, shown by contextMenuEvent)."""
+        """One line's menu (Version 1): who it is on top (logo and name), then Reply, Hide and Copy message, then
+        the moderation you have there, each with its icon. Made here, shown by contextMenuEvent."""
+        from sprigcast.app import icons
+
         menu = QMenu(self)
+        icon = lambda name: icons.icon(name, theme.TEXT, 18)  # noqa: E731
         if message.user and not message.notice:
+            menu.addAction(self._menu_head(menu, message))
             if self.can_reply(message):
-                menu.addAction(tt("Reply to {user}", user=message.user)).triggered.connect(lambda: self.reply_asked.emit(message))
-            menu.addAction(tt("Hide {user}", user=message.user)).triggered.connect(lambda: self.hide_asked.emit(message.user))
-            menu.addSeparator()
-            self._moderation(menu, message)
-        menu.addAction(tt("Copy message")).triggered.connect(
+                menu.addAction(icon("reply"), tt("Reply")).triggered.connect(lambda: self.reply_asked.emit(message))
+            menu.addAction(icon("eye-off"), tt("Hide")).triggered.connect(lambda: self.hide_asked.emit(message.user))
+        menu.addAction(icon("copy"), tt("Copy message")).triggered.connect(
             lambda: QApplication.clipboard().setText((f"{message.user}: {message.text}" if message.user else tr(message.text))))
+        if message.user and not message.notice:
+            self._moderation(menu, message)
         from sprigcast import plugin_hooks
 
         extra = []
@@ -495,6 +500,8 @@ class ChatView(QTextBrowser):
         """Timeout, Ban, Delete and Block, where the platform and your sign-in have them."""
         from sprigcast.chat import moderation
 
+        from sprigcast.app import icons
+
         powers = self.powers(message)
         if not powers:
             return
@@ -502,23 +509,47 @@ class ChatView(QTextBrowser):
         def ask(action: str, seconds: int = 0):
             return lambda: self.moderate_asked.emit(message, action, seconds)
 
+        menu.addSeparator()
+        if "delete" in powers and message.id:
+            menu.addAction(icons.icon("trash", theme.TEXT, 18), tt("Delete message")).triggered.connect(ask("delete"))
         if "timeout" in powers:
-            lengths = menu.addMenu(tt("Timeout {user}", user=message.user))
+            lengths = menu.addMenu(icons.icon("clock", theme.TEXT, 18), tt("Timeout"))
             for seconds, words in moderation.TIMEOUTS:
                 lengths.addAction(tr(words.capitalize())).triggered.connect(ask("timeout", seconds))
         if "ban" in powers:  # the second step is the "are you sure?"
-            menu.addMenu(tt("Ban {user}", user=message.user)).addAction(tt("Ban for good")).triggered.connect(ask("ban"))
-        if "delete" in powers and message.id:
-            menu.addAction(tt("Delete message")).triggered.connect(ask("delete"))
+            menu.addMenu(icons.icon("ban", theme.BAD, 18), tt("Ban")).addAction(tt("Ban for good")).triggered.connect(ask("ban"))
         if "block" in powers:
-            menu.addAction(tt("Block {user}", user=message.user)).triggered.connect(ask("block"))
-        menu.addSeparator()
+            menu.addAction(icons.icon("block", theme.BAD, 18), tt("Block")).triggered.connect(ask("block"))
+
+    def _menu_head(self, menu: QMenu, message: ChatMessage):
+        """The menu's top row: the platform's logo and the chatter's name in their colour (not clickable)."""
+        from PySide6.QtWidgets import QWidgetAction
+
+        from sprigcast.app import platform_logos
+
+        row = QWidget(menu)
+        row.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(row)
+        line.setContentsMargins(12, 6, 12, 6)
+        line.setSpacing(8)
+        logo = QLabel()
+        logo.setPixmap(platform_logos.mark(message.platform, 16, max(2.0, self.devicePixelRatioF())))
+        line.addWidget(logo)
+        name = QLabel(message.user)
+        name.setTextFormat(Qt.TextFormat.PlainText)
+        colour = theme.ink_on(readable_colour(message.color, message.user), theme.PANEL)
+        name.setStyleSheet(f"color: {colour}; font-weight: 800; background: transparent;")
+        line.addWidget(name, 1)
+        head = QWidgetAction(menu)
+        head.setDefaultWidget(row)  # (left enabled: a disabled row would grey the logo)
+        return head
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         message = self.message_at(event.pos())
         if message is None:
             return
         menu = self.line_menu(message)
+        theme.rounded_menus(menu)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.popup(event.globalPos())  # popup(), not exec(): no second event loop inside the click
 
