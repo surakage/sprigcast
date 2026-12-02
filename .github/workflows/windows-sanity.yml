@@ -1,0 +1,57 @@
+name: Windows sanity (2-core pinned)
+
+# A test build's Windows installer, installed on a GitHub Windows runner and run pinned to two CPU cores: 10 starts,
+# Optimize, a recording (with the Stream doctor's start check) and 20 bloom switches over the Control API. Not a
+# low-end test (the runner has 4 vCPUs, no graphics card and a fast disk): it shows nothing broke on Windows. The
+# logs and results.json come back as an artifact (.github/sanity/windows_sanity.py).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release to test, for example test-0.5-32"
+        required: true
+      record_seconds:
+        description: "How long the recording runs"
+        required: false
+        default: "600"
+
+permissions:
+  contents: read
+
+jobs:
+  sanity:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/sanity
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download and install the release's Setup (just for me, silently)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern "SprigCast-Setup-*.exe" --dir setup
+          $setup = (Get-ChildItem setup -Filter "SprigCast-Setup-*.exe" | Select-Object -First 1).FullName
+          if (-not $setup) { throw "No SprigCast-Setup-*.exe on release $env:TAG" }
+          $log = Join-Path $env:RUNNER_TEMP "install.log"
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/LOG=`"$log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $log | Select-Object -Last 40; throw "Setup exited $($p.ExitCode)" }
+          $app = Join-Path $env:LOCALAPPDATA "Programs\SprigCast"
+          if (-not (Test-Path "$app\python\SprigCast.exe")) { throw "SprigCast.exe isn't in $app" }
+          "APP=$app" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Starts, Optimize, recording, bloom switches
+        env:
+          RECORD_S: ${{ inputs.record_seconds }}
+        run: python .github/sanity/windows_sanity.py "$env:APP" "$env:RUNNER_TEMP\sanity" "$env:RECORD_S"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-sanity-${{ inputs.tag }}
+          path: ${{ runner.temp }}/sanity
+          retention-days: 14
