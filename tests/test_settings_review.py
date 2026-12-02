@@ -194,19 +194,27 @@ def test_an_overload_offers_the_fix_and_says_it_again_while_it_lasts(window, mon
 
 
 def test_a_recording_that_lost_most_of_its_frames_makes_the_next_one_lighter(window, monkeypatch):
+    """Row 175 (build 32): a preset alone took a 1080p recording from 99% missing to 98%. A whole step now."""
     from types import SimpleNamespace
 
     notes = []
     monkeypatch.setattr(window, "_saved_note", lambda title, *a, **k: notes.append((title, k)))
-    enc = window.collection.recording.encoder
-    enc.x264_preset = "superfast"
+    import sprigcast.app.main_window as mw
+
+    monkeypatch.setattr(mw.QTimer, "singleShot", staticmethod(lambda ms, *a: a[-1]()))
+    r = window.collection.recording
+    for cv in window.collection.canvases:
+        if cv.id in r.canvases:
+            cv.width, cv.height = 1920, 1080
+    r.short_side, r.bitrate_kbps, r.encoder.x264_preset = None, 12000, "veryfast"
     session = SimpleNamespace(recorders=[(None, SimpleNamespace(codec="libx264"))])
     window._step_down_recording(session, 0.99)
-    assert enc.x264_preset == "ultrafast"
-    assert "99%" in notes[-1][0] and "lighter" in notes[-1][1]["detail"] and notes[-1][1]["ms"] >= 60000
+    assert (r.short_side, r.bitrate_kbps, r.encoder.x264_preset) == (720, 8000, "superfast")
+    assert "99%" in notes[-1][0] and "720p" in notes[-1][1]["detail"] and notes[-1][1]["ms"] >= 60000
+    window._step_down_recording(session, 0.99)
+    assert (r.short_side, r.bitrate_kbps, r.encoder.x264_preset) == (480, 4000, "ultrafast")
     window._step_down_recording(session, 0.99)  # already the lightest: says what's left to try
-    assert enc.x264_preset == "ultrafast" and "smaller" in notes[-1][1]["detail"]
-
+    assert "Settings" in notes[-1][1]["detail"]
 
 def test_restart_now_waits_for_the_stream(window, app):
     window.streaming = object()

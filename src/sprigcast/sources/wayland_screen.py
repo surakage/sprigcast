@@ -30,6 +30,10 @@ log = logging.getLogger(__name__)
 HELPER = "SprigCastPipeWire"
 ENV = "SPRIGCAST_PIPEWIRE_HELPER"
 MONITOR, WINDOW = 1, 2  # the portal's source types
+# The window the portal's question belongs to, so it opens over SprigCast: "x11:<id>" under XWayland, set by the
+# main window once it's shown (main_window.showEvent). Native Wayland would need xdg-foreign, which Qt doesn't
+# offer: there it stays "" and a note says the question may be behind the window (Dew row 185).
+PARENT_WINDOW = ""
 CURSOR_HIDDEN, CURSOR_EMBEDDED = 1, 2
 PERSIST_UNTIL_REVOKED = 2
 ANSWER_SECONDS = 600  # how long the system's question may stay open
@@ -244,7 +248,7 @@ class Share:
             if self.token:
                 options["restore_token"] = ("s", self.token)
         self._request("SelectSources", "oa{sv}", (self._session,), options, stop)
-        started = self._request("Start", "osa{sv}", (self._session, ""), {}, stop, wait=ANSWER_SECONDS)
+        started = self._request("Start", "osa{sv}", (self._session, PARENT_WINDOW), {}, stop, wait=ANSWER_SECONDS)
         self.new_token = str(started.get("restore_token", ""))
         streams = started.get("streams") or []
         if not streams:

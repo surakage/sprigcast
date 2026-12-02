@@ -163,7 +163,7 @@ def root_processes(processes: list[tuple[int, int, str]], names: set[str]) -> di
     return roots
 
 
-SHARE_SECONDS = 1.0  # every App sound row scans every 2 s; within this they share one list
+SHARE_SECONDS = 1.9  # every App sound row scans every 2 s; within this they share one list (row 184)
 _shared: tuple[float, list[tuple[int, int, str]]] | None = None
 _shared_lock = threading.Lock()
 
@@ -195,6 +195,11 @@ def _list_processes() -> list[tuple[int, int, str]]:
             return _toolhelp_processes()
         except OSError as exc:
             log.info("process snapshot failed, asking psutil: %s", exc)
+    if sys.platform.startswith("linux"):
+        try:
+            return _proc_processes()
+        except OSError as exc:
+            log.debug("reading /proc failed, asking psutil: %s", exc)
     # psutil finds each parent with its own walk over every process on Windows (17 ms with the GIL
     # held, times ~450 processes: 8 s per scan), so it's only the fallback there.
     import psutil
@@ -204,6 +209,39 @@ def _list_processes() -> list[tuple[int, int, str]]:
         info = proc.info
         if info.get("name"):
             out.append((int(info["pid"]), int(info.get("ppid") or 0), str(info["name"])))
+    return out
+
+
+def _proc_processes(root: str = "/proc") -> list[tuple[int, int, str]]:
+    """Linux: each process's pid, parent and name from its /proc stat line, one small read each. psutil builds an
+    object per process and parses all of stat in Python: on a 4-thread VM five App sound rows' scans held the
+    window 9 s on the first bloom switch (Dew row 184, build 32)."""
+    out = []
+    with os.scandir(root) as entries:
+        for entry in entries:
+            if not entry.name.isdigit():
+                continue
+            try:
+                with open(f"{root}/{entry.name}/stat", "rb") as fh:
+                    line = fh.read(512)
+            except OSError:
+                continue  # ended meanwhile, or not ours to read
+            start, end = line.find(b"("), line.rfind(b")")  # the name may hold spaces and brackets
+            if start < 0 or end < start:
+                continue
+            fields = line[end + 2:].split(b" ", 2)
+            if len(fields) < 2:
+                continue
+            name = line[start + 1:end].decode("utf-8", "replace")
+            if len(name) == 15:  # the kernel cuts names at 15: the program's own, as psutil gives it
+                try:
+                    with open(f"{root}/{entry.name}/cmdline", "rb") as fh:
+                        first = os.path.basename(fh.read(4096).split(b"\0", 1)[0].decode("utf-8", "replace"))
+                    if first.startswith(name):
+                        name = first
+                except OSError:
+                    pass
+            out.append((int(entry.name), int(fields[1]), name))
     return out
 
 

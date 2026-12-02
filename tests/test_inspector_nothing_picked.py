@@ -64,3 +64,26 @@ def test_the_problem_line_follows_the_pictures_state(qapp, tmp_path, monkeypatch
         assert w.prop_problem.isHidden()
     finally:
         w.close()
+
+
+def test_the_screen_share_question_is_said_once(qapp, tmp_path, monkeypatch):
+    """Row 185: GNOME's share question opened behind SprigCast with nothing saying it was waiting."""
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    w = MainWindow(SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                                   scenes=[Scene(id="a", name="A", canvas="horizontal")],
+                                   active_scenes={"horizontal": "a"}), tmp_path / "scenes.json")
+    try:
+        notes = []
+        monkeypatch.setattr(w, "_saved_note", lambda title, *a, **k: notes.append(title))
+        asking = {"s": "waiting for your answer to the system's screen-share question"}
+        w._say_share_question(asking)
+        w._say_share_question(asking)
+        assert len(notes) == 1 and "share" in notes[0]
+        w._say_share_question({"s": "ok"})
+        w._say_share_question(asking)  # asked again later: said again
+        assert len(notes) == 2
+    finally:
+        w.close()

@@ -331,6 +331,19 @@ def _devices(devices) -> dict[str, list[str]]:
     return devices
 
 
+class _TierLabel(QLabel):
+    """This PC's tier, read again each time it's shown: Optimize run after the page was made left it saying
+    "(not optimized yet)" until a restart (Ubuntu VM, build 32, Dew row 178)."""
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().showEvent(event)
+        from sprigcast.app import lowend
+
+        stored = lowend.stored_tier()
+        if stored:
+            self.setText(tr(lowend.TIERS[stored]))
+
+
 class _DeviceScan:
     """The audio devices for the Audio page: called, they're waited for (_devices); ready() says whether that's
     without a wait, so the page can make its Devices tab once they're found instead of holding the window."""
@@ -1257,7 +1270,7 @@ class SettingsWindow(QDialog):
         form.setVerticalSpacing(12)
         tier_row = QHBoxLayout()
         tier_row.setSpacing(12)
-        self.tier = QLabel(tr("Checking…"))
+        self.tier = _TierLabel(tr("Checking…"))
         self.tier.setObjectName("valueChip")
         tier_row.addWidget(self.tier)
         self.optimize_button = QPushButton(tr("Optimize again"))
@@ -1281,8 +1294,10 @@ class SettingsWindow(QDialog):
 
             def show() -> None:
                 if found:
-                    self.tier.setText(tr("{value} (not optimized yet)", value=tr(lowend.TIERS[found[0]])))
                     self._tier_poll.stop()
+                    stored_now = lowend.stored_tier()  # Optimize may have run meanwhile (row 178)
+                    self.tier.setText(tr(lowend.TIERS[stored_now]) if stored_now else
+                                      tr("{value} (not optimized yet)", value=tr(lowend.TIERS[found[0]])))
 
             self._tier_poll = QTimer(self, interval=100)
             self._tier_poll.timeout.connect(show)
