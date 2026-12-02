@@ -3835,6 +3835,7 @@ class MainWindow(QMainWindow):
                     self._refresh_audio_soon()
                 if self._start_sizes:
                     self._place_new_sources(event.sizes)
+                self._say_share_question(event.statuses)
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
                 moved, touched = self.collection.keep_cards_put(event.sizes)  # a clock card's box grew or shrank
@@ -5678,6 +5679,16 @@ class MainWindow(QMainWindow):
         self._refresh_sources(keep_row=0)
 
     START_BOX = (1280, 720)  # every new source but text starts this size on a 1080p canvas (user, 2026-11-19)
+
+    def _say_share_question(self, statuses: dict) -> None:
+        """Wayland: the desktop's "share your screen" question can open behind SprigCast's window (GNOME, Dew row
+        185): a note says it's waiting there, once per question."""
+        asking = {sid for sid, st in statuses.items() if "screen-share question" in str(st)}
+        said = getattr(self, "_share_asked", set())
+        if asking - said:
+            self._saved_note(tr("Your desktop is asking which screen to share"),
+                             detail="Its window may be behind SprigCast", kind="warn", ms=20000)
+        self._share_asked = asking
 
     def _place_new_sources(self, sizes: dict) -> None:
         """New sources whose size just became known: fitted into START_BOX (scaled with the canvas, kept
@@ -9087,6 +9098,10 @@ class MainWindow(QMainWindow):
             if privacy.hidden_now():  # Settings → General → Privacy (unless a capture shows SprigCast)
                 privacy.apply_to(self, True)
             QTimer.singleShot(1500, self, self.reopen_projectors)  # once the window is up and drawn
+            if systems.is_linux() and QApplication.platformName() == "xcb":  # (XWayland: the portal's question
+                from sprigcast.sources import wayland_screen  # opens over this window, row 185)
+
+                wayland_screen.PARENT_WINDOW = f"x11:{int(self.winId()):x}"
 
     def reopen_projectors(self) -> list:
         """Open the pop-outs that were open last time (Settings → General → Projectors → Reopen them next
