@@ -295,9 +295,9 @@ class SoundCard(QWidget):
         top.addWidget(heading(tr("Sound")), 1)
         self.edit = QPushButton(tt("Edit"))
         self.edit.setStyleSheet(theme.LINK_STYLE)
-        theme.edit_icon(self.edit)
         self.edit.setCursor(Qt.CursorShape.PointingHandCursor)
         self.edit.setToolTip(tr("Show every sound, ready to tune"))
+        theme.edit_icon(self.edit)  # (after its tooltip: Done swaps in while editing)
         self.edit.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit)
         self.settings = QPushButton()
@@ -670,7 +670,7 @@ class SoundCard(QWidget):
 
     def set_editing(self, on: bool) -> None:
         self.editing = on
-        self.edit.setText("Done" if on else "Edit")
+        theme.edit_icon(self.edit, on)
         self._apply_visibility()
 
     def _mute_all(self, ids: list[str], on: bool) -> None:

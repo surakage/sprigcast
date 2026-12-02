@@ -472,7 +472,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         w._live_destinations()
         # Edit works right here: shape, test mode and remove (twice) without opening Settings.
         side.manage.click()
-        assert side.editing and side.manage.text() == "Done" and side.all_settings.isVisibleTo(side.where_card)
+        assert side.editing and side.manage.toolTip() == "Done" and side.manage.property("editing") and side.all_settings.isVisibleTo(side.where_card)
         tools = side.place_tools["tw"]
         tools["shape"].click()
         assert col.outputs[0].canvas == "vertical" and side.place_tools["tw"]["shape"].property("shape") == "vertical"
