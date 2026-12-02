@@ -42,6 +42,13 @@ PATHS = {
     'folder': '<path T_ d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
     'trash': '<path T_ d="M6 7.5h12l-1 12a1.5 1.5 0 0 1-1.5 1.4h-7A1.5 1.5 0 0 1 7 19.5z"/><path d="M4.5 7.5h15M9.5 7.5V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2.5M10.5 11v6M13.5 11v6"/>',
     'pin': '<path T_ d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5z"/><path d="M12 12v8.5"/>',
+    # Chat's right-click menu and user card (mockups/v1.html, screen "Right-click, user card")
+    'reply': '<path d="M10 7L5 12l5 5M5 12h9a5 5 0 0 1 5 5v1"/>',
+    'hide': '<path T_ d="M3.5 12s3.5-6 8.5-6 8.5 6 8.5 6-3.5 6-8.5 6-8.5-6-8.5-6z"/><path d="M4 4l16 16"/>',
+    'copy': '<rect T_ x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+    'clock': '<circle T_ cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+    'ban': '<circle T_ cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>',
+    'block': '<circle T_ cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6 1.4 0 2.6.4 3.6 1.2M15.5 15.5l5 5M20.5 15.5l-5 5"/>',
 }
 
 # The tile colours (top, bottom, edge and lines), as in the mockups.
@@ -62,14 +69,16 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "edit": "slate", "bloom": "green", "sprig": "green", "leaf": "green", "garden": "green", "dest": "blue",
         "chat": "violet", "hotkey": "slate", "palette": "violet", "mixer": "orange", "monitor": "blue",
         "plug": "teal", "home": "green", "filters": "violet", "shapes": "blue", "eye": "teal", "fade": "blue",
-        "health": "green", "lock": "amber", "folder": "amber", "trash": "slate", "pin": "orange"}
+        "health": "green", "lock": "amber", "folder": "amber", "trash": "slate", "pin": "orange",
+        "reply": "blue", "hide": "slate", "copy": "slate", "clock": "amber", "ban": "rose", "block": "rose"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",
              "clip": "clip", "shutter": "shot", "camera": "vcam", "speaker": "sound", "speaker-off": "mute",
              "mic": "mic", "pencil": "edit", "bloom": "bloom", "leaf": "leaf", "tree": "garden",
              "chat": "chat", "keyboard": "hotkey", "monitor": "monitor", "plug": "plug", "eye": "eye",
-             "lock": "lock", "folder": "folder", "trash": "trash"}
+             "lock": "lock", "folder": "folder", "trash": "trash", "reply": "reply", "eye-off": "hide",
+             "copy": "copy", "clock": "clock", "ban": "ban", "block": "block"}
 
 
 def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000") -> bytes:

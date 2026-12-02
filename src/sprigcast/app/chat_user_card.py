@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from sprigcast.app import card, platform_logos, theme
-from sprigcast.chat import PLATFORMS, ChatMessage
+from sprigcast.chat import PLATFORMS, ChatMessage, readable_colour
 from sprigcast.core.lang import tr, tt
 
 RECENT = 5  # their newest lines shown
@@ -30,13 +30,15 @@ class UserCard(card.CardDialog):
         super().__init__(message.user, parent, width=400)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.message = message
-        self.heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+        # Version 1: the name in its chat colour, beside the platform's own logo
+        colour = theme.ink_on(readable_colour(message.color, message.user), theme.PANEL)
+        self.heading.setStyleSheet(f"color: {colour}; background: transparent;")
 
         top = QHBoxLayout()
-        top.setSpacing(10)
+        top.setSpacing(8)
         logo = QLabel()
-        logo.setFixedSize(24, 24)
-        logo.setPixmap(platform_logos.tile(message.platform, 24, ratio=max(2.0, self.devicePixelRatioF())))
+        logo.setFixedSize(20, 20)
+        logo.setPixmap(platform_logos.mark(message.platform, 20, max(2.0, self.devicePixelRatioF())))
         logo.setStyleSheet("background: transparent;")
         top.addWidget(logo)
         words = [BADGE_WORDS[b] for b in message.badges if b in BADGE_WORDS]
@@ -95,9 +97,18 @@ class UserCard(card.CardDialog):
         if self.age.isVisible():
             self._read_age()
 
+    ICONS = {"reply": "reply", "hide": "eye-off", "timeout": "clock", "ban": "ban"}
+
+    def _style(self, key: str) -> str:
+        bad = f"QPushButton {{ color: {theme.BAD}; border-color: {theme.BAD}; }}" if key == "ban" else ""
+        return theme.button_style(15, "7px 14px") + bad
+
     def _button(self, key: str, label: str) -> QPushButton:
+        from sprigcast.app import icons
+
         button = QPushButton(tt(label))
-        button.setStyleSheet(theme.button_style(15, "7px 16px"))
+        button.setIcon(icons.icon(self.ICONS[key], theme.BAD if key == "ban" else theme.TEXT, 16))
+        button.setStyleSheet(self._style(key))
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(lambda _=False, k=key: self._press(k))
         self.buttons[key] = button
@@ -127,7 +138,7 @@ class UserCard(card.CardDialog):
     def _press(self, key: str) -> None:
         if key == "ban" and not self._sure.isActive():
             self.buttons["ban"].setText(tr("Sure? Ban"))
-            self.buttons["ban"].setStyleSheet(theme.button_style(15, "7px 16px") + (
+            self.buttons["ban"].setStyleSheet(theme.button_style(15, "7px 14px") + (
                 f"QPushButton {{ background: {theme.BAD}; color: #ffffff; border-color: {theme.BAD}; }}"))
             self._sure.start()
             return
@@ -142,4 +153,4 @@ class UserCard(card.CardDialog):
     def _unsure(self) -> None:
         if "ban" in self.buttons:
             self.buttons["ban"].setText(tr("Ban"))
-            self.buttons["ban"].setStyleSheet(theme.button_style(15, "7px 16px"))
+            self.buttons["ban"].setStyleSheet(self._style("ban"))
