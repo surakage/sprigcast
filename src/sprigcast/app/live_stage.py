@@ -103,7 +103,7 @@ HEADER_PILL_HEIGHT = 40
 # Their height is pinned in the style too: the app's QPushButton min-height otherwise won over setFixedHeight once
 # the theme was applied, and Record came out 20 px tall, too short for its round ends (CI, 2026-12-02).
 _PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px;"  # inside the 1 px edge
-HEADER_RECORD_STYLE = theme.button_style(20, "0 20px", extra=_PIN)
+HEADER_RECORD_STYLE = theme.button_style(13, "0 18px", extra=_PIN)  # (mockup: Record is a rounded box, not a pill)
 HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE + (
     f"QPushButton {{ background: {theme.raised(theme.LIVE, 0.10, -0.06)}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
     f" QPushButton:hover {{ background: {theme.raised(theme.LIVE_HOVER, 0.08, -0.05)}; border-color: {theme.LIVE_HOVER}; }}"
