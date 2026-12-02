@@ -1038,7 +1038,7 @@ class LiveSide(QWidget):
     def set_editing(self, on: bool) -> None:
         """Edit mode: each place gets Remove, its shape and (Twitch) test mode, without leaving Live."""
         self.editing = on and not self.is_live
-        self.manage.setText((tr("Done") if self.editing else tr("Edit")))
+        theme.edit_icon(self.manage, self.editing)
         self.all_settings.setVisible(self.editing)
         self.show_destinations(self._places, self._levels)
 
@@ -1446,11 +1446,7 @@ class LiveStage(QWidget):
         self.side.bar_row.setSpacing(6 if narrow else 12)
         for group in (self.side.view_group, self.side.tools_group):
             group.set_tight(narrow)
-        # Destinations' title and its three buttons in the narrower card: Edit without its pencil, a little less edge.
-        if narrow:
-            self.side.manage.setIcon(QIcon())
-        else:
-            theme.edit_icon(self.side.manage)
+        # Destinations' title and its three buttons in the narrower card: a little less edge.
         edge = 14 if narrow else 18
         self.side.where_card.layout().setContentsMargins(edge, 16, edge, 18)
         self.side.where_top.setSpacing(4 if narrow else -1)

@@ -164,7 +164,7 @@ def test_edit_drags_blooms_into_order_without_switching(app, tmp_path, monkeypat
         before = list(panel._groups[box])
         on_air = dict(col.active_scenes)
         panel.edit_button.click()
-        assert panel.editing and panel.edit_button.text() == "Done"
+        assert panel.editing and panel.edit_button.toolTip() == "Done" and panel.edit_button.property("editing")
         QTest.mouseClick(panel.buttons["gameplay"], Qt.MouseButton.LeftButton)  # Edit: a click switches nothing
         app.processEvents()
         assert col.active_scenes == on_air
@@ -177,7 +177,7 @@ def test_edit_drags_blooms_into_order_without_switching(app, tmp_path, monkeypat
         assert panel.buttons["just-chatting"].key == "1"
         assert panel.editing  # still editing after the lists rebuilt
         panel.edit_button.click()
-        assert not panel.editing and panel.edit_button.text() == "Edit"
+        assert not panel.editing and not panel.edit_button.property("editing") and panel.edit_button.text() == ""
         assert panel.drop_index(next(iter(panel._groups)), -5) == 0
     finally:
         w.close()
