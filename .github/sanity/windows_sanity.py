@@ -219,7 +219,9 @@ lowend.store_fps(fps, col, sizes) if fps or sizes else None
 lowend.store_tier(lowend.tier(lowend.pc_facts()))
 col.save(path); shelf.sync_path(col)
 print(json.dumps({"checks": found, "quality": list(plan.quality), "recording": list(plan.recording),
-                  "changes": [c.label for c in plan.changes], "notes": plan.notes, "tier": lowend.stored_tier()}))
+                  "changes": [c.label for c in plan.changes], "notes": plan.notes, "tier": lowend.stored_tier()}),
+      flush=True)
+import os; os._exit(0)  # (Python's own exit here, with Qt and PyAV loaded, ended in an access violation on the runner)
 '''
 
 
@@ -228,6 +230,7 @@ def run_optimize() -> None:
     second try so the plan is still made and saved."""
     began = time.monotonic()
     crashed: list[str] = []
+    results["optimize"] = {"error": "not run"}
     for _attempt in range(3):
         done = subprocess.run([str(APP / "python" / "python.exe"), "-c", OPTIMIZE, *crashed], capture_output=True,
                               text=True, timeout=600)
