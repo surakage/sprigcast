@@ -33,6 +33,7 @@ from sprigcast.core.source import Source, register
 from sprigcast.sources import mac_screen, wayland_screen, x11_enum
 
 log = logging.getLogger(__name__)
+_X11_OPENING = threading.Lock()  # x11grab's set-up isn't safe from two threads at once (_grab_x11)
 
 RETRY_SECONDS = 2.0
 QUICK_RETRY_SECONDS = 0.25  # just after a target closed: looked for again this often, QUICK_TRIES times
@@ -467,7 +468,10 @@ class _CaptureSource(Source):
             x, y, width, height = target["x11_box"]
             options["video_size"] = f"{width}x{height}"
             url = f"{display}+{x},{y}"
-        container = av.open(url, format="x11grab", options=options)
+        # One x11grab opens at a time: two Display/Window capture leaves starting together opened theirs at the same
+        # moment and FFmpeg's X11 set-up aborted the whole program (CI, two leaves in one test, 2026-12-02).
+        with _X11_OPENING:
+            container = av.open(url, format="x11grab", options=options)
         try:
             stream = container.streams.video[0]
             self.status = f"capturing {stream.codec_context.width}x{stream.codec_context.height} @ {fps}"

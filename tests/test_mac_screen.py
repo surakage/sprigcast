@@ -34,6 +34,7 @@ FAKE = textwrap.dedent('''
     fd, path = tempfile.mkstemp()
     os.ftruncate(fd, slot * 3)
     shared = mmap.mmap(fd, slot * 3)
+    print(f"hello {os.getpid()} 2 1 /Applications/SprigCast.app/Contents/Helpers/SprigCastScreen.app", flush=True)
     print(f"shm {path} {slot} 3", flush=True)
     for n in range(3):
         for row in range(h):
@@ -91,7 +92,8 @@ def test_warming_asks_nothing_before_the_mac_allows_recording(fake, monkeypatch)
     assert started == [False]
 
 
-def test_pictures_come_through_the_shared_file(fake):
+def test_pictures_come_through_the_shared_file(fake, caplog):
+    caplog.set_level("INFO", logger=mac_screen.log.name)
     grab = mac_screen.Capture({"mac_display": 1}, fps=30, cursor=True)
     try:
         pictures = []
@@ -108,6 +110,8 @@ def test_pictures_come_through_the_shared_file(fake):
         assert newest[3, 5].tolist() == [2, 3, 5, 255]
         assert grab.take() is None  # nothing new since
         assert grab.size == (6, 4)
+        # Row 196: who the helper is, so a report shows which process owns an extra Dock icon.
+        assert "activation policy prohibited, LSUIElement yes, in SprigCastScreen.app" in caplog.text
     finally:
         grab.close()
     assert grab.exit_code() is not None  # it stops when its stdin closes
@@ -143,3 +147,31 @@ def test_the_listing_is_one_line_of_json(fake):
 
     out = subprocess.run([str(fake), "list"], capture_output=True, check=True).stdout
     assert set(json.loads(out)) == {"displays", "windows"}
+
+
+def test_the_helper_is_its_own_background_app_inside_sprigcast(tmp_path, monkeypatch):
+    """Row 196: in Contents/MacOS the helper took SprigCast's Info.plist and a second SprigCast showed in the Dock
+    while a Window capture leaf existed. It is its own LSUIElement app in Contents/Helpers now; an older app's
+    Contents/MacOS copy is still found."""
+    contents = tmp_path / "SprigCast.app" / "Contents"
+    (contents / "Resources" / "python" / "bin").mkdir(parents=True)
+    (contents / "MacOS").mkdir()
+    (contents / "MacOS" / "SprigCastScreen").write_text("")
+    monkeypatch.delenv(mac_screen.ENV, raising=False)
+    monkeypatch.setattr(sys, "executable", str(contents / "Resources" / "python" / "bin" / "python3.12"))
+    assert mac_screen.helper_path() == contents / "MacOS" / "SprigCastScreen"
+    inner = contents / "Helpers" / "SprigCastScreen.app" / "Contents" / "MacOS"
+    inner.mkdir(parents=True)
+    (inner / "SprigCastScreen").write_text("")
+    assert mac_screen.helper_path() == inner / "SprigCastScreen"
+
+
+def test_the_helper_app_says_it_has_no_dock_icon():
+    import plistlib
+    from pathlib import Path
+
+    plist = Path(__file__).resolve().parents[1] / "packaging" / "unix" / "mac_screen_Info.plist"
+    info = plistlib.loads(plist.read_text().replace("@VERSION@", "0.5").encode())
+    assert info["LSUIElement"] is True and info["CFBundleExecutable"] == "SprigCastScreen"
+    build = (plist.parents[1] / "build_unix.sh").read_text()
+    assert "Contents/Helpers/SprigCastScreen.app" in build and "mac_screen_Info.plist" in build

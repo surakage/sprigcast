@@ -247,7 +247,15 @@ int main(int argc, const char *argv[]) {
         NSMutableArray<NSString *> *args = [NSMutableArray array];
         for (int i = 1; i < argc; ++i) [args addObject:@(argv[i])];
         if (args.count > 0 && [args[0] isEqualToString:@"list"]) return list([args containsObject:@"--own"]);
-        if (args.count > 0 && [args[0] isEqualToString:@"capture"]) return capture(args);
+        if (args.count > 0 && [args[0] isEqualToString:@"capture"]) {
+            // Who this is, for the log (row 196: which process owns an extra Dock icon). 0 regular, 1 accessory,
+            // 2 prohibited; LSUIElement as this helper's own bundle says it.
+            id ui = [NSBundle.mainBundle objectForInfoDictionaryKey:@"LSUIElement"];
+            printf("hello %d %ld %s %s\n", getpid(), (long)NSApp.activationPolicy, [ui boolValue] ? "1" : "0",
+                   NSBundle.mainBundle.bundlePath.UTF8String);
+            fflush(stdout);
+            return capture(args);
+        }
         say(@"usage: SprigCastScreen list [--own] | capture (--display ID | --window ID) [--fps N] [--cursor 0|1] [--max-height H]");
         return 1;
     }
