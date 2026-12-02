@@ -126,6 +126,14 @@ for helper in "$app/Contents/MacOS/"*; do
   "${sign[@]}" "$helper" >/dev/null
   echo "signed helper $(basename "$helper")"
 done
+# Helper apps in Contents/Helpers (SprigCastScreen.app: background-only, no Dock icon): signed as bundles,
+# after their program inside, before the app that holds them.
+for helper_app in "$app/Contents/Helpers/"*.app; do
+  [ -d "$helper_app" ] || continue
+  "${sign[@]}" "$helper_app/Contents/MacOS/"* >/dev/null
+  "${sign[@]}" "$helper_app" >/dev/null
+  echo "signed helper app $(basename "$helper_app")"
+done
 # The camera's entitlements name the team (@TEAM_ID@: a team-prefixed app group works on macOS 14 with no profile
 # entry, and the camera's Mach service): a copy with the team filled in, from the app's profile, else from the
 # certificate's name ("Developer ID Application: … (TEAMID)").

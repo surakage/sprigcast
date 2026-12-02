@@ -1,6 +1,6 @@
 """Screens and windows on a Mac, for Display Capture and Window Capture, through ScreenCaptureKit.
 
-SprigCast's small helper (packaging/unix/mac_screen.m, Contents/MacOS/SprigCastScreen in the app) lists what can be
+SprigCast's small helper (packaging/unix/mac_screen.m, Contents/Helpers/SprigCastScreen.app in the app) lists what can be
 captured and captures one screen or one window. Its pictures go into a shared file it makes (three slots of 32-bit
 BGRA), so a 1080p60 screen never crosses a pipe; its stdout says which slot holds each new picture. The helper
 stops when its stdin closes, so it never outlives SprigCast.
@@ -46,7 +46,7 @@ def here() -> bool:
 
 
 def helper_path() -> Path | None:
-    """The helper inside SprigCast.app (Contents/MacOS, next to the launcher), or ENV's."""
+    """The helper inside SprigCast.app (Contents/Helpers/SprigCastScreen.app), or ENV's."""
     given = os.environ.get(ENV)
     if given:
         return Path(given) if Path(given).exists() else None
@@ -54,8 +54,11 @@ def helper_path() -> Path | None:
         contents = Path(sys.executable).resolve().parents[3]  # Contents/Resources/python/bin/python3.12
     except IndexError:
         return None
-    found = contents / "MacOS" / HELPER
-    return found if found.exists() else None
+    # Its own background-only app in Contents/Helpers (no Dock icon, row 196); builds before 34 had it in MacOS.
+    for found in (contents / "Helpers" / f"{HELPER}.app" / "Contents" / "MacOS" / HELPER, contents / "MacOS" / HELPER):
+        if found.exists():
+            return found
+    return None
 
 
 def supported() -> bool:

@@ -229,12 +229,18 @@ else
     clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework Foundation -framework CoreAudio \
       -framework AudioToolbox -o "$app/Contents/MacOS/SprigCastDesktopAudio" "$here/unix/mac_desktop_audio.m"
   fi
-  # Display and Window Capture on a Mac: a small ScreenCaptureKit helper (sources/mac_screen.py), its own
-  # process next to the launcher, signed and notarized with the app.
+  # Display and Window Capture on a Mac: a small ScreenCaptureKit helper (sources/mac_screen.py), its own process,
+  # signed and notarized with the app. It needs AppKit, so it is a background-only app of its own in
+  # Contents/Helpers (LSUIElement): a plain program in Contents/MacOS took the app's Info.plist and put a second
+  # SprigCast in the Dock for as long as a Window capture leaf existed (row 196).
+  screen_app="$app/Contents/Helpers/SprigCastScreen.app"
+  mkdir -p "$screen_app/Contents/MacOS"
   clang -fobjc-arc -O2 -Wall -Werror=unguarded-availability-new -mmacosx-version-min=14.0 \
     -framework Foundation -framework ScreenCaptureKit \
     -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework AppKit \
-    -o "$app/Contents/MacOS/SprigCastScreen" "$here/unix/mac_screen.m"
+    -o "$screen_app/Contents/MacOS/SprigCastScreen" "$here/unix/mac_screen.m"
+  sed -e "s/@VERSION@/$version/g" "$here/unix/mac_screen_Info.plist" > "$screen_app/Contents/Info.plist"
+  plutil -lint "$screen_app/Contents/Info.plist" >/dev/null
   # Camera move on a Mac (sources/camera_control.py): a plugged-in USB webcam's own pan, tilt and zoom, through
   # the USB Video Class's controls. Its own process next to the launcher, signed and notarized with the app.
   clang -fobjc-arc -O2 -Wall -Werror=unguarded-availability-new -mmacosx-version-min=14.0 \
