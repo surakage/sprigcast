@@ -181,7 +181,9 @@ def pc_facts() -> PcFacts:
         renderer = compositor.RENDERER
     except Exception:
         renderer = ""
-    return PcFacts(os.cpu_count() or 1, memory_gb, pick_codec(), cpu_name(), gpus, renderer)
+    from sprigcast.core import systems
+
+    return PcFacts(systems.usable_threads(), memory_gb, pick_codec(), cpu_name(), gpus, renderer)
 
 
 def weak_reasons(facts: PcFacts) -> list[str]:
@@ -505,7 +507,9 @@ def light_unset() -> list[str]:
         gpus = gpu_names()
     except Exception:
         gpus = ()
-    return weak_reasons(PcFacts(os.cpu_count() or 1, memory_gb, "", cpu_name(), gpus))
+    from sprigcast.core import systems
+
+    return weak_reasons(PcFacts(systems.usable_threads(), memory_gb, "", cpu_name(), gpus))
 
 
 def stored_tier() -> str | None:

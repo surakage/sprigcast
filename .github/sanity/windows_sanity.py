@@ -195,7 +195,9 @@ def starts() -> None:
 
 
 OPTIMIZE = r'''
-import json, sys
+import ctypes, json, sys
+k32 = ctypes.windll.kernel32  # pinned to the same two cores as the app (start /affinity 3), Dew row 182
+k32.SetProcessAffinityMask(ctypes.c_void_p(k32.GetCurrentProcess()), ctypes.c_size_t(3))
 from PySide6.QtWidgets import QApplication
 app = QApplication([]); app.setOrganizationName("Slothbloom"); app.setApplicationName("SprigCast")
 from sprigcast.app import lowend, optimize

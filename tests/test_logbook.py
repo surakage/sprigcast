@@ -165,3 +165,44 @@ def test_the_log_file_is_written_off_the_callers_thread(tmp_path):
     finally:
         log.removeHandler(handler)
         handler.close()
+
+
+def test_a_line_never_waits_on_the_handlers_lock():
+    """Row 183 (build 32): the window waited 2.8 s on the off-thread handler's lock at recording start."""
+    import logging
+    import threading
+
+    from sprigcast.app.logbook import OffThread
+
+    lines = []
+
+    class Keep(logging.Handler):
+        def emit(self, record):
+            lines.append(record.getMessage())
+
+    handler = OffThread(Keep())
+    logger = logging.getLogger("sprigcast.test.lockless")
+    logger.propagate = False
+    logger.addHandler(handler)
+    try:
+        held = threading.Event()
+        let_go = threading.Event()
+
+        def hold():
+            handler.acquire()  # someone holding the handler's lock as long as it likes
+            held.set()
+            let_go.wait(5)
+            handler.release()
+
+        threading.Thread(target=hold, daemon=True).start()
+        held.wait(2)
+        done = threading.Event()
+        threading.Thread(target=lambda: (logger.warning("recording started"), done.set()), daemon=True).start()
+        assert done.wait(1.0)
+        let_go.set()
+        handler.flush()
+        assert "recording started" in lines
+    finally:
+        let_go.set()
+        logger.removeHandler(handler)
+        handler.close()
