@@ -390,7 +390,7 @@ class StreamPage(QWidget):
         self.enabled = Switch()
         self.enabled.setToolTip(tr("On: Go live sends here. Off: skipped."))
         self.enabled.toggled.connect(self._edited)
-        self.enabled_label = QLabel(tr("Go live here"))
+        self.enabled_label = QLabel(tt("Active"))
         self.enabled_label.setObjectName("streamMuted")
         # Two lines rather than a page wider than its window ("Salir en directo aquí" with Linux's fonts).
         for label in (self.bandwidth_label, self.enabled_label):

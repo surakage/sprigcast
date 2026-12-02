@@ -163,10 +163,9 @@ class GardenCheckPage(QWidget):
         words.addWidget(self.mood)
         words.addStretch(1)
         head.addLayout(words, 1)
-        from sprigcast.app.transitions_panel import LIFT
 
         # The same × as every other pop-up (transitions_panel.cross_button), made as the page's child (see _tile).
-        self.close_button = theme.make_cross(QPushButton(self), 30, extra=LIFT)
+        self.close_button = theme.make_cross(QPushButton(self), 30)
         self.close_button.setToolTip(tr("Close"))
         self.close_button.setAccessibleName(tr("Close"))
         head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)

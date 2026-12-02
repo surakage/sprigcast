@@ -301,7 +301,7 @@ class SoundCard(QWidget):
         self.edit.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit)
         self.settings = QPushButton()
-        self.settings.setIcon(icons.icon("gear", theme.TEXT, 16))
+        self.settings.setIcon(icons.icon("gear", theme.DISC_ICON, 16))
         self.settings.setIconSize(QSize(16, 16))
         self.settings.setStyleSheet(theme.round_button_style(MUTE_SIZE))
         self.settings.setFixedSize(MUTE_SIZE, MUTE_SIZE)
@@ -312,8 +312,8 @@ class SoundCard(QWidget):
         col.addLayout(top)
         first = QHBoxLayout()
         first.setSpacing(10)
-        label = QLabel(tr("Mic first"))
-        label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        label = QLabel(tt("Ducking"))
+        label.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 800;")
         self.mic_first = Switch()
         self.mic_first.setToolTip(tr("Ducking: while your mic is talking, every other sound glides down, "
                                   "then back up when you stop"))
@@ -487,7 +487,7 @@ class SoundCard(QWidget):
         dot.setStyleSheet(f"color: {colour}; background: transparent;")
         name = QLabel(tr(group))
         font = name.font()
-        font.setWeight(font.Weight.DemiBold)
+        font.setWeight(font.Weight.Bold)
         name.setFont(font)
         sub = Elided("")
         sub.setMinimumWidth(0)
@@ -502,7 +502,7 @@ class SoundCard(QWidget):
         mute.setIconSize(QSize(16, 16))
         mute.setCheckable(True)  # checked: muted (its look and icon come from _show_muted)
         mute.setCursor(Qt.CursorShape.PointingHandCursor)
-        mute.setIcon(icons.icon("speaker", theme.TEXT, 16))
+        mute.setIcon(icons.icon("speaker", theme.DISC_ICON, 16))
         part: dict = {}
 
         def mute_all(_=False) -> None:
@@ -593,7 +593,7 @@ class SoundCard(QWidget):
             self._muted_shown[key] = all_muted
             chip = part["mute"]
             chip.setChecked(all_muted)
-            chip.setIcon(icons.icon("speaker-off" if all_muted else "speaker", theme.LIVE_TEXT if all_muted else theme.TEXT, 16))
+            chip.setIcon(icons.icon("speaker-off" if all_muted else "speaker", "#ffb3c9" if all_muted else theme.DISC_ICON, 16))
             chip.setToolTip((tr("Unmute every {group} sound", group=group) if all_muted else tr("Mute every {group} sound", group=group)))
             self.group_meters[group].muted = all_muted
             self.group_meters[group].update()
@@ -849,9 +849,9 @@ class TunePage(QWidget):
         pair.addWidget(self.delay)
         box.addLayout(pair)
 
-        _route, box = self._section(col, tt("Who hears it"))
-        self.hear_pick = Segmented([(False, "Stream"), (True, "Stream + me"), ("only", "Just me")])
-        self.hear_pick.setAccessibleName(tr("Who hears it"))
+        _route, box = self._section(col, tt("Monitor"))
+        self.hear_pick = Segmented([(False, "Off"), (True, "On"), ("only", "Only")])
+        self.hear_pick.setAccessibleName(tr("Monitor"))
         self.hear_pick.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.hear: dict[object, QPushButton] = self.hear_pick.buttons
         for value, tip in ((False, "On the stream and recordings, not your headphones"),

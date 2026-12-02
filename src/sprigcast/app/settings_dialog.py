@@ -99,7 +99,7 @@ LABELS = {
     "font": "Font",
     "text_scale": "Text size",
     "corners": "Corners",
-    "custom_look": "Custom look",
+    "custom_look": "Style Rules",
     "show_dot": "Show dot",
     "show_date": "Show date",
     "show_label": "Show label",

@@ -537,7 +537,7 @@ class AudioPage(QWidget):
             self.listen_through.addItem(tr("{value} (not connected)", value=nice_device_name(audio.monitor_device)),
                                         audio.monitor_device)
         self.listen_through.setCurrentIndex(max(0, self.listen_through.findData(audio.monitor_device)))
-        self.listen_through.setToolTip(tr("Sounds set to Both or Just me under Sounds play here"))
+        self.listen_through.setToolTip(tr("Sounds with Monitor On or Only play here"))
         form.addRow(tt("Listen through"), self.listen_through)
         box.addLayout(form)
         self.windows_ducking_off = QCheckBox(tr("Stop Windows turning other apps down when a mic opens"))
@@ -743,7 +743,7 @@ class AudioPage(QWidget):
 
     # Sounds: one row per sound ---------------------------------------------------------------
 
-    HEAR = (("Stream", False), ("Stream + me", True), ("Just me", "only"))  # as the Live sound card says
+    HEAR = (("Off", False), ("On", True), ("Only", "only"))  # as the Live sound card says
 
     def _grid(self) -> QWidget:
         group = QGroupBox(tt("Sounds"))
@@ -769,7 +769,7 @@ class AudioPage(QWidget):
         grid.setVerticalSpacing(6)
         tracks = len(AUDIO_TRACKS)
         self._heads = []
-        for col, text in enumerate(("Sound", "Volume", "Balance", "Mono", "Delay", "Hear it", "Goes to", "Mute")):
+        for col, text in enumerate(("Sound", "Volume", "Balance", "Mono", "Delay", "Monitor", "Goes to", "Mute")):
             head = _head(text)
             self._heads.append(head)
             grid.addWidget(head, 0, col)

@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -219,7 +219,8 @@ class BarGroup(QFrame):
         button.setFixedHeight(BAR_HEIGHT)
         if not text:
             button.setFixedWidth(BAR_HEIGHT)  # a round icon button at the end of the pill
-            button.setStyleSheet(style + "QPushButton { padding: 0; }")
+            button.setIcon(icons.icon(icon_name, theme.DISC_ICON, 18))
+            button.setStyleSheet(theme.disc_style(BAR_HEIGHT))
         else:
             self.worded.append((button, style))
             button.setProperty("word", tt(text))
@@ -442,14 +443,14 @@ class _Bars(QWidget):
         p.end()
 
 class ThinMeter(QWidget):
-    """A 6 px rounded level bar: green, yellow when loud, pink when it's about to clip."""
+    """A 10 px rounded level bar in a sunken track (V1 mockup): green, yellow when loud, pink when it's about to clip."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.level = 0.0  # 0..1 of -60..0 dBFS
         self.muted = False
         self.colour: str | None = None  # one calm colour (a sound group's) instead of green/yellow
-        self.setFixedHeight(6)
+        self.setFixedHeight(10)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def set_db(self, rms: float) -> None:
@@ -462,17 +463,19 @@ class ThinMeter(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QPen(QColor(theme.EDGE), 1))
+        p.setBrush(QColor(theme.CHROME))
+        p.drawRoundedRect(r, 4.5, 4.5)
         p.setPen(Qt.PenStyle.NoPen)
-        r = QRectF(self.rect())
-        p.setBrush(QColor(theme.TRACK))
-        p.drawRoundedRect(r, 3, 3)
+        r = r.adjusted(1, 1, -1, -1)
         if self.level > 0 and not self.muted:
             if self.colour:
                 colour = self.colour if self.level < theme.CLIP_LEVEL else theme.LIVE  # pink only near clipping
             else:
                 colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
             p.setBrush(QColor(colour))
-            p.drawRoundedRect(QRectF(0, 0, max(6.0, r.width() * self.level), r.height()), 3, 3)
+            p.drawRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), 3.5, 3.5)
         p.end()
 
 
@@ -821,11 +824,12 @@ class LiveSide(QWidget):
         top.addWidget(heading(tr("Destinations")), 1)
         # Version 1: an icon-only Add, last in the row (Details, Edit, +), its plus on a green tile.
         self.add_place = QPushButton()
-        # Petal's mockups: the green tile alone, no button around it (a lighter tile on hover, a ring on focus).
+        # Petal's mockup: the green tile centred in a raised square button.
         self.add_place.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
         self.add_place.setIconSize(QSize(ADD_TILE, ADD_TILE))
-        self.add_place.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
-        self.add_place.setStyleSheet(theme.BARE_ICON_STYLE)
+        self.add_place.setIconSize(QSize(theme.TILE_IN_BUTTON, theme.TILE_IN_BUTTON))
+        self.add_place.setFixedSize(theme.TILE_BUTTON, theme.TILE_BUTTON)
+        self.add_place.setStyleSheet(theme.TILE_BUTTON_STYLE)
         self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))

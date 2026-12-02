@@ -395,6 +395,7 @@ BARE_ICON_STYLE = (
 
 
 EDIT_TILE = 26  # an icon-only Edit, the same size as the icon-only Add
+TILE_BUTTON, TILE_IN_BUTTON = 34, 22  # a raised square button with its colored tile centred in it (Edit, + Add)
 
 
 def edit_icon(button, editing: bool = False) -> None:
@@ -408,9 +409,9 @@ def edit_icon(button, editing: bool = False) -> None:
     if button.property("edit_tip") is None:  # what Edit does, kept from the first call
         button.setProperty("edit_tip", button.toolTip())
         button.setText("")
-        button.setStyleSheet(BARE_ICON_STYLE)
-        button.setFixedSize(EDIT_TILE + 4, EDIT_TILE + 4)
-        button.setIconSize(QSize(EDIT_TILE, EDIT_TILE))
+        button.setStyleSheet(TILE_BUTTON_STYLE)
+        button.setFixedSize(TILE_BUTTON, TILE_BUTTON)
+        button.setIconSize(QSize(TILE_IN_BUTTON, TILE_IN_BUTTON))
     button.setIcon(icons.tile_icon("pencil", TOOL_TILES["add" if editing else "edit"], EDIT_TILE))
     button.setProperty("editing", editing)
     button.setAccessibleName(tr("Done") if editing else tr("Edit"))
@@ -479,11 +480,51 @@ def shade(color: str, step: float) -> str:
     return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
 
 
-def raised(color: str, top: float = 0.09, bottom: float = -0.03) -> str:
-    """A shaded fill, lit from above (V1 "Option B" buttons): lighter at the top, the color in the middle, a touch
-    darker at the foot. One gradient in the style sheet, no shadow or effect: as cheap to draw as a flat fill."""
-    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(color, top)}, stop:0.5 {shade(color, top / 4)},"
-            f" stop:1 {shade(color, bottom)})")
+def _pale(color: str) -> bool:
+    import colorsys
+
+    return colorsys.rgb_to_hls(*_rgb(color))[1] > 0.72
+
+
+def raised(color: str, top: float = 0.09, bottom: float = -0.03, shine: float = 0.10) -> str:
+    """A shaded fill, lit from above (V1 "Option B" buttons, the mockup's .btn): a thin lit line along the top, then
+    lighter fading through the color to a touch darker at the foot. One gradient in the style sheet, no shadow or
+    effect: as cheap to draw as a flat fill. A pale color (Light's white buttons) shades down from white instead."""
+    if _pale(color):
+        return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.55 {shade(color, -0.045)},"
+                f" stop:1 {shade(color, -0.095)})")
+    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(color, top + shine)}, stop:0.06 {shade(color, top + shine)},"
+            f" stop:0.09 {shade(color, top)}, stop:0.5 {shade(color, top / 4)}, stop:1 {shade(color, bottom)})")
+
+
+def rim(color: str) -> str:
+    """The edge of a raised button: darker than its fill (the mockup's #1b2420 around #2e3c35), so the lit top
+    reads as depth. Light's white buttons keep their grey edge."""
+    return shade(color, -0.30) if _pale(color) else shade(color, -0.085)
+
+
+# Round icon buttons (search, menu, the gears, mute, chat's buttons, every x): the same dark raised disc with a
+# near-white icon in Dark and in Light (mockup: "body.light .btn.icon"), in the theme's own hue.
+DISC = tint("#2e3c35", THEME_LOOKS[theme_in_use])
+DISC_ICON = "#eef5f0"
+
+
+def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", ring: bool = False) -> str:
+    """A round icon button as the mockup draws it: a raised dark disc, a dark rim, the icon in DISC_ICON. The size
+    is pinned in the style: the app's min-height otherwise squeezed round buttons into flat rectangles."""
+    inner = size - 2  # inside the 1 px rim
+    bad = shade(BAD, -0.28)
+    return (
+        f"{selector} {{ background: {raised(DISC)}; color: {DISC_ICON}; border: 1px solid {rim(DISC)};"
+        f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
+        f" min-width: {inner}px; max-width: {inner}px; {extra} }}"
+        f"{selector}:hover {{ background: {raised(shade(DISC, 0.04))}; }}"
+        f"{selector}:pressed {{ background: {shade(DISC, -0.03)}; }}"
+        f"{selector}:checked {{ background: {raised(bad, 0.07, -0.03, 0.06)}; border-color: {shade(bad, -0.10)}; }}"
+        + (f"{selector}:focus {{ border-color: {ACCENT}; }}" if ring else "") +
+        f"{selector}:disabled {{ background: {shade(DISC, -0.02)}; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
 
 
 PRIMARY_STYLE = (  # the one big "do it" button on a panel, such as Go
@@ -497,6 +538,14 @@ NOTE_STYLE = f"background: {SELECT_BG}; color: {SELECT_TEXT}; border-radius: 12p
 MUTED_STYLE = f"color: {MUTED}"
 
 
+# Light's buttons (mockup "body.light .btn"): white shading down to a pale grey-green, a grey edge.
+_LIGHT_BUTTON = mode_in_use == "light"
+_FILL = tint("#f4f7f5", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON
+_FILL_HOVER = "#ffffff" if _LIGHT_BUTTON else BUTTON_HOVER
+_FILL_PRESSED = tint("#e3eae6", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON_PRESSED
+_RIM = tint("#9fb1a7", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else rim(BUTTON)
+
+
 def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "QPushButton", extra: str = "") -> str:
     """The one SprigCast button: a lighter rounded fill with a visible edge, so it never blends into the
     card, pop-up or panel behind it. Hover lifts it, pressed sinks it, checked turns it green-tinted,
@@ -505,14 +554,19 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
     parts = [x.strip() for x in selector.split(",")]
     sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
     return (
-        f"{sel('')} {{ background: {raised(BUTTON)}; color: {TEXT}; border: 1px solid {BUTTON_EDGE};"
-        f" border-top-color: {BUTTON_TOP}; border-radius: {radius}px; padding: {padding}; font-weight: 600; {extra} }}"
-        f"{sel(':hover')} {{ background: {raised(BUTTON_HOVER)}; border-color: {BUTTON_EDGE_HOVER}; }}"
-        f"{sel(':pressed')} {{ background: {BUTTON_PRESSED}; border-color: {BUTTON_EDGE}; }}"
+        f"{sel('')} {{ background: {raised(_FILL)}; color: {TEXT}; border: 1px solid {_RIM};"
+        f" border-radius: {radius}px; padding: {padding}; font-weight: 700; {extra} }}"
+        f"{sel(':hover')} {{ background: {raised(_FILL_HOVER)}; border-color: {_RIM}; }}"
+        f"{sel(':pressed')} {{ background: {_FILL_PRESSED}; border-color: {_RIM}; }}"
         f"{sel(':checked')} {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"
         f"{sel(':disabled')} {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
         + "".join(f"{x}::menu-indicator {{ width: 0; image: none; }}" for x in parts)
     )
+
+
+# Edit and + Add on a card (V1 mockup): the colored tile centred in a raised, rounded square button.
+TILE_BUTTON_STYLE = button_style(10, "0px", extra=(f"min-height: {TILE_BUTTON - 2}px; max-height: {TILE_BUTTON - 2}px;"
+                                                   f" min-width: {TILE_BUTTON - 2}px; max-width: {TILE_BUTTON - 2}px;"))
 
 
 def round_button_style(size: int = 28) -> str:
@@ -520,18 +574,7 @@ def round_button_style(size: int = 28) -> str:
     fill on hover, a soft red when checked (muted: "off", never green) and a green ring only for keyboard focus.
     Its height is pinned in the style too: the app's min-height otherwise squeezed these to 20 px, too short for
     their round ends, so Qt drew them square (StreamBridge / user 2026-11-21)."""
-    bad = QColor(BAD)
-    off = f"rgba({bad.red()}, {bad.green()}, {bad.blue()}, 46)"
-    inner = size - 4  # within the 2 px focus ring
-    return (
-        f"QPushButton {{ background: {BUTTON}; border: 2px solid transparent; border-radius: {size // 2}px;"
-        f" padding: 0; min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
-        f"QPushButton:hover {{ background: {BUTTON_HOVER}; }}"
-        f"QPushButton:pressed {{ background: {BUTTON_PRESSED}; }}"
-        f"QPushButton:checked {{ background: {off}; }}"
-        f"QPushButton:checked:hover {{ background: {off}; border-color: transparent; }}"
-        f"QPushButton:focus {{ border-color: {ACCENT}; }}"
-    )
+    return disc_style(size, ring=True)
 
 
 _CROSS_ICONS: dict = {}  # (colour, size): one drawn × for every button that shows it
@@ -567,16 +610,14 @@ def make_cross(button, size: int = 30, styled: bool = True, extra: str = ""):
     from PySide6.QtCore import QSize
 
     button.setText("")
-    button.setIcon(cross_icon())
+    button.setIcon(cross_icon(DISC_ICON if styled else None))
     button.setIconSize(QSize(10, 10))
     button.setFixedSize(size, size)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if styled:
         # The size is pinned in the style too: the app's QPushButton min-height (18 px) otherwise won over
         # setFixedSize and squeezed every × to 20 px tall, a flat rectangle instead of a circle (user 2026-11-22).
-        inner = size - 2  # inside the 1 px edge
-        pin = f"min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px;"
-        button.setStyleSheet(button_style(size // 2 - 1, "0px", extra=f"{extra} {pin}"))
+        button.setStyleSheet(disc_style(size, extra=extra))
     return button
 
 

@@ -543,7 +543,7 @@ def test_just_me_and_back_keeps_where_a_sound_goes():
     p = page()
     row = p.sound_rows["bgm"]
     assert row["stream"].isChecked() and row["clips"].isChecked() and not row["stream"].isEnabled()
-    assert [row["hear"].itemText(i) for i in range(3)] == ["Stream", "Stream + me", "Just me"]
+    assert [row["hear"].itemText(i) for i in range(3)] == ["Off", "On", "Only"]
     row["hear"].setCurrentIndex(0)  # back to Stream
     p.apply_to(col)
     assert source_tracks(col.source("bgm")) == before and col.source("bgm").settings["monitor"] is False

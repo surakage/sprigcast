@@ -191,7 +191,7 @@ def test_header_shows_one_clock_and_the_details_beside_it(app, tmp_path, monkeyp
         assert "1473 frames dropped" not in text and "1473 frames dropped" in w._rec_warning
         w._side_status("live", None)
         w._side_status("rec", None)
-        assert w.mode_clock.text().startswith(("Offline", "Ready to Go Live"))
+        assert w.mode_clock.text().startswith(("Offline", "Ready to go live"))
     finally:
         w.close()
 

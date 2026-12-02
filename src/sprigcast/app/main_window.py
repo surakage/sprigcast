@@ -489,6 +489,11 @@ def watched_with_preview_off(watched, previews, projectors) -> frozenset:
     return frozenset(k for k in watched if k in projected or (k not in previews and not k.startswith("next:")))
 
 
+# The menu button while its menu is open (mockup ".btn.icon.menuon"): the picked green with the accent edge.
+MENU_OPEN_STYLE = (f"QToolButton:checked {{ background: {theme.SELECT_BG}; border-color: {theme.ACCENT}; }}"
+                   if theme.mode_in_use != "light" else
+                   f"QToolButton:checked {{ background: {theme.raised(theme.ACCENT, 0.10, -0.05)}; border-color: {theme.shade(theme.ACCENT, -0.12)}; }}")
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
@@ -985,7 +990,9 @@ class MainWindow(QMainWindow):
 
         chip = getattr(getattr(self, "live_panel", None), "transition_chip", None)
         if chip is not None:
-            chip.setText(tr("{value}  ▾", value=summary(self.collection.transition)))
+            chip.setText(summary(self.collection.transition))  # (its chevron is the chip's icon, on the right)
+            self.live_panel.chip_words.setText(chip.text())
+            chip.setFixedWidth(chip.layout().sizeHint().width())
             self._hold_blooms_width()
 
     def _hold_blooms_width(self) -> None:
@@ -1778,21 +1785,20 @@ class MainWindow(QMainWindow):
         # Windows open once the menu has closed: one opened inside the menu's own loop showed Windows' UI Automation
         # an empty pane (PC 2026-11-21: the Filters window had no parts, and + Add filter listed nothing).
         later = lambda f: QTimer.singleShot(0, self, f)  # noqa: E731
+        # Version 1 (Build sound, cleared 2026-12-02): Settings… and Filters… first, then Rename…, Mute, Blooms, Type,
+        # Playback (files) and Remove. Tracks and sync are inside Settings. Settings… is left out while the sound's
+        # page is already open (user 2026-11-20: picked then, it seemed to do nothing).
+        if not (self.selected_sound_id == source_id and self.build_stage.right_stack.currentIndex() == 1):
+            menu.addAction(tt("Settings…")).triggered.connect(lambda _=False: self._select_sound(source_id))
+        menu.addAction(tt("Filters…")).triggered.connect(
+            lambda _=False: later(lambda: self._open_filters(source_id, "audio")))
+        menu.addSeparator()
         menu.addAction(tt("Rename…")).triggered.connect(lambda _=False: later(lambda: self._rename_sound(source_id)))
         muted = bool(config.settings.get("muted", False))
         menu.addAction((tr("Unmute") if muted else tr("Mute"))).triggered.connect(
             lambda _=False: self._build_tune_changed(source_id, {"muted": not muted}))
-        self._fill_plays_in_menu(menu.addMenu(tt("Plays in")), source_id)
+        self._fill_plays_in_menu(menu.addMenu(tt("Blooms")), source_id)
         self._fill_type_menu(menu.addMenu(tt("Type")), source_id)
-        menu.addSeparator()
-        # Opens the sound's page on the right. Left out while that page is already open (user 2026-11-20: picked
-        # then, it seemed to do nothing).
-        if not (self.selected_sound_id == source_id and self.build_stage.right_stack.currentIndex() == 1):
-            menu.addAction(tt("Volume and sound…")).triggered.connect(lambda _=False: self._select_sound(source_id))
-        menu.addAction(tt("Filters…")).triggered.connect(
-            lambda _=False: later(lambda: self._open_filters(source_id, "audio")))
-        menu.addAction(tt("Tracks and sync…")).triggered.connect(
-            lambda _=False: later(lambda: self._open_settings("Audio/Sounds")))
         if config.kind == "media":
             self._fill_media_menu(menu.addMenu(tt("Playback")), source_id)
         menu.addSeparator()
@@ -2824,7 +2830,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(1500, self, self._check_reach)
         if self.streaming is None and hasattr(self, "mode_clock"):
             ready = sum(1 for p in places if p.on and p.note == "Ready")
-            self._set_header_clock(tt("Ready to go live") if ready else tr("Offline"), False)
+            self._set_header_clock(tr("Ready to go live") if ready else tr("Offline"), False)
 
     def _build_view(self) -> dict[str, str]:
         """Build mode: canvas id -> the bloom being edited there when it isn't the one on air.
@@ -2921,8 +2927,8 @@ class MainWindow(QMainWindow):
         brand_row.addWidget(logo)
         name = QLabel(tr("SprigCast"))
         font = name.font()
-        font.setPixelSize(19)
-        font.setWeight(font.Weight.DemiBold)
+        font.setPixelSize(20)
+        font.setWeight(font.Weight.ExtraBold)  # (V1 mockup: the name is heavy)
         name.setFont(font)
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT};")
         brand_row.addWidget(name)
@@ -2999,7 +3005,7 @@ class MainWindow(QMainWindow):
         self._build_only.append(bar.addWidget(tools))
         self._live_only.append(bar.addWidget(self.live_side.header_box))
         self.screenshot_button = QToolButton()
-        self.screenshot_button.setIcon(icons.icon("shutter", theme.LABEL, 18))
+        self.screenshot_button.setIcon(icons.icon("shutter", theme.DISC_ICON, 18))
         self.screenshot_button.setIconSize(QSize(18, 18))
         self.screenshot_button.setFixedSize(38, 38)
         self.screenshot_button.setToolTip(tr("Screenshot every canvas, to your Screenshots folder"))
@@ -3007,7 +3013,7 @@ class MainWindow(QMainWindow):
         self.screenshot_button.clicked.connect(lambda: self._screenshot(background=True))
         self._build_only.append(bar.addWidget(self.screenshot_button))  # Live has Screenshot under its canvases
         self.pop_canvas_button = QToolButton()
-        self.pop_canvas_button.setIcon(icons.icon("monitor", theme.LABEL, 18))
+        self.pop_canvas_button.setIcon(icons.icon("monitor", theme.DISC_ICON, 18))
         self.pop_canvas_button.setIconSize(QSize(18, 18))
         self.pop_canvas_button.setFixedSize(38, 38)
         self.pop_canvas_button.setCheckable(True)
@@ -3018,12 +3024,11 @@ class MainWindow(QMainWindow):
             lambda: self._dock_canvas() if self.canvas_window is not None else self._pop_out_canvas())
         self._build_only.append(bar.addWidget(self.pop_canvas_button))
         self.palette_button = QToolButton()
-        self.palette_button.setIcon(icons.icon("search", theme.LABEL, 18))
+        self.palette_button.setIcon(icons.icon("search", theme.DISC_ICON, 18))
         self.palette_button.setIconSize(QSize(18, 18))
         self.palette_button.setFixedSize(38, 38)
         self.palette_button.setToolTip(tr("Search commands, blooms and settings (Ctrl+K)"))
-        self.palette_button.setStyleSheet(
-            theme.button_style(19, "0", "QToolButton"))
+        self.palette_button.setStyleSheet(theme.disc_style(38, "QToolButton"))
         self.palette_button.setCursor(Qt.CursorShape.PointingHandCursor)
         # Opened once the click has finished, so the pop-up doesn't take the mouse in the middle of it
         self.palette_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_palette))
@@ -3035,18 +3040,17 @@ class MainWindow(QMainWindow):
         # Version 1: the menus live behind one round button beside search and settings (the menu bar is gone off
         # a Mac; a Mac keeps its own menu bar too).
         self.menu_button = QToolButton()
-        self.menu_button.setIcon(icons.icon("menu", theme.LABEL, 18))
+        self.menu_button.setIcon(icons.icon("menu", theme.DISC_ICON, 18))
         self.menu_button.setIconSize(QSize(18, 18))
         self.menu_button.setFixedSize(38, 38)
         self.menu_button.setCheckable(True)  # green while its menu is open
         self.menu_button.setToolTip(tr("Menu"))
-        self.menu_button.setStyleSheet(theme.button_style(19, "0", "QToolButton")
-                                       + f"QToolButton:checked {{ background: {theme.ACCENT}; border-color: {theme.ACCENT}; }}")
+        self.menu_button.setStyleSheet(theme.disc_style(38, "QToolButton") + MENU_OPEN_STYLE)
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_menus))
         bar.addWidget(self.menu_button)
         self.settings_button = QToolButton()
-        self.settings_button.setIcon(icons.icon("gear", theme.LABEL, 18))
+        self.settings_button.setIcon(icons.icon("gear", theme.DISC_ICON, 18))
         self.settings_button.setIconSize(QSize(18, 18))
         self.settings_button.setFixedSize(38, 38)
         self.settings_button.setToolTip(tr("Settings (Ctrl+,)"))
@@ -3087,6 +3091,9 @@ class MainWindow(QMainWindow):
         return self.previews.get(self.build_canvas)
 
     def _set_header_clock(self, text: str, live: bool) -> None:
+        for panel in (getattr(self, "live_panel", None), getattr(self, "live_tiles", None)):
+            if hasattr(panel, "set_streaming"):
+                panel.set_streaming(live)
         if not live:
             self._offline_clock = text
             if getattr(self, "_side_parts", None):
@@ -8062,11 +8069,11 @@ class MainWindow(QMainWindow):
         if getattr(self, "_round_size", 38) == size:
             return
         self._round_size = size
-        checked = f"QToolButton:checked {{ background: {theme.ACCENT}; border-color: {theme.ACCENT}; }}"
+        checked = MENU_OPEN_STYLE
         for button in (self.screenshot_button, self.pop_canvas_button, self.palette_button, self.menu_button,
                        self.settings_button):
             button.setFixedSize(size, size)
-            button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton")
+            button.setStyleSheet(theme.disc_style(size, "QToolButton")
                                  + (checked if button is self.menu_button else ""))
 
     def resizeEvent(self, event) -> None:  # noqa: N802

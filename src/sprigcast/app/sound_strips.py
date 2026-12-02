@@ -238,7 +238,7 @@ class Strip(QFrame):
         # button without a click, so the sound stayed muted while the button showed unmuted (PC test 2026-11-20).
         self.mute.toggled.connect(self._mute_clicked)
         more = self.more = QPushButton()
-        more.setIcon(icons.icon("gear", theme.MUTED, ICON_PX))
+        more.setIcon(icons.icon("gear", theme.DISC_ICON, ICON_PX))
         more.setIconSize(QSize(ICON_PX, ICON_PX))
         more.setFixedSize(BUTTON_PX, BUTTON_PX)
         more.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -327,7 +327,7 @@ class Strip(QFrame):
             self.mute.setChecked(sound.muted)
             self.mute.blockSignals(False)
         self.mute.setIcon(icons.icon("speaker-off" if sound.muted else "speaker",
-                                     theme.BAD if sound.muted else theme.TEXT, ICON_PX))
+                                     "#ffb3c9" if sound.muted else theme.DISC_ICON, ICON_PX))
         self.mute.setToolTip((tr("Unmute") if sound.muted else tr("Mute")))
         self.mute.setAccessibleName(tr("{value} {name}", value='Unmute' if sound.muted else 'Mute', name=sound.name))
         self.more.setAccessibleName(tr("Settings for {name}", name=sound.name))

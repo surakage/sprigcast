@@ -297,7 +297,7 @@ def test_panel_fits_narrow_cards_and_live_chip_picks_a_transition(tmp_path):
     app.processEvents()
     assert panel._columns == 3 and panel.form.rowWrapPolicy() == QFormLayout.RowWrapPolicy.DontWrapRows
     host.close()
-    assert summary(Transition(kind="leaf", duration_ms=500)) == "Leaf · 0.5 s"
+    assert summary(Transition(kind="leaf", duration_ms=500)) == "Leaf · 500 ms"
     assert summary(Transition(kind="stinger")) == "Stinger"
 
     QCoreApplication.setOrganizationName("SprigCastTests")
@@ -309,7 +309,7 @@ def test_panel_fits_narrow_cards_and_live_chip_picks_a_transition(tmp_path):
     w = MainWindow(col, tmp_path / "scenes.json")
     try:
         chip = w.live_panel.transition_chip
-        assert chip.text().startswith("Fade · 0.3 s")
+        assert chip.text() == "Fade · 300 ms" and w.live_panel.chip_words.text() == chip.text()
         bloom = next(a for a in chip.menu().actions() if a.text() == "Bloom")
         bloom.trigger()
         assert col.transition.kind == "bloom" and chip.text().startswith("Bloom")

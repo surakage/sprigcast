@@ -67,7 +67,7 @@ UNMATCHED = [("fade", "Fade"), ("scale", "Scale"), ("slide", "Slide")]  # what o
 # A soft fall of light from the top, so the pills read as raised (user 2026-11-19: "the buttons feel flat").
 LIFT = (f"background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {theme.BUTTON_HOVER}, stop:0.55 {theme.BUTTON},"
         f" stop:1 {theme.BUTTON_PRESSED});")
-PILL_STYLE = theme.button_style(13, "6px 8px", extra=LIFT)
+PILL_STYLE = theme.button_style(13, "6px 8px")
 CHOICE_STYLE = PILL_STYLE
 
 # Number boxes as soft pills too, the number centred with room on both sides. No arrow buttons (type,
@@ -127,7 +127,7 @@ class ElideButton(QPushButton):
 
 def cross_button(tip: str, size: int = 30) -> QPushButton:
     """A round × button in the shared look (theme.make_cross): Close on a pop-up, Remove on a row, Clear on a file."""
-    button = theme.make_cross(QPushButton(), size, extra=LIFT)
+    button = theme.make_cross(QPushButton(), size)
     button.setToolTip(tr(tip))
     button.setAccessibleName(tr(tip))
     return button
@@ -660,7 +660,7 @@ def summary(transition: Transition) -> str:
     """What the Live chip says: the kind, and its length when it has one."""
     label = tr(dict((k, name) for k, name, _tip in KINDS)[transition.kind])
     if transition.kind in TIMED:
-        return f"{label} · {transition.duration_ms / 1000:g} s"
+        return f"{label} · {transition.duration_ms:g} ms"  # (as the mockup's chip: "Fade · 300 ms")
     return label
 
 

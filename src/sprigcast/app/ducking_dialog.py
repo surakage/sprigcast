@@ -53,7 +53,7 @@ class DuckingDialog(CardDialog):
         self.enabled.setChecked(audio.ducking)
         self.enabled.setAccessibleName(tr("Lower other sounds while I talk"))
 
-        voices, voice_box = card_section(tt("Voices (these do the lowering)"), 8)
+        voices, voice_box = card_section(tt("Priority"), 8)
         self.voice_boxes: dict[str, QCheckBox] = {}
         sources = [s for s in collection.sources if s.kind in AUDIO_KINDS]
         for source in sources:

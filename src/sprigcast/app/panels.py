@@ -113,7 +113,7 @@ class PanelCard(QFrame):
         top.addWidget(pill, 1)
         self.pop = QPushButton("↗")
         self.pop.setToolTip(tr("Pop out to its own window"))
-        self.pop.setStyleSheet(theme.button_style(15, "0px", extra="font-size: 14px; min-height: 28px; max-height: 28px;"))
+        self.pop.setStyleSheet(theme.disc_style(30, extra="font-size: 14px;"))
         self.pop.setFixedSize(30, 30)  # round, the same size as the × beside it
         self.pop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_button = theme.make_cross(QPushButton(), 30)

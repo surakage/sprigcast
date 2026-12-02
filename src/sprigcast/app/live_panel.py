@@ -123,6 +123,8 @@ class BloomTile(QPushButton):
     last on-air picture is kept (Build's bloom pills show it) but not drawn here: pills keep many
     blooms on screen at once."""
 
+    streaming = False  # on air right now: the showing bloom wears pink (LivePanel.set_streaming)
+
     HEIGHT = 38
     TALL = 54  # two lines of name, for a list too narrow for it on one
     MEASURED = 400  # letters of a name ever measured: far more than two lines hold
@@ -345,7 +347,7 @@ class BloomTile(QPushButton):
         enabled = self.isEnabled()
         hover = enabled and self.underMouse()
         pic = self.thumb.cacheKey() if self._roomy() and self.thumb is not None else 0
-        look = (self.width(), self.height(), ratio, hover, self.isChecked(), enabled, self.text(), self.key,
+        look = (self.width(), self.height(), ratio, hover, self.isChecked(), BloomTile.streaming, enabled, self.text(), self.key,
                 self.colour, self.wrap, theme.looks_applied, pic)
         if getattr(self, "_look", None) != look:
             picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
@@ -363,10 +365,20 @@ class BloomTile(QPushButton):
         outer = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         # A roomy row is a soft rounded box (the Version 1 list); a narrow tile keeps the pill's round ends.
         radius = 10 if self._roomy() else min(outer.height(), self.HEIGHT - 2) / 2
-        theme.paint_button(p, outer, radius, hover)
+        if self._roomy():  # (V1 mockup: a list row is a soft raised strip with no edge; only the showing one is ringed)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.RAISED_HOVER if hover else theme.RAISED))
+            p.drawRoundedRect(outer, radius, radius)
+        else:
+            theme.paint_button(p, outer, radius, hover)
         p.setPen(Qt.PenStyle.NoPen)
         on_air = self.isChecked()
-        dot = QColor(theme.LIVE if on_air else (self.colour or theme.LEAF_OFF))
+        # Version 1: the showing bloom wears green; pink only while you are actually live (pink is for Live alone).
+        ring = theme.LIVE if BloomTile.streaming else theme.SELECT_EDGE
+        if on_air and not BloomTile.streaming:
+            p.setBrush(QColor(theme.SELECT_BG))
+            p.drawRoundedRect(outer.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
+        dot = QColor(ring if on_air else (self.colour or theme.LEAF_OFF))
         if not on_air and self.colour:
             dot = dot.lighter(260)  # folder colours arrive darkened for the old picture tiles
         p.setBrush(dot)
@@ -393,7 +405,7 @@ class BloomTile(QPushButton):
                 p.setBrush(shade)
                 p.drawPath(clip)
             if on_air:
-                p.setPen(QPen(QColor(theme.LIVE), 1.5))
+                p.setPen(QPen(QColor(ring), 1.5))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawPath(clip)
                 p.setPen(Qt.PenStyle.NoPen)
@@ -418,7 +430,7 @@ class BloomTile(QPushButton):
         p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    self._shown_text(text_rect.width()))
         if on_air:
-            p.setPen(QPen(QColor(theme.LIVE), 2))
+            p.setPen(QPen(QColor(ring), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(outer.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
         p.end()
@@ -503,8 +515,8 @@ class LivePanel(QWidget):
         top.setContentsMargins(4, 0, 0, 0)
         title = QLabel(tr("Blooms"))
         font = title.font()
-        font.setPixelSize(16)
-        font.setWeight(font.Weight.DemiBold)
+        font.setPixelSize(17)
+        font.setWeight(font.Weight.ExtraBold)  # (V1 mockup: card titles 17 px, heavy, as Sound and Destinations)
         title.setFont(font)
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")  # as bright as its neighbors' titles
         top.addWidget(title)
@@ -512,7 +524,20 @@ class LivePanel(QWidget):
         # How blooms change: a pill with the transition's name; the window fills its menu.
         self.transition_chip = QPushButton(tt("Fade"))
         self.transition_chip.setToolTip(tr("How blooms change on air"))
-        self.transition_chip.setStyleSheet(theme.SMALL_PILL_STYLE)
+        self.transition_chip.setStyleSheet(theme.SMALL_PILL_STYLE + "QPushButton { color: transparent; }")
+        # Its words and the mockup's drawn chevron sit inside it (the button's own text stays, unseen, for screen
+        # readers and tests): a style-sheet button gave the chevron no room of its own.
+        self.chip_words = QLabel()
+        self.chip_words.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")
+        chevron = QLabel()
+        chevron.setPixmap(icons.pixmap("chevron-down", theme.TEXT, 12))
+        chevron.setStyleSheet("background: transparent;")
+        inside = QHBoxLayout(self.transition_chip)
+        inside.setContentsMargins(13, 0, 11, 0)
+        inside.setSpacing(8)
+        for part in (self.chip_words, chevron):
+            part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            inside.addWidget(part)
         self.transition_chip.setCursor(Qt.CursorShape.PointingHandCursor)
         top.addWidget(self.transition_chip)
         self.edit_button = QPushButton(tt("Edit"))
@@ -847,6 +872,13 @@ class LivePanel(QWidget):
         if self.on_project is not None:
             self.on_project(menu, scene_id)
         return menu
+
+    def set_streaming(self, on: bool) -> None:
+        """Live or not: the showing bloom's ring is pink only while live, green otherwise."""
+        if BloomTile.streaming != on:
+            BloomTile.streaming = on
+            for button in self.buttons.values():
+                button.update()
 
     def set_clock(self, text: str, live: bool) -> None:
         self.clock.setText(tr(text))
