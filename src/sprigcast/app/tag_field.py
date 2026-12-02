@@ -7,7 +7,7 @@ works as before (output/stream_details.py splits and checks the tags).
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget, QWidgetItem
 
 from sprigcast.app import theme
@@ -45,13 +45,12 @@ class _Chip(QFrame):
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 600;")
         row.addWidget(label)
-        x = QPushButton("×")
-        x.setCursor(Qt.CursorShape.PointingHandCursor)
+        x = theme.make_cross(QPushButton(), 18, styled=False)  # the app's one drawn ×, small and flat
+        x.setIconSize(QSize(8, 8))
         x.setToolTip(tr("Remove {tag}", tag=text))
         x.setAccessibleName(tr("Remove {tag}", tag=text))
-        x.setFixedSize(18, 18)
-        x.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED}; padding: 0;"
-                        f" font-size: 14px; }} QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
+        x.setStyleSheet(f"QPushButton {{ background: transparent; border: none; border-radius: 8px; padding: 0; }}"
+                        f" QPushButton:hover {{ background: {theme.CARD_EDGE}; }}")
         x.clicked.connect(lambda: self.removed.emit(self))
         row.addWidget(x)
 
