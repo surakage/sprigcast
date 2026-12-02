@@ -9885,13 +9885,6 @@ class MainWindow(QMainWindow):
                 set_key(output.key_ref, fetched.key)
             except Exception as exc:  # noqa: BLE001
                 log.warning("get started: couldn't save the %s key: %s", output.service, exc)
-        self.show_canvases(answers.shape)
-        shelf.sync_path(self.collection)
-        self._changed()
-        self._refresh_stream_boxes()
-        self.gardens._changed()
-        self._grow_from_gear(answers, dialog.gear(), dialog.found or gs.Gear())
-        self.show_canvases(answers.shape)  # vertical versions switch both canvases on: keep the shape picked
         from sprigcast.app.destinations import problem
         from sprigcast.output.keys import get_key
 
@@ -9901,8 +9894,17 @@ class MainWindow(QMainWindow):
             except Exception:  # noqa: BLE001
                 return False
 
+        # Read before the places are first drawn: a new place's key was guessed saved and its tile said
+        # "Horizontal · Ready" for a moment, then "Needs a stream key" (Dew row 161, Windows, build 31).
         waiting = next((o for o in self.collection.outputs if o.type == "stream"
                         and problem(o, self.collection, has_key)), None)
+        self.show_canvases(answers.shape)
+        shelf.sync_path(self.collection)
+        self._changed()
+        self._refresh_stream_boxes()
+        self.gardens._changed()
+        self._grow_from_gear(answers, dialog.gear(), dialog.found or gs.Gear())
+        self.show_canvases(answers.shape)  # vertical versions switch both canvases on: keep the shape picked
         if waiting is not None:  # a key or server still to paste: straight to that place
             if then_optimize:
                 # Optimize first, then the key: Settings opened first and Optimize waited behind it, so a first
