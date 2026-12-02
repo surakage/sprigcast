@@ -31,7 +31,8 @@ AFFINITY = "3"  # cores 0 and 1: what `start /affinity 3` takes (a hex mask)
 CONFIG = Path(os.environ["LOCALAPPDATA"]) / "Slothbloom" / "SprigCast"
 CONNECTION = Path(os.environ["APPDATA"]) / "SprigCast" / "connection.json"
 LOGS = Path(os.environ["USERPROFILE"]) / "Documents" / "SprigCast" / "Logs"
-results: dict = {"note": "2-core pinned on a GitHub Windows runner (4 vCPU, no graphics card): not low-end",
+results: dict = {"note": "2-core pinned on a GitHub Windows runner (4 vCPU, no graphics card): not low-end. It has "
+                         "no OpenGL at all, so nothing is drawn and a recording holds no picture there",
                  "affinity_mask": AFFINITY, "starts": [], "optimize": None, "recording": None, "switches": None,
                  "failures": []}
 
@@ -203,8 +204,9 @@ from sprigcast.core.gardens import Shelf
 shelf = Shelf(config_dir()); path = shelf.garden_file(); col = load_collection(path)
 p = optimize.PcProfile(wants_stream=False, wants_record=True)
 found = {}
+skip = set(sys.argv[1:])  # checks that crashed an earlier try
 for check in optimize.CHECKS:
-    if check.key == "upload" or not check.when(p):
+    if check.key == "upload" or check.key in skip or not check.when(p):
         continue  # (no stream from the runner: no upload test)
     print("check", check.key, file=sys.stderr, flush=True)  # the last one named is the one a crash was in
     try:
@@ -222,18 +224,37 @@ print(json.dumps({"checks": found, "quality": list(plan.quality), "recording": l
 
 
 def run_optimize() -> None:
+    """Optimize's checks and plan in the installed Python. A check that crashes it is said, then left out of a
+    second try so the plan is still made and saved."""
     began = time.monotonic()
-    done = subprocess.run([str(APP / "python" / "python.exe"), "-c", OPTIMIZE], capture_output=True, text=True,
-                          timeout=600)
-    line = (done.stdout.strip().splitlines() or [""])[-1]
-    try:
-        results["optimize"] = {**json.loads(line), "seconds": round(time.monotonic() - began, 1)}
-    except ValueError:
-        results["optimize"] = {"error": f"exit {done.returncode}: " + (done.stderr or done.stdout)[-3000:]}
-        fail("Optimize didn't finish")
+    crashed: list[str] = []
+    for _attempt in range(3):
+        done = subprocess.run([str(APP / "python" / "python.exe"), "-c", OPTIMIZE, *crashed], capture_output=True,
+                              text=True, timeout=600)
+        line = (done.stdout.strip().splitlines() or [""])[-1]
+        try:
+            results["optimize"] = {**json.loads(line), "seconds": round(time.monotonic() - began, 1),
+                                   "crashed_checks": crashed}
+            break
+        except ValueError:
+            last = [ln.split()[1] for ln in done.stderr.splitlines() if ln.startswith("check ")]
+            if done.returncode and last and last[-1] not in crashed:
+                crashed.append(last[-1])
+                fail(f"Optimize's {last[-1]} check crashed Python (exit {done.returncode:#x})")
+                continue
+            results["optimize"] = {"error": f"exit {done.returncode}: " + (done.stderr or done.stdout)[-3000:]}
+            fail("Optimize didn't finish")
+            break
     if results["optimize"].get("tier") is None and "error" not in results["optimize"]:
         fail("Optimize didn't save this PC's tier (row 178)")
     print("optimize", json.dumps(results["optimize"])[:600], flush=True)
+
+
+def no_graphics() -> bool:
+    """The newest log says SprigCast couldn't start any drawing here (GitHub's runners: Basic Render Driver, and
+    Mesa's wglCreateContext fails too)."""
+    logs = sorted(LOGS.glob("*.log"), key=lambda f: f.stat().st_mtime) if LOGS.is_dir() else []
+    return bool(logs) and "graphics: no picture" in logs[-1].read_text(encoding="utf-8", errors="replace")
 
 
 def record_and_switch() -> None:
@@ -266,7 +287,11 @@ def record_and_switch() -> None:
         print("recording", json.dumps({k: v for k, v in results["recording"].items() if k != "samples"})[:1500],
               json.dumps(stats[-1:])[:1500], flush=True)
         if size < 1e6:
-            fail(f"the {RECORD_S} s recording is {size} bytes")
+            if no_graphics():
+                results["recording"]["skipped"] = "this runner has no OpenGL at all (not even Mesa): no picture to record"
+                print("recording: skipped, the runner can't draw a picture", flush=True)
+            else:
+                fail(f"the {RECORD_S} s recording is {size} bytes")
         ok, listed, _ms = client.do("blooms.list")
         blooms = [b["id"] for b in listed.get("blooms", [])] if ok else []
         times, errors = [], []
