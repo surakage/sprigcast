@@ -125,7 +125,9 @@ def _font(px: float, weight: int = 700, spacing: float = 0.0):
     from PySide6.QtGui import QFont
 
     font = QFont()
-    font.setFamilies(["Segoe UI", "Inter", "Arial"])
+    from sprigcast.core import system_fonts
+
+    font.setFamilies(system_fonts.sans())  # each system's own
     font.setPixelSize(max(6, round(px)))
     font.setWeight(QFont.Weight(weight))
     if spacing:

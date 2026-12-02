@@ -696,10 +696,12 @@ def _set_symbol_fallbacks(app: QApplication) -> None:
     Without this, Qt looks for a missing glyph through its generic fallback list, which loads large
     Chinese and Japanese fonts (SimSun, MingLiU, Microsoft YaHei, ~120 MB of RAM) on the way.
     """
-    if sys.platform != "win32" or os.environ.get("SPRIGCAST_NO_SYMBOL_FONTS"):
+    if os.environ.get("SPRIGCAST_NO_SYMBOL_FONTS"):
         return
+    from sprigcast.core import system_fonts
+
     font = app.font()
-    font.setFamilies([font.family(), "Segoe UI Symbol", "Segoe UI Emoji"])
+    font.setFamilies([font.family(), *system_fonts.symbols()])  # each system's own (Apple's, Noto's)
     app.setFont(font)
 
 
@@ -1349,7 +1351,8 @@ def paint_card_shadow(window, card) -> None:
 
 # A fixed-width font that this system has: asking a Mac for Consolas made Qt search every font and log "Populating
 # font family aliases" (Dew row 173, 2026-12-02).
-MONO_FAMILY = ("Consolas" if sys.platform == "win32" else "Menlo" if sys.platform == "darwin"
-               else "DejaVu Sans Mono")
+from sprigcast.core import system_fonts as _system_fonts  # noqa: E402
+
+MONO_FAMILY = _system_fonts.mono()
 MONO_CSS = f"font-family: '{MONO_FAMILY}', monospace;"
 

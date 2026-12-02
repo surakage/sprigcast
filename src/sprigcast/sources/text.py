@@ -77,8 +77,11 @@ CLOCK_TOKENS = ("{time}", "{time12}", "{date}")
 # Where a Mac and Linux keep a plain font, tried by its full path first: by name alone Pillow searches every font
 # folder, and on the user's MacBook each search took 829 ms with the window waiting (build 25, row 115).
 SYSTEM_FONTS = {
-    "darwin": ["/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Helvetica.ttc"],
-    "linux": ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"],
+    # Each system's own, close to Windows' Segoe UI (user 2026-12-02; core/system_fonts.py): Helvetica Neue, Noto Sans.
+    "darwin": ["/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Supplemental/Arial.ttf",
+               "/System/Library/Fonts/Helvetica.ttc"],
+    "linux": ["/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"],
 }
 _missing: set[str] = set()  # names no font folder has: searched once, then skipped
 
