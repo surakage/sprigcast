@@ -646,7 +646,9 @@ STALL_EVERY_S = 10.0
 STALL_DUMPS_ENV = ("SPRIGCAST_STALL_DUMPS", "SPRIGCAST_STALL_DUMP_MS")  # no longer read: said once at start
 _IDLE_CALLS = {"_write_lines",  # (the stream report's writer waiting for a line: it was in every stall line)
                "wait", "sleep", "get", "select", "_wait_for_tstate_lock", "join", "acquire", "run_forever",
-               "_run_once", "_poll", "accept", "recv", "read", "readinto", "wait_for", "exec", "_worker"}
+               "_run_once", "_poll", "accept", "recv", "read", "readinto", "wait_for", "exec", "_worker",
+               "_next_chunk",  # (Linux sound's reader waiting on parec / pw-record, sources/pulse.py)
+               "_x11_packets"}  # (X11 screen capture waiting for its next picture, sources/capture.py)
 
 
 def busy_stacks(skip: set[int] | None = None) -> str:

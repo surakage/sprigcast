@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
+from sprigcast.core import systems
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -304,9 +305,9 @@ def _audio(c: Checkup) -> list[Finding]:
         if peak is None:
             continue
         if peak >= CLIPPING_DB:
-            found.append(Finding("warning", tr("Audio"), tr("{name} is clipping: lower its fader or the gain in Windows.", name=s.name)))
+            found.append(Finding("warning", tr("Audio"), tr(systems.on_windows("{name} is clipping: lower its fader or the gain in Windows.", "{name} is clipping: lower its fader or the gain in the system's sound settings."), name=s.name)))
         elif s in mics and peak < SILENT_DB:
-            found.append(Finding("warning", tr("Audio"), tr("{name} heard nothing while the doctor listened: check it's the right device and not muted in Windows.", name=s.name)))
+            found.append(Finding("warning", tr("Audio"), tr(systems.on_windows("{name} heard nothing while the doctor listened: check it's the right device and not muted in Windows.", "{name} heard nothing while the doctor listened: check it's the right device and not muted in the system's sound settings."), name=s.name)))
     return found
 
 
@@ -337,7 +338,7 @@ def _sources(c: Checkup) -> list[Finding]:
             found.append(Finding("warning", tr("Sources"), tr("{name} is left out: {value}.", name=s.name, value=status.removeprefix('unavailable: '))))
             continue
         if status and "needs Windows" in status:  # nothing to plug in: this Windows is too old for it
-            found.append(Finding("bad", tr("Sources"), tr("{name} doesn't work on this Windows ({value}): remove it in Sources.", name=s.name, value=status.removeprefix('unavailable: '))))
+            found.append(Finding("bad", tr("Sources"), tr(systems.on_windows("{name} doesn't work on this Windows ({value}): remove it in Sources.", "{name} doesn't work on this system ({value}): remove it in Sources."), name=s.name, value=status.removeprefix('unavailable: '))))
             continue
         if status and status.startswith("Sound plays on desktop"):  # a page's note, not a problem
             continue

@@ -114,25 +114,43 @@ def cpu_by_app(wait: float = 1.0) -> dict[str, float] | None:
         took = max(0.001, time.monotonic() - began)
     except OSError:
         return None
-    me = os.getpid()
+    mine = _own_family(os.getpid(), {p.pid: p.parent for p in after})
     use: dict[str, float] = {}
     for proc in after:
         was = before.get(proc.pid)
-        if was is None or was.name != proc.name or proc.pid == me or not proc.name or proc.name.lower() in IGNORE:
+        if was is None or was.name != proc.name or proc.pid in mine or not proc.name or proc.name.lower() in IGNORE:
             continue
         label = friendly(proc.name)
         use[label] = use.get(label, 0.0) + 100.0 * max(0.0, proc.cpu_s - was.cpu_s) / took
     return use
 
 
+def _own_family(me: int, parents: dict[int, int]) -> set[int]:
+    """SprigCast and every program it started (its page helper QtWebEngineProcess, capture and sound helpers): never
+    "another app" to close. The doctor told a Linux PC to close QtWebEngineProcess, SprigCast's own (row 179)."""
+    mine = {me}
+    grew = True
+    while grew:
+        grew = False
+        for pid, parent in parents.items():
+            if parent in mine and pid not in mine and pid != parent:
+                mine.add(pid)
+                grew = True
+    return mine
+
+
 def _cpu_by_app_psutil(wait: float) -> dict[str, float]:
     import psutil
 
     me = os.getpid()
+    try:
+        mine = {me, *(child.pid for child in psutil.Process(me).children(recursive=True))}
+    except (psutil.Error, OSError):
+        mine = {me}
     procs = []
     for proc in psutil.process_iter(["name"]):
         try:
-            if proc.pid != me:
+            if proc.pid not in mine:
                 proc.cpu_percent()  # starts the measurement
                 procs.append(proc)
         except (psutil.Error, OSError):

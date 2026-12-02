@@ -243,14 +243,20 @@ class Parec:
                                      stderr=subprocess.PIPE, bufsize=0)
         self.alive = True
         self.error = ""
-        self._thread = threading.Thread(target=self._read, name=f"parec-{owner}", daemon=True)
+        # Named for the tool that reads: pw-record's thread was still "parec-mic" (Ubuntu VM, build 31, row 177).
+        self._thread = threading.Thread(target=self._read, name=f"{self.tool}-{owner}", daemon=True)
         self._thread.start()
+
+    def _next_chunk(self) -> bytes:
+        """Waits for the tool's next sound. Its own call, so the stall watch sees a wait here (pacing._IDLE_CALLS),
+        not a busy reader: "everything waited 1,016 ms ... parec-mic at pulse.py:253" was this read waiting."""
+        return self.proc.stdout.read(CHUNK)
 
     def _read(self) -> None:
         left = b""
         try:
             while True:
-                data = self.proc.stdout.read(CHUNK)
+                data = self._next_chunk()
                 if not data:
                     break
                 data = left + data

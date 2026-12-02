@@ -174,15 +174,38 @@ def test_preview_while_live(window, app, monkeypatch):
     assert not window.previews["horizontal"].paused and window.engine.preview_fps == 30
 
 
-def test_the_first_overload_offers_the_fix_once(window, monkeypatch):
+def test_an_overload_offers_the_fix_and_says_it_again_while_it_lasts(window, monkeypatch):
+    import sprigcast.app.main_window as mw
+
     notes = []
+    now = [1000.0]
+    monkeypatch.setattr(mw.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(window, "_saved_note", lambda title, *a, **k: notes.append((title, k)))
     monkeypatch.setattr(window, "_make_encoding_lighter", lambda: "Lighter settings saved.")
+    window._lighter_offered = None
     window._offer_lighter(["stream"])
     window._offer_lighter(["recording"])
     assert len(notes) == 1 and "stream" in notes[0][0] and notes[0][1]["link"] == "Make it lighter"
     notes[0][1]["on_click"]()
     assert notes[-1][0] == "Lighter settings saved."
+    now[0] += mw.OVERLOAD_RESAY_S  # still behind two minutes on (row 175: said once in 46 min)
+    window._offer_lighter(["recording"])
+    assert "recording" in notes[-1][0] and notes[-1][1]["link"] == "Make it lighter"
+
+
+def test_a_recording_that_lost_most_of_its_frames_makes_the_next_one_lighter(window, monkeypatch):
+    from types import SimpleNamespace
+
+    notes = []
+    monkeypatch.setattr(window, "_saved_note", lambda title, *a, **k: notes.append((title, k)))
+    enc = window.collection.recording.encoder
+    enc.x264_preset = "superfast"
+    session = SimpleNamespace(recorders=[(None, SimpleNamespace(codec="libx264"))])
+    window._step_down_recording(session, 0.99)
+    assert enc.x264_preset == "ultrafast"
+    assert "99%" in notes[-1][0] and "lighter" in notes[-1][1]["detail"] and notes[-1][1]["ms"] >= 60000
+    window._step_down_recording(session, 0.99)  # already the lightest: says what's left to try
+    assert enc.x264_preset == "ultrafast" and "smaller" in notes[-1][1]["detail"]
 
 
 def test_restart_now_waits_for_the_stream(window, app):

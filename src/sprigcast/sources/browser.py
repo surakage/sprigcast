@@ -197,6 +197,8 @@ class BrowserSource(Source):
         super().update(settings)
         if self._open or self._wanted:
             self._start_page()  # the host reloads only when something that matters changed
+        elif self.status == "No page set" and page_url(self.settings):
+            self.status = "ok"  # a page now, opened when something shows it (row 181 kept "No page set")
 
     def reload(self) -> None:
         """Load the page again (its bloom went on air with "Reload when on air")."""
