@@ -379,6 +379,27 @@ def tile_for_white(color: str) -> str:
     return ink_on(color, "#ffffff", INK_TILE)
 
 
+# Icon style B (Version 1): the Live screen's tools carry a small colored tile under a white icon (icons.tile_icon).
+# Each tool keeps its own hue, the same in every theme (deepened in Light by tile_for_white).
+TOOL_TILES = {
+    "clip": "#8b5cf6",  # violet
+    "screenshot": "#3b82f6",  # blue
+    "camera": "#14b8a6",  # teal
+    "edit": "#64748b",  # slate: a quiet tool
+    "add": "#22c55e",  # green: add
+}
+
+
+def edit_icon(button) -> None:
+    """The pencil tile on a card's Edit button (Blooms, Sound, Destinations: Version 1)."""
+    from PySide6.QtCore import QSize
+
+    from sprigcast.app import icons
+
+    button.setIcon(icons.tile_icon("pencil", TOOL_TILES["edit"], 18))
+    button.setIconSize(QSize(18, 18))
+
+
 def readable_in_light(colors: dict[str, str]) -> dict[str, str]:
     """A light palette with every pair in LIGHT_READS readable; the big buttons' text is white on the accent."""
     import colorsys

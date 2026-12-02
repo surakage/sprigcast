@@ -448,6 +448,7 @@ class LivePanel(QWidget):
         top.addWidget(self.transition_chip)
         self.edit_button = QPushButton(tt("Edit"))
         self.edit_button.setStyleSheet(theme.LINK_STYLE)
+        theme.edit_icon(self.edit_button)
         self.edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.edit_button.setToolTip(tr("Drag blooms to change their order"))
         self.edit_button.clicked.connect(lambda: self.set_editing(not self.editing))
