@@ -206,8 +206,15 @@ class Capture:
     def _read(self) -> None:
         try:
             for raw in self.proc.stdout:
-                parts = raw.decode("utf-8", "replace").split()
-                if len(parts) == 4 and parts[0] == "shm":
+                line = raw.decode("utf-8", "replace")
+                parts = line.split()
+                if parts[:1] == ["hello"] and len(parts) >= 4:  # row 196: who owns a Dock icon, if one shows
+                    said = line.split(None, 4)
+                    policy = {"0": "regular", "1": "accessory", "2": "prohibited"}.get(said[2], said[2])
+                    log.info("Mac screens: helper started, pid %s, activation policy %s, LSUIElement %s, in %s",
+                             said[1], policy, "yes" if said[3] == "1" else "no",
+                             said[4].strip().rsplit("/", 1)[-1] if len(said) > 4 else "?")
+                elif len(parts) == 4 and parts[0] == "shm":
                     path, self._slot_bytes = parts[1], int(parts[2])
                     with open(path, "r+b") as f:
                         self._map = mmap.mmap(f.fileno(), self._slot_bytes * int(parts[3]))

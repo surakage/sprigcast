@@ -34,6 +34,7 @@ FAKE = textwrap.dedent('''
     fd, path = tempfile.mkstemp()
     os.ftruncate(fd, slot * 3)
     shared = mmap.mmap(fd, slot * 3)
+    print(f"hello {os.getpid()} 2 1 /Applications/SprigCast.app/Contents/Helpers/SprigCastScreen.app", flush=True)
     print(f"shm {path} {slot} 3", flush=True)
     for n in range(3):
         for row in range(h):
@@ -91,7 +92,8 @@ def test_warming_asks_nothing_before_the_mac_allows_recording(fake, monkeypatch)
     assert started == [False]
 
 
-def test_pictures_come_through_the_shared_file(fake):
+def test_pictures_come_through_the_shared_file(fake, caplog):
+    caplog.set_level("INFO", logger=mac_screen.log.name)
     grab = mac_screen.Capture({"mac_display": 1}, fps=30, cursor=True)
     try:
         pictures = []
@@ -108,6 +110,8 @@ def test_pictures_come_through_the_shared_file(fake):
         assert newest[3, 5].tolist() == [2, 3, 5, 255]
         assert grab.take() is None  # nothing new since
         assert grab.size == (6, 4)
+        # Row 196: who the helper is, so a report shows which process owns an extra Dock icon.
+        assert "activation policy prohibited, LSUIElement yes, in SprigCastScreen.app" in caplog.text
     finally:
         grab.close()
     assert grab.exit_code() is not None  # it stops when its stdin closes
