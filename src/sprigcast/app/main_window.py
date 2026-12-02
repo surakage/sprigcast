@@ -8681,6 +8681,11 @@ class MainWindow(QMainWindow):
         from sprigcast.app import features
 
         virtualcam.look_ahead()  # the camera window then opens without reading the camera's files
+        if features.on("camera") and camera_wanted() and not virtualcam.installed_known():
+            # A Mac's first look runs a helper: on the window's thread it froze it 1.7 s (Dew row 172). The
+            # worker look_ahead started answers soon; looked at again then.
+            QTimer.singleShot(250, self, self._sync_camera)
+            return
         want = (features.on("camera") and camera_wanted() and virtualcam.supported()[0]
                 and virtualcam.installed())
         if want and self.camera is None:

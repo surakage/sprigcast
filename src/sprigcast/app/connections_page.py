@@ -48,7 +48,7 @@ def page_style() -> str:
     t = theme
     return (
         f"QFrame#connAddress {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE}; border-radius: 12px; }}"
-        f"QLabel#connUrl {{ color: {t.TEXT_BRIGHT}; font-family: Consolas, 'Cascadia Mono', monospace;"
+        f"QLabel#connUrl {{ color: {t.TEXT_BRIGHT}; {t.MONO_CSS}"
         f" font-size: 14px; }}"
         f"QLabel#fieldName {{ color: {t.LABEL}; font-size: 12px; }}"
         f"QSpinBox::up-button, QSpinBox::down-button {{ width: 0px; border: none; }}"
@@ -357,7 +357,7 @@ class ConnectionsPage(QWidget):
         line.addWidget(self.pair_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.pair_code = QLabel()
         self.pair_code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.pair_code.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-family: Consolas, 'Cascadia Mono', monospace;"
+        self.pair_code.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; {theme.MONO_CSS}"
                                      " font-size: 26px; font-weight: 700; letter-spacing: 4px;")
         self.pair_code.hide()
         line.addWidget(self.pair_code, 0, Qt.AlignmentFlag.AlignVCenter)

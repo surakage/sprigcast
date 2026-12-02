@@ -1345,3 +1345,11 @@ def paint_card_shadow(window, card) -> None:
     painter = QPainter(window)
     painter.drawPixmap(x + left, y + top, picture)
     painter.end()
+
+
+# A fixed-width font that this system has: asking a Mac for Consolas made Qt search every font and log "Populating
+# font family aliases" (Dew row 173, 2026-12-02).
+MONO_FAMILY = ("Consolas" if sys.platform == "win32" else "Menlo" if sys.platform == "darwin"
+               else "DejaVu Sans Mono")
+MONO_CSS = f"font-family: '{MONO_FAMILY}', monospace;"
+

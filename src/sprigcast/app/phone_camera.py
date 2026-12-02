@@ -269,7 +269,7 @@ class PhoneDialog(CardDialog):
         self.pin.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.pin.setAccessibleName(tr("Pairing code"))
         font = self.pin.font()
-        font.setFamilies(["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "monospace"])
+        font.setFamilies([theme.MONO_FAMILY, "monospace"])  # only one this system has (Dew row 173)
         font.setPixelSize(34)
         font.setWeight(font.Weight.DemiBold)
         font.setLetterSpacing(font.SpacingType.AbsoluteSpacing, 4)
