@@ -3867,9 +3867,13 @@ class MainWindow(QMainWindow):
                     # its state changed under the card: a picture picked after "no picture picked" kept saying
                     # so (Ubuntu VM, build 31, row 176)
                     self._refresh_properties()
-                if selected is not None and self.spin["w"].value() == 0 and selected.source in self.source_sizes:
+                if selected is not None and selected.source in self.source_sizes and \
+                        self._spin_key(selected) != getattr(self, "_spin_shown", None) and \
+                        not any(box.hasFocus() for box in self.spin.values()):  # (never under your typing)
+                    # its size became known, or changed (a 4K picture's first size, then its real one), or it was
+                    # placed again: X 20000, Y 12150, W 4000, H 2430 stayed for a picture drawn right (row 186)
                     self._updating = True
-                    self._show_spin_values(selected)  # its size just became known
+                    self._show_spin_values(selected)
                     self._updating = False
             elif isinstance(event, EngineError):
                 graphics = event.graphics or "compositor" in event.message
@@ -6747,6 +6751,11 @@ class MainWindow(QMainWindow):
         self._set_item_visible(scene.items[index], row.checkState() == Qt.CheckState.Checked)
         self._changed()
 
+    def _spin_key(self, item: SceneItem) -> tuple:
+        """What Place's numbers were worked out from: the source's size and where and how big the leaf is."""
+        return (item.source, self.source_sizes.get(item.source), item.x, item.y, item.scale, item.scale_y,
+                item.crop, item.bounded and item.bounds_size)
+
     def _show_spin_values(self, item: SceneItem) -> None:
         """Fill Place (X and Y are the pin point), Bounds and Crop for the selected item."""
         size = self.source_sizes.get(item.source)
@@ -6754,6 +6763,7 @@ class MainWindow(QMainWindow):
         w, h = item.drawn_size(size) if known else (0.0, 0.0)
         x, y = item.pin(size) if known else (item.x, item.y)
         values = {"x": x, "y": y, "w": w, "h": h, "rotation": item.rotation}
+        self._spin_shown = self._spin_key(item)
         for key, box in self.spin.items():
             box.blockSignals(True)
             box.setValue(float(values[key]))

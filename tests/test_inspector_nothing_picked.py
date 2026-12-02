@@ -87,3 +87,30 @@ def test_the_screen_share_question_is_said_once(qapp, tmp_path, monkeypatch):
         assert len(notes) == 2
     finally:
         w.close()
+
+
+def test_place_follows_a_pictures_size_when_it_changes(qapp, tmp_path, monkeypatch):
+    """Row 186 (build 33): a new 3841x2160 picture's Place kept X 20000, Y 12150, W 4000, H 2430, worked out from its
+    first size, while the canvas drew it right. Place follows the size it really has now."""
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.events import SourceInfo
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+        sources=[SourceConfig(id="p", kind="image", name="P", settings={"path": ""})],
+        scenes=[Scene(id="a", name="A", canvas="horizontal", items=[SceneItem(source="p", scale=0.5)])],
+        active_scenes={"horizontal": "a"})
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        w.engine.events.put(SourceInfo(sizes={"p": (1000, 600)}, statuses={"p": "ok"}))
+        w._poll_engine()
+        w.source_list.setCurrentRow(0)
+        w._show_spin_values(w._item())
+        assert w.spin["w"].value() == 500
+        w.engine.events.put(SourceInfo(sizes={"p": (3840, 2160)}, statuses={"p": "ok"}))
+        w._poll_engine()
+        assert (w.spin["w"].value(), w.spin["h"].value()) == (1920, 1080)
+    finally:
+        w.close()
