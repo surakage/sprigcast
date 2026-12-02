@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog
 from sprigcast.output import stream_details as sd
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -112,7 +112,7 @@ def _row(label: str, field: QWidget) -> QHBoxLayout:
 
 
 def _link(text: str) -> QPushButton:
-    button = QPushButton(tr(text))
+    button = QPushButton(tt(text))
     button.setStyleSheet(theme.LINK_STYLE)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     return button
@@ -162,7 +162,7 @@ class Pane(QWidget):
         out.setContentsMargins(0, 0, 0, 0)
         self.why = _quiet()
         out.addWidget(self.why, 1)
-        self.sign_in = QPushButton(tr("Sign in"))
+        self.sign_in = QPushButton(tt("Sign in"))
         self.sign_in.setStyleSheet(PRIMARY_PILL)
         self.sign_in.setCursor(Qt.CursorShape.PointingHandCursor)
         self.sign_in.clicked.connect(self._sign_in)
@@ -486,10 +486,10 @@ class StreamDetailsDialog(CardDialog):
         bottom.setSpacing(8)
         self.note = _quiet()
         bottom.addWidget(self.note, 1)
-        close = QPushButton(tr("Close"))
+        close = QPushButton(tt("Close"))
         close.setStyleSheet(theme.button_style(17, "9px 18px"))
         close.clicked.connect(self.reject)
-        self.save_button = QPushButton(tr("Save"))
+        self.save_button = QPushButton(tt("Save"))
         self.save_button.setStyleSheet(PRIMARY_PILL)
         self.save_button.clicked.connect(self._save)
         for button in (close, self.save_button):

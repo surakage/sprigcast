@@ -29,7 +29,7 @@ from sprigcast.app.card import PRIMARY_PILL, CardDialog, combo, field_label
 from sprigcast.app.empty import sloth_art
 from sprigcast.app.live_stage import Switch
 from sprigcast.scripting.host import Entry, ScriptHost, title_from
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 EXAMPLES = Path(__file__).parent.parent / "scripting" / "examples"
 STATES = {"growing": "Growing", "resting": "Resting", "wilted": "Wilted"}
@@ -131,7 +131,7 @@ class SeedsWindow(CardDialog):
         top.addLayout(words, 1)
         self.body.addLayout(top)
 
-        box = self.section(tr("Your Seeds"), 8)
+        box = self.section(tt("Your Seeds"), 8)
         self.list_box = QVBoxLayout()
         self.list_box.setSpacing(8)
         box.addLayout(self.list_box)
@@ -140,12 +140,12 @@ class SeedsWindow(CardDialog):
         box.addWidget(self.none)
         tools = QHBoxLayout()
         tools.setSpacing(8)
-        self.plant = QPushButton(tr("+ Plant"))
+        self.plant = QPushButton(tt("+ Plant"))
         self.plant.clicked.connect(self._plant_menu)
-        self.reload = QPushButton(tr("Reload"))
+        self.reload = QPushButton(tt("Reload"))
         self.reload.setToolTip(tr("Read the Seeds again after you changed a file"))
         self.reload.clicked.connect(self.host.reload)
-        self.folder = QPushButton(tr("Open Folder"))
+        self.folder = QPushButton(tt("Open Folder"))
         self.folder.clicked.connect(self._open_folder)
         for button in (self.plant, self.reload, self.folder):
             button.setStyleSheet(theme.button_style(15, "7px 16px"))
@@ -165,7 +165,7 @@ class SeedsWindow(CardDialog):
         notes_box.addWidget(self.notes)
         row = QHBoxLayout()
         row.addStretch(1)
-        done = QPushButton(tr("Done"))
+        done = QPushButton(tt("Done"))
         done.setStyleSheet(PRIMARY_PILL)
         done.setCursor(Qt.CursorShape.PointingHandCursor)
         done.setDefault(True)
@@ -343,8 +343,8 @@ class SeedsWindow(CardDialog):
         for path in sorted(EXAMPLES.glob("*.py")):
             menu.addAction(title_from(path.stem)).triggered.connect(lambda _=False, p=path: self.plant_file(p))
         menu.addSeparator()
-        menu.addAction(tr("New Seed")).triggered.connect(lambda: self.plant_text("my_seed", NEW_SEED))
-        menu.addAction(tr("From a File…")).triggered.connect(self._plant_from_file)
+        menu.addAction(tt("New Seed")).triggered.connect(lambda: self.plant_text("my_seed", NEW_SEED))
+        menu.addAction(tt("From a File…")).triggered.connect(self._plant_from_file)
         menu.exec(self.plant.mapToGlobal(self.plant.rect().bottomLeft()))
 
     def plant_file(self, source: Path) -> Path | None:

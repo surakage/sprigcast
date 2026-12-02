@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, QWi
 
 from sprigcast.app import theme
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 Button = QMessageBox.StandardButton
 NAMES = {Button.Ok: "OK", Button.Yes: "Yes", Button.No: "No", Button.Cancel: "Cancel", Button.Close: "Close"}
@@ -72,7 +72,7 @@ class MessageCard(CardDialog):
     def add_button(self, text: str, primary: bool = False, danger: bool = False, default: bool = False) -> QPushButton:
         """Buttons sit left to right in the order added. primary is the green one (and Enter's, unless another
         is default); danger is outlined red and never Enter's."""
-        button = QPushButton(tr(text))
+        button = QPushButton(tt(text))
         button.setStyleSheet(PRIMARY_PILL if primary else DANGER_PILL if danger else PLAIN_PILL)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAutoDefault(False)

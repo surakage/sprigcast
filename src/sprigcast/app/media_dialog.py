@@ -44,7 +44,7 @@ from sprigcast.app.card import CardDialog
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
 from sprigcast.sources.media import MediaSource, clamp_speed, file_filter, is_sound_file
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 CHIP = theme.button_style(15, "7px 14px")
 SMALL_CHIP = CHIP + "QPushButton { padding: 7px 6px; }"
@@ -77,7 +77,7 @@ class Choice(QWidget):
         self.group = QButtonGroup(self)
         self.values: list[Any] = []
         for value, text in options:
-            chip = QPushButton(tr(text))
+            chip = QPushButton(tt(text))
             chip.setCheckable(True)
             chip.setStyleSheet(style)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -114,13 +114,13 @@ class MediaDialog(CardDialog):
         self.switches: dict[str, Switch] = {}
 
         # The file.
-        where, box = _section(tr("File"))
+        where, box = _section(tt("File"))
         row = QHBoxLayout()
         row.setSpacing(8)
         self.path = self.line_edit(f"Pick {self.what}")
         self.path.setText(str(s.get("path", "") or ""))
         self.path.setCursorPosition(0)
-        browse = QPushButton(tr("Choose…"))
+        browse = QPushButton(tt("Choose…"))
         browse.setStyleSheet(CHIP)
         browse.setCursor(Qt.CursorShape.PointingHandCursor)
         browse.clicked.connect(self._pick_file)
@@ -137,7 +137,7 @@ class MediaDialog(CardDialog):
             self.body.addWidget(self.by_bloom)
 
         # How it plays.
-        play, box = _section(tr("Playback"))
+        play, box = _section(tt("Playback"))
         self.loop = self._switch("loop", bool(s["loop"]))
         self.on_start = self._switch("play_on_start", bool(s["play_on_start"]))
         self.shown = Choice(((True, "Restart"), (False, "Resume")), bool(s["restart_on_show"]))
@@ -171,7 +171,7 @@ class MediaDialog(CardDialog):
         self.body.addWidget(play)
 
         # Its sound: the same volume, mute and who-hears-it as its strip under the canvas.
-        sound, box = _section(tr("Sound"))
+        sound, box = _section(tt("Sound"))
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(12)
@@ -187,7 +187,7 @@ class MediaDialog(CardDialog):
         self.volume_note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.volume_note.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         self.volume.valueChanged.connect(self._show_volume)
-        self.mute = QPushButton(tr("Mute"))
+        self.mute = QPushButton(tt("Mute"))
         self.mute.setCheckable(True)
         self.mute.setChecked(bool(s.get("muted", False)))
         self.mute.setStyleSheet(CHIP)

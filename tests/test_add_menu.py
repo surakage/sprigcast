@@ -94,7 +94,7 @@ def test_bloom_add_menu_offers_sprigs_only_and_sources_go_into_its_sprig(tmp_pat
         assert w._empty_hint(col.scene("b"))[0] == "Empty bloom"
         w._fill_add_source_menu()
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
-        assert labels == ["Frame", "New sprig…"]
+        assert labels == ["Frame", "New Sprig…"]
         from sprigcast.core.scene import SourceConfig
 
         w._add_item(SourceConfig(id="t", kind="text", name="Title", settings={"text": "hi"}))

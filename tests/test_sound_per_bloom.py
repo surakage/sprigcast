@@ -127,10 +127,10 @@ def test_sound_list_is_a_to_z_and_has_its_own_menu(window):
     assert names == ["Desktop", "Game", "Mic"]
     menu = QMenu(w)
     w._fill_sound_menu(menu, "game")
-    assert _texts(menu) == ["Rename…", "Mute", "Plays in", "Type", "Volume and sound…", "Filters…", "Tracks and sync…",
+    assert _texts(menu) == ["Rename…", "Mute", "Plays In", "Type", "Volume and Sound…", "Filters…", "Tracks and Sync…",
                             "Remove"]
-    plays_in = next(a.menu() for a in menu.actions() if a.text() == "Plays in")
-    assert _texts(plays_in) == ["Every bloom", "Gaming", "Just Chatting", "Starting soon"]
+    plays_in = next(a.menu() for a in menu.actions() if a.text() == "Plays In")
+    assert _texts(plays_in) == ["Every Bloom", "Gaming", "Just Chatting", "Starting soon"]
     assert plays_in.actions()[0].isChecked()
     next(a for a in plays_in.actions() if a.text() == "Gaming").trigger()
     assert w.collection.source("game").settings["blooms"] == ["gaming"]
@@ -138,7 +138,7 @@ def test_sound_list_is_a_to_z_and_has_its_own_menu(window):
     assert rows["game"].tag_text == "Gaming"  # shown lightly on the row
     menu = QMenu(w)
     w._fill_sound_menu(menu, "game")
-    plays_in = next(a.menu() for a in menu.actions() if a.text() == "Plays in")
+    plays_in = next(a.menu() for a in menu.actions() if a.text() == "Plays In")
     next(a for a in plays_in.actions() if a.text() == "Just Chatting").trigger()
     assert w.collection.source("game").settings["blooms"] == ["gaming", "chat"]
     assert _sound_rows(w)[0]["game"].tag_text == "2 blooms"  # (shortened to fit if the font is big)

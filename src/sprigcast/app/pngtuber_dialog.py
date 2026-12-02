@@ -49,7 +49,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog, combo
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 CHIP = theme.button_style(15, "7px 14px")
 CHIP_ON = (f"QPushButton {{ background: {theme.SELECT_BG}; color: {theme.TEXT_BRIGHT}; border: 1px solid "
@@ -330,13 +330,13 @@ class PngtuberDialog(CardDialog):
         self.outfit = str(self.s.get("outfit") or "")
 
         # Pictures -------------------------------------------------------------------------------
-        pictures, box = _section(tr("Pictures"))
+        pictures, box = _section(tt("Pictures"))
         self.folder = QLineEdit(str(self.s.get("folder") or ""))
         self.folder.setPlaceholderText(tr("Sloth (built in)"))
         self.folder.setStyleSheet(FIELD_STYLE)
         self.folder.setMinimumHeight(34)
         self.folder.editingFinished.connect(self._show_pictures)
-        browse = QPushButton(tr("Browse…"))
+        browse = QPushButton(tt("Browse…"))
         browse.setStyleSheet(CHIP)
         browse.setCursor(Qt.CursorShape.PointingHandCursor)
         browse.clicked.connect(self._browse_folder)
@@ -361,7 +361,7 @@ class PngtuberDialog(CardDialog):
         self.body.addWidget(pictures)
 
         # Voice ------------------------------------------------------------------------------------
-        voice, box = _section(tr("Voice"))
+        voice, box = _section(tt("Voice"))
         self.listen = combo()
         for value, label in listen_choices or [("auto", "Auto (your mic)")]:
             self.listen.addItem(tr(label), value)
@@ -386,12 +386,12 @@ class PngtuberDialog(CardDialog):
         self.body.addWidget(voice)
 
         # Motion -----------------------------------------------------------------------------------
-        motion, box = _section(tr("Motion"))
+        motion, box = _section(tt("Motion"))
         style = str(self.s.get("bounce_style") or ("hop" if self.s.get("bounce", True) else "off"))
         self.style_buttons: dict[str, QPushButton] = {}
         chips = []
         for key, label in (("hop", "Hop"), ("squash", "Squash"), ("off", "Off")):
-            chip = QPushButton(tr(label))
+            chip = QPushButton(tt(label))
             chip.setCheckable(True)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.clicked.connect(lambda _=False, k=key: self._pick_style(k))
@@ -423,7 +423,7 @@ class PngtuberDialog(CardDialog):
         if react is not None:
             tries = []
             for key, label in (("hop", "Hop"), ("sparkle", "Sparkle"), ("shake", "Shake")):
-                b = QPushButton(tr(label))
+                b = QPushButton(tt(label))
                 b.setStyleSheet(CHIP)
                 b.setCursor(Qt.CursorShape.PointingHandCursor)
                 b.clicked.connect(lambda _=False, k=key: react(k))
@@ -499,7 +499,7 @@ class PngtuberDialog(CardDialog):
                 chip.customContextMenuRequested.connect(lambda _p, n=name: self._remove_face(n))
             self.face_row.addWidget(chip)
             self.face_chips[name] = chip
-        add = QPushButton(tr("+ Add expression"))
+        add = QPushButton(tt("+ Add expression"))
         add.setStyleSheet(CHIP)
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.clicked.connect(self._add_face)
@@ -540,7 +540,7 @@ class PngtuberDialog(CardDialog):
             chip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             chip.customContextMenuRequested.connect(lambda _p, o=outfit: self._forget(o))
             self.outfit_row.addWidget(chip)
-        save = QPushButton(tr("+ Save as outfit"))
+        save = QPushButton(tt("+ Save as outfit"))
         save.setStyleSheet(CHIP)
         save.setCursor(Qt.CursorShape.PointingHandCursor)
         save.clicked.connect(self._save_outfit)

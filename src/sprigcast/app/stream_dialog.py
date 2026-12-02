@@ -34,7 +34,7 @@ from sprigcast.core.scene import Output, SceneCollection
 from sprigcast.output import service_signin, twitch_auth
 from sprigcast.output.keys import get_key, set_key
 from sprigcast.output.stream import SERVICES, SHOW_ALL, TOP_SERVICES, preset_size, sizes_for
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 
 def output_label(output: Output) -> str:
@@ -246,7 +246,7 @@ class StreamPage(QWidget):
             shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
             shortcut.activated.connect(lambda step=step: self.move_place(step))
         left.addWidget(self.list)
-        self.add_button = QPushButton(tr("+ Add place"))
+        self.add_button = QPushButton(tt("+ Add place"))
         self.add_button.setObjectName("streamAdd")
         self.add_button.setFixedWidth(220)
         self.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -329,7 +329,7 @@ class StreamPage(QWidget):
             label.setWordWrap(True)
         hero.addWidget(self.enabled_label)
         hero.addWidget(self.enabled)
-        self.remove_button = QPushButton(tr("Remove"))
+        self.remove_button = QPushButton(tt("Remove"))
         self.remove_button.setObjectName("streamRemove")
         self.remove_button.setToolTip(tr("Remove this place (and its saved stream key)"))
         self.remove_button.clicked.connect(self._remove)
@@ -343,7 +343,7 @@ class StreamPage(QWidget):
         groups.addSpacing(2)
 
         # Account: which service and how SprigCast signs in.
-        destination, form = _section(tr("Account"))
+        destination, form = _section(tt("Account"))
         self.service = QComboBox()
         self.service.addItem(tr(PICK_SERVICE), "")  # a new place starts here: you choose, nothing is assumed
         self.service.setIconSize(QSize(18, 18))
@@ -354,7 +354,7 @@ class StreamPage(QWidget):
         self.service.addItem(tr(SHOW_ALL), ALL_PLACES)
         self._service_was = 0
         self.service.currentIndexChanged.connect(self._service_picked)
-        form.addRow(tr("Service"), self.service)
+        form.addRow(tt("Service"), self.service)
         self._account_form = form
         self.server = QLineEdit()
         self.server.setPlaceholderText(tr("rtmp://… or rtmps://…"))
@@ -366,7 +366,7 @@ class StreamPage(QWidget):
         self.twitch_label.setWordWrap(True)  # "Not connected" goes onto two lines before the page outgrows a small window
         self.twitch_button = QPushButton()
         self.twitch_button.clicked.connect(self._twitch_clicked)
-        self.twitch_sign_out = QPushButton(tr("Sign out"))
+        self.twitch_sign_out = QPushButton(tt("Sign out"))
         self.twitch_sign_out.clicked.connect(lambda: self._sign_out("twitch"))
         twitch.addWidget(self.twitch_button, 0, Qt.AlignmentFlag.AlignLeft)
         twitch.addWidget(self.twitch_label, 0, Qt.AlignmentFlag.AlignLeft)
@@ -383,7 +383,7 @@ class StreamPage(QWidget):
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.textEdited.connect(self._edited)
-        show = QCheckBox(tr("Show"))
+        show = QCheckBox(tt("Show"))
         show.toggled.connect(
             lambda on: self.key.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
         )
@@ -393,11 +393,11 @@ class StreamPage(QWidget):
         self.signin_row = QWidget()
         signin = QHBoxLayout(self.signin_row)
         signin.setContentsMargins(0, 0, 0, 0)
-        self.sign_in_button = QPushButton(tr("Sign in"))
+        self.sign_in_button = QPushButton(tt("Sign in"))
         self.sign_in_button.setToolTip(tr("Sign in to fill in the stream key"))
         self.sign_in_button.clicked.connect(self._sign_in_clicked)
         self.signin_state = QLabel()
-        self.sign_out_button = QPushButton(tr("Sign out"))
+        self.sign_out_button = QPushButton(tt("Sign out"))
         self.sign_out_button.clicked.connect(lambda: self._sign_out(self._current_service()))
         signin.setSpacing(12)
         signin.addWidget(self.sign_in_button)
@@ -415,9 +415,9 @@ class StreamPage(QWidget):
 
         yield
         # Server and key: where the stream goes.
-        self._key_section, form = _section(tr("Server and key"))
+        self._key_section, form = _section(tt("Server and key"))
         self._key_form = form
-        form.addRow(tr("Server"), self.server)
+        form.addRow(tt("Server"), self.server)
         self.key_label = QLabel(tr("Stream key"))
         form.addRow(tr(self.key_label), self.key_row)
         self.help = QLabel()
@@ -427,28 +427,28 @@ class StreamPage(QWidget):
         groups.addWidget(self._key_section)
 
         # Picture: what this place gets from its canvas.
-        video, form = _section(tr("Picture"))
+        video, form = _section(tt("Picture"))
         self.canvas = QComboBox()
         for canvas in collection.canvases:
             self.canvas.addItem(tr("{value} ({width}×{height})", value=canvas.id.capitalize(), width=canvas.width, height=canvas.height), canvas.id)
         self.canvas.currentIndexChanged.connect(self._canvas_changed)
-        form.addRow(tr("Canvas"), self.canvas)
+        form.addRow(tt("Canvas"), self.canvas)
         self.size = QComboBox()
         self.size.currentIndexChanged.connect(self._edited)
-        form.addRow(tr("Resolution"), self.size)
+        form.addRow(tt("Resolution"), self.size)
         self.fps = QComboBox()
         self.fps.currentIndexChanged.connect(self._edited)
-        form.addRow(tr("Frame rate"), self.fps)
+        form.addRow(tt("Frame rate"), self.fps)
         self.bitrate = QSpinBox()
         self.bitrate.setRange(500, 50000)
         self.bitrate.setSingleStep(500)
         self.bitrate.setSuffix(" kbps")
         self.bitrate.valueChanged.connect(self._edited)
-        form.addRow(tr("Bitrate"), self.bitrate)
+        form.addRow(tt("Bitrate"), self.bitrate)
         self.video_note = QLabel(tr("Encoder and quality are on the Quality tab."))
         self.video_note.setWordWrap(True)
         self.video_note.setObjectName("streamMuted")
-        self.auto_bitrate = QCheckBox(tr("Auto-pilot bitrate"))
+        self.auto_bitrate = QCheckBox(tt("Auto-pilot bitrate"))
         self.auto_bitrate.setToolTip(tr("When your upload can't keep up, lower the bitrate smoothly instead of "
                                      "dropping frames, then climb back to this bitrate once it recovers"))
         self.auto_bitrate.toggled.connect(self._edited)
@@ -462,7 +462,7 @@ class StreamPage(QWidget):
 
         yield
         # Twitch Enhanced Broadcasting: Twitch picks several qualities for this PC, all sent at once.
-        self.enhanced_box, form = _section(tr("Twitch Enhanced Broadcasting"))
+        self.enhanced_box, form = _section(tt("Twitch Enhanced Broadcasting"))
         intro = QLabel(
             tr("Twitch picks your stream qualities, and can take a vertical version too. "
             "Turning this on sends Twitch details about your PC and software. "
@@ -471,17 +471,17 @@ class StreamPage(QWidget):
         intro.setWordWrap(True)
         intro.setOpenExternalLinks(True)
         form.addRow(intro)
-        self.enhanced = QCheckBox(tr("Enable Enhanced Broadcasting"))
+        self.enhanced = QCheckBox(tt("Enable Enhanced Broadcasting"))
         self.enhanced.toggled.connect(self._edited)
         form.addRow("", self.enhanced)
-        self.enhanced_kbps_auto, self.enhanced_kbps = QCheckBox(tr("Auto")), QSpinBox()
+        self.enhanced_kbps_auto, self.enhanced_kbps = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_kbps.setRange(0, 100000)
         self.enhanced_kbps.setSingleStep(500)
         self.enhanced_kbps.setSuffix(" Kbps")
-        form.addRow(tr("Max bandwidth"), self._auto_row(self.enhanced_kbps_auto, self.enhanced_kbps, 8000))
-        self.enhanced_tracks_auto, self.enhanced_tracks = QCheckBox(tr("Auto")), QSpinBox()
+        form.addRow(tt("Max bandwidth"), self._auto_row(self.enhanced_kbps_auto, self.enhanced_kbps, 8000))
+        self.enhanced_tracks_auto, self.enhanced_tracks = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_tracks.setRange(0, 5)
-        form.addRow(tr("Max tracks"), self._auto_row(self.enhanced_tracks_auto, self.enhanced_tracks, 3))
+        form.addRow(tt("Max tracks"), self._auto_row(self.enhanced_tracks_auto, self.enhanced_tracks, 3))
         self.extra_canvas = QComboBox()
         self.extra_canvas.addItem(tr("None"), "")
         for canvas in collection.canvases:
@@ -490,7 +490,7 @@ class StreamPage(QWidget):
         self.extra_canvas.currentIndexChanged.connect(self._edited)
         self.size.currentIndexChanged.connect(self._name_extra_canvas)
         self.canvas.currentIndexChanged.connect(self._name_extra_canvas)
-        form.addRow(tr("Additional canvas"), self.extra_canvas)
+        form.addRow(tt("Additional canvas"), self.extra_canvas)
         # Twitch's vertical (dual format): hidden when it's switched off (SPRIGCAST_TWITCH_VERTICAL=0).
         from sprigcast.output.enhanced import vertical_allowed
 
@@ -504,8 +504,8 @@ class StreamPage(QWidget):
         groups.addWidget(self.enhanced_box)
 
         # Advanced options.
-        advanced, form = _section(tr("Extras"))
-        self.ignore_recommendations = QCheckBox(tr("Ignore streaming service setting recommendations"))
+        advanced, form = _section(tt("Extras"))
+        self.ignore_recommendations = QCheckBox(tt("Ignore streaming service setting recommendations"))
         self.ignore_recommendations.toggled.connect(self._edited)
         form.addRow("", self.ignore_recommendations)
         note = QLabel(tr("Keys are saved in Windows Credential Manager, never in the scenes file."))

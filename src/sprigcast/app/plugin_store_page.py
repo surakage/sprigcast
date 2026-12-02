@@ -18,7 +18,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardWindow
 from sprigcast.app.live_stage import heading
 from sprigcast.plugins import PluginReport
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +78,7 @@ def _restyle(widget: QWidget, name: str, value) -> None:
 
 
 def _pill(text: str, primary: bool = False) -> QPushButton:
-    button = QPushButton(tr(text))
+    button = QPushButton(tt(text))
     button.setObjectName("storePill")
     button.setProperty("primary", primary)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -192,7 +192,7 @@ class PluginStorePage(QWidget):
             self._add_row(plugin)
         if not plugins:
             sbox.addWidget(_hint(tr("Nothing in the store yet.")))
-        self.hold = QCheckBox(tr("Hold plugin updates while live or recording"))
+        self.hold = QCheckBox(tt("Hold plugin updates while live or recording"))
         self.hold.setChecked(hold_on_air())
         self.hold.toggled.connect(lambda on: QSettings().setValue(HOLD_ON_AIR, on))
         sbox.addSpacing(4)
@@ -352,7 +352,7 @@ class PluginStoreWindow(CardWindow):
             self._fill()
         row = QHBoxLayout()
         row.addStretch(1)
-        close = QPushButton(tr("Close"))
+        close = QPushButton(tt("Close"))
         close.setStyleSheet(theme.PILL_STYLE)
         close.setMinimumWidth(96)
         close.setAutoDefault(False)

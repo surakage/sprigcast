@@ -38,7 +38,7 @@ from sprigcast.app.control_server import (
     saved_settings,
 )
 from sprigcast.control.protocol import new_password
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 FIELD_H = 40  # server, port and password share one height so the address reads as one line
 
@@ -76,7 +76,7 @@ def _stacked(name: str, field) -> QVBoxLayout:
 
 
 def _pill(text: str) -> QPushButton:
-    button = QPushButton(tr(text))
+    button = QPushButton(tt(text))
     button.setStyleSheet(theme.PILL_STYLE)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setMinimumWidth(78)
@@ -278,10 +278,10 @@ class ConnectionsPage(QWidget):
         pw.addWidget(self.new_password)
         fields.addLayout(_stacked("Password", pw), 3)
         bl.addLayout(fields)
-        self.use_password = QCheckBox(tr("Ask for a password"))
+        self.use_password = QCheckBox(tt("Ask for a password"))
         self.use_password.setChecked(s["use_password"])
         bl.addWidget(self.use_password)
-        self.obs_door = QCheckBox(tr("OBS-style connection (for Streamer.bot and other OBS tools)"))
+        self.obs_door = QCheckBox(tt("OBS-style connection (for Streamer.bot and other OBS tools)"))
         self.obs_door.setToolTip(tr("Apps made for OBS (Streamer.bot, THSV StreamBridge) connect as they would to OBS"))
         self.obs_door.setChecked(s["obs_door"])
         bl.addWidget(self.obs_door)
@@ -289,7 +289,7 @@ class ConnectionsPage(QWidget):
         self.lan.setToolTip(tr("Only needed when the app runs on another device. Keep a password on."))
         self.lan.setChecked(s["lan"])
         bl.addWidget(self.lan)
-        self.web_door = QCheckBox(tr("Allow web links"))
+        self.web_door = QCheckBox(tt("Allow web links"))
         self.web_door.setToolTip(tr("For buttons and scripts that can only open a link. Always needs the password."))
         self.web_door.setChecked(s["web_door"])
         bl.addWidget(self.web_door)
@@ -299,7 +299,7 @@ class ConnectionsPage(QWidget):
         self.enabled.toggled.connect(block.setEnabled)
         block.setEnabled(self.enabled.isChecked())
 
-        now = self.connected_card = QGroupBox(tr("Connected now"))
+        now = self.connected_card = QGroupBox(tt("Connected now"))
         self.connected_rows = QVBoxLayout(now)
         self.connected_rows.setSpacing(0)
         self._apps_shown: list | None = None
@@ -344,7 +344,7 @@ class ConnectionsPage(QWidget):
 
     def _pair_card(self) -> QFrame:
         """Pair a device: a 6-digit code for 2 minutes instead of the password, and the devices paired so far."""
-        card = QGroupBox(tr("Paired devices"))
+        card = QGroupBox(tt("Paired devices"))
         box = QVBoxLayout(card)
         box.setSpacing(12)
         self.device_rows = QVBoxLayout()

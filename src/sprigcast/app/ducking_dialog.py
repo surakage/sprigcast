@@ -17,7 +17,7 @@ from sprigcast.app.card import CardDialog
 from sprigcast.app.card import section as card_section
 from sprigcast.app.labels import literal
 from sprigcast.core.scene import AudioSettings, SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 AUDIO_KINDS = ("audio_input", "audio_output", "app_audio", "media")
 
@@ -53,7 +53,7 @@ class DuckingDialog(CardDialog):
         self.enabled.setChecked(audio.ducking)
         self.enabled.setAccessibleName(tr("Lower other sounds while I talk"))
 
-        voices, voice_box = card_section(tr("Voices (these do the lowering)"), 8)
+        voices, voice_box = card_section(tt("Voices (these do the lowering)"), 8)
         self.voice_boxes: dict[str, QCheckBox] = {}
         sources = [s for s in collection.sources if s.kind in AUDIO_KINDS]
         for source in sources:
@@ -64,23 +64,23 @@ class DuckingDialog(CardDialog):
         if not sources:
             voice_box.addWidget(QLabel(tr("No audio sources yet.")))
 
-        sound, sound_box = card_section(tr("How it sounds"))
+        sound, sound_box = card_section(tt("How it sounds"))
         form = QFormLayout()
         sound_box.addLayout(form)
         form.setHorizontalSpacing(16)
         form.setVerticalSpacing(10)
         row, self.amount = _slider(3, 30, -audio.duck_amount_db, "−{} dB", "Lower others by")
-        form.addRow(tr("Lower others by"), row)
+        form.addRow(tt("Lower others by"), row)
         row, self.threshold = _slider(-60, -10, audio.duck_threshold_db, "{} dB", "Talk sensitivity")
         self.threshold.setToolTip(tr("Lower = reacts to quieter speech. Raise it if background noise sets it off."))
-        form.addRow(tr("Talk sensitivity"), row)
+        form.addRow(tt("Talk sensitivity"), row)
         row, self.attack = _slider(50, 1000, audio.duck_attack_ms, "{} ms", "Fade down")
-        form.addRow(tr("Fade down"), row)
+        form.addRow(tt("Fade down"), row)
         row, self.release = _slider(200, 3000, audio.duck_release_ms, "{} ms", "Come back")
-        form.addRow(tr("Come back"), row)
+        form.addRow(tt("Come back"), row)
         row, self.hold = _slider(0, 2000, audio.duck_hold_ms, "{} ms", "Wait before")
         self.hold.setToolTip(tr("How long to wait after you stop talking, so it doesn't bounce between words"))
-        form.addRow(tr("Wait before"), row)
+        form.addRow(tt("Wait before"), row)
 
         # Off: the voices and how it sounds can't be changed, and look it (PC 2026-11-20: the ticks looked
         # live but didn't respond).

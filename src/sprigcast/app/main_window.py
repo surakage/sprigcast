@@ -172,7 +172,7 @@ from sprigcast.sources.audio import list_audio_devices
 from sprigcast.sources.camera import is_capture_card, list_cameras
 from sprigcast.sources.media import file_filter as media_file_filter, is_sound_file
 from sprigcast.sources.win32_enum import list_monitors, list_windows
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 REACH_EVERY_MS = 300_000  # offline on Live: how often each place's server is tried (output/preflight.py)
 LEARNED_AFTER = 5  # sessions before Build's hints stop showing
@@ -620,7 +620,7 @@ class MainWindow(QMainWindow):
         if saved_zone not in safe_zones.CHOICES:
             saved_zone = safe_zones.ALL
         for choice in safe_zones.CHOICES:
-            action = zone_menu.addAction(tr(choice))
+            action = zone_menu.addAction(tt(choice))
             action.setCheckable(True)
             action.setChecked(choice == saved_zone)
             zone_group.addAction(action)
@@ -641,10 +641,10 @@ class MainWindow(QMainWindow):
         self.center.currentChanged.connect(lambda _i: self._zoom_moved())
         # Build's screen (build_stage.py) holds the canvases; Live's screen is added by _build_live_stage.
         self.new_menu = QMenu(self)
-        self.new_menu.addAction(tr("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
-        self.new_menu.addAction(tr("New folder…")).triggered.connect(lambda: self._add_folder())
-        self.new_menu.addAction(tr("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
-        self.new_menu.addAction(tr("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
+        self.new_menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
+        self.new_menu.addAction(tt("New folder…")).triggered.connect(lambda: self._add_folder())
+        self.new_menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+        self.new_menu.addAction(tt("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
         self.scene_tree = LibraryTree()  # every bloom and sprig, on Build's left (app/library.py)
         self.library = Library(self.scene_tree)
         self.build_bar = BuildBar()
@@ -803,11 +803,11 @@ class MainWindow(QMainWindow):
         self.scene_tree.itemExpanded.connect(lambda item: self._folder_expanded(item, True))
         self.scene_tree.itemCollapsed.connect(lambda item: self._folder_expanded(item, False))
         add_menu = QMenu(self)
-        add_menu.addAction(tr("New {SHOW}…", SHOW=SHOW)).triggered.connect(self._add_scene)
-        add_menu.addAction(tr("New folder…")).triggered.connect(self._add_folder)
-        add_menu.addAction(tr("New {PART}…", PART=PART)).triggered.connect(self._add_part)
+        add_menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(self._add_scene)
+        add_menu.addAction(tt("New folder…")).triggered.connect(self._add_folder)
+        add_menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(self._add_part)
         add_menu.addSeparator()
-        add_menu.addAction(tr("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
+        add_menu.addAction(tt("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
         bar = _toolbar(
             ("+", f"Add {a(SHOW)} (a scene you switch to on air) or {a(PART)} (a reusable piece for {SHOWS})", add_menu),
             ("−", "Remove the selected scene", self._remove_scene),
@@ -830,10 +830,10 @@ class MainWindow(QMainWindow):
 
     def _fill_add_sound_menu(self, menu: QMenu) -> None:
         """+ beside Sound (under the canvas): A to Z."""
-        self._fill_app_sound_menu(menu.addMenu(tr("Application Audio")))  # the names + Add uses (user, 2026-11-20)
-        menu.addAction(tr("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
-        menu.addAction(tr("Audio Input…")).triggered.connect(lambda: self._add_audio("audio_input"))
-        menu.addAction(tr("Audio Output…")).triggered.connect(lambda: self._add_audio("audio_output"))
+        self._fill_app_sound_menu(menu.addMenu(tt("Application Audio")))  # the names + Add uses (user, 2026-11-20)
+        menu.addAction(tt("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
+        menu.addAction(tt("Audio Input…")).triggered.connect(lambda: self._add_audio("audio_input"))
+        menu.addAction(tt("Audio Output…")).triggered.connect(lambda: self._add_audio("audio_output"))
 
     def _sound_strip_menu(self, source_id: str | None, at) -> None:
         """Right-click a sound strip (or the + beside Sound)."""
@@ -852,14 +852,14 @@ class MainWindow(QMainWindow):
         if key == SOUND_ROOT:
             self._fill_add_sound_menu(menu)
         elif key == PART_ROOT:
-            menu.addAction(tr("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
-            menu.addAction(tr("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
+            menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+            menu.addAction(tt("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
         else:
-            menu.addAction(tr("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
-            menu.addAction(tr("New {SHOW} folder…", SHOW=SHOW)).triggered.connect(lambda: self._add_folder())
+            menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
+            menu.addAction(tt("New {SHOW} folder…", SHOW=SHOW)).triggered.connect(lambda: self._add_folder())
             menu.addSeparator()
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
-            menu.addAction(tr("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
+            menu.addAction(tt("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(QCursor.pos())
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
@@ -978,12 +978,12 @@ class MainWindow(QMainWindow):
         menu = QMenu(chip)
         picks = {}
         for kind, label, tip in KINDS:
-            action = menu.addAction(tr(label), lambda k=kind: self.transitions_panel.set_kind(k))
+            action = menu.addAction(tt(label), lambda k=kind: self.transitions_panel.set_kind(k))
             action.setToolTip(tr(tip))
             action.setCheckable(True)
             picks[kind] = action
         menu.addSeparator()
-        menu.addAction(tr("Settings…"), self._show_transitions_panel)
+        menu.addAction(tt("Settings…"), self._show_transitions_panel)
         menu.aboutToShow.connect(lambda: [a.setChecked(k == self.collection.transition.kind) for k, a in picks.items()])
         chip.setMenu(menu)
         self._show_transition_chip()
@@ -1063,7 +1063,7 @@ class MainWindow(QMainWindow):
         self.source_list.setStyleSheet(
             "#insideList { background: transparent; border: none; }"
             "#insideList::item, #insideList::item:hover, #insideList::item:selected { background: transparent; }")
-        add = self.add_button = QPushButton(tr("+ Add"))  # (the tour points at it)
+        add = self.add_button = QPushButton(tt("+ Add"))  # (the tour points at it)
         add.setStyleSheet(theme.SMALL_PILL_STYLE)
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setToolTip(tr("Add a camera, screen, window, image, text, sound or sprig"))
@@ -1088,7 +1088,7 @@ class MainWindow(QMainWindow):
         self._fill_sprig_picks(menu, parts)
         if menu.actions():
             menu.addSeparator()
-        menu.addAction(tr("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+        menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
 
     def _fill_sprig_picks(self, menu: QMenu, parts: list[Scene]) -> None:
         """The sprigs made for the shape you're editing (user, 2026-11-20: Horizontal lists only horizontal
@@ -1141,7 +1141,7 @@ class MainWindow(QMainWindow):
                 sub.addAction(literal(config.name)).triggered.connect(
                     lambda _=False, sid=config.id: self._add_mirror(sid))
             if not seen:
-                sub.addAction(tr("Nothing to mirror yet")).setEnabled(False)
+                sub.addAction(tt("Nothing to mirror yet")).setEnabled(False)
 
         # A to Z (sprigs stay on top: they're SprigCast's own). Each kind opens to New… (adds the leaf and opens
         # its picker straight away) and the leaves of that kind you already have (user, 2026-11-20, from a
@@ -1153,7 +1153,7 @@ class MainWindow(QMainWindow):
         entries = [(label, kind) for label, kind in BLANK_KINDS.items()
                    if kind not in self.AUDIO_KINDS and kind != "media:sound" and kind_here(kind)] + [("Mirror", None)]
         for label, kind in sorted(entries, key=lambda e: e[0].lower()):
-            sub = menu.addMenu(tr(label))
+            sub = menu.addMenu(tt(label))
             sub.setToolTipsVisible(True)
             sub.menuAction().setToolTip(BLANK_TIPS.get(label, ""))
             if kind is None:
@@ -1207,7 +1207,7 @@ class MainWindow(QMainWindow):
             self._fill_projector_menu(self._pop_out_menu(menu), canvas_id)
             if self.mode != "live":
                 self._snap_menu(menu)
-                menu.addAction(tr("Canvas size and frame rate…")).triggered.connect(
+                menu.addAction(tt("Canvas size and frame rate…")).triggered.connect(
                     lambda: QTimer.singleShot(0, self, lambda: self._open_settings("Video")))  # once the menu is gone
         return menu
 
@@ -1218,11 +1218,11 @@ class MainWindow(QMainWindow):
         from sprigcast.app.preview import snap_settings
 
         now = snap_settings()
-        snap = menu.addMenu(tr("Snapping"))
+        snap = menu.addMenu(tt("Snapping"))
         snap.setToolTipsVisible(True)
 
         def tick(label: str, key: str, on: bool, tip: str = "") -> None:
-            act = snap.addAction(tr(label))
+            act = snap.addAction(tt(label))
             act.setCheckable(True)
             act.setChecked(on)
             if tip:
@@ -1235,9 +1235,9 @@ class MainWindow(QMainWindow):
         tick("To other sources", "editing/snap_sources", now["sources"])
         tick("To the center", "editing/snap_center", now["center"])
         snap.addSeparator()
-        reach = snap.addMenu(tr("Sensitivity"))
+        reach = snap.addMenu(tt("Sensitivity"))
         for px in self.SNAP_DISTANCES:
-            act = reach.addAction(tr("{px} px", px=px))
+            act = reach.addAction(tt("{px} px", px=px))
             act.setCheckable(True)
             act.setChecked(abs(now["distance"] - px) < 0.5)
             act.triggered.connect(lambda _=False, v=px: QSettings().setValue("editing/snap_distance", float(v)))
@@ -1252,14 +1252,14 @@ class MainWindow(QMainWindow):
         self._fill_projector_menu(self._pop_out_menu(menu), canvas_id)
         preview = self.previews.get(canvas_id)
         if preview is not None and preview.zoom > 1.0:
-            menu.addAction(tr("Fit to view  (Ctrl+0)")).triggered.connect(preview.fit_view)
+            menu.addAction(tt("Fit to view  (Ctrl+0)")).triggered.connect(preview.fit_view)
         if canvas is not None and canvas.height > canvas.width:  # the vertical apps' buttons and captions
             menu.addSeparator()
             zones = menu.addMenu(icons.icon("panel", theme.MUTED), tr("Safe zones"))
             zones.setToolTip(tr("Where TikTok, Shorts and Reels draw over your stream (only you see these)"))
             current = QSettings().value("live/safe_zones", "Off")
             for choice in safe_zones.CHOICES:
-                act = zones.addAction(tr(choice))
+                act = zones.addAction(tt(choice))
                 act.setCheckable(True)
                 act.setChecked(choice == current)
                 act.triggered.connect(lambda _=False, c=choice: self._set_live_safe_zones(c))
@@ -1300,7 +1300,7 @@ class MainWindow(QMainWindow):
         live (Smooth, Light, Off) is its own setting."""
         from sprigcast.app.settings_window import preview_on
 
-        act = menu.addAction(tr("Preview"))  # no icon: its tick shows on or off
+        act = menu.addAction(tt("Preview"))  # no icon: its tick shows on or off
         act.setCheckable(True)
         act.setChecked(preview_on())
         act.setToolTip(tr("Off leaves more of the graphics card for the stream; Build and projectors keep drawing"))
@@ -1332,7 +1332,7 @@ class MainWindow(QMainWindow):
             lambda: self.open_projector(canvas_id, None, kind, ref))
         if any(p.target == target for p in self.projectors):
             menu.addSeparator()
-            menu.addAction(tr("Close projectors")).triggered.connect(
+            menu.addAction(tt("Close projectors")).triggered.connect(
                 lambda: [p.close() for p in list(self.projectors) if p.target == target])
 
     def _live_bloom_menu(self, menu: QMenu, scene_id: str) -> None:
@@ -1348,7 +1348,7 @@ class MainWindow(QMainWindow):
         into.setToolTipsVisible(True)
         rule = next((r for r in self.collection.transition_rules
                      if r.from_scene == ANY and r.to_scene == scene_id), None)
-        usual = into.addAction(tr("Usual ({value})", value=self.collection.transition.kind.capitalize()))
+        usual = into.addAction(tt("Usual ({value})", value=self.collection.transition.kind.capitalize()))
         usual.setCheckable(True)
         usual.setChecked(rule is None)
         usual.triggered.connect(lambda: self._bloom_transition(scene_id, None))
@@ -1356,7 +1356,7 @@ class MainWindow(QMainWindow):
         for kind, label, tip in KINDS:
             if kind == "stinger":  # needs a clip: set it up in the rules
                 continue
-            act = into.addAction(tr(label))
+            act = into.addAction(tt(label))
             act.setToolTip(tr(tip))
             act.setCheckable(True)
             act.setChecked(rule is not None and rule.transition.kind == kind)
@@ -1364,13 +1364,13 @@ class MainWindow(QMainWindow):
         into.addSeparator()
         more = getattr(self, "live_transitions", None)
         if more is not None:
-            into.addAction(tr("More, like a stinger…")).triggered.connect(more.open_rules)
+            into.addAction(tt("More, like a stinger…")).triggered.connect(more.open_rules)
         shot = menu.addAction(icons.icon("camera", theme.MUTED), tr("Save screenshot"))
         shot.setToolTip(tr("A PNG of this bloom, on air or not, in your Screenshots folder"))
         shot.triggered.connect(lambda: self._bloom_screenshot(scene_id))
         self._projector_menu(menu, "bloom", scene_id)
         menu.addSeparator()
-        menu.addAction(tr("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
+        menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
         menu.addAction(icons.icon("key", theme.MUTED), tr("Set a key…")).triggered.connect(
             lambda: self.open_hotkeys())
 
@@ -1490,9 +1490,9 @@ class MainWindow(QMainWindow):
         current = sound_choice(self.collection, capture_id)
         camera = self.collection.source(capture_id).kind == "camera"
         group = QActionGroup(menu)
-        rows: list[tuple[str | None, str]] = [(None, "No sound of its own")]
+        rows: list[tuple[str | None, str]] = [(None, tt("No sound of its own"))]
         if not camera:
-            rows.append((APP, "The app's own sound"))
+            rows.append((APP, tt("The app's own sound")))
         lists = []
         if camera:  # a capture card's sound is an input of its own
             inputs = [INPUT + d.name for d in list_audio_devices(loopback=False, rescan=False)]
@@ -1506,7 +1506,7 @@ class MainWindow(QMainWindow):
             self._capture_sound_row(menu, group, capture_id, value, text, current)
         for title, names in lists:
             menu.addSeparator()
-            note = menu.addAction(tr(title))
+            note = menu.addAction(tt(title))
             note.setEnabled(False)
             for value in names:
                 name = value[len(INPUT):] if value.startswith(INPUT) else value
@@ -1553,12 +1553,12 @@ class MainWindow(QMainWindow):
     def _add_copy_paste(self, menu: QMenu, on_item: bool) -> None:
         acts = self.item_actions
         if on_item:
-            menu.addAction(tr(acts["copy"]))
+            menu.addAction(tt(acts["copy"]))
         acts["paste"].setEnabled(bool(self._leaf_clipboard))
         if self._leaf_clipboard:  # nothing copied yet: no Paste row making the menu longer
-            menu.addAction(tr(acts["paste"]))
+            menu.addAction(tt(acts["paste"]))
         if on_item:
-            menu.addAction(tr(acts["duplicate"]))  # one step, no Copy first (Ctrl+Shift+V pastes copies as their own)
+            menu.addAction(tt(acts["duplicate"]))  # one step, no Copy first (Ctrl+Shift+V pastes copies as their own)
 
     def _add_filter_copy_paste(self, menu: QMenu, item: SceneItem | None) -> None:
         """Copy filters when the leaf has some; Paste filters once copied ones fit it (picture or sound)."""
@@ -1568,31 +1568,31 @@ class MainWindow(QMainWindow):
         if config is None:
             return
         if config.filters:
-            menu.addAction(tr(self.item_actions["copy_filters"]))
+            menu.addAction(tt(self.item_actions["copy_filters"]))
         if pasteable(self._filter_medias(config)):
-            menu.addAction(tr(self.item_actions["paste_filters"]))
+            menu.addAction(tt(self.item_actions["paste_filters"]))
 
     def _source_menu(self, on_item: bool) -> QMenu:
         menu = QMenu(self)
         if not on_item:
             self._fill_add_source_menu()
-            menu.addMenu(tr(self.add_source_menu)).setText(tr("Add"))
+            menu.addMenu(tt(self.add_source_menu)).setText(tr("Add"))
             if self._leaf_clipboard:
                 menu.addSeparator()
                 self._add_copy_paste(menu, False)
         else:
             item = self._item()
             if item is not None and self.collection.source(item.source).kind == PART_KIND:
-                menu.addAction(tr("Open {PART}", PART=PART)).triggered.connect(self._open_part_item)
+                menu.addAction(tt("Open {PART}", PART=PART)).triggered.connect(self._open_part_item)
                 self._fill_tweaks_menu(menu.addMenu("Just in this " + SHOW), item.source)
             if item is not None and self.collection.source(item.source).kind in CAPTURE_KINDS:
-                self._fill_capture_sound_menu(menu.addMenu(tr("Sound")), item.source)
+                self._fill_capture_sound_menu(menu.addMenu(tt("Sound")), item.source)
             if item is not None and self.collection.source(item.source).kind == "camera":
-                self._fill_swap_camera_menu(menu.addMenu(tr("Swap camera")), item.source)
+                self._fill_swap_camera_menu(menu.addMenu(tt("Swap camera")), item.source)
             if item is not None and self.collection.source(item.source).kind == "browser" and self.browser_host:
-                menu.addAction(tr("Refresh page")).triggered.connect(
+                menu.addAction(tt("Refresh page")).triggered.connect(
                     lambda _=False, sid=item.source: self.browser_host.reload(sid))
-                menu.addAction(tr("Interact…")).triggered.connect(
+                menu.addAction(tt("Interact…")).triggered.connect(
                     lambda _=False, sid=item.source: self._interact(sid))
             if item is not None and self.collection.source(item.source).kind == "media":
                 self._fill_media_menu(menu, item.source)
@@ -1602,35 +1602,35 @@ class MainWindow(QMainWindow):
                 menu.addSeparator()
             acts = self.item_actions
             for key in ("settings", "filters", "rename"):
-                menu.addAction(tr(acts[key]))
+                menu.addAction(tt(acts[key]))
             menu.addSeparator()
             self._add_copy_paste(menu, True)
             self._add_filter_copy_paste(menu, item)
             menu.addSeparator()
-            transform = menu.addMenu(tr("Transform"))
+            transform = menu.addMenu(tt("Transform"))
             for key in ("fit", "fill", "stretch", "center"):
-                transform.addAction(tr(acts[key]))
+                transform.addAction(tt(acts[key]))
             transform.addSeparator()
             for key in ("reset", "uncrop"):
-                transform.addAction(tr(acts[key]))
+                transform.addAction(tt(acts[key]))
             transform.addSeparator()
             hint = transform.addAction(tr("Crop: hold Alt and drag a side"))
             hint.setEnabled(False)
-            order = menu.addMenu(tr("Order"))
+            order = menu.addMenu(tt("Order"))
             for key in ("front", "up", "down", "back"):
-                order.addAction(tr(acts[key]))
+                order.addAction(tt(acts[key]))
             acts["hide"].setText((tr("Show") if item is not None and not item.visible else tr("Hide")))
             acts["lock"].setCheckable(True)
             acts["lock"].setChecked(bool(item and item.locked))
-            menu.addAction(tr(acts["hide"]))
-            menu.addAction(tr(acts["lock"]))
+            menu.addAction(tt(acts["hide"]))
+            menu.addAction(tt(acts["lock"]))
             visual = item is not None and self.collection.source(item.source).kind not in self.AUDIO_KINDS
             # No filters or effects listed here (Shape, Color look, Pixelate, Black out, Freeze...): Filters…
             # opens them all (user, 2026-11-20). A plugin's own actions on its source (Add a minute...) stay.
             if item is not None:
                 self._fill_plugin_menu(menu, item.source)
             menu.addSeparator()
-            turn = menu.addAction(tr("Group…"))  # one word (user 2026-11-26); it asks the new sprig's name
+            turn = menu.addAction(tt("Group…"))  # one word (user 2026-11-26); it asks the new sprig's name
             turn.setToolTip(tr("Move the selected sources into a new reusable {PART}, right where they are", PART=PART))
             turn.triggered.connect(self._turn_into_part)
             if visual:
@@ -1640,7 +1640,7 @@ class MainWindow(QMainWindow):
                 else:
                     self._projector_menu(menu, "source", item.source)
             menu.addSeparator()
-            menu.addAction(tr(acts["remove"]))
+            menu.addAction(tt(acts["remove"]))
         return menu
 
     def _scene_context_menu(self, pos) -> None:
@@ -1666,10 +1666,10 @@ class MainWindow(QMainWindow):
         if under is not None and self._scene() is not None:
             scene = self._scene()
             if scene.kind == "show":
-                menu.addAction(tr("Duplicate")).triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
-                self._fill_move_menu(menu.addMenu(tr("Move to folder")), scene)
+                menu.addAction(tt("Duplicate")).triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
+                self._fill_move_menu(menu.addMenu(tt("Move to folder")), scene)
                 if self.collection.overlay:  # there is an Overlay: this bloom can leave it out
-                    keeps = menu.addAction(tr("Overlay"))
+                    keeps = menu.addAction(tt("Overlay"))
                     keeps.setCheckable(True)
                     keeps.setChecked(scene.overlay)
                     keeps.setToolTip(tr("Draw the Overlay on top of this {SHOW}", SHOW=SHOW))
@@ -1683,32 +1683,32 @@ class MainWindow(QMainWindow):
                     show = self.collection.active_scene(canvas.id)
                     if show is None:
                         continue
-                    action = menu.addAction(tr("Add to “{value}”  ({id})", value=literal(show.name), id=canvas.id))
+                    action = menu.addAction(tt("Add to “{value}”  ({id})", value=literal(show.name), id=canvas.id))
                     if self.collection.contains(part, show.id):
                         action.setEnabled(False)
                     action.triggered.connect(lambda _=False, pid=part.id, sid=show.id: self._add_part_source(pid, sid))
                 menu.addSeparator()
-                states = menu.addAction(tr("Live states…") + (f"  ({len(part.states)})" if part.states else ""))
+                states = menu.addAction(tt("Live states…") + (f"  ({len(part.states)})" if part.states else ""))
                 states.setToolTip(tr("Looks for this {PART} that you switch between in Live, like “Alert showing”", PART=PART))
                 states.triggered.connect(lambda _=False, pid=part.id: self._edit_states(pid))
-                on_top = menu.addAction(tr("Overlay"))
+                on_top = menu.addAction(tt("Overlay"))
                 on_top.setCheckable(True)
                 on_top.setChecked(self.collection.overlay == part.id)
                 on_top.setToolTip(tr("Draw this {PART} on top of every {SHOW}", PART=PART, SHOW=SHOW))
                 on_top.triggered.connect(lambda on, pid=part.id: self._set_overlay(pid if on else None))
-                self._fill_move_menu(menu.addMenu(tr("Move to folder")), part)
+                self._fill_move_menu(menu.addMenu(tt("Move to folder")), part)
                 menu.addSeparator()
             self._projector_menu(menu, "bloom", scene.id)
             menu.addSeparator()
-            menu.addAction(tr("Rename…")).triggered.connect(self._rename_scene)
-            menu.addAction(tr("Remove")).triggered.connect(self._remove_scene)
+            menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)
+            menu.addAction(tt("Remove")).triggered.connect(self._remove_scene)
             menu.addSeparator()
-        new = menu.addMenu(tr("New"))
+        new = menu.addMenu(tt("New"))
         new.addAction(cap(SHOW)).triggered.connect(lambda: self._add_scene())
-        new.addAction(tr("{value} folder", value=cap(SHOW))).triggered.connect(lambda: self._add_folder())
+        new.addAction(tt("{value} folder", value=cap(SHOW))).triggered.connect(lambda: self._add_folder())
         new.addSeparator()
         new.addAction(cap(PART)).triggered.connect(lambda: self._add_part())
-        new.addAction(tr("{value} folder", value=cap(PART))).triggered.connect(lambda: self._add_folder(holds="part"))
+        new.addAction(tt("{value} folder", value=cap(PART))).triggered.connect(lambda: self._add_folder(holds="part"))
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(self.scene_tree.viewport().mapToGlobal(pos))
         menu.deleteLater()
@@ -1724,25 +1724,25 @@ class MainWindow(QMainWindow):
         # Windows open once the menu has closed: one opened inside the menu's own loop showed Windows' UI Automation
         # an empty pane (PC 2026-11-21: the Filters window had no parts, and + Add filter listed nothing).
         later = lambda f: QTimer.singleShot(0, self, f)  # noqa: E731
-        menu.addAction(tr("Rename…")).triggered.connect(lambda _=False: later(lambda: self._rename_sound(source_id)))
+        menu.addAction(tt("Rename…")).triggered.connect(lambda _=False: later(lambda: self._rename_sound(source_id)))
         muted = bool(config.settings.get("muted", False))
         menu.addAction((tr("Unmute") if muted else tr("Mute"))).triggered.connect(
             lambda _=False: self._build_tune_changed(source_id, {"muted": not muted}))
-        self._fill_plays_in_menu(menu.addMenu(tr("Plays in")), source_id)
-        self._fill_type_menu(menu.addMenu(tr("Type")), source_id)
+        self._fill_plays_in_menu(menu.addMenu(tt("Plays in")), source_id)
+        self._fill_type_menu(menu.addMenu(tt("Type")), source_id)
         menu.addSeparator()
         # Opens the sound's page on the right. Left out while that page is already open (user 2026-11-20: picked
         # then, it seemed to do nothing).
         if not (self.selected_sound_id == source_id and self.build_stage.right_stack.currentIndex() == 1):
-            menu.addAction(tr("Volume and sound…")).triggered.connect(lambda _=False: self._select_sound(source_id))
-        menu.addAction(tr("Filters…")).triggered.connect(
+            menu.addAction(tt("Volume and sound…")).triggered.connect(lambda _=False: self._select_sound(source_id))
+        menu.addAction(tt("Filters…")).triggered.connect(
             lambda _=False: later(lambda: self._open_filters(source_id, "audio")))
-        menu.addAction(tr("Tracks and sync…")).triggered.connect(
+        menu.addAction(tt("Tracks and sync…")).triggered.connect(
             lambda _=False: later(lambda: self._open_settings("Audio/Sounds")))
         if config.kind == "media":
-            self._fill_media_menu(menu.addMenu(tr("Playback")), source_id)
+            self._fill_media_menu(menu.addMenu(tt("Playback")), source_id)
         menu.addSeparator()
-        remove = menu.addAction(tr("Remove"))
+        remove = menu.addAction(tt("Remove"))
         placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
         if placed:
             remove.setEnabled(False)
@@ -1754,13 +1754,13 @@ class MainWindow(QMainWindow):
         """Put a sound in one of your types (the Sound card's groups and Build's Type filter), or a new one."""
         now = self._sound_item(self.collection.source(source_id)).group
         for group in GROUPS:
-            action = menu.addAction(tr(group))
+            action = menu.addAction(tt(group))
             action.setCheckable(True)
             action.setChecked(group == now)
             action.triggered.connect(lambda _=False, g=group: self._build_tune_changed(source_id, {"group": g}))
         menu.addSeparator()
         # After the menu has closed: a window opened from inside a closing menu could swallow the click.
-        menu.addAction(tr("New type…")).triggered.connect(
+        menu.addAction(tt("New type…")).triggered.connect(
             lambda _=False: QTimer.singleShot(0, self, lambda: self._edit_sound_type(None, source_id)))
 
     def _edit_sound_type(self, name: str | None, ticked: str | None = None) -> None:
@@ -1796,7 +1796,7 @@ class MainWindow(QMainWindow):
         """Tick the blooms a sound plays in. None ticked (or Every bloom) means it plays everywhere."""
         config = self.collection.source(source_id)
         picked = set(self.collection.sound_blooms(config))
-        every = menu.addAction(tr("Every {SHOW}", SHOW=SHOW))
+        every = menu.addAction(tt("Every {SHOW}", SHOW=SHOW))
         every.setCheckable(True)
         every.setChecked(not picked)
         every.triggered.connect(lambda _=False: self._set_sound_blooms(source_id, []))
@@ -1882,29 +1882,29 @@ class MainWindow(QMainWindow):
     def _folder_menu(self, menu: QMenu, folder) -> None:
         sprigs = folder.holds == "part"
         add = self._add_part if sprigs else self._add_scene
-        menu.addAction(tr("New {value} here…", value=PART if sprigs else SHOW)).triggered.connect(
+        menu.addAction(tt("New {value} here…", value=PART if sprigs else SHOW)).triggered.connect(
             lambda: (setattr(self, "selected_folder_id", folder.id), add()))
         menu.addSeparator()
         if not sprigs:
-            live = menu.addAction(tr("Show in Live"))
+            live = menu.addAction(tt("Show in Live"))
             live.setCheckable(True)
             live.setChecked(folder.live)
             live.setToolTip(tr("Its {SHOWS} become the buttons in Live mode", SHOWS=SHOWS))
             live.toggled.connect(lambda on: self._set_folder_live(folder.id, on))
-        menu.addAction(tr("Rename…")).triggered.connect(lambda: self._rename_folder(folder.id))
+        menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_folder(folder.id))
         if sprigs:  # user, 2026-11-20: "organize your sprig folders in alphabetic order either a-z or z-a"
             menu.addSeparator()
-            menu.addAction(tr("Sort A–Z")).triggered.connect(lambda: self._sort_folder(folder.id, False))
-            menu.addAction(tr("Sort Z–A")).triggered.connect(lambda: self._sort_folder(folder.id, True))
+            menu.addAction(tt("Sort A–Z")).triggered.connect(lambda: self._sort_folder(folder.id, False))
+            menu.addAction(tt("Sort Z–A")).triggered.connect(lambda: self._sort_folder(folder.id, True))
         menu.addSeparator()
         menu.addAction(colour_row(menu, folder.colour, lambda c: self._recolour_folder(folder.id, c)))
         menu.addSeparator()
-        remove = menu.addAction(tr("Remove folder"))
+        remove = menu.addAction(tt("Remove folder"))
         remove.setToolTip(tr("Its {value} stay, out of the folder", value=PARTS if sprigs else SHOWS))
         remove.triggered.connect(lambda: self._remove_folder(folder.id))
 
     def _fill_move_menu(self, menu: QMenu, scene: Scene) -> None:
-        loose = menu.addAction(tr("No folder"))
+        loose = menu.addAction(tt("No folder"))
         loose.setCheckable(True)
         loose.setChecked(scene.folder is None)
         loose.triggered.connect(lambda: self._move_to_folder(scene.id, None))
@@ -1917,7 +1917,7 @@ class MainWindow(QMainWindow):
             action.setChecked(scene.folder == folder.id)
             action.triggered.connect(lambda _=False, fid=folder.id: self._move_to_folder(scene.id, fid))
         menu.addSeparator()
-        menu.addAction(tr("New folder…")).triggered.connect(lambda: self._add_folder(move=scene.id, holds=scene.kind))
+        menu.addAction(tt("New folder…")).triggered.connect(lambda: self._add_folder(move=scene.id, holds=scene.kind))
 
     def _add_folder(self, move: str | None = None, holds: str = "show") -> None:
         example = "Browser Scenes" if holds == "part" else f"Main {cap(SHOWS)}"
@@ -2194,7 +2194,7 @@ class MainWindow(QMainWindow):
         self.prop_problem_text.setWordWrap(True)
         self.prop_problem_text.setStyleSheet(f"color: {theme.WARN};")
         problem_box.addWidget(self.prop_problem_text)
-        self.prop_fix = QPushButton(tr("Fix"))
+        self.prop_fix = QPushButton(tt("Fix"))
         self.prop_fix.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.prop_fix.setCursor(Qt.CursorShape.PointingHandCursor)
         self.prop_fix.clicked.connect(self._fix_problem)
@@ -2214,10 +2214,10 @@ class MainWindow(QMainWindow):
         vcam_box.addWidget(vcam_text)
         vcam_row = QHBoxLayout()
         vcam_row.setSpacing(8)
-        self.prop_vcam_use = QPushButton(tr("Use the real camera"))
+        self.prop_vcam_use = QPushButton(tt("Use the real camera"))
         self.prop_vcam_use.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 15px; padding: 7px 14px; }")
         self.prop_vcam_use.clicked.connect(self._use_real_camera)
-        vcam_hide = QPushButton(tr("Hide"))
+        vcam_hide = QPushButton(tt("Hide"))
         vcam_hide.setStyleSheet(theme.LINK_STYLE + f"QPushButton {{ color: {theme.SELECT_TEXT}; }}")
         vcam_hide.clicked.connect(self._hide_vcam_tip)
         for button in (self.prop_vcam_use, vcam_hide):
@@ -2237,7 +2237,7 @@ class MainWindow(QMainWindow):
         actions = QHBoxLayout()  # Open sprig (sprigs only) and Filters, side by side
         actions.setContentsMargins(0, 12, 0, 0)
         actions.setSpacing(8)
-        self.prop_open_sprig = QPushButton(tr("Open {PART}", PART=PART))
+        self.prop_open_sprig = QPushButton(tt("Open {PART}", PART=PART))
         self.prop_open_sprig.setIcon(icons.icon("sprig", theme.ACCENT_TEXT, 16))
         self.prop_open_sprig.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 9px 14px; }")
         self.prop_open_sprig.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2260,7 +2260,7 @@ class MainWindow(QMainWindow):
         col.addLayout(top)
         col.addWidget(self.inspector_tabs)
 
-        place = section(tr("Place"))
+        place = section(tt("Place"))
         from sprigcast.app.pin_grid import PinGrid
         from sprigcast.app.starter import combo_style
 
@@ -2294,7 +2294,7 @@ class MainWindow(QMainWindow):
         turn.addWidget(self.pin_grid)
         place.addLayout(turn)
 
-        bounds = section(tr("Bounds"))
+        bounds = section(tt("Bounds"))
         self.bounds_mode = QComboBox()
         self.bounds_mode.setStyleSheet(combo_style() + f"QComboBox {{ background: {theme.CARD};"
                                        f" border-color: {theme.EDGE}; border-radius: 16px; padding-left: 14px; }}")
@@ -2312,7 +2312,7 @@ class MainWindow(QMainWindow):
         brow.addWidget(self.bounds_grid)
         bounds.addLayout(brow)
 
-        crop = section(tr("Crop"))
+        crop = section(tt("Crop"))
         self.crop_spin: dict[int, QDoubleSpinBox] = {}
         crop_fields = []
         for i, label in enumerate(("Left", "Top", "Right", "Bottom")):
@@ -2323,23 +2323,23 @@ class MainWindow(QMainWindow):
             crop_fields.append(made)
         crop.addLayout(pair(crop_fields[0], crop_fields[2]))
         crop.addLayout(pair(crop_fields[1], crop_fields[3]))
-        self.prop_locked = QCheckBox(tr("Locked (clicks pass through it)"))
+        self.prop_locked = QCheckBox(tt("Locked (clicks pass through it)"))
         self.prop_locked.toggled.connect(self._on_locked_toggled)
         self.prop_locked.hide()  # kept for Ctrl+L; the lock lives on each Leaves row
 
-        look = section(tr("Look"))
+        look = section(tt("Look"))
         chips = QHBoxLayout()
         chips.setSpacing(8)
         chip_style = theme.button_style(16, "8px 14px")
         self.prop_extra = QPushButton("")
         self.prop_extra.clicked.connect(self._edit_source_settings)
-        self.prop_filters = QPushButton(tr("Filters"))
+        self.prop_filters = QPushButton(tt("Filters"))
         self.prop_filters.setToolTip(tr("Color fix, chroma key, blur and more"))
         self.prop_filters.clicked.connect(self._edit_filters)
-        self.prop_fit = QPushButton(tr("Fit"))
+        self.prop_fit = QPushButton(tt("Fit"))
         self.prop_fit.setToolTip(tr("Fit to canvas (Ctrl+F)"))
         self.prop_fit.clicked.connect(self._fit_item)
-        self.prop_uncrop = QPushButton(tr("Uncrop"))
+        self.prop_uncrop = QPushButton(tt("Uncrop"))
         self.prop_uncrop.setToolTip(tr("Show the whole picture again"))
         self.prop_uncrop.clicked.connect(self._reset_crop)
         for chip in (self.prop_extra, self.prop_filters, self.prop_fit, self.prop_uncrop):
@@ -2354,7 +2354,7 @@ class MainWindow(QMainWindow):
         self._filters_stretch = QWidget()  # keeps Filters at the left while Open sprig is hidden
         self._filters_stretch.setStyleSheet("background: transparent;")
         actions.addWidget(self._filters_stretch, 1)
-        device = section(tr("Device"))
+        device = section(tt("Device"))
         device_row = QHBoxLayout()
         device_row.addWidget(self.prop_extra)
         device_row.addStretch(1)
@@ -2870,7 +2870,7 @@ class MainWindow(QMainWindow):
         group.setExclusive(True)
         self.mode_actions: dict[str, QAction] = {}
         for mode, label in self.MODES.items():
-            action = QAction(tr(label), self)
+            action = QAction(tt(label), self)
             action.setCheckable(True)
             action.setToolTip(tr({"build": "Make and edit blooms (Ctrl+2)",
                                   "live": "Run the show (Ctrl+1)"}[mode]))
@@ -3231,10 +3231,10 @@ class MainWindow(QMainWindow):
         menu.clear()
         scene = self._scene()
         if scene is None or scene.kind != "show" or scene.canvas == self.collection.canvases[0].id:
-            menu.addAction(tr("Select a {build_canvas} {SHOW} first", build_canvas=self.build_canvas, SHOW=SHOW)).setEnabled(False)
+            menu.addAction(tt("Select a {build_canvas} {SHOW} first", build_canvas=self.build_canvas, SHOW=SHOW)).setEnabled(False)
             return
         others = [s for s in self.collection.scenes if s.kind == "show" and s.canvas != scene.canvas]
-        none = menu.addAction(tr("Not linked"))
+        none = menu.addAction(tt("Not linked"))
         none.setCheckable(True)
         none.setChecked(scene.linked_to is None)
         none.triggered.connect(lambda: self._link_scene(scene.id, None))
@@ -3278,7 +3278,7 @@ class MainWindow(QMainWindow):
     def update_title(self) -> None:
         """SprigCast — the garden and path in use, so you always know which setup is on screen."""
         shelf = self.gardens.shelf
-        self.setWindowTitle(tr("SprigCast  ·  {name}  ·  {name2}", name=shelf.garden().name, name2=shelf.path().name))
+        self.setWindowTitle(tt("SprigCast  ·  {name}  ·  {name2}", name=shelf.garden().name, name2=shelf.path().name))
 
     def _build_menu(self) -> None:
         """File · Edit · Panels · Gardens · Paths · Tools · Help. Only what has no button on screen: Live and
@@ -3290,23 +3290,23 @@ class MainWindow(QMainWindow):
         bar = self.menuBar()
 
         file_menu = bar.addMenu(tr("&File"))
-        file_menu.addAction(tr("Open recordings folder")).triggered.connect(self._open_recordings_folder)
-        file_menu.addAction(tr("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
+        file_menu.addAction(tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
+        file_menu.addAction(tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
         file_menu.addSeparator()
-        file_menu.addAction(tr("Export settings…")).triggered.connect(lambda: self.export_settings())
-        file_menu.addAction(tr("Import settings…")).triggered.connect(lambda: self.import_settings())
+        file_menu.addAction(tt("Export settings…")).triggered.connect(lambda: self.export_settings())
+        file_menu.addAction(tt("Import settings…")).triggered.connect(lambda: self.import_settings())
         file_menu.addSeparator()
-        quit_action = QAction(tr("Quit"), self)
+        quit_action = QAction(tt("Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
-        file_menu.addAction(tr(quit_action))
+        file_menu.addAction(tt(quit_action))
 
         # Edit: Undo and Redo. The selected thing's actions are its right-click menu (their keys work in Build).
         edit_menu = bar.addMenu(tr("&Edit"))
-        undo = edit_menu.addAction(tr("Undo"))
+        undo = edit_menu.addAction(tt("Undo"))
         undo.setShortcut(QKeySequence.StandardKey.Undo)
         undo.triggered.connect(self.undo)
-        redo = edit_menu.addAction(tr("Redo"))
+        redo = edit_menu.addAction(tt("Redo"))
         redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
         redo.triggered.connect(self.redo)
 
@@ -3321,14 +3321,14 @@ class MainWindow(QMainWindow):
             self.addAction(action)
 
         self.docks_menu = bar.addMenu(tr("&Panels"))
-        self.stats_action = QAction(tr("Stats"), self)  # the line along the bottom; the key still opens it
+        self.stats_action = QAction(tt("Stats"), self)  # the line along the bottom; the key still opens it
         self.stats_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
         self.stats_action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
         self.stats_action.triggered.connect(lambda: self.stats_strip.toggle())
         self.addAction(self.stats_action)
-        self.reset_layout_action = QAction(tr("Reset panels"), self)
+        self.reset_layout_action = QAction(tt("Reset panels"), self)
         self.reset_layout_action.triggered.connect(lambda: self.panels.reset())
-        self.custom_docks_action = QAction(tr("Web panels…"), self)
+        self.custom_docks_action = QAction(tt("Web panels…"), self)
         self.custom_docks_action.setToolTip(tr("A web page as a panel: activity feed, Streamer.bot, TikFinity…"))
         self.custom_docks_action.triggered.connect(lambda: self._edit_custom_docks())
         self.docks_menu.aboutToShow.connect(self._fill_docks_menu)
@@ -3337,30 +3337,30 @@ class MainWindow(QMainWindow):
         self.gardens.build_menus(bar)
 
         tools_menu = bar.addMenu(tr("&Tools"))
-        tools_menu.addAction(tr("Get started…")).triggered.connect(lambda: self._get_started_from_menu())
-        doctor_action = tools_menu.addAction(tr("Stream doctor…"))
+        tools_menu.addAction(tt("Get started…")).triggered.connect(lambda: self._get_started_from_menu())
+        doctor_action = tools_menu.addAction(tt("Stream doctor…"))
         doctor_action.setShortcut(QKeySequence("Ctrl+Shift+D"))
         doctor_action.triggered.connect(lambda: self._open_doctor())
         tools_menu.addSeparator()
-        tools_menu.addAction(tr("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
-        tools_menu.addAction(tr("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
-        tools_menu.addAction(tr("Seeds…")).triggered.connect(lambda: self.open_seeds())
-        tools_menu.addAction(tr("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
+        tools_menu.addAction(tt("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
+        tools_menu.addAction(tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
+        tools_menu.addAction(tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
+        tools_menu.addAction(tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
         self._plugin_tool_actions: list = []
         tools_menu.aboutToShow.connect(self._fill_plugin_tools)
 
         help_menu = bar.addMenu(tr("&Help"))
-        help_menu.addAction(tr("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
-        help_menu.addAction(tr("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
+        help_menu.addAction(tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
+        help_menu.addAction(tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
         help_menu.addSeparator()
-        help_menu.addAction(tr("Get help on Discord")).triggered.connect(lambda: self._open_discord())
-        help_menu.addAction(tr("Report a problem…")).triggered.connect(lambda: self.report_problem())
-        help_menu.addAction(tr("Export report")).triggered.connect(lambda: self.export_report())
-        help_menu.addAction(tr("Open logs folder")).triggered.connect(lambda: self._open_logs())
+        help_menu.addAction(tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
+        help_menu.addAction(tt("Report a problem…")).triggered.connect(lambda: self.report_problem())
+        help_menu.addAction(tt("Export report")).triggered.connect(lambda: self.export_report())
+        help_menu.addAction(tt("Open logs folder")).triggered.connect(lambda: self._open_logs())
         help_menu.addSeparator()
-        help_menu.addAction(tr("About SprigCast")).triggered.connect(lambda: self._show_about())
-        help_menu.addAction(tr("Support SprigCast")).triggered.connect(lambda: self._open_tip_page())
+        help_menu.addAction(tt("About SprigCast")).triggered.connect(lambda: self._show_about())
+        help_menu.addAction(tt("Support SprigCast")).triggered.connect(lambda: self._open_tip_page())
 
     def _fill_plugin_tools(self) -> None:
         """Tools menu entries that added plugins bring (register_tool), under Plugin store. Left as they are
@@ -4847,12 +4847,12 @@ class MainWindow(QMainWindow):
                 act.setChecked(name == device)
                 act.triggered.connect(lambda _=False, d=name: self._set_app_sound(source_id, device=d))
             menu.addSection(tr("From apps"))
-        usual = menu.addAction((tr("Usual apps ({hint})", hint=kind.hint) if kind and kind.apps else tr("Usual apps")))
+        usual = menu.addAction((tt("Usual apps ({hint})", hint=kind.hint) if kind and kind.apps else tt("Usual apps")))
         usual.setCheckable(True)
         usual.setChecked(not picked and not device)
         usual.setEnabled(bool(kind and kind.apps))
         usual.triggered.connect(lambda: self._set_app_sound(source_id, apps=[]))
-        game = menu.addAction(tr("The full-screen game in front"))
+        game = menu.addAction(tt("The full-screen game in front"))
         game.setCheckable(True)
         game.setChecked(follows_game(config.settings))
         game.triggered.connect(lambda on: self._set_app_sound(source_id, auto_game=on))
@@ -4866,7 +4866,7 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda on, a=app: self._set_app_sound(
                 source_id, apps=[p for p in picked if p.lower() != a.lower()] + ([a] if on else [])))
         if not apps and not picked:
-            menu.addAction(tr("Open the app, then come back here")).setEnabled(False)
+            menu.addAction(tt("Open the app, then come back here")).setEnabled(False)
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(QCursor.pos())
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
@@ -5240,7 +5240,7 @@ class MainWindow(QMainWindow):
             menu.addAction(literal(camera_label(cam.name))).triggered.connect(
                 lambda _=False, c=cam, sid=source_id: self._swap_camera(sid, c))
         if not others:
-            menu.addAction(tr("No other camera")).setEnabled(False)
+            menu.addAction(tt("No other camera")).setEnabled(False)
 
     def _use_real_camera(self) -> None:
         """Swap the virtual camera for the physical one behind it (same size and frame rate where it can)."""
@@ -5406,9 +5406,9 @@ class MainWindow(QMainWindow):
                 action.setToolTip(tr("Untick to hide it in this {SHOW} only. Other {SHOWS} using the {PART} still show it.", SHOW=SHOW, SHOWS=SHOWS, PART=PART))
                 action.toggled.connect(lambda on, sid=inner.source: self._set_hidden_here(placement_id, sid, not on))
         if not seen:
-            menu.addAction(tr("The {PART} is empty", PART=PART)).setEnabled(False)
+            menu.addAction(tt("The {PART} is empty", PART=PART)).setEnabled(False)
         menu.addSeparator()
-        reset = menu.addAction(tr("Show everything (undo tweaks)"))
+        reset = menu.addAction(tt("Show everything (undo tweaks)"))
         reset.setEnabled(bool(hidden))
         reset.triggered.connect(lambda: self._reset_tweaks(placement_id))
 
@@ -6101,11 +6101,11 @@ class MainWindow(QMainWindow):
             action.triggered.connect(
                 lambda _=False, k=kind, n=label: QTimer.singleShot(0, lambda: self._add_from_class(k, n)))
         if not entries:
-            empty = self.more_menu.addAction(tr("No plugin sources installed"))
+            empty = self.more_menu.addAction(tt("No plugin sources installed"))
             empty.setEnabled(False)
         self.more_menu.addSeparator()
-        self.more_menu.addAction(tr("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
-        folder = self.more_menu.addAction(tr("Open plugins folder…"))
+        self.more_menu.addAction(tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
+        folder = self.more_menu.addAction(tt("Open plugins folder…"))
         folder.setEnabled(self.plugins_dir is not None)
         folder.triggered.connect(self._open_plugins_folder)
 
@@ -6184,17 +6184,17 @@ class MainWindow(QMainWindow):
         if entries:
             menu.addSeparator()
         for label, fn in entries:
-            menu.addAction(tr(label)).triggered.connect(lambda _=False, f=fn: f())
+            menu.addAction(tt(label)).triggered.connect(lambda _=False, f=fn: f())
 
     def _fill_media_menu(self, menu: QMenu, source_id: str) -> None:
         source = self.media_source(source_id)
         playing = source is not None and source.state == "playing"
         for label, what in (("Pause" if playing else "Play", "toggle"), ("Start over", "restart"), ("Stop", "stop")):
-            action = menu.addAction(tr(label))
+            action = menu.addAction(tt(label))
             action.setEnabled(source is not None)
             action.triggered.connect(lambda _=False, w=what: self.media_control(source_id, w))
         config = self.collection.source(source_id)
-        loop = menu.addAction(tr("Loop"))
+        loop = menu.addAction(tt("Loop"))
         loop.setCheckable(True)
         loop.setChecked(bool(config.settings.get("loop")))
         loop.toggled.connect(lambda on: self._set_media_loop(source_id, on))
@@ -6576,7 +6576,7 @@ class MainWindow(QMainWindow):
             ("remove", "Remove", "Delete", self._remove_item),
         )
         for key, text, shortcut, slot in table:
-            action = QAction(tr(text), self)
+            action = QAction(tt(text), self)
             action.setShortcut(QKeySequence(shortcut))
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             action.setShortcutVisibleInContextMenu(True)

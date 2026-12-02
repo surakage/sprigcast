@@ -99,10 +99,10 @@ def test_a_new_capture_card_brings_its_sound_and_right_click_changes_it(window):
     menu = QMenu(w)
     w._fill_capture_sound_menu(menu, "card2")
     texts = [a.text() for a in menu.actions() if not a.isSeparator()]
-    assert texts[:2] == ["No sound of its own", "From an input"] and "The app's own sound" not in texts
+    assert texts[:2] == ["No Sound of Its Own", "From an Input"] and "The App's Own Sound" not in texts
     ticked = [a.text() for a in menu.actions() if a.isChecked()]
     assert len(ticked) == 1 and "HD60 X" in ticked[0]
-    next(a for a in menu.actions() if a.text() == "No sound of its own").trigger()
+    next(a for a in menu.actions() if a.text() == "No Sound of Its Own").trigger()
     assert capture_sound(w.collection, "card2") is None
     cam = SourceConfig(id="face", kind="camera", name="Facecam", settings={"name": "Elgato Facecam MK.2"})
     w.collection.sources.append(cam)

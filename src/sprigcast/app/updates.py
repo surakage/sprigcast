@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 from sprigcast import __version__, short_version, test_build, update
 from sprigcast.app.modal import modal
 from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 PROGRESS_EVERY_S = 0.25  # download progress shown at most this often
@@ -189,11 +189,11 @@ class UpdatePrompt(QWidget):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.skip_button = QPushButton(tr("Skip this version"))
+        self.skip_button = QPushButton(tt("Skip this version"))
         self.skip_button.setStyleSheet(theme.LINK_STYLE)
         buttons.addWidget(self.skip_button)
         buttons.addStretch(1)
-        self.later_button = QPushButton(tr("Later"))
+        self.later_button = QPushButton(tt("Later"))
         self.later_button.setStyleSheet(theme.PILL_STYLE)
         buttons.addWidget(self.later_button)
         self.go_button = QPushButton()

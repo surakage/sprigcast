@@ -17,7 +17,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
 from sprigcast.output import twitch_auth
 from sprigcast.output.twitch_auth import Pending, TwitchAuthError
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 
 class TwitchConnectDialog(CardDialog):
@@ -50,10 +50,10 @@ class TwitchConnectDialog(CardDialog):
         layout.addWidget(self.code)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.open_button = QPushButton(tr("Open twitch.tv/activate"))
+        self.open_button = QPushButton(tt("Open twitch.tv/activate"))
         self.open_button.clicked.connect(self._open_browser)
         self.open_button.setEnabled(False)
-        self.copy_button = QPushButton(tr("Copy code"))
+        self.copy_button = QPushButton(tt("Copy code"))
         self.copy_button.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.code.text()))
         self.copy_button.setEnabled(False)
         for button in (self.open_button, self.copy_button):
@@ -66,7 +66,7 @@ class TwitchConnectDialog(CardDialog):
         self.status.setWordWrap(True)
         self.status.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         layout.addWidget(self.status)
-        cancel = QPushButton(tr("Cancel"))
+        cancel = QPushButton(tt("Cancel"))
         cancel.setStyleSheet(theme.button_style(17, "9px 18px"))
         cancel.setCursor(Qt.CursorShape.PointingHandCursor)
         cancel.clicked.connect(self.reject)

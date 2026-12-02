@@ -67,7 +67,7 @@ from sprigcast.core.filters import (
     switch,
 )
 from sprigcast.core.scene import Filter, SourceConfig, canvas_shared, new_filter_id
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -264,7 +264,7 @@ class FilterForm(QWidget):
         row.setSpacing(8)
         name = QLabel()
         name.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
-        choose = QPushButton(tr("Choose…"))
+        choose = QPushButton(tt("Choose…"))
         choose.setStyleSheet(RAISED_PILL)
         choose.setCursor(Qt.CursorShape.PointingHandCursor)
         row.addWidget(name, 1)
@@ -988,7 +988,7 @@ class SoundView(QWidget):
         switch_row = QHBoxLayout()
         switch_row.setSpacing(0)
         for mode, text in (("off", "Off"), ("before", "Before"), ("after", "After")):
-            b = QPushButton(tr(text))
+            b = QPushButton(tt(text))
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setAccessibleName((tr("Listen {value}", value=text.lower()) if mode != "off" else tr("Listen off")))
@@ -1400,7 +1400,7 @@ class FiltersDialog(CardWindow):
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._list_menu)
         self._picker: AddPicker | None = None  # made on first use: one less pop-up to build as the window opens
-        self.add_button = add = QPushButton(tr("Add filter"))
+        self.add_button = add = QPushButton(tt("Add filter"))
         add.setIcon(icons.icon("plus", theme.TEXT, 16))
         add.setStyleSheet(RAISED_PILL)
         add.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1411,7 +1411,7 @@ class FiltersDialog(CardWindow):
         self.empty.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)  # Paste into an empty list too
         self.empty.customContextMenuRequested.connect(
             lambda pos: self._list_menu(self.list.viewport().mapFromGlobal(self.empty.mapToGlobal(pos))))
-        self.same = QCheckBox(tr("Same on both canvases"))
+        self.same = QCheckBox(tt("Same on both canvases"))
         self.same.setCursor(Qt.CursorShape.PointingHandCursor)
         self.same.setVisible(self.collection is not None or self.canvas_col is not None)
         if self.canvas_col is not None:
@@ -1450,19 +1450,19 @@ class FiltersDialog(CardWindow):
         self.form_area.setFrameShape(QScrollArea.Shape.NoFrame)
         self.form_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.form_area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
-        self.reset_button = QPushButton(tr("Defaults"))
+        self.reset_button = QPushButton(tt("Defaults"))
         self.reset_button.setStyleSheet(RAISED_PILL)
         self.reset_button.setToolTip(tr("Put this filter's settings back to their defaults"))
         self.reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_button.clicked.connect(self._reset)
-        self.remove_button = QPushButton(tr("Remove"))
+        self.remove_button = QPushButton(tt("Remove"))
         self.remove_button.setIcon(icons.icon("trash", theme.TEXT, 15))
         self.remove_button.setStyleSheet(RAISED_PILL)
         self.remove_button.setToolTip(tr("Remove this filter"))
         self.remove_button.setAccessibleName(tr("Remove the selected filter"))
         self.remove_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove_button.clicked.connect(self._remove)
-        self.save_look_button = QPushButton(tr("Save as look…"))
+        self.save_look_button = QPushButton(tt("Save as look…"))
         self.save_look_button.setStyleSheet(RAISED_PILL)
         self.save_look_button.setToolTip(tr("Save these color settings as a .cube LUT you can use anywhere"))
         self.save_look_button.clicked.connect(self._save_look)
@@ -1513,13 +1513,13 @@ class FiltersDialog(CardWindow):
         root.setSpacing(16)
         root.addLayout(header)
         root.addLayout(body, 1)
-        self.apply_button = QPushButton(tr("Apply"))
+        self.apply_button = QPushButton(tt("Apply"))
         self.apply_button.setStyleSheet(theme.PRIMARY_STYLE)
         self.apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self.apply)
         if self.preview_first:
-            cancel = QPushButton(tr("Cancel"))
+            cancel = QPushButton(tt("Cancel"))
             cancel.setStyleSheet(RAISED_PILL)
             cancel.setCursor(Qt.CursorShape.PointingHandCursor)
             cancel.clicked.connect(self.reject)
@@ -1678,7 +1678,7 @@ class FiltersDialog(CardWindow):
         menu = QMenu(self)
 
         def entry(text: str, keys: str, slot) -> None:
-            action = menu.addAction(tr(text))
+            action = menu.addAction(tt(text))
             action.setShortcut(QKeySequence(keys))
             action.setShortcutVisibleInContextMenu(True)
             action.triggered.connect(lambda _=False: slot())

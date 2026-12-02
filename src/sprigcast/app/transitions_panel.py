@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app.modal import modal
 from sprigcast.app import theme
 from sprigcast.core.scene import ANY, SceneCollection, Transition, TransitionRule
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 KINDS = [  # (kind, label, tooltip)
     ("cut", "Cut", "Swap at once"),
@@ -691,7 +691,7 @@ class TransitionsPanel(QWidget):
         self.kinds.setExclusive(True)
         self.kind_buttons: dict[str, QPushButton] = {}
         for i, (kind, label, tip) in enumerate(KINDS):
-            button = QPushButton(tr(label))
+            button = QPushButton(tt(label))
             button.setCheckable(True)
             button.setToolTip(tr(tip))
             button.setStyleSheet(CHOICE_STYLE)
@@ -715,7 +715,7 @@ class TransitionsPanel(QWidget):
             menu.aboutToShow.connect(lambda: menu.setMinimumWidth(self.kind_pick.width()))
             picks = {}
             for kind, label, tip in KINDS:
-                action = menu.addAction(tr(label), lambda k=kind: self.set_kind(k))
+                action = menu.addAction(tt(label), lambda k=kind: self.set_kind(k))
                 action.setToolTip(tr(tip))
                 action.setCheckable(True)
                 picks[kind] = action
@@ -760,7 +760,7 @@ class TransitionsPanel(QWidget):
         self.directions = QButtonGroup(self)
         self.direction_buttons: dict[str, QPushButton] = {}
         for name, arrow in ARROWS:
-            button = QPushButton(tr(arrow))
+            button = QPushButton(tt(arrow))
             button.setCheckable(True)
             button.setToolTip(tr("Move {name}", name=tr(name)))
             button.setStyleSheet(CHOICE_STYLE)
@@ -769,27 +769,27 @@ class TransitionsPanel(QWidget):
             button.clicked.connect(lambda _=False, d=name: self._direction(d))
             row.addWidget(button)
         row.addStretch(1)
-        form.addRow(tr("Way"), arrows)
+        form.addRow(tt("Way"), arrows)
 
         # Move: how it speeds up and settles, and what happens to what only one of the blooms shows.
         self.easing = self._pick_pill(EASINGS, "How it speeds up and settles", self._set_easing)
-        form.addRow(tr("Easing"), self.easing)
+        form.addRow(tt("Easing"), self.easing)
         self.unmatched = self._pick_pill(UNMATCHED, "What only one of the two blooms shows", self._set_unmatched)
-        form.addRow(tr("Others"), self.unmatched)
+        form.addRow(tt("Others"), self.unmatched)
 
         self.softness = QSlider(Qt.Orientation.Horizontal)
         self.softness.setRange(0, 100)
         self.softness.valueChanged.connect(self._edit)
-        form.addRow(tr("Edge"), self.softness)
+        form.addRow(tt("Edge"), self.softness)
 
         self.wipe_image = self._file_row(IMAGE_FILTER, tr("Line"), self._set_wipe_image)
-        form.addRow(tr("Image"), self.wipe_image)
+        form.addRow(tt("Image"), self.wipe_image)
 
         self.clip = self._file_row(VIDEO_FILTER, tr("Choose…"), self._set_clip)
-        form.addRow(tr("Clip"), self.clip)
+        form.addRow(tt("Clip"), self.clip)
         self.tall_clip = self._file_row(VIDEO_FILTER, tr("Same clip"), self._set_tall_clip)
         self.tall_clip.setToolTip(tr("Its own clip for vertical canvases"))
-        form.addRow(tr("Vertical"), self.tall_clip)
+        form.addRow(tt("Vertical"), self.tall_clip)
         cut_row = QWidget()
         cut_layout = QHBoxLayout(cut_row)
         cut_layout.setContentsMargins(0, 0, 0, 0)
@@ -806,13 +806,13 @@ class TransitionsPanel(QWidget):
         self.clip_length.setStyleSheet(theme.MUTED_STYLE)
         cut_layout.addWidget(self.cut_at)
         cut_layout.addWidget(self.clip_length, 1)
-        form.addRow(tr("Swap at"), cut_row)
+        form.addRow(tt("Swap at"), cut_row)
         self.matte = QPushButton()  # a pill with a little menu, like the other choices
         self.matte.setStyleSheet(PILL_STYLE)
         self.matte.setToolTip(tr("A track matte clip: picture in one half, black and white matte in the other"))
         self._build_matte_menu()
-        form.addRow(tr("Matte"), self.matte)
-        self.matte_only = QCheckBox(tr("Hide picture"))
+        form.addRow(tt("Matte"), self.matte)
+        self.matte_only = QCheckBox(tt("Hide picture"))
         self.matte_only.setToolTip(tr("Swap through the matte without showing the picture half"))
         self.matte_only.toggled.connect(self._edit)
         form.addRow("", self.matte_only)
@@ -823,11 +823,11 @@ class TransitionsPanel(QWidget):
         self.volume.setRange(-40, 6)
         self.volume.setToolTip(tr("Clip volume (dB)"))
         self.volume.valueChanged.connect(self._edit)
-        self.mute = QCheckBox(tr("Mute"))
+        self.mute = QCheckBox(tt("Mute"))
         self.mute.toggled.connect(self._edit)
         sound_layout.addWidget(self.volume, 1)
         sound_layout.addWidget(self.mute)
-        form.addRow(tr("Sound"), sound)
+        form.addRow(tt("Sound"), sound)
         root.addLayout(form)
         self.more_button: QPushButton | None = None
         self.clip_note: QLabel | None = None
@@ -851,7 +851,7 @@ class TransitionsPanel(QWidget):
             self.rules_count.setStyleSheet(theme.MUTED_STYLE)
             if compact:
                 label.setStyleSheet(theme.MUTED_STYLE)
-            self.rules_button = QPushButton(tr("Edit"))
+            self.rules_button = QPushButton(tt("Edit"))
             self.rules_button.setStyleSheet(PILL_STYLE)
             self.rules_button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.rules_button.clicked.connect(self.open_rules)
@@ -926,7 +926,7 @@ class TransitionsPanel(QWidget):
         pill.choices = choices
         pill.actions_by_value = {}
         for value, label in choices:
-            action = menu.addAction(tr(label), lambda v=value: chosen(v))
+            action = menu.addAction(tt(label), lambda v=value: chosen(v))
             action.setCheckable(True)
             pill.actions_by_value[value] = action
         pill.setMenu(menu)
@@ -953,7 +953,7 @@ class TransitionsPanel(QWidget):
     def _build_matte_menu(self) -> None:
         menu = QMenu(self.matte)
         for value, label in MATTES:
-            menu.addAction(tr(label), lambda v=value: self._set_matte(v))
+            menu.addAction(tt(label), lambda v=value: self._set_matte(v))
         self.matte.setMenu(menu)
 
     def _show_matte(self, value: str) -> None:
@@ -1232,7 +1232,7 @@ class PopUp(QDialog):
     def __init__(self, title: str, parent: QWidget | None = None, bare: bool = False):
         """bare: no title row and no Done button (the page brings its own)."""
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle(tr(title))
+        self.setWindowTitle(tt(title))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 14, 20, 26)  # room for the shadow
@@ -1266,7 +1266,7 @@ class PopUp(QDialog):
             close.setParent(None)
         self.stack = QStackedWidget()
         layout.addWidget(self.stack, 1)
-        self.done_button = done = QPushButton(tr("Done"))
+        self.done_button = done = QPushButton(tt("Done"))
         done.setStyleSheet(theme.PRIMARY_STYLE)
         done.clicked.connect(self.accept)
         if not bare:
@@ -1295,7 +1295,7 @@ class PopUp(QDialog):
         grip.raise_()
 
     def add_tab(self, key: str, label: str, page: QWidget) -> None:
-        button = QPushButton(tr(label))
+        button = QPushButton(tt(label))
         button.setCheckable(True)
         button.setStyleSheet(TAB_STYLE)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1489,7 +1489,7 @@ class RuleRow(QFrame):
 
     def _edit(self) -> None:
         dialog = QDialog(self)
-        dialog.setWindowTitle(tr("Transition"))
+        dialog.setWindowTitle(tt("Transition"))
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
@@ -1500,7 +1500,7 @@ class RuleRow(QFrame):
             self.table.changed()
 
         layout.addWidget(TransitionsPanel(self.rule.transition, edited, self.table.probe))
-        done = QPushButton(tr("Done"))
+        done = QPushButton(tt("Done"))
         done.setStyleSheet(theme.PRIMARY_STYLE)
         done.clicked.connect(dialog.accept)
         layout.addWidget(done, 0, Qt.AlignmentFlag.AlignRight)
@@ -1531,7 +1531,7 @@ class RulesTable(QWidget):
         top = QHBoxLayout()
         top.addWidget(section_title("Between blooms", "Use another transition for particular switches"))
         top.addStretch(1)
-        add = QPushButton(tr("+ Add"))
+        add = QPushButton(tt("+ Add"))
         add.setStyleSheet(PILL_STYLE)
         add.setToolTip(tr("Add a rule: from one bloom to another, its own transition"))
         add.clicked.connect(self.add)
@@ -1605,7 +1605,7 @@ class RulesTable(QWidget):
         to = rules[0].to_scene
         opened = self.is_open(to)
         frame, box = card.section("", spacing=10)
-        head = QPushButton(tr("{title}  ·  {value}", title=title, value=len(rules)))
+        head = QPushButton(tt("{title}  ·  {value}", title=title, value=len(rules)))
         head.setIcon(icons.icon("chevron-up" if opened else "chevron-down", theme.MUTED, 16))
         head.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the chevron at the far end
         head.setCursor(Qt.CursorShape.PointingHandCursor)

@@ -118,8 +118,8 @@ def test_type_pill_lists_types_and_new_type(window):
     w = window
     strips = w.sound_strips
     texts = [a.text() for a in strips.kind_menu.actions() if not a.isSeparator()]
-    assert texts == ["All types", "Browser (0)", "Game (2)", "Music (0)", "Other (0)", "SFX (0)",
-                     "TTS (0)", "Voice (1)", "New type…"]
+    assert texts == ["All Types", "Browser (0)", "Game (2)", "Music (0)", "Other (0)", "SFX (0)",
+                     "TTS (0)", "Voice (1)", "New Type…"]
     strips.kind_actions["Game"].trigger()
     assert sorted(sid for sid, s in strips.strips.items() if s.isVisibleTo(strips)) == ["desk", "game"]
     assert "Edit Game…" in [a.text() for a in strips.kind_menu.actions()]
@@ -317,7 +317,7 @@ def test_volume_and_sound_is_left_out_while_that_sound_is_open(window):
         w._fill_sound_menu(menu, "game")
         return [a.text() for a in menu.actions()]
 
-    assert "Volume and sound…" in texts()
+    assert "Volume and Sound…" in texts()
     w._select_sound("game")
     assert w.build_stage.right_stack.currentIndex() == 1
     assert "Volume and sound…" not in texts()

@@ -82,13 +82,13 @@ def test_main_window_menus(app, tmp_path, monkeypatch):
             < on_item.index("Hide") < on_item.index("Projector") < on_item.index("Remove")
         assert on_item[-1] == "Remove"
         # no filters or effects listed: Filters… shows them (user, 2026-11-20)
-        assert not {"Shape", "Color look"} & set(on_item)
-        assert not any(t.startswith(("Barrel roll", "Pixelate", "Black out", "Freeze")) for t in on_item)
+        assert not {"Shape", "Color Look"} & set(on_item)
+        assert not any(t.startswith(("Barrel Roll", "Pixelate", "Black Out", "Freeze")) for t in on_item)
         menu = w._preview_menu("horizontal", 0)
         size_menu = next(a.menu() for a in menu.actions() if a.text() == "Transform")
-        fit = next(a for a in size_menu.actions() if a.text() == "Fit to canvas")
+        fit = next(a for a in size_menu.actions() if a.text() == "Fit to Canvas")
         assert fit.shortcut().toString() == "Ctrl+F"  # the shortcut shows in the menu
-        assert _texts(w._preview_menu("horizontal", -1)) == ["Add", "Projector", "Snapping", "Canvas size and frame rate…"]
+        assert _texts(w._preview_menu("horizontal", -1)) == ["Add", "Projector", "Snapping", "Canvas Size and Frame Rate…"]
         w._set_mode("live")
         w._edit_in_build("h2")
         assert w.mode == "build" and w.selected_scene_id == "h2"
@@ -115,12 +115,12 @@ def test_window_capture_sound_menu(app, tmp_path, monkeypatch):
         w._on_preview_selected("horizontal", 0)
         menu = w._preview_menu("horizontal", 0)
         sound = next(a.menu() for a in menu.actions() if a.text() == "Sound")
-        assert _texts(sound)[:2] == ["No sound of its own", "The app's own sound"]
-        next(a for a in sound.actions() if a.text() == "The app's own sound").trigger()
+        assert _texts(sound)[:2] == ["No Sound of Its Own", "The App's Own Sound"]
+        next(a for a in sound.actions() if a.text() == "The App's Own Sound").trigger()
         made = next(s for s in w.collection.sources if s.settings.get("capture_of") == "win")
         assert made.kind == "app_audio" and made.settings["apps"] == ["game.exe"]
         sound = next(a.menu() for a in w._preview_menu("horizontal", 0).actions() if a.text() == "Sound")
-        assert next(a for a in sound.actions() if a.text() == "The app's own sound").isChecked()
+        assert next(a for a in sound.actions() if a.text() == "The App's Own Sound").isChecked()
     finally:
         w.close()
         QSettings().clear()

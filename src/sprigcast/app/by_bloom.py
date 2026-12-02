@@ -34,7 +34,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.scene import PER_BLOOM, PER_BLOOM_KEYS, PER_BLOOM_ON
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 CHIP = theme.button_style(15, "7px 14px")
 LABEL_WIDTH = 132
@@ -108,7 +108,7 @@ class ByBloom(QFrame):
         self.list = QVBoxLayout()
         self.list.setSpacing(8)
         box.addLayout(self.list)
-        self.add = QPushButton(tr("+ Add bloom"))
+        self.add = QPushButton(tt("+ Add bloom"))
         self.add.setStyleSheet(CHIP)
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.clicked.connect(self._add_menu)
@@ -164,7 +164,7 @@ class ByBloom(QFrame):
             path.setStyleSheet(FIELD_STYLE)
             path.setMinimumHeight(34)
             path.setCursorPosition(0)
-            button = QPushButton(tr("Choose…"))
+            button = QPushButton(tt("Choose…"))
             button.setStyleSheet(CHIP)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -234,7 +234,7 @@ class PictureCard:
             path = dialog.line_edit("Pick an image")
             path.setText(str(settings.get("path", "") or ""))
             path.setCursorPosition(0)
-            button = QPushButton(tr("Choose…"))
+            button = QPushButton(tt("Choose…"))
             button.setStyleSheet(CHIP)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 

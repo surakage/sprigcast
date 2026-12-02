@@ -45,7 +45,7 @@ from sprigcast.audio.mixer import is_monitor_only, is_music, planned_tracks, sou
 from sprigcast.core.scene import AUDIO_DEVICE_KINDS, AUDIO_TRACKS, TRACK_NAMES, SceneCollection, SourceConfig
 from sprigcast.sources.audio import device_label as nice_device_name
 from sprigcast.sources.audio import is_mixer_app_device
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -383,7 +383,7 @@ class AudioPage(QWidget):
         """Ducking's everyday picks, under the sounds it lowers. More… opens the rest (voices, timing)."""
         from sprigcast.app.card import field_label
 
-        group = QGroupBox(tr("Ducking"))
+        group = QGroupBox(tt("Ducking"))
         # Each pick under its own small label, side by side (as the New type window): a label column on the left
         # sat off-line with the pills and read as an older form (user 2026-11-20).
         grid = QGridLayout(group)
@@ -401,7 +401,7 @@ class AudioPage(QWidget):
         grid.addWidget(self.duck_when, 1, 0, Qt.AlignmentFlag.AlignVCenter)  # in line with the pills beside it
         self.duck_by = Segmented(list(DUCK_PICKS))
         self.duck_by.setAccessibleName(tr("Lower by"))
-        self.ducking_button = QPushButton(tr("More…"))
+        self.ducking_button = QPushButton(tt("More…"))
         self.ducking_button.setAutoDefault(False)
         self.ducking_button.setAccessibleName(tr("More ducking settings"))
         self.ducking_button.clicked.connect(self._more_ducking)
@@ -477,7 +477,7 @@ class AudioPage(QWidget):
         return combo
 
     def _devices(self, audio_devices: dict[str, list[str]]) -> QWidget:
-        group = QGroupBox(tr("Devices"))
+        group = QGroupBox(tt("Devices"))
         box = QVBoxLayout(group)
         box.setContentsMargins(0, 0, 0, 0)  # the card's own padding (settings_window style) is enough
         box.setSpacing(12)
@@ -522,7 +522,7 @@ class AudioPage(QWidget):
     def _hearing(self, speakers: list[str]) -> QWidget:
         """Hearing it yourself: where "Hear it" sounds play, and Windows left out of your mix."""
         audio = self.collection.audio
-        group = QGroupBox(tr("Hearing it yourself"))
+        group = QGroupBox(tt("Hearing it yourself"))
         box = QVBoxLayout(group)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(12)
@@ -538,7 +538,7 @@ class AudioPage(QWidget):
                                         audio.monitor_device)
         self.listen_through.setCurrentIndex(max(0, self.listen_through.findData(audio.monitor_device)))
         self.listen_through.setToolTip(tr("Sounds set to Both or Just me under Sounds play here"))
-        form.addRow(tr("Listen through"), self.listen_through)
+        form.addRow(tt("Listen through"), self.listen_through)
         box.addLayout(form)
         self.windows_ducking_off = QCheckBox(tr("Stop Windows turning other apps down when a mic opens"))
         self.windows_ducking_off.setChecked(audio.windows_ducking_off)
@@ -553,7 +553,7 @@ class AudioPage(QWidget):
         from PySide6.QtWidgets import QKeySequenceEdit
 
         audio = self.collection.audio
-        group = QGroupBox(tr("Push to talk"))
+        group = QGroupBox(tt("Push to talk"))
         form = QFormLayout(group)
         form.setContentsMargins(0, 0, 0, 0)
         form.setHorizontalSpacing(18)
@@ -562,7 +562,7 @@ class AudioPage(QWidget):
         self.push_mode = Segmented([("off", "Off"), ("talk", "Push to talk"), ("mute", "Push to mute")],
                                    audio.push_mode)
         mic = self.collection.source(audio.push_mic(self.collection)) if audio.push_mic(self.collection) else None
-        form.addRow(tr("Mic"), self.push_mode)
+        form.addRow(tt("Mic"), self.push_mode)
         self.push_mode.setToolTip((tr("Holds {name}", name=mic.name) if mic is not None else tr("Add a mic first")))
         self.push_key = QKeySequenceEdit(QKeySequence(audio.push_key))
         self.push_key.setMaximumSequenceLength(1)
@@ -571,7 +571,7 @@ class AudioPage(QWidget):
         if line is not None:
             line.setPlaceholderText(tr("No key"))
             line.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.set_key = QPushButton(tr("Set key"))
+        self.set_key = QPushButton(tt("Set key"))
         self.set_key.setAutoDefault(False)
         self.set_key.setToolTip(tr("Then press the key to hold"))
         self.set_key.clicked.connect(self._set_push_key)
@@ -582,10 +582,10 @@ class AudioPage(QWidget):
         key_row.addWidget(self.push_key)
         key_row.addWidget(self.set_key)
         key_row.addWidget(self.push_note, 1)
-        form.addRow(tr("Key"), key_row)
+        form.addRow(tt("Key"), key_row)
         self.push_release = Segmented([(ms, f"{ms} ms") for ms in PUSH_RELEASE_MS], int(audio.push_release_ms))
         self.push_release.setToolTip(tr("Letting go counts this much later, so the end of a word isn't cut off"))
-        form.addRow(tr("Let go after"), self.push_release)
+        form.addRow(tt("Let go after"), self.push_release)
         self._push_rows = (self.push_key, self.set_key, self.push_release)
         self.push_mode.picked.connect(self._push_changed)
         self.push_key.keySequenceChanged.connect(self._push_changed)
@@ -649,7 +649,7 @@ class AudioPage(QWidget):
     # Tracks ------------------------------------------------------------------------------
 
     def _tracks(self, recording: bool) -> QWidget:
-        group = QGroupBox(tr("Tracks"))
+        group = QGroupBox(tt("Tracks"))
         box = QVBoxLayout(group)
         box.setContentsMargins(0, 0, 0, 0)  # the card's own padding (settings_window style) is enough
         box.setSpacing(12)
@@ -746,7 +746,7 @@ class AudioPage(QWidget):
     HEAR = (("Stream", False), ("Stream + me", True), ("Just me", "only"))  # as the Live sound card says
 
     def _grid(self) -> QWidget:
-        group = QGroupBox(tr("Sounds"))
+        group = QGroupBox(tt("Sounds"))
         box = QVBoxLayout(group)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(10)
@@ -895,7 +895,7 @@ class AudioPage(QWidget):
         # taken off every track can leave the stream too (PC 2026-11-20: Desktop stayed on stream and clips).
         mixes = {}
         for key, text, tip in (("stream", "Stream", "the stream"), ("clips", "Clips", "saved clips")):
-            pill = QPushButton(tr(text))
+            pill = QPushButton(tt(text))
             pill.setObjectName("mixPill")
             pill.setCheckable(True)
             pill.setAutoDefault(False)
@@ -978,7 +978,7 @@ class AudioPage(QWidget):
         self.sound_type.setStyleSheet(theme.button_style(13, "0px 12px", extra="min-height: 26px;"))
         menu = QMenu(self.sound_type)
         counts = {g: sum(t == g for t in self._sound_type.values()) for g in GROUPS}
-        self.sound_type_actions = {"": menu.addAction(tr("All types"), lambda: self._pick_sound_type(""))}
+        self.sound_type_actions = {"": menu.addAction(tt("All types"), lambda: self._pick_sound_type(""))}
         for g in GROUPS:
             self.sound_type_actions[g] = menu.addAction(_dot(GROUP_COLOURS[g]), tr("{g} ({value})", g=g, value=counts[g]),
                                                         lambda g=g: self._pick_sound_type(g))

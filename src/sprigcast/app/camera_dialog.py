@@ -22,7 +22,7 @@ from sprigcast.sources.camera import (
     mode_cost,
     plain_mode,
 )
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 RATES = (60, 30, 15)
 
@@ -71,7 +71,7 @@ class CameraDialog(CardDialog):
         self.device.setCurrentIndex(index)
         if modes and cameras:
             self._modes[self._key(cameras[index])] = list(modes)
-        picture = self.section(tr("Picture"))
+        picture = self.section(tt("Picture"))
         picture.addLayout(_field(tr("Device"), self.device))
 
         self.size = combo(8)
@@ -100,7 +100,7 @@ class CameraDialog(CardDialog):
         # SprigCast picks from the device's list for the size and rate above.
         self.custom = Switch()
         self.custom.setChecked(current.get("capture_mode") == "custom")
-        mode = self.section(tr("Device mode"))
+        mode = self.section(tt("Device mode"))
         mode.addLayout(_row(tr("Custom device mode"), self.custom))
         self.device_size = combo(4)
         self.device_rate = combo(4)
@@ -125,7 +125,7 @@ class CameraDialog(CardDialog):
         self.pause.setToolTip(tr("Frees the camera and its memory while no bloom on screen shows it.\n"
                               "It takes a second to come back."))
         self.pause.setChecked(bool(current.get("pause_off_screen", True)))
-        options = self.section(tr("Options"))
+        options = self.section(tt("Options"))
         options.addLayout(_row(tr("Pause when not on screen"), tr(self.pause)))
         self.mirror = Switch()
         self.mirror.setChecked(bool(current.get("mirror", False)))
@@ -154,7 +154,7 @@ class CameraDialog(CardDialog):
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
         picture.addWidget(self.note)
-        self.lighter = QPushButton(tr("Find a lighter camera"))
+        self.lighter = QPushButton(tt("Find a lighter camera"))
         self.lighter.setStyleSheet(theme.button_style(17, "8px 16px"))
         self.lighter.setCursor(Qt.CursorShape.PointingHandCursor)
         self.lighter.setAutoDefault(False)
@@ -230,7 +230,7 @@ class CameraDialog(CardDialog):
         """A capture card (Elgato HD60 X...) is called what it is, not a camera."""
         title = "Video capture" if self._is_card() else "Camera"
         self.heading.setText(tr(title))
-        self.setWindowTitle(tr(title))
+        self.setWindowTitle(tt(title))
         self.lighter.setVisible(len(self.cameras) > 1 and not self._is_card())
 
     @staticmethod

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from sprigcast.core.systems import is_mac, on_windows
 from sprigcast.app import theme
 from sprigcast.core.scene import Canvas, RecordingSettings
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 SIZE_LABELS = {
     None: "Canvas size (best quality)",
@@ -57,19 +57,19 @@ class RecordingPage(QWidget):
         form.setContentsMargins(0, 0, 0, 0)
 
         self.folder = QLineEdit(settings.folder or default_folder)
-        browse = QPushButton(tr("Browse…"))
+        browse = QPushButton(tt("Browse…"))
         browse.clicked.connect(self._browse)
         row = QHBoxLayout()
         row.addWidget(self.folder, 1)
         row.addWidget(browse)
-        form.addRow(tr("Folder"), row)
+        form.addRow(tt("Folder"), row)
 
         self.bitrate = QSpinBox()
         self.bitrate.setRange(1000, 100000)
         self.bitrate.setSingleStep(1000)
         self.bitrate.setSuffix(" kbps")
         self.bitrate.setValue(settings.bitrate_kbps)
-        form.addRow(tr("Video bitrate"), self.bitrate)
+        form.addRow(tt("Video bitrate"), self.bitrate)
         hint = QLabel(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
         hint.setStyleSheet(f"color: {theme.MUTED}")
         hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
@@ -85,13 +85,13 @@ class RecordingPage(QWidget):
         self.container.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.container.setMinimumContentsLength(24)
         self.container.view().setMinimumWidth(self.container.view().sizeHintForColumn(0) + 24)
-        form.addRow(tr("File type"), self.container)
+        form.addRow(tt("File type"), self.container)
         repot, delete = repot_choice()
-        self.repot = QCheckBox(tr("Repot as MP4 when it stops"))
+        self.repot = QCheckBox(tt("Repot as MP4 when it stops"))
         self.repot.setToolTip(tr("Copies the MKV into an MP4 in seconds: same video and sound, no quality change"))
         self.repot.setChecked(repot)
         form.addRow("", self.repot)
-        self.repot_delete = QCheckBox(tr("Then delete the MKV"))
+        self.repot_delete = QCheckBox(tt("Then delete the MKV"))
         self.repot_delete.setChecked(delete)
         form.addRow("", self.repot_delete)
 
@@ -117,12 +117,12 @@ class RecordingPage(QWidget):
         if self.size.findData(settings.short_side) < 0:
             self.size.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)
         self.size.setCurrentIndex(self.size.findData(settings.short_side))
-        form.addRow(tr("Size"), self.size)
+        form.addRow(tt("Size"), self.size)
 
 
         self.canvas_boxes: dict[str, QCheckBox] = {}
         for i, canvas in enumerate(canvases):
-            box = QCheckBox(tr("{value} ({width}×{height})", value=canvas.id.capitalize(), width=canvas.width, height=canvas.height))
+            box = QCheckBox(tt("{value} ({width}×{height})", value=canvas.id.capitalize(), width=canvas.width, height=canvas.height))
             box.setChecked(canvas.id in settings.canvases)
             self.canvas_boxes[canvas.id] = box
             form.addRow((tr("Record") if i == 0 else ""), box)

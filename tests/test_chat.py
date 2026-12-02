@@ -145,7 +145,7 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     twitch_auth._announce("")  # disconnecting with no names left falls back to the link
     assert panel.source()[0] == "link"
     texts = [a.text() for a in panel.build_menu().actions() if a.text()]
-    assert "Sign in…" in texts and "Channels…" in texts
+    assert "Sign In…" in texts and "Channels…" in texts
 
 
 def test_mixed_lines_carry_a_platform_mark_and_mods_clear_per_platform(app):
@@ -453,7 +453,7 @@ def test_hidden_accounts_never_show_and_a_line_can_hide_its_sender(app, monkeypa
     assert [m.text for m in panel.view.messages] == ["hello", "hi fern", "Nightbot subscribed"]
 
     # The list in the ⋯ menu: edit it, add the usual bots, take one back out
-    assert "Hidden accounts (1)…" in [a.text() for a in panel.build_menu().actions()]
+    assert "Hidden Accounts (1)…" in [a.text() for a in panel.build_menu().actions()]
     panel.ask_hidden()
     assert panel.hidden_field.toPlainText() == "nightbot"
     panel._add_common_bots()

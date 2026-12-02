@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QFileIconProvider, QHBoxLayout, QLabel, QWidget
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
 from sprigcast.app.window_list import WindowCombo, add_window
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 AUTO, HOTKEY = "Auto: any full-screen game", "Game in front, on a hotkey"
 OFF = {"see_through": False, "fps_limit": 0, "border": False}  # the old "More" options, back to their defaults
@@ -55,7 +55,7 @@ class GameCaptureDialog(CardDialog):
         self._list_windows = list_windows
         self._icons = QFileIconProvider()
         self.was_mode = str(settings.get("mode", "any"))
-        pick = self.section(tr("Capture"))
+        pick = self.section(tt("Capture"))
         self.capture = WindowCombo(self._reload)
         self.capture.setStyleSheet(combo_style())
         self.capture.setFixedHeight(BOX_HEIGHT)
@@ -69,7 +69,7 @@ class GameCaptureDialog(CardDialog):
 
         self.sound = Switch()
         self.sound.setChecked(has_sound)
-        options = self.section(tr("Options"))
+        options = self.section(tt("Options"))
         options.addLayout(_row(tr("Game sound"), self.sound))
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", False)))

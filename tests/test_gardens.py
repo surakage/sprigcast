@@ -330,7 +330,7 @@ def test_window_imports_a_garden_pack(window, tmp_path, monkeypatch):
     assert texts[0] == "New…" and not any(t.startswith("Party") for t in texts)  # switching is the header chip
     assert ("Garden", "Party", True) in [c[:3] for c in w.gardens.switch_choices()]  # and the palette
     export = next(a.menu() for a in garden_menu.actions() if a.text() == "Export")
-    assert [a.text() for a in export.actions()] == ["Just the garden…", "With its files…"]
+    assert [a.text() for a in export.actions()] == ["Just the Garden…", "With Its Files…"]
     assert not any(a.isCheckable() for a in garden_menu.actions())
 
 

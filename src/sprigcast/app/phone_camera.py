@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo, section
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -236,7 +236,7 @@ class PhoneDialog(CardDialog):
         columns.addLayout(right, 1)
         self.body.addLayout(columns)
 
-        frame, scan = section(tr("Scan with your phone"))
+        frame, scan = section(tt("Scan with your phone"))
         frame.setFixedWidth(330)
         left.addWidget(frame)
         holder = QHBoxLayout()
@@ -253,14 +253,14 @@ class PhoneDialog(CardDialog):
         self.address.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.address.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 8px;")
         scan.addWidget(self.address)
-        self.copy = QPushButton(tr("Copy address"))
+        self.copy = QPushButton(tt("Copy address"))
         self.copy.setStyleSheet(theme.button_style(17, "9px 18px"))
         self.copy.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy.setAutoDefault(False)
         self.copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(url))
         scan.addWidget(self.copy, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        frame, pair = section(tr("Then enter this code"))
+        frame, pair = section(tt("Then enter this code"))
         frame.setFixedWidth(330)
         left.addWidget(frame)
         self.pin = QLabel()
@@ -279,12 +279,12 @@ class PhoneDialog(CardDialog):
         pair.addWidget(self.pin)
         left.addStretch(1)
 
-        frame, show = section(tr("What SprigCast shows"))
+        frame, show = section(tt("What SprigCast shows"))
         right.addWidget(frame)
         self.view = LiveView(str(source_id), grab)
         show.addWidget(self.view)
 
-        frame, state = section(tr("Phone"))
+        frame, state = section(tt("Phone"))
         right.addWidget(frame)
         row = QHBoxLayout()
         row.setContentsMargins(2, 0, 2, 0)
@@ -295,7 +295,7 @@ class PhoneDialog(CardDialog):
         row.addWidget(self.dot)
         row.addSpacing(8)
         row.addWidget(self.status, 1)
-        self.forget = QPushButton(tr("Forget phones"))
+        self.forget = QPushButton(tt("Forget phones"))
         self.forget.setStyleSheet(theme.button_style(17, "7px 16px"))
         self.forget.setCursor(Qt.CursorShape.PointingHandCursor)
         self.forget.setAutoDefault(False)

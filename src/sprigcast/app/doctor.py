@@ -35,7 +35,7 @@ from sprigcast.app.card import CardWindow
 from sprigcast.app.destinations import problem
 from sprigcast.core.scene import SceneCollection
 from sprigcast.output.stream import SERVICES
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 LEVELS = {"bad": 0, "warning": 1, "info": 2, "good": 3}
 COLOURS = {"bad": theme.BAD, "warning": theme.WARN, "info": theme.INFO, "good": theme.ACCENT}
@@ -598,9 +598,9 @@ class DoctorDialog(CardWindow):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.again = QPushButton(tr("↻  Check again"))
+        self.again = QPushButton(tt("↻  Check again"))
         self.again.clicked.connect(self.start)
-        done = QPushButton(tr("Done"))
+        done = QPushButton(tt("Done"))
         done.setDefault(True)
         done.clicked.connect(self.accept)
         buttons.addWidget(self.again)

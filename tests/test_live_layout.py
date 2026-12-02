@@ -62,7 +62,7 @@ def test_header_holds_go_live_record_and_the_garden_check(app, tmp_path, monkeyp
     try:
         w.show()
         side = w.live_side
-        assert side.live.text() == "Go live" and not side.header_box.isVisible()  # Live only: Build's top bar is for building
+        assert side.live.text() == "Go Live" and not side.header_box.isVisible()  # Live only: Build's top bar is for building
         side.set_live(True)
         assert side.live.text() == "End stream"
         side.set_live(False)

@@ -36,7 +36,7 @@ from sprigcast.core.device_makers import label as camera_label
 from sprigcast.core.edit import cover
 from sprigcast.core.scene import PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
 from sprigcast.sources.audio import device_label as sound_label
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 BLOOMS = ("Starting soon", "Just Chatting", "Gaming", "Be right back", "Ending")
 TITLES = {"Starting soon": "Starting soon", "Be right back": "Be right back", "Ending": "Thanks for watching!"}
@@ -319,7 +319,7 @@ class StarterDialog(QDialog):
                  parent: QWidget | None = None, speakers: list[str] | None = None,
                  running_apps: list[str] | None = None):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle(tr("Starter kit"))
+        self.setWindowTitle(tt("Starter kit"))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMinimumWidth(700)
         self.cameras, self.monitors = cameras, monitors
@@ -396,7 +396,7 @@ class StarterDialog(QDialog):
         root.addLayout(form)
         root.addWidget(self._desktop_section(style, speakers or [], running_apps or []))
         # Which blooms: on/off chips in their own card, with a running count.
-        chips_card, chips = _section(tr("Blooms to make"))
+        chips_card, chips = _section(tt("Blooms to make"))
         self.bloom_count = QLabel()
         self.bloom_count.setStyleSheet(theme.MUTED_STYLE)
         chips_card.findChild(QHBoxLayout, "head").addWidget(self.bloom_count)
@@ -418,12 +418,12 @@ class StarterDialog(QDialog):
         chips.addLayout(grid)
         root.addWidget(chips_card)
         # Extras, only when they apply.
-        extras_card, extras = _section(tr("Extras"))
-        self.vertical = QCheckBox(tr("Vertical versions (TikTok, Shorts, Reels)"))
+        extras_card, extras = _section(tt("Extras"))
+        self.vertical = QCheckBox(tt("Vertical versions (TikTok, Shorts, Reels)"))
         self.vertical.setChecked(both_shapes)
         if not both_shapes:
             self.vertical.setToolTip(tr("Also switches on the vertical canvas, so you stream both shapes at once"))
-        self.replace = QCheckBox(tr("Replace the example blooms"))
+        self.replace = QCheckBox(tt("Replace the example blooms"))
         self.replace.setChecked(fresh)
         self.replace.setVisible(fresh)
         extras_row = QHBoxLayout()
@@ -449,10 +449,10 @@ class StarterDialog(QDialog):
         foot_rows.addWidget(line)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        skip = QPushButton(tr("Not now"))
+        skip = QPushButton(tt("Not now"))
         skip.setStyleSheet(theme.SMALL_PILL_STYLE)
         skip.clicked.connect(self.reject)
-        go = self.go = QPushButton(tr("Make my blooms"))
+        go = self.go = QPushButton(tt("Make my blooms"))
         go.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 9px 20px; }")
         go.setDefault(True)
         go.clicked.connect(self.accept)
@@ -473,10 +473,10 @@ class StarterDialog(QDialog):
         from sprigcast.sources.app_audio import sound_types
         from sprigcast.sources.audio import is_mixer_app_device
 
-        card, body = _section(tr("Desktop sound"))
+        card, body = _section(tt("Desktop sound"))
         head = card.findChild(QHBoxLayout, "head")
-        self.split = QPushButton(tr("By type"))
-        self.whole = QPushButton(tr("All in one"))
+        self.split = QPushButton(tt("By type"))
+        self.whole = QPushButton(tt("All in one"))
         for b, tip in ((self.split, "Games, music, voice chat... each with its own volume and mute"),
                        (self.whole, "Everything your PC plays, as one sound")):
             b.setCheckable(True)

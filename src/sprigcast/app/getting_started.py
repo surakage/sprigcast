@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.core.scene import Output, SceneCollection
 from sprigcast.output.stream import SERVICES, preset_size
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 DONE = "setup/getting_started_done"  # QSettings: offered once
 
@@ -314,7 +314,7 @@ class ConnectRow(QFrame):
         self.tick.setPixmap(_tick(20))
         self.tick.setStyleSheet("background: transparent;")
         row.addWidget(self.tick)
-        self.connect_button = QPushButton(tr("Connect"))
+        self.connect_button = QPushButton(tt("Connect"))
         self.connect_button.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.connect_button.setCursor(Qt.CursorShape.PointingHandCursor)
         row.addWidget(self.connect_button)
@@ -347,7 +347,7 @@ class GettingStartedDialog(QDialog):
                  can_sign_in: Callable[[str], bool] | None = None,
                  sign_in: Callable[[str, QWidget], object] | None = None, offer_tour: bool = False):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle(tr("Get started"))
+        self.setWindowTitle(tt("Get started"))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMinimumWidth(720)
         self._twitch_account = twitch_account or (lambda: None)
@@ -428,7 +428,7 @@ class GettingStartedDialog(QDialog):
 
         root.addSpacing(10)
         buttons = QHBoxLayout()
-        self.skip = QPushButton(tr("Not now"))
+        self.skip = QPushButton(tt("Not now"))
         self.skip.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.skip.setCursor(Qt.CursorShape.PointingHandCursor)
         self.skip.clicked.connect(self._back_or_close)
@@ -448,7 +448,7 @@ class GettingStartedDialog(QDialog):
             widget.setVisible(offer_tour)
             buttons.addWidget(widget)
         buttons.addSpacing(10 if offer_tour else 0)
-        self.go = QPushButton(tr("Next  →"))
+        self.go = QPushButton(tt("Next  →"))
         self.go.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 18px; padding: 10px 22px; }")
         self.go.setCursor(Qt.CursorShape.PointingHandCursor)
         self.go.setDefault(True)

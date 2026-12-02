@@ -25,7 +25,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QWidget
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -198,7 +198,7 @@ def add_preview(dialog, grab, settings: Callable[[], dict | None], beside: bool 
     from sprigcast.app.card import section
     from sprigcast.app.phone_camera import LiveView
 
-    frame, box = section(tr("Preview"))
+    frame, box = section(tt("Preview"))
     view = LiveView(DRAFT_ID, grab)
     view.setFixedHeight(214)
     view.setAccessibleName(tr("Preview"))

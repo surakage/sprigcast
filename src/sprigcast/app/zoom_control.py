@@ -12,7 +12,7 @@ from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton
 
 from sprigcast.app import icons, theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 
 class ZoomControl(QFrame):
@@ -35,7 +35,7 @@ class ZoomControl(QFrame):
         self.inn = QPushButton()
         self.inn.setIcon(icons.icon("plus", theme.TEXT, 14))
         self.inn.setIconSize(QSize(14, 14))
-        self.fit = QPushButton(tr("Fit"))
+        self.fit = QPushButton(tt("Fit"))
         self.lock = QPushButton()
         self.lock.setCheckable(True)
         self.lock.setIconSize(QSize(14, 14))

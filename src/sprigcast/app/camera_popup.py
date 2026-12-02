@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QComboBox, QFormLayout, QLabel, QPushButton, QVBox
 from sprigcast.app import theme
 from sprigcast.app.output_page import CAMERA_SHOWS, VIDEO_KINDS_SKIP, camera_choice
 from sprigcast.core.scene import SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 
 def _blooms(collection: SceneCollection) -> list[tuple[str, str]]:
@@ -47,7 +47,7 @@ class CameraPicker(QWidget):
         if _sources(collection):
             self.shows.addItem(tr("A source"), "source")
         self.shows.setMinimumWidth(240)
-        form.addRow(tr("Shows"), self.shows)
+        form.addRow(tt("Shows"), self.shows)
         self.which = QComboBox()
         self.which_label = QLabel(tr("Which"))
         form.addRow(tr(self.which_label), self.which)
@@ -60,7 +60,7 @@ class CameraPicker(QWidget):
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         box.addWidget(self.note)
-        self.repair = QPushButton(tr("Repair the camera"))
+        self.repair = QPushButton(tt("Repair the camera"))
         self.repair.setStyleSheet(theme.PILL_STYLE)
         self.repair.setCursor(Qt.CursorShape.PointingHandCursor)
         self.repair.setVisible(repair is not None)

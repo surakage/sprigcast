@@ -43,7 +43,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label
 from sprigcast.app.card import section as card_section
 from sprigcast.core import style
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -191,8 +191,8 @@ class SettingsDialog(CardDialog):
             form, style_form = _form(), _form()
             page.layout().itemAt(0).widget().layout().addLayout(form)
             style_page.layout().itemAt(0).widget().layout().addLayout(style_form)
-            tabs.addTab(page, tr("Settings"))
-            tabs.addTab(style_page, tr("Style"))
+            tabs.addTab(page, tt("Settings"))
+            tabs.addTab(style_page, tt("Style"))
             outer.addWidget(tabs)
         else:
             form = _form()
@@ -218,7 +218,7 @@ class SettingsDialog(CardDialog):
         if secrets_after not in defaults:
             self._add_secrets(form)
         if styled:
-            reset = QPushButton(tr("Reset style"))
+            reset = QPushButton(tt("Reset style"))
             reset.setStyleSheet(theme.button_style(16, "7px 16px"))
             reset.setAutoDefault(False)
             reset.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # Enter never resets the style: it means OK
@@ -258,7 +258,7 @@ class SettingsDialog(CardDialog):
         """Ready-made choices on a card of their own, above the settings: a click fills the form in."""
         from sprigcast.app.card import section
 
-        frame, box = section(tr("Looks"))
+        frame, box = section(tt("Looks"))
         grid = QGridLayout()
         grid.setSpacing(8)
         self.look_buttons: dict[str, QPushButton] = {}
@@ -429,7 +429,7 @@ class SettingsDialog(CardDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         layout.addWidget(edit, 1)
-        button = QPushButton(tr(text))
+        button = QPushButton(tt(text))
         button.setStyleSheet(theme.button_style(16, "7px 14px"))
         button.setAutoDefault(False)  # Enter means OK, not Pick… or Browse…
         button.clicked.connect(slot)
@@ -452,7 +452,7 @@ class SettingsDialog(CardDialog):
         layout.addWidget(swatch)
         layout.addWidget(edit, 1)
         if optional:
-            clear = QPushButton(tr("Clear"))
+            clear = QPushButton(tt("Clear"))
             clear.setStyleSheet(theme.button_style(16, "7px 14px"))
             clear.setAutoDefault(False)
             clear.clicked.connect(edit.clear)

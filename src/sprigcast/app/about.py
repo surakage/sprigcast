@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from sprigcast.app.modal import modal
 from sprigcast.app import theme
 from sprigcast.app.support import SITE_URL, SOURCE_URL, TIP_URL
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 PILL_H = 34  # the About buttons: fully rounded ends
 # The height goes in the style too: the app's QPushButton min-height (18 px) wins over setFixedHeight and
@@ -82,7 +82,7 @@ def about_page() -> QWidget:
         layout.addWidget(line)
 
     def link(name_: str, url: str, text: str) -> QPushButton:
-        button = QPushButton(tr(text))  # a rounded SprigCast button that opens the page
+        button = QPushButton(tt(text))  # a rounded SprigCast button that opens the page
         button.setObjectName(name_)
         button.setToolTip(url)
         button.setCursor(Qt.CursorShape.PointingHandCursor)

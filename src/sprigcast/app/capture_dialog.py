@@ -36,7 +36,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, field_label
 from sprigcast.app.game_dialog import _row
 from sprigcast.app.window_list import WindowCombo, add_window
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 MATCHES = (("Exact title", "title"), ("Same app", "app"))  # A to Z
 
@@ -66,7 +66,7 @@ class DisplayCaptureDialog(CardDialog):
         from sprigcast.app.live_stage import Switch
 
         self.monitors = list(monitors)
-        pick = self.section(tr("Screen"))
+        pick = self.section(tt("Screen"))
         self.screen = _combo(QComboBox())
         current = int(settings.get("monitor", 1))
         for m in self.monitors:
@@ -79,7 +79,7 @@ class DisplayCaptureDialog(CardDialog):
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", True)))
         self.cursor.setAccessibleName(tr("Mouse pointer"))
-        options = self.section(tr("Options"))
+        options = self.section(tt("Options"))
         options.addLayout(_row(tr("Mouse pointer"), self.cursor))
         self.show_own = Switch()
         self.show_own.setChecked(bool(settings.get("sprigcast", False)))
@@ -134,7 +134,7 @@ class WindowCaptureDialog(CardDialog):
         self.show_own = Switch()
         self.show_own.setChecked(bool(settings.get("sprigcast", False)))
         self._icons = QFileIconProvider()
-        pick = self.section(tr("Window"))
+        pick = self.section(tt("Window"))
         self.window = _combo(WindowCombo(self._reload))
         self.window.setAccessibleName(tr("Window"))
         pick.addWidget(self.window)
@@ -153,7 +153,7 @@ class WindowCaptureDialog(CardDialog):
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", True)))
         self.cursor.setAccessibleName(tr("Mouse pointer"))
-        options = self.section(tr("Options"))
+        options = self.section(tt("Options"))
         options.addLayout(_row(tr("Mouse pointer"), self.cursor))
         self.show_own.setAccessibleName(tr("Show SprigCast"))
         options.addLayout(_row(tr("Show SprigCast"), tr(self.show_own)))
