@@ -446,7 +446,11 @@ def test_the_phones_sound_reaches_the_mixer(fake_adb, tmp_path):
         time.sleep(0.3)
         heard = source.read_block(4800)
         heard = heard[np.abs(heard).sum(axis=1) > 0]
-        assert len(heard) and np.allclose(heard, [0.5, -0.5])  # every sample in its place, no text in the sound
+        # every sample in its place, no text in the sound; only the 5 ms edges where it ran dry and came back are
+        # eased (row 188), still left = -right
+        whole = np.isclose(heard, [0.5, -0.5]).all(axis=1)
+        assert whole.sum() and len(heard) - whole.sum() <= 2 * screen.DECLICK_FRAMES
+        assert np.allclose(heard[:, 0], -heard[:, 1]) and np.all(np.abs(heard) <= 0.5 + 1e-6)
         assert source.gain == 1.0
         calls = log.read_text()
         assert f"push {jar} {screen.SOUND_ON_PHONE}" in calls and screen.SOUND_CLASS in calls
