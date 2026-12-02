@@ -84,9 +84,13 @@ def _named(name: str):
 
 
 def _menu(title: str):
-    """A menu's title in the menu bar (Gardens, Paths, Tools, Help)."""
+    """A menu's title in the menu bar (Gardens, Paths, Tools, Help); off a Mac the menus sit behind the header's
+    menu button (Version 1), so that's what lights up."""
     def find(tour: Tour):
         bar = tour.window.menuBar()
+        button = getattr(tour.window, "menu_button", None)
+        if not bar.isVisible() and button is not None:
+            return _shown(button)
         for action in bar.actions():
             if action.text().replace("&", "") == title:
                 return bar, bar.actionGeometry(action)

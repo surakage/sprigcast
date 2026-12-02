@@ -95,18 +95,22 @@ def pill(text: str, style: str = "") -> QPushButton:
 
 # The header's Record and Go live: shorter than the old card's big button, still round (radius = half).
 HEADER_PILL_HEIGHT = 40
-HEADER_RECORD_STYLE = theme.button_style(20, "0 20px")
+# Their height is pinned in the style too: the app's QPushButton min-height otherwise won over setFixedHeight once
+# the theme was applied, and Record came out 20 px tall, too short for its round ends (CI, 2026-12-02).
+_PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px;"  # inside the 1 px edge
+HEADER_RECORD_STYLE = theme.button_style(20, "0 20px", extra=_PIN)
 HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE + (
     f"QPushButton {{ background: {theme.LIVE}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
     f" QPushButton:hover {{ background: {theme.LIVE_HOVER}; border-color: {theme.LIVE_HOVER}; }}"
 )
 # A place whose server won't connect, named beside Go live before it's pressed: amber, never pink (pink is Live).
-HEADER_WARN_STYLE = theme.button_style(20, "0 16px") + (
+HEADER_WARN_STYLE = theme.button_style(20, "0 16px", extra=_PIN) + (
     f"QPushButton {{ color: {theme.WARN}; border-color: {theme.WARN}; background: transparent; }}"
     f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; border-color: {theme.WARN}; }}")
 HEADER_GO_STYLE = (
     f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border: none; border-radius: 20px;"
-    f" padding: 0 26px; font-size: 15px; font-weight: 700; }}"
+    f" padding: 0 26px; font-size: 15px; font-weight: 700;"
+    f" min-height: {HEADER_PILL_HEIGHT}px; max-height: {HEADER_PILL_HEIGHT}px; }}"
     f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}"
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
 )
@@ -268,53 +272,108 @@ class Elided(QLabel):
 
 
 class GardenCheck(QPushButton):
-    """The header's health pill: a leaf, "Garden check", the CPU, memory and dropped frames, and a few
-    small bars of recent CPU. Click it for every number and the last stream's health."""
+    """The header's status pill (Version 1): a dot, where things stand ("Ready to go live", "LIVE 1:24:07"), then
+    this PC's settings or the CPU, memory and dropped frames, a few small bars of recent CPU, and a ▾. Click it for
+    Garden check: every number and the last stream's health."""
 
     def __init__(self):
         super().__init__()
         self.setObjectName("gardenCheck")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(HEADER_PILL_HEIGHT)
-        self.setStyleSheet(f"#gardenCheck {{ background: {theme.BUTTON}; border: 1px solid {theme.BUTTON_EDGE};"
-                           f" border-top-color: {theme.BUTTON_TOP}; border-radius: 20px; }}"
-                           f"#gardenCheck:hover {{ background: {theme.BUTTON_HOVER}; border-color: {theme.BUTTON_EDGE_HOVER}; }}")
+        self.on_air = False
+        self._restyle()
         self.setToolTip(tr("Garden check: how SprigCast and your streams are doing. Click for everything."))
         row = QHBoxLayout(self)
-        row.setContentsMargins(16, 0, 16, 0)
-        row.setSpacing(8)
-        leaf = QLabel()
-        leaf.setPixmap(icons.pixmap("leaf", theme.ACCENT, 16))
-        self.title = QLabel(tt("Garden check"))
+        row.setContentsMargins(16, 0, 14, 0)
+        row.setSpacing(10)
+        self._row = row
+        self.dot = QLabel()
+        self.dot.setFixedSize(10, 10)
+        self.title = QLabel(tt("Garden check"))  # said by the state while there is one (set_state_label)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+        self.state: QLabel | None = None
+        self.sep = QFrame()
+        self.sep.setFixedSize(1, 18)
+        self.sep.setStyleSheet(f"background: {theme.EDGE_STRONG};")
+        self.detail = QLabel("")  # this PC's settings ("Light on this PC") while all is well and offline
+        self.detail.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.numbers = QLabel("")
         self.numbers.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.bars = _Bars()
-        for w in (leaf, self.title, self.numbers, self.bars):
+        self.chevron = QLabel()
+        self.chevron.setPixmap(icons.pixmap("chevron-down", theme.MUTED, 14))
+        for w in (self.dot, self.title, self.sep, self.detail, self.numbers, self.bars, self.chevron):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             row.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
         self.level = "good"
+        self._step = -1
+        self._paint_dot()
+        self._show_parts()
+
+    def set_state_label(self, label: QLabel) -> None:
+        """The header clock ("Ready to go live", "LIVE 1:24:07") sits in the pill, in Garden check's place."""
+        label.setParent(self)
+        label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._row.insertWidget(1, label, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.state = label
+        self.title.hide()
+        self._show_parts()
+
+    def _restyle(self) -> None:
+        edge = theme.LIVE if self.on_air else theme.EDGE_STRONG  # pink only while live
+        self.setStyleSheet(f"#gardenCheck {{ background: {theme.PANEL}; border: 1px solid {edge}; border-radius: 20px; }}"
+                           f"#gardenCheck:hover {{ background: {theme.BUTTON_HOVER}; }}")
+
+    def set_on_air(self, on_air: bool) -> None:
+        if on_air != self.on_air:
+            self.on_air = on_air
+            self._restyle()
+            self._paint_dot()
+            self._show_parts()
+
+    def set_detail(self, text: str) -> None:
+        """This PC's settings, said while offline and all is well ("Light on this PC")."""
+        self.detail.setText(tr(text))
+        self._show_parts()
+
+    def _paint_dot(self) -> None:
+        colour = theme.LIVE if self.on_air else {"warning": theme.WARN, "bad": theme.BAD}.get(self.level, theme.ACCENT)
+        self.dot.setStyleSheet(f"background: {colour}; border-radius: 5px;")
+
+    def _show_parts(self) -> None:
+        """Offline and well: this PC's settings. Live, or anything to watch: the numbers and the bars."""
+        calm = not self.on_air and self.level == "good" and bool(self.detail.text())
+        self.detail.setVisible(calm and self._step < 1)
+        self.numbers.setVisible(not calm and self._step < 1)
+        self.bars.setVisible(not calm and (self.state is None or self._step < 2))
+        self.sep.setVisible(self._step < 1 and (self.detail.isVisibleTo(self) or self.numbers.isVisibleTo(self)
+                                                or self.bars.isVisibleTo(self)))
+        if self.state is not None:  # the state always shows: on a narrow window the bars give way instead
+            self.state.setVisible(True)
+        else:
+            self.title.setVisible(self._step < 2)
+        self.setMinimumWidth(0)
+        self.setMinimumWidth(self.layout().sizeHint().width())  # the header never squeezes the words
+        self.updateGeometry()
 
     def set_numbers(self, text: str, level: str = "good", cpu: float | None = None) -> None:
-        """text: "CPU 4% · 209 MB · 0 dropped"; level: good, warning or bad (colours the bars)."""
+        """text: "CPU 4% · 209 MB · 0 dropped"; level: good, warning or bad (colours the bars and the dot)."""
         self.numbers.setText(tr(text))
         self.level = level
         if cpu is not None:
             self.bars.push(cpu)
         self.bars.colour = {"warning": theme.WARN, "bad": theme.BAD}.get(level, theme.ACCENT)
         self.bars.update()
-        self.setMinimumWidth(self.layout().sizeHint().width())  # the header never squeezes the numbers
-        self.updateGeometry()
+        self._paint_dot()
+        self._show_parts()
         tip = self.toolTip().split("\n")[0]
-        self.setToolTip((tr(tip) if self.numbers.isVisible() else f"{tip}\n{text}"))
+        self.setToolTip(f"{tr(tip)}\n{text}")  # the numbers are always a hover away
 
     def set_compact(self, step: int) -> None:
-        """-1 or 0: everything; 1: no numbers (they're in the tooltip); 2: just the leaf and the bars."""
-        self.numbers.setVisible(step < 1)
-        self.title.setVisible(step < 2)
-        self.setMinimumWidth(0)
-        self.setMinimumWidth(self.layout().sizeHint().width())
-        self.updateGeometry()
+        """-1 or 0: everything; 1: no settings or numbers (they're in the tooltip); 2: just the dot, the state and the ▾."""
+        self._step = step
+        self._show_parts()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.layout().sizeHint().width(), HEADER_PILL_HEIGHT)
@@ -654,8 +713,7 @@ class LiveSide(QWidget):
         head = QHBoxLayout(self.header_box)
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(12)
-        self.garden = GardenCheck()
-        head.addWidget(self.garden)
+        self.garden = GardenCheck()  # the status pill: the window places it in the middle of the top bar
         self.record = pill("Record", HEADER_RECORD_STYLE)
         self.record.setIcon(_dot_icon(theme.MUTED))
         self.record.setToolTip(tr("Record the canvases ticked in Controls, to your recordings folder"))
@@ -679,6 +737,8 @@ class LiveSide(QWidget):
         self._unreachable_names: list[str] = []
         self.live = pill("Go live", HEADER_GO_STYLE)
         self.live.setMinimumWidth(150)  # "End stream" fits, and Go live doesn't jump when it changes
+        self.live.setIcon(icons.icon("broadcast", theme.ACCENT_TEXT, 18))  # Version 1: the on-air waves
+        self.live.setIconSize(QSize(18, 18))
         self.live.clicked.connect(on_live)
         head.addWidget(self.live)
         for w in (self.record, self.live):
@@ -854,8 +914,9 @@ class LiveSide(QWidget):
         self.manage.setEnabled(not live)
         for *_, switch in self.place_rows.values():
             switch.setToolTip((tr(SWITCH_TIP_LIVE) if live else tr(SWITCH_TIP)))  # live: ends or starts just this place
-        self.live.setText((tr("End stream") if live else tr("Go live")))
+        self.live.setText((tt("End stream") if live else tt("Go live")))
         self.live.setStyleSheet(HEADER_END_STYLE if live else HEADER_GO_STYLE)
+        self.live.setIcon(QIcon() if live else icons.icon("broadcast", theme.ACCENT_TEXT, 18))
         self.unreachable.setVisible(bool(self._unreachable_names) and not live)
 
     def set_unreachable(self, names: list[str], why: str = "", text: str | None = None) -> None:

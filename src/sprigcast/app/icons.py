@@ -344,6 +344,9 @@ def _draw(p: QPainter, name: str) -> None:
             p.setBrush(p.pen().color())
             p.drawEllipse(P(x, knob), 2, 2)
             p.restore()
+    elif name == "menu":  # three lines: the menus (Version 1's menu button)
+        for y in (7, 12, 17):
+            p.drawLine(P(5, y), P(19, y))
     elif name == "close":
         p.drawLine(P(6.5, 6.5), P(17.5, 17.5))
         p.drawLine(P(17.5, 6.5), P(6.5, 17.5))
@@ -503,7 +506,7 @@ FILTER_ICONS = ("spin", "curtain", "mist", "greenscreen", "backdrop", "tone", "c
 NAMES = ("sprig", "bloom", "leaf", "gear", "search", "lock", "unlock", "link", "key", "upload", "monitor", "mic",
          "camera", "disk", "bolt", "panel", "plus", "compass", "folder", "trash", "speaker", "speaker-off",
          "gamepad", "keyboard", "shutter", "chat", "note", "trophy", "ball", "broadcast", "record", "landscape",
-         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "close") + FILTER_ICONS
+         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "close", "menu") + FILTER_ICONS
 
 
 def paint_icon(p: QPainter, r: QRectF, name: str, colour: str | QColor | None = None, width: float = 1.9) -> None:

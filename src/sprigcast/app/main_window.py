@@ -2749,7 +2749,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(1500, self, self._check_reach)
         if self.streaming is None and hasattr(self, "mode_clock"):
             ready = sum(1 for p in places if p.on and p.note == "Ready")
-            self._set_header_clock(tr("Offline  ·  {ready} ready to go live", ready=ready) if ready else tr("Offline"), False)
+            self._set_header_clock(tt("Ready to go live") if ready else tr("Offline"), False)
 
     def _build_view(self) -> dict[str, str]:
         """Build mode: canvas id -> the bloom being edited there when it isn't the one on air.
@@ -2899,6 +2899,15 @@ class MainWindow(QMainWindow):
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         bar.addWidget(spacer)
+        # Live: the status pill in the middle (Version 1): where things stand, this PC, the numbers; it opens
+        # Garden check. The header clock ("Ready to go live", "LIVE 1:24:07") is its first words.
+        self.mode_clock = QLabel("")
+        self.mode_clock.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.live_side.garden.set_state_label(self.mode_clock)
+        self._live_only = [bar.addWidget(self.live_side.garden)]
+        spacer_live = QWidget()
+        spacer_live.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._live_only.append(bar.addWidget(spacer_live))
         tools = QWidget()
         self._header_tools = tools
         tools_row = QHBoxLayout(tools)
@@ -2913,14 +2922,7 @@ class MainWindow(QMainWindow):
                                                              self.part_preview] if p is not None])
         tools_row.addWidget(self.zoom_control)
         self._build_only.append(bar.addWidget(tools))
-        self.mode_clock = QLabel("")
-        self.mode_clock.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self._live_only = [bar.addWidget(self.mode_clock)]
         self._live_only.append(bar.addWidget(self.live_side.header_box))
-        divider = QFrame()
-        divider.setFixedSize(1, 24)
-        divider.setStyleSheet(f"background: {theme.EDGE_STRONG};")
-        bar.addWidget(divider)
         self.screenshot_button = QToolButton()
         self.screenshot_button.setIcon(icons.icon("shutter", theme.LABEL, 18))
         self.screenshot_button.setIconSize(QSize(18, 18))
@@ -2955,6 +2957,19 @@ class MainWindow(QMainWindow):
         self.palette_button.pressed.connect(self._palette_first_press)
         self.screenshot_button.setStyleSheet(self.palette_button.styleSheet())
         bar.addWidget(self.palette_button)
+        # Version 1: the menus live behind one round button beside search and settings (the menu bar is gone off
+        # a Mac; a Mac keeps its own menu bar too).
+        self.menu_button = QToolButton()
+        self.menu_button.setIcon(icons.icon("menu", theme.LABEL, 18))
+        self.menu_button.setIconSize(QSize(18, 18))
+        self.menu_button.setFixedSize(38, 38)
+        self.menu_button.setCheckable(True)  # green while its menu is open
+        self.menu_button.setToolTip(tr("Menu"))
+        self.menu_button.setStyleSheet(theme.button_style(19, "0", "QToolButton")
+                                       + f"QToolButton:checked {{ background: {theme.ACCENT}; border-color: {theme.ACCENT}; }}")
+        self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.menu_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_menus))
+        bar.addWidget(self.menu_button)
         self.settings_button = QToolButton()
         self.settings_button.setIcon(icons.icon("gear", theme.LABEL, 18))
         self.settings_button.setIconSize(QSize(18, 18))
@@ -2966,9 +2981,18 @@ class MainWindow(QMainWindow):
         self._gear_watch = GearWatch(self.settings_button, self._gear_clicked)  # logs presses that reach it (PC test: clicks did nothing)
         bar.addWidget(self.settings_button)
         self._set_header_clock("Offline", False)
+        self._show_pc_tier()
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
         self.mode_bar = bar
         self._show_mode_bar(self.mode)
+
+    def _show_pc_tier(self) -> None:
+        """The status pill's quiet words while offline and all is well: this PC's settings from Optimize
+        ("Light on this PC"), or nothing before Optimize has run."""
+        from sprigcast.app import lowend
+
+        tier = lowend.stored_tier()
+        self.live_side.garden.set_detail(tr("{tier} on this PC", tier=tr(lowend.TIERS[tier])) if tier else "")
 
     def _show_mode_bar(self, mode: str) -> None:
         for action in getattr(self, "_build_only", []):
@@ -2992,17 +3016,26 @@ class MainWindow(QMainWindow):
             self._offline_clock = text
             if getattr(self, "_side_parts", None):
                 return  # recording: the clock stays (see _side_status)
+        # The same words again (each change to a place, a filter or a leaf asks): nothing to restyle or fit. Each
+        # ask restyled the clock and refitted the whole header; on a software-drawn Linux PC that was 13 of the
+        # window's 32 freezes while filters were changed (Dew, build 33).
+        # (Only while the clock still shows what was set here: recording writes its own time into it.)
+        said = (text, live, getattr(self, "_header_is_short", False), self.mode_clock.text())
+        if said == getattr(self, "_clock_said", None) and not getattr(self, "_fitting", False):
+            return
         self.mode_clock.setTextFormat(Qt.TextFormat.PlainText)
         short = not live and getattr(self, "_header_is_short", False)
         self.mode_clock.setText((text.split("  ·  ")[0] if short else tr(text)))
         if not live:
             self.mode_clock.setToolTip((tr(text) if short and "  ·  " in text else ""))
         font = self.mode_clock.font()
-        font.setPixelSize(16 if live else 13)
-        font.setWeight(font.Weight.DemiBold if live else font.Weight.Normal)
+        font.setPixelSize(15 if live else 14)
+        font.setWeight(font.Weight.Bold if live else font.Weight.DemiBold)
         self.mode_clock.setFont(font)
-        self.mode_clock.setStyleSheet(f"color: {theme.LIVE_TEXT if live else theme.MUTED}; padding-left: 6px;")
+        self.mode_clock.setStyleSheet(f"color: {theme.LIVE_TEXT if live else theme.TEXT_BRIGHT}; background: transparent;")
+        self.live_side.garden.set_on_air(live)  # the status pill's edge and dot turn pink only while live
         self._hold_clock_width()
+        self._clock_said = (text, live, getattr(self, "_header_is_short", False), self.mode_clock.text())
         if not getattr(self, "_fitting", False):  # (asked by the fit itself: _header_short)
             QTimer.singleShot(0, self, self._fit_header)
 
@@ -3361,6 +3394,57 @@ class MainWindow(QMainWindow):
         help_menu.addSeparator()
         help_menu.addAction(tt("About SprigCast")).triggered.connect(lambda: self._show_about())
         help_menu.addAction(tt("Support SprigCast")).triggered.connect(lambda: self._open_tip_page())
+        self._hide_menu_bar()
+
+    MENU_ICONS = {"File": "folder", "Edit": "note", "Panels": "panel", "Gardens": "tree", "Paths": "compass",
+                  "Tools": "plug", "Help": "chat"}
+
+    def menus_popup(self) -> QMenu:
+        """The menu button's list: each menu of the menu bar, with its icon (File, Edit, Gardens, Paths, Tools,
+        Help). The same menus, so everything in them, their keys and plugins' entries, is the same."""
+        popup = QMenu(self)
+        theme.rounded_menus(popup)
+        for action in self.menuBar().actions():
+            menu = action.menu()
+            if menu is None:
+                continue
+            name = action.text().replace("&", "")
+            entry = popup.addMenu(menu)
+            entry.setText(name)
+            entry.setIcon(icons.icon(self.MENU_ICONS.get(name, "note"), theme.ACCENT, 18))
+        return popup
+
+    def _open_menus(self) -> None:
+        button = self.menu_button
+        popup = self.menus_popup()
+        button.setChecked(True)
+        try:
+            width = popup.sizeHint().width()
+            popup.exec(button.mapToGlobal(QPoint(button.width() - width, button.height() + 6)))
+        finally:
+            button.setChecked(False)
+            popup.deleteLater()
+
+    def _hide_menu_bar(self) -> None:
+        """Off a Mac the menu bar is gone (the menu button has its menus). Its keys stay: each menu's actions
+        with a key are the window's own too, since a hidden menu bar's keys stop working."""
+        import sys
+
+        bar = self.menuBar()
+        if sys.platform == "darwin":
+            return  # the Mac's own menu bar at the top of the screen stays
+
+        def keyed(menu: QMenu) -> None:
+            for action in menu.actions():
+                if action.menu() is not None:
+                    keyed(action.menu())
+                elif not action.shortcut().isEmpty() and action not in self.actions():
+                    self.addAction(action)
+
+        for action in bar.actions():
+            if action.menu() is not None:
+                keyed(action.menu())
+        bar.setVisible(False)
 
     def _fill_plugin_tools(self) -> None:
         """Tools menu entries that added plugins bring (register_tool), under Plugin store. Left as they are
@@ -7784,7 +7868,11 @@ class MainWindow(QMainWindow):
         shown = [parts[k] for k in ("live", "rec") if k in parts]
         top = max(p[0] for p in shown)
         clock = f"{top // 3600}:{top // 60 % 60:02d}:{top % 60:02d}"
-        self._clock_html = f'<span style="color:{theme.LIVE_TEXT}; font-weight:700; font-size:16px">●&nbsp;&nbsp;{clock}</span>'
+        # The status pill's own dot turns pink beside it (Version 1: "LIVE 1:24:07" while streaming; recording alone
+        # shows just its time, and the pink Record button beside it says which).
+        said = f"{html.escape(tr('LIVE'))}&nbsp;{clock}" if "live" in parts else clock
+        self._clock_html = f'<span style="color:{theme.LIVE_TEXT}; font-weight:700; font-size:16px">{said}</span>'
+        self.live_side.garden.set_on_air(True)
         # Beside the clock only the stream's short line ("2 of 2 sending"); anything about the recording
         # (dropped frames, low disk) turns the Garden check amber and is in the clock's tooltip, so the
         # header never grows past the window.
@@ -7795,7 +7883,7 @@ class MainWindow(QMainWindow):
                                    f"&nbsp;&nbsp;·&nbsp;&nbsp;{html.escape(live[1])}</span>")
         rec = parts.get("rec")
         self._rec_warning = rec[1] if rec and rec[2] else ""
-        self.mode_clock.setStyleSheet("padding-left: 6px;")
+        self.mode_clock.setStyleSheet("background: transparent;")
         self.mode_clock.setTextFormat(Qt.TextFormat.RichText)
         self._show_clock()
 
@@ -7874,6 +7962,7 @@ class MainWindow(QMainWindow):
                                       f" padding: 10px {spacing}px; spacing: {spacing}px; }}")
                     bar.ensurePolished()
                 self.brand_name.setVisible(level < 5)
+                self._round_buttons(32 if level >= 6 else 38)
                 # Last, for a 1024-wide screen: the shape tabs without their sizes, "Offline" without its note.
                 self._header_short(level >= 6)
                 self._header_tight(level - 6 if level > 6 else 0)
@@ -7890,6 +7979,19 @@ class MainWindow(QMainWindow):
             bar.layout().activate()  # lay it out now, so nothing stays tucked away from a narrower moment
         finally:
             self._fitting = False
+
+    def _round_buttons(self, size: int) -> None:
+        """The header's round buttons (screenshot, canvas window, search, menu, settings) a little smaller on the
+        tightest steps, so a 1024-wide screen keeps every one of them."""
+        if getattr(self, "_round_size", 38) == size:
+            return
+        self._round_size = size
+        checked = f"QToolButton:checked {{ background: {theme.ACCENT}; border-color: {theme.ACCENT}; }}"
+        for button in (self.screenshot_button, self.pop_canvas_button, self.palette_button, self.menu_button,
+                       self.settings_button):
+            button.setFixedSize(size, size)
+            button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton")
+                                 + (checked if button is self.menu_button else ""))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -9342,6 +9444,7 @@ class MainWindow(QMainWindow):
                                       older=older, hdd=hdd, cpu_encodes=to_cpu)
         waits = lowend.store_fps(fps, self.collection) if fps else False
         lowend.store_tier("light")
+        self._show_pc_tier()
         self.collection.save(self.scenes_path)
         self._keep_path_file()  # the path's own file too, at once
         self._after_settings()  # a canvas switched off, clips and browser sources: bring the docks in line
@@ -9425,6 +9528,7 @@ class MainWindow(QMainWindow):
         waits = lowend.store_fps(fps, self.collection, sizes) if fps or sizes else False
         try:
             lowend.store_tier(lowend.tier(lowend.pc_facts()))
+            self._show_pc_tier()
         except Exception:  # noqa: BLE001 (only the label on Settings → General)
             log.warning("optimize: this PC's tier couldn't be saved", exc_info=True)
         self.collection.save(self.scenes_path)

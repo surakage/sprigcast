@@ -538,7 +538,7 @@ def paint_button(p: QPainter, rect: QRectF, radius: float, hover: bool = False) 
 # Live screen (see live_stage.py) and pop-ups: round pill buttons in the shared button look.
 TRACK = _themed("TRACK", "#3a4841")  # the empty part of thin level bars: 1.7:1 on a card, so an idle bar still shows
 STAGE_EMPTY = _themed("STAGE_EMPTY", "#1d3428")  # a bloom tile before it has a picture
-LIVE_TEXT = "#ff8fb4"  # pink text on dark, for the on-air clock
+LIVE_TEXT = ink_on("#ff8fb4", PANEL)  # pink text for the on-air clock (a deeper pink in light themes: light reads)
 PILL_STYLE = button_style(19, "10px 14px")
 SMALL_PILL_STYLE = button_style(13, "6px 13px", "QPushButton, QToolButton")  # chips and small tools
 PILL_SELECTED_STYLE = PILL_STYLE + f"QPushButton {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"

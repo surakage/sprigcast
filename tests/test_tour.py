@@ -102,7 +102,12 @@ def test_the_menus_are_lit_up_in_the_menu_bar(window):
     t.start()
     _settle()
     bar = window.menuBar()
-    assert t.shade.hole is not None and t.shade.hole.top() <= bar.height()
+    if bar.isVisible():  # a Mac keeps its menu bar
+        assert t.shade.hole is not None and t.shade.hole.top() <= bar.height()
+    else:  # elsewhere the menus are behind the header's menu button (Version 1)
+        button = window.menu_button
+        assert t.shade.hole is not None
+        assert t.shade.hole.contains(button.mapTo(window, button.rect().center()))
     t.end()
 
 
