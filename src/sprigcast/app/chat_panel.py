@@ -757,7 +757,7 @@ class ChatView(QTextBrowser):
         if url.scheme() == "platform" and kind == QTextDocument.ResourceType.ImageResource:
             from sprigcast.app import platform_logos
 
-            return platform_logos.tile(url.path(), self.look.mark, ratio=max(2.0, self.devicePixelRatioF()))
+            return platform_logos.mark(url.path(), self.look.mark, max(2.0, self.devicePixelRatioF()))  # logos only (V1)
         if url.scheme() == "emote" and kind == QTextDocument.ResourceType.ImageResource:
             picture = self._pictures.get(url.path())
             if picture is not None:
@@ -948,11 +948,22 @@ class ChatPanel(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(10)
 
-        top = QHBoxLayout()
+        # Version 1: where chat comes from sits in a dark strip of its own: a dot for how it's reading, then each
+        # platform's logo (logos only, its channel in the tooltip), Mod and ⋯ at the right.
+        strip = self.source_strip = QFrame()
+        strip.setObjectName("chatSource")
+        strip.setStyleSheet(f"#chatSource {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
+                            f" border-radius: 14px; }}")
+        top = QHBoxLayout(strip)
+        top.setContentsMargins(12, 5, 6, 5)
         top.setSpacing(6)
         self.where = QLabel("")
-        self.where.setStyleSheet(f"color: {theme.MUTED}")
-        top.addWidget(self.where, 1)
+        self.where.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        top.addWidget(self.where)
+        self.logos = QHBoxLayout()
+        self.logos.setSpacing(8)
+        top.addLayout(self.logos)
+        top.addStretch(1)
         self.more = QPushButton("⋯")
         self.more.setToolTip(tr("Change where chat comes from"))
         self.more.setStyleSheet(CHIP_STYLE.replace("padding: 7px 16px", "padding: 3px 12px")
@@ -971,7 +982,7 @@ class ChatPanel(QWidget):
         self.mod_toggle.hide()
         top.addWidget(self.mod_toggle)
         top.addWidget(self.more)
-        root.addLayout(top)
+        root.addWidget(strip)
         root.addWidget(self._mod_row())
 
         self.pages = QStackedWidget()
@@ -1312,7 +1323,7 @@ class ChatPanel(QWidget):
 
     def _say_so(self, text: str, bad: bool = False) -> None:
         """A few words in the panel's top line for five seconds (what was done, or why it wasn't)."""
-        self.where.setText(tr("<span style='color:{value}'>●</span> {value2}", value=theme.BAD if bad else theme.ACCENT, value2=html.escape(text)))
+        self._where(tr("<span style='color:{value}'>●</span> {value2}", value=theme.BAD if bad else theme.ACCENT, value2=html.escape(text)))
         QTimer.singleShot(5000, self, self._show_states)
 
     # Moderating ---------------------------------------------------------------------------
@@ -1574,7 +1585,7 @@ class ChatPanel(QWidget):
     def ask_link(self) -> None:
         self.link_field.setText(str(QSettings().value(LINK, "") or ""))
         self.pages.setCurrentWidget(self.link_page)
-        self.where.setText(tr("Pick a chat"))
+        self._where(tr("Pick a chat"))
         self.link_field.setFocus()
         self.link_field.selectAll()
 
@@ -1622,7 +1633,7 @@ class ChatPanel(QWidget):
         self.words_field.setPlainText("\n".join(self.hub.blocked_words))
         self.hide_links_box.setChecked(self.hub.hide_links)
         self.pages.setCurrentWidget(self.words_page)
-        self.where.setText(tr("Word filter"))
+        self._where(tr("Word filter"))
         self._show_say()
         self.words_field.setFocus()
 
@@ -1648,7 +1659,7 @@ class ChatPanel(QWidget):
     def show_mod_log(self) -> None:
         self.log_view.setPlainText("\n".join(reversed(self.mod_log)))  # newest first
         self.pages.setCurrentWidget(self.log_page)
-        self.where.setText(tr("Mod log"))
+        self._where(tr("Mod log"))
         self._show_say()
 
     def _logged(self, text: str) -> None:
@@ -1661,7 +1672,7 @@ class ChatPanel(QWidget):
     def ask_hidden(self) -> None:
         self.hidden_field.setPlainText("\n".join(hidden.load()))
         self.pages.setCurrentWidget(self.hidden_page)
-        self.where.setText(tr("Hidden accounts"))
+        self._where(tr("Hidden accounts"))
         self._show_say()
         self.hidden_field.setFocus()
 
@@ -1693,7 +1704,7 @@ class ChatPanel(QWidget):
         if mine:
             self.name_fields["twitch"].setPlaceholderText(tr("{mine} (connected)", mine=mine))
         self.pages.setCurrentWidget(self.names_page)
-        self.where.setText(tr("Your channels"))
+        self._where(tr("Your channels"))
         self.name_fields["twitch" if not mine else "youtube"].setFocus()
 
     def _use_names(self) -> None:
@@ -1809,7 +1820,7 @@ class ChatPanel(QWidget):
         elif kind == "link":
             self._show_link(value)
         else:
-            self.where.setText(tr("No chat yet"))
+            self._where(tr("No chat yet"))
             self.where.setToolTip("")
             self.pages.setCurrentWidget(self.empty)
         if kind != "chat":
@@ -1867,8 +1878,38 @@ class ChatPanel(QWidget):
                 dot, state = theme.BAD, "reconnecting"
             words = {"live": "reading chat", "connecting": "connecting…"}.get(state, state.split(":", 1)[-1].strip())
             tips.append(f"{title} ({reader.channel}): {words}")
-        self.where.setText("&nbsp;&nbsp;".join(parts))
+        # One dot for them all (the least well: red, then amber, then green), then their logos (Version 1).
+        dots = [part.split("color:", 1)[1].split("'", 1)[0] for part in parts]
+        worst = theme.BAD if theme.BAD in dots else theme.WARN if theme.WARN in dots else theme.ACCENT
+        self.where.setText(f"<span style='color:{worst}'>●</span>")
         self.where.setToolTip("\n".join(tips))
+        self._show_logos(list(self.readers), "\n".join(tips))
+
+    LOGO = 18  # a platform's logo in the source strip
+
+    def _show_logos(self, platforms: list[str], tip: str = "") -> None:
+        """The source strip's logos: one per platform read (none for a link or a page of the ⋯ menu)."""
+        from sprigcast.app import platform_logos
+
+        if getattr(self, "_logos_for", None) == (tuple(platforms), tip):
+            return
+        self._logos_for = (tuple(platforms), tip)
+        while self.logos.count():
+            item = self.logos.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        for platform in platforms:
+            logo = QLabel()
+            logo.setPixmap(platform_logos.mark(platform, self.LOGO, self.devicePixelRatioF() or 2.0))
+            logo.setStyleSheet("background: transparent;")
+            logo.setToolTip(tip)
+            logo.setAccessibleName(PLATFORMS[platform][0] if platform in PLATFORMS else platform)
+            self.logos.addWidget(logo)
+
+    def _where(self, text: str) -> None:
+        """The source strip says something other than which chats are read: no logos then."""
+        self._show_logos([])
+        self.where.setText(text)
 
     def _show_link(self, url: str) -> None:
         from sprigcast.app.custom_docks import WebDockBody
@@ -1885,7 +1926,7 @@ class ChatPanel(QWidget):
         host = QUrl(url).host() or url
         port = QUrl(url).port()
         shown = f"{host}:{port}" if port > 0 else host
-        self.where.setText(tr("<span style='color:{INFO}'>●</span> Link · {value}", INFO=theme.INFO, value=html.escape(shown)))
+        self._where(tr("<span style='color:{INFO}'>●</span> Link · {value}", INFO=theme.INFO, value=html.escape(shown)))
         self.where.setToolTip(url)
 
     # The ⋯ menu -------------------------------------------------------------------------

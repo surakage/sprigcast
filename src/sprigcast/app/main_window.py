@@ -666,6 +666,7 @@ class MainWindow(QMainWindow):
 
         # No floating docks: extra panels sit in one fixed card per screen (app/panels.py).
         self.panels = Panels(self)
+        self.panels.menu_extras = lambda: [self.custom_docks_action, self.reset_layout_action]
         self._build_scenes_dock()
         self._build_sources_dock()
         self._build_chat_panel()

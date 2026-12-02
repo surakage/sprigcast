@@ -130,7 +130,9 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     panel._use_names()
     assert panel.source() == ("chat", {"twitch": "surakage", "youtube": "@SlothBloom"})
     assert set(panel.readers) == {"twitch", "youtube"} and panel.view.mixed
-    assert "Twitch" in panel.where.text() and "YouTube" in panel.where.text()
+    # Version 1: logos only (one each, named for screen readers), the channels in the tooltip
+    logos = [panel.logos.itemAt(i).widget().accessibleName() for i in range(panel.logos.count())]
+    assert logos == ["Twitch", "YouTube"] and "Twitch" in panel.where.toolTip() and "YouTube" in panel.where.toolTip()
 
     panel.ask_link()  # a pasted YouTube video link reads that stream's chat
     panel.link_field.setText("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
