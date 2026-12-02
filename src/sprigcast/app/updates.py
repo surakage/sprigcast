@@ -445,6 +445,16 @@ class Updater(QObject):
 
     def _download_worker(self, release: update.Release) -> None:
         folder = downloads_dir()
+        # The offer may be hours old (the pop-up waits for you): get whatever is newest now, so one update lands on
+        # the newest build. (PC 2026-12-02: build 33 was offered at 04:00 and taken at 17:35, after 34 came out; it
+        # installed 33, started, and at once offered 34.) No answer: the one that was offered.
+        try:
+            newest = update.fetch_newest(channel())
+            if newest is not None and newest.key > release.key:
+                log.info("update: %s came out since %s was offered; getting it instead", newest.label, release.label)
+                release = newest
+        except Exception as exc:  # noqa: BLE001
+            log.info("update: couldn't look for a newer one before downloading (%s); getting %s", exc, release.label)
         target = folder / release.installer_name
         try:
             update.clear_old(folder)

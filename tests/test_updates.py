@@ -552,3 +552,28 @@ def test_only_the_opening_check_and_asked_checks_are_made(qt, monkeypatch):
     assert asked == [(False,)]  # never a second automatic one in the same run
     updater.check(manual=True)
     assert asked[-1] == (True,) and len(asked) == 2  # asked for by hand: made even while live
+
+
+def test_taking_an_old_offer_gets_the_newest_build(qt, monkeypatch, tmp_path):
+    """PC 2026-12-02: build 33's offer sat open from 04:00 to 17:35, after build 34 was out. Update now installed 33,
+    which started and at once offered 34. The download now asks what is newest first."""
+    from sprigcast.app import updates
+
+    updater, *_ = _updater(qt, monkeypatch)
+    offered = update.release_from_json(_release_json("9.0.0"))
+    newest = update.release_from_json(_release_json("9.1.0"))
+    got = []
+    monkeypatch.setattr(updates, "downloads_dir", lambda: tmp_path)
+    monkeypatch.setattr(update, "fetch_newest", lambda channel: newest)
+    monkeypatch.setattr(update, "fetch_hash", lambda release: got.append(release) or None)
+
+    def no_download(*a, **k):
+        raise InterruptedError
+
+    monkeypatch.setattr(update, "download", no_download)
+    updater._download_worker(offered)
+    assert got == [newest]
+    got.clear()
+    monkeypatch.setattr(update, "fetch_newest", lambda channel: (_ for _ in ()).throw(OSError("offline")))
+    updater._download_worker(offered)
+    assert got == [offered]  # no answer: the one that was offered
