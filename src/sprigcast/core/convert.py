@@ -1887,8 +1887,8 @@ def apply_profile(col: SceneCollection, folder: Path, notes: list[str]) -> None:
         col.recording.folder = rec_folder
         changed.append("recordings folder")
     container = (out.get(format_key) or out.get("RecFormat") or "").lower()
-    if container in ("mkv", "mp4", "fragmented_mp4", "hybrid_mp4"):
-        col.recording.container = "mkv" if container == "mkv" else "mp4"
+    if container in ("mkv", "mp4", "fragmented_mp4", "hybrid_mp4", "mov", "fragmented_mov", "hybrid_mov"):
+        col.recording.container = "mkv" if container == "mkv" else "mov" if "mov" in container else "mp4"
         changed.append(f"records as {col.recording.container.upper()}")
     seconds = int(_num(out.get("RecRBTime")))
     if seconds:

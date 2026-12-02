@@ -7635,19 +7635,26 @@ class MainWindow(QMainWindow):
             self._step_down_recording(session, missing)
         from sprigcast.output.naming import finish_later
 
-        # MP4s were written crash-safe: now plain MP4s (with their chapter marks), in the background.
-        finish_later(session.paths, chapters=getattr(session, "chapters", None))
+        from sprigcast.app.recording_dialog import repot_choice
+
+        repot, delete = repot_choice()
+        repot = repot and not errors and not low_disk  # a repotted copy needs room the drive hasn't got
+        movs = [p for p in session.paths if p.suffix.lower() == ".mov"] if repot else []
+
+        # A MOV is repotted once it's whole: finish_mp4 rewrites it first, on its own thread.
+        whole = _Repotted(self)  # carries "finished" back to the window
+        whole.done.connect(lambda _done: movs and self.repot(movs, delete), Qt.ConnectionType.QueuedConnection)
+        # MP4s and MOVs were written crash-safe: now plain files (with their chapter marks), in the background.
+        if finish_later(session.paths, done=whole.done.emit, chapters=getattr(session, "chapters", None)) is None:
+            whole.done.emit([])
         if errors:
             self.live_panel.set_recording("")
             msgbox.warning(self, tr("SprigCast"), "Recording stopped with an error:\n" + "\n".join(errors))
         else:
             self._say(tr("Saved {names}", names=names))
             self.live_panel.set_recording("")
-            from sprigcast.app.recording_dialog import repot_choice
-
-            repot, delete = repot_choice()
             mkvs = [p for p in session.paths if p.suffix.lower() == ".mkv"]
-            if repot and mkvs and not low_disk:  # a repotted copy needs room the drive hasn't got
+            if repot and mkvs:
                 self.repot(mkvs, delete)
 
     def _step_down_recording(self, session, missing: float) -> None:

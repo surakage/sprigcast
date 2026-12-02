@@ -441,7 +441,7 @@ class RecordingSettings(BaseModel):
     folder: str = ""  # empty: Videos/SprigCast
     canvases: list[str] = Field(default_factory=lambda: ["horizontal", "vertical"])  # which canvases to record
     bitrate_kbps: int = 12000
-    container: Literal["mkv", "mp4"] = "mkv"
+    container: Literal["mkv", "mp4", "mov"] = "mkv"  # MOV: a Mac's own (QuickTime), offered there only
     replay_seconds: int = 30  # clip length (15, 30, 45 or 60 in Settings); saved clips land in the recordings folder
     clip_shapes: Literal["horizontal", "vertical", "both"] = "both"  # which canvases a clip saves
     clips_on_start: bool = False  # keep clips ready from the moment SprigCast opens

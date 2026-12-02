@@ -110,6 +110,8 @@ def test_svtav1_records_a_playable_av1_file(tmp_path):
 def test_prores_is_recorded_as_mkv():
     assert recorder.container_for("prores_videotoolbox", "mp4") == "mkv"
     assert recorder.container_for("libsvtav1", "mp4") == "mp4"
+    assert recorder.container_for("prores_videotoolbox", "mov") == "mov"  # a Mac's MOV holds ProRes (2026-12-02)
+    assert recorder.container_for("h264_videotoolbox", "mov") == "mov"
     opts = recorder.video_options("prores_videotoolbox", EncoderSettings(), 6000)
     assert opts == {"profile": "standard", "allow_sw": "0"}
 

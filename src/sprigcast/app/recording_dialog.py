@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.core.systems import on_windows
+from sprigcast.core.systems import is_mac, on_windows
 from sprigcast.app import theme
 from sprigcast.core.scene import Canvas, RecordingSettings
 from sprigcast.core.lang import tr
@@ -30,6 +30,7 @@ CONTAINER_LABELS = {
     "mkv": on_windows("MKV (recommended: still plays if SprigCast or Windows crashes)",
                       "MKV (recommended: still plays if SprigCast or the computer crashes)"),
     "mp4": "MP4 (plays everywhere, but the file is lost if recording is cut off)",
+    "mov": "MOV (Apple's QuickTime: for Final Cut and iMovie, ProRes too)",  # a Mac only (user 2026-12-02)
 }
 # Repot: copy a finished MKV into an MP4 (remux: same video and sound, a new file type, no quality change).
 REPOT = "advanced/remux_mp4"  # keys kept from when this lived in Advanced, so the choice carries over
@@ -76,8 +77,9 @@ class RecordingPage(QWidget):
 
         self.container = QComboBox()
         for key, label in CONTAINER_LABELS.items():
-            self.container.addItem(tr(label), key)
-        self.container.setCurrentIndex(list(CONTAINER_LABELS).index(settings.container))
+            if key != "mov" or is_mac():
+                self.container.addItem(tr(label), key)
+        self.container.setCurrentIndex(max(0, self.container.findData(settings.container)))
         # Its longest name ("MKV (recommended: ...)", longer in Spanish and with Linux's fonts) mustn't widen the
         # page past the window; the list shows it all.
         self.container.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -94,9 +96,16 @@ class RecordingPage(QWidget):
         form.addRow("", self.repot_delete)
 
         def follow(*_):
-            mkv = self.container.currentData() == "mkv"
+            kind = self.container.currentData()
+            mkv = kind in ("mkv", "mov")  # a Mac's MOV repots too (user 2026-12-02)
             self.repot.setEnabled(mkv)
             self.repot_delete.setEnabled(mkv and self.repot.isChecked())
+            if kind == "mov":
+                self.repot.setToolTip(tr("Copies the MOV into an MP4 in seconds: same video and sound, no quality change"))
+                self.repot_delete.setText(tr("Then delete the MOV"))
+            else:
+                self.repot.setToolTip(tr("Copies the MKV into an MP4 in seconds: same video and sound, no quality change"))
+                self.repot_delete.setText(tr("Then delete the MKV"))
 
         self.container.currentIndexChanged.connect(follow)
         self.repot.toggled.connect(follow)

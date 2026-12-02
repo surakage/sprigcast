@@ -395,7 +395,7 @@ class EncoderForm(QGroupBox):
                       "frames, so try a short one first.",
         }
         if self.codec() == "prores_videotoolbox":
-            text = "ProRes is for editing: about 1 GB a minute at 1080p60. It's always recorded as MKV."
+            text = "ProRes is for editing: about 1 GB a minute at 1080p60. It's recorded as MOV or MKV."
         elif self.codec().startswith(("hevc", "av1")):
             text = ("HEVC and AV1 make smaller files at the same quality. Most editors open them; some older "
                     "players and phones can't play AV1.")

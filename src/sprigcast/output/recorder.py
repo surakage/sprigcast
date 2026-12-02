@@ -51,7 +51,7 @@ WRITER_QUEUE = 8  # pictures the engine's writer keeps waiting (sprigcore.Writer
 WRITER_ROOM_S = 1.0  # longest wait for room in the writer's queue before a picture is handed over anyway
 WRITER_OPEN_S = 10.0  # the writer's encoder and file opening (a graphics card's encoder can take a second)
 WRITER_FINISH_S = 30.0  # what's queued written and the file closed, at stop
-CONTAINERS = {"mkv": "matroska", "mp4": "mp4", "flv": "flv"}
+CONTAINERS = {"mkv": "matroska", "mp4": "mp4", "mov": "mov", "flv": "flv"}
 
 def muxing_options(container_kind: str) -> dict[str, str]:
     """How a recording's file is written (output/replay.py muxing_options)."""
@@ -411,8 +411,9 @@ def on_cpu(codec: str) -> bool:
 
 
 def container_for(codec: str, container: str) -> str:
-    """The container a recording with this encoder is written in: MKV for ProRes, else the one picked."""
-    return "mkv" if codec in MKV_ONLY else container
+    """The container a recording with this encoder is written in: the one picked, but ProRes only in MKV or MOV
+    (an MP4 can't hold it)."""
+    return "mkv" if codec in MKV_ONLY and container not in ("mkv", "mov") else container
 
 
 def has_encoder(codec: str) -> bool:

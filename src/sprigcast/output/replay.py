@@ -496,7 +496,7 @@ def muxing_options(container_kind: str) -> dict[str, str]:
     options = {"flush_packets": "1"}
     if container_kind == "mkv":
         options["cluster_time_limit"] = str(MKV_CLUSTER_MS)
-    elif container_kind == "mp4":
+    elif container_kind in ("mp4", "mov"):  # a MOV is written in fragments the same way
         options["movflags"] = FRAGMENTED
     return options
 
