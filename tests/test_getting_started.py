@@ -103,7 +103,7 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     monkeypatch.setattr(GettingStartedDialog, "answers", lambda self: answers)
     settings = []
     monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: settings.append((tab, output_id)))
-    assert w.open_getting_started() is answers
+    assert w.open_getting_started(then_optimize=True) is answers
     shelf = w.gardens.shelf
     assert shelf.garden().name == "Gaming" and shelf.path().name == "Twitch + TikTok"
     assert [g.name for g in shelf.gardens()] == ["Gaming"]  # a fresh install's garden is renamed, not doubled
@@ -113,7 +113,8 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     shows = {s.name for s in w.collection.scenes if s.kind == "show"}
     assert shows == set(gs.ALL_BLOOMS) | {f"{n} (vertical)" for n in gs.ALL_BLOOMS}  # the example ones replaced
     assert {c.name for c in w.collection.sources if c.kind == "app_audio"} >= {"Games", "Music"}
-    assert settings and settings[0][0] == "Stream"  # keys still to paste: straight to the first place
+    # keys still to paste: Settings opens at the first place once Optimize is done (_optimize_then_key)
+    assert not settings and w._waiting_place == next(o.id for o in w.collection.outputs if o.type == "stream")
 
     # Again later (not fresh any more, places set): a new garden and a new path, the old ones kept
     from sprigcast.core.scene import Scene
@@ -241,7 +242,7 @@ def test_nothing_more_opens_once_the_window_is_closing(monkeypatch):
     settings.remove(optimize.DONE)
     opened = []
 
-    def get_started(offer_tour=False):
+    def get_started(offer_tour=False, then_optimize=False):
         monkeypatch.setattr(modal, "_closing", object())  # the window's close arrived while it was open
         return None
 
@@ -262,12 +263,30 @@ def test_get_started_from_the_menu_goes_on_to_optimize_like_a_first_start(monkey
 
     opened = []
     answers = SimpleNamespace(live=True, record=False)
-    window = SimpleNamespace(open_getting_started=lambda: answers, open_optimizer=lambda **kw: opened.append(kw))
+    window = SimpleNamespace(open_getting_started=lambda then_optimize=False: answers,
+                             open_optimizer=lambda **kw: opened.append(kw))
+    window._optimize_then_key = lambda a: MainWindow._optimize_then_key(window, a)
     MainWindow._get_started_from_menu(window)
     assert opened == [{"wants": (True, False)}]
-    window.open_getting_started = lambda: None
+    window.open_getting_started = lambda then_optimize=False: None
     MainWindow._get_started_from_menu(window)
     assert len(opened) == 1
+
+
+def test_optimize_comes_before_the_stream_key_settings(monkeypatch):
+    """Dew row 165 (build 31): after Get started, Settings opened at a place waiting for its key and Optimize
+    waited behind it, so a first start sat at 1080p60 "not optimized yet". Optimize goes first now."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+
+    order = []
+    window = SimpleNamespace(_waiting_place="out-1", open_optimizer=lambda **kw: order.append("optimize"),
+                             _open_settings=lambda tab, output_id: order.append((tab, output_id)))
+    MainWindow._optimize_then_key(window, SimpleNamespace(live=True, record=False))
+    assert order == ["optimize", ("Stream", "out-1")] and window._waiting_place is None
+    MainWindow._optimize_then_key(window, SimpleNamespace(live=True, record=False))
+    assert order[2:] == ["optimize"]  # nothing waiting: Settings stays shut
 
 
 def test_get_started_scrolls_its_steps_on_a_screen_too_short_for_them(monkeypatch):
@@ -313,15 +332,17 @@ def test_a_first_start_is_get_started_then_optimize_and_not_now_ends_it_there(mo
             settings.remove(key)
         opened = []
 
-        def get_started(offer_tour=False):
+        def get_started(offer_tour=False, then_optimize=False):
             opened.append(("get started", offer_tour))
             return answers
 
-        return opened, SimpleNamespace(
+        w = SimpleNamespace(
             collection=None, open_getting_started=get_started, _remind_light=lambda: None,
             open_optimizer=lambda **how: opened.append(("optimize", how)),
             open_starter=lambda: opened.append("starter"),
             _saved_note=lambda title, **more: opened.append(("note", title, more.get("link"))))
+        w._optimize_then_key = lambda a: MainWindow._optimize_then_key(w, a)
+        return opened, w
 
     answers = getting_started.Answers(live=True, record=False, tour=True)
     opened, w = window(answers)

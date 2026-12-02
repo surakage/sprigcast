@@ -9737,7 +9737,7 @@ class MainWindow(QMainWindow):
                 asked = True
                 offer = not settings.value(tour.OFFERED, False, type=bool)
                 settings.setValue(tour.OFFERED, True)
-                answers = self.open_getting_started(offer_tour=offer)
+                answers = self.open_getting_started(offer_tour=offer, then_optimize=True)
         from sprigcast.app import modal as modal_state
 
         # SprigCast was closed with Get started open: Optimize and the Starter kit opened one after the other
@@ -9746,10 +9746,13 @@ class MainWindow(QMainWindow):
             return None
         if settings.value(optimize.DONE, False, type=bool):
             self._remind_light()
+            waiting, self._waiting_place = getattr(self, "_waiting_place", None), None
+            if waiting is not None:  # Optimize was done before: straight to the place still waiting for its key
+                self._open_settings("Stream", waiting)
             return answers
         settings.setValue(optimize.DONE, True)
         if answers is not None:
-            self.open_optimizer(wants=(answers.live, answers.record))
+            self._optimize_then_key(answers)
             return answers
         if asked:  # "Not now": no Welcome, Starter kit and tour pop-ups after it. A light PC is reminded later.
             log.info("first start: Get started closed; nothing else opened")
@@ -9759,16 +9762,26 @@ class MainWindow(QMainWindow):
         self.open_optimizer(first_run=True)  # an older install that never saw Optimize
         return None
 
+    def _optimize_then_key(self, answers) -> None:
+        """After Get started: Optimize fitted to its answers, then Settings at a place still waiting for its
+        stream key (Get started left it in _waiting_place)."""
+        from sprigcast.app import modal as modal_state
+
+        self.open_optimizer(wants=(answers.live, answers.record))
+        waiting, self._waiting_place = getattr(self, "_waiting_place", None), None
+        if waiting is not None and not modal_state.closing():
+            self._open_settings("Stream", waiting)
+
     def _get_started_from_menu(self) -> None:
         """Tools → Get started: as on a first start, Optimize follows the setup, fitted to what was picked
         (after "Not now" on the first start the menu set things up and never offered it: sim PC, build 22)."""
         from sprigcast.app import modal as modal_state
 
-        answers = self.open_getting_started()
+        answers = self.open_getting_started(then_optimize=True)
         if answers is not None and not modal_state.closing():
-            self.open_optimizer(wants=(answers.live, answers.record))
+            self._optimize_then_key(answers)
 
-    def open_getting_started(self, offer_tour: bool = False):
+    def open_getting_started(self, offer_tour: bool = False, then_optimize: bool = False):
         """Get started: what you make, live or record, which shape, where to. Sets up a garden named after
         the show, a path named after where it goes (with a place per pick), the canvases, then makes the
         blooms that fit with the gear picked in step 2. Returns the answers, or None if closed."""
@@ -9891,7 +9904,12 @@ class MainWindow(QMainWindow):
         waiting = next((o for o in self.collection.outputs if o.type == "stream"
                         and problem(o, self.collection, has_key)), None)
         if waiting is not None:  # a key or server still to paste: straight to that place
-            self._open_settings("Stream", waiting.id)
+            if then_optimize:
+                # Optimize first, then the key: Settings opened first and Optimize waited behind it, so a first
+                # start sat on "Light (not optimized yet)" with a 1080p60 canvas (Dew row 165, build 31).
+                self._waiting_place = waiting.id
+            else:
+                self._open_settings("Stream", waiting.id)
         self.statusBar().showMessage(tr("Set up {garden_name} on {name}.", garden_name=garden_name, name=shelf.path().name), 8000)
         return answers
 
