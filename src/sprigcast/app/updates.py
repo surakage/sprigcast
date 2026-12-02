@@ -1,16 +1,16 @@
 """Check for updates: the window side of sprigcast/update.py.
 
-- At start (after a short wait) and every 12 hours (every 3 hours on a test build), if Settings → General →
-  Updates allows it.
+- Two checks only (user 2026-12-02): one when SprigCast opens (after a short wait, if Settings → General → Updates
+  allows it), and one whenever you ask. Nothing is looked for on a timer while SprigCast stays open: an update
+  that comes out meanwhile is found when you ask, or the next time SprigCast opens.
 - A test build also hears about newer test builds ("Beta 0.5 test build 3 is ready"), so testers update in place.
   The channel (stable, test builds, or both) is kept in updates/channel; the choice shows in Settings from
   Version 1 on, until then a test build uses both and a release copy stable.
 - Tools → Check for updates… and the Check now button in Settings ask right away.
 - A rounded pop-up shows the new version and what's new. Update now downloads and checks the installer,
   closes SprigCast and lets Setup put the new version in and start it again.
-- Never while live or recording: the checks every few hours aren't made then (the one that came due is made
-  once both are off), an update found earlier waits until both are off, and Update now becomes "When I close",
-  which installs as SprigCast quits. The check when SprigCast opens and one you ask for yourself are still made.
+- Never offered while live or recording: an update found by the opening check waits until both are off, and
+  Update now becomes "When I close", which installs as SprigCast quits.
 """
 
 from __future__ import annotations
@@ -47,8 +47,6 @@ AUTO_CHECK = "updates/auto_check"
 SKIPPED = "updates/skipped"
 LAST_CHECK = "updates/last_check"
 CHANNEL = "updates/channel"
-CHECK_EVERY_S = 12 * 3600
-TEST_CHECK_EVERY_S = 3 * 3600  # test builds come often: testers hear within a few hours
 FIRST_CHECK_MS = 20_000  # after start, once the window and sources have settled
 BUSY_RETRY_MS = 60_000
 
@@ -71,10 +69,6 @@ def channel_choice_shown() -> bool:
     """The channel choice joins Settings → Updates with Version 1 (user, 2026-11-27)."""
     parsed = update.parse_version(__version__)
     return parsed is not None and parsed[0] >= 1
-
-
-def check_every_s() -> int:
-    return TEST_CHECK_EVERY_S if update.is_test_copy() else CHECK_EVERY_S
 
 
 def this_build() -> str:
@@ -302,50 +296,38 @@ class Updater(QObject):
         self.checked.connect(self._on_checked)
         self.progressed.connect(self._on_progress)
         self.downloaded.connect(self._on_downloaded)
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(lambda: self.check(manual=False, timed=True))
+        self._opened = False  # the check when SprigCast opens: made once a run
         self._busy_timer = QTimer(self, interval=BUSY_RETRY_MS)
         self._busy_timer.timeout.connect(self._show_waiting)
 
     def start(self) -> None:
-        """Automatic checks: one shortly after start, then every 12 hours (3 on a test build). Installed copies only."""
+        """The one automatic check: shortly after SprigCast opens. Installed copies only."""
         if not self.installed:
             return
         report = update.helper_report(downloads_dir())
         if report:  # how the last update went, in this run's log (the helper can't write ours)
             log.info("update: last update's helper said:\n%s", report)
-        # A test copy asks at every start: with the 3 hours between checks a tester who started twice in an
-        # evening was never told builds 12 and 13 were out, and stayed on the one with the freezes
-        # (Mikedog151, 2026-11-27).
-        QTimer.singleShot(FIRST_CHECK_MS, lambda: self.check(manual=False, at_start=update.is_test_copy()))
-        self._timer.start(check_every_s() * 1000)
+        QTimer.singleShot(FIRST_CHECK_MS, lambda: self.check(manual=False))
 
     # Checking --------------------------------------------------------------------
 
-    def check(self, manual: bool = True, at_start: bool = False, timed: bool = False) -> None:
-        """timed: one of the checks every few hours (not the one when SprigCast opens, nor one asked for)."""
+    def check(self, manual: bool = True) -> None:
+        """manual=False is the check when SprigCast opens: made once a run, and only if Settings allows it. There is
+        no other automatic check (user 2026-12-02: "when first open it runs a check, and if you manually request it")."""
         if self._checking or self._dialog is not None:
             if manual and self._dialog is not None:
                 self._dialog.raise_()
             return
         settings = QSettings()
         if not manual:
+            if self._opened:
+                log.info("update check: not made (the check for this run was already made)")
+                return
             if not auto_check_enabled() or self.pending is not None:
                 log.info("update check: not made (%s)", "automatic checks are off" if self.pending is None else
                          "an update is already downloaded")
                 return
-            last = settings.value(LAST_CHECK, 0.0, type=float)
-            if not at_start and time.time() - last < check_every_s() - 60:
-                log.info("update check: not due yet (the last one was %.0f min ago)", (time.time() - last) / 60)
-                return
-            if timed and self.busy():
-                # Live or recording: the checks every few hours aren't made (user 2026-11-28); the one that came
-                # due is made once both are off. The check when SprigCast opens and one you ask for yourself
-                # (Tools, Settings) are made as always.
-                log.info("update check: not made while live or recording; it is made once both are off")
-                self._missed = True
-                self._busy_timer.start()
-                return
+            self._opened = True
         self._checking = True
         settings.setValue(LAST_CHECK, time.time())
         if manual and hasattr(self.window, "statusBar"):
@@ -384,11 +366,6 @@ class Updater(QObject):
         self.show_prompt(release)
 
     def _show_waiting(self) -> None:
-        if getattr(self, "_missed", False) and not self.busy():
-            self._missed = False
-            if self._waiting is None:
-                self._busy_timer.stop()
-            self.check(manual=False, at_start=True)  # the check that waited for the stream to end
         if self._waiting is None or self.busy() or self._dialog is not None:
             return
         release, self._waiting = self._waiting, None
@@ -468,6 +445,16 @@ class Updater(QObject):
 
     def _download_worker(self, release: update.Release) -> None:
         folder = downloads_dir()
+        # The offer may be hours old (the pop-up waits for you): get whatever is newest now, so one update lands on
+        # the newest build. (PC 2026-12-02: build 33 was offered at 04:00 and taken at 17:35, after 34 came out; it
+        # installed 33, started, and at once offered 34.) No answer: the one that was offered.
+        try:
+            newest = update.fetch_newest(channel())
+            if newest is not None and newest.key > release.key:
+                log.info("update: %s came out since %s was offered; getting it instead", newest.label, release.label)
+                release = newest
+        except Exception as exc:  # noqa: BLE001
+            log.info("update: couldn't look for a newer one before downloading (%s); getting %s", exc, release.label)
         target = folder / release.installer_name
         try:
             update.clear_old(folder)

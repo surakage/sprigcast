@@ -73,7 +73,7 @@ Thank you! A few things make your reports most useful:
 
 ## 7. Updates and uninstalling
 
-SprigCast checks for updates at start and every 12 hours (Settings → General → Updates). It never updates
+SprigCast checks for updates when it opens and whenever you ask (Tools → Check for updates; Settings → General → Updates). It never updates
 while you're live or recording. Uninstalling removes your saved stream keys and sign-ins. Tick **Also delete
 my SprigCast data** to remove your settings and blooms too.
 
