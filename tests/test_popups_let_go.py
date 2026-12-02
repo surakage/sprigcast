@@ -105,6 +105,13 @@ def test_the_settings_warm_up_leaves_nothing_behind(tmp_path, monkeypatch):
                 break
 
     monkeypatch.setattr(type(w), "WARM_SETTINGS_MS", 300)
+    import threading
+
+    from sprigcast.core import warm
+
+    # While the password store loads, the warm-up waits on a timer instead: on a slow runner the first round was
+    # skipped, so the second made Settings for the first time and its first-time objects were counted as left over.
+    monkeypatch.setattr(warm, "keyring_loading", threading.Event())
     try:
         w.show()
         w.warm_settings()  # made in parts, like a real open, then let go
