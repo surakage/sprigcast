@@ -144,6 +144,30 @@ def test_a_closed_question_is_canceled():
     share.close()
 
 
+def test_stopping_while_the_share_question_is_open_takes_it_back():
+    """Row 202 (Ubuntu test PC, build 33): GNOME's portal crashed after SprigCast quit with its share question still
+    up. Stopping now closes the open request first, then the session."""
+    import threading
+
+    class Unanswered(FakePortal):
+        def send_and_get_reply(self, msg, timeout=None):
+            from jeepney import HeaderFields
+
+            reply = super().send_and_get_reply(msg, timeout)
+            if msg.header.fields[HeaderFields.member] == "Start":
+                self._queue.clear()  # the question stays open
+                stop.set()  # and SprigCast quits meanwhile
+            return reply
+
+    stop = threading.Event()
+    portal = Unanswered()
+    share = wayland_screen.Share(wayland_screen.MONITOR, cursor=False, connect=lambda: portal)
+    with pytest.raises(wayland_screen.Cancelled):
+        share.open(stop)
+    share.close()
+    assert portal.sent == ["Close", "Close"]  # the request, then the session
+
+
 # A stand-in for SprigCastPipeWire: the same lines and shared file, a new file when the size grows.
 
 FAKE = textwrap.dedent('''

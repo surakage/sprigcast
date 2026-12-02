@@ -711,6 +711,8 @@ def test_a_light_pc_fits_its_recordings_even_when_set_up_for_streaming():
     optimize.plan(p, c).apply()
     assert c.recording.short_side is not None and c.recording.short_side <= 720
     assert c.recording.bitrate_kbps <= 8000 and c.recording.encoder.x264_preset != "veryfast"
+    # Never more than its size needs: 480p was given 8000 kbps (Ubuntu test PC, build 33, row 175).
+    assert c.recording.bitrate_kbps <= optimize.RECORDING_KBPS[c.recording.short_side]
 
 
 def test_a_720p_canvas_streams_twitch_at_4500_not_6000():

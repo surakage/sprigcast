@@ -24,7 +24,6 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
-    QIcon,
     QImage,
     QPainter,
     QPainterPath,
@@ -518,10 +517,8 @@ class AddPicker(QFrame):
             for n, info in enumerate(sorted(grouped[group], key=lambda k: k.label.lower())):
                 tile = QToolButton()
                 tile.setText(self.fit_name(info.label))
-                picture = QIcon(icons.icon(icon_name(info.kind), theme.ACCENT, 22))
-                for ratio in (1.0, 1.25, 1.5, 2.0, 3.0):  # greyed when already added, sharp at every scale
-                    picture.addPixmap(icons.pixmap(icon_name(info.kind), theme.MUTED, 22, ratio), QIcon.Mode.Disabled)
-                tile.setIcon(picture)
+                # greyed when already added; drawn once per run, not each time the window fills (row 201)
+                tile.setIcon(icons.icon(icon_name(info.kind), theme.ACCENT, 22, greyed=theme.MUTED))
                 tile.setIconSize(QSize(22, 22))
                 tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
                 tile.setFixedSize(self.TILE)

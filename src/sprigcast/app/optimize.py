@@ -33,7 +33,10 @@ UPLOAD_SHARE = 0.75  # use at most this share of the measured upload for video, 
 CPU_BUDGET = 0.45  # x264 may use this share of the whole CPU (games need the rest) ...
 CPU_BUDGET_WEAK = 0.35  # ... less on a PC with little to spare
 STRONG_PRESET = "p5"
-RECORDING_KBPS = {1080: 12000, 720: 8000, 480: 4000}
+RECORDING_KBPS = {1080: 12000, 720: 8000, 480: 4000, 360: 2500}
+# The rungs a recording steps down through when it can't keep up; 360p is a recording-only last rung below
+# Seed (Ubuntu test PC, build 33: 480p ultrafast still lost 74%, row 175).
+RECORDING_RUNGS = (720, 480, 360)
 DONE = "general/optimized"  # QSettings: the wizard was offered at first start
 
 
@@ -818,7 +821,9 @@ def recording_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
     canvas_short = max(min(cv.width, cv.height) for cv in recorded)
     short = None if t.step[0] >= canvas_short else t.step[0]
     shown_short = short or canvas_short
-    kbps = LIGHT_RECORDING_KBPS if t.light else RECORDING_KBPS.get(min(shown_short, 1080), 12000)
+    sized = RECORDING_KBPS.get(min(shown_short, 1080), 12000)
+    # A light PC's bitrate, but never more than its size needs: 480p was set to 8000 kbps (row 175, build 33).
+    kbps = min(LIGHT_RECORDING_KBPS, sized) if t.light else sized
     if short == r.short_side and kbps == r.bitrate_kbps:
         return []
 
@@ -1069,7 +1074,7 @@ def room(p: PcProfile, c: SceneCollection, step: tuple[int, int]) -> tuple[int, 
 
 def step_down_recording(c: SceneCollection, codec: str = "") -> list[str]:
     """After a recording that lost most of its frames: the next one a whole step lighter. One rung smaller (1080p
-    to 720p to 480p) with that size's bitrate, and the encoder one preset faster. A preset alone took a 1080p
+    to 720p to 480p to 360p) with that size's bitrate, and the encoder one preset faster. A preset alone took a 1080p
     recording from 99% missing to 98% (Ubuntu VM, build 32, row 175). Returns what changed, in words."""
     from sprigcast.output.encoder_load import make_lighter
 
@@ -1078,7 +1083,7 @@ def step_down_recording(c: SceneCollection, codec: str = "") -> list[str]:
     canvas_short = max((min(cv.width, cv.height) for cv in recorded), default=1080)
     now = min(r.short_side or canvas_short, canvas_short)
     done = []
-    smaller = next((rung for rung in (720, 480) if rung < now), None)
+    smaller = next((rung for rung in RECORDING_RUNGS if rung < now), None)
     if smaller is not None:
         r.short_side = smaller
         r.bitrate_kbps = min(r.bitrate_kbps, RECORDING_KBPS[smaller])
