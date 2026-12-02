@@ -2937,12 +2937,13 @@ class MainWindow(QMainWindow):
         pills = QFrame()
         pills.setObjectName("modePills")
         pills.setStyleSheet(
-            f"#modePills {{ background: {theme.PANEL}; border-radius: 18px; }}"
-            f"#modePills QToolButton {{ border: none; border-radius: 14px; padding: 6px 20px; color: {theme.MUTED};"
-            f" background: transparent; font-weight: 500; }}"
+            # (V1 mockup ".seg": a sunken strip with an edge; the picked one wears the picked green, so it is seen.)
+            f"#modePills {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+            f"#modePills QToolButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 19px;"
+            f" color: {theme.MUTED}; background: transparent; font-weight: 600; }}"
             f"#modePills QToolButton:hover {{ color: {theme.TEXT}; }}"
-            f"#modePills QToolButton:checked {{ background: {theme.RAISED_HOVER}; color: {theme.TEXT_BRIGHT};"
-            f" font-weight: 600; }}"
+            f"#modePills QToolButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
+            f" border-color: {theme.SELECT_EDGE if theme.mode_in_use == 'light' else theme.SELECT_BG}; font-weight: 700; }}"
         )
         pill_row = QHBoxLayout(pills)
         pill_row.setContentsMargins(4, 4, 4, 4)

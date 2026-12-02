@@ -59,8 +59,11 @@ def test_live_panel_scene_buttons(app):
     picked = []
     panel = LivePanel(picked.append)
     panel.show_scenes(col)
-    assert set(panel.buttons) == {"h1", "h2", "v1"}  # a list per canvas: v1 (linked to h1) switches both
-    assert panel.buttons["v1"].key == ""  # a linked twin has no number of its own
+    assert set(panel.buttons) == {"h1", "h2"}  # one list (Version 1): v1, linked to h1, has no row of its own
+    assert panel._twins == {"h1": ["v1"]}
+    col.active_scenes.update(horizontal="h1", vertical="v1")
+    panel.show_scenes(col)
+    assert panel.buttons["h1"].badge == "Both" and panel.buttons["h1"].isChecked()  # the tag says where it shows
     panel.set_view("horizontal")
     assert set(panel.buttons) == {"h1", "h2"}  # only the canvas on the stage
     panel.set_view("both")

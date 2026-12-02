@@ -464,8 +464,9 @@ class ThinMeter(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(QColor(theme.EDGE), 1))
-        p.setBrush(QColor(theme.CHROME))
+        light = theme.mode_in_use == "light"  # (Light: a deeper track, or an idle bar can't be seen on the white card)
+        p.setPen(QPen(QColor(theme.EDGE_STRONG if light else theme.EDGE), 1))
+        p.setBrush(QColor(theme.EDGE if light else theme.CHROME))
         p.drawRoundedRect(r, 4.5, 4.5)
         p.setPen(Qt.PenStyle.NoPen)
         r = r.adjusted(1, 1, -1, -1)
@@ -824,12 +825,11 @@ class LiveSide(QWidget):
         top.addWidget(heading(tr("Destinations")), 1)
         # Version 1: an icon-only Add, last in the row (Details, Edit, +), its plus on a green tile.
         self.add_place = QPushButton()
-        # Petal's mockup: the green tile centred in a raised square button.
+        # The green tile alone, no button behind it (user 2026-12-02).
         self.add_place.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
         self.add_place.setIconSize(QSize(ADD_TILE, ADD_TILE))
-        self.add_place.setIconSize(QSize(theme.TILE_IN_BUTTON, theme.TILE_IN_BUTTON))
-        self.add_place.setFixedSize(theme.TILE_BUTTON, theme.TILE_BUTTON)
-        self.add_place.setStyleSheet(theme.TILE_BUTTON_STYLE)
+        self.add_place.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
+        self.add_place.setStyleSheet(theme.BARE_ICON_STYLE)
         self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))

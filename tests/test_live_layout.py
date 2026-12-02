@@ -39,7 +39,8 @@ def test_view_switch_shows_one_canvas_bigger_and_the_blooms_follow(app, tmp_path
         assert side.view_buttons["both"].isChecked() and side.view_group.isVisibleTo(side.stage_bar)
         assert all(w.canvas_columns[c].isVisibleTo(w.splitter) for c in ("horizontal", "vertical"))
         canvases = {w.collection.scene(sid).canvas for sid in w.live_panel.buttons}
-        assert canvases == {"horizontal", "vertical"}  # a list per canvas, side by side
+        # Version 1: one list for both canvases; a linked twin has no row of its own (its partner's tag says Both)
+        assert canvases == {"horizontal"} and any(w.live_panel._twins.values())
         side.view_buttons["vertical"].click()
         assert QSettings().value("live/canvas_view") == "vertical"
         assert not w.canvas_columns["horizontal"].isVisibleTo(w.splitter)

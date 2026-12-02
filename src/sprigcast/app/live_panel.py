@@ -134,10 +134,14 @@ class BloomTile(QPushButton):
         self.colour = colour
         self.thumb: QImage | None = None
         self.key = ""  # its hotkey (or 1-9 while SprigCast has focus), shown in a little chip on the right
+        self.badge = ""  # where it is showing (Horizontal, Vertical, Both): a green tag on the right while it shows
         self.on_hover: Callable[[bool], None] | None = None  # pointed at (True) or left (False): its pages open ahead
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        font = self.font()
+        font.setWeight(QFont.Weight.Bold)  # (V1 mockup: a bloom's name is heavy)
+        self.setFont(font)
         font = self.font()
         font.setPixelSize(13)
         font.setWeight(font.Weight.DemiBold)
@@ -233,9 +237,19 @@ class BloomTile(QPushButton):
         """Room for the name. A narrow wrapping tile (two shapes side by side on a 1024 x 768 screen) keeps less
         air at its ends: "Gameplay" behind an emoji was cut to "Gamepl…" there (sim PC row 69, 2026-11-28)."""
         if self._roomy():
-            return self.width() - self._text_left() - 14
+            return self.width() - self._text_left() - 14 - self._badge_width()
         edges = 36 if self.wrap and self.width() < self.NARROW else 46
         return self.width() - edges - self._key_width()
+
+    def _badge_width(self) -> int:
+        if not (self.badge and self.isChecked() and self._roomy()):
+            return 0
+        return QFontMetrics(self._small_font()).horizontalAdvance(self.badge) + 16 + 8
+
+    def set_badge(self, badge: str) -> None:
+        if badge != self.badge:
+            self.badge = badge
+            self.update()
 
     def _tall_height(self, width: float) -> int:
         """A two-line tile's height: TALL, or more when the name's two lines need it. An emoji makes its line
@@ -347,7 +361,7 @@ class BloomTile(QPushButton):
         enabled = self.isEnabled()
         hover = enabled and self.underMouse()
         pic = self.thumb.cacheKey() if self._roomy() and self.thumb is not None else 0
-        look = (self.width(), self.height(), ratio, hover, self.isChecked(), BloomTile.streaming, enabled, self.text(), self.key,
+        look = (self.width(), self.height(), ratio, hover, self.isChecked(), BloomTile.streaming, enabled, self.text(), self.key, self.badge,
                 self.colour, self.wrap, theme.looks_applied, pic)
         if getattr(self, "_look", None) != look:
             picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
@@ -429,6 +443,17 @@ class BloomTile(QPushButton):
         p.setFont(self._name_font(text_rect.width()))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    self._shown_text(text_rect.width()))
+        badge_w = self._badge_width()
+        if badge_w:  # (V1 mockup: a small tag in the ring's color saying which canvas it is showing on)
+            tag = QRectF(outer.right() - 8 - (badge_w - 8), outer.center().y() - 10, badge_w - 8, 20)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(ring))
+            p.drawRoundedRect(tag, 6, 6)
+            p.setPen(QColor("#ffffff" if BloomTile.streaming else theme.ACCENT_TEXT))
+            small = QFont(self._small_font())
+            small.setWeight(QFont.Weight.ExtraBold)
+            p.setFont(small)
+            p.drawText(tag, Qt.AlignmentFlag.AlignCenter, self.badge)
         if on_air:
             p.setPen(QPen(QColor(ring), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -612,6 +637,10 @@ class LivePanel(QWidget):
                 button.blockSignals(True)
                 button.setChecked(scene.id == active)
                 button.blockSignals(False)
+                if isinstance(button, BloomTile):
+                    twins = getattr(self, "_twins", {}).get(scene.id, ())
+                    both = any(collection.active_scenes.get(t.canvas) == t.id for t in collection.scenes if t.id in twins)
+                    button.set_badge(tr("Both") if both else tr(canvas.id.capitalize()))
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -639,32 +668,32 @@ class LivePanel(QWidget):
             groups = [(f, shows) for f, shows in collection.live_scenes(canvas.id) if shows]
             if groups:
                 sections.append((canvas, groups))
-        # A list per canvas: side by side when both show, each with its shape over it.
+        # Version 1 (cleared 2026-12-01): one list for both canvases. Each bloom has one row; a tag on the showing
+        # row says where it shows (Horizontal, Vertical, or Both for a linked pair). A linked twin has no row of its
+        # own here: it switches with its partner, as ever. With one canvas picked under the stage, that canvas's
+        # blooms are listed, twins too.
         columns_box = QWidget()
-        columns = QHBoxLayout(columns_box)
-        columns.setContentsMargins(0, 0, 0, 0)
-        columns.setSpacing(16)
+        column = QVBoxLayout(columns_box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(6)
+        one_list = len(sections) > 1
+        self._twins = {}
         for canvas, groups in sections:
-            column = QVBoxLayout()
-            column.setSpacing(6)
-            if len(sections) > 1 or self.view != "both":
-                title = QLabel(canvas.id.capitalize())
-                title.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
-                head = QHBoxLayout()
-                head.setSpacing(6)
-                mark = QLabel()
-                mark.setPixmap(icons.pixmap("portrait" if canvas.height > canvas.width else "landscape", theme.MUTED, 14))
-                head.addWidget(mark)
-                head.addWidget(title, 1)
-                column.addLayout(head)
             for folder, group in groups:
+                if one_list:
+                    for scene in group:
+                        if scene.linked_to:
+                            self._twins.setdefault(scene.linked_to, []).append(scene.id)
+                    listed = {s.id for _c, gs in sections for _f, g in gs for s in g}
+                    group = [s for s in group if not (s.linked_to and s.linked_to in listed)]
+                    if not group:
+                        continue
                 if folder is not None and len(groups) > 1:  # one Live folder needs no heading
                     heading = QLabel(tr("●  {name}", name=folder.name))
                     heading.setStyleSheet(f"color: {folder.colour}; font-weight: bold; margin: 4px 0 0 4px;")
                     column.addWidget(heading)
                 self._add_list(column, group, folder.colour if folder is not None else None)
-            column.addStretch(1)
-            columns.addLayout(column, 1)
+        column.addStretch(1)
         self.rows.addWidget(columns_box)
         self._add_state_rows(collection)
 

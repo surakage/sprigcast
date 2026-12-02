@@ -260,15 +260,19 @@ def mode_of(theme_name: str) -> str:
 
 # Light mode's surfaces, by how light each is (its hue stays the theme's): a tinted window, near-white cards on
 # it, and edges dark enough to see, so no two neighbours blend into one (user 2026-11-28).
-LIGHT_SURFACES = {"BG": 0.875, "CHROME": 0.93, "PANEL": 0.975, "CARD": 0.945, "RAISED": 0.915, "RAISED_HOVER": 0.88,
-                  "PRESSED": 0.895, "SECTION": 0.96, "FIELD": 0.99, "EDGE": 0.84, "EDGE_STRONG": 0.74,
-                  "CARD_EDGE": 0.70, "SECTION_EDGE": 0.72, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
+# (user 2026-12-02: "you cannot tell the background from the card": the window a clear step darker than its cards,
+# the sunken strips and edges deeper too.)
+LIGHT_SURFACES = {"BG": 0.80, "CHROME": 0.895, "PANEL": 0.975, "CARD": 0.945, "RAISED": 0.905, "RAISED_HOVER": 0.87,
+                  "PRESSED": 0.885, "SECTION": 0.96, "FIELD": 0.99, "EDGE": 0.79, "EDGE_STRONG": 0.68,
+                  "CARD_EDGE": 0.62, "SECTION_EDGE": 0.68, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
 
 
 # Light highlight (user 2026-12-02, Version 1 look): a picked segment, tab, menu row or list row was too pale and
 # blended into the white. In light these are set by lightness and saturation, each theme's own hue kept (Night
 # Canopy: fill #aedcc2, text #0a3d22, edge #4f9e74). Dark is unchanged.
-LIGHT_PICKED = {"SELECT_BG": (0.773, 0.40), "SELECT_TEXT": (0.139, 0.72), "SELECT_EDGE": (0.465, 0.33)}
+# (user 2026-12-02, later: "the highlights are too bright so you cant see what is selected": deepened again, to
+# Night Canopy's fill #8fcfab, edge #3b8660.)
+LIGHT_PICKED = {"SELECT_BG": (0.686, 0.40), "SELECT_TEXT": (0.125, 0.75), "SELECT_EDGE": (0.38, 0.39)}
 
 
 def in_light(name: str, color: str) -> str:
@@ -395,7 +399,6 @@ BARE_ICON_STYLE = (
 
 
 EDIT_TILE = 26  # an icon-only Edit, the same size as the icon-only Add
-TILE_BUTTON, TILE_IN_BUTTON = 34, 22  # a raised square button with its colored tile centred in it (Edit, + Add)
 
 
 def edit_icon(button, editing: bool = False) -> None:
@@ -409,9 +412,9 @@ def edit_icon(button, editing: bool = False) -> None:
     if button.property("edit_tip") is None:  # what Edit does, kept from the first call
         button.setProperty("edit_tip", button.toolTip())
         button.setText("")
-        button.setStyleSheet(TILE_BUTTON_STYLE)
-        button.setFixedSize(TILE_BUTTON, TILE_BUTTON)
-        button.setIconSize(QSize(TILE_IN_BUTTON, TILE_IN_BUTTON))
+        button.setStyleSheet(BARE_ICON_STYLE)  # (user 2026-12-02: the icon tile alone, no button behind it)
+        button.setFixedSize(EDIT_TILE + 4, EDIT_TILE + 4)
+        button.setIconSize(QSize(EDIT_TILE, EDIT_TILE))
     button.setIcon(icons.tile_icon("pencil", TOOL_TILES["add" if editing else "edit"], EDIT_TILE))
     button.setProperty("editing", editing)
     button.setAccessibleName(tr("Done") if editing else tr("Edit"))
@@ -562,11 +565,6 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
         f"{sel(':disabled')} {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
         + "".join(f"{x}::menu-indicator {{ width: 0; image: none; }}" for x in parts)
     )
-
-
-# Edit and + Add on a card (V1 mockup): the colored tile centred in a raised, rounded square button.
-TILE_BUTTON_STYLE = button_style(10, "0px", extra=(f"min-height: {TILE_BUTTON - 2}px; max-height: {TILE_BUTTON - 2}px;"
-                                                   f" min-width: {TILE_BUTTON - 2}px; max-width: {TILE_BUTTON - 2}px;"))
 
 
 def round_button_style(size: int = 28) -> str:
