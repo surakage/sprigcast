@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import sys
 
@@ -79,6 +80,67 @@ def _heading(text: str, size: int) -> QLabel:
     font.setWeight(QFont.Weight.DemiBold)
     label.setFont(font)
     return label
+
+
+class Segment(QFrame):
+    """A row of choices in one dark rounded strip (V1): Horizontal | Vertical, or Qualities 1 to 5.
+
+    fill=True lights every choice up to the picked one ("up to 3"); dim() fades them while something else decides
+    (Let Twitch choose)."""
+
+    def __init__(self, choices, on_pick, fill: bool = False, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("streamSeg")
+        self.fill, self.on_pick, self.value, self._dim = fill, on_pick, None, False
+        from PySide6.QtWidgets import QSizePolicy
+
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # as wide as its choices
+        row = QHBoxLayout(self)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(2)
+        self.buttons: dict = {}
+        for value, text in choices:
+            button = QPushButton(text)
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setAccessibleName(text)
+            button.clicked.connect(lambda _=False, v=value: self._clicked(v))
+            if fill:
+                button.setFixedWidth(34)
+            row.addWidget(button)
+            self.buttons[value] = button
+        self._restyle()
+
+    def _clicked(self, value) -> None:
+        self.pick(value)
+        self.on_pick(value)
+
+    def pick(self, value) -> None:
+        self.value = value
+        keys = list(self.buttons)
+        upto = keys.index(value) if value in keys else -1
+        for i, (key, button) in enumerate(self.buttons.items()):
+            button.setChecked(i <= upto if self.fill else key == value)
+        self._restyle()
+
+    def dim(self, on: bool) -> None:
+        if on != self._dim:
+            self._dim = on
+            self._restyle()
+
+    def _restyle(self) -> None:
+        picked = theme.SELECT_BG
+        text = theme.SELECT_TEXT
+        fade = "0.55" if self._dim else "1"
+        self.setStyleSheet(
+            f"#streamSeg {{ background: {theme.CHROME}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; }}"
+            f"#streamSeg QPushButton {{ background: transparent; border: none; border-radius: 9px; padding: 5px 14px;"
+            f" color: {theme.LABEL}; font-weight: 600; min-height: 20px; }}"
+            f"#streamSeg QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
+            f"#streamSeg QPushButton:checked {{ background: {picked}; color: {text}; }}"
+            f"#streamSeg QPushButton:disabled {{ color: {theme.MUTED}; }}"
+            + (f"#streamSeg QPushButton:checked {{ background: {theme.RAISED}; color: {theme.MUTED}; }}"
+               if fade != "1" else ""))
 
 
 LABEL_W = 104  # every card's labels share one column, so the fields line up down the page
@@ -307,6 +369,10 @@ class StreamPage(QWidget):
         groups.setSpacing(16)
         hero = QHBoxLayout()
         hero.setSpacing(12)
+        self.hero_logo = QLabel()  # V1: the place's own logo before its name
+        self.hero_logo.setFixedSize(28, 28)
+        self.hero_logo.setStyleSheet("background: transparent;")
+        hero.addWidget(self.hero_logo)
         self.hero = _heading("", 22)
         hero.addWidget(self.hero, 1)
         # Twitch's bandwidth test, up top beside Go live here so it's found at once (it sat in Extras).
@@ -316,9 +382,6 @@ class StreamPage(QWidget):
         self.bandwidth_label = QLabel(tr("Test only"))
         self.bandwidth_label.setObjectName("streamMuted")
         self.bandwidth_label.setToolTip(self.bandwidth_test.toolTip())
-        hero.addWidget(self.bandwidth_label)
-        hero.addWidget(self.bandwidth_test)
-        hero.addSpacing(6)
         self.enabled = Switch()
         self.enabled.setToolTip(tr("On: Go live sends here. Off: skipped."))
         self.enabled.toggled.connect(self._edited)
@@ -327,13 +390,16 @@ class StreamPage(QWidget):
         # Two lines rather than a page wider than its window ("Salir en directo aquí" with Linux's fonts).
         for label in (self.bandwidth_label, self.enabled_label):
             label.setWordWrap(True)
+        # V1 (place gear v9): Go live here first, then Twitch's Test only.
         hero.addWidget(self.enabled_label)
         hero.addWidget(self.enabled)
+        hero.addSpacing(6)
+        hero.addWidget(self.bandwidth_label)
+        hero.addWidget(self.bandwidth_test)
         self.remove_button = QPushButton(tt("Remove"))
         self.remove_button.setObjectName("streamRemove")
         self.remove_button.setToolTip(tr("Remove this place (and its saved stream key)"))
-        self.remove_button.clicked.connect(self._remove)
-        hero.addWidget(self.remove_button)
+        self.remove_button.clicked.connect(self._remove)  # (V1: at the foot of the place, as in the gear mockup)
         groups.addLayout(hero)
         # A place that is sending right now can't be changed: its switch on the Live screen ends just that one.
         self.live_note = QLabel(tr("Live now. Switch it off in Destinations to change it."))
@@ -343,7 +409,7 @@ class StreamPage(QWidget):
         groups.addSpacing(2)
 
         # Account: which service and how SprigCast signs in.
-        destination, form = _section(tt("Account"))
+        destination, form = _section(tt("Connection"))  # V1: account, server and key in one card
         self.service = QComboBox()
         self.service.addItem(tr(PICK_SERVICE), "")  # a new place starts here: you choose, nothing is assumed
         self.service.setIconSize(QSize(18, 18))
@@ -374,21 +440,28 @@ class StreamPage(QWidget):
         twitch.addStretch(1)
         self.account_label = QLabel(tr("Account"))
         form.addRow(tr(self.account_label), self.twitch_row)
-        self.use_account = QCheckBox(tr("Get the stream key from my Twitch account when I go live"))
+        self.use_account = Switch()
+        self.use_account.setToolTip(tr("Get the stream key from my Twitch account when I go live"))
+        self.use_account.setAccessibleName(tr("Use my account's key"))
         self.use_account.toggled.connect(self._edited)
-        form.addRow("", self.use_account)
+        form.addRow(tt("Use my account's key"), self.use_account)
         self.key_row = QWidget()
         key_row = QHBoxLayout(self.key_row)
         key_row.setContentsMargins(0, 0, 0, 0)
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.textEdited.connect(self._edited)
-        show = QCheckBox(tt("Show"))
-        show.toggled.connect(
+        from sprigcast.app import icons
+
+        # V1: an eye inside the key box shows or hides it
+        eye = self.key.addAction(icons.icon("eye", theme.MUTED, 16), QLineEdit.ActionPosition.TrailingPosition)
+        eye.setCheckable(True)
+        eye.setToolTip(tr("Show"))
+        eye.toggled.connect(
             lambda on: self.key.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
         )
+        self.show_key = eye
         key_row.addWidget(self.key, 1)
-        key_row.addWidget(show)
         # YouTube and Kick: sign in to fetch the key; the place then says who it's signed in as.
         self.signin_row = QWidget()
         signin = QHBoxLayout(self.signin_row)
@@ -411,11 +484,20 @@ class StreamPage(QWidget):
         self.signin_error.setObjectName("streamWarn")
         self.signin_error.hide()
         form.addRow("", self.signin_error)
+        self._connection = destination
         groups.addWidget(destination)
 
         yield
-        # Server and key: where the stream goes.
-        self._key_section, form = _section(tt("Server and key"))
+        # Server and key: where the stream goes, in the same Connection card (V1), under the account.
+        self._key_section = QWidget()
+        self._key_section.setStyleSheet("background: transparent;")
+        form = QFormLayout(self._key_section)
+        form.setContentsMargins(26, 0, 26, 0)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(12)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        _FORMS.append(form)
         self._key_form = form
         form.addRow(tt("Server"), self.server)
         self.key_label = QLabel(tr("Stream key"))
@@ -424,7 +506,7 @@ class StreamPage(QWidget):
         self.help.setWordWrap(True)
         self.help.setObjectName("streamMuted")
         form.addRow("", self.help)
-        groups.addWidget(self._key_section)
+        self._connection.layout().addWidget(self._key_section)
 
         # Picture: what this place gets from its canvas.
         video, form = _section(tt("Picture"))
@@ -432,29 +514,75 @@ class StreamPage(QWidget):
         for canvas in collection.canvases:
             self.canvas.addItem(tr("{value} ({width}×{height})", value=canvas.id.capitalize(), width=canvas.width, height=canvas.height), canvas.id)
         self.canvas.currentIndexChanged.connect(self._canvas_changed)
-        form.addRow(tt("Canvas"), self.canvas)
+        # V1: the canvases as a Horizontal | Vertical switch (the box stays as the list behind it, and is shown
+        # instead when there are more canvases than fit)
+        self.canvas_seg = Segment([(c.id, tr(c.id.capitalize())) for c in collection.canvases],
+                                  lambda cid: self.canvas.setCurrentIndex(max(0, self.canvas.findData(cid))))
+        self.canvas.currentIndexChanged.connect(lambda _i: self.canvas_seg.pick(self.canvas.currentData()))
+        canvas_row = QWidget()
+        cl = QHBoxLayout(canvas_row)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.addWidget(self.canvas_seg)
+        cl.addWidget(self.canvas, 1)
+        if len(collection.canvases) <= 3:
+            self.canvas.hide()
+            cl.addStretch(1)
+        else:
+            self.canvas_seg.hide()
+        form.addRow(tt("Canvas"), canvas_row)
         self.size = QComboBox()
         self.size.currentIndexChanged.connect(self._edited)
-        form.addRow(tt("Resolution"), self.size)
         self.fps = QComboBox()
         self.fps.currentIndexChanged.connect(self._edited)
-        form.addRow(tt("Frame rate"), self.fps)
+        size_row = QWidget()  # V1: size and frame rate side by side
+        sl = QHBoxLayout(size_row)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(8)
+        sl.addWidget(self.size, 4)
+        sl.addWidget(self.fps, 3)
+        self.size.setAccessibleName(tr("Resolution"))
+        self.fps.setAccessibleName(tr("Frame rate"))
+        form.addRow(tt("Size"), size_row)
         self.bitrate = QSpinBox()
         self.bitrate.setRange(500, 50000)
         self.bitrate.setSingleStep(500)
         self.bitrate.setSuffix(" kbps")
         self.bitrate.valueChanged.connect(self._edited)
-        form.addRow(tt("Bitrate"), self.bitrate)
         self.video_note = QLabel(tr("Encoder and quality are on the Quality tab."))
         self.video_note.setWordWrap(True)
         self.video_note.setObjectName("streamMuted")
-        self.auto_bitrate = QCheckBox(tt("Auto-pilot bitrate"))
+        self.auto_bitrate = Switch()  # V1: Auto-pilot beside the bitrate
         self.auto_bitrate.setToolTip(tr("When your upload can't keep up, lower the bitrate smoothly instead of "
                                      "dropping frames, then climb back to this bitrate once it recovers"))
+        self.auto_bitrate.setAccessibleName(tr("Auto-pilot bitrate"))
         self.auto_bitrate.toggled.connect(self._edited)
-        form.addRow("", self.auto_bitrate)
+        bitrate_row = QWidget()
+        bl = QHBoxLayout(bitrate_row)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(10)
+        bl.addWidget(self.bitrate, 3)
+        pilot = QLabel(tr("Auto-pilot"))
+        pilot.setToolTip(self.auto_bitrate.toolTip())
+        pilot.setStyleSheet("font-weight: 600;")
+        bl.addWidget(pilot)
+        bl.addWidget(self.auto_bitrate)
+        bl.addStretch(1)
+        form.addRow(tt("Bitrate"), bitrate_row)
         self.limits = QLabel()  # what the service takes at most (shown with or without Expert settings)
         form.addRow("", self.limits)
+        # Ignore the place's limits: an Expert setting (V1; shown anyway while it's on)
+        self.ignore_recommendations = Switch()
+        self.ignore_recommendations.toggled.connect(self._edited)
+        self.ignore_label = QLabel(tr("Ignore the service's limits"))
+        self.ignore_label.setStyleSheet("font-weight: 600;")
+        self._extras_section = QWidget()
+        il = QHBoxLayout(self._extras_section)
+        il.setContentsMargins(0, 0, 0, 0)
+        il.setSpacing(10)
+        il.addWidget(self.ignore_label)
+        il.addWidget(self.ignore_recommendations)
+        il.addStretch(1)
+        form.addRow("", self._extras_section)
         form.addRow("", self.video_note)
         self.video_box = video
         groups.addWidget(video)
@@ -462,7 +590,7 @@ class StreamPage(QWidget):
 
         yield
         # Twitch Enhanced Broadcasting: Twitch picks several qualities for this PC, all sent at once.
-        self.enhanced_box, form = _section(tt("Twitch Enhanced Broadcasting"))
+        self.enhanced_box, form = _section(tt("Enhanced Broadcasting"))
         intro = QLabel(
             tr("Twitch picks your stream qualities, and can take a vertical version too. "
             "Turning this on sends Twitch details about your PC and software. "
@@ -470,18 +598,43 @@ class StreamPage(QWidget):
         )
         intro.setWordWrap(True)
         intro.setOpenExternalLinks(True)
+        intro.setObjectName("streamMuted")
         form.addRow(intro)
-        self.enhanced = QCheckBox(tt("Enable Enhanced Broadcasting"))
+        self.enhanced = Switch()  # V1: the card's own switch, in its title row
+        self.enhanced.setAccessibleName(tr("Enable Enhanced Broadcasting"))
+        self.enhanced.setToolTip(tr("Enable Enhanced Broadcasting"))
         self.enhanced.toggled.connect(self._edited)
-        form.addRow("", self.enhanced)
+        self.enhanced_box.layout().itemAt(0).layout().addWidget(self.enhanced)
+        # Let Twitch choose (V1 gear v6): one switch for what were two Auto ticks. The ticks stay, unseen, so a
+        # place saved with only one of them on loads as it was (the switch then shows off).
         self.enhanced_kbps_auto, self.enhanced_kbps = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_kbps.setRange(0, 100000)
         self.enhanced_kbps.setSingleStep(500)
         self.enhanced_kbps.setSuffix(" Kbps")
-        form.addRow(tt("Max bandwidth"), self._auto_row(self.enhanced_kbps_auto, self.enhanced_kbps, 8000))
         self.enhanced_tracks_auto, self.enhanced_tracks = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_tracks.setRange(0, 5)
-        form.addRow(tt("Max tracks"), self._auto_row(self.enhanced_tracks_auto, self.enhanced_tracks, 3))
+        self.let_twitch = Switch()
+        self.let_twitch.setAccessibleName(tr("Let Twitch choose"))
+        self.let_twitch.setToolTip(tr("Twitch picks the bandwidth and how many qualities to send"))
+        self.let_twitch.toggled.connect(self._let_twitch)
+        let_row = QWidget()  # the words and the switch on one line, across the card (as the mockup)
+        ll = QHBoxLayout(let_row)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(10)
+        let_label = QLabel(tt("Let Twitch choose"))
+        let_label.setStyleSheet("font-weight: 600;")
+        ll.addWidget(let_label)
+        ll.addWidget(self.let_twitch)
+        ll.addStretch(1)
+        form.addRow(let_row)
+        form.addRow(tt("Bandwidth"), self._auto_row(self.enhanced_kbps_auto, self.enhanced_kbps, 8000))
+        self._tracks_row = self._auto_row(self.enhanced_tracks_auto, self.enhanced_tracks, 3)
+        self._tracks_row.setParent(self.enhanced_box)  # the number behind Qualities: kept, never shown
+        self._tracks_row.hide()
+        self.qualities = Segment([(n, str(n)) for n in range(1, 6)], self._pick_qualities, fill=True)
+        self.qualities.setToolTip(tr("How many qualities Twitch gets at most"))
+        self.enhanced_tracks.valueChanged.connect(lambda n: self.qualities.pick(n or None))
+        form.addRow(tt("Qualities"), self.qualities)
         self.extra_canvas = QComboBox()
         self.extra_canvas.addItem(tr("None"), "")
         for canvas in collection.canvases:
@@ -490,7 +643,7 @@ class StreamPage(QWidget):
         self.extra_canvas.currentIndexChanged.connect(self._edited)
         self.size.currentIndexChanged.connect(self._name_extra_canvas)
         self.canvas.currentIndexChanged.connect(self._name_extra_canvas)
-        form.addRow(tt("Additional canvas"), self.extra_canvas)
+        form.addRow(tt("Extra canvas"), self.extra_canvas)
         # Twitch's vertical (dual format): hidden when it's switched off (SPRIGCAST_TWITCH_VERTICAL=0).
         from sprigcast.output.enhanced import vertical_allowed
 
@@ -503,19 +656,15 @@ class StreamPage(QWidget):
         form.addRow("", self.enhanced_note)
         groups.addWidget(self.enhanced_box)
 
-        # Advanced options.
-        advanced, form = _section(tt("Extras"))
-        self.ignore_recommendations = QCheckBox(tt("Ignore streaming service setting recommendations"))
-        self.ignore_recommendations.toggled.connect(self._edited)
-        form.addRow("", self.ignore_recommendations)
-        note = QLabel(tr("Keys are saved in Windows Credential Manager, never in the scenes file."))
-        note.setWordWrap(True)
-        note.setObjectName("streamMuted")
-        form.addRow("", note)
-        groups.addWidget(advanced)
-        self._extras_section = advanced
+        # (V1: no Extras card. Ignore limits sits in Picture, an Expert setting; keys are kept in the system's
+        # credential store, never in the scenes file.)
+        self.key.setToolTip(tr("Kept in your system's credential store, never in the scenes file."))
 
         yield
+        foot = QHBoxLayout()
+        foot.addWidget(self.remove_button)
+        foot.addStretch(1)
+        groups.addLayout(foot)
         groups.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -551,12 +700,16 @@ class StreamPage(QWidget):
             self._show_service(output)
 
     def _auto_row(self, auto: QCheckBox, spin: QSpinBox, start: int) -> QWidget:
-        """An "Auto" tick beside a number box, like OBS: ticked means 0 (let Twitch decide)."""
+        """A number box with an unseen "Auto" tick behind it (ticked means 0: let Twitch decide), set by the one Let
+        Twitch choose switch (V1)."""
         row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(auto)
+        auto.setParent(row)
+        auto.hide()
         layout.addWidget(spin, 1)
+        layout.addStretch(1)
+        spin.setMinimumWidth(130)
         spin.setSpecialValueText(tr("Set by Twitch"))  # 0 is Auto: never "0 Kbps" in the box
 
         def toggled(on: bool) -> None:
@@ -570,6 +723,18 @@ class StreamPage(QWidget):
         auto.toggled.connect(self._edited)
         spin.valueChanged.connect(self._edited)
         return row
+
+    def _let_twitch(self, on: bool) -> None:
+        """Let Twitch choose: both Auto ticks at once (the bandwidth and how many qualities)."""
+        if self._loading:
+            return
+        for auto in (self.enhanced_kbps_auto, self.enhanced_tracks_auto):
+            auto.setChecked(on)
+
+    def _pick_qualities(self, n: int) -> None:
+        if self.enhanced_tracks_auto.isChecked():
+            self.enhanced_tracks_auto.setChecked(False)  # picking a number is choosing yourself
+        self.enhanced_tracks.setValue(n)
 
     # List ------------------------------------------------------------------------
 
@@ -685,6 +850,7 @@ class StreamPage(QWidget):
         self.enabled.setChecked(output.enabled)
         if output.id in self._unpicked:
             self.hero.setText(tr(NEW_PLACE))
+            self.hero_logo.clear()
             self.service.setCurrentIndex(0)
             self.key.setText("")
             self._show_unpicked(True)
@@ -695,6 +861,7 @@ class StreamPage(QWidget):
         self.service.setCurrentIndex(self._service_row(output.service or "custom"))
         self._service_was = self.service.currentIndex()
         self.canvas.setCurrentIndex(max(0, self.canvas.findData(output.canvas)))
+        self.canvas_seg.pick(self.canvas.currentData())
         self._fill_size_and_fps(output.size, output.fps)
         self.bitrate.setValue(output.bitrate_kbps)
         self.bandwidth_test.setChecked(output.bandwidth_test)
@@ -706,6 +873,8 @@ class StreamPage(QWidget):
             auto.setChecked(not value)
             spin.setValue(value)
             spin.setEnabled(bool(value))
+        self.let_twitch.setChecked(not output.enhanced_max_kbps and not output.enhanced_max_tracks)
+        self.qualities.pick(output.enhanced_max_tracks or None)
         self.ignore_recommendations.setChecked(output.ignore_recommendations)
         self.auto_bitrate.setChecked(output.auto_bitrate)
         self.key.setText(self._key_text(output))
@@ -765,12 +934,22 @@ class StreamPage(QWidget):
         self.twitch_row.setVisible(is_twitch)
         self.account_label.setVisible(is_twitch)
         self.enhanced_box.setVisible(is_twitch and systems.has("enhanced_broadcasting"))  # Twitch: Windows + NVIDIA
-        for widget in (self.enhanced_kbps_auto, self.enhanced_tracks_auto, self.extra_canvas, self.enhanced_note):
+        for widget in (self.enhanced_kbps_auto, self.enhanced_tracks_auto, self.extra_canvas, self.enhanced_note,
+                       self.let_twitch):
             widget.setEnabled(output.enhanced)
         self.enhanced_kbps.setEnabled(output.enhanced and bool(output.enhanced_max_kbps))
         self.enhanced_tracks.setEnabled(output.enhanced and bool(output.enhanced_max_tracks))
+        self.qualities.setEnabled(output.enhanced)  # a number picked while Twitch chooses: choosing yourself
+        self.qualities.dim(not output.enhanced_max_tracks)
+        self.let_twitch.blockSignals(True)
+        self.let_twitch.setChecked(not output.enhanced_max_kbps and not output.enhanced_max_tracks)
+        self.let_twitch.blockSignals(False)
+        self.ignore_label.setText(tr("Ignore {service}'s limits", service=service.label))
+        self.hero_logo.setPixmap(platform_logos.tile(output.service or "custom", 28,
+                                                     "RT" if (output.service or "custom") == "custom" else service.label[:2],
+                                                     ratio=max(2.0, self.devicePixelRatioF())))
         account = self._twitch_account() if is_twitch else None
-        self.use_account.setVisible(is_twitch and account is not None)
+        self._account_form.setRowVisible(self.use_account, is_twitch and account is not None)
         # With the key fetched from the account there is nothing to paste, as in OBS.
         hide_key = is_twitch and account is not None and output.twitch_account
         self.key_row.setVisible(not hide_key)
@@ -794,7 +973,10 @@ class StreamPage(QWidget):
         if not can_sign_in or output.id != self._error_for:
             self.signin_error.hide()
         if is_twitch:
-            self.twitch_label.setText((tr("Connected as {account}", account=account) if account else tr("Not connected")))
+            # V1: a green dot and the account, or "Not connected"
+            self.twitch_label.setText(f'<span style="color:{theme.ACCENT}">●</span>&nbsp; <b>{html.escape(account)}</b>'
+                                      if account else tr("Not connected"))
+            self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
             self.twitch_button.setText(tr("Connect Account (recommended)"))
             self.twitch_button.setVisible(not account)
             self.twitch_sign_out.setVisible(bool(account))

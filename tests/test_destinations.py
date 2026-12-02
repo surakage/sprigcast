@@ -472,15 +472,18 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         col.outputs.pop()
         opened.pop()
         w._live_destinations()
-        # Edit works right here: shape, test mode and remove (twice) without opening Settings.
+        # Edit works right here: shape and remove (twice) without opening Settings. V1: no arrows (drag only),
+        # no "All stream settings…", and Twitch's test mode lives in its gear.
         side.manage.click()
-        assert side.editing and side.manage.toolTip() == "Done" and side.manage.property("editing") and side.all_settings.isVisibleTo(side.where_card)
+        assert side.editing and side.manage.toolTip() == "Done" and side.manage.property("editing")
         tools = side.place_tools["tw"]
-        tools["shape"].click()
-        assert col.outputs[0].canvas == "vertical" and side.place_tools["tw"]["shape"].property("shape") == "vertical"
-        side.place_tools["tw"]["test"].click()
-        assert col.outputs[0].bandwidth_test
-        assert "test" not in side.place_tools["tt"]  # TikTok has no test mode
+        assert set(tools) == {"horizontal", "vertical", "settings", "remove"}
+        assert tools["horizontal"].isChecked() and not tools["vertical"].isChecked()
+        tools["horizontal"].click()  # the shown shape: nothing changes, it stays picked
+        assert col.outputs[0].canvas == "horizontal" and side.place_tools["tw"]["horizontal"].isChecked()
+        tools["vertical"].click()
+        assert col.outputs[0].canvas == "vertical" and side.place_tools["tw"]["vertical"].isChecked()
+        assert not side.place_tools["tw"]["horizontal"].isChecked()
         removed_keys = []
         monkeypatch.setattr("sprigcast.app.main_window.set_key", lambda ref, key: removed_keys.append(ref))
         remove = side.place_tools[col.outputs[2].id]["remove"]
@@ -885,10 +888,9 @@ def test_places_move_up_down_and_by_dragging_and_keep_their_order(app, tmp_path,
         assert ids() == ["yt2", "yt", "tw"]
         assert [o.id for o in SceneCollection.load(tmp_path / "scenes.json").outputs if o.type == "stream"] \
             == ["yt2", "yt", "tw"]  # saved
-        side.set_editing(True)
-        assert not side.place_tools["yt2"]["up"].isEnabled() and side.place_tools["yt2"]["down"].isEnabled()
-        assert side.place_tools["tw"]["up"].isEnabled() and not side.place_tools["tw"]["down"].isEnabled()
-        side.place_tools["tw"]["up"].click()
+        side.set_editing(True)  # V1: drag only, no arrows in Edit
+        assert "up" not in side.place_tools["tw"] and "down" not in side.place_tools["tw"]
+        side.move_place("tw", 1)
         assert ids() == ["yt2", "tw", "yt"]
     finally:
         w.close()

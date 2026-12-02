@@ -79,7 +79,7 @@ def test_twitch_account_row(fake_keyring, monkeypatch):
     assert not d.use_account.isVisibleTo(d)
     monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "surakage")
     d._show_service(d.outputs[0])
-    assert d.twitch_label.text() == "Connected as surakage" and d.use_account.isVisibleTo(d)
+    assert d.twitch_label.toolTip() == "Connected as surakage" and "surakage" in d.twitch_label.text() and d.use_account.isVisibleTo(d)
     d.use_account.setChecked(True)
     assert d.outputs[0].twitch_account
     assert not d.key_row.isVisibleTo(d)  # the key comes from the account, nothing to paste
@@ -350,7 +350,7 @@ def test_a_login_never_recorded_is_looked_up_off_the_window_thread_and_filled_in
         app.processEvents()
         time.sleep(0.01)
     assert asked_on == [False] and "surakage" in recorded
-    assert d.twitch_label.text() == "Connected as surakage" and d.use_account.isVisibleTo(d)
+    assert d.twitch_label.toolTip() == "Connected as surakage" and "surakage" in d.twitch_label.text() and d.use_account.isVisibleTo(d)
     assert not d._twitch_poll.isActive()
 
 

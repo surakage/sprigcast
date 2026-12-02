@@ -485,17 +485,15 @@ SWITCH_TIP_LIVE = "Off: end the stream to this place only. On: start it again."
 # + Add: the five everyday places and Custom RTMP; every other place is behind "Show all…" (app/place_picker.py).
 SERVICE_CHOICES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"), ("tiktok", "TikTok"),
                    ("facebook", "Facebook"), ("custom", "Custom RTMP"))
-# Edit mode's tools: every one the same 30 x 28 rounded button with one icon, evenly spaced.
-TOOL_STYLE = theme.button_style(9, "0px", extra="min-width: 30px; max-width: 30px; min-height: 26px; max-height: 26px;")
+# V1 Edit: tools sit bare inside a dark rounded group; the picked shape is the selected colour.
+SEG_TOOL_STYLE = (
+    "QPushButton { background: transparent; border: none; border-radius: 9px; padding: 0;"
+    " min-width: 30px; max-width: 30px; min-height: 26px; max-height: 26px; }"
+    f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
+    f"QPushButton:checked {{ background: {theme.SELECT_BG}; }}"
+    f"QPushButton:focus {{ border: 1px solid {theme.ACCENT}; }}")
 SURE_STYLE = theme.button_style(9, "0px 10px", extra="min-height: 26px; max-height: 26px; font-size: 11px;") + (
     f"QPushButton {{ background: {theme.BAD}; color: #ffffff; border-color: {theme.BAD}; }}")
-
-
-def tool_icon(name: str) -> QIcon:
-    """An Edit tool's icon, faint when the tool can't be used (Move up on the first place)."""
-    made = QIcon(icons.icon(name, theme.TEXT, 16))
-    made.addPixmap(icons.pixmap(name, theme.EDGE_STRONG, 16), QIcon.Mode.Disabled)
-    return made
 
 
 def side_card() -> QFrame:
@@ -870,12 +868,7 @@ class LiveSide(QWidget):
         self.places.setSpacing(8)
         self.places_scroll = FitScroll(places_box, cap=PLACES_HEIGHT)
         where.addWidget(self.places_scroll)
-        self.all_settings = QPushButton(tt("All stream settings…"))
-        self.all_settings.setStyleSheet(theme.LINK_STYLE)
-        self.all_settings.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.all_settings.clicked.connect(lambda: on_destination(None))
-        self.all_settings.setVisible(False)
-        where.addWidget(self.all_settings, 0, Qt.AlignmentFlag.AlignLeft)
+        # (V1: no "All stream settings…" link in Edit: each place's gear and Settings → Stream reach everything)
         self.on_health: Callable[[], None] = lambda: None  # the Garden check opens the last stream's health
         where.addStretch(1)
         # How the last stream went, under the places: a click opens Stream health.
@@ -1043,10 +1036,10 @@ class LiveSide(QWidget):
         self.add_menu.create()
 
     def set_editing(self, on: bool) -> None:
-        """Edit mode: each place gets Remove, its shape and (Twitch) test mode, without leaving Live."""
+        """Edit mode (V1): each place on its own raised card with a drag handle, its shape (Horizontal | Vertical),
+        its gear and Remove, without leaving Live. Order by dragging; Twitch's test mode is in its gear."""
         self.editing = on and not self.is_live
         theme.edit_icon(self.manage, self.editing)
-        self.all_settings.setVisible(self.editing)
         self.show_destinations(self._places, self._levels)
 
     def show_destinations(self, places: list[Destination], levels: dict[str, str]) -> None:
@@ -1106,14 +1099,8 @@ class LiveSide(QWidget):
                 note.setText(text)
             tools = self.place_tools.get(place.id)
             if tools:
-                tall = place.canvas == "vertical"
-                tools["shape"].setIcon(tool_icon("portrait" if tall else "landscape"))
-                tools["shape"].setToolTip(("Vertical" if tall else "Horizontal") + " canvas: click to swap")
-                tools["shape"].setProperty("shape", "vertical" if tall else "horizontal")
-                if "test" in tools:
-                    tools["test"].blockSignals(True)
-                    tools["test"].setChecked(bool(place.test))
-                    tools["test"].blockSignals(False)
+                for shape in ("horizontal", "vertical"):
+                    tools[shape].setChecked(place.canvas == shape)
 
     def _place_row(self, place: Destination) -> QWidget:
         if not self.editing:
@@ -1126,12 +1113,24 @@ class LiveSide(QWidget):
             box.clicked.connect(lambda _=False, pid=place.id: self.on_destination(pid))
         else:
             box = _PlaceBox()
+            box.setObjectName("placeEdit")  # Edit: each place on its own raised card
+            box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            box.setStyleSheet(f"#placeEdit {{ background: {theme.RAISED}; border: 1px solid {theme.CARD_EDGE};"
+                              " border-radius: 14px; }")
+            box.setCursor(Qt.CursorShape.OpenHandCursor)
+            box.setToolTip(tr("Drag to reorder"))
         box.owner = self  # a press and a pull starts dragging it (_PlaceDrag)
         outer = QVBoxLayout(box)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(6)
+        outer.setContentsMargins(*((10, 10, 12, 10) if self.editing else (0, 0, 0, 0)))
+        outer.setSpacing(10 if self.editing else 6)
         line = QHBoxLayout()
-        line.setSpacing(12)
+        line.setSpacing(10 if self.editing else 12)
+        if self.editing:
+            grip = QLabel()
+            grip.setPixmap(icons.pixmap("grip", theme.MUTED, 16, max(2.0, self.devicePixelRatioF())))
+            grip.setStyleSheet("background: transparent;")
+            grip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            line.addWidget(grip)
         tile = QLabel()
         tile.setFixedSize(32, 32)
         tile.setPixmap(platform_logos.tile(place.service, 32, place.name[:2], theme.RAISED_HOVER, theme.TEXT,
@@ -1164,36 +1163,44 @@ class LiveSide(QWidget):
         box.setProperty("place_id", place.id)
         if self.editing:
             tools_row = QHBoxLayout()
-            tools_row.setContentsMargins(44, 0, 0, 2)  # under the name, so the tools read as this place's
+            tools_row.setContentsMargins(26, 0, 0, 0)  # under the logo, so the tools read as this place's
             tools_row.setSpacing(6)
             tools: dict[str, QPushButton] = {}
 
-            def tool(key: str, icon_name: str, tip: str) -> QPushButton:
+            def group() -> QHBoxLayout:
+                frame = QFrame()
+                frame.setObjectName("placeTools")
+                frame.setStyleSheet(f"#placeTools {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
+                                    " border-radius: 11px; }")
+                row = QHBoxLayout(frame)
+                row.setContentsMargins(2, 2, 2, 2)
+                row.setSpacing(2)
+                tools_row.addWidget(frame)
+                return row
+
+            def tool(row: QHBoxLayout, key: str, icon_name: str, tip: str, colour: str = theme.TEXT) -> QPushButton:
                 b = QPushButton()
-                b.setStyleSheet(TOOL_STYLE)
+                b.setStyleSheet(SEG_TOOL_STYLE)
                 b.setCursor(Qt.CursorShape.PointingHandCursor)
                 b.setToolTip(tr(tip))
-                b.setIcon(tool_icon(icon_name))
+                b.setAccessibleName(tr(tip))
+                b.setIcon(icons.icon(icon_name, colour, 16))
                 b.setIconSize(QSize(16, 16))
                 tools[key] = b
-                tools_row.addWidget(b)
+                row.addWidget(b)
                 return b
 
-            tool("shape", "landscape", "").clicked.connect(lambda _=False, pid=place.id: self.on_place(pid, "shape"))
-            if place.test is not None:
-                test = tool("test", "upload", "Bandwidth test: send to Twitch without going live")
-                test.setCheckable(True)
-                test.toggled.connect(lambda _on, pid=place.id: self.on_place(pid, "test"))
-            order = [p.id for p in self._places]
-            at = order.index(place.id) if place.id in order else 0
-            for key, icon_name, tip, step in (("up", "chevron-up", "Move up", -1), ("down", "chevron-down", "Move down", 1)):
-                move = tool(key, icon_name, tip)
-                move.setEnabled(0 <= at + step < len(order))
-                move.clicked.connect(lambda _=False, pid=place.id, k=key: self.on_place(pid, k))
+            shapes = group()
+            for shape, icon_name in (("horizontal", "landscape"), ("vertical", "portrait")):
+                b = tool(shapes, shape, icon_name, shape.capitalize())
+                b.setCheckable(True)
+                b.setChecked(place.canvas == shape)
+                b.clicked.connect(lambda _=False, pid=place.id, s=shape: self._pick_shape(pid, s))
             tools_row.addStretch(1)
-            tool("settings", "gear", "Key, bitrate and everything else").clicked.connect(
+            ends = group()
+            tool(ends, "settings", "gear", "Key, bitrate and everything else").clicked.connect(
                 lambda _=False, pid=place.id: self.on_destination(pid))
-            remove = tool("remove", "trash", "Remove this place")
+            remove = tool(ends, "remove", "trash", "Remove this place", theme.BAD)
             remove.clicked.connect(lambda _=False, pid=place.id, b=remove: self._remove_clicked(pid, b))
             outer.addLayout(tools_row)
             self.place_tools[place.id] = tools
@@ -1277,6 +1284,14 @@ class LiveSide(QWidget):
         to = index - 1 if index > at else index
         if to != at:
             self.on_place(place_id, f"to:{to}")
+
+    def _pick_shape(self, place_id: str, shape: str) -> None:
+        """Horizontal | Vertical: picking the other one swaps the place's canvas; the shown one stays picked."""
+        place = next((p for p in self._places if p.id == place_id), None)
+        if place is not None and place.canvas != shape:
+            self.on_place(place_id, "shape")
+        else:
+            self.place_tools.get(place_id, {}).get(shape) and self.place_tools[place_id][shape].setChecked(True)
 
     def _remove_clicked(self, place_id: str, button: QPushButton) -> None:
         """First click asks (the bin turns red: "Remove?"), the second removes."""
