@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import BOX_HEIGHT, PRIMARY_PILL, CardDialog
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 # Brand words dropped from device names: the thing you plugged in matters, not who made it.
 BRANDS = {"elgato", "logitech", "razer", "microsoft", "avermedia", "insta360", "obsbot", "anker", "creative",
@@ -188,11 +188,11 @@ class NameDialog(CardDialog):
         root.addWidget(self.edit)
         row = QHBoxLayout()
         row.setSpacing(8)
-        keep = QPushButton(tr("Keep full name"))
+        keep = QPushButton(tt("Keep full name"))
         keep.setStyleSheet(theme.button_style(17, "9px 18px"))
         keep.setAutoDefault(False)
         keep.clicked.connect(self._keep)
-        use = QPushButton(tr("Use this name"))
+        use = QPushButton(tt("Use this name"))
         use.setStyleSheet(PRIMARY_PILL)
         use.setDefault(True)
         use.clicked.connect(self.accept)

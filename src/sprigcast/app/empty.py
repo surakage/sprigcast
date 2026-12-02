@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWi
 
 from sprigcast.app import theme
 from sprigcast.app.open_folder import open_folder
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 ART_FOLDER = Path(__file__).with_name("art")
 _pictures: dict[str, QPixmap] = {}
@@ -188,7 +188,7 @@ class EmptyState(QWidget):
         col.addWidget(self.label)
         self.button = None
         if action and on_action is not None:
-            self.button = QPushButton(tr(action))
+            self.button = QPushButton(tt(action))
             self.button.setStyleSheet(theme.LINK_STYLE)
             self.button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.button.clicked.connect(on_action)

@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, theme
 from sprigcast.app.terms import PARTS, cap
 from sprigcast.core.scene import SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 BUTTON_HEIGHT = 30
 BUTTON_WIDTH = (96, 190)  # each button fits its name between these, then wraps onto the next line
@@ -441,12 +441,12 @@ class LivePanel(QWidget):
         top.addWidget(title)
         top.addStretch(1)
         # How blooms change: a pill with the transition's name; the window fills its menu.
-        self.transition_chip = QPushButton(tr("Fade"))
+        self.transition_chip = QPushButton(tt("Fade"))
         self.transition_chip.setToolTip(tr("How blooms change on air"))
         self.transition_chip.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.transition_chip.setCursor(Qt.CursorShape.PointingHandCursor)
         top.addWidget(self.transition_chip)
-        self.edit_button = QPushButton(tr("Edit"))
+        self.edit_button = QPushButton(tt("Edit"))
         self.edit_button.setStyleSheet(theme.LINK_STYLE)
         self.edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.edit_button.setToolTip(tr("Drag blooms to change their order"))

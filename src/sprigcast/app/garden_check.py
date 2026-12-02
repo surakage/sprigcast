@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD, "idle": theme.MUTED}
 MOODS = {  # level -> (the line under the title, the sloth picture)
@@ -154,7 +154,7 @@ class GardenCheckPage(QWidget):
         head.addWidget(self.sloth)
         words = QVBoxLayout()
         words.setSpacing(2)
-        title = QLabel(tr("Garden check"), self)
+        title = QLabel(tt("Garden check"), self)
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 22px; font-weight: 700; background: transparent;")
         self.mood = QLabel("", self)
         self.mood.setObjectName("gardenMood")
@@ -213,19 +213,19 @@ class GardenCheckPage(QWidget):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.history = QPushButton(tr("Last streams"), self)
+        self.history = QPushButton(tt("Last streams"), self)
         self.history.setStyleSheet(theme.LINK_STYLE)
         self.history.setCursor(Qt.CursorShape.PointingHandCursor)
         self.history.setToolTip(tr("Dropped frames, reconnects, peak memory and hitches from your last few streams"))
         self.history.clicked.connect(lambda: self.show_view("health" if self.stack.currentIndex() == 0 else "now"))
         buttons.addWidget(self.history)
         buttons.addStretch(1)
-        self.again = QPushButton(tr("Check again"), self)
+        self.again = QPushButton(tt("Check again"), self)
         self.again.setStyleSheet(theme.PILL_STYLE)
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.again.clicked.connect(self.refresh)
         buttons.addWidget(self.again)
-        self.done = QPushButton(tr("Done"), self)
+        self.done = QPushButton(tt("Done"), self)
         self.done.setStyleSheet(theme.PRIMARY_STYLE)
         self.done.setCursor(Qt.CursorShape.PointingHandCursor)
         buttons.addWidget(self.done)
@@ -377,7 +377,7 @@ class GardenCheckPage(QWidget):
             what.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
             same = QLabel(tr("Same page as {original}", original=original), row)
             same.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
-            button = QPushButton(tr("Share"), row)
+            button = QPushButton(tt("Share"), row)
             button.setStyleSheet(theme.SMALL_PILL_STYLE)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAccessibleName(tr("Share {name}", name=name))
@@ -460,7 +460,7 @@ class GardenCheckPage(QWidget):
         self.overload_text.setWordWrap(True)
         self.overload_text.setStyleSheet(f"color: {theme.WARN}; font-weight: 600; background: transparent;")
         line.addWidget(self.overload_text, 1)
-        self.lighter = QPushButton(tr("Make it lighter"), bar)
+        self.lighter = QPushButton(tt("Make it lighter"), bar)
         self.lighter.setStyleSheet(theme.PILL_STYLE)
         self.lighter.setCursor(Qt.CursorShape.PointingHandCursor)
         self.lighter.setToolTip(tr("A faster encoder preset, with no look-ahead or B-frames"))
@@ -575,14 +575,14 @@ def garden_check_popup(snapshot: Callable[[], GardenSnapshot], records: list, pa
     """The pop-up, refreshed once a second while it's open. `view`: "now" or "health" (the last streams)."""
     from sprigcast.app.transitions_panel import PopUp
 
-    pop = PopUp(tr("Garden check"), parent, bare=True)  # the page has its own title (with the sloth) and buttons
+    pop = PopUp(tt("Garden check"), parent, bare=True)  # the page has its own title (with the sloth) and buttons
     # Filled a tick after it's put in the pop-up: its rows made in the same go as the pop-up were 75-101 ms of the
     # open on the PC while live (2026-11-18), and the pop-up's style reached every row as it was put in.
     # Made as the stack's child from the start: made on its own and put in after, Qt went through every tile and
     # label again to hand them the pop-up's look (62 ms in add_tab on the PC while live, 2026-11-19).
     pop.garden = GardenCheckPage(snapshot, records, open_logs, make_lighter=make_lighter, fill=False,
                                  parent=pop.stack, copies=copies, share=share)
-    pop.add_tab("garden", tr("Garden check"), pop.garden)
+    pop.add_tab("garden", tt("Garden check"), pop.garden)
     pop.show_tab("garden")
     pop.garden.done.clicked.connect(pop.accept)
     pop.garden.close_button.clicked.connect(pop.accept)

@@ -37,6 +37,7 @@ ACCENT_HOVER = "#6be3a3"
 ACCENT_TEXT = "#07130d"  # text on an ACCENT fill
 SELECT_BG = "#214030"  # ACCENT at 13% over PANEL
 SELECT_TEXT = "#bff3d6"
+SELECT_EDGE = "#4fd88f"  # the edge a picked choice wears (the accent in dark; a deeper green in light)
 LIVE = "#f0477f"  # on air and recording only
 LIVE_HOVER = "#f4699a"
 LIVE_EDGE = "#c2305f"
@@ -77,7 +78,7 @@ PRESET_COLORS: dict[str, dict[str, str]] = {
     "default": {},
     "colorblind": {
         "ACCENT": "#56b4e9", "ACCENT_HOVER": "#7cc6ef", "ACCENT_TEXT": "#06121a", "SELECT_BG": "#17303f",
-        "SELECT_TEXT": "#c4e4f7", "WARN": "#f0e442", "BAD": "#e8743b", "INFO": "#c9a7ff",
+        "SELECT_TEXT": "#c4e4f7", "SELECT_EDGE": "#56b4e9", "WARN": "#f0e442", "BAD": "#e8743b", "INFO": "#c9a7ff",
     },
     "contrast": {
         "BG": "#060908", "TEXT": "#ffffff", "TEXT_BRIGHT": "#ffffff", "MUTED": "#b4c2ba", "EDGE": "#3b4b43",
@@ -264,12 +265,22 @@ LIGHT_SURFACES = {"BG": 0.875, "CHROME": 0.93, "PANEL": 0.975, "CARD": 0.945, "R
                   "CARD_EDGE": 0.70, "SECTION_EDGE": 0.72, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
 
 
+# Light highlight (user 2026-12-02, Version 1 look): a picked segment, tab, menu row or list row was too pale and
+# blended into the white. In light these are set by lightness and saturation, each theme's own hue kept (Night
+# Canopy: fill #aedcc2, text #0a3d22, edge #4f9e74). Dark is unchanged.
+LIGHT_PICKED = {"SELECT_BG": (0.773, 0.40), "SELECT_TEXT": (0.139, 0.72), "SELECT_EDGE": (0.465, 0.33)}
+
+
 def in_light(name: str, color: str) -> str:
     """A dark theme's color, by name, as the light mode draws it."""
     import colorsys
 
     if name in LIGHT_KEEPS:
         return color
+    if name in LIGHT_PICKED and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
+        hue = colorsys.rgb_to_hls(*_rgb(color))[0]
+        light, sat = LIGHT_PICKED[name]
+        return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
     if name in LIGHT_SURFACES and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
         hue, _light, sat = colorsys.rgb_to_hls(*_rgb(color))
         return "#%02x%02x%02x" % tuple(round(c * 255) for c in
@@ -343,9 +354,15 @@ def deepened(color: str, on: str, least: float) -> str:
 
 
 _INKS: dict[tuple[str, str, float], str] = {}
+# Light reads (user rule 2026-12-02, Version 1 look): in a light theme every fixed color (chat names, sound types,
+# leaf kinds, icon tiles, status dots) gets a darker twin of its own hue, deep enough to read on the pale background.
+# Dark themes keep the color as it is. Official platform logos are never changed.
+INK_TEXT = 4.5  # colored text and icons
+INK_DOT = 4.0  # small dots (a sound type's, a folder's)
+INK_TILE = 3.2  # a colored tile under a white icon: the tile is deepened until the white reads on it
 
 
-def ink_on(color: str, on: str, least: float = 3.0) -> str:
+def ink_on(color: str, on: str, least: float = INK_TEXT) -> str:
     """A fixed color (a leaf kind's, a sound type's, a folder's) as it is drawn on `on` in this run: itself in a
     dark theme; in a light one deep enough to read there, hue kept. Worked out once per pair."""
     if mode_in_use != "light":
@@ -354,6 +371,12 @@ def ink_on(color: str, on: str, least: float = 3.0) -> str:
     if key not in _INKS:
         _INKS[key] = deepened(color, on, least)
     return _INKS[key]
+
+
+def tile_for_white(color: str) -> str:
+    """A colored tile that holds a white icon, as it is drawn in this run: itself in a dark theme; in a light one deep
+    enough for the white icon to read (INK_TILE)."""
+    return ink_on(color, "#ffffff", INK_TILE)
 
 
 def readable_in_light(colors: dict[str, str]) -> dict[str, str]:
@@ -430,7 +453,7 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
         f" border-top-color: {BUTTON_TOP}; border-radius: {radius}px; padding: {padding}; font-weight: 600; {extra} }}"
         f"{sel(':hover')} {{ background: {BUTTON_HOVER}; border-color: {BUTTON_EDGE_HOVER}; }}"
         f"{sel(':pressed')} {{ background: {BUTTON_PRESSED}; border-color: {BUTTON_EDGE}; }}"
-        f"{sel(':checked')} {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {ACCENT}; }}"
+        f"{sel(':checked')} {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"
         f"{sel(':disabled')} {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
         + "".join(f"{x}::menu-indicator {{ width: 0; image: none; }}" for x in parts)
     )
@@ -518,7 +541,7 @@ STAGE_EMPTY = _themed("STAGE_EMPTY", "#1d3428")  # a bloom tile before it has a 
 LIVE_TEXT = "#ff8fb4"  # pink text on dark, for the on-air clock
 PILL_STYLE = button_style(19, "10px 14px")
 SMALL_PILL_STYLE = button_style(13, "6px 13px", "QPushButton, QToolButton")  # chips and small tools
-PILL_SELECTED_STYLE = PILL_STYLE + f"QPushButton {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {ACCENT}; }}"
+PILL_SELECTED_STYLE = PILL_STYLE + f"QPushButton {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"
 PILL_ON_AIR_STYLE = PILL_STYLE + f"QPushButton {{ background: {LIVE}; color: #ffffff; border-color: {LIVE_EDGE}; }}" \
     f"QPushButton:hover {{ background: {LIVE_HOVER}; border-color: {LIVE_HOVER}; }}"
 BIG_GO_STYLE = (
@@ -578,7 +601,7 @@ QPushButton {{
 }}
 QPushButton:hover {{ background: {BUTTON_HOVER}; border-color: {BUTTON_EDGE_HOVER}; }}
 QPushButton:pressed {{ background: {BUTTON_PRESSED}; border-color: {BUTTON_EDGE}; padding-top: 7px; padding-bottom: 5px; }}
-QPushButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {ACCENT}; }}
+QPushButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}
 QPushButton:default {{ background: {ACCENT}; color: {ACCENT_TEXT}; border-color: {ACCENT}; font-weight: 600; }}
 QPushButton:default:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}
 QPushButton:disabled {{ color: {MUTED}; background: transparent; border-color: {BUTTON_OFF_EDGE}; }}
@@ -589,7 +612,7 @@ QToolButton[autoRaise="false"] {{
     background: {BUTTON}; border: 1px solid {BUTTON_EDGE}; border-top-color: {BUTTON_TOP}; padding: 3px 10px;
 }}
 QToolButton:pressed {{ background: {PRESSED}; }}
-QToolButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {ACCENT}; }}
+QToolButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}
 QDialog, QMessageBox {{ background: {PANEL}; border: 1px solid {EDGE_STRONG}; }}
 QGroupBox {{
     background: {SECTION}; border: 1px solid {SECTION_EDGE}; border-radius: 18px; margin-top: 0px;

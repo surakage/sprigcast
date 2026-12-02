@@ -80,9 +80,9 @@ def test_the_filter_list_menu_offers_copy_copy_all_and_paste(app, monkeypatch):
     cam = SourceConfig(id="cam", kind="camera", name="Cam", filters=[Filter(id="a", kind="chroma_key", name="Greenscreen")])
     window = FiltersDialog(cam, lambda save=True: None)
     spot = window.list.visualItemRect(window.list.item(0)).center()
-    assert [a.text() for a in window.list_menu(spot).actions()] == ["Copy", "Copy all"]
+    assert [a.text() for a in window.list_menu(spot).actions()] == ["Copy", "Copy All"]
     copy_filters(cam.filters * 2)
-    assert [a.text() for a in window.list_menu(spot).actions()] == ["Copy", "Copy all", "Paste 2 filters"]
+    assert [a.text() for a in window.list_menu(spot).actions()] == ["Copy", "Copy All", "Paste 2 Filters"]
 
 
 def test_the_leaves_menu_copies_a_leafs_filters_onto_another(app, tmp_path, monkeypatch):
@@ -95,11 +95,11 @@ def test_the_leaves_menu_copies_a_leafs_filters_onto_another(app, tmp_path, monk
     try:
         leaves._select(w, "p1", "text-1")
         texts = [a.text() for a in w._source_menu(True).actions()]
-        assert "Copy filters" in texts and "Paste filters" not in texts
+        assert "Copy Filters" in texts and "Paste Filters" not in texts
         w.item_actions["copy_filters"].trigger()
         leaves._select(w, "p1", "cam")
         texts = [a.text() for a in w._source_menu(True).actions()]
-        assert "Copy filters" in texts and "Paste filters" in texts
+        assert "Copy Filters" in texts and "Paste Filters" in texts
         w.item_actions["paste_filters"].trigger()
         assert [f.kind for f in w.collection.source("cam").filters] == ["gain", "color_correction"]
         w.undo()

@@ -57,7 +57,7 @@ def test_the_tour_is_offered_once_and_never_again(window, monkeypatch):
     tour.offer(window)
     tour.offer(window)
     assert asked == [True]
-    assert any(a.text() == "Take the tour with Pip" for m in window.menuBar().actions() if m.menu()
+    assert any(a.text() == "Take the Tour with Pip" for m in window.menuBar().actions() if m.menu()
                for a in m.menu().actions())
 
 

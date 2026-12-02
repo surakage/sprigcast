@@ -94,12 +94,12 @@ def test_send_posts_the_zip_and_returns_the_number(tmp_path):
 def test_crash_card_reads_like_the_mock(app):
     card = problem_report.ReportCard(None, CRASH)
     texts = [w.text() for w in card.findChildren(type(card.send_button))]
-    assert card.windowTitle() == "SprigCast closed unexpectedly"
-    assert "Send report" in texts and "Not now" in texts and "See what's sent" in texts
+    assert card.windowTitle() == "SprigCast Closed Unexpectedly"
+    assert "Send Report" in texts and "Not Now" in texts and "See What's Sent" in texts
     assert card.include.isChecked()
     assert problem_report.crash_line(CRASH).startswith("Access violation in nvcuda64.dll · started ")
     plain = problem_report.ReportCard(None)
-    assert plain.windowTitle() == "Report a problem" and plain.kind() == "problem"
+    assert plain.windowTitle() == "Report a Problem" and plain.kind() == "problem"
 
 
 def _run(app, thread):
@@ -118,7 +118,7 @@ def test_send_report_from_the_help_menu_and_fall_back_to_the_desktop(app, logs, 
     w = MainWindow(col, tmp_path / "scenes.json")
     try:
         help_menu = [a.menu() for a in w.menuBar().actions() if a.text() == "&Help"][0]
-        assert "Report a problem…" in [a.text() for a in help_menu.actions()]
+        assert "Report a Problem…" in [a.text() for a in help_menu.actions()]
         sent = []
         card = problem_report.ask(w, sender=lambda path, kind, cause: sent.append((kind, path)) or "SC-ABC234",
                                   show_result=False)

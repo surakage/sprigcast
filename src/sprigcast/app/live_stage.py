@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, platform_logos, theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 SIDE_WIDTH = 360  # Chat beside the canvases, Destinations under it
 BOTTOM_HEIGHT = 300  # the Blooms | Sound | Transitions row under the canvas
@@ -87,7 +87,7 @@ def heading(text: str, size: int = 14) -> QLabel:
 
 
 def pill(text: str, style: str = "") -> QPushButton:
-    button = QPushButton(tr(text))
+    button = QPushButton(tt(text))
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setStyleSheet(style or theme.PILL_STYLE)
     return button
@@ -174,7 +174,7 @@ class BarGroup(QFrame):
             button.setStyleSheet(style + (BAR_TIGHT if tight else ""))
 
     def add(self, text: str, icon_name: str, tip: str, checkable: bool = False) -> QPushButton:
-        button = QPushButton(tr(text))
+        button = QPushButton(tt(text))
         button.setIcon(icons.icon(icon_name, theme.MUTED, 16))
         button.setIconSize(QSize(16, 16))
         style = BAR_BUTTON_STYLE if checkable else BAR_ACTION_STYLE
@@ -285,7 +285,7 @@ class GardenCheck(QPushButton):
         row.setSpacing(8)
         leaf = QLabel()
         leaf.setPixmap(icons.pixmap("leaf", theme.ACCENT, 16))
-        self.title = QLabel(tr("Garden check"))
+        self.title = QLabel(tt("Garden check"))
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         self.numbers = QLabel("")
         self.numbers.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
@@ -727,7 +727,7 @@ class LiveSide(QWidget):
         self.set_clip(False, 30)
         top = self.where_top = QHBoxLayout()
         top.addWidget(heading(tr("Destinations")), 1)
-        self.add_place = QPushButton(tr("+ Add"))
+        self.add_place = QPushButton(tt("+ Add"))
         self.add_place.setStyleSheet(theme.LINK_STYLE)
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
@@ -751,18 +751,18 @@ class LiveSide(QWidget):
 
         from sprigcast.output.stream import SHOW_ALL
 
-        self.show_all_places = self.add_menu.addAction(tr(SHOW_ALL))
+        self.show_all_places = self.add_menu.addAction(tt(SHOW_ALL))
         self.show_all_places.triggered.connect(lambda _=False: show_all())
         self.add_place.clicked.connect(self._show_add_menu)
         QTimer.singleShot(ADD_MENU_READY_MS, self, self._ready_add_menu)  # (once the window has settled)
         top.addWidget(self.add_place)
-        self.details = QPushButton(tr("Details"))
+        self.details = QPushButton(tt("Details"))
         self.details.setStyleSheet(theme.LINK_STYLE)
         self.details.setCursor(Qt.CursorShape.PointingHandCursor)
         self.details.setToolTip(tr("Title, category and tags on Twitch, YouTube and Kick"))
         self.details.clicked.connect(lambda: on_destination("details"))
         top.addWidget(self.details)
-        self.manage = QPushButton(tr("Edit"))
+        self.manage = QPushButton(tt("Edit"))
         self.manage.setStyleSheet(theme.LINK_STYLE)
         self.manage.setCursor(Qt.CursorShape.PointingHandCursor)
         self.manage.setToolTip(tr("Switch places on or off, remove them, or change their shape, right here"))
@@ -784,7 +784,7 @@ class LiveSide(QWidget):
         self.places.setSpacing(8)
         self.places_scroll = FitScroll(places_box, cap=PLACES_HEIGHT)
         where.addWidget(self.places_scroll)
-        self.all_settings = QPushButton(tr("All stream settings…"))
+        self.all_settings = QPushButton(tt("All stream settings…"))
         self.all_settings.setStyleSheet(theme.LINK_STYLE)
         self.all_settings.setCursor(Qt.CursorShape.PointingHandCursor)
         self.all_settings.clicked.connect(lambda: on_destination(None))
@@ -958,7 +958,7 @@ class LiveSide(QWidget):
             self.place_rows, self.place_tools = {}, {}
             self._row_shown: dict[str, tuple] = {}
             if not places:
-                empty = QPushButton(tr("+ Add a place to stream"))
+                empty = QPushButton(tt("+ Add a place to stream"))
                 empty.setStyleSheet(theme.LINK_STYLE)
                 empty.clicked.connect(self._show_add_menu)
                 self.places.addWidget(empty)

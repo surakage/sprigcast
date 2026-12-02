@@ -15,7 +15,7 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 FIELD_H = 36
 
@@ -122,7 +122,7 @@ class Card(QFrame):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 8, 14, 14)
         outer.setSpacing(10)
-        self.header = QPushButton(tr(title))
+        self.header = QPushButton(tt(title))
         self.header.setCursor(Qt.CursorShape.PointingHandCursor)
         self.header.setStyleSheet(
             f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT}; font-weight: 600;"
@@ -188,7 +188,7 @@ class InspectorTabs(QWidget):
         self.stack = QVBoxLayout()
         self.stack.setContentsMargins(0, 0, 0, 0)
         for name in names:
-            button = QPushButton(tr(name))
+            button = QPushButton(tt(name))
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _=False, n=name: self.show_tab(n))

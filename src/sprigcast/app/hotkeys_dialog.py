@@ -21,7 +21,7 @@ from sprigcast.app.card import CardWindow
 from sprigcast.app.hotkeys import sections, taken_by, to_pynput
 from sprigcast.app.live_stage import heading
 from sprigcast.core.scene import SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 KEY_W = 190  # every key box the same width, so the column reads straight down
 
@@ -224,8 +224,8 @@ class HotkeysWindow(CardWindow):
         row = QHBoxLayout()
         row.setSpacing(10)
         row.addStretch(1)
-        self.cancel_button = QPushButton(tr("Cancel"))
-        self.save_button = QPushButton(tr("Save"))
+        self.cancel_button = QPushButton(tt("Cancel"))
+        self.save_button = QPushButton(tt("Save"))
         for button, style, slot in ((self.cancel_button, theme.PILL_STYLE, self.reject),
                                     (self.save_button, SAVE_STYLE, self._save)):
             button.setStyleSheet(style)

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -305,14 +305,14 @@ class _Card(QFrame):
         root.addWidget(self.progress)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.end = QPushButton(tr("End tour"))
+        self.end = QPushButton(tt("End tour"))
         self.end.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
                                f" font-weight: 600; padding: 6px 2px; }} QPushButton:hover {{ color: {theme.TEXT}; }}")
-        self.back = QPushButton(tr("Back"))
-        self.skip = QPushButton(tr("Skip"))
+        self.back = QPushButton(tt("Back"))
+        self.skip = QPushButton(tt("Skip"))
         for quiet in (self.back, self.skip):
             quiet.setStyleSheet(theme.button_style(17, "8px 18px"))
-        self.next = QPushButton(tr("Next"))
+        self.next = QPushButton(tt("Next"))
         self.next.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 8px 22px; }"
                                 f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED};"
                                 f" border: 1px solid {theme.EDGE_STRONG}; }}")

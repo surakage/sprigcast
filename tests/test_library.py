@@ -317,7 +317,7 @@ def test_the_build_canvas_pops_out_and_comes_back(tmp_path, monkeypatch):
 
         w.pop_canvas_button.click()
         assert w.canvas_window is not None and w.pop_canvas_button.isChecked()
-        back = next(b for b in w.canvas_away.findChildren(QPushButton) if b.text() == "Bring it back")
+        back = next(b for b in w.canvas_away.findChildren(QPushButton) if b.text() == "Bring It Back")
         back.click()
         QApplication.processEvents()
         assert w.canvas_window is None and not w.pop_canvas_button.isChecked()
@@ -376,7 +376,7 @@ def test_a_sprig_folder_sorts_a_to_z_or_z_to_a(tmp_path, monkeypatch):
         menu = QMenu()
         w._folder_menu(menu, folder)
         texts = [a.text() for a in menu.actions() if not a.isSeparator()]
-        assert texts.index("Rename…") < texts.index("Sort A–Z") < texts.index("Sort Z–A") < texts.index("Remove folder")
+        assert texts.index("Rename…") < texts.index("Sort A–Z") < texts.index("Sort Z–A") < texts.index("Remove Folder")
 
         def names():
             return [s.name for s in w.collection.scenes if s.folder == folder.id]

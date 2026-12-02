@@ -58,7 +58,7 @@ def test_a_click_stops_the_count_and_it_waits_for_the_answer(caplog):
     def answer_later():
         card = _card()
         texts.extend(label.text() for label in card.findChildren(QLabel))
-        safe = next(b for b in card.findChildren(QPushButton) if b.text() == "Safe mode")
+        safe = next(b for b in card.findChildren(QPushButton) if b.text() == "Safe Mode")
         card._shown_at = 0  # armed (presses in its first moment are ignored)
         safe.click()
 

@@ -51,7 +51,7 @@ from sprigcast.core.gardens import (
     missing_files,
     replace_file,
 )
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 if TYPE_CHECKING:
     from sprigcast.app.main_window import MainWindow
@@ -276,27 +276,27 @@ class GardenControl:
 
             menu.addAction(icons.icon("bolt", theme.ACCENT), tr(SET_UP)).triggered.connect(lambda: self.w.open_optimizer())
             menu.addSeparator()
-        menu.addAction(tr("New…")).triggered.connect(lambda: self._ask_new(kind, copy=False))
-        menu.addAction(tr("Duplicate…")).triggered.connect(lambda: self._ask_new(kind, copy=True))
-        menu.addAction(tr("Rename…")).triggered.connect(lambda: self._ask_rename(kind))
-        remove = menu.addAction(tr("Remove"))
+        menu.addAction(tt("New…")).triggered.connect(lambda: self._ask_new(kind, copy=False))
+        menu.addAction(tt("Duplicate…")).triggered.connect(lambda: self._ask_new(kind, copy=True))
+        menu.addAction(tt("Rename…")).triggered.connect(lambda: self._ask_rename(kind))
+        remove = menu.addAction(tt("Remove"))
         remove.setEnabled(len(entries) > 1)
         remove.triggered.connect(lambda: self._ask_remove(kind))
         menu.addSeparator()
         if kind == "path":
-            menu.addAction(tr("Import…")).triggered.connect(lambda: self._import(kind))
-            menu.addAction(tr("Export…")).triggered.connect(lambda: self._export(kind))
+            menu.addAction(tt("Import…")).triggered.connect(lambda: self._import(kind))
+            menu.addAction(tt("Export…")).triggered.connect(lambda: self._export(kind))
             return
-        self.fill_imports(menu.addMenu(tr("Import")))
-        exports = menu.addMenu(tr("Export"))
-        exports.addAction(tr("Just the {COLLECTION}…", COLLECTION=COLLECTION)).triggered.connect(lambda: self._export(kind))
-        exports.addAction(tr("With its files…")).triggered.connect(lambda: self._export_pack())
-        menu.addAction(tr("Missing files…")).triggered.connect(lambda: self.show_missing())
-        menu.addAction(tr("Show file")).triggered.connect(lambda: self.w._show_garden_file())
+        self.fill_imports(menu.addMenu(tt("Import")))
+        exports = menu.addMenu(tt("Export"))
+        exports.addAction(tt("Just the {COLLECTION}…", COLLECTION=COLLECTION)).triggered.connect(lambda: self._export(kind))
+        exports.addAction(tt("With its files…")).triggered.connect(lambda: self._export_pack())
+        menu.addAction(tt("Missing files…")).triggered.connect(lambda: self.show_missing())
+        menu.addAction(tt("Show file")).triggered.connect(lambda: self.w._show_garden_file())
 
     def fill_imports(self, imports: QMenu, kind: str = "garden") -> None:
         """From a file…, then the scene collections OBS and Streamlabs keep on this PC, by app."""
-        imports.addAction(tr("From a file…")).triggered.connect(lambda: self._import(kind))
+        imports.addAction(tt("From a file…")).triggered.connect(lambda: self._import(kind))
         for app, files in self._other_apps().items():
             names = convert.streamlabs_names(files[0].parent) if app == "streamlabs" else {}
             if names:  # files the manifest doesn't list are collections Streamlabs deleted
@@ -618,11 +618,11 @@ class MissingFiles(popups.CardDialog):
         self.rows_box.setContentsMargins(0, 0, 0, 0)
         self.rows_box.setSpacing(8)
         self.box.addWidget(self.rows)
-        close = QPushButton(tr("Done"))
+        close = QPushButton(tt("Done"))
         close.setStyleSheet(popups.PRIMARY_PILL)
         close.setDefault(True)
         close.clicked.connect(self.accept)
-        self.look = QPushButton(tr("Look in a folder…"))
+        self.look = QPushButton(tt("Look in a folder…"))
         self.look.setStyleSheet(theme.button_style(17, "9px 18px"))
         self.look.setAutoDefault(False)
         self.look.clicked.connect(self.look_in_folder)
@@ -661,7 +661,7 @@ class MissingFiles(popups.CardDialog):
             label = QLabel(Path(value).name or value)
             label.setToolTip(tr(value))
             row.addWidget(label, 1)
-            find = QPushButton(tr("Find…"))
+            find = QPushButton(tt("Find…"))
             find.setStyleSheet(theme.button_style(15, "6px 14px"))
             find.setAutoDefault(False)
             find.clicked.connect(lambda _=False, v=value: self.locate(v))
@@ -709,7 +709,7 @@ class _Progress:
     def __enter__(self):
         if QApplication.instance() is not None:
             self.bar = QProgressDialog(self.label, "", 0, 1000, self.window)
-            self.bar.setWindowTitle(tr("SprigCast"))
+            self.bar.setWindowTitle(tt("SprigCast"))
             self.bar.setCancelButton(None)
             self.bar.setMinimumDuration(400)
             self.bar.setWindowModality(Qt.WindowModality.WindowModal)
@@ -813,7 +813,7 @@ class ImportNotes(popups.CardDialog):
         self.opened: list[str] = []
         self.added: list[str] = []
         if plugins:  # first: adding these makes what waits on them work, with no second import
-            box = self.section(tr("Add these plugins"), spacing=8)
+            box = self.section(tt("Add these plugins"), spacing=8)
             for plugin, names in plugins:
                 box.addLayout(self._plugin_row(plugin, names))
         for title, lines in report_groups(notes):
@@ -824,7 +824,7 @@ class ImportNotes(popups.CardDialog):
                 more = QLabel(tr("…and {value} more", value=len(lines) - REPORT_SHOWN))
                 more.setStyleSheet(f"color: {theme.MUTED}")
                 box.addWidget(more)
-        done = QPushButton(tr("Done"))
+        done = QPushButton(tt("Done"))
         done.setStyleSheet(popups.PRIMARY_PILL)
         done.setDefault(True)
         done.clicked.connect(self.accept)
@@ -841,7 +841,7 @@ class ImportNotes(popups.CardDialog):
         text.setStyleSheet(f"color: {theme.TEXT}")
         text.setWordWrap(True)
         row.addWidget(text, 1)
-        button = QPushButton(tr("Add"))
+        button = QPushButton(tt("Add"))
         button.setStyleSheet(popups.PRIMARY_PILL.replace("border-radius: 17px; padding: 9px 22px", "border-radius: 14px; padding: 6px 18px"))
         button.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -867,7 +867,7 @@ class ImportNotes(popups.CardDialog):
         text.setTextInteractionFlags(text.textInteractionFlags() | Qt.TextInteractionFlag.TextSelectableByMouse)
         row.addWidget(text, 1)
         if source_id is not None:
-            button = QPushButton(tr("Open"))
+            button = QPushButton(tt("Open"))
             button.setStyleSheet(theme.button_style(14, "6px 16px"))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 

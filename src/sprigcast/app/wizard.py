@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import optimize, theme
 from sprigcast.app.card import CardWindow
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 from sprigcast.core.scene import SceneCollection
@@ -302,13 +302,13 @@ class OptimizeWizard(CardWindow):
         self.pages.addWidget(self._result_page())
         self.pages.addWidget(self._done_page())  # Auto setup's: what it set, and why it fits
 
-        self.back = QPushButton(tr("Back"))
+        self.back = QPushButton(tt("Back"))
         self.back.clicked.connect(self._back)
         self.cancel = QPushButton((tr("Not now") if first_run else tr("Cancel")))
         self.cancel.clicked.connect(self.reject)
         for quiet in (self.back, self.cancel):
             quiet.setAutoDefault(False)  # only Apply is the green one: Cancel turned green once it had the focus
-        self.go = QPushButton(tr("Check my PC"))
+        self.go = QPushButton(tt("Check my PC"))
         self.go.setStyleSheet(theme.PRIMARY_STYLE)
         self.go.setDefault(True)
         self.go.clicked.connect(self._next)
@@ -407,7 +407,7 @@ class OptimizeWizard(CardWindow):
         box.setContentsMargins(0, 0, 0, 0)
         self.headline = _label("", f"color: {theme.MUTED};")
         # Upload speed: its own titled card, with the number to type over and the test to run again by hand.
-        self.upload_row = QGroupBox(tr("Upload speed"))
+        self.upload_row = QGroupBox(tt("Upload speed"))
         upload = QHBoxLayout(self.upload_row)
         upload.setSpacing(12)
         self.upload = QDoubleSpinBox()
@@ -424,7 +424,7 @@ class OptimizeWizard(CardWindow):
         self.upload_label = QLabel("")
         self.upload_label.setStyleSheet(theme.MUTED_STYLE)
         upload.addWidget(self.upload_label, 1)
-        self.test_again = QPushButton(tr("Test again"))
+        self.test_again = QPushButton(tt("Test again"))
         self.test_again.setAutoDefault(False)
         self.test_again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.test_again.setToolTip(tr("Measure the upload again now (about 20 seconds)"))
@@ -482,7 +482,7 @@ class OptimizeWizard(CardWindow):
         box.addSpacing(4)
         self.follows = self.headline  # one line under the title says what fits this PC
 
-        self.details_button = QPushButton(tr("Fine-tune each setting"))
+        self.details_button = QPushButton(tt("Fine-tune each setting"))
         self.details_button.setCheckable(True)
         self.details_button.setAutoDefault(False)
         self.details_button.toggled.connect(self._toggle_details)
@@ -814,7 +814,7 @@ class OptimizeWizard(CardWindow):
         gauges.addWidget(self.done_pc)
         gauges.addWidget(self.done_upload)
         box.addLayout(gauges)
-        self.done_changes = QGroupBox(tr("What changed"))
+        self.done_changes = QGroupBox(tt("What changed"))
         self.done_rows = QVBoxLayout(self.done_changes)
         self.done_rows.setSpacing(10)
         box.addWidget(self.done_changes)

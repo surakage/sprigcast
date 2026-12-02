@@ -213,7 +213,7 @@ def test_the_gardens_import_choices_list_a_file_and_the_other_apps(clean, tmp_pa
         monkeypatch.setenv("APPDATA", str(tmp_path))
         menu = QMenu()
         w.gardens.fill_imports(menu)
-        assert menu.actions()[0].text() == "From a file…"
+        assert menu.actions()[0].text() == "From a File…"
         subs = [a.menu() for a in menu.actions() if a.menu() is not None]
         assert len(subs) == 1 and [a.text() for a in subs[0].actions()] == ["My Stream"]
     finally:

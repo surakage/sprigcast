@@ -362,7 +362,7 @@ def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(mon
         w.show()
         w.start_checks()
         assert w.pages.currentIndex() == 2 and w.upload.value() == 11.4
-        assert isinstance(w.upload_row, QGroupBox) and w.upload_row.title() == "Upload speed"
+        assert isinstance(w.upload_row, QGroupBox) and w.upload_row.title() == "Upload Speed"
         assert "border-radius: 13px" in w.upload.styleSheet() and "width: 0px" in w.upload.styleSheet()
         assert w.plan.quality == (720, 30)
         assert w.grow_label.text() == "YOUR UPLOAD CAN CARRY" and "2600 kbps" in w.stage_title.text()

@@ -8,6 +8,8 @@ from datetime import datetime
 
 import pytest
 
+from sprigcast.core.lang import title_case
+
 pytest.importorskip("PySide6")
 
 from sprigcast.app import share_reports  # noqa: E402
@@ -111,7 +113,7 @@ def test_the_answer_is_logged(caplog, monkeypatch):
     QTimer.singleShot(50, press)
     with caplog.at_level("INFO", logger="sprigcast.app.share_reports"):
         assert share_reports.maybe_ask(None, 300, FakeSettings()) is True
-    assert f"answered: {share_reports.YES}" in caplog.text
+    assert f"answered: {title_case(share_reports.YES)}" in caplog.text
 
 
 def test_a_stream_only_yes_covers_streams_until_asked_again():

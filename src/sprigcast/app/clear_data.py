@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -144,7 +144,7 @@ def ask(parent) -> tuple[bool, bool]:
                       "•  All settings, gardens, paths and plugins\n"
                       "•  Logs, looks and exports in Documents\\SprigCast\n\n"
                       "SprigCast closes when it's done. This can't be undone."), parent, "warn", width=480)
-    recordings = QCheckBox(tr("Also delete my recordings, clips and screenshots"))
+    recordings = QCheckBox(tt("Also delete my recordings, clips and screenshots"))
     box.add_widget(recordings)
     go = box.add_button(tr("Delete everything"), danger=True)
     box.add_button(tr("Cancel"), default=True)  # Enter never deletes

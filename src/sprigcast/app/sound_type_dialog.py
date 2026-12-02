@@ -35,7 +35,7 @@ from sprigcast.app.card import CardDialog, field_label
 from sprigcast.app.card import section as card_section
 from sprigcast.app.labels import literal
 from sprigcast.app.sound_card import GROUP_COLOURS, TYPE_COLORS
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 
 class _Swatch(QAbstractButton):
@@ -122,7 +122,7 @@ class SoundTypeDialog(CardDialog):
 
         # Two titled cards, as in Settings: the type itself, then its sounds as pills that wrap (no sideways
         # scrolling; a long list scrolls down only, and Find narrows it).
-        about, box = card_section(tr("Name and color"), 10)
+        about, box = card_section(tt("Name and color"), 10)
         box.addWidget(field_label(tr("Name")))
         self.name = self.line_edit("Background, Friends, Ads…")
         self.name.setText(editing or "")
@@ -149,7 +149,7 @@ class SoundTypeDialog(CardDialog):
         box.addLayout(swatches)
         self.body.addWidget(about)
 
-        sounds_card, box = card_section(tr("Sounds"), 12)
+        sounds_card, box = card_section(tt("Sounds"), 12)
         top = QHBoxLayout()
         top.setSpacing(10)
         self.find = self.line_edit("Find a sound")
@@ -209,7 +209,7 @@ class SoundTypeDialog(CardDialog):
 
         self.ok = self.add_buttons((tr("Save") if editing else tr("Add")))
         if editing:
-            remove = QPushButton(tr("Remove type"))
+            remove = QPushButton(tt("Remove type"))
             remove.setStyleSheet(theme.LINK_STYLE)
             remove.setCursor(Qt.CursorShape.PointingHandCursor)
             remove.setEnabled(len(self.types) > 1)  # there's always one type to put sounds in

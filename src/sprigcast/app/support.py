@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLay
 
 from sprigcast.app import icons, theme
 from sprigcast.update import SITE_URL
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 TIP_URL = "https://slothbloom.com/tip"
 SOURCE_URL = f"{SITE_URL}/source"  # the GPL source offer; that page links to the code
@@ -75,7 +75,7 @@ def _way_card(way: Way, open_url) -> QFrame:
     box.addWidget(mark)
     box.addWidget(_label(tr(way.title), f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 14px;", True))
     box.addWidget(_label(tr(way.text), f"color: {theme.MUTED}; font-size: 12px;", True), 1)
-    button = QPushButton(tr(way.button))
+    button = QPushButton(tt(way.button))
     button.setObjectName(f"way_{way.key}")
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if way.key == "me":

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo
 from sprigcast.sources import android_screen
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 BITRATES = ((4000, "4 Mbps"), (8000, "8 Mbps"), (12000, "12 Mbps"), (16000, "16 Mbps"))
 HOW_TO = ("Turn on USB debugging once: in Settings, open About phone and tap Build number 7 times. Then in "
@@ -129,7 +129,7 @@ class AndroidScreenDialog(CardDialog):
         self._found: list | None = None
         self._asked = False  # the download card is offered once per pop-up
 
-        phone = self.section(tr("Phone"))
+        phone = self.section(tt("Phone"))
         self.phone = combo(14)
         self.phone.setFixedWidth(230)
         phone.addLayout(_row(tr("Phone"), self.phone))
@@ -139,14 +139,14 @@ class AndroidScreenDialog(CardDialog):
         # Room for two lines from the start: the answer comes after the pop-up is up, and the pop-up stays put.
         self.status.setMinimumHeight(self.status.fontMetrics().lineSpacing() * 2 + 4)
         phone.addWidget(self.status)
-        self.again = QPushButton(tr("Look again"))
+        self.again = QPushButton(tt("Look again"))
         self.again.setStyleSheet(theme.button_style(17, "9px 18px"))
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.again.setAutoDefault(False)
         self.again.clicked.connect(self.look)
         phone.addWidget(self.again, 0, Qt.AlignmentFlag.AlignLeft)
 
-        picture = self.section(tr("Picture"))
+        picture = self.section(tt("Picture"))
         self.size = combo(8)
         for name, longest in android_screen.SIZES:
             self.size.addItem(name, longest)
@@ -171,7 +171,7 @@ class AndroidScreenDialog(CardDialog):
         self.fill.setAccessibleName(tr("Fill the canvas"))
         picture.addLayout(_row(tr("Fill the canvas"), tr(self.fill)))
 
-        sound = self.section(tr("Sound"))
+        sound = self.section(tt("Sound"))
         self.sound = Switch()
         self.sound.setChecked(bool(self.settings_in.get("sound", True)))
         self.sound.setAccessibleName(tr("Phone sound"))

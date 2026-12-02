@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from sprigcast.app import card, platform_logos, theme
 from sprigcast.chat import PLATFORMS, ChatMessage
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 RECENT = 5  # their newest lines shown
 BADGE_WORDS = {"broadcaster": "Streamer", "moderator": "Moderator", "vip": "VIP", "subscriber": "Subscriber",
@@ -45,7 +45,7 @@ class UserCard(card.CardDialog):
         top.addWidget(where, 1)
         self.body.addLayout(top)
 
-        about = self.section(tr("About"))
+        about = self.section(tt("About"))
         self.age = QLabel(tr("Account made: …"))
         self.age.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
         self.age.setVisible(message.platform in ("twitch", "youtube"))
@@ -56,7 +56,7 @@ class UserCard(card.CardDialog):
         about.addWidget(said)
 
         if lines:
-            recent = self.section(tr("Recent messages"), spacing=8)
+            recent = self.section(tt("Recent messages"), spacing=8)
             for line in lines[-RECENT:]:
                 text = QLabel(tr(line.text))
                 text.setWordWrap(True)
@@ -72,14 +72,14 @@ class UserCard(card.CardDialog):
                 if key in powers:
                     mod.addWidget(self._button(key, label))
             mod.addStretch(1)
-            self.section(tr("Moderate")).addLayout(mod)
+            self.section(tt("Moderate")).addLayout(mod)
         row = QHBoxLayout()
         row.setSpacing(8)
         if can_reply:
             row.addWidget(self._button("reply", "Reply"))
         row.addWidget(self._button("hide", "Hide"))
         row.addStretch(1)
-        close = QPushButton(tr("Close"))
+        close = QPushButton(tt("Close"))
         close.setStyleSheet(theme.button_style(15, "7px 16px"))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.clicked.connect(self.close)
@@ -96,7 +96,7 @@ class UserCard(card.CardDialog):
             self._read_age()
 
     def _button(self, key: str, label: str) -> QPushButton:
-        button = QPushButton(tr(label))
+        button = QPushButton(tt(label))
         button.setStyleSheet(theme.button_style(15, "7px 16px"))
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(lambda _=False, k=key: self._press(k))

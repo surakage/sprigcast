@@ -42,7 +42,7 @@ from sprigcast.app.sound_card import (  # the garden's sound types: these change
     GROUPS,
     type_of,
 )
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
 STRIP_W, STRIP_H = 104, 220
@@ -55,7 +55,7 @@ TYPE_KEY = "build/sound_strips_type"  # "" (all types) or a group: the type you 
 
 def group_colour(group: str) -> str:
     """The same colour a type has on Live's Sound card."""
-    return GROUP_COLOURS.get(group, theme.MUTED)
+    return theme.ink_on(GROUP_COLOURS.get(group, theme.MUTED), theme.RAISED, theme.INK_DOT)  # light: its darker twin
 
 
 class Fader(QWidget):
@@ -427,7 +427,7 @@ class SoundStrips(QFrame):
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Find a sound"))
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedSize(180, 26)
+        self.search.setFixedSize(172, 26)  # room for Title Case pills in the 1008-wide narrow layout
         self.search.setStyleSheet(f"QLineEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG};"
                                   f" border-radius: 13px; padding: 0px 12px; color: {theme.TEXT}; }}"
                                   f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
@@ -435,7 +435,7 @@ class SoundStrips(QFrame):
         find.addWidget(self.search)
         self.chips: dict[str, QPushButton] = {}
         for key, text in (("all", "All"), ("here", "This bloom")):
-            chip = QPushButton(tr(text))
+            chip = QPushButton(tt(text))
             chip.setCheckable(True)
             chip.setAutoExclusive(True)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -531,7 +531,7 @@ class SoundStrips(QFrame):
         self._types_shown = key
         menu = self.kind_menu
         menu.clear()
-        self.kind_actions = {"": menu.addAction(tr("All types"), lambda: self._pick_type(""))}
+        self.kind_actions = {"": menu.addAction(tt("All types"), lambda: self._pick_type(""))}
         for g in GROUPS:
             self.kind_actions[g] = menu.addAction(_dot(group_colour(g)), tr("{g} ({value})", g=g, value=counts[g]),
                                                   lambda g=g: self._pick_type(g))
@@ -539,10 +539,10 @@ class SoundStrips(QFrame):
         # Opened after the menu has closed, as right-click → Type does: a window opened from inside the button's
         # menu was missing for Windows' UI Automation (PC 2026-11-20) and could swallow the click.
         later = lambda name: QTimer.singleShot(0, self, lambda: self.on_types(name))  # noqa: E731
-        menu.addAction(tr("New type…"), lambda: later(None))
+        menu.addAction(tt("New type…"), lambda: later(None))
         if self.type_shown:
-            menu.addAction(tr("Edit {type_shown}…", type_shown=self.type_shown), lambda g=self.type_shown: later(g))
-        self.kind.setText(tr("{value}  ▾", value=tr(self.type_shown or 'All types')))
+            menu.addAction(tt("Edit {type_shown}…", type_shown=self.type_shown), lambda g=self.type_shown: later(g))
+        self.kind.setText(tr("{value}  ▾", value=tr(self.type_shown) if self.type_shown else tt('All types')))
         self.kind.setIcon(_dot(group_colour(self.type_shown)) if self.type_shown else QIcon())
 
     def _pick_type(self, group: str) -> None:

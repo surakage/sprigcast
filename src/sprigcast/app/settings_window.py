@@ -58,7 +58,7 @@ from sprigcast.app.recording_dialog import RecordingPage
 from sprigcast.app.stream_dialog import StreamPage
 from sprigcast.app.theme import THEMES, chosen_theme
 from sprigcast.core.scene import SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -500,7 +500,7 @@ class SettingsWindow(QDialog):
     ):
         theme.ui_burst()  # from the first line: Python's lock comes back quickly while the window is made
         super().__init__(parent)
-        self.setWindowTitle(tr("Settings"))
+        self.setWindowTitle(tt("Settings"))
         self.setObjectName("settingsWindow")
         self.setStyleSheet(window_style())
         self.resize(1060, 700)
@@ -583,7 +583,7 @@ class SettingsWindow(QDialog):
         body.addWidget(self.stack, 1)
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.expert = QCheckBox(tr("Expert settings"))
+        self.expert = QCheckBox(tt("Expert settings"))
         self.expert.setToolTip(tr("Encoder internals, output scaling, ports and other rows most people never need"))
         self.expert.setChecked(self._expert)
         self.expert.toggled.connect(self.set_expert)
@@ -592,16 +592,16 @@ class SettingsWindow(QDialog):
         self.restart_note = QLabel("")
         self.restart_note.setStyleSheet(f"color: {theme.MUTED}")
         buttons.addWidget(self.restart_note)
-        self.restart_button = QPushButton(tr("Restart now"))
+        self.restart_button = QPushButton(tt("Restart now"))
         self.restart_button.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.restart_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.restart_button.setAutoDefault(False)
         self.restart_button.clicked.connect(self._restart)
         buttons.addWidget(self.restart_button)
         buttons.addStretch(1)
-        self.cancel_button = QPushButton(tr("Cancel"))
-        self.apply_button = QPushButton(tr("Apply"))
-        self.save_button = QPushButton(tr("Save"))
+        self.cancel_button = QPushButton(tt("Cancel"))
+        self.apply_button = QPushButton(tt("Apply"))
+        self.save_button = QPushButton(tt("Save"))
         for button, style, slot in ((self.cancel_button, theme.PILL_STYLE, self.reject),
                                     (self.apply_button, theme.PILL_STYLE, self.apply),
                                     (self.save_button, SAVE_STYLE, self._ok)):
@@ -916,10 +916,10 @@ class SettingsWindow(QDialog):
 
     def _general_page(self) -> QWidget:
         q = QSettings()
-        startup = QGroupBox(tr("Startup"))
+        startup = QGroupBox(tt("Startup"))
         start_box = QVBoxLayout(startup)
         on_windows = sys.platform == "win32"
-        self.start_with_windows = QCheckBox(tr("Start SprigCast when Windows starts") if on_windows
+        self.start_with_windows = QCheckBox(tt("Start SprigCast when Windows starts") if on_windows
                                             else tr("Start SprigCast when you sign in"))
         self.start_with_windows.setChecked(autostart.enabled())
         self.start_with_windows.setEnabled(autostart.supported())
@@ -928,7 +928,7 @@ class SettingsWindow(QDialog):
         start_box.addWidget(self.start_with_windows)
         if not autostart.supported():
             self.start_with_windows.hide()
-        self.start_minimized = QCheckBox(tr("Start minimized"))
+        self.start_minimized = QCheckBox(tt("Start minimized"))
         self.start_minimized.setChecked(q.value(autostart.START_MINIMIZED, False, type=bool))
         start_box.addWidget(self.start_minimized)
 
@@ -944,9 +944,9 @@ class SettingsWindow(QDialog):
             from sprigcast import build_label
             from sprigcast.app.updates import CHANNEL_NAMES, auto_check_enabled, channel, channel_choice_shown
 
-            updates = QGroupBox(tr("Updates"))
+            updates = QGroupBox(tt("Updates"))
             up_box = QVBoxLayout(updates)
-            self.auto_updates = QCheckBox(tr("Check for updates automatically"))
+            self.auto_updates = QCheckBox(tt("Check for updates automatically"))
             self.auto_updates.setChecked(auto_check_enabled())
             self.auto_updates.setToolTip(tr("Updates never install while you're live or recording"))
             up_box.addWidget(self.auto_updates)
@@ -963,7 +963,7 @@ class SettingsWindow(QDialog):
                 up_box.addLayout(channel_row)
             up_row = QHBoxLayout()
             up_row.setSpacing(12)
-            self.check_updates_button = QPushButton(tr("Check now"))
+            self.check_updates_button = QPushButton(tt("Check now"))
             self.check_updates_button.setStyleSheet(theme.SMALL_PILL_STYLE)
             self.check_updates_button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.check_updates_button.setAutoDefault(False)
@@ -973,50 +973,50 @@ class SettingsWindow(QDialog):
             up_row.addWidget(_hint(build_label()), 1)
             up_box.addLayout(up_row)
 
-            safety = QGroupBox(tr("Going live"))
+            safety = QGroupBox(tt("Going live"))
             box = QVBoxLayout(safety)
-            self.confirm_go_live = QCheckBox(tr("Ask before going live"))
+            self.confirm_go_live = QCheckBox(tt("Ask before going live"))
             self.confirm_go_live.setChecked(q.value(CONFIRM_GO_LIVE, False, type=bool))
             box.addWidget(self.confirm_go_live)
-            self.confirm_stream = QCheckBox(tr("Ask before ending the stream"))
+            self.confirm_stream = QCheckBox(tt("Ask before ending the stream"))
             self.confirm_stream.setChecked(confirm_enabled(CONFIRM_STREAM))
             box.addWidget(self.confirm_stream)
-            self.confirm_recording = QCheckBox(tr("Ask before stopping a recording"))
+            self.confirm_recording = QCheckBox(tt("Ask before stopping a recording"))
             self.confirm_recording.setChecked(confirm_enabled(CONFIRM_RECORDING))
             box.addWidget(self.confirm_recording)
-            self.keep_recording = QCheckBox(tr("Keep recording when the stream ends"))
+            self.keep_recording = QCheckBox(tt("Keep recording when the stream ends"))
             self.keep_recording.setToolTip(tr("For \"Record when I go live\" (Recording): the recording carries on"))
             self.keep_recording.setChecked(q.value(KEEP_RECORDING, False, type=bool))
             box.addWidget(self.keep_recording)
-            self.replay_on_live = QCheckBox(tr("Start Instant replay when I go live"))
+            self.replay_on_live = QCheckBox(tt("Start Instant replay when I go live"))
             self.replay_on_live.setChecked(q.value(REPLAY_ON_LIVE, False, type=bool))
             box.addWidget(self.replay_on_live)
 
             from sprigcast.app.preview import snap_settings
 
             snap_now = snap_settings()
-            snapping = QGroupBox(tr("Snapping"))
+            snapping = QGroupBox(tt("Snapping"))
             sform = QFormLayout(snapping)
-            self.snap_on = QCheckBox(tr("On"))
+            self.snap_on = QCheckBox(tt("On"))
             self.snap_on.setToolTip(tr("Hold Ctrl while dragging to place a part without snapping"))
             self.snap_on.setChecked(snap_now["enabled"])
-            sform.addRow(tr("Snap"), self.snap_on)
+            sform.addRow(tt("Snap"), self.snap_on)
             self.snap_distance = QComboBox()
             for px in SNAP_DISTANCES:
                 self.snap_distance.addItem(tr("{px} px", px=px), float(px))
             near = min(SNAP_DISTANCES, key=lambda px: abs(px - snap_now["distance"]))
             self.snap_distance.setCurrentIndex(SNAP_DISTANCES.index(near))
-            sform.addRow(tr("Distance"), self.snap_distance)
+            sform.addRow(tt("Distance"), self.snap_distance)
             snap_row = QHBoxLayout()
             snap_row.setSpacing(18)
             self.snap_to: dict[str, QCheckBox] = {}
             for key, label in (("edges", "Edges"), ("sources", "Other parts"), ("center", "Center")):
-                tick = QCheckBox(tr(label))
+                tick = QCheckBox(tt(label))
                 tick.setChecked(snap_now[key])
                 snap_row.addWidget(tick)
                 self.snap_to[key] = tick
             snap_row.addStretch(1)
-            sform.addRow(tr("Snap to"), snap_row)
+            sform.addRow(tt("Snap to"), snap_row)
 
             def snap_follow(on: bool) -> None:
                 self.snap_distance.setEnabled(on)
@@ -1027,42 +1027,42 @@ class SettingsWindow(QDialog):
 
             from sprigcast.app.preview import show_overflow_setting
 
-            canvas = QGroupBox(tr("Preview"))
+            canvas = QGroupBox(tt("Preview"))
             cbox = QVBoxLayout(canvas)
-            self.show_overflow = QCheckBox(tr("Show what's outside the canvas"))
+            self.show_overflow = QCheckBox(tt("Show what's outside the canvas"))
             self.show_overflow.setToolTip(tr("In Build, the parts of things hanging off the canvas are drawn hatched"))
             self.show_overflow.setChecked(show_overflow_setting())
             cbox.addWidget(self.show_overflow)
 
             from sprigcast.app import projector, privacy
 
-            popouts = QGroupBox(tr("Projectors"))
+            popouts = QGroupBox(tt("Projectors"))
             pbox = QVBoxLayout(popouts)
-            self.projector_hide_pointer = QCheckBox(tr("Hide the mouse pointer"))
+            self.projector_hide_pointer = QCheckBox(tt("Hide the mouse pointer"))
             self.projector_hide_pointer.setToolTip(tr("On full-screen projectors"))
             self.projector_hide_pointer.setChecked(projector.hide_pointer())
             pbox.addWidget(self.projector_hide_pointer)
-            self.projector_on_top = QCheckBox(tr("Always on top"))
+            self.projector_on_top = QCheckBox(tt("Always on top"))
             self.projector_on_top.setToolTip(tr("Projector windows stay above other windows"))
             self.projector_on_top.setChecked(projector.on_top())
             pbox.addWidget(self.projector_on_top)
-            self.projector_reopen = QCheckBox(tr("Reopen them next time"))
+            self.projector_reopen = QCheckBox(tt("Reopen them next time"))
             self.projector_reopen.setToolTip(tr("The projectors open when you close SprigCast come back when it starts"))
             self.projector_reopen.setChecked(projector.reopen())
             pbox.addWidget(self.projector_reopen)
 
             from sprigcast.app import tray
 
-            in_tray = QGroupBox(tr("System tray"))
+            in_tray = QGroupBox(tt("System tray"))
             tbox = QVBoxLayout(in_tray)
-            self.tray_show = QCheckBox(tr("Show in the tray"))
+            self.tray_show = QCheckBox(tt("Show in the tray"))
             self.tray_show.setChecked(tray.wanted())
             tbox.addWidget(self.tray_show)
-            self.tray_minimize = QCheckBox(tr("Minimize to the tray"))
+            self.tray_minimize = QCheckBox(tt("Minimize to the tray"))
             self.tray_minimize.setToolTip(tr("With Start minimized, SprigCast starts there"))
             self.tray_minimize.setChecked(q.value(tray.MINIMIZE_TO, False, type=bool))
             tbox.addWidget(self.tray_minimize)
-            self.tray_close = QCheckBox(tr("Close to the tray"))
+            self.tray_close = QCheckBox(tt("Close to the tray"))
             self.tray_close.setToolTip(tr("The window's × hides it and SprigCast keeps running. Quit is on the tray icon."))
             self.tray_close.setChecked(q.value(tray.CLOSE_TO, False, type=bool))
             tbox.addWidget(self.tray_close)
@@ -1083,9 +1083,9 @@ class SettingsWindow(QDialog):
             self.tray_show.toggled.connect(tray_on)
             tray_on(self.tray_show.isChecked())
 
-            private = QGroupBox(tr("Privacy"))
+            private = QGroupBox(tt("Privacy"))
             prbox = QVBoxLayout(private)
-            self.hide_from_capture = QCheckBox(tr("Hide SprigCast from screen capture"))
+            self.hide_from_capture = QCheckBox(tt("Hide SprigCast from screen capture"))
             self.hide_from_capture.setToolTip(tr("Display captures and screen sharing leave out SprigCast's own windows."
                                               "\nProjectors still show."))
             self.hide_from_capture.setChecked(privacy.hidden())
@@ -1095,16 +1095,16 @@ class SettingsWindow(QDialog):
 
             from sprigcast.app import logbook
 
-            logs = QGroupBox(tr("Logs"))
+            logs = QGroupBox(tt("Logs"))
             lform = QFormLayout(logs)
             self.keep_logs = QComboBox()
             for days in logbook.KEEP_CHOICES:
                 self.keep_logs.addItem((tr("{days} days", days=days) if days else tr("Forever")), tr(days))
             self.keep_logs.setCurrentIndex(max(0, self.keep_logs.findData(logbook.keep_days())))
-            lform.addRow(tr("Keep logs for"), self.keep_logs)
+            lform.addRow(tt("Keep logs for"), self.keep_logs)
             from sprigcast.app import share_reports
 
-            self.share_streams = QCheckBox(tr(share_reports.LABEL))
+            self.share_streams = QCheckBox(tt(share_reports.LABEL))
             self.share_streams.setChecked(share_reports.enabled())
             self.share_streams.setToolTip(tr("After each stream, a crash, or an import that missed something: the log "
                                           "and your PC's details. Keys, passwords, names, addresses and chat are "
@@ -1112,22 +1112,22 @@ class SettingsWindow(QDialog):
             lform.addRow(self.share_streams)
             install = QLabel(share_reports.install_id())
             install.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            copy = QPushButton(tr("Copy"))
+            copy = QPushButton(tt("Copy"))
             copy.setStyleSheet(theme.button_style(14, "6px 16px"))
             copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(share_reports.install_id()))
             install_row = QHBoxLayout()
             install_row.addWidget(install, 1)
             install_row.addWidget(copy)
-            lform.addRow(tr("Install ID"), install_row)
+            lform.addRow(tt("Install ID"), install_row)
 
             from sprigcast.app import features
 
-            used = QGroupBox(tr("Features"))
+            used = QGroupBox(tt("Features"))
             used_box = QVBoxLayout(used)
             off = features.off()
             self.feature_ticks: dict[str, QCheckBox] = {}
             for name, label in sorted(features.FEATURES.items(), key=lambda kv: kv[1]):
-                tick = QCheckBox(tr(label))
+                tick = QCheckBox(tt(label))
                 tick.setChecked(name not in off)
                 tick.setToolTip(tr("Off: hidden from Live and nothing of it is loaded"))
                 used_box.addWidget(tick)
@@ -1150,7 +1150,7 @@ class SettingsWindow(QDialog):
 
         from sprigcast.app.look_preview import LookPreview, ThemeTile
 
-        look = QGroupBox(tr("Theme"))
+        look = QGroupBox(tt("Theme"))
         box = QVBoxLayout(look)
         box.setSpacing(14)
         self.theme = QComboBox()  # what is picked; the tiles below are how you pick it
@@ -1207,17 +1207,17 @@ class SettingsWindow(QDialog):
 
         self.theme.currentIndexChanged.connect(theme_picked)
 
-        text = QGroupBox(tr("Text and colors"))
+        text = QGroupBox(tt("Text and colors"))
         form = QFormLayout(text)
         form.setVerticalSpacing(12)
         self.text_size = Segmented([(key, label) for key, (label, _scale) in theme.TEXT_SIZES.items()],
                                    theme.chosen_text_size())
         self.text_size.picked.connect(self.color_preview.show_text_size)
-        form.addRow(tr("Text size"), self.text_size)
+        form.addRow(tt("Text size"), self.text_size)
         self.color_preset = Segmented(list(theme.COLOR_PRESETS.items()), theme.chosen_colors())
         self.color_preset.picked.connect(self.color_preview.show_preset)
         self.color_preset.picked.connect(lambda preset: [t.show_preset(preset) for t in self.theme_tiles.values()])
-        form.addRow(tr("Colors"), self.color_preset)
+        form.addRow(tt("Colors"), self.color_preset)
         from sprigcast.core import lang
 
         self.language = QComboBox()
@@ -1226,7 +1226,7 @@ class SettingsWindow(QDialog):
             self.language.addItem(name, code)
         saved = str(QSettings().value(lang.KEY, lang.chosen()) or lang.ENGLISH)
         self.language.setCurrentIndex(max(0, self.language.findData(saved)))
-        form.addRow(tr("Language"), self.language)
+        form.addRow(tt("Language"), self.language)
         return _page(look, text)
 
     def _apply_appearance(self) -> None:
@@ -1240,10 +1240,10 @@ class SettingsWindow(QDialog):
 
     def _import_card(self) -> QGroupBox:
         """Import: scenes from OBS, Streamlabs or Meld (the Gardens menu's Import, where people look for it)."""
-        card = QGroupBox(tr("Import"))
+        card = QGroupBox(tt("Import"))
         row = QHBoxLayout(card)
         row.addWidget(QLabel(tr("Bring your scenes over from OBS, Streamlabs or Meld.")), 1)
-        self.import_button = QPushButton(tr("Import…"))
+        self.import_button = QPushButton(tt("Import…"))
         self.import_button.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.import_button.setToolTip(tr("Settings closes first. Changes you haven't applied are dropped."))
         self.import_button.clicked.connect(lambda: self.on_import and self.on_import(self))
@@ -1252,10 +1252,10 @@ class SettingsWindow(QDialog):
 
     def _clear_data_card(self) -> QGroupBox:
         """Clear all my data: keys, sign-ins, settings and files go, then SprigCast closes (app/clear_data.py)."""
-        card = QGroupBox(tr("Your data"))
+        card = QGroupBox(tt("Your data"))
         row = QHBoxLayout(card)
         row.addWidget(QLabel(tr("Delete everything SprigCast keeps on this PC.")), 1)
-        self.clear_data_button = QPushButton(tr("Clear all my data…"))
+        self.clear_data_button = QPushButton(tt("Clear all my data…"))
         self.clear_data_button.setStyleSheet(theme.SMALL_PILL_STYLE + f"QPushButton {{ color: {theme.BAD}; }}")
         self.clear_data_button.clicked.connect(lambda: self.on_clear_data and self.on_clear_data(self))
         row.addWidget(self.clear_data_button)
@@ -1265,7 +1265,7 @@ class SettingsWindow(QDialog):
         """This PC: the tier Optimize picked, and the settings that decide how much of the PC SprigCast uses."""
         from sprigcast.app import lowend
 
-        card = QGroupBox(tr("This PC"))
+        card = QGroupBox(tt("This PC"))
         form = QFormLayout(card)
         form.setVerticalSpacing(12)
         tier_row = QHBoxLayout()
@@ -1273,7 +1273,7 @@ class SettingsWindow(QDialog):
         self.tier = _TierLabel(tr("Checking…"))
         self.tier.setObjectName("valueChip")
         tier_row.addWidget(self.tier)
-        self.optimize_button = QPushButton(tr("Optimize again"))
+        self.optimize_button = QPushButton(tt("Optimize again"))
         self.optimize_button.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.optimize_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.optimize_button.setAutoDefault(False)
@@ -1282,7 +1282,7 @@ class SettingsWindow(QDialog):
         self.optimize_button.clicked.connect(self._optimize)
         tier_row.addWidget(self.optimize_button)
         tier_row.addStretch(1)
-        form.addRow(tr("Settings for"), tier_row)
+        form.addRow(tt("Settings for"), tier_row)
         stored = lowend.stored_tier()
         if stored:
             self.tier.setText(tr(lowend.TIERS[stored]))
@@ -1309,7 +1309,7 @@ class SettingsWindow(QDialog):
         self.priority.setCurrentIndex(max(0, self.priority.findData(priority.chosen())))
         self.priority.setToolTip(tr("Above normal keeps the stream smooth while a game uses the CPU"))
         if systems.has("process_priority"):  # a Mac or Linux won't raise an app's priority without admin rights
-            form.addRow(tr("Process priority"), self.priority)
+            form.addRow(tt("Process priority"), self.priority)
         from sprigcast.core import graphics_card
 
         self.graphics_card = None
@@ -1322,14 +1322,14 @@ class SettingsWindow(QDialog):
             self.graphics_card.setCurrentIndex(max(0, self.graphics_card.findData(graphics_card.chosen())))
             self.graphics_card.setToolTip(tr("Automatic uses the fastest card.\nA new choice is used after a restart."))
             self.graphics_card.currentIndexChanged.connect(lambda _i: self._show_restart_note())
-            form.addRow(tr("Graphics card"), self.graphics_card)
+            form.addRow(tt("Graphics card"), self.graphics_card)
         self.sleep_sources = QComboBox()
         for key, label in SLEEP_CHOICES.items():
             self.sleep_sources.addItem(tr(label), key)
         self.sleep_sources.setCurrentIndex(max(0, self.sleep_sources.findData(sleep_policy())))
         self.sleep_sources.setToolTip(tr("Paused sources use no memory or CPU and start again when their bloom is "
                                       "shown.\nA paused camera takes about a second to come back."))
-        form.addRow(tr("Sources not on screen"), self.sleep_sources)
+        form.addRow(tt("Sources not on screen"), self.sleep_sources)
         from sprigcast.app.live_stage import Switch
 
         now = preview_choice()
@@ -1337,13 +1337,13 @@ class SettingsWindow(QDialog):
         self.preview_live_on.setChecked(now != "off")
         self.preview_live_on.setToolTip(tr("Off: the previews stop drawing while you're live or recording, leaving more\n"
                                         "of the graphics card for the stream. Your stream looks the same."))
-        form.addRow(tr("Preview while live"), self.preview_live_on)
+        form.addRow(tt("Preview while live"), self.preview_live_on)
         self.preview_live = QComboBox()
         for key, label in PREVIEW_CHOICES.items():
             self.preview_live.addItem(tr(label), key)
         self.preview_live.setCurrentIndex(max(0, self.preview_live.findData(now if now != "off" else "smooth")))
         self.preview_live.setToolTip(tr("Light draws the preview half as often: lighter on a slower PC."))
-        form.addRow(tr("Preview speed"), self.preview_live)
+        form.addRow(tt("Preview speed"), self.preview_live)
         speed_row = form.rowCount() - 1
         self.preview_live_on.toggled.connect(lambda on: form.setRowVisible(speed_row, on))
         form.setRowVisible(speed_row, now != "off")
@@ -1367,7 +1367,7 @@ class SettingsWindow(QDialog):
             self.stream_page.set_live(self.live_places)
         box.addWidget(self.stream_page, 1)
         self.stream_tabs = QTabWidget()
-        self.stream_tabs.addTab(places, tr("Places"))
+        self.stream_tabs.addTab(places, tt("Places"))
         self.stream_tabs.addTab(QWidget(), tr("Quality"))  # made a tick later (_slice), or now if it's the one asked
         self.stream_tabs.currentChanged.connect(self._stream_tab_changed)
 
@@ -1501,7 +1501,7 @@ class SettingsWindow(QDialog):
         for canvas in self.collection.canvases:
             values = {"width": canvas.width, "height": canvas.height, "fps": canvas.fps}
             values.update({k: v for k, v in pending.get(canvas.id, {}).items() if k in values})
-            card = QGroupBox(tr("{value} canvas", value=canvas.id.capitalize()))
+            card = QGroupBox(tt("{value} canvas", value=canvas.id.capitalize()))
             box = QVBoxLayout(card)
             box.setSpacing(14)
             head = QHBoxLayout()
@@ -1532,7 +1532,7 @@ class SettingsWindow(QDialog):
             size = QComboBox()
             for w, h, name in canvas_sizes(int(values["width"]), int(values["height"])):
                 size.addItem(f"{w}×{h} ({name})" if name else f"{w}×{h}", f"{w}x{h}")
-            form.addRow(tr("Size"), size)
+            form.addRow(tt("Size"), size)
             width, height = QSpinBox(), QSpinBox()
             for number, value in ((width, values["width"]), (height, values["height"])):
                 number.setRange(16, 7680)
@@ -1575,7 +1575,7 @@ class SettingsWindow(QDialog):
             fps_row.addWidget(fps)
             fps_row.addWidget(other)
             fps_row.addStretch(1)
-            form.addRow(tr("Frame rate"), fps_row)
+            form.addRow(tt("Frame rate"), fps_row)
             box.addLayout(form)
             box.addStretch(1)
             out = QComboBox()
@@ -1630,7 +1630,7 @@ class SettingsWindow(QDialog):
                 for widget in (enabled, size, width, height, fps, other, out):
                     widget.setEnabled(False)
             side_by_side.addWidget(card, 1)
-        sent_form.addRow(tr("Scaling"), scaling)
+        sent_form.addRow(tt("Scaling"), scaling)
         scaling_needed()
         canvases = QWidget()
         canvases.setLayout(side_by_side)

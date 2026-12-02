@@ -143,7 +143,7 @@ def test_build_tabs_sound_sections_add_undo(tmp_path, monkeypatch):
         monkeypatch.setattr(mw, "list_cameras", lambda: [])
         w._fill_add_source_menu()
         titles = [a.text() for a in w.add_source_menu.actions()]
-        assert titles[-1] == "New sprig…" and "Video capture" not in titles  # a bloom takes sprigs only
+        assert titles[-1] == "New Sprig…" and "Video Capture" not in titles  # a bloom takes sprigs only
         # Undo and redo the whole collection.
         w._copy_bloom("h1")
         assert len(col.scenes_for("horizontal")) == 2

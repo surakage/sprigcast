@@ -548,7 +548,7 @@ def test_general_ends_with_clear_all_my_data(app):
     asked = []
     w.on_clear_data = asked.append
     w.clear_data_button.click()
-    assert asked == [w] and w.clear_data_button.text() == "Clear all my data…"
+    assert asked == [w] and w.clear_data_button.text() == "Clear All My Data…"
 
 
 def test_save_leaves_pages_never_opened_as_they_were(app):
@@ -776,7 +776,7 @@ def test_recording_ticks_line_up_with_the_boxes(app):
     app.processEvents()
     from PySide6.QtWidgets import QCheckBox, QComboBox
 
-    tick = next(t for t in w.findChildren(QCheckBox) if t.text() == "Same as stream while live")
+    tick = next(t for t in w.findChildren(QCheckBox) if t.text() == "Same as Stream While Live")
     split = next(c for c in w.findChildren(QComboBox) if c.toolTip().startswith("A new file starts"))
     assert abs(tick.mapTo(w, tick.rect().topLeft()).x() - split.mapTo(w, split.rect().topLeft()).x()) <= 2
     w.close()
@@ -836,7 +836,7 @@ def test_fine_tuning_is_its_own_card_two_to_a_row_with_expert(app):
     w.show()
     app.processEvents()
     f = w.stream_quality.stream_form
-    assert f.fine.title() == "Fine tuning" and not f.fine.isVisible()
+    assert f.fine.title() == "Fine Tuning" and not f.fine.isVisible()
     w.expert.setChecked(True)
     app.processEvents()
     assert f.fine.isVisible() and f.rate_control.parentWidget() is f.fine
@@ -844,7 +844,7 @@ def test_fine_tuning_is_its_own_card_two_to_a_row_with_expert(app):
     columns = {grid.getItemPosition(grid.indexOf(f.rate_control))[1], grid.getItemPosition(grid.indexOf(f.keyint))[1]}
     assert columns == {1, 3}  # side by side
     assert not f.audio.isVisible()  # Stream's audio bitrate is in its Sound card
-    assert w.recording_tabs.record_form.fine.title() == "Fine tuning"
+    assert w.recording_tabs.record_form.fine.title() == "Fine Tuning"
     w.close()
 
 
@@ -860,7 +860,7 @@ def test_general_going_live_snapping_popouts_and_privacy_are_saved(app):
     from PySide6.QtWidgets import QGroupBox
 
     titles = [b.title() for b in w.findChildren(QGroupBox)]
-    for title in ("Going live", "Snapping", "Projectors", "Privacy"):
+    for title in ("Going Live", "Snapping", "Projectors", "Privacy"):
         assert title in titles
     assert not w.confirm_go_live.isChecked() and w.snap_on.isChecked() and w.projector_hide_pointer.isChecked()
     w.confirm_go_live.setChecked(True)

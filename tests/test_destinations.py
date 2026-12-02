@@ -460,7 +460,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         w._live_destinations()
         # The menu: the five everyday places, Custom RTMP, then Show all… with every other place behind it.
         assert [a.text() for a in side.add_menu.actions() if not a.isSeparator()] == [
-            "Twitch", "YouTube", "Kick", "TikTok", "Facebook", "Custom RTMP", "Show all…"]
+            "Twitch", "YouTube", "Kick", "TikTok", "Facebook", "Custom RTMP", "Show All…"]
         from sprigcast.app import place_picker
 
         monkeypatch.setattr(place_picker, "pick_place", lambda parent=None: "soop")
@@ -705,16 +705,16 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
             return [a.text() for a in menu.actions() if not a.isSeparator()]
 
         # Only what has no other home on screen (each removed item is still reachable elsewhere).
-        assert texts(0) == ["Open recordings folder", "Repot as MP4…", "Export settings…", "Import settings…", "Quit"]
+        assert texts(0) == ["Open Recordings Folder", "Repot as MP4…", "Export Settings…", "Import Settings…", "Quit"]
         assert texts(1) == ["Undo", "Redo"]
-        assert texts(2)[-2:] == ["Web panels…", "Reset panels"]
+        assert texts(2)[-2:] == ["Web Panels…", "Reset Panels"]
         assert "Stats" not in texts(2) and "Projector" not in texts(2)
-        assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Missing files…",
-                            "Show file"]
+        assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Missing Files…",
+                            "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
-        assert texts(5) == ["Get started…", "Stream doctor…", "Hotkeys…", "Plugin store…", "Seeds…", "Check for updates…"]
-        assert texts(6) == ["Take the tour with Pip", "Keyboard shortcuts", "Get help on Discord", "Report a problem…",
-                            "Export report", "Open logs folder", "About SprigCast", "Support SprigCast"]
+        assert texts(5) == ["Get Started…", "Stream Doctor…", "Hotkeys…", "Plugin Store…", "Seeds…", "Check for Updates…"]
+        assert texts(6) == ["Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Report a Problem…",
+                            "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]
         palette = {c.title for c in w._palette_commands()}
         assert {"Optimize for this PC", "Starter kit", "Check for updates", "Stats", "Main", "Stream details"} <= palette
         shown = []
@@ -724,7 +724,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert shown and shown[0].windowTitle() == "Support SprigCast"
         opened = []
         monkeypatch.setattr("PySide6.QtGui.QDesktopServices.openUrl", lambda url: opened.append(url.toString()))
-        next(a for a in help_menu.actions() if a.text() == "Get help on Discord").trigger()
+        next(a for a in help_menu.actions() if a.text() == "Get Help on Discord").trigger()
         assert opened == ["https://discord.gg/fgMD33XrhM"]
         for menu_action in w.menuBar().actions():  # no tick column on the left of any top menu
             assert not any(a.isCheckable() for a in menu_action.menu().actions())

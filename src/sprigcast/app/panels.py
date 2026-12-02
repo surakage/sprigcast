@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 SETTINGS_KEY = "panels/state"
 MODES = ("live", "build")
@@ -128,7 +128,7 @@ class PanelCard(QFrame):
             self.stack.removeWidget(widget)
             self.manager.shelve(widget)
         for panel in panels:
-            button = QPushButton(tr(panel.title))
+            button = QPushButton(tt(panel.title))
             button.setCheckable(True)
             button.setStyleSheet(TAB_STYLE)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -168,7 +168,7 @@ class PanelWindow(QWidget):
     def __init__(self, manager: "Panels", panel: Panel):
         super().__init__(None, Qt.WindowType.Window)
         self.manager, self.key = manager, panel.key
-        self.setWindowTitle(tr("{title} · SprigCast", title=panel.title))
+        self.setWindowTitle(tt("{title} · SprigCast", title=panel.title))
         self.setObjectName("panelWindow")
         self.setStyleSheet(f"#panelWindow {{ background: {theme.BG}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -344,7 +344,7 @@ class Panels(QObject):
         menu.clear()
         for panel in offered:
             on = self.is_shown(panel.key) or self.is_popped(panel.key)
-            action = menu.addAction(tr(panel.title) + (tr("  (popped out)") if self.is_popped(panel.key) else ""))
+            action = menu.addAction(tt(panel.title) + (tr("  (popped out)") if self.is_popped(panel.key) else ""))
             theme.ticked(action, on)
             action.triggered.connect(lambda _=False, k=panel.key, on=on: self._menu_toggle(k, not on))
         for action in after_panels:

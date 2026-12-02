@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 FIELD_STYLE = (
     f"QLineEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 17px;"
@@ -207,7 +207,7 @@ class FitScroll(QScrollArea):
 class CardDialog(QDialog):
     def __init__(self, title: str, parent: QWidget | None = None, width: int = 440):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle(tr(title))
+        self.setWindowTitle(tt(title))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._drag = None
         outer = QVBoxLayout(self)
@@ -276,10 +276,10 @@ class CardDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addStretch(1)
-        no = QPushButton(tr(cancel))
+        no = QPushButton(tt(cancel))
         no.setStyleSheet(theme.button_style(17, "9px 18px"))
         no.clicked.connect(self.reject)
-        yes = QPushButton(tr(primary))
+        yes = QPushButton(tt(primary))
         yes.setStyleSheet(PRIMARY_PILL)
         yes.setDefault(True)
         yes.clicked.connect(self.accept)
@@ -411,7 +411,7 @@ class CardWindow(QDialog):
     def __init__(self, title: str, parent: QWidget | None = None, size: tuple[int, int] | None = None,
                  name: str = "windowCard"):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle(tr(title))
+        self.setWindowTitle(tt(title))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._drag = None
         outer = QVBoxLayout(self)

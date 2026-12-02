@@ -17,7 +17,7 @@ from sprigcast.app import safe_zones, theme
 from sprigcast.app.terms import PART, a
 from sprigcast.core import edit
 from sprigcast.core.scene import Scene, SceneItem
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 HANDLE_PX = 8  # handle size on screen
 ZOOM_MIN, ZOOM_MAX = 0.25, 8.0  # Build canvas zoom, 1 = fits
@@ -384,24 +384,24 @@ class Preview(QWidget):
 
         menu = QMenu(self)
         aw, ah = self.aspect
-        fit = menu.addAction(tr("Fit to window"))
+        fit = menu.addAction(tt("Fit to window"))
         fit.setCheckable(True)
         fit.setChecked(self.zoom == 1.0 and self.pan.isNull() and not self.zoom_locked)
         fit.triggered.connect(lambda: (self.set_zoom_locked(False), self.fit_view()))
-        lock = menu.addAction(tr("Fit and lock"))
+        lock = menu.addAction(tt("Fit and lock"))
         lock.setCheckable(True)
         lock.setChecked(self.zoom_locked)
         lock.triggered.connect(lambda on: self.set_zoom_locked(on))
         menu.addSeparator()
-        real = menu.addAction(tr("Canvas ({aw} x {ah})", aw=aw, ah=ah))
+        real = menu.addAction(tt("Canvas ({aw} x {ah})", aw=aw, ah=ah))
         real.triggered.connect(lambda: (self.set_zoom_locked(False), self.set_pixel_scale(1.0)))
         out = self.output_size() if callable(self.output_size) else None
         if out and tuple(out) != (aw, ah):
-            action = menu.addAction(tr("Output ({value} x {value2})", value=out[0], value2=out[1]))
+            action = menu.addAction(tt("Output ({value} x {value2})", value=out[0], value2=out[1]))
             action.triggered.connect(lambda: (self.set_zoom_locked(False), self.set_pixel_scale(out[0] / aw)))
         menu.addSeparator()
-        menu.addAction(tr("Zoom in\tCtrl+=")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
-        menu.addAction(tr("Zoom out\tCtrl+-")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(0.8)))
+        menu.addAction(tt("Zoom in\tCtrl+=")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
+        menu.addAction(tt("Zoom out\tCtrl+-")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(0.8)))
         menu.exec(at - QPoint(0, menu.sizeHint().height() + 6) if above else at)
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
         self.zoom_changed.emit()

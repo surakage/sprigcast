@@ -37,7 +37,7 @@ from sprigcast.app.card import FIELD_STYLE, CardDialog
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
 from sprigcast.sources.browser import DEFAULT_CSS, DEFAULTS, STANDARD_FPS, page_fps
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 SPIN_STYLE = (
     f"QSpinBox {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 15px;"
@@ -77,10 +77,10 @@ class WebPageDialog(CardDialog):
         self.switches: dict[str, Switch] = {}
 
         # Where the page comes from: a link, or an .html file on this PC.
-        where, box = _section(tr("Page"))
+        where, box = _section(tt("Page"))
         tabs = QHBoxLayout()
         tabs.setSpacing(6)
-        self.link_tab, self.file_tab = QPushButton(tr("Link")), QPushButton(tr("File on this PC"))
+        self.link_tab, self.file_tab = QPushButton(tt("Link")), QPushButton(tt("File on this PC"))
         for tab in (self.link_tab, self.file_tab):
             tab.setCheckable(True)
             tab.setAutoExclusive(True)
@@ -90,7 +90,7 @@ class WebPageDialog(CardDialog):
         tabs.addStretch(1)
         self._interact_window: Any = None
         if on_interact is not None:  # the page itself, to sign in, close a banner or press a button
-            interact = QPushButton(tr("Interact"))
+            interact = QPushButton(tt("Interact"))
             interact.setStyleSheet(CHIP)
             interact.setCursor(Qt.CursorShape.PointingHandCursor)
             interact.setToolTip(tr("Open the page to click, type and scroll in it"))
@@ -105,7 +105,7 @@ class WebPageDialog(CardDialog):
         file_row = QHBoxLayout()
         self.file = self.line_edit("Pick an .html file")
         self.file.setText(str(s.get("file", "") or ""))
-        browse = QPushButton(tr("Choose…"))
+        browse = QPushButton(tt("Choose…"))
         browse.setStyleSheet(CHIP)
         browse.setCursor(Qt.CursorShape.PointingHandCursor)
         browse.clicked.connect(self._pick_file)
@@ -121,7 +121,7 @@ class WebPageDialog(CardDialog):
         self.body.addWidget(where)
 
         # Size and frame rate, side by side.
-        look, box = _section(tr("Picture"))
+        look, box = _section(tt("Picture"))
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(8)
@@ -154,7 +154,7 @@ class WebPageDialog(CardDialog):
         self.body.addWidget(look)
 
         # Its sound, and how it rests.
-        how, box = _section(tr("Sound and sleep"))
+        how, box = _section(tt("Sound and sleep"))
         self._switch_row(box, "audio_to_mixer", bool(s["audio_to_mixer"]), "Sound in SprigCast",
                          "Its own strip under the canvas. Off: your speakers only.")
         self._switch_row(box, "mute", bool(s["mute"]), "Silent", "No sound from this page at all.")
@@ -181,7 +181,7 @@ class WebPageDialog(CardDialog):
         yes = self.add_buttons(tr(primary))
         self.yes = yes
         if on_reload is not None:  # a Reload button, bottom left beside Cancel
-            reload = QPushButton(tr("Reload page"))
+            reload = QPushButton(tt("Reload page"))
             reload.setStyleSheet(CHIP)
             reload.setCursor(Qt.CursorShape.PointingHandCursor)
             reload.setToolTip(tr("Load the page again now, like pressing F5"))

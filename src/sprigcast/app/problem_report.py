@@ -40,7 +40,7 @@ from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
 from sprigcast.app import theme, tester_report
 from sprigcast.app.card import CardDialog, field_label
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -151,7 +151,7 @@ def _label(text: str, colour: str = theme.TEXT) -> QLabel:
 
 
 def _link(text: str) -> QPushButton:
-    button = QPushButton(tr(text))
+    button = QPushButton(tt(text))
     button.setStyleSheet(theme.LINK_STYLE)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     return button
@@ -173,7 +173,7 @@ class ReportCard(CardDialog):
         self.body.addWidget(self.note)
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.include = QCheckBox(tr("Include the log and PC details"))
+        self.include = QCheckBox(tt("Include the log and PC details"))
         self.include.setChecked(True)
         row.addWidget(self.include)
         row.addStretch(1)
