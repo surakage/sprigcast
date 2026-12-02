@@ -4736,7 +4736,7 @@ class MainWindow(QMainWindow):
             return self._app_sound_text(config)
         if config.kind in ("audio_input", "audio_output"):
             device = str(config.settings.get("device", "default") or "default")
-            return systems.default_device_label() if device == "default" else sound_label(device)
+            return systems.default_device_label(config.kind) if device == "default" else sound_label(device)
         if config.kind == "media":
             path = str(config.settings.get("path", "") or "")
             return Path(path).name if path else "No file yet"
@@ -4920,7 +4920,7 @@ class MainWindow(QMainWindow):
                  "; ".join(names[1:]))
         if current not in names:  # not plugged in right now: still listed, and picked
             names.append(current)
-        labels = [systems.default_device_label()] + [sound_label(n) for n in names[1:]]
+        labels = [systems.default_device_label(kind)] + [sound_label(n) for n in names[1:]]
         start = names.index(current) if current in names else 0
         title = title or ("Desktop audio" if kind == "audio_output" else "Microphone")
         at = popups.ask_choice(self, title, "Device", labels, start, primary)
@@ -8690,6 +8690,11 @@ class MainWindow(QMainWindow):
         from sprigcast.app import features
 
         virtualcam.look_ahead()  # the camera window then opens without reading the camera's files
+        if features.on("camera") and camera_wanted() and not virtualcam.installed_known():
+            # A Mac's first look runs a helper: on the window's thread it froze it 1.7 s (Dew row 172). The
+            # worker look_ahead started answers soon; looked at again then.
+            QTimer.singleShot(250, self, self._sync_camera)
+            return
         want = (features.on("camera") and camera_wanted() and virtualcam.supported()[0]
                 and virtualcam.installed())
         if want and self.camera is None:

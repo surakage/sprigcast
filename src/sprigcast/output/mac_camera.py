@@ -118,6 +118,11 @@ def _check(run=subprocess.run, clock=time.monotonic) -> bool:
     return found
 
 
+def known() -> bool:
+    """Whether installed() has an answer without running the helper (the first look is done)."""
+    return _checked is not None
+
+
 def installed(fresh: bool = False, run=subprocess.run, clock=time.monotonic) -> bool:
     """Whether macOS lists SprigCast Camera (the feed helper's --check). Asked often while setup waits, so after
     the first answer it is looked up again on a worker every CHECK_TTL_S and the last answer is given meanwhile."""

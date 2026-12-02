@@ -104,6 +104,9 @@ def fake_adb(tmp_path):
                 sys.stdout.buffer.write(data[at:at + 3001])
                 sys.stdout.flush()
                 time.sleep(0.01)
+        elif "screenrecord" in args and os.environ.get("FAKE_SILENT") and not os.path.exists({str(tmp_path / "silent-once")!r}):
+            open({str(tmp_path / "silent-once")!r}, "w").close()
+            time.sleep(30)  # took the recording, never sent a picture
         elif "screenrecord" in args and os.environ.get("FAKE_STILL"):
             sys.stdout.buffer.write(open({str(still)!r}, "rb").read())
             sys.stdout.flush()
@@ -339,6 +342,28 @@ def test_a_still_screen_shows_its_picture(fake_adb, monkeypatch):
         assert source.status.startswith("capturing")
     finally:
         source.stop()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in adb is a script")
+def test_a_recording_that_never_sends_a_picture_is_started_again(fake_adb, monkeypatch, caplog):
+    """After nine turns in 18 s the leaf froze on its last picture with nothing in the log (user's Mac, Dew row
+    169): a recording with no first picture is said and started again."""
+    adb, log = fake_adb
+    monkeypatch.setenv("FAKE_SILENT", "1")
+    monkeypatch.setattr(screen, "FIRST_PICTURE_S", 0.8)
+    monkeypatch.setattr(screen, "RETRY_S", 0.05)
+    source = screen.AndroidScreenSource("android-1", dict(screen.DEFAULTS))
+    source.adb_path = adb
+    with caplog.at_level("INFO"):
+        source.start()
+        try:
+            deadline = time.monotonic() + 10
+            while source._current < 2 and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert source._current == 2  # the silent first recording gave way to a working one
+            assert "no picture from the phone" in caplog.text
+        finally:
+            source.stop()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in adb is a script")

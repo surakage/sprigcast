@@ -32,10 +32,12 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
-from sprigcast.core import drawn, painted
+from sprigcast.core import drawn, painted, system_fonts
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
+
+_SANS = system_fonts.sans()  # each system's own (Segoe UI, Helvetica Neue, Noto Sans)
 
 log = logging.getLogger(__name__)
 
@@ -433,7 +435,8 @@ class DeathCountSource(Source):
         draw_art(p, "stone.svg", QRectF(0, 0, *STONE), k)
         if label:
             x, y, w, _h = PLAQUE
-            font = QFont("Segoe UI")
+            font = QFont()
+            font.setFamilies(_SANS)
             font.setPixelSize(30)
             font.setWeight(QFont.Weight.Bold)
             font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 5)
@@ -465,7 +468,8 @@ class DeathCountSource(Source):
         x, y, w, h = PLAQUE
         text = f"{value:,}"
         fit = min(140, 140 * 4 / max(4, len(text)))  # long numbers shrink to fit the plaque
-        font = QFont("Segoe UI")
+        font = QFont()
+        font.setFamilies(_SANS)
         font.setPixelSize(max(10, round(fit)))
         font.setWeight(QFont.Weight.Black)
         p.setFont(font)

@@ -35,7 +35,11 @@ def on_windows(windows: str, elsewhere: str) -> str:
     return windows if is_windows() else elsewhere
 
 
-def default_device_label() -> str:
+def default_device_label(kind: str = "") -> str:
+    """The first sound in a list. A Mac's desktop sound is the whole Mac's sound (mac_desktop_sound), not a device
+    to follow: "Default (follows the system)" read as an empty, unpickable list there (row 136, build 31)."""
+    if kind == "audio_output" and is_mac():
+        return "Mac sound (all apps)"
     return on_windows("Default (follows Windows)", "Default (follows the system)")
 
 

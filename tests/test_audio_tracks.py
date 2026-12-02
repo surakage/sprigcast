@@ -665,3 +665,23 @@ def test_the_devices_tab_waits_for_the_sound_devices_without_holding_the_window(
     later.set_result({})
     waiting.finish()  # before reading what's picked: made right away
     assert not waiting._finding
+
+
+def test_a_macs_desktop_sound_is_the_whole_mac_and_picked_by_default(monkeypatch):
+    """Row 136 (build 31): with no loopback devices the Mac's list read as empty. Its own sound leads, picked."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage
+    from sprigcast.core import systems
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(systems.sys, "platform", "darwin")
+    assert systems.default_device_label("audio_output") == "Mac sound (all apps)"
+    assert systems.default_device_label("audio_input") == "Default (follows the system)"
+    page = AudioPage(_collection(), {"audio_output": []})
+    combo = page.device_combos["desktop"]
+    assert combo.isEnabled() and combo.currentData() == "default"
+    assert combo.currentText() == "Mac sound (all apps)"
+    assert "follows" in page.device_combos["mic"].currentText()

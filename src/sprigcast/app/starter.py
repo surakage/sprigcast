@@ -541,7 +541,8 @@ class StarterDialog(QDialog):
         self.desktop.setStyleSheet(style)
         self.desktop.setFixedHeight(BOX_HEIGHT)
         self.desktop.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.desktop.addItem(tr(systems.on_windows("Default speakers (follows Windows)", "Default speakers (follows the system)")), "default")
+        self.desktop.addItem(tr("Mac sound (all apps)" if systems.is_mac() else systems.on_windows(
+            "Default speakers (follows Windows)", "Default speakers (follows the system)")), "default")
         for name in speakers:
             self.desktop.addItem(sound_label(name), name)
         self.desktop.addItem(tr("No desktop sound"), None)

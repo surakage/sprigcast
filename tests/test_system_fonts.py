@@ -1,0 +1,16 @@
+"""Each system uses fonts of its own that look alike (user 2026-12-02), and only ones a stock install has."""
+
+from sprigcast.core import system_fonts
+
+
+def test_each_system_gets_its_own_fonts():
+    assert system_fonts.sans("win32")[-1] == "Segoe UI"
+    assert system_fonts.sans("darwin") == ["Helvetica Neue"]
+    assert system_fonts.sans("linux")[0] == "Noto Sans"
+    assert [system_fonts.mono(p) for p in ("win32", "darwin", "linux")] == ["Consolas", "Menlo", "DejaVu Sans Mono"]
+    assert "Segoe UI Emoji" in system_fonts.symbols("win32") and "Apple Color Emoji" in system_fonts.symbols("darwin")
+    windows_only = {"Segoe UI", "Segoe Print", "Bahnschrift", "Calibri", "Consolas", "Cascadia Code"}
+    for platform in ("darwin", "linux"):
+        named = {*system_fonts.sans(platform), system_fonts.mono(platform), *system_fonts.symbols(platform),
+                 *system_fonts.choices(platform)}
+        assert not named & windows_only, platform  # a Mac asked for Consolas searched every font it has
