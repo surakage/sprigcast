@@ -4548,6 +4548,10 @@ class MainWindow(QMainWindow):
         self.prop_fit.setEnabled(enabled)
         self.prop_filters.setEnabled(enabled)
         self.prop_extra.setVisible(enabled)
+        # Nothing picked: no Filters button and no empty status line. A greyed Filters floated above the sloth
+        # with a gap over it (user's Mac, 2026-12-02); it shows again with the leaf's name.
+        self.prop_filters.setVisible(enabled)
+        self.prop_status.setVisible(enabled)
         for holder in self.prop_sections:
             holder.setVisible(enabled)
         self.prop_empty.setVisible(not enabled and not self.learned)  # after a few sessions: just a quiet column
