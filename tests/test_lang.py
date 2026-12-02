@@ -133,6 +133,20 @@ for row in range(dlg.tabs.count()):
     dlg.tabs.setCurrentRow(row)
     settle(6)
     check(dlg, "settings " + dlg.tabs.item(row).text())
+dlg.reject()
+settle()
+# V1: each place's own pop-up (the gear on Live), as wide as a 1024-wide screen lets it be.
+from sprigcast.app import place_dialog as pd
+from sprigcast.core.scene import Output
+pd._room = lambda: 1000
+win.collection.outputs += [Output(id=f"fit-{s}", type="stream", service=s, canvas="horizontal", key_ref=f"fit/{s}")
+                           for s in ("twitch", "youtube", "kick")]
+for service in ("twitch", "youtube", "kick"):
+    place = pd.PlaceDialog(win.collection, f"fit-{service}", win)
+    place.show()
+    settle(6)
+    check(place, "place " + service)
+    place.reject()
 print("\n".join(sorted(cut)))
 sys.stdout.flush()
 os._exit(0)

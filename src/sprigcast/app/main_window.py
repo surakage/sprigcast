@@ -2433,7 +2433,7 @@ class MainWindow(QMainWindow):
             self.build_bar.tools.addWidget(button)
 
     def _edit_destination(self, output_id: str | None) -> None:
-        """Open Settings → Stream on a destination. "new:<service>" (Live's + Add menu) adds one first."""
+        """Open a destination's pop-up (V1). "new:<service>" (Live's + Add menu) adds one first; "new" opens Settings → Stream."""
         if output_id == "details":  # Live's Destinations card: title, category and the rest
             self.open_stream_details()
             return
@@ -2445,9 +2445,29 @@ class MainWindow(QMainWindow):
         if output_id is None:
             first = next((o.id for o in self.collection.outputs if o.type == "stream"), None)
             output_id = first or "new"
-        saved = self._open_settings("Stream", output_id=output_id)
+        if output_id == "new":
+            saved = self._open_settings("Stream", output_id=output_id)
+        else:
+            saved = self._open_place(output_id)  # V1: the place's own pop-up over Live
         if added is not None and saved is not None:
             self._settle_new_place(added, saved)
+
+    def _open_place(self, output_id: str) -> bool:
+        """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved."""
+        from sprigcast.app.modal import modal
+        from sprigcast.app.place_dialog import PlaceDialog
+
+        gardens = getattr(self, "gardens", None)
+        dialog = PlaceDialog(self.collection, output_id, self, live_ids=self._sending_ids() if self.streaming else (),
+                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else ())
+        if not modal(dialog):
+            return False
+        log.info("places: %s %s in its pop-up", output_id, "removed" if dialog.removed else "saved")
+        self._keep_path_file()
+        self._sync_canvas_choice()
+        self._changed()
+        self._refresh_stream_boxes()
+        return True
 
     def _settle_new_place(self, output_id: str, saved: bool) -> None:
         """A place just made by + Add, once Settings has closed on it. Closed without saving: it was never

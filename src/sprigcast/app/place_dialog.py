@@ -1,0 +1,182 @@
+"""A place's own pop-up over Live (Version 1 mockup "placePop"): the gear on a Destinations row opens it.
+
+It is Settings → Stream's form for that one place (StreamPage, so every row, rule and save is the same), laid out
+as the mockup draws it: the logo, the name with a ▾ to switch places, Active and Twitch's Test only, a round ×;
+Connection (and Twitch's Enhanced Broadcasting) on the left, Picture on the right; Remove and Save at the foot.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget
+
+from sprigcast.app import icons, platform_logos, theme
+from sprigcast.app.card import PRIMARY_PILL, CardDialog
+from sprigcast.app.stream_dialog import PAGE_STYLE, StreamPage
+from sprigcast.core.lang import tr, tt
+from sprigcast.core.scene import SceneCollection
+
+EXPERT = "settings/expert"  # (settings_window.EXPERT: the same Expert settings switch)
+WIDE, NARROW = 1040, 960  # Twitch has Enhanced Broadcasting too
+
+
+def _room() -> int:
+    """How wide the card may be: the screen's free width, less a little."""
+    screen = QGuiApplication.primaryScreen()
+    return screen.availableGeometry().width() - 24 if screen is not None else WIDE
+
+
+def _width(collection: SceneCollection, output_id: str | None, room: bool = True) -> int:
+    """The card's width: the mockup's, or the screen's when that's narrower (room=False: the mockup's)."""
+    output = next((o for o in collection.outputs if o.id == output_id), None)
+    want = WIDE if output is not None and output.service == "twitch" else NARROW
+    return max(640, min(want, _room())) if room else want
+
+
+class PlaceDialog(CardDialog):
+    """modal(PlaceDialog(collection, output_id)); accepted means saved into the collection (apply_to)."""
+
+    def __init__(self, collection: SceneCollection, output_id: str | None, parent: QWidget | None = None,
+                 live_ids=(), other_paths_ids=()):
+        width = _width(collection, output_id)
+        super().__init__("Place", parent, width=width)
+        self.collection = collection
+        self.heading.hide()  # the place's own logo and name head the card
+        page = self.page = StreamPage(collection, parent=self)
+        page.hide()  # its list of places stays behind (the ▾ switches places); only the form is shown
+        page.other_paths_ids = set(other_paths_ids)
+        if live_ids:
+            page.set_live(live_ids)
+        page.set_expert(bool(QSettings().value(EXPERT, False, bool)))
+        if output_id:
+            page.select_output(output_id)
+
+        form = page.form_widget
+        scroll = form.parentWidget()
+        while scroll is not None and not hasattr(scroll, "takeWidget"):
+            scroll = scroll.parentWidget()
+        if scroll is not None:
+            scroll.takeWidget()  # the card scrolls as a whole, when the screen is small
+        form.setStyleSheet(PAGE_STYLE)
+        groups = form.layout()
+        groups.setContentsMargins(0, 0, 0, 0)
+
+        # The heading: logo, name, ▾ | Active, Test only | ×
+        hero = groups.itemAt(0).layout()
+        hero.setStretchFactor(page.hero, 0)
+        self.switch = QPushButton("")
+        self.switch.setIcon(icons.icon("chevron-down", theme.MUTED, 16))
+        self.switch.setFixedSize(26, 26)
+        self.switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.switch.setToolTip(tr("Another place"))
+        self.switch.setAccessibleName(tr("Another place"))
+        self.switch.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
+                                  f" font-size: 15px; padding: 0; }} QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
+        self.switch.clicked.connect(self._places_menu)
+        hero.insertWidget(hero.indexOf(page.hero) + 1, self.switch)
+        hero.insertSpacing(hero.indexOf(self.switch) + 1, 18)
+        page.enabled_label.setText(tt("Active"))  # (v1-plan: the pop-up's Go live here is "Active")
+        page.enabled_label.setWordWrap(False)
+        hero.addStretch(1)
+        close = theme.make_cross(QPushButton(), 32)
+        close.setToolTip(tt("Close"))
+        close.setAccessibleName(tt("Close"))
+        close.clicked.connect(self.reject)
+        hero.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
+
+        # Two columns: Connection and Enhanced Broadcasting | Picture
+        at = groups.indexOf(page._connection)
+        for card in (page._connection, page.enhanced_box, page.video_box):
+            groups.removeWidget(card)
+        columns = self._columns = QHBoxLayout()
+        columns.setSpacing(14)
+        left, right = self._left, self._right = QVBoxLayout(), QVBoxLayout()
+        for column, cards in ((left, (page._connection, page.enhanced_box)), (right, (page.video_box,))):
+            column.setSpacing(14)
+            for card in cards:
+                column.addWidget(card)
+            column.addStretch(1)
+            columns.addLayout(column, 0 if column is left else 1)  # Picture takes the room that's left
+        groups.insertLayout(at, columns)
+
+        # The foot: Remove (asks once) and Save
+        foot = next(groups.itemAt(i).layout() for i in range(groups.count())
+                    if groups.itemAt(i).layout() is not None and groups.itemAt(i).layout().indexOf(page.remove_button) >= 0)
+        page.remove_button.clicked.disconnect()
+        page.remove_button.clicked.connect(self._remove)
+        self.save_button = QPushButton(tt("Save"))
+        self.save_button.setStyleSheet(PRIMARY_PILL)
+        self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_button.setDefault(True)
+        self.save_button.clicked.connect(self._save)
+        foot.addWidget(self.save_button)
+        last = groups.itemAt(groups.count() - 1)
+        if last is not None and last.spacerItem() is not None:  # no stretch under the foot: just as tall as needed
+            groups.takeAt(groups.count() - 1)
+        self.body.setContentsMargins(20, 6, 16, 6)  # (a little more room for the two columns)
+        self.body.addWidget(form)
+        self.removed = False
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().showEvent(event)
+        QTimer.singleShot(0, self, self._fit)  # once its rows are filled in and its fonts and styles are in place
+
+    def _fit(self) -> None:
+        """Wider than the mockup when a language needs it (French, Spanish), up to the screen; on a small screen
+        (1024 wide) size and frame rate shorten ("1920×1080 (can…") rather than the card running off the edge."""
+        mockup = _width(self.collection, self.page._current().id if self.page._current() else None, room=False)
+        most = _room()
+        form = self.page.form_widget
+        need = lambda: form.minimumSizeHint().width() + 36 + 6 + 12 + 40  # body, holder, scroll bar, shadow
+        if most < mockup or need() > most:
+            for combo, letters in ((self.page.size, 9), (self.page.fps, 6)):
+                combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                combo.setMinimumContentsLength(letters)
+                combo.setMinimumWidth(0)  # (card.fit_width pinned the 12-letter minimum: the shorter one instead)
+                combo.setMinimumWidth(min(combo.minimumSizeHint().width(), combo.sizeHint().width()))  # (Qt keeps the old hint)
+            form.layout().activate()
+        if need() > most and self._right.indexOf(self.page.video_box) >= 0:
+            # Still too wide (a half-screen window, a long language): one column, Picture under Connection.
+            self._right.removeWidget(self.page.video_box)
+            self._left.insertWidget(1, self.page.video_box)
+            self._columns.setStretch(0, 1)
+            self._columns.setStretch(1, 0)
+            form.layout().activate()
+        width = max(min(mockup, most), min(need(), most))
+        if width != self._card.width() + 40:
+            self._card.setFixedWidth(width - 40)
+
+    def _places_menu(self) -> None:
+        menu = QMenu(self)
+        theme.rounded_menus(menu)
+        current = self.page._current()
+        for output in self.page.outputs:
+            if output.id in self.page._unpicked:
+                continue
+            action = menu.addAction(QIcon(platform_logos.mark(output.service or "custom", 18, 2.0)),
+                                    self.page._card_text(output).split("\n")[0])
+            action.setCheckable(True)
+            action.setChecked(current is not None and output.id == current.id)
+            action.triggered.connect(lambda _=False, pid=output.id: self._show(pid))
+        menu.exec(self.switch.mapToGlobal(self.switch.rect().bottomLeft()))
+
+    def _show(self, output_id: str) -> None:
+        self.page.select_output(output_id)
+        self._fit()
+
+    def _remove(self) -> None:
+        """First click asks ("Remove?"), the second takes the place (and its saved key) away and saves."""
+        button = self.page.remove_button
+        if button.text() != tr("Remove?"):
+            button.setText(tr("Remove?"))
+            button.setStyleSheet(theme.button_style(12, "4px 14px") + (
+                f"QPushButton {{ background: {theme.BAD}; color: #ffffff; border-color: {theme.BAD}; }}"))
+            return
+        self.page._remove()
+        self.removed = True
+        self._save()
+
+    def _save(self) -> None:
+        if self.page.apply_to(self.collection):
+            self.accept()
