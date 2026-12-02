@@ -440,7 +440,7 @@ def test_hidden_accounts_never_show_and_a_line_can_hide_its_sender(app, monkeypa
     assert message is not None and message.user == "Nightbot"
     menu = panel.view.line_menu(message)
     labels = [a.text() for a in menu.actions() if not a.isSeparator()]
-    assert labels == ["Reply to Nightbot", "Hide Nightbot", "Copy message"]
+    assert labels == ["Reply to Nightbot", "Hide Nightbot", "Copy Message"]
     next(a for a in menu.actions() if a.text() == "Reply to Nightbot").trigger()
     assert panel.say.text() == "@Nightbot "
     next(a for a in menu.actions() if a.text() == "Hide Nightbot").trigger()
@@ -610,10 +610,10 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
         app.processEvents()
 
     menu, names = labels(fern)
-    assert names == ["Reply to Fern", "Hide Fern", "Timeout Fern", "Ban Fern", "Delete message", "Block Fern",
-                     "Copy message"]
-    assert labels(me)[1] == ["Reply to Surakage", "Hide Surakage", "Copy message"]  # never yourself
-    assert labels(oak)[1] == ["Hide Oak", "Copy message"]  # not signed in to Kick: nothing to offer there
+    assert names == ["Reply to Fern", "Hide Fern", "Timeout Fern", "Ban Fern", "Delete Message", "Block Fern",
+                     "Copy Message"]
+    assert labels(me)[1] == ["Reply to Surakage", "Hide Surakage", "Copy Message"]  # never yourself
+    assert labels(oak)[1] == ["Hide Oak", "Copy Message"]  # not signed in to Kick: nothing to offer there
     timeout = next(a for a in menu.actions() if a.text() == "Timeout Fern").menu()
     assert [a.text() for a in timeout.actions()] == ["1 minute", "10 minutes", "1 hour", "1 day"]
     timeout.actions()[1].trigger()
@@ -624,9 +624,9 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
 
     QSettings().setValue(sd.ACCOUNT_SETTING.format("kick"), "moss")
     menu, names = labels(oak)
-    assert names == ["Reply to Oak", "Hide Oak", "Timeout Oak", "Ban Oak", "Copy message"]
+    assert names == ["Reply to Oak", "Hide Oak", "Timeout Oak", "Ban Oak", "Copy Message"]
     ban = next(a for a in menu.actions() if a.text() == "Ban Oak").menu()
-    assert [a.text() for a in ban.actions()] == ["Ban for good"]  # the second step is the "are you sure?"
+    assert [a.text() for a in ban.actions()] == ["Ban for Good"]  # the second step is the "are you sure?"
     ban.actions()[0].trigger()
     settle(lambda: offered)
     assert offered == ["kick"] and oak in panel.view.messages  # an older sign-in: the sign-in is offered instead
