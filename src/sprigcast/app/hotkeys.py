@@ -191,6 +191,7 @@ class Hotkeys(QObject):
     """Turns the collection's hotkeys into `triggered(action)` signals on the UI thread."""
 
     triggered = Signal(str)
+    pressed = Signal(str, str)  # (action, "global" or "window"): what the window acts on and logs (row 199)
 
     def __init__(self, window: QWidget):
         super().__init__(window)
@@ -217,7 +218,7 @@ class Hotkeys(QObject):
                     log.warning("hotkey %r for %s can't be used globally", combo, action)
                     continue
                 # pynput calls these on its own thread; emitting a signal hands them to the UI thread.
-                mapping[key] = lambda a=action: self.triggered.emit(a)
+                mapping[key] = lambda a=action: self._fire(a, "global")
             self._listener = keyboard.GlobalHotKeys(mapping)
             self._listener.daemon = True
             self._listener.start()
@@ -231,7 +232,7 @@ class Hotkeys(QObject):
     def _apply_native(self, bindings: dict[str, str]) -> None:
         """A Mac's or Linux's own global hotkeys; any combo they don't take works while SprigCast is focused."""
         try:
-            grabber = native_grabber({combo: (lambda a=action: self.triggered.emit(a), None)
+            grabber = native_grabber({combo: (lambda a=action: self._fire(a, "global"), None)
                                       for combo, action in bindings.items()})
         except Exception as exc:  # noqa: BLE001 (no X connection, Carbon refused)
             log.info("global hotkeys unavailable (%s); using window shortcuts", exc)
@@ -247,8 +248,13 @@ class Hotkeys(QObject):
         for combo, action in bindings.items():
             shortcut = QShortcut(QKeySequence(combo), self.window)
             shortcut.setContext(shortcut.context().ApplicationShortcut)
-            shortcut.activated.connect(lambda a=action: self.triggered.emit(a))
+            shortcut.activated.connect(lambda a=action: self._fire(a, "window"))
             self._shortcuts.append(shortcut)
+
+    def _fire(self, action: str, how: str) -> None:
+        """A press (on pynput's or the grabber's thread for a global one): the signals hand it to the UI thread."""
+        self.pressed.emit(action, how)
+        self.triggered.emit(action)
 
     def stop(self) -> None:
         if self._listener is not None:
