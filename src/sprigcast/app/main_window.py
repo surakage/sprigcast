@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import html
 import logging
 import os
@@ -715,7 +716,7 @@ class MainWindow(QMainWindow):
         self.timer.start(33)  # about 30 preview updates per second
 
         self.hotkeys = Hotkeys(self)
-        self.hotkeys.triggered.connect(self._on_hotkey)
+        self.hotkeys.pressed.connect(self._on_hotkey)
         self.hotkeys.apply(self.collection.hotkeys)
         from sprigcast.app.hotkeys import PushKey
 
@@ -7313,6 +7314,7 @@ class MainWindow(QMainWindow):
         self._toggle_recording()
 
     def _toggle_recording(self) -> None:
+        log.info("recording: %s asked (%s)", "start" if self.recording is None else "stop", self._from())
         if self.recording is None:
             self._start_recording()
         else:
@@ -7377,7 +7379,8 @@ class MainWindow(QMainWindow):
         plugin_hooks.output_changed("record", getattr(self.recording, "started_at", time.monotonic()))
         if settings.source_record:
             self._start_source_record(canvases)
-        log.info("recording started: %s, %s", ", ".join(c.id for c in canvases), recording_start_words(self.recording, settings))
+        log.info("recording started (%s): %s, %s", "from an app" if remote else self._from(), ", ".join(c.id for c in canvases),
+                 recording_start_words(self.recording, settings))
         self._chapters_marked = 0
         self.live_side.set_recording(True)
         self._refresh_recording_status()
@@ -7963,6 +7966,7 @@ class MainWindow(QMainWindow):
         self._toggle_streaming()
 
     def _toggle_streaming(self) -> None:
+        log.info("stream: %s asked (%s)", "go live" if self.streaming is None else "end", self._from())
         if self.streaming is None:
             self._start_streaming()
         else:
@@ -10032,9 +10036,43 @@ class MainWindow(QMainWindow):
     def _hotkey_note(self, text: str) -> None:
         """A hotkey that couldn't do anything says why: in the status bar, and back to an app that ran it."""
         self._last_hotkey_note = text
+        log.info("hotkey: couldn't: %s", text)
         self._say(tr(text))
 
-    def _on_hotkey(self, action: str) -> None:
+    _via: str | None = None  # who asked for what's happening now: "a hotkey", "an app"; None: the window itself
+
+    @contextlib.contextmanager
+    def _asked_by(self, who: str):
+        """Start, stop and switch lines say where they came from while this holds (row 199)."""
+        before, self._via = self._via, who
+        try:
+            yield
+        finally:
+            self._via = before
+
+    def _from(self) -> str:
+        """"from a hotkey", "from an app" or "from the window", for the log."""
+        return f"from {self._via or 'the window'}"
+
+    def _where_am_i(self) -> str:
+        """Whether SprigCast was in front, behind other windows or minimized (a global hotkey's line)."""
+        if self.isMinimized():
+            return "minimized"
+        return "in front" if self.isActiveWindow() else "in the background"
+
+    def _on_hotkey(self, action: str, how: str = "window") -> None:
+        """A hotkey was pressed: said in the log (action only, never the keys), then done (row 199, user
+        2026-12-02: presses weren't logged on any system)."""
+        if how == "an app":  # Stream Deck, Streamer.bot... through the Control API
+            log.info("hotkey: %s run by an app", action)
+        else:
+            log.info("hotkey: %s pressed (%s, SprigCast %s)", action, how, self._where_am_i())
+        with self._asked_by("an app" if how == "an app" else "a hotkey"):
+            if not self._run_hotkey(action):
+                log.info("hotkey: %s did nothing: what it's for isn't here (removed, or not set up)", action)
+
+    def _run_hotkey(self, action: str) -> bool:
+        """Does a hotkey's action; False when there's nothing for it to act on."""
         from sprigcast.app.hotkeys import MUTE_ALL, SOUND_PREFIX, TOGGLE_CLIPS, TOGGLE_MODE
 
         self._last_hotkey_note = None
@@ -10053,11 +10091,12 @@ class MainWindow(QMainWindow):
         elif action.startswith(SOUND_PREFIX):
             source_id, _, what = action[len(SOUND_PREFIX):].rpartition(":")
             config = next((c for c in self.collection.sources if c.id == source_id), None)
-            if config is not None:
-                muted = bool(config.settings.get("muted", False))
-                want = {"mute": True, "unmute": False}.get(what, not muted)
-                if want != muted:
-                    self._on_audio_changed(source_id, {"muted": want})
+            if config is None:
+                return False
+            muted = bool(config.settings.get("muted", False))
+            want = {"mute": True, "unmute": False}.get(what, not muted)
+            if want != muted:
+                self._on_audio_changed(source_id, {"muted": want})
         elif action == SAVE_REPLAY:
             self._save_replay()
         elif action == SCREENSHOT:
@@ -10080,15 +10119,21 @@ class MainWindow(QMainWindow):
         elif action.startswith(STATE_PREFIX):
             part_id, _, name = action[len(STATE_PREFIX):].partition(":")
             part = next((p for p in self.collection.parts() if p.id == part_id), None)
-            if part is not None and (not name or any(s.name == name for s in part.states)):
-                self._set_sprig_state(part_id, name or None)
+            if part is None or (name and not any(s.name == name for s in part.states)):
+                return False
+            self._set_sprig_state(part_id, name or None)
         elif action.startswith(SCENE_PREFIX):
             scene_id = action[len(SCENE_PREFIX):]
-            if any(s.id == scene_id for s in self.collection.scenes):
-                self.collection.set_active(scene_id)
-                self._changed()
-                self._refresh_scenes()
-                self._refresh_previews()
+            if not any(s.id == scene_id for s in self.collection.scenes):
+                return False
+            self.collection.set_active(scene_id)
+            log.info("bloom switched to %s (%s)", scene_id, self._from())
+            self._changed()
+            self._refresh_scenes()
+            self._refresh_previews()
+        else:
+            return False
+        return True
 
     # Stats -----------------------------------------------------------------------
 

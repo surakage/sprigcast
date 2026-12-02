@@ -303,10 +303,12 @@ class WindowHost:
             return "No place to stream to is switched on (Live → Destinations)."
         if self.w.streaming is not None:
             return None
+        log.info("stream: go live asked (from an app)")
         out = self.w._start_streaming(remote=True, force=force)
         return _outcome(out)
 
     def stop_stream(self) -> None:
+        log.info("stream: end asked (from an app)")
         QTimer.singleShot(0, self.w._stop_streaming)
 
     def start_record(self, force: bool = False) -> str | dict | None:
@@ -319,6 +321,7 @@ class WindowHost:
         return _outcome(self.w._start_recording(remote=True, force=force))
 
     def stop_record(self) -> None:
+        log.info("recording: stop asked (from an app)")
         QTimer.singleShot(0, self.w._stop_recording)
 
     def set_clips(self, on: bool) -> str | None:
@@ -503,7 +506,7 @@ class WindowHost:
             if isinstance(out, dict):
                 return "Not started: " + " ".join(out["warnings"])
             return out
-        self.w._on_hotkey(action)
+        self.w._on_hotkey(action, "an app")
         return getattr(self.w, "_last_hotkey_note", None)
 
 

@@ -96,7 +96,7 @@ def test_global_hook_gets_pynput_combos(monkeypatch):
     assert started["running"] is False
 
 
-def test_new_hotkeys_mute_and_switch_mode(tmp_path, monkeypatch):
+def test_new_hotkeys_mute_and_switch_mode(tmp_path, monkeypatch, caplog):
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings
 
@@ -131,6 +131,18 @@ def test_new_hotkeys_mute_and_switch_mode(tmp_path, monkeypatch):
         assert w.mode != start
         w._on_hotkey("toggle_studio")  # a key saved before Studio mode was removed does nothing
         w._on_hotkey("studio_go")
+        # Row 199 (user 2026-12-02): each press is logged, where it came from, and when it did nothing
+        import logging
+
+        with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
+            w._on_hotkey(f"{SOUND_PREFIX}m:toggle", "global")
+            w._on_hotkey("scene:gone", "window")
+            w._on_hotkey(TOGGLE_MODE, "an app")
+        text = caplog.text
+        assert f"hotkey: {SOUND_PREFIX}m:toggle pressed (global, SprigCast " in text
+        assert "hotkey: scene:gone did nothing" in text
+        assert f"hotkey: {TOGGLE_MODE} run by an app" in text
+        assert w._via is None
     finally:
         w.close()
         QSettings().clear()
