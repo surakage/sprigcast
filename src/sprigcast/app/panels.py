@@ -180,6 +180,8 @@ class PanelCard(QFrame):
         self.current = key
         self.buttons[key].setChecked(True)
         self.stack.setCurrentWidget(panel.widget)
+        for i in range(self.stack.count()):  # the tabs behind stay hidden (fill shows each one it shelves back)
+            self.stack.widget(i).setVisible(self.stack.widget(i) is panel.widget)
         if panel.on_show is not None and self.isVisible():
             panel.on_show()
 

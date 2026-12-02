@@ -102,10 +102,12 @@ def test_main_window_modes(app, tmp_path, monkeypatch):
         # Live has its own screen: the stage, bloom tiles and side column, and only the Chat panel by default.
         assert w.live_stage.isVisible() and w.live_panel.isVisible() and not w.build_stage.isVisible()
         assert not w.scene_tree.isVisible()
-        assert w.panels.cards["live"].isVisible() and list(w.panels.cards["live"].buttons) == ["chat"]
+        assert w.panels.cards["live"].isVisible() and list(w.panels.cards["live"].buttons) == ["chat", "activity"]
         assert w.chat_panel.pages.currentWidget() is w.chat_panel.empty  # nothing connected: nothing to read
         assert w.chat_panel.active
-        w.panels.set_shown("chat", False, "live")  # off every screen: chat stops reading
+        w.panels.set_shown("chat", False, "live")  # Activity still shows: chat keeps reading for it
+        assert w.chat_panel.active
+        w.panels.set_shown("activity", False, "live")  # off every screen: chat stops reading
         assert not w.chat_panel.active
         w.panels.set_shown("chat", True, "live")
         assert w.chat_panel.active

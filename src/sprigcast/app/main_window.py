@@ -886,9 +886,18 @@ class MainWindow(QMainWindow):
 
         self.chat_panel = ChatPanel(self._connect_twitch)
         self.panels.add(Panel(KEY, "Chat", self.chat_panel, on_show=self.chat_panel.activate), shown_in=("live",))
+        # Version 1: Activity, a built-in tab beside Chat (subs, raids, cheers, Super Chats), fed by the same readers.
+        from sprigcast.app import activity_panel
+
+        self.activity_panel = activity_panel.ActivityPanel()
+        self.chat_panel.hub.message.connect(self.activity_panel.add)
+        self.panels.add(Panel(activity_panel.KEY, "Activity", self.activity_panel, on_show=self.chat_panel.activate),
+                        shown_in=("live",))
 
         def chat_in_use() -> None:  # off every screen and not popped out: stop reading until it's back
-            if not self.panels.is_popped(KEY) and not any(KEY in keys for keys in self.panels.state.shown.values()):
+            keys = (KEY, activity_panel.KEY)
+            if not any(self.panels.is_popped(k) for k in keys) and not any(
+                    k in shown for shown in self.panels.state.shown.values() for k in keys):
                 self.chat_panel.sleep()
 
         self.panels.changed.connect(chat_in_use)

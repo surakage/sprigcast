@@ -96,7 +96,8 @@ def message_from_event(event: str, data: dict) -> ChatMessage | None:
         text = f"{who} gifted {len(gifted)} sub{'s' if len(gifted) != 1 else ''}"
     else:
         return None
-    return ChatMessage(platform="kick", user="", text=text, notice=True)
+    kind = "Gift Subs" if event == "channel.subscription.gifts" else "Sub"
+    return ChatMessage(platform="kick", user="", text=text, notice=True, kind=kind)
 
 
 class KickChat(QObject):
