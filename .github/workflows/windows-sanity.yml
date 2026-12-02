@@ -2,7 +2,8 @@ name: Windows sanity (2-core pinned)
 
 # A test build's Windows installer, installed on a GitHub Windows runner and run pinned to two CPU cores: 10 starts,
 # Optimize, a recording (with the Stream doctor's start check) and 20 bloom switches over the Control API. Not a
-# low-end test (the runner has 4 vCPUs, no graphics card and a fast disk): it shows nothing broke on Windows. The
+# low-end test (the runner has 4 vCPUs, no graphics card and a fast disk), and with no OpenGL at all nothing is drawn
+# there, so the recording is skipped when it holds no picture: it shows nothing broke on Windows. The
 # logs and results.json come back as an artifact (.github/sanity/windows_sanity.py).
 on:
   workflow_dispatch:
@@ -14,8 +15,6 @@ on:
         description: "How long the recording runs"
         required: false
         default: "600"
-  push:  # TRIAL ONLY, removed before merge: a first run against build 31 from this branch
-    branches: [root/windows-sanity]
 
 permissions:
   contents: read
@@ -35,7 +34,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || 'test-0.5-31' }}
+          TAG: ${{ inputs.tag }}
         run: |
           $ErrorActionPreference = "Stop"
           gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern "SprigCast-Setup-*.exe" --dir setup
@@ -49,11 +48,11 @@ jobs:
           "APP=$app" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Starts, Optimize, recording, bloom switches
         env:
-          RECORD_S: ${{ inputs.record_seconds || '120' }}
+          RECORD_S: ${{ inputs.record_seconds }}
         run: python .github/sanity/windows_sanity.py "$env:APP" "$env:RUNNER_TEMP\sanity" "$env:RECORD_S"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: windows-sanity-${{ inputs.tag || 'trial' }}
+          name: windows-sanity-${{ inputs.tag }}
           path: ${{ runner.temp }}/sanity
           retention-days: 14
