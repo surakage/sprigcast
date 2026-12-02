@@ -79,8 +79,9 @@ def test_groups_show_only_what_is_playing(app):
     assert sub("Voice") == "quiet" and sub("SFX") == "2 quiet" and sub("Music") == "Spotify muted"
     # SFX plays: the group lights up in its colour and names what's playing.
     card.set_levels({"al": (-10, -20), "mic": (-60, -60)}, now=101.0)
-    assert sub("SFX") == "Alerts" and GROUP_COLOURS["SFX"] in card.parts["SFX"]["name"].styleSheet()
-    assert theme.MUTED in card.parts["Voice"]["name"].styleSheet()
+    assert sub("SFX") == "Alerts"
+    # Version 1: a type's name is always the full text ink, playing or quiet (its dot and bar carry the color)
+    assert all(theme.TEXT in card.parts[g]["name"].styleSheet() for g in ("SFX", "Voice"))
     card.set_levels({"al": (-60, -60)}, now=106.0)  # quiet again for longer than LINGER_S
     assert sub("SFX") == "2 quiet"
     # Speech between words: the last slice is quiet, but the loudest moment since the last update counts.

@@ -660,8 +660,9 @@ class SoundCard(QWidget):
             part["sub"].setText(tr(text))
             part["sub"].setStyleSheet(style)
             part["head"].setToolTip("\n".join(t for t in (tr("Show the {group} sounds", group=group), tr(text)) if t))
-            part["name"].setStyleSheet(
-                f"color: {theme.ink_on(GROUP_COLOURS[group], theme.CARD) if lit else theme.MUTED}; background: transparent;")
+            # (V1 mockup: the name is always the full text ink, heavy; the dot and the bar carry the type's color.
+            # Quiet ones were greyed and washed into a Light card: user 2026-12-02.)
+            part["name"].setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")
             part["dot"].setText("▾" if opened else "●")
 
     def toggle_group(self, group: str) -> None:
