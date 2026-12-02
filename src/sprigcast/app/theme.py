@@ -381,8 +381,17 @@ def tile_for_white(color: str) -> str:
 
 # Icon style B (Version 1): the Live screen's tools carry the icon pack's colored tile (icons.tile_icon, icon_pack.TILE).
 # The same in every theme: icons never change between Dark and Light.
-TOOL_TILES = {"clip": "violet", "screenshot": "blue", "camera": "teal", "edit": "slate", "add": "green",
-              "record": "amber"}
+TOOL_TILES = {"clip": "violet", "screenshot": "blue", "camera": "teal", "edit": "slate", "add": "green"}
+
+
+# An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.
+BARE_ICON_STYLE = (
+    "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 9px; padding: 0;"
+    " min-height: 0; min-width: 0; }"
+    "QPushButton:hover { background: rgba(255, 255, 255, 18); }"
+    f"QPushButton:focus {{ border-color: {ACCENT}; }}"
+    "QPushButton:disabled { background: transparent; }"
+)
 
 
 def edit_icon(button) -> None:

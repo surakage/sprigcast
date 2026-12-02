@@ -142,6 +142,7 @@ def _dot_icon(colour: str, size: int = 10) -> QIcon:
 
 
 BAR_HEIGHT = 32  # radius 16: round ends
+ADD_TILE = 26  # an icon-only Add: its tile is the whole button
 TILE_SIZE = 22  # a tool's colored icon tile in the bar (icons.tile_icon)
 BAR_BUTTON_STYLE = (
     # The height lives here: the app's QPushButton min-height would otherwise win over setFixedHeight,
@@ -807,9 +808,11 @@ class LiveSide(QWidget):
         top.addWidget(heading(tr("Destinations")), 1)
         # Version 1: an icon-only Add, last in the row (Details, Edit, +), its plus on a green tile.
         self.add_place = QPushButton()
-        self.add_place.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 18))
-        self.add_place.setIconSize(QSize(18, 18))
-        self.add_place.setStyleSheet(theme.LINK_STYLE + "QPushButton { padding: 4px 5px; }")
+        # Petal's mockups: the green tile alone, no button around it (a lighter tile on hover, a ring on focus).
+        self.add_place.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
+        self.add_place.setIconSize(QSize(ADD_TILE, ADD_TILE))
+        self.add_place.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
+        self.add_place.setStyleSheet(theme.BARE_ICON_STYLE)
         self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
@@ -986,13 +989,11 @@ class LiveSide(QWidget):
         self.live.setMinimumWidth(120 if bare else 150)
 
     def _record_icon(self, on: bool, lit: bool) -> None:
-        """Idle: icon style B's orange tile (Version 1). Recording: a white dot on the pink button; paused: a pink dot."""
-        if on:
-            self.record.setIcon(_dot_icon("#ffffff" if lit else theme.LIVE))
-            self.record.setIconSize(QSize(10, 10))
-        else:
-            self.record.setIcon(icons.tile_icon("record", theme.TOOL_TILES["record"], 20))
-            self.record.setIconSize(QSize(20, 20))
+        """The icon pack's Record (Version 1): white on pink while recording, pink while paused."""
+        # Petal's final record-icon mockups: the pack's plain Record icon, white on the pink button while recording.
+        colour = "#ffffff" if lit else theme.LIVE_TEXT if on else theme.TEXT
+        self.record.setIcon(icons.icon("record", colour, 18))
+        self.record.setIconSize(QSize(18, 18))
 
     def set_recording(self, on: bool, paused: bool = False) -> None:
         """The button always says Record: pink means on (and plain again while paused). Pause shows beside it
