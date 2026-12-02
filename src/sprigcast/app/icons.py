@@ -13,9 +13,12 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTransform
+# At import, on the main thread: imported lazily, its first icon could load it while a worker thread imported av,
+# and two PySide imports at once crashed the test run now and then (shiboken's import hook).
+from PySide6.QtSvg import QSvgRenderer
 
-from sprigcast.app import theme
+from sprigcast.app import icon_pack, theme
 
 
 def _leaf(p: QPainter, base: QPointF, tip: QPointF, bulge: float) -> None:
@@ -535,12 +538,44 @@ def paint_icon(p: QPainter, r: QRectF, name: str, colour: str | QColor | None = 
     p.restore()
 
 
+def _gear_path() -> QPainterPath:
+    """The pack's rounded gear (eight soft teeth on a disc, a hole in the middle), on the 24 x 24 grid."""
+    gear = QPainterPath()
+    gear.addEllipse(QPointF(12, 12), 6.6, 6.6)
+    tooth = QPainterPath()
+    tooth.addRoundedRect(QRectF(10.2, 2.8, 3.6, 4.5), 1.1, 1.1)
+    for i in range(8):
+        turn = QTransform().translate(12, 12).rotate(45 * i).translate(-12, -12)
+        gear = gear.united(turn.map(tooth))
+    hole = QPainterPath()
+    hole.addEllipse(QPointF(12, 12), 2.7, 2.7)
+    return gear.subtracted(hole)
+
+
+def paint_pack(p: QPainter, r: QRectF, name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000") -> None:
+    """Draw the icon pack's `name` (icon_pack.PATHS) in `r`: mode "line" in `colour`, "tile" white with `edge` lines."""
+    if name == "gear":  # solid: white on a tile, `colour` on a button
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(r.x(), r.y())
+        p.scale(r.width() / 24, r.height() / 24)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#ffffff" if mode == "tile" else colour))
+        p.drawPath(_gear_path())
+        p.restore()
+        return
+    QSvgRenderer(icon_pack.svg(name, mode, colour, edge)).render(p, r)
+
+
 def pixmap(name: str, colour: str | QColor | None = None, size: int = 18, ratio: float = 2.0) -> QPixmap:
     pix = QPixmap(int(size * ratio), int(size * ratio))
     pix.setDevicePixelRatio(ratio)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
-    paint_icon(p, QRectF(0, 0, size, size), name, colour)
+    if name in icon_pack.APP_NAMES:  # Version 1: the icon pack's drawing
+        paint_pack(p, QRectF(0, 0, size, size), icon_pack.APP_NAMES[name], "line", QColor(colour or theme.TEXT).name())
+    else:
+        paint_icon(p, QRectF(0, 0, size, size), name, colour)
     p.end()
     return pix
 
@@ -561,32 +596,41 @@ def icon(name: str, colour: str | QColor | None = None, size: int = 18) -> QIcon
     return _cache[key]
 
 
-TILE_RADIUS = 0.28  # of the tile's side: style B's rounded square
+TILE_RADIUS = 0.31  # of the tile's side, as the mockups' 8 px on 26
 
 
-def tile_pixmap(name: str, tile: str, size: int, ratio: float) -> QPixmap:
-    """Icon style B (Version 1): a white `name` on a rounded square of `tile`. The tile is deepened in a light theme
-    until the white reads on it (theme.tile_for_white), so it stays one look in Dark and Light."""
-    pix = QPixmap(int(size * ratio), int(size * ratio))
+def tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
+    """Icon style B (the Version 1 icon pack): the icon in white with dark lines on a rounded tile of its own colour
+    (`kind`: an icon_pack.TILE name), shaded top to bottom with a lit top edge. The same in Dark and Light."""
+    top, bottom, edge = icon_pack.TILE[kind]
+    pix = QPixmap(round(size * ratio), round(size * ratio))
     pix.setDevicePixelRatio(ratio)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(theme.tile_for_white(tile)))
-    p.drawRoundedRect(QRectF(0, 0, size, size), size * TILE_RADIUS, size * TILE_RADIUS)
-    inset = size * 0.2
-    paint_icon(p, QRectF(inset, inset, size - 2 * inset, size - 2 * inset), name, "#ffffff", 1.6)
+    box = QRectF(0.5, 0.5, size - 1, size - 1)
+    shade = QLinearGradient(0, 0, 0, size)
+    shade.setColorAt(0, QColor(top))
+    shade.setColorAt(1, QColor(bottom))
+    p.setBrush(shade)
+    p.setPen(QPen(QColor(edge), 1))
+    p.drawRoundedRect(box, size * TILE_RADIUS, size * TILE_RADIUS)
+    p.setPen(QPen(QColor(255, 255, 255, 90), 1))  # the lit top edge
+    p.drawLine(QPointF(size * TILE_RADIUS, 1.5), QPointF(size - size * TILE_RADIUS, 1.5))
+    glyph = size * 0.62
+    at = (size - glyph) / 2
+    paint_pack(p, QRectF(at, at, glyph, glyph), icon_pack.APP_NAMES.get(name, name), "tile", edge=edge)
     p.end()
     return pix
 
 
-def tile_icon(name: str, tile: str, size: int = 20) -> QIcon:
-    """A QIcon of `name` in white on a `tile` colored rounded square (tile_pixmap), drawn once per tile color."""
-    key = ("tile", name, tile, size)
+def tile_icon(name: str, kind: str | None = None, size: int = 20) -> QIcon:
+    """A QIcon of the pack's `name` on its tile (tile_pixmap), in `kind`'s colour (default: the icon's own)."""
+    kind = kind or icon_pack.KIND[icon_pack.APP_NAMES.get(name, name)]
+    key = ("tile", name, kind, size)
     if key not in _cache:
         made = QIcon()
         for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
-            made.addPixmap(tile_pixmap(name, tile, size, ratio))
+            made.addPixmap(tile_pixmap(name, kind, size, ratio))
         _cache[key] = made
     return _cache[key]
