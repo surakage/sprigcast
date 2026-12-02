@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -142,6 +142,8 @@ def _dot_icon(colour: str, size: int = 10) -> QIcon:
 
 
 BAR_HEIGHT = 32  # radius 16: round ends
+ADD_TILE = 26  # an icon-only Add: its tile is the whole button
+TILE_SIZE = 22  # a tool's colored icon tile in the bar (icons.tile_icon)
 BAR_BUTTON_STYLE = (
     # The height lives here: the app's QPushButton min-height would otherwise win over setFixedHeight,
     # squash the pills to 18 px and turn their round ends square.
@@ -188,10 +190,14 @@ class BarGroup(QFrame):
         for button, _style in self.worded:
             button.setText("" if bare else button.property("word"))
 
-    def add(self, text: str, icon_name: str, tip: str, checkable: bool = False) -> QPushButton:
+    def add(self, text: str, icon_name: str, tip: str, checkable: bool = False, tile: str = "") -> QPushButton:
         button = QPushButton(tt(text))
-        button.setIcon(icons.icon(icon_name, theme.MUTED, 16))
-        button.setIconSize(QSize(16, 16))
+        if tile:  # icon style B: a white icon on its own colored tile (Clip, Screenshot, Virtual Cam)
+            button.setIcon(icons.tile_icon(icon_name, tile, TILE_SIZE))
+            button.setIconSize(QSize(TILE_SIZE, TILE_SIZE))
+        else:
+            button.setIcon(icons.icon(icon_name, theme.MUTED, 16))
+            button.setIconSize(QSize(16, 16))
         style = BAR_BUTTON_STYLE if checkable else BAR_ACTION_STYLE
         button.setStyleSheet(style)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -773,13 +779,14 @@ class LiveSide(QWidget):
             self.view_buttons[key] = button
         bar.addWidget(self.view_group)
         self.tools_group = BarGroup()
-        self.clip = self.tools_group.add("Clip", "clip", "")
+        self.clip = self.tools_group.add("Clip", "clip", "", tile=theme.TOOL_TILES["clip"])
         self.clip.clicked.connect(on_clip)
         self._clip_on, self._clip_seconds = False, 30
         self.on_screenshot: Callable[[], None] = lambda: None
-        self.screenshot = self.tools_group.add("Screenshot", "shutter", "Screenshot every canvas, to your Screenshots folder")
+        self.screenshot = self.tools_group.add("Screenshot", "shutter", "Screenshot every canvas, to your Screenshots folder",
+                                                 tile=theme.TOOL_TILES["screenshot"])
         self.screenshot.clicked.connect(lambda: self.on_screenshot())
-        self.camera = self.tools_group.add("Virtual Cam", "camera", "")
+        self.camera = self.tools_group.add("Virtual Cam", "camera", "", tile=theme.TOOL_TILES["camera"])
         if on_camera is not None:
             self.camera.clicked.connect(on_camera)
         self.camera_settings = self.tools_group.add("", "gear", "Virtual camera settings: what it shows")
@@ -799,8 +806,14 @@ class LiveSide(QWidget):
         self.set_clip(False, 30)
         top = self.where_top = QHBoxLayout()
         top.addWidget(heading(tr("Destinations")), 1)
-        self.add_place = QPushButton(tt("+ Add"))
-        self.add_place.setStyleSheet(theme.LINK_STYLE)
+        # Version 1: an icon-only Add, last in the row (Details, Edit, +), its plus on a green tile.
+        self.add_place = QPushButton()
+        # Petal's mockups: the green tile alone, no button around it (a lighter tile on hover, a ring on focus).
+        self.add_place.setIcon(icons.tile_icon("plus", theme.TOOL_TILES["add"], ADD_TILE))
+        self.add_place.setIconSize(QSize(ADD_TILE, ADD_TILE))
+        self.add_place.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
+        self.add_place.setStyleSheet(theme.BARE_ICON_STYLE)
+        self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
         self.add_menu = QMenu(self)
@@ -827,7 +840,6 @@ class LiveSide(QWidget):
         self.show_all_places.triggered.connect(lambda _=False: show_all())
         self.add_place.clicked.connect(self._show_add_menu)
         QTimer.singleShot(ADD_MENU_READY_MS, self, self._ready_add_menu)  # (once the window has settled)
-        top.addWidget(self.add_place)
         self.details = QPushButton(tt("Details"))
         self.details.setStyleSheet(theme.LINK_STYLE)
         self.details.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -839,7 +851,9 @@ class LiveSide(QWidget):
         self.manage.setCursor(Qt.CursorShape.PointingHandCursor)
         self.manage.setToolTip(tr("Switch places on or off, remove them, or change their shape, right here"))
         self.manage.clicked.connect(lambda: self.set_editing(not self.editing))
+        theme.edit_icon(self.manage)
         top.addWidget(self.manage)
+        top.addWidget(self.add_place)
         where.addLayout(top)
         places_box = _PlacesBox()
         # Drag a place up or down the list to set its order (Edit mode has Move up and Move down too).
@@ -1004,7 +1018,9 @@ class LiveSide(QWidget):
         # popup, not exec: no second event loop inside the click. Made ready ahead (_ready_add_menu) too: its first
         # open made, styled and measured it then and there, 67 ms on the PC while live (2026-11-18).
         self._ready_add_menu()
-        self.add_menu.popup(self.add_place.mapToGlobal(self.add_place.rect().bottomLeft()))
+        # Its right edge under the button's (the + is last in the row, at the card's right edge).
+        corner = self.add_place.mapToGlobal(self.add_place.rect().bottomRight())
+        self.add_menu.popup(corner - QPoint(self.add_menu.sizeHint().width() - 1, 0))
 
     def _ready_add_menu(self) -> None:
         """The + Add menu styled, measured and given its window, once, before it's first wanted."""
@@ -1022,7 +1038,7 @@ class LiveSide(QWidget):
     def set_editing(self, on: bool) -> None:
         """Edit mode: each place gets Remove, its shape and (Twitch) test mode, without leaving Live."""
         self.editing = on and not self.is_live
-        self.manage.setText((tr("Done") if self.editing else tr("Edit")))
+        theme.edit_icon(self.manage, self.editing)
         self.all_settings.setVisible(self.editing)
         self.show_destinations(self._places, self._levels)
 
@@ -1430,8 +1446,7 @@ class LiveStage(QWidget):
         self.side.bar_row.setSpacing(6 if narrow else 12)
         for group in (self.side.view_group, self.side.tools_group):
             group.set_tight(narrow)
-        # Destinations' title and its three buttons in the narrower card: "+ Add" as "+", and a little less edge.
-        self.side.add_place.setText(("+" if narrow else tr("+ Add")))
+        # Destinations' title and its three buttons in the narrower card: a little less edge.
         edge = 14 if narrow else 18
         self.side.where_card.layout().setContentsMargins(edge, 16, edge, 18)
         self.side.where_top.setSpacing(4 if narrow else -1)

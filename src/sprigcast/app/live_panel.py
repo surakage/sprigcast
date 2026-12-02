@@ -450,6 +450,7 @@ class LivePanel(QWidget):
         self.edit_button.setStyleSheet(theme.LINK_STYLE)
         self.edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.edit_button.setToolTip(tr("Drag blooms to change their order"))
+        theme.edit_icon(self.edit_button)  # (after its tooltip: Done swaps in while editing)
         self.edit_button.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit_button)
         top.addSpacing(12)
@@ -470,7 +471,7 @@ class LivePanel(QWidget):
         """Edit: drag a bloom up or down its own list. Clicks switch nothing meanwhile, so what's on air stays."""
         self.editing = on
         self._drag = None
-        self.edit_button.setText("Done" if on else "Edit")
+        theme.edit_icon(self.edit_button, on)
         ThumbPop.hide_now()
         for button in self.buttons.values():
             self._tile_look(button)

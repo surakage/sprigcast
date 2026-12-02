@@ -379,6 +379,50 @@ def tile_for_white(color: str) -> str:
     return ink_on(color, "#ffffff", INK_TILE)
 
 
+# Icon style B (Version 1): the Live screen's tools carry a small colored tile under a white icon (icons.tile_icon).
+# Each tool keeps its own hue, the same in every theme (deepened in Light by tile_for_white).
+TOOL_TILES = {
+    "clip": "#8b5cf6",  # violet
+    "screenshot": "#3b82f6",  # blue
+    "camera": "#14b8a6",  # teal
+    "edit": "#64748b",  # slate: a quiet tool
+    "add": "#22c55e",  # green: add
+}
+
+
+# An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.
+BARE_ICON_STYLE = (
+    "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 9px; padding: 0;"
+    " min-height: 0; min-width: 0; }"
+    "QPushButton:hover { background: rgba(255, 255, 255, 18); }"
+    f"QPushButton:focus {{ border-color: {ACCENT}; }}"
+    "QPushButton:disabled { background: transparent; }"
+)
+
+
+EDIT_TILE = 26  # an icon-only Edit, the same size as the icon-only Add
+
+
+def edit_icon(button, editing: bool = False) -> None:
+    """A card's Edit (Blooms, Sound, Destinations: Version 1) as its pencil tile alone, to save room (user
+    2026-12-02). While editing the tile turns green and the tooltip says Done; a click ends it as before."""
+    from PySide6.QtCore import QSize
+
+    from sprigcast.app import icons
+    from sprigcast.core.lang import tr
+
+    if button.property("edit_tip") is None:  # what Edit does, kept from the first call
+        button.setProperty("edit_tip", button.toolTip())
+        button.setText("")
+        button.setStyleSheet(BARE_ICON_STYLE)
+        button.setFixedSize(EDIT_TILE + 4, EDIT_TILE + 4)
+        button.setIconSize(QSize(EDIT_TILE, EDIT_TILE))
+    button.setIcon(icons.tile_icon("pencil", TOOL_TILES["add" if editing else "edit"], EDIT_TILE))
+    button.setProperty("editing", editing)
+    button.setAccessibleName(tr("Done") if editing else tr("Edit"))
+    button.setToolTip(tr("Done") if editing else button.property("edit_tip"))
+
+
 def readable_in_light(colors: dict[str, str]) -> dict[str, str]:
     """A light palette with every pair in LIGHT_READS readable; the big buttons' text is white on the accent."""
     import colorsys

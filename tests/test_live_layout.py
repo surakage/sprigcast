@@ -164,7 +164,7 @@ def test_edit_drags_blooms_into_order_without_switching(app, tmp_path, monkeypat
         before = list(panel._groups[box])
         on_air = dict(col.active_scenes)
         panel.edit_button.click()
-        assert panel.editing and panel.edit_button.text() == "Done"
+        assert panel.editing and panel.edit_button.toolTip() == "Done" and panel.edit_button.property("editing")
         QTest.mouseClick(panel.buttons["gameplay"], Qt.MouseButton.LeftButton)  # Edit: a click switches nothing
         app.processEvents()
         assert col.active_scenes == on_air
@@ -177,7 +177,7 @@ def test_edit_drags_blooms_into_order_without_switching(app, tmp_path, monkeypat
         assert panel.buttons["just-chatting"].key == "1"
         assert panel.editing  # still editing after the lists rebuilt
         panel.edit_button.click()
-        assert not panel.editing and panel.edit_button.text() == "Edit"
+        assert not panel.editing and not panel.edit_button.property("editing") and panel.edit_button.text() == ""
         assert panel.drop_index(next(iter(panel._groups)), -5) == 0
     finally:
         w.close()
@@ -251,7 +251,7 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
             assert (w.width(), w.height()) == (1008, 688), (mode, w.size(), w.minimumSizeHint())
             assert (w.build_stage if mode == "build" else w.live_stage).narrow
         assert w.build_stage.rail_panel.width() == build_stage.NARROW_LEFT
-        assert w.live_side.width() == live_stage.NARROW_SIDE and w.live_side.add_place.text() == "+"
+        assert w.live_side.width() == live_stage.NARROW_SIDE and w.live_side.add_place.text() == ""
         assert w._header_is_short and "×" not in w.canvas_tabs.tabText(0)
         assert not w.zoom_control.out.isVisibleTo(w.zoom_control)
         for mode in ("live", "build"):  # a stage hears of the new size when it is the one showing
@@ -260,7 +260,7 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
             for _ in range(10):
                 app.processEvents()
             assert not (w.build_stage if mode == "build" else w.live_stage).narrow
-        assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == "+ Add"
+        assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == ""  # icon-only (V1)
         assert not w._header_is_short and "×" in w.canvas_tabs.tabText(0)
         assert w.zoom_control.out.isVisibleTo(w.zoom_control)
     finally:

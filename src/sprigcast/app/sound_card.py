@@ -221,6 +221,10 @@ class ClickRow(QWidget):
         self.clicked.emit()
 
 
+MUTE_SIZE = 30  # the round speaker at the end of each sound type's line
+NAME_WIDTH = 64  # a type's name before its bar, so the bars line up
+
+
 def _chip(text: str, style: str = CHIP_STYLE, checkable: bool = False) -> QPushButton:
     b = QPushButton(tt(text))
     b.setStyleSheet(style)
@@ -293,10 +297,14 @@ class SoundCard(QWidget):
         self.edit.setStyleSheet(theme.LINK_STYLE)
         self.edit.setCursor(Qt.CursorShape.PointingHandCursor)
         self.edit.setToolTip(tr("Show every sound, ready to tune"))
+        theme.edit_icon(self.edit)  # (after its tooltip: Done swaps in while editing)
         self.edit.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit)
-        self.settings = QPushButton("⚙")
-        self.settings.setStyleSheet(theme.LINK_STYLE)
+        self.settings = QPushButton()
+        self.settings.setIcon(icons.icon("gear", theme.TEXT, 16))
+        self.settings.setIconSize(QSize(16, 16))
+        self.settings.setStyleSheet(theme.round_button_style(MUTE_SIZE))
+        self.settings.setFixedSize(MUTE_SIZE, MUTE_SIZE)
         self.settings.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings.setToolTip(tr("Every sound in one table: volume, mono, balance, sync offset, tracks"))
         self.settings.clicked.connect(lambda: self.on_settings and self.on_settings())
@@ -306,15 +314,12 @@ class SoundCard(QWidget):
         first.setSpacing(10)
         label = QLabel(tr("Mic first"))
         label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
-        hint = Elided(tr("others dip when you talk"))  # a narrow card shortens it rather than cutting the switch off
-        hint.setMinimumWidth(0)
-        hint.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px;")
         self.mic_first = Switch()
         self.mic_first.setToolTip(tr("Ducking: while your mic is talking, every other sound glides down, "
                                   "then back up when you stop"))
         self.mic_first.toggled.connect(lambda on: (on_mic_first or (lambda _on: None))(on))
         first.addWidget(label)
-        first.addWidget(hint, 1)
+        first.addStretch(1)  # (what it does is the switch's tooltip: no helper text, Version 1)
         first.addWidget(self.mic_first)
         col.addLayout(first)
         self.body = QVBoxLayout()
@@ -489,28 +494,36 @@ class SoundCard(QWidget):
         sub.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px;")
         for label in (dot, name, sub):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        mute = _chip("Mute")  # its words and colour come from _show_muted
+        # Version 1: one line per type, its dot, name, bar and a round speaker to mute it. What its sounds are doing
+        # ("quiet", "Mic muted", what's playing) is the line's tooltip, kept up to date with the line.
+        mute = QPushButton()
+        mute.setStyleSheet(theme.round_button_style(MUTE_SIZE))
+        mute.setFixedSize(MUTE_SIZE, MUTE_SIZE)
+        mute.setIconSize(QSize(16, 16))
+        mute.setCheckable(True)  # checked: muted (its look and icon come from _show_muted)
+        mute.setCursor(Qt.CursorShape.PointingHandCursor)
+        mute.setIcon(icons.icon("speaker", theme.TEXT, 16))
         part: dict = {}
 
         def mute_all(_=False) -> None:
             ids = part["ids"]
             self._mute_all(ids, not all(self.sounds[i].muted for i in ids if i in self.sounds))
         mute.clicked.connect(mute_all)
+        name.setFixedWidth(max(name.sizeHint().width(), NAME_WIDTH))
+        meter = ThinMeter()  # green, yellow when loud, pink near clipping (the mockup's bars)
+        sub.hide()  # its words are the line's tooltip (_light_groups)
         head.addWidget(dot)
         head.addWidget(name)
-        head.addWidget(sub, 1)
+        head.addWidget(meter, 1)
         head.addWidget(mute)
         col.addWidget(head_row)
-        meter = ThinMeter()
-        meter.colour = colour
-        col.addWidget(meter)
         inner_box = QWidget()
         inner = QVBoxLayout(inner_box)
         inner.setContentsMargins(20, 4, 0, 2)
         inner.setSpacing(6)
         col.addWidget(inner_box)
         part.update({"box": box, "name": name, "sub": sub, "inner": inner_box, "inner_layout": inner, "dot": dot,
-                     "mute": mute, "meter": meter, "row_list": [], "ids": [], "muted": [], "count": 0})
+                     "mute": mute, "meter": meter, "head": head_row, "row_list": [], "ids": [], "muted": [], "count": 0})
         box.part = part
         return box
 
@@ -579,8 +592,8 @@ class SoundCard(QWidget):
                 continue
             self._muted_shown[key] = all_muted
             chip = part["mute"]
-            chip.setText((tr("Muted") if all_muted else tr("Mute")))
-            chip.setStyleSheet(MUTED_CHIP_STYLE if all_muted else CHIP_STYLE)
+            chip.setChecked(all_muted)
+            chip.setIcon(icons.icon("speaker-off" if all_muted else "speaker", theme.LIVE_TEXT if all_muted else theme.TEXT, 16))
             chip.setToolTip((tr("Unmute every {group} sound", group=group) if all_muted else tr("Mute every {group} sound", group=group)))
             self.group_meters[group].muted = all_muted
             self.group_meters[group].update()
@@ -646,6 +659,7 @@ class SoundCard(QWidget):
             self._lit[group] = key
             part["sub"].setText(tr(text))
             part["sub"].setStyleSheet(style)
+            part["head"].setToolTip("\n".join(t for t in (tr("Show the {group} sounds", group=group), tr(text)) if t))
             part["name"].setStyleSheet(
                 f"color: {theme.ink_on(GROUP_COLOURS[group], theme.CARD) if lit else theme.MUTED}; background: transparent;")
             part["dot"].setText("▾" if opened else "●")
@@ -656,7 +670,7 @@ class SoundCard(QWidget):
 
     def set_editing(self, on: bool) -> None:
         self.editing = on
-        self.edit.setText("Done" if on else "Edit")
+        theme.edit_icon(self.edit, on)
         self._apply_visibility()
 
     def _mute_all(self, ids: list[str], on: bool) -> None:

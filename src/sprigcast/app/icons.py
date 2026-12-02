@@ -138,6 +138,15 @@ def _draw(p: QPainter, name: str) -> None:
         p.drawLine(P(5, 12), P(19, 12))
     elif name == "minus":
         p.drawLine(P(5, 12), P(19, 12))
+    elif name == "pencil":  # a pencil on a slant: edit
+        path = QPainterPath(P(5, 19))
+        path.lineTo(P(5.6, 15.2))
+        path.lineTo(P(15.6, 5.2))
+        path.lineTo(P(18.8, 8.4))
+        path.lineTo(P(8.8, 18.4))
+        path.closeSubpath()
+        p.drawPath(path)
+        p.drawLine(P(13.4, 7.4), P(16.6, 10.6))
     elif name == "swap":  # two arrows passing: switch together (Link)
         p.drawLine(P(4, 8.5), P(19, 8.5))
         p.drawPolyline([P(15.5, 5), P(19, 8.5), P(15.5, 12)])
@@ -504,7 +513,7 @@ FILTER_ICONS = ("spin", "curtain", "mist", "greenscreen", "backdrop", "tone", "c
                 "glow", "mosaic", "drift", "shadow", "frame", "crisp", "outline", "prism", "tilt", "hang")
 
 NAMES = ("sprig", "bloom", "leaf", "gear", "search", "lock", "unlock", "link", "key", "upload", "monitor", "mic",
-         "camera", "disk", "bolt", "panel", "plus", "compass", "folder", "trash", "speaker", "speaker-off",
+         "camera", "disk", "bolt", "panel", "plus", "pencil", "compass", "folder", "trash", "speaker", "speaker-off",
          "gamepad", "keyboard", "shutter", "chat", "note", "trophy", "ball", "broadcast", "record", "landscape",
          "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "close", "menu") + FILTER_ICONS
 
@@ -548,5 +557,36 @@ def icon(name: str, colour: str | QColor | None = None, size: int = 18) -> QIcon
         # picture shrunk to 150% is what made the top bar's icons look soft (PC, 2026-11-20).
         for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
             made.addPixmap(pixmap(name, colour, size, ratio))
+        _cache[key] = made
+    return _cache[key]
+
+
+TILE_RADIUS = 0.28  # of the tile's side: style B's rounded square
+
+
+def tile_pixmap(name: str, tile: str, size: int, ratio: float) -> QPixmap:
+    """Icon style B (Version 1): a white `name` on a rounded square of `tile`. The tile is deepened in a light theme
+    until the white reads on it (theme.tile_for_white), so it stays one look in Dark and Light."""
+    pix = QPixmap(int(size * ratio), int(size * ratio))
+    pix.setDevicePixelRatio(ratio)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(theme.tile_for_white(tile)))
+    p.drawRoundedRect(QRectF(0, 0, size, size), size * TILE_RADIUS, size * TILE_RADIUS)
+    inset = size * 0.2
+    paint_icon(p, QRectF(inset, inset, size - 2 * inset, size - 2 * inset), name, "#ffffff", 1.6)
+    p.end()
+    return pix
+
+
+def tile_icon(name: str, tile: str, size: int = 20) -> QIcon:
+    """A QIcon of `name` in white on a `tile` colored rounded square (tile_pixmap), drawn once per tile color."""
+    key = ("tile", name, tile, size)
+    if key not in _cache:
+        made = QIcon()
+        for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
+            made.addPixmap(tile_pixmap(name, tile, size, ratio))
         _cache[key] = made
     return _cache[key]
