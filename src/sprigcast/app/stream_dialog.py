@@ -212,6 +212,7 @@ PAGE_STYLE = (
     f"#streamCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 20px; }}"
     f"#streamCard QLabel {{ color: {theme.LABEL}; }}"
     f"#streamLabel {{ color: {theme.LABEL}; }}"
+    f"#streamCard QLabel#streamStrong {{ color: {theme.TEXT}; font-weight: 700; }}"
     f"#streamMuted {{ color: {theme.MUTED}; }}"
     "#streamScroll, #streamForm { background: transparent; }"
     f"#streamWarn {{ color: {theme.WARN}; }}"
@@ -224,6 +225,10 @@ PAGE_STYLE = (
     + f"#streamCard QLineEdit:focus, #streamCard QComboBox:focus, #streamCard QSpinBox:focus"
     f" {{ border-color: {theme.ACCENT}; }}"
     + "#streamCard QComboBox::drop-down { border: none; width: 34px; background: transparent; }"
+    # No arrow buttons on number boxes (type, scroll or use the arrow keys), as in the V1 mockup: the drawn
+    # ones sat chopped off against the rounded edge (user 2026-12-02, "glitched and misshaped").
+    + "#streamCard QSpinBox::up-button, #streamCard QSpinBox::down-button {"
+    " subcontrol-origin: margin; width: 0px; height: 0px; border: none; }"
     + theme.combo_arrow_rule("#streamCard QComboBox")
     + _leaf_rule()
 )
@@ -436,15 +441,26 @@ class StreamPage(QWidget):
         self.twitch_sign_out.clicked.connect(lambda: self._sign_out("twitch"))
         twitch.addWidget(self.twitch_button, 0, Qt.AlignmentFlag.AlignLeft)
         twitch.addWidget(self.twitch_label, 0, Qt.AlignmentFlag.AlignLeft)
-        twitch.addWidget(self.twitch_sign_out, 0, Qt.AlignmentFlag.AlignLeft)
         twitch.addStretch(1)
-        self.account_label = QLabel(tr("Account"))
-        form.addRow(tr(self.account_label), self.twitch_row)
+        twitch.addWidget(self.twitch_sign_out, 0, Qt.AlignmentFlag.AlignRight)
+        # V1 mockup: the account line spans the card (no "Account" label); the label is kept, never shown.
+        self._spare = QWidget()  # never shown: holds what the V1 layout leaves out
+        self.account_label = QLabel(tr("Account"), self._spare)
+        form.addRow(self.twitch_row)
         self.use_account = Switch()
         self.use_account.setToolTip(tr("Get the stream key from my Twitch account when I go live"))
         self.use_account.setAccessibleName(tr("Use my account's key"))
         self.use_account.toggled.connect(self._edited)
-        form.addRow(tt("Use my account's key"), self.use_account)
+        # V1 mockup: "Use my account's key" on the left, its switch at the card's right edge.
+        self.use_account_row = QWidget()
+        ua = QHBoxLayout(self.use_account_row)
+        ua.setContentsMargins(0, 0, 0, 0)
+        use_label = QLabel(tr("Use my account's key"))  # (a switch's words, as the mockup writes them)
+        use_label.setObjectName("streamStrong")
+        ua.addWidget(use_label)
+        ua.addStretch(1)
+        ua.addWidget(self.use_account)
+        form.addRow(self.use_account_row)
         self.key_row = QWidget()
         key_row = QHBoxLayout(self.key_row)
         key_row.setContentsMargins(0, 0, 0, 0)
@@ -475,10 +491,10 @@ class StreamPage(QWidget):
         signin.setSpacing(12)
         signin.addWidget(self.sign_in_button)
         signin.addWidget(self.signin_state)
-        signin.addWidget(self.sign_out_button)
         signin.addStretch(1)
-        self.signin_label = QLabel(tr("Account"))
-        form.addRow(tr(self.signin_label), self.signin_row)
+        signin.addWidget(self.sign_out_button)
+        self.signin_label = QLabel(tr("Account"), self._spare)  # (V1: the account line spans the card)
+        form.addRow(self.signin_row)
         self.signin_error = QLabel()
         self.signin_error.setWordWrap(True)
         self.signin_error.setObjectName("streamWarn")
@@ -500,7 +516,7 @@ class StreamPage(QWidget):
         _FORMS.append(form)
         self._key_form = form
         form.addRow(tt("Server"), self.server)
-        self.key_label = QLabel(tr("Stream key"))
+        self.key_label = QLabel(tt("Stream key"))
         form.addRow(tr(self.key_label), self.key_row)
         self.help = QLabel()
         self.help.setWordWrap(True)
@@ -547,6 +563,7 @@ class StreamPage(QWidget):
         self.bitrate.setRange(500, 50000)
         self.bitrate.setSingleStep(500)
         self.bitrate.setSuffix(" kbps")
+        self.bitrate.setGroupSeparatorShown(True)  # 4,500 kbps (as the mockup)
         self.bitrate.valueChanged.connect(self._edited)
         self.video_note = QLabel(tr("Encoder and quality are on the Quality tab."))
         self.video_note.setWordWrap(True)
@@ -599,6 +616,7 @@ class StreamPage(QWidget):
         intro.setWordWrap(True)
         intro.setOpenExternalLinks(True)
         intro.setObjectName("streamMuted")
+        self.enhanced_intro = intro
         form.addRow(intro)
         self.enhanced = Switch()  # V1: the card's own switch, in its title row
         self.enhanced.setAccessibleName(tr("Enable Enhanced Broadcasting"))
@@ -610,7 +628,8 @@ class StreamPage(QWidget):
         self.enhanced_kbps_auto, self.enhanced_kbps = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_kbps.setRange(0, 100000)
         self.enhanced_kbps.setSingleStep(500)
-        self.enhanced_kbps.setSuffix(" Kbps")
+        self.enhanced_kbps.setSuffix(" kbps")
+        self.enhanced_kbps.setGroupSeparatorShown(True)  # 8,000 kbps (as the mockup)
         self.enhanced_tracks_auto, self.enhanced_tracks = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_tracks.setRange(0, 5)
         self.let_twitch = Switch()
@@ -621,8 +640,8 @@ class StreamPage(QWidget):
         ll = QHBoxLayout(let_row)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(10)
-        let_label = QLabel(tt("Let Twitch choose"))
-        let_label.setStyleSheet("font-weight: 600;")
+        let_label = QLabel(tr("Let Twitch choose"))  # (a switch's words, as the mockup writes them)
+        let_label.setObjectName("streamStrong")
         ll.addWidget(let_label)
         ll.addWidget(self.let_twitch)
         ll.addStretch(1)
@@ -949,7 +968,7 @@ class StreamPage(QWidget):
                                                      "RT" if (output.service or "custom") == "custom" else service.label[:2],
                                                      ratio=max(2.0, self.devicePixelRatioF())))
         account = self._twitch_account() if is_twitch else None
-        self._account_form.setRowVisible(self.use_account, is_twitch and account is not None)
+        self._account_form.setRowVisible(self.use_account_row, is_twitch and account is not None)
         # With the key fetched from the account there is nothing to paste, as in OBS.
         hide_key = is_twitch and account is not None and output.twitch_account
         self.key_row.setVisible(not hide_key)
@@ -1004,7 +1023,7 @@ class StreamPage(QWidget):
 
     def _show_unpicked(self, unpicked: bool) -> None:
         """A new place shows only the service to pick; the rest appears once one is picked."""
-        for widget in (self.twitch_row, self.use_account, self.signin_row):
+        for widget in (self.twitch_row, self.use_account_row, self.signin_row):
             self._account_form.setRowVisible(widget, not unpicked)
         for widget in (self._picture_section, self._key_section, self.enabled, self.enabled_label):
             widget.setVisible(not unpicked)

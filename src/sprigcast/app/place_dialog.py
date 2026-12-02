@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
@@ -19,6 +19,7 @@ from sprigcast.core.scene import SceneCollection
 
 EXPERT = "settings/expert"  # (settings_window.EXPERT: the same Expert settings switch)
 WIDE, NARROW = 1040, 960  # Twitch has Enhanced Broadcasting too
+LABEL_W, FIELD_W, CANVAS_W = 96, 120, 232  # the mockup's label column, number boxes and canvas switch
 
 
 def _room() -> int:
@@ -97,8 +98,9 @@ class PlaceDialog(CardDialog):
             for card in cards:
                 column.addWidget(card)
             column.addStretch(1)
-            columns.addLayout(column, 0 if column is left else 1)  # Picture takes the room that's left
+            columns.addLayout(column, 1)  # two even columns, as the mockup
         groups.insertLayout(at, columns)
+        self._as_mockup(page, hero)
 
         # The foot: Remove (asks once) and Save
         foot = next(groups.itemAt(i).layout() for i in range(groups.count())
@@ -117,6 +119,70 @@ class PlaceDialog(CardDialog):
         self.body.setContentsMargins(20, 6, 16, 6)  # (a little more room for the two columns)
         self.body.addWidget(form)
         self.removed = False
+
+    def _as_mockup(self, page: StreamPage, hero) -> None:
+        """The cards as the V1 mockup draws them (placePop), in the app's own card, field and switch styles:
+        titles without the leaf, labels on the left in a short column, the account line across the card, no
+        helper lines; the Service picker stays in Settings → Stream (a place's service is set when it's added)."""
+        form = page.form_widget
+        for leaf in form.findChildren(QLabel, "streamLeaf"):
+            leaf.setParent(page._spare)
+        for card in (page._connection, page.enhanced_box, page.video_box):
+            head = card.layout().itemAt(0).layout()
+            if head is not None:
+                head.setContentsMargins(20, 16, 20, 0)
+        for layout in form.findChildren(QFormLayout):
+            layout.setContentsMargins(20, 0, 20, 0)
+            layout.setHorizontalSpacing(12)
+            layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        for label in form.findChildren(QLabel, "streamLabel"):
+            label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")  # (mockup)
+            label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            label.setFixedWidth(LABEL_W)
+            label.setWordWrap(label.sizeHint().width() > LABEL_W)
+        for layout in form.findChildren(QFormLayout):  # each label level with the middle of its field
+            for row in range(layout.rowCount()):
+                label = layout.itemAt(row, QFormLayout.ItemRole.LabelRole)
+                field = layout.itemAt(row, QFormLayout.ItemRole.FieldRole)
+                if label is not None and label.widget() is not None and field is not None:
+                    label.widget().setMinimumHeight(field.sizeHint().height())
+        page.canvas_seg.setFixedWidth(CANVAS_W)  # the two halves even, as wide as the mockup's
+        for button in page.canvas_seg.buttons.values():
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # Left out, as in the mockup: the Service row and the helper lines (they stay in Settings → Stream).
+        for widget in (page.service, page.help, page.limits, page.video_note, page.enhanced_intro,
+                       page.enhanced_note):
+            self._leave_out(widget)
+        # Fields as wide as the mockup's, not stretched across the card.
+        for spin in (page.bitrate, page.enhanced_kbps):
+            spin.setMinimumWidth(0)
+            spin.setFixedWidth(FIELD_W)
+        for row in (page.size.parentWidget(), page.enhanced_kbps.parentWidget()):
+            box = row.layout()
+            for i in range(box.count()):
+                box.setStretch(i, 0)
+            box.addStretch(1)
+        # Remove as the mockup draws it: red words in a red edge, no fill.
+        page.remove_button.setStyleSheet(theme.button_style(12, "4px 12px") + (
+            f"QPushButton {{ background: transparent; color: {theme.BAD}; border-color: {theme.BAD}; }}"
+            f"QPushButton:hover {{ background: {theme.RAISED}; }}"))
+        # The heading's words, as the mockup: bright and bold, the name a little smaller.
+        for label in (page.enabled_label, page.bandwidth_label):
+            label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 700; background: transparent;")
+        font = page.hero.font()
+        font.setPixelSize(20)
+        font.setWeight(font.Weight.Black)
+        page.hero.setFont(font)
+
+    def _leave_out(self, widget: QWidget) -> None:
+        """Take a row out of its form and keep it, never shown (the page's code still reads and sets it)."""
+        for layout in self.page.form_widget.findChildren(QFormLayout):
+            if layout.indexOf(widget) >= 0:
+                row = layout.takeRow(widget)
+                for item in (row.labelItem, row.fieldItem):
+                    if item is not None and item.widget() is not None:
+                        item.widget().setParent(self.page._spare)
+                return
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().showEvent(event)
