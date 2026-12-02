@@ -209,3 +209,16 @@ def test_opening_on_a_place_does_not_make_the_whole_form_at_once(fake_keyring):
     for _ in range(StreamPage.PARTS):
         new.take_part()
     assert len(new.outputs) == 4 and new.list.currentRow() == 3 and new.hero.text() == "New place"
+
+
+
+def test_instagram_live_is_in_the_list_of_places():
+    """User 2026-12-02: Instagram Live in the list of compatible places (Show all): a server and key pasted from
+    Live Producer, the phone's picture (9:16, 720x1280 at 30 fps), with its own logo."""
+    from sprigcast.app import platform_logos
+
+    ig = stream.SERVICES["instagram"]
+    assert ig.label == "Instagram" and ig.server == "" and ig.canvas == "vertical"
+    assert (ig.long_side, ig.fps, ig.kbps) == (1280, 30, 3500) and "new each time" in ig.help
+    assert ("instagram", "Instagram") in stream.all_services() and "instagram" not in stream.TOP_SERVICES
+    assert platform_logos.has_logo("instagram")
