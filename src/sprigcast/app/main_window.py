@@ -2927,7 +2927,7 @@ class MainWindow(QMainWindow):
         brand_row.addWidget(logo)
         name = QLabel(tr("SprigCast"))
         font = name.font()
-        font.setPixelSize(20)
+        font.setPixelSize(19)
         font.setWeight(font.Weight.ExtraBold)  # (V1 mockup: the name is heavy)
         name.setFont(font)
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT};")
@@ -2939,7 +2939,7 @@ class MainWindow(QMainWindow):
         pills.setStyleSheet(
             # (V1 mockup ".seg": a sunken strip with an edge; the picked one wears the picked green, so it is seen.)
             f"#modePills {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
-            f"#modePills QToolButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 19px;"
+            f"#modePills QToolButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 17px;"
             f" color: {theme.MUTED}; background: transparent; font-weight: 600; }}"
             f"#modePills QToolButton:hover {{ color: {theme.TEXT}; }}"
             f"#modePills QToolButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"

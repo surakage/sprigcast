@@ -493,11 +493,15 @@ def raised(color: str, top: float = 0.09, bottom: float = -0.03, shine: float = 
     """A shaded fill, lit from above (V1 "Option B" buttons, the mockup's .btn): a thin lit line along the top, then
     lighter fading through the color to a touch darker at the foot. One gradient in the style sheet, no shadow or
     effect: as cheap to draw as a flat fill. A pale color (Light's white buttons) shades down from white instead."""
+    # Lit line on top, the shaded body, then a thin dark lip at the foot (the mockup's two inset lines): the lip is
+    # what makes it read as raised when you look closely.
     if _pale(color):
-        return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.55 {shade(color, -0.045)},"
-                f" stop:1 {shade(color, -0.095)})")
+        return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.06 #ffffff, stop:0.09 {shade(color, 0.035)},"
+                f" stop:0.55 {color}, stop:0.92 {shade(color, -0.055)}, stop:0.95 {shade(color, -0.13)},"
+                f" stop:1 {shade(color, -0.13)})")
     return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(color, top + shine)}, stop:0.06 {shade(color, top + shine)},"
-            f" stop:0.09 {shade(color, top)}, stop:0.5 {shade(color, top / 4)}, stop:1 {shade(color, bottom)})")
+            f" stop:0.09 {shade(color, top)}, stop:0.5 {shade(color, top / 4)}, stop:0.92 {shade(color, bottom - 0.01)},"
+            f" stop:0.95 {shade(color, bottom - 0.06)}, stop:1 {shade(color, bottom - 0.06)})")
 
 
 def rim(color: str) -> str:
@@ -537,16 +541,30 @@ PRIMARY_STYLE = (  # the one big "do it" button on a panel, such as Go
     f" border: 1px solid {shade(ACCENT, -0.25)}; }}"
     f"QPushButton:enabled:hover {{ background: {raised(ACCENT_HOVER, 0.10, -0.05)}; border-color: {shade(ACCENT, -0.25)}; }}"
 )
+GO_FILL, GO_FILL_HOVER, GO_RIM = raised(ACCENT, 0.12, -0.06), raised(ACCENT_HOVER, 0.10, -0.05), shade(ACCENT, -0.25)
+LIVE_FILL, LIVE_FILL_HOVER = raised(LIVE, 0.10, -0.06), raised(LIVE_HOVER, 0.08, -0.05)
+# (Every "go" and on-air button is raised like the rest: these replace the flat ones defined above the helpers.)
+ON_AIR_STYLE = (f"background: {LIVE_FILL}; color: #ffffff; font-weight: bold; border: 1px solid {LIVE_EDGE};"
+                f" border-radius: 14px;")
+GO_LIVE_STYLE = (
+    f"QPushButton {{ background: {GO_FILL}; color: {ACCENT_TEXT}; font-weight: bold; border: 1px solid {GO_RIM};"
+    f" border-radius: 14px; }}"
+    f"QPushButton:hover {{ background: {GO_FILL_HOVER}; border-color: {GO_RIM}; }}"
+    f"QPushButton:disabled {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
+)
 NOTE_STYLE = f"background: {SELECT_BG}; color: {SELECT_TEXT}; border-radius: 12px;"  # inline notes and banners
 MUTED_STYLE = f"color: {MUTED}"
 
 
 # Light's buttons (mockup "body.light .btn"): white shading down to a pale grey-green, a grey edge.
 _LIGHT_BUTTON = mode_in_use == "light"
-_FILL = tint("#f4f7f5", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON
-_FILL_HOVER = "#ffffff" if _LIGHT_BUTTON else BUTTON_HOVER
-_FILL_PRESSED = tint("#e3eae6", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON_PRESSED
-_RIM = tint("#9fb1a7", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else rim(BUTTON)
+# (user 2026-12-02: "make buttons and others a shade darker so that they do not blend in": a soft grey-green, not
+# white, inside a firm edge.)
+_FILL = tint("#dbe4df", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON
+_FILL_HOVER = tint("#e6ede9", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON_HOVER
+_FILL_PRESSED = tint("#cbd6d0", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON_PRESSED
+_RIM = tint("#6f867a", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else rim(BUTTON)
+BUTTON_FILL, BUTTON_RIM = _FILL, _RIM  # for pills that draw themselves (the header's status pill)
 
 
 def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "QPushButton", extra: str = "") -> str:
@@ -637,16 +655,16 @@ LIVE_TEXT = ink_on("#ff8fb4", PANEL)  # pink text for the on-air clock (a deeper
 PILL_STYLE = button_style(19, "10px 14px")
 SMALL_PILL_STYLE = button_style(13, "6px 13px", "QPushButton, QToolButton")  # chips and small tools
 PILL_SELECTED_STYLE = PILL_STYLE + f"QPushButton {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"
-PILL_ON_AIR_STYLE = PILL_STYLE + f"QPushButton {{ background: {LIVE}; color: #ffffff; border-color: {LIVE_EDGE}; }}" \
-    f"QPushButton:hover {{ background: {LIVE_HOVER}; border-color: {LIVE_HOVER}; }}"
+PILL_ON_AIR_STYLE = PILL_STYLE + f"QPushButton {{ background: {LIVE_FILL}; color: #ffffff; border-color: {LIVE_EDGE}; }}" \
+    f"QPushButton:hover {{ background: {LIVE_FILL_HOVER}; border-color: {LIVE_EDGE}; }}"
 BIG_GO_STYLE = (
-    f"QPushButton {{ background: {ACCENT}; color: {ACCENT_TEXT}; border: none; border-radius: 24px; padding: 14px;"
-    f" font-size: 16px; font-weight: 700; }}"
-    f"QPushButton:hover {{ background: {ACCENT_HOVER}; }}"
+    f"QPushButton {{ background: {GO_FILL}; color: {ACCENT_TEXT}; border: 1px solid {GO_RIM}; border-radius: 24px;"
+    f" padding: 13px; font-size: 16px; font-weight: 700; }}"
+    f"QPushButton:hover {{ background: {GO_FILL_HOVER}; }}"
     f"QPushButton:disabled {{ background: transparent; color: {MUTED}; border: 1px solid {BUTTON_OFF_EDGE}; }}"
 )
-BIG_END_STYLE = BIG_GO_STYLE + f"QPushButton {{ background: {LIVE}; color: #ffffff; }}" \
-    f"QPushButton:hover {{ background: {LIVE_HOVER}; }}"
+BIG_END_STYLE = BIG_GO_STYLE + f"QPushButton {{ background: {LIVE_FILL}; color: #ffffff; border-color: {LIVE_EDGE}; }}" \
+    f"QPushButton:hover {{ background: {LIVE_FILL_HOVER}; }}"
 BLOOM_PILL_STYLE = (  # Build's bloom tabs: a swatch and a name
     f"QPushButton {{ background: transparent; color: {MUTED}; border: none; border-radius: 18px;"
     f" padding: 5px 16px 5px 5px; font-weight: 500; text-align: left; min-height: 26px; }}"
@@ -690,21 +708,21 @@ QDockWidget {{ color: {MUTED}; }}
 QDockWidget::title {{ background: {CHROME}; padding: 6px 8px; border-bottom: 1px solid {EDGE}; }}
 QToolBar {{ background: {CHROME}; border: none; border-bottom: 1px solid {EDGE}; spacing: 4px; padding: 2px; }}
 QPushButton {{
-    background: {BUTTON}; color: {TEXT};
-    border: 1px solid {BUTTON_EDGE}; border-top-color: {BUTTON_TOP};
-    border-radius: 13px; padding: 6px 14px; min-height: 18px; text-align: center;
+    background: {raised(_FILL)}; color: {TEXT};
+    border: 1px solid {_RIM};
+    border-radius: 13px; padding: 6px 14px; min-height: 18px; text-align: center; font-weight: 700;
 }}
-QPushButton:hover {{ background: {BUTTON_HOVER}; border-color: {BUTTON_EDGE_HOVER}; }}
-QPushButton:pressed {{ background: {BUTTON_PRESSED}; border-color: {BUTTON_EDGE}; padding-top: 7px; padding-bottom: 5px; }}
+QPushButton:hover {{ background: {raised(_FILL_HOVER)}; border-color: {_RIM}; }}
+QPushButton:pressed {{ background: {_FILL_PRESSED}; border-color: {_RIM}; padding-top: 7px; padding-bottom: 5px; }}
 QPushButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}
-QPushButton:default {{ background: {ACCENT}; color: {ACCENT_TEXT}; border-color: {ACCENT}; font-weight: 600; }}
-QPushButton:default:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}
+QPushButton:default {{ background: {GO_FILL}; color: {ACCENT_TEXT}; border-color: {GO_RIM}; font-weight: 700; }}
+QPushButton:default:hover {{ background: {GO_FILL_HOVER}; border-color: {GO_RIM}; }}
 QPushButton:disabled {{ color: {MUTED}; background: transparent; border-color: {BUTTON_OFF_EDGE}; }}
 QPushButton::menu-indicator {{ subcontrol-position: right center; right: 6px; }}
 QToolButton {{ border: 1px solid transparent; border-radius: 10px; padding: 3px 6px; color: {TEXT}; }}
 QToolButton:hover {{ background: {RAISED_HOVER}; border-color: {EDGE_STRONG}; }}
 QToolButton[autoRaise="false"] {{
-    background: {BUTTON}; border: 1px solid {BUTTON_EDGE}; border-top-color: {BUTTON_TOP}; padding: 3px 10px;
+    background: {raised(_FILL)}; border: 1px solid {_RIM}; padding: 3px 10px;
 }}
 QToolButton:pressed {{ background: {PRESSED}; }}
 QToolButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}

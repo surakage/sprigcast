@@ -356,7 +356,10 @@ class GardenCheck(QPushButton):
 
     def _restyle(self) -> None:
         edge = theme.LIVE if self.on_air else theme.EDGE_STRONG  # pink only while live
-        self.setStyleSheet(f"#gardenCheck {{ background: {theme.PANEL}; border: 1px solid {edge}; border-radius: 20px; }}"
+        fill = theme.PANEL
+        if theme.mode_in_use == "light":  # (Light: a shade darker with a firm edge, like the buttons beside it)
+            fill, edge = theme.raised(theme.BUTTON_FILL), (theme.LIVE if self.on_air else theme.BUTTON_RIM)
+        self.setStyleSheet(f"#gardenCheck {{ background: {fill}; border: 1px solid {edge}; border-radius: 20px; }}"
                            f"#gardenCheck:hover {{ background: {theme.BUTTON_HOVER}; }}")
 
     def set_on_air(self, on_air: bool) -> None:

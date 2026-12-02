@@ -154,9 +154,9 @@ FIELD_STYLE = (
     f" color: {theme.TEXT}; }}"
 )
 GO_STYLE = (
-    f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border: none; border-radius: 15px;"
-    f" padding: 7px 16px; font-weight: 700; }}"
-    f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}"
+    f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border: 1px solid {theme.GO_RIM};"
+    f" border-radius: 15px; padding: 6px 15px; font-weight: 700; }}"
+    f"QPushButton:hover {{ background: {theme.GO_FILL_HOVER}; }}"
 )
 
 

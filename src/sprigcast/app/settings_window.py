@@ -215,7 +215,7 @@ AUDIO_KINDS = ("audio_input", "audio_output", "app_audio")
 
 # QSettings keys
 SAVE_STYLE = theme.PILL_STYLE + (
-    f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; }}"
+    f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border-color: {theme.GO_RIM}; }}"
     f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}")
 
 CONFIRM_STREAM = "general/confirm_end_stream"
