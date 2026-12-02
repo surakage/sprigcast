@@ -518,5 +518,13 @@ def stored_tier() -> str | None:
 def store_tier(value: str) -> None:
     from PySide6.QtCore import QSettings
 
-    if value in TIERS:
-        QSettings().setValue(TIER_SETTING, value)
+    if value not in TIERS:
+        return
+    settings = QSettings()
+    settings.setValue(TIER_SETTING, value)
+    settings.sync()  # on disk now: Settings → General still said "not optimized yet" after a restart (row 178)
+    import logging
+
+    logging.getLogger(__name__).info("settings are for a %s PC now%s", value,
+                                     "" if settings.status() == QSettings.Status.NoError else
+                                     f" (couldn't save it: {settings.status().name} in {settings.fileName()})")

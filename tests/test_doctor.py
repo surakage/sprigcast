@@ -144,10 +144,13 @@ class _SourcesCheck:
         self.statuses = {"b": "No page set"}
 
 
-def test_too_old_windows_says_so_instead_of_check_its_plugged_in():
+def test_too_old_windows_says_so_instead_of_check_its_plugged_in(monkeypatch):
     from types import SimpleNamespace as NS
 
     from sprigcast.app import doctor
+    from sprigcast.core import systems
+
+    monkeypatch.setattr(systems.sys, "platform", "win32")  # (Mac and Linux say "this system", row 179)
 
     check = NS(collection=NS(sources=[NS(id="v", name="Voice chat")]),
                statuses={"v": "unavailable: needs Windows 10 (2004) or newer"})

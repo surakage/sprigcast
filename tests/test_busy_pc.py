@@ -244,3 +244,11 @@ def test_the_share_of_frames_left_undrawn_is_counted_between_looks(monkeypatch):
     assert abs(share() - 28 / 60) < 1e-9
     clock[0] = 4.0
     assert share() == 0.0
+
+
+def test_sprigcasts_own_helpers_are_never_another_app_to_close():
+    """Row 179: the doctor told a Linux PC to close QtWebEngineProcess, SprigCast's own page helper."""
+    from sprigcast.app import busy_pc
+
+    parents = {10: 1, 11: 10, 12: 11, 20: 1, 21: 20}  # 10 is SprigCast; 11 its page helper, 12 that one's child
+    assert busy_pc._own_family(10, parents) == {10, 11, 12}

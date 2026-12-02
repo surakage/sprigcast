@@ -471,7 +471,7 @@ class _CaptureSource(Source):
         try:
             stream = container.streams.video[0]
             self.status = f"capturing {stream.codec_context.width}x{stream.codec_context.height} @ {fps}"
-            for packet in container.demux(stream):
+            for packet in _x11_packets(container, stream):
                 if stop.is_set() or self._restart.is_set():
                     return
                 for frame in packet.decode():
@@ -620,6 +620,12 @@ class _CaptureSource(Source):
             return ""
         finally:
             grab.close()
+
+
+def _x11_packets(container, stream):
+    """x11grab's pictures as X11 draws them. Its own call, so the stall watch sees the wait for the next one as a
+    wait (pacing._IDLE_CALLS), not a busy capture: "everything waited 1319 ms ... _grab_x11" was this (row 180)."""
+    yield from container.demux(stream)
 
 
 def bgrx_picture(frame) -> np.ndarray:

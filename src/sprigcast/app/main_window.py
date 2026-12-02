@@ -9385,8 +9385,8 @@ class MainWindow(QMainWindow):
         waits = lowend.store_fps(fps, self.collection, sizes) if fps or sizes else False
         try:
             lowend.store_tier(lowend.tier(lowend.pc_facts()))
-        except Exception as exc:  # noqa: BLE001 (only the label on Settings → General)
-            log.debug("optimize: no tier: %s", exc)
+        except Exception:  # noqa: BLE001 (only the label on Settings → General)
+            log.warning("optimize: this PC's tier couldn't be saved", exc_info=True)
         self.collection.save(self.scenes_path)
         self._keep_path_file()  # the path's own file too, at once
         self._after_settings()
