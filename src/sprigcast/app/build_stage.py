@@ -124,7 +124,13 @@ class BuildStage(QWidget):
         middle = QVBoxLayout()
         middle.setSpacing(16)
         middle.addWidget(bar)
-        bar.hide()  # Build's top bar says where you are now (the shape tabs); the list shows the bloom
+        bar.hide()  # the shape tabs say where you are now; the list shows the bloom
+        # (V1) Over the canvas: the shape tabs on the left, the zoom and canvas tools on the right. The main
+        # window fills it.
+        self.tools_row = QHBoxLayout()
+        self.tools_row.setContentsMargins(0, 0, 0, 0)
+        self.tools_row.setSpacing(8)
+        middle.addLayout(self.tools_row)
         self.card = QFrame()
         self.card.setObjectName("buildCard")
         self.card.setStyleSheet(f"#buildCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 28px; }}"

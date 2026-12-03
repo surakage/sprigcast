@@ -2977,7 +2977,13 @@ class MainWindow(QMainWindow):
         shapes_row = QHBoxLayout(shapes)
         shapes_row.setContentsMargins(2, 0, 2, 0)
         shapes_row.addWidget(self.canvas_tabs)
-        self._build_only = [bar.addWidget(shapes)]
+        # (V1) The shape tabs and the canvas tools sit over Build's canvas, not in the top bar; the top bar keeps
+        # the status pill in Build too.
+        over = self.build_stage.tools_row
+        shapes.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # every tab in full, never squeezed
+        over.addWidget(shapes)
+        over.addStretch(1)
+        self._build_only = []
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         bar.addWidget(spacer)
@@ -2986,10 +2992,11 @@ class MainWindow(QMainWindow):
         self.mode_clock = QLabel("")
         self.mode_clock.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.live_side.garden.set_state_label(self.mode_clock)
-        self._live_only = [bar.addWidget(self.live_side.garden)]
+        bar.addWidget(self.live_side.garden)
+        self._live_only = []
         spacer_live = QWidget()
         spacer_live.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self._live_only.append(bar.addWidget(spacer_live))
+        bar.addWidget(spacer_live)
         tools = QWidget()
         self._header_tools = tools
         tools_row = QHBoxLayout(tools)
@@ -3003,7 +3010,7 @@ class MainWindow(QMainWindow):
                                         lambda: [p for p in [self._build_preview(), *self.previews.values(),
                                                              self.part_preview] if p is not None])
         tools_row.addWidget(self.zoom_control)
-        self._build_only.append(bar.addWidget(tools))
+        over.addWidget(tools)
         self._live_only.append(bar.addWidget(self.live_side.header_box))
         self.screenshot_button = QToolButton()
         self.screenshot_button.setIcon(icons.icon("shutter", theme.DISC_ICON, 18))
@@ -3012,7 +3019,7 @@ class MainWindow(QMainWindow):
         self.screenshot_button.setToolTip(tr("Screenshot every canvas, to your Screenshots folder"))
         self.screenshot_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.screenshot_button.clicked.connect(lambda: self._screenshot(background=True))
-        self._build_only.append(bar.addWidget(self.screenshot_button))  # Live has Screenshot under its canvases
+        over.addWidget(self.screenshot_button)  # Live has Screenshot under its canvases
         self.pop_canvas_button = QToolButton()
         self.pop_canvas_button.setIcon(icons.icon("monitor", theme.DISC_ICON, 18))
         self.pop_canvas_button.setIconSize(QSize(18, 18))
@@ -3023,7 +3030,7 @@ class MainWindow(QMainWindow):
         self.pop_canvas_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.pop_canvas_button.clicked.connect(
             lambda: self._dock_canvas() if self.canvas_window is not None else self._pop_out_canvas())
-        self._build_only.append(bar.addWidget(self.pop_canvas_button))
+        over.addWidget(self.pop_canvas_button)
         self.palette_button = QToolButton()
         self.palette_button.setIcon(icons.icon("search", theme.DISC_ICON, 18))
         self.palette_button.setIconSize(QSize(18, 18))
