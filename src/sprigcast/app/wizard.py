@@ -275,8 +275,8 @@ GROUP_ICONS = {"Video": "monitor", "Stream": "broadcast", "Recording": "record",
 
 
 def _rounded(value, places: int):
-    """A reading for the log, rounded (the graphics card showed as 12.857142857142858%); None stays None."""
-    return None if value is None else round(float(value), places)
+    """A reading for the log, rounded (the graphics card showed as 12.857142857142858%); "not read" when there was none."""
+    return "not read" if value is None else round(float(value), places)
 
 
 class OptimizeWizard(CardWindow):
@@ -873,6 +873,10 @@ class OptimizeWizard(CardWindow):
         if busy and not optimize.upload_is_the_limit(self.profile, self.collection):
             # measured, so no promise of room that isn't there
             why = tr("The sharpest this PC runs smoothly right now: {value}.", value=tr(" and ").join(busy))
+        if optimize.room(self.profile, self.collection, quality)[0] > 100:
+            # Row 203 (Ubuntu build 36): "runs smoothly" sat next to a red 225% gauge. Past full, say so.
+            why = tr("This PC is over its limit at this setting: expect missed frames. A lower stage or closing "
+                     "other apps helps.")
         if light:
             why += " " + tr("Kept light: {value}.", value=", ".join(light))
         self.done_why.setText(why)

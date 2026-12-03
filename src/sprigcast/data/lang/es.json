@@ -2825,6 +2825,7 @@
  "✓ Opened": "✓ Abierto",
  "How busy this PC is": "Qué tan ocupado está este PC",
  "The sharpest this PC runs smoothly right now: {value}.": "Lo más nítido que este PC mueve con fluidez ahora mismo: {value}.",
+ "This PC is over its limit at this setting: expect missed frames. A lower stage or closing other apps helps.": "Este PC supera su límite con este ajuste: habrá fotogramas perdidos. Una etapa más baja o cerrar otras apps ayuda.",
  " and ": " y ",
  "CPU {value}% In Use Now": "CPU al {value}% ahora",
  "Graphics Card {value}% In Use Now": "Tarjeta gráfica al {value}% ahora"

@@ -489,6 +489,14 @@ def watched_with_preview_off(watched, previews, projectors) -> frozenset:
     return frozenset(k for k in watched if k in projected or (k not in previews and not k.startswith("next:")))
 
 
+def _lighter_hint(collection) -> str:
+    """What's left to try when a recording is as light as it goes. Not "30 fps" when the canvas is already there
+    (Ubuntu build 36: the note said try 30 fps on a 30 fps canvas)."""
+    if all(int(c.fps or 30) <= 30 for c in collection.canvases):
+        return "Try a smaller canvas in Settings → Video, or close other apps while recording"
+    return "Try a smaller canvas or 30 fps in Settings → Video"
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
@@ -7692,7 +7700,7 @@ class MainWindow(QMainWindow):
                     "the next one is lighter: " + ", ".join(done) if done else "already as light as it goes")
         self._step_down_note = (tr("About {value}% of this recording's frames are missing", value=format(missing * 100, ".0f")),
                                 ("Your next recording is lighter: " + ", ".join(done) if done else
-                                 "Try a smaller canvas or 30 fps in Settings → Video"))
+                                 _lighter_hint(self.collection)))
         self._say_step_down()
 
     def _say_step_down(self) -> None:
