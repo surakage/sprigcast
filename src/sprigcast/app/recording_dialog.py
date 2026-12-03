@@ -53,8 +53,21 @@ class RecordingPage(QWidget):
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
-        form = QFormLayout(self)
-        form.setContentsMargins(0, 0, 0, 0)
+        # V1 mockup 36: two cards, Files (where and how it's saved) and Picture (what's recorded and how sharp).
+        # Settings → Recording puts them among its other cards; on its own this page holds them one under the other.
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QGroupBox, QVBoxLayout
+
+        own = QVBoxLayout(self)
+        own.setContentsMargins(0, 0, 0, 0)
+        self.files_card, self.picture_card = QGroupBox(tt("Files")), QGroupBox(tt("Picture"))
+        self.files_form, self.picture_form = QFormLayout(self.files_card), QFormLayout(self.picture_card)
+        for card, each in ((self.files_card, self.files_form), (self.picture_card, self.picture_form)):
+            each.setVerticalSpacing(12)
+            each.setHorizontalSpacing(18)
+            each.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            own.addWidget(card)
+        form = self.files_form
 
         self.folder = QLineEdit(settings.folder or default_folder)
         browse = QPushButton(tt("Browse…"))
@@ -64,16 +77,6 @@ class RecordingPage(QWidget):
         row.addWidget(browse)
         form.addRow(tt("Folder"), row)
 
-        self.bitrate = QSpinBox()
-        self.bitrate.setRange(1000, 100000)
-        self.bitrate.setSingleStep(1000)
-        self.bitrate.setSuffix(" kbps")
-        self.bitrate.setValue(settings.bitrate_kbps)
-        form.addRow(tt("Video bitrate"), self.bitrate)
-        hint = QLabel(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
-        hint.setStyleSheet(f"color: {theme.MUTED}")
-        hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
-        form.addRow("", hint)
 
         self.container = QComboBox()
         for key, label in CONTAINER_LABELS.items():
@@ -85,6 +88,7 @@ class RecordingPage(QWidget):
         self.container.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.container.setMinimumContentsLength(24)
         self.container.view().setMinimumWidth(self.container.view().sizeHintForColumn(0) + 24)
+        self.container.setFixedWidth(330)  # near the mockup's width; the list shows the long names
         form.addRow(tt("File type"), self.container)
         repot, delete = repot_choice()
         self.repot = QCheckBox(tt("Repot as MP4 when it stops"))
@@ -111,21 +115,34 @@ class RecordingPage(QWidget):
         self.repot.toggled.connect(follow)
         follow()
 
+        form = self.picture_form
+        self.canvas_boxes: dict[str, QCheckBox] = {}
+        for i, canvas in enumerate(canvases):
+            box = QCheckBox(tt("{value} ({width}×{height})", value=canvas.id.capitalize(), width=canvas.width, height=canvas.height))
+            box.setChecked(canvas.id in settings.canvases)
+            self.canvas_boxes[canvas.id] = box
+            form.addRow((tt("Record") if i == 0 else ""), box)
         self.size = QComboBox()
+        self.size.setFixedWidth(220)
         for short, label in SIZE_LABELS.items():
             self.size.addItem(tr(label), short)
         if self.size.findData(settings.short_side) < 0:
             self.size.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)
         self.size.setCurrentIndex(self.size.findData(settings.short_side))
         form.addRow(tt("Size"), self.size)
-
-
-        self.canvas_boxes: dict[str, QCheckBox] = {}
-        for i, canvas in enumerate(canvases):
-            box = QCheckBox(tt("{value} ({width}×{height})", value=canvas.id.capitalize(), width=canvas.width, height=canvas.height))
-            box.setChecked(canvas.id in settings.canvases)
-            self.canvas_boxes[canvas.id] = box
-            form.addRow((tr("Record") if i == 0 else ""), box)
+        self.bitrate = QSpinBox()
+        self.bitrate.setRange(1000, 100000)
+        self.bitrate.setSingleStep(1000)
+        self.bitrate.setSuffix(" kbps")
+        self.bitrate.setValue(settings.bitrate_kbps)
+        self.bitrate.setFixedWidth(150)
+        self.bitrate.setToolTip(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
+        form.addRow(tt("Video bitrate"), self.bitrate)
+        hint = QLabel(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
+        hint.setObjectName("recordHint")
+        hint.setStyleSheet(f"color: {theme.LABEL if theme.mode_in_use == 'light' else theme.MUTED}")
+        hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
+        form.addRow("", hint)
 
     def _browse(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, tr("Recording folder"), self.folder.text())

@@ -832,22 +832,31 @@ class RecordingTabs(QWidget):
         box = _tab_box(record_tab)
         if recording:
             box.addWidget(_hint(tr("Recording now. Stop the recording to change these.")))
-        recording_group = QGroupBox(tt("Recording"))
-        inner = QVBoxLayout(recording_group)
-        inner.setContentsMargins(0, 0, 0, 0)
-        inner.addWidget(recording_page)
+        # V1 mockup 36: the page's cards two to a row, most important first (user rule 2026-12-02): Files and
+        # Picture (from the RecordingPage passed in), then Encoder, Source Record, Space and File Names as made.
+        from sprigcast.app.settings_window import CardColumns
+
         rec = collection.recording
+        self.cards = cards = CardColumns()
         self.same_as_stream = QCheckBox(tt("Same as stream while live"))
         self.same_as_stream.setToolTip(tr("Records what you stream (same size, bitrate and sound) without a second "
                                        "encoder.\nLighter on your PC. Recording first and going live after uses "
                                        "the settings below."))
         self.same_as_stream.setChecked(rec.same_as_stream)
-        form = recording_page.layout()
-        if not isinstance(form, QFormLayout):  # a page without a form: a plain one under it
-            form = QFormLayout()
-            inner.addLayout(form)
+        files = getattr(recording_page, "files_card", None)
+        picture = getattr(recording_page, "picture_card", None)
+        if files is None:  # a page without its cards: the whole of it in one
+            files = QGroupBox(tt("Recording"))
+            inner = QVBoxLayout(files)
+            inner.setContentsMargins(0, 0, 0, 0)
+            inner.addWidget(recording_page)
+            files_form = QFormLayout()
+            inner.addLayout(files_form)
+            picture_form = files_form
+        else:
+            files_form, picture_form = recording_page.files_form, recording_page.picture_form
         # Ticks without a label line up with the boxes above them, never out under the labels (user, 2026-11-19).
-        form.addRow("", self.same_as_stream)
+        picture_form.addRow("", self.same_as_stream)
         # (Record when I go live is in Settings → General → Going Live now, user 2026-12-02)
         split_row = QHBoxLayout()
         split_row.setSpacing(10)
@@ -865,9 +874,12 @@ class RecordingTabs(QWidget):
                               "Drives formatted FAT32 can't hold a file over 4 GB."))
         split_row.addWidget(self.split)
         split_row.addStretch(1)
-        form.addRow(tt("Split files"), split_row)
-        recording_group.setEnabled(not recording)
-        box.addWidget(recording_group)
+        files_form.addRow(tt("Split files"), split_row)
+        for card in (files, picture):
+            if card is not None:
+                card.setEnabled(not recording)
+                cards.add(card)
+        box.addWidget(cards)
         self.recording = recording
 
         def encoder():
@@ -875,24 +887,24 @@ class RecordingTabs(QWidget):
             self.record_form.setEnabled(not recording)
             self.record_form.set_expert(self._expert)
             self.record_form.fine.setEnabled(not recording)
-            box.insertWidget(box.count() - 1, self.record_form)
-            box.insertWidget(box.count() - 1, self.record_form.fine)
+            cards.add(self.record_form)
+            cards.add(self.record_form.fine)
 
         def sources():
             from sprigcast.app.source_record_box import SourceRecordBox
 
             self.source_record = SourceRecordBox(collection)
             self.source_record.setEnabled(not recording)
-            box.insertWidget(box.count() - 1, self.source_record)
+            cards.add(self.source_record)
 
         def space():
             self.space = SpaceBox(collection, getattr(recording_page, "folder", None))
-            box.insertWidget(box.count() - 1, self.space)
+            cards.add(self.space)
 
         def names():
             self.names = FileNamesBox()
             self.names.setVisible(self._expert)
-            box.insertWidget(box.count() - 1, self.names)
+            cards.add(self.names)
 
         clips_tab = QWidget()
 
@@ -953,51 +965,98 @@ class RecordingTabs(QWidget):
         self.names.apply()
 
     def _clips_group(self, collection: SceneCollection) -> QGroupBox:
-        """Clips: how long, which shapes, and whether they're ready from the start."""
+        """Clips (V1 mockup 37): how long, which shapes, ready when SprigCast opens, and when they pause, side by side
+        with their names above."""
+        from PySide6.QtWidgets import QGridLayout
+
+        from sprigcast.app.live_stage import Switch
+        from sprigcast.app.segmented import Segmented
+
         group = QGroupBox(tt("Clips"))
-        form = QFormLayout(group)
-        form.setVerticalSpacing(12)
-        lengths = QHBoxLayout()
-        lengths.setSpacing(6)
-        self.clip_length = QButtonGroup(group)
+        outer = QVBoxLayout(group)
+        cells = HeadedCells()
+        outer.addWidget(cells)
         current = min(CLIP_LENGTHS, key=lambda n: abs(n - collection.recording.replay_seconds))
-        for seconds in CLIP_LENGTHS:
-            pill = QPushButton(tt("{seconds} s", seconds=seconds))
-            pill.setCheckable(True)
-            pill.setChecked(seconds == current)
-            pill.setStyleSheet(theme.SMALL_PILL_STYLE)
-            pill.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.clip_length.addButton(pill, seconds)
-            lengths.addWidget(pill)
-        lengths.addStretch(1)
-        form.addRow(tt("Length"), lengths)
-        shapes = QVBoxLayout()
-        shapes.setSpacing(6)
-        self.clip_shapes = QButtonGroup(group)
-        for key, label, note in (
-            ("both", "Both shapes", "two files from the same moment, one wide and one tall"),
-            ("horizontal", "Horizontal", "for YouTube and highlights"),
-            ("vertical", "Vertical", "for TikTok, Shorts and Reels"),
-        ):
-            choice = QRadioButton(tt("{label}  ·  {note}", label=tr(label), note=tr(note)))
-            choice.setProperty("shape", key)
-            choice.setChecked(collection.recording.clip_shapes == key)
-            self.clip_shapes.addButton(choice)
-            shapes.addWidget(choice)
-        form.addRow(tt("Shapes"), shapes)
-        self.clips_on_start = QCheckBox(tt("Get clips ready when SprigCast opens"))
+        lengths = Segmented([(n, f"{n} s") for n in CLIP_LENGTHS], current)
+        self.clip_length = lengths.group
+        for seconds, button in lengths.buttons.items():
+            self.clip_length.setId(button, seconds)
+        shapes = Segmented([("both", "Both"), ("horizontal", "Horizontal"), ("vertical", "Vertical")],
+                           collection.recording.clip_shapes)
+        shapes.setToolTip(tr("Both: two files from the same moment, one wide and one tall.\n"
+                             "Horizontal for YouTube and highlights, Vertical for TikTok, Shorts and Reels."))
+        self.clip_shapes = shapes.group
+        for key, button in shapes.buttons.items():
+            button.setProperty("shape", key)
+        self.clips_on_start = Switch()
         self.clips_on_start.setToolTip(tr("Otherwise the first press of Clips on Live gets them ready"))
         self.clips_on_start.setChecked(collection.recording.clips_on_start)
-        form.addRow("", self.clips_on_start)
         self.clips_idle = QComboBox()
         for minutes, label in ((5, "After 5 minutes"), (15, "After 15 minutes"), (30, "After 30 minutes"), (0, "Never")):
             self.clips_idle.addItem(tr(label), minutes)
         idle = collection.recording.clips_idle_minutes
         self.clips_idle.setCurrentIndex(max(0, self.clips_idle.findData(idle if idle in (0, 5, 15, 30) else 15)))
+        self.clips_idle.setFixedWidth(190)
         self.clips_idle.setToolTip(tr("While nothing is streamed or recorded and no clip is saved, clips pause to\n"
                                    "save memory and the graphics card. They come back when you go live or record."))
-        form.addRow(tt("Pause when unused"), self.clips_idle)
+        for name, widget in (("Length", lengths), ("Shapes", shapes), ("Ready when SprigCast opens", self.clips_on_start),
+                             ("Pause when unused", self.clips_idle)):
+            cells.add(tt(name), widget)
         return group
+
+
+class HeadedCells(QWidget):
+    """Controls side by side, each with its name above (V1 mockup 37), as many to a row as fit: a narrow window
+    puts them two to a row, then one, rather than cutting the last off (user 2026-12-03: shrink, never clip)."""
+
+    GAP = 32
+
+    def __init__(self, parent: QWidget | None = None):
+        from PySide6.QtWidgets import QGridLayout
+
+        super().__init__(parent)
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(self.GAP)
+        self.grid.setVerticalSpacing(10)
+        self.cells: list[tuple[QLabel, QWidget]] = []
+        self.per_row = 0
+
+    def add(self, name: str, widget: QWidget) -> None:
+        head = QLabel(name)
+        head.setObjectName("clipsHead")
+        self.cells.append((head, widget))
+        self._lay_out(len(self.cells))
+
+    def _need(self, count: int) -> int:
+        widths = [max(h.sizeHint().width(), w.sizeHint().width()) for h, w in self.cells]
+        return max(sum(widths[i:i + count]) + self.GAP * (count - 1) for i in range(0, len(widths), count))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt
+        super().resizeEvent(event)
+        count = len(self.cells)
+        while count > 1 and self._need(count) > event.size().width():
+            count -= 1
+        self._lay_out(count)
+
+    def minimumSizeHint(self):  # noqa: N802 - Qt: never wider than its widest control
+        hint = super().minimumSizeHint()
+        hint.setWidth(max((max(h.sizeHint().width(), w.sizeHint().width()) for h, w in self.cells), default=0))
+        return hint
+
+    def _lay_out(self, per_row: int) -> None:
+        if per_row == self.per_row and self.grid.count() == 2 * len(self.cells):
+            return
+        self.per_row = per_row
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for column in range(self.grid.columnCount()):
+            self.grid.setColumnStretch(column, 0)
+        for at, (head, widget) in enumerate(self.cells):
+            row, column = divmod(at, per_row)
+            self.grid.addWidget(head, 2 * row, column)
+            self.grid.addWidget(widget, 2 * row + 1, column, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.grid.setColumnStretch(per_row, 1)
 
 
 def enhanced_in_use(collection: SceneCollection) -> bool:

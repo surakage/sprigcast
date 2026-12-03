@@ -8,7 +8,7 @@ from sprigcast.app.labels import literal
 from sprigcast.app import theme
 from sprigcast.app.audio_page import has_sound
 from sprigcast.core.scene import SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 
 def pickable(collection: SceneCollection) -> list:
@@ -20,7 +20,7 @@ def pickable(collection: SceneCollection) -> list:
 
 class SourceRecordBox(QGroupBox):
     def __init__(self, collection: SceneCollection):
-        super().__init__(tr("Source record"))
+        super().__init__(tt("Source record"))
         settings = collection.recording
         box = QVBoxLayout(self)
         box.setContentsMargins(18, 30, 18, 18)
