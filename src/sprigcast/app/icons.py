@@ -366,6 +366,11 @@ def _draw(p: QPainter, name: str) -> None:
             p.setBrush(p.pen().color())
             p.drawEllipse(P(x, knob), 2, 2)
             p.restore()
+    elif name == "tune":  # two sliders lying down, their knobs apart: a sound's filters (V1 mockup 10)
+        for y, knob in ((8.5, 15), (15.5, 9)):
+            p.drawLine(P(4.5, y), P(knob - 2.6, y))
+            p.drawLine(P(knob + 2.6, y), P(19.5, y))
+            p.drawEllipse(P(knob, y), 2.6, 2.6)
     elif name == "menu":  # three lines: the menus (Version 1's menu button)
         for y in (7, 12, 17):
             p.drawLine(P(5, y), P(19, y))
@@ -528,7 +533,7 @@ FILTER_ICONS = ("spin", "curtain", "mist", "greenscreen", "backdrop", "tone", "c
 NAMES = ("sprig", "bloom", "leaf", "gear", "search", "lock", "unlock", "link", "key", "upload", "monitor", "mic",
          "camera", "disk", "bolt", "panel", "plus", "pencil", "compass", "folder", "trash", "speaker", "speaker-off",
          "gamepad", "keyboard", "shutter", "chat", "note", "trophy", "ball", "broadcast", "record", "landscape",
-         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "close", "menu") + FILTER_ICONS
+         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "tune", "close", "menu", "pop-out", "safe-zone") + FILTER_ICONS
 
 
 def paint_icon(p: QPainter, r: QRectF, name: str, colour: str | QColor | None = None, width: float = 1.9) -> None:

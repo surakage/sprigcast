@@ -74,7 +74,7 @@ class NumberField(QFrame):
         self.box = _NumberBox()
         self.box.frame = self.field
         self.box.setRange(low, high)
-        self.box.setMinimumWidth(40)  # the range's longest number made every pill wide enough for "-20000"
+        self.box.setMinimumWidth(30)  # the range's longest number made every pill wide enough for "-20000"
         self.box.setDecimals(decimals)
         self.box.setGroupSeparatorShown(True)  # 1,690 as the mockup
         self.box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -115,8 +115,9 @@ def link_button(on: bool, on_toggle: Callable[[bool], None]) -> QPushButton:
     button.setChecked(on)
     button.setFixedSize(28, 28)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
+    # Lit: a raised button with a green chain and edge (V1 mockup 10), never a filled disc the chain vanishes on
     button.setStyleSheet(
-        theme.button_style(13, "0"))
+        theme.button_style(13, "0") + f"QPushButton:checked {{ background: {theme.RAISED}; border: 1px solid {theme.ACCENT}; }}")
 
     def paint(checked: bool) -> None:
         button.setIcon(icons.icon("link", theme.ACCENT if checked else theme.MUTED, 16))

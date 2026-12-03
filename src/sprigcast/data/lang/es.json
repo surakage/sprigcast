@@ -2876,5 +2876,11 @@
  "Text Settings": "Ajustes de texto",
  "Page Settings": "Ajustes de página",
  "Chat Box Settings": "Ajustes del chat",
- "Source Settings": "Ajustes de la fuente"
+ "Source Settings": "Ajustes de la fuente",
+ "This Bloom": "Este bloom",
+ "All Types": "Todos los tipos",
+ "Filters for {name}": "Filtros de {name}",
+ "Filters: {names}": "Filtros: {names}",
+ "Only the sounds that play in {bloom}": "Solo los sonidos que suenan en {bloom}",
+ "Add a sound": "Añadir un sonido"
 }

@@ -599,6 +599,8 @@ class InsideDelegate(QStyledItemDelegate):
         small.setPointSizeF(max(7.0, option.font.pointSizeF() - 1))
         small.setWeight(QFont.Weight.DemiBold)
         what_w = QFontMetrics(small).horizontalAdvance(what) + 12 if what else 0
+        if what and metrics.horizontalAdvance(name) > top.right() - lock_w - x - tag_w - what_w - 8:
+            what, what_w = "", 0  # a narrow list: the name whole before the kind (its tile says the kind too)
         colour = theme.SELECT_TEXT if selected else theme.TEXT_BRIGHT if shown else theme.LABEL
         p.setPen(QColor(colour))
         width = int(top.right() - lock_w - x - tag_w - what_w - 8)

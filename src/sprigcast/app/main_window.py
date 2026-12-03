@@ -666,7 +666,8 @@ class MainWindow(QMainWindow):
         from sprigcast.app.sound_strips import SoundStrips
 
         self.sound_strips = SoundStrips(self._on_sound_changed, self._open_build_sound, self._sound_strip_menu,
-                                        self._edit_sound_type, self._set_sound_name)
+                                        self._edit_sound_type, self._set_sound_name,
+                                        lambda sid: self._open_filters(sid, "audio"))
         self.build_stage.below_card.addWidget(self.sound_strips)
         self.modes = QStackedWidget()
         self.modes.addWidget(self.build_stage)
@@ -2234,9 +2235,7 @@ class MainWindow(QMainWindow):
         # (V1 mockup 10) Also in Vertical: the same leaf in the other shape's twin (a linked bloom, or the sprig's
         # layout for that shape).
         self.prop_also = QPushButton("")
-        self.prop_also.setStyleSheet(theme.SMALL_PILL_STYLE + "QPushButton::menu-indicator { image: none; width: 0px; }")
-        self.prop_also.setIcon(icons.icon("chevron-down", theme.TEXT, 14))
-        self.prop_also.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the arrow after the words
+        self.prop_also.setStyleSheet(theme.SMALL_PILL_STYLE + theme.menu_arrow_style())
         self.prop_also.setCursor(Qt.CursorShape.PointingHandCursor)
         self.prop_also_menu = QMenu(self)
         self.prop_also_menu.aboutToShow.connect(self._fill_also_menu)
@@ -2367,6 +2366,9 @@ class MainWindow(QMainWindow):
                                        f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; padding-left: 12px;"
                                        f" color: {theme.TEXT_BRIGHT}; font-weight: 600; }}")
         self.bounds_mode.setFixedHeight(36)
+        # As narrow as its longest choice needs, not its first-drawn width (a 960 window clipped the card)
+        self.bounds_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.bounds_mode.setMinimumContentsLength(8)
         self.bounds_mode.setCursor(Qt.CursorShape.PointingHandCursor)
         for key, text in (("off", "Off"), ("fit", "Fit inside"), ("fill", "Fill and crop"),
                           ("fill_same", "Fill, fit when turned"), ("stretch", "Stretch")):
@@ -2378,7 +2380,7 @@ class MainWindow(QMainWindow):
         brow.setSpacing(12)
         bounds_label = QLabel(tr("Bounds"))
         bounds_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
-        bounds_label.setMinimumWidth(QFontMetrics(bounds_label.font()).horizontalAdvance(tr("Bounds")) + 30)
+        bounds_label.setMinimumWidth(QFontMetrics(bounds_label.font()).horizontalAdvance(tr("Bounds")) + 14)
         brow.addWidget(bounds_label)
         brow.addWidget(self.bounds_mode, 1, Qt.AlignmentFlag.AlignVCenter)
         self.bounds_box = field_box(self.bounds_grid)

@@ -1450,6 +1450,14 @@ def _switch_svg(track: str, knob: str, on: bool, alpha: float = 1.0) -> str:
             f'<circle cx="{x}" cy="11" r="8" fill="{knob}"/></svg>')
 
 
+def menu_arrow_style(selector: str = "QPushButton", pad: int = 12) -> str:
+    """A button that opens a menu: its words, then the chevron at its right end (V1 "All Types ⌄")."""
+    pic = nature_pictures()
+    return (f"{selector} {{ padding-right: {pad + 18}px; }}"
+            f"{selector}::menu-indicator {{ image: url({pic['chevron']}); subcontrol-origin: padding;"
+            f" subcontrol-position: right center; right: {pad - 2}px; width: 12px; height: 12px; }}")
+
+
 def v1_switches(selector: str = "") -> str:
     """Every plain tick box under `selector` drawn as the V1 switch (its words stay beside it)."""
     pic = nature_pictures()

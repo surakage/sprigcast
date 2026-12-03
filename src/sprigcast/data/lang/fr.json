@@ -2870,5 +2870,11 @@
  "Text Settings": "Réglages du texte",
  "Page Settings": "Réglages de page",
  "Chat Box Settings": "Réglages du chat",
- "Source Settings": "Réglages de la source"
+ "Source Settings": "Réglages de la source",
+ "This Bloom": "Ce bloom",
+ "All Types": "Tous les types",
+ "Filters for {name}": "Filtres de {name}",
+ "Filters: {names}": "Filtres : {names}",
+ "Only the sounds that play in {bloom}": "Seulement les sons qui jouent dans {bloom}",
+ "Add a sound": "Ajouter un son"
 }
