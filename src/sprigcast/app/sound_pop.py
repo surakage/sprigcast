@@ -126,7 +126,7 @@ class SoundPop(CardDialog):
         self.mute.toggled.connect(self._mute)
         head.addWidget(self.mute)
         close = _disc("close", "Close")
-        theme.make_cross(close, 30)
+        theme.make_cross(close, 30, red=True)
         close.clicked.connect(self.accept)
         head.addWidget(close)
         self.body.addLayout(head)

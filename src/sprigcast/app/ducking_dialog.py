@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QFormLayout,
@@ -80,8 +80,11 @@ def _chip(text: str, icon: str, colour: str, on_x=None) -> QFrame:
     row.addWidget(words)
     if on_x is not None:
         row.addSpacing(6)
-        x = QPushButton()
-        theme.make_cross(x, 16)
+        x = QPushButton()  # the plain ×, as the mockup's chips (the red × is only a pop-up's Close)
+        x.setIcon(theme.cross_icon(theme.LABEL, 9, 1.6))
+        x.setIconSize(QSize(9, 9))
+        x.setFixedSize(20, 20)
+        x.setStyleSheet(theme.BARE_ICON_STYLE)
         x.setCursor(Qt.CursorShape.PointingHandCursor)
         x.setToolTip(tr("Move to Background"))
         x.setAccessibleName(tr("Move {name} to Background", name=text))
@@ -118,10 +121,12 @@ class _Flow(QWidget):
 
 
 def _plus(tip: str) -> QPushButton:
+    """Add as the app's other Adds (Add a Switch, + on Blooms): the pack's green add tile alone."""
     button = QPushButton()
-    button.setStyleSheet(theme.disc_style(28))
-    button.setFixedSize(28, 28)
-    button.setIcon(icons.icon("plus", theme.DISC_ICON, 14))
+    button.setStyleSheet(theme.BARE_ICON_STYLE)
+    button.setFixedSize(32, 32)
+    button.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 28))
+    button.setIconSize(QSize(28, 28))
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setToolTip(tt(tip))
     button.setAccessibleName(tt(tip))

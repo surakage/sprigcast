@@ -80,7 +80,7 @@ class PlaceDialog(CardDialog):
         page.enabled_label.setText(tt("Active"))  # (v1-plan: the pop-up's Go live here is "Active")
         page.enabled_label.setWordWrap(False)
         hero.addStretch(1)
-        close = theme.make_cross(QPushButton(), 32)
+        close = theme.make_cross(QPushButton(), 32, red=True)
         close.setToolTip(tt("Close"))
         close.setAccessibleName(tt("Close"))
         close.clicked.connect(self.reject)

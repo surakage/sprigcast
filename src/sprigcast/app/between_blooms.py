@@ -93,7 +93,7 @@ def disc(icon: str, tip: str, size: int = 32) -> QPushButton:
     button.setStyleSheet(theme.disc_style(size))
     button.setFixedSize(size, size)
     if icon == "close":
-        theme.make_cross(button, size)
+        theme.make_cross(button, size, red=True)  # (only Close uses it)
     else:
         button.setIcon(icons.icon(icon, theme.DISC_ICON, 16))
         button.setIconSize(QSize(15, 15))

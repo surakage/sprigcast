@@ -509,7 +509,7 @@ class StreamDetailsDialog(CardDialog):
         self.body.removeWidget(self.heading)
         top = QHBoxLayout()
         top.addWidget(self.heading, 1)
-        x = theme.make_cross(QPushButton(), 32)
+        x = theme.make_cross(QPushButton(), 32, red=True)
         x.setToolTip(tt("Close"))
         x.setAccessibleName(tt("Close"))
         x.setCursor(Qt.CursorShape.PointingHandCursor)

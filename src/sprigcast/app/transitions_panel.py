@@ -127,9 +127,9 @@ class ElideButton(QPushButton):
         return QSize(64, super().minimumSizeHint().height())  # a long name never holds the pop-up wide
 
 
-def cross_button(tip: str, size: int = 30) -> QPushButton:
+def cross_button(tip: str, size: int = 30, red: bool = False) -> QPushButton:
     """A round × button in the shared look (theme.make_cross): Close on a pop-up, Remove on a row, Clear on a file."""
-    button = theme.make_cross(QPushButton(), size)
+    button = theme.make_cross(QPushButton(), size, red=red)
     button.setToolTip(tr(tip))
     button.setAccessibleName(tr(tip))
     return button
@@ -1563,7 +1563,7 @@ class PopUp(QDialog):
         self.tab_row.setSpacing(6)
         head.addLayout(self.tab_row)
         head.addStretch(1)
-        close = cross_button(tr("Close"))
+        close = cross_button(tr("Close"), red=True)
         close.clicked.connect(self.accept)
         head.addWidget(close)
         if not bare:

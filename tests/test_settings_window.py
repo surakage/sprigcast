@@ -1047,7 +1047,7 @@ def test_light_themes_are_their_own_list_and_read_well():
             ("ACCENT", "PANEL"), ("WARN", "PANEL"), ("BAD", "PANEL"), ("INFO", "PANEL"), ("SELECT_TEXT", "SELECT_BG")]
     for name in light:
         colors = theme.palette(name)
-        assert theme.luminance(colors["PANEL"]) > 0.8 > 0.2 > theme.luminance(colors["TEXT"]), name
+        assert theme.luminance(colors["PANEL"]) > 0.7 > 0.2 > theme.luminance(colors["TEXT"]), name  # (a soft panel, not white: user 2026-12-02)
         for a, b in text:
             assert theme.contrast(colors[a], colors[b]) >= 4.5, (name, a, b, theme.contrast(colors[a], colors[b]))
         assert theme.contrast(colors["FIELD_EDGE"], colors["FIELD"]) >= 3.0, name

@@ -263,8 +263,11 @@ def mode_of(theme_name: str) -> str:
 # it, and edges dark enough to see, so no two neighbours blend into one (user 2026-11-28).
 # (user 2026-12-02: "you cannot tell the background from the card": the window a clear step darker than its cards,
 # the sunken strips and edges deeper too.)
-LIGHT_SURFACES = {"BG": 0.80, "CHROME": 0.895, "PANEL": 0.975, "CARD": 0.945, "RAISED": 0.905, "RAISED_HOVER": 0.87,
-                  "PRESSED": 0.885, "SECTION": 0.96, "FIELD": 0.99, "EDGE": 0.79, "EDGE_STRONG": 0.68,
+# (user 2026-12-02, again: "the card and the background blends too well ... darken the background and give the
+# card a nicer light shade instead of straight white": panels and pop-ups a soft sage, the cards on them a pale
+# mint a clear step lighter, the window darker still; nothing is plain white but a text field.)
+LIGHT_SURFACES = {"BG": 0.76, "CHROME": 0.835, "PANEL": 0.905, "CARD": 0.93, "RAISED": 0.875, "RAISED_HOVER": 0.845,
+                  "PRESSED": 0.855, "SECTION": 0.955, "FIELD": 0.99, "EDGE": 0.79, "EDGE_STRONG": 0.68,
                   "CARD_EDGE": 0.62, "SECTION_EDGE": 0.68, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
 
 
@@ -276,7 +279,12 @@ LIGHT_SURFACES = {"BG": 0.80, "CHROME": 0.895, "PANEL": 0.975, "CARD": 0.945, "R
 LIGHT_PICKED = {"SELECT_BG": (0.686, 0.40), "SELECT_TEXT": (0.125, 0.75), "SELECT_EDGE": (0.38, 0.39)}
 
 
-def in_light(name: str, color: str) -> str:
+# A light theme's surfaces in a colorway of their own rather than its accent's hue, as Dark is a deep green rather
+# than black (user 2026-12-02: "does not have to be white but a lighter colorway maybe cream"): (hue, saturation).
+LIGHT_SURFACE_HUES = {"morning": (0.118, 0.42)}  # Morning Canopy: warm cream, its greens kept for accents
+
+
+def in_light(name: str, color: str, theme_name: str | None = None) -> str:
     """A dark theme's color, by name, as the light mode draws it."""
     import colorsys
 
@@ -288,8 +296,10 @@ def in_light(name: str, color: str) -> str:
         return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
     if name in LIGHT_SURFACES and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
         hue, _light, sat = colorsys.rgb_to_hls(*_rgb(color))
-        return "#%02x%02x%02x" % tuple(round(c * 255) for c in
-                                       colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], min(1.0, sat * 1.6)))
+        sat = min(1.0, sat * 1.6)
+        if (theme_name or theme_in_use) in LIGHT_SURFACE_HUES:
+            hue, sat = LIGHT_SURFACE_HUES[theme_name or theme_in_use]
+        return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], sat))
     return daylight(color)
 
 
@@ -330,7 +340,7 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     colors = {**_NIGHT_CANOPY, **PRESET_COLORS.get(preset, {})}
     out = {name: tint(value, look) for name, value in colors.items()}
     if mode_of(theme_name) == "light":
-        out = readable_in_light({name: in_light(name, value) for name, value in out.items()})
+        out = readable_in_light({name: in_light(name, value, theme_name) for name, value in out.items()})
     return out
 
 
@@ -658,20 +668,26 @@ def cross_icon(colour: str | None = None, size: int = 10, width: float = 1.6):
     return _CROSS_ICONS[key]
 
 
-def make_cross(button, size: int = 30, styled: bool = True, extra: str = ""):
+def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):
     """Turn `button` into the app's one × button: a true circle of `size` with the drawn cross in its
-    middle. styled=False leaves the look to a style sheet further up (set its radius to size // 2 - 1)."""
+    middle. styled=False leaves the look to a style sheet further up (set its radius to size // 2 - 1).
+    red=True is a pop-up's Close: the red disc with a white cross (user 2026-12-02: the red × is only for
+    closing pop-ups; a Remove or Clear × keeps the plain disc)."""
     from PySide6.QtCore import QSize
 
     button.setText("")
-    button.setIcon(cross_icon("#ffffff", 11, 2.2) if styled else cross_icon(None))  # (bold, crisp on red)
-    button.setIconSize(QSize(11, 11) if styled else QSize(10, 10))
+    if styled and red:
+        button.setIcon(cross_icon("#ffffff", 11, 2.2))  # (bold, crisp on red)
+        button.setIconSize(QSize(11, 11))
+    else:
+        button.setIcon(cross_icon(DISC_ICON if styled else None))
+        button.setIconSize(QSize(10, 10))
     button.setFixedSize(size, size)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if styled:
         # The size is pinned in the style too: the app's QPushButton min-height (18 px) otherwise won over
         # setFixedSize and squeezed every × to 20 px tall, a flat rectangle instead of a circle (user 2026-11-22).
-        button.setStyleSheet(color_disc(size, CLOSE_RED, extra=extra))  # (user 2026-12-02: every × is red)
+        button.setStyleSheet(color_disc(size, CLOSE_RED, extra=extra) if red else disc_style(size, extra=extra))
     return button
 
 

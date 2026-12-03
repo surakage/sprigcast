@@ -266,7 +266,7 @@ class CardDialog(QDialog):
         close.setToolTip(tt("Close"))
         close.setAccessibleName(tt("Close"))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
-        theme.make_cross(close, 30)
+        theme.make_cross(close, 30, red=True)
         close.clicked.connect(self.reject)
         top.addWidget(close)
         self.body.insertLayout(0, top)

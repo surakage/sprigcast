@@ -166,7 +166,7 @@ class GardenCheckPage(QWidget):
         head.addLayout(words, 1)
 
         # The same × as every other pop-up (transitions_panel.cross_button), made as the page's child (see _tile).
-        self.close_button = theme.make_cross(QPushButton(self), 30)
+        self.close_button = theme.make_cross(QPushButton(self), 30, red=True)
         self.close_button.setToolTip(tr("Close"))
         self.close_button.setAccessibleName(tr("Close"))
         head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
