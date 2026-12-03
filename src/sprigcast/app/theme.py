@@ -119,8 +119,11 @@ def type_colors(preset: str | None = None, theme_name: str | None = None) -> dic
     if key not in _TYPE_COLORS:
         colors = dict(TYPE_COLOR_SETS.get(preset, TYPE_COLOR_SETS["default"]))
         if mode_of(theme_name) == "light":
-            on = palette(theme_name, preset)["RAISED_HOVER"]  # the deepest surface they are drawn on
-            colors = {name: deepened(color, on, 3.2) for name, color in colors.items()}
+            surfaces = palette(theme_name, preset)
+            # Deep enough on every surface they're drawn on (Light's cream cards and chrome are deeper than
+            # its raised buttons now, so no one surface is the deepest for every theme).
+            for surface in ("RAISED_HOVER", "PANEL", "CARD", "SECTION", "RAISED", "CHROME"):
+                colors = {name: deepened(color, surfaces[surface], 3.2) for name, color in colors.items()}
         _TYPE_COLORS[key] = colors
     return dict(_TYPE_COLORS[key])
 
