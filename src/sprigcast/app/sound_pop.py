@@ -162,7 +162,7 @@ class SoundPop(CardDialog):
                                              (tune.balance, tune.balance_label, "Left and right",
                                               ("100% right", "100% left", "Center"))):
             value.setStyleSheet(VALUE_BOX)
-            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            value.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)  # (user: at the left)
             value.setFixedWidth(_value_width(*longest))  # just its longest value and a gap (user 2026-12-02)
             slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             box.addLayout(_row(_label(text), slider, value, stretch_at=1))
@@ -173,8 +173,8 @@ class SoundPop(CardDialog):
             f"QSpinBox#tuneDelay:focus {{ border-color: {theme.ACCENT}; }}"
             "QSpinBox#tuneDelay::up-button, QSpinBox#tuneDelay::down-button { subcontrol-origin: margin;"
             " width: 0px; height: 0px; border: none; }")
-        tune.delay.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        tune.delay.lineEdit().setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        tune.delay.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        tune.delay.lineEdit().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         tune.delay.setFixedWidth(_value_width("2000 ms") + 4)
         self.mono = Switch()
         self.mono.setAccessibleName(tr("Mono"))
