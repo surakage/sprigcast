@@ -3115,7 +3115,7 @@ class MainWindow(QMainWindow):
         font.setPixelSize(15 if live else 14)
         font.setWeight(font.Weight.Bold if live else font.Weight.DemiBold)
         self.mode_clock.setFont(font)
-        self.mode_clock.setStyleSheet(f"color: {theme.LIVE_TEXT if live else theme.TEXT_BRIGHT}; background: transparent;")
+        self.mode_clock.setStyleSheet(f"color: {theme.LIVE_TEXT if live else theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
         self.live_side.garden.set_on_air(live)  # the status pill's edge and dot turn pink only while live
         self._hold_clock_width()
         self._clock_said = (text, live, getattr(self, "_header_is_short", False), self.mode_clock.text())
@@ -7966,7 +7966,7 @@ class MainWindow(QMainWindow):
                                    f"&nbsp;&nbsp;·&nbsp;&nbsp;{html.escape(live[1])}</span>")
         rec = parts.get("rec")
         self._rec_warning = rec[1] if rec and rec[2] else ""
-        self.mode_clock.setStyleSheet("background: transparent;")
+        self.mode_clock.setStyleSheet("font-weight: 800; background: transparent;")
         self.mode_clock.setTextFormat(Qt.TextFormat.RichText)
         self._show_clock()
 
