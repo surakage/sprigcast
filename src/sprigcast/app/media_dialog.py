@@ -219,9 +219,16 @@ class MediaDialog(CardDialog):
         self.mute.toggled.connect(self._show_volume)
         self.volume_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 700;"
                                        f" background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
-                                       " border-radius: 10px; padding: 0px 12px;")
-        self.volume_note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.volume_note.setFixedSize(80, 36)
+                                       " border-radius: 10px; padding: 0px 8px;")
+        self.volume_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # (user 2026-12-03 "still too wide") as wide as its widest level, no wider
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        bold = QFont(self.volume_note.font())
+        bold.setPixelSize(15)
+        bold.setWeight(QFont.Weight.Bold)
+        widest = max(QFontMetrics(bold).horizontalAdvance(t) for t in (tr("-60 dB"), tr("+12 dB"), tr("Muted")))
+        self.volume_note.setFixedSize(widest + 8 * 2 + 2 + 4, 36)
         volume_row.addWidget(self.mute)
         volume_row.addWidget(self.volume, 1)
         volume_row.addWidget(self.volume_note)

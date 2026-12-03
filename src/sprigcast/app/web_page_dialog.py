@@ -201,7 +201,9 @@ class WebPageDialog(CardDialog):
         font = self.rate.font()
         font.setPixelSize(15)
         self.rate.setFont(font)
-        self.rate.setFixedWidth(140)
+        from sprigcast.app.card import snug_combo
+
+        snug_combo(self.rate, 64)  # (user 2026-12-03 "still too wide") as wide as its longest rate, no wider
         rate.addWidget(self.rate)
         rate.addStretch(1)
         grid.addLayout(rate, 1, 1)
