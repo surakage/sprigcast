@@ -9191,6 +9191,14 @@ class MainWindow(QMainWindow):
             timer.setInterval(wanted)
             log.info("window %s: checking for news every %d ms", "out of sight" if wanted > 33 else "shown", wanted)
 
+    def _load_now(self) -> dict:
+        """What Optimize reads once a second while it checks: how the open garden draws and how busy the card is."""
+        from sprigcast.core.scene import drawing_fps
+
+        stats = self._last_stats
+        return {"draw_ms": getattr(stats, "render_ms", None), "fps": getattr(stats, "fps", None),
+                "target": drawing_fps(self.collection.canvases), "gpu": getattr(self.meter, "gpu_pct", None)}
+
     def _show_render_health(self, event) -> None:
         """One plain word in the status bar (Smooth / Busy / Struggling); the numbers are in its tooltip."""
         health = getattr(self, "_health", None)
@@ -9424,6 +9432,7 @@ class MainWindow(QMainWindow):
             return False
         wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self,
                                 one_click=one_click)
+        wizard.loads = self._load_now  # the open garden as it draws now, and the graphics card
         if wants is not None:  # Get started already asked: live, record
             wizard.wants_stream.setChecked(wants[0])
             wizard.wants_record.setChecked(wants[1])

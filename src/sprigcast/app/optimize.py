@@ -415,6 +415,97 @@ def remember_measured(kbps: int | None) -> None:
         QSettings().setValue(MEASURED, int(kbps))  # QSettings is safe on any thread with its own instance
 
 
+BUSY = "cpu_busy"  # PcProfile.extra: how much of the CPU everything on this PC is using right now, in percent
+GPU_BUSY = "gpu_busy"  # PcProfile.extra: the same for the graphics card
+DRAW_MS = "draw_ms"  # PcProfile.extra: how long SprigCast takes to draw one frame of the open garden, in ms
+DRAWN = "drawn"  # PcProfile.extra: the share of its frames the open garden is drawing on time (1.0 = all of them)
+SAMPLES = "samples"  # PcProfile.extra: readings the window adds while the checks run, one a second:
+#   {"draw_ms": ..., "fps": ..., "target": ..., "gpu": ...}, each optional
+BUSY_PC = 85  # CPU at or above this: the PC is already full, nothing above 720p is added to it
+BUSY_GPU = 90  # the graphics card at or above this: the same (it draws the picture and encodes it)
+DRAW_SHARE = 0.7  # a frame may take this share of its time slot to draw (Stream doctor warns at the same point)
+DRAWN_ENOUGH = 0.92  # drawing fewer of its frames than this, before anything is sent: it can't hold that rate
+
+
+def cpu_busy(seconds: float = 3.0, samples: int = 6) -> float | None:
+    """The CPU in use across the whole PC, in percent: the middle of a few readings, so one spike doesn't count."""
+    try:
+        import psutil
+
+        seen = sorted(psutil.cpu_percent(interval=seconds / samples) for _ in range(samples))
+    except Exception:  # noqa: BLE001
+        return None
+    return seen[len(seen) // 2]
+
+
+def _middle(values: list[float]) -> float | None:
+    values = sorted(values)
+    return values[len(values) // 2] if values else None
+
+
+def _check_load(p: PcProfile) -> str:
+    """The PC as it is right now, with everything else that's open. The other checks say what the parts can do;
+    a Ryzen 7 with a graphics-card encoder was given 1080p60 on four encoders "with room left for your game"
+    while Camera Hub, a virtual PC and the rest had its CPU above 90% (user's PC, 2026-12-03)."""
+    busy = cpu_busy()  # three seconds, while the window keeps adding its readings
+    said = []
+    if busy is not None:
+        p.extra[BUSY] = busy
+        said.append(f"CPU {busy:.0f}% in use")
+    seen = [s for s in list(p.extra.get(SAMPLES) or ()) if isinstance(s, dict)]
+    gpu = _middle([float(s["gpu"]) for s in seen if s.get("gpu") is not None])
+    if gpu is not None:
+        p.extra[GPU_BUSY] = gpu
+        said.append(f"graphics card {gpu:.0f}%")
+    draw = _middle([float(s["draw_ms"]) for s in seen if s.get("draw_ms")])
+    if draw:
+        p.extra[DRAW_MS] = draw
+        said.append(f"a frame takes {draw:.1f} ms to draw")
+    kept = _middle([float(s["fps"]) / float(s["target"]) for s in seen if s.get("fps") and s.get("target")])
+    if kept is not None:
+        p.extra[DRAWN] = min(1.0, kept)
+        p.extra["drawn_target"] = _middle([float(s["target"]) for s in seen if s.get("fps") and s.get("target")])
+        if kept < DRAWN_ENOUGH:
+            said.append(f"{kept * 100:.0f}% of frames drawn on time")
+    return ", ".join(said) or "Couldn't tell"
+
+
+def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
+    """What the PC's load right now allows at most: (short side, fps, why). (1080, 60, []) when it has room."""
+    short, fps, why = 1080, 60, []
+    busy = p.extra.get(BUSY)
+    if busy is not None and busy >= BUSY_PC:
+        short = 720
+        why.append(f"this PC is already {busy:.0f}% busy")
+    gpu = p.extra.get(GPU_BUSY)
+    if gpu is not None and gpu >= BUSY_GPU:
+        short = 720
+        why.append(f"the graphics card is already {gpu:.0f}% busy")
+    draw = p.extra.get(DRAW_MS)
+    slow = bool(draw and draw > DRAW_SHARE * 1000 / 60)
+    kept = p.extra.get(DRAWN)
+    behind = kept is not None and kept < DRAWN_ENOUGH
+    if slow or behind:
+        fps = 30
+        # most of a 30 fps slot too, or already behind at 30: smaller as well
+        if (draw and draw > DRAW_SHARE * 1000 / 30) or (behind and (p.extra.get("drawn_target") or 60) <= 30):
+            short = 720
+        why.append(f"drawing a frame takes {draw:.0f} ms" if slow else
+                   f"only {kept * 100:.0f}% of frames are drawn on time")
+    return short, fps, why
+
+
+def _within_load(p: PcProfile, t: "Target") -> "Target":
+    """`t`, stepped down to what the measured load allows."""
+    short, fps, why = measured_limits(p)
+    if not why:
+        return t
+    for step in LADDER[LADDER.index(t.step):]:
+        if step[0] <= short and step[1] <= fps:
+            return Target(step, t.preset, t.light)
+    return Target(LADDER[-1], t.preset, t.light)
+
+
 def _check_upload(p: PcProfile) -> str:
     """Twitch's bandwidth test when a Twitch key is set (a real stream, never shown), else Cloudflare's."""
     text = _measure_upload(p)
@@ -450,6 +541,7 @@ for _check in (
     Check("graphics", tr("Graphics"), tr(_check_graphics)),
     Check("encoder", tr("Video encoder"), tr(_check_encoder), background=False),
     Check("x264", tr("CPU encoding speed"), tr(_check_x264), when=lambda p: not p.hardware),
+    Check("load", tr("How busy this PC is"), tr(_check_load)),
     Check("upload", tr("Upload speed"), tr(_check_upload), when=lambda p: p.wants_stream and p.extra.get("test_upload", True)),
 ):
     register_check(_check)
@@ -575,7 +667,12 @@ def software_drawn(p: PcProfile) -> bool:
 
 
 def pc_target(p: PcProfile, encodes: int = 1) -> Target:
-    """What one PC can carry for `encodes` encodes at once (streams plus recordings)."""
+    """What one PC can carry for `encodes` encodes at once (streams plus recordings), as busy as it is now."""
+    return _within_load(p, _parts_target(p, encodes))
+
+
+def _parts_target(p: PcProfile, encodes: int = 1) -> Target:
+    """What the PC's parts can carry, before how busy it is."""
     from sprigcast.app.lowend import BARE_PRESET, CPU_PRESET, LIGHT_PRESET
 
     weak = bool(p.weak_reasons)
@@ -931,6 +1028,9 @@ def headline(p: PcProfile, c: SceneCollection) -> str:
     what = f"{short}p at {fps} fps on {codec_short(p.used_codec)}"
     if p.weak_reasons:
         return f"This PC is on the light side ({', '.join(p.weak_reasons)}). Best fit: {what}."
+    busy = measured_limits(p)[2]
+    if busy:
+        return f"Right now {' and '.join(busy)}. Best fit: {what}."
     return f"This PC can handle {what}."
 
 
@@ -1064,6 +1164,9 @@ def room(p: PcProfile, c: SceneCollection, step: tuple[int, int]) -> tuple[int, 
         ms = (p.x264_ms_720 or 12.0) * (0.7 if weak else 1.0)
         share = SOFTWARE_DRAWING_SHARE if software_drawn(p) else 1.0
         pc = sum(_cpu_cost(ms, s) for s in steps) / ((CPU_BUDGET_WEAK if weak else CPU_BUDGET) * share)
+    # Never less than what is in use right now: "26% used" on a PC at 93% said there was room that isn't there.
+    in_use = max(float(p.extra.get(BUSY) or 0), float(p.extra.get(GPU_BUSY) or 0)) / 100
+    pc = max(pc, in_use)
     upload = None
     usable = usable_upload(p)
     if usable and p.wants_stream:

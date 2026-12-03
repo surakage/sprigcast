@@ -2816,5 +2816,10 @@
  "●  Connected": "●  Connecté",
  "✓   {label}:  {result}": "✓   {label} :  {result}",
  "✓ Added": "✓ Ajouté",
- "✓ Opened": "✓ Ouvert"
+ "✓ Opened": "✓ Ouvert",
+ "How busy this PC is": "Charge actuelle de ce PC",
+ "The sharpest this PC runs smoothly right now: {value}.": "Le plus net que ce PC fait tourner sans à-coups en ce moment : {value}.",
+ " and ": " et ",
+ "CPU {value}% In Use Now": "Processeur à {value} % en ce moment",
+ "Graphics Card {value}% In Use Now": "Carte graphique à {value} % en ce moment"
 }
