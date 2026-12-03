@@ -377,7 +377,7 @@ def test_leaves_heading_names_the_bloom_just_picked(app, tmp_path, monkeypatch):
             w.scene_tree.clearSelection()
             rows.value().setSelected(True)
             assert w.selected_scene_id == scene.id
-            assert w.build_stage.inside_note.text() == scene.name
+            assert w.build_stage.inside_note.text() == f"in {scene.name}"
     finally:
         w.close()
 

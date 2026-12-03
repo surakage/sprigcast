@@ -611,7 +611,18 @@ def icon(name: str, colour: str | QColor | None = None, size: int = 18) -> QIcon
 TILE_RADIUS = 0.31  # of the tile's side, as the mockups' 8 px on 26
 
 
+_tiles: dict = {}
+
+
 def tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
+    """tile_pixmap, kept: the lists draw one per row on every paint."""
+    key = (name, kind, size, ratio)
+    if key not in _tiles:
+        _tiles[key] = _tile_pixmap(name, kind, size, ratio)
+    return _tiles[key]
+
+
+def _tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
     """Icon style B (the Version 1 icon pack): the icon in white with dark lines on a rounded tile of its own colour
     (`kind`: an icon_pack.TILE name), shaded top to bottom with a lit top edge. The same in Dark and Light."""
     top, bottom, edge = icon_pack.TILE[kind]

@@ -2847,5 +2847,13 @@
  "System Settings → General → Login Items & Extensions → Camera Extensions: turn SprigCast Camera on": "Réglages Système → Général → Ouverture et extensions → Extensions de caméra : activez SprigCast Camera",
  "Best ({value})": "Meilleur ({value})",
  "Also record a copy without": "Enregistrer aussi une copie sans",
- "Another file per shape, next to the recording, e.g. game and webcam with no alerts.\nIt uses one more encoder while recording. Lit sources are left out of it.": "Un autre fichier par forme, à côté de l'enregistrement, p. ex. jeu et webcam sans alertes.\nIl utilise un encodeur de plus pendant l'enregistrement. Les sources allumées en sont exclues."
+ "Another file per shape, next to the recording, e.g. game and webcam with no alerts.\nIt uses one more encoder while recording. Lit sources are left out of it.": "Un autre fichier par forme, à côté de l'enregistrement, p. ex. jeu et webcam sans alertes.\nIl utilise un encodeur de plus pendant l'enregistrement. Les sources allumées en sont exclues.",
+ "in {name}": "dans {name}",
+ "Slide Show": "Diaporama",
+ "Web Page": "Page web",
+ "Chat": "Chat",
+ "Desktop Sound": "Son du bureau",
+ "App Sound": "Son d'appli",
+ "Sprig": "Sprig",
+ "Capture Card": "Carte de capture"
 }

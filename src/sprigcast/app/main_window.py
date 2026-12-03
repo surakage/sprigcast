@@ -1127,8 +1127,13 @@ class MainWindow(QMainWindow):
         self.source_list.setStyleSheet(
             "#insideList { background: transparent; border: none; }"
             "#insideList::item, #insideList::item:hover, #insideList::item:selected { background: transparent; }")
-        add = self.add_button = QPushButton(tt("+ Add"))  # (the tour points at it)
-        add.setStyleSheet(theme.SMALL_PILL_STYLE)
+        add = self.add_button = QPushButton()  # (the tour points at it)
+        # (V1 mockup 10) the green Add tile, like the one beside Blooms | Sprigs
+        add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        add.setIconSize(QSize(26, 26))
+        add.setFixedSize(30, 30)
+        add.setAccessibleName(tr("Add"))
+        add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton::menu-indicator { image: none; width: 0px; }")
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setToolTip(tr("Add a camera, screen, window, image, text, sound or sprig"))
         add.setMenu(self.add_source_menu)
@@ -4519,10 +4524,10 @@ class MainWindow(QMainWindow):
             main = self.collection.main_part(selected)
             uses = len(self.collection.part_uses(main.id))
             self.build_bar.show_place(main.name, f"{PART}  ·  in {uses} {SHOW if uses == 1 else SHOWS}", sprig=True)
-            self.build_stage.inside_note.setText(main.name)
+            self.build_stage.inside_note.setText(tr("in {name}", name=main.name))
         else:
             self.build_bar.show_place(selected.name, tr("on air") if selected.id == active else tr("not on air"))
-            self.build_stage.inside_note.setText(selected.name)
+            self.build_stage.inside_note.setText(tr("in {name}", name=selected.name))
 
     def _pick_bloom(self, scene_id: str) -> None:
         """A bloom pill: edit that bloom. It never goes on air from here: Live picks what's on air."""

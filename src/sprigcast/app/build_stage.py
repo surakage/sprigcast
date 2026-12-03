@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import icons, theme
+from sprigcast.app import icon_pack, icons, theme
 from sprigcast.app.library import SPRIG_MIME
 from sprigcast.app.live_stage import heading
 from sprigcast.core.lang import tr
@@ -214,7 +214,7 @@ class BuildStage(QWidget):
         title.setToolTip(tr("The sources in this bloom: camera, screen, text, sprigs..."))
         top.addWidget(title)
         self.inside_note = QLabel("")
-        self.inside_note.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px;")
+        self.inside_note.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px;")
         top.addWidget(self.inside_note, 1)
         self.add_slot = QHBoxLayout()
         top.addLayout(self.add_slot)
@@ -282,10 +282,10 @@ ROLE_CHILDREN = Qt.ItemDataRole.UserRole + 23  # [(depth, name, is_sprig)]: what
 ROLE_KIND = Qt.ItemDataRole.UserRole + 24  # the source's kind, for its little icon
 ROLE_SWATCH = Qt.ItemDataRole.UserRole + 25  # a colour source's colour
 ROLE_LOCKED = Qt.ItemDataRole.UserRole + 26  # True when it can't be moved or picked on the canvas
-ROW_H, CHILD_H, EYE_W = 34, 24, 30
+ROW_H, CHILD_H, EYE_W = 44, 24, 30  # (V1 mockup 10: roomy rows, 26 px tiles)
 ACTION_W = 26  # each of the row's icons at the end: lock, settings, remove
 ACTIONS = ("lock", "settings", "remove")
-ICON = 22
+ICON = 26
 
 KIND_NAMES = {"display_capture": "screen", "window_capture": "window", "game_capture": "game",
               "slideshow": "slide show",  # the Slide show plugin
@@ -304,6 +304,18 @@ KIND_TINTS = {  # each kind its own colour, so a list reads at a glance (pink st
 }
 
 
+# (V1 mockups 10 and 13) Each kind on the icon pack's coloured tile: (the pack's own glyph, or None to draw ours in
+# white; the tile's colour). Sprigs keep their own pictures (four tiles, stacked layers) and sit on no tile.
+KIND_TILES = {
+    "text": ("pencil", "blue"), "camera": ("camera", "teal"), "image": ("shutter", "blue"), "color": ("palette", "violet"),
+    "display_capture": ("monitor", "blue"), "chat": ("chat", "violet"), "audio_input": ("mic", "green"),
+    "audio_output": ("speaker", "orange"), "window_capture": (None, "blue"), "game_capture": (None, "violet"),
+    "phone": (None, "teal"), "android_screen": (None, "green"), "capture_card": (None, "violet"),
+    "slideshow": (None, "blue"), "browser": (None, "teal"), "app_audio": (None, "orange"),
+    "sound_file": (None, "orange"), "media": (None, "orange"),
+}
+
+
 def _mix(top: str | QColor, under: str, amount: float) -> QColor:
     a, b = QColor(top), QColor(under)
     return QColor(round(a.red() * amount + b.red() * (1 - amount)), round(a.green() * amount + b.green() * (1 - amount)),
@@ -319,15 +331,38 @@ def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     tint = QColor(str(colour or "#888888")[:7]) if kind == "color" else QColor(KIND_TINTS.get(kind, "#9fb3a9"))
     under = theme.SELECT_BG if selected else theme.PANEL
-    chip = _mix(tint, under, 0.17)
-    glow = QLinearGradient(r.topLeft(), r.bottomLeft())
-    glow.setColorAt(0.0, _mix(tint, under, 0.24))
-    glow.setColorAt(1.0, chip)
-    p.setPen(QPen(_mix(tint, under, 0.42), 1))
-    p.setBrush(glow)
-    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
-    ink = QColor(theme.ink_on(tint.name(), chip.name()))  # (a light theme: deep enough to read on its pale chip)
-    pen = QPen(ink, 1.5)
+    tile = KIND_TILES.get(kind)
+    if tile is not None:  # (V1) the icon pack's coloured tile, the same in Dark and Light
+        pack, shade = tile
+        if pack is not None:
+            ratio = max(1.0, p.device().devicePixelRatioF())
+            p.drawPixmap(r.topLeft(), icons.tile_pixmap(pack, shade, round(r.width()), ratio))
+            p.restore()
+            return
+        top, bottom, edge = icon_pack.TILE[shade]
+        fill = QLinearGradient(r.topLeft(), r.bottomLeft())
+        fill.setColorAt(0.0, QColor(top))
+        fill.setColorAt(1.0, QColor(bottom))
+        p.setPen(QPen(QColor(edge), 1))
+        p.setBrush(fill)
+        side = r.width()
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), side * icons.TILE_RADIUS, side * icons.TILE_RADIUS)
+        chip = QColor(bottom)
+        ink = QColor("#ffffff")
+        scale = side / 22  # the glyphs below are drawn for a 22 tile; a bigger tile draws them bigger
+        p.translate(r.center())
+        p.scale(min(scale, 1.25), min(scale, 1.25))
+        p.translate(-r.center())
+    else:
+        chip = _mix(tint, under, 0.17)
+        glow = QLinearGradient(r.topLeft(), r.bottomLeft())
+        glow.setColorAt(0.0, _mix(tint, under, 0.24))
+        glow.setColorAt(1.0, chip)
+        p.setPen(QPen(_mix(tint, under, 0.42), 1))
+        p.setBrush(glow)
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+        ink = QColor(theme.ink_on(tint.name(), chip.name()))  # (a light theme: deep enough to read on its pale chip)
+    pen = QPen(ink, 1.7 if tile is not None else 1.5)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
@@ -464,6 +499,16 @@ def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
     p.restore()
 
 
+def kind_word(kind: str) -> str:
+    """A leaf's kind in a word or two, as its row says it: "Text", "Color", "Camera"."""
+    if not kind:
+        return ""
+    if kind == "scene":
+        return tr("Sprig")
+    words = KIND_NAMES.get(kind)
+    return tr(" ".join(w[:1].upper() + w[1:] for w in words.split())) if words else ""  # Title Case
+
+
 BADGE = 20  # one status icon's room on a row
 
 # A Leaves row's quiet tags as icons: what needs a look in warm colours, the rest quiet.
@@ -510,20 +555,21 @@ class InsideDelegate(QStyledItemDelegate):
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         if selected or hover:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.SELECT_BG if selected else theme.PANEL))
+            p.setBrush(QColor(theme.SELECT_BG if selected else theme.RAISED))
             p.drawRoundedRect(r, 12, 12)
         top = QRectF(r.x(), r.y(), r.width(), ROW_H - 2)
         shown = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked.value or \
             index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
+        # Shown: a filled green dot. Hidden: an empty ring (V1 mockup 10).
         eye = QRectF(top.x() + 10, top.center().y() - 5, 10, 10)
-        p.setPen(QPen(QColor(theme.ACCENT if shown else theme.MUTED), 1.5))
+        p.setPen(QPen(QColor(theme.ACCENT if shown else theme.LABEL), 1.5))
         p.setBrush(QColor(theme.ACCENT) if shown else Qt.BrushStyle.NoBrush)
         p.drawEllipse(eye)
         name = index.data(ROLE_NAME) or index.data(Qt.ItemDataRole.DisplayRole) or ""
         sprig = bool(index.data(ROLE_SPRIG))
         x = top.x() + EYE_W
         font = QFont(option.font)
-        font.setWeight(QFont.Weight.DemiBold if sprig or selected else QFont.Weight.Normal)
+        font.setWeight(QFont.Weight.Bold)
         p.setFont(font)
         metrics = QFontMetrics(font)
         kind = index.data(ROLE_KIND) or ("nested" if sprig else "")
@@ -535,23 +581,36 @@ class InsideDelegate(QStyledItemDelegate):
         locked = bool(index.data(ROLE_LOCKED))
         lock_w = ACTION_W * len(ACTIONS) + 4
         tools = hover or selected  # settings and remove only show when you point at (or pick) the row
+        quiet = theme.LABEL
         for action, slot in zip(ACTIONS, action_rects(top)):
-            box = QRectF(slot.center().x() - 7, slot.center().y() - 7, 14, 14)
+            box = QRectF(slot.center().x() - 8, slot.center().y() - 8, 16, 16)
             if action == "lock" and (locked or tools):
-                icons.paint_icon(p, box, "lock" if locked else "unlock", theme.ACCENT if locked else theme.MUTED)
+                icons.paint_icon(p, box, "lock" if locked else "unlock", theme.ACCENT if locked else quiet)
             elif action == "settings" and tools:
-                icons.paint_icon(p, box, "gear", theme.MUTED)
+                icons.paint_icon(p, box, "gear", quiet)
             elif action == "remove" and tools:
-                icons.paint_icon(p, box, "trash", theme.MUTED)
+                icons.paint_icon(p, box, "trash", quiet)
         p.setFont(font)
         badges = tag_badges(index.data(ROLE_TAG) or "")  # small icons, not words (the tooltip says it)
         tag_w = BADGE * len(badges) + 6 if badges else 0
-        colour = theme.SELECT_TEXT if selected else theme.TEXT if shown else theme.MUTED
+        # What it is ("Text", "Color"), quiet, where the row's tools go when you point at it.
+        what = "" if tools else kind_word(index.data(ROLE_KIND) or ("scene" if sprig else ""))
+        small = QFont(option.font)
+        small.setPointSizeF(max(7.0, option.font.pointSizeF() - 1))
+        small.setWeight(QFont.Weight.DemiBold)
+        what_w = QFontMetrics(small).horizontalAdvance(what) + 12 if what else 0
+        colour = theme.SELECT_TEXT if selected else theme.TEXT_BRIGHT if shown else theme.LABEL
         p.setPen(QColor(colour))
-        width = int(top.right() - lock_w - x - tag_w - 8)
+        width = int(top.right() - lock_w - x - tag_w - what_w - 8)
         p.drawText(QRectF(x, top.y(), width, top.height()), Qt.AlignmentFlag.AlignVCenter,
                    metrics.elidedText(name, Qt.TextElideMode.ElideRight, width))
-        bx = top.right() - lock_w - tag_w + 2
+        if what:
+            p.setFont(small)
+            p.setPen(QColor(quiet))
+            p.drawText(QRectF(top.right() - lock_w - what_w, top.y(), what_w, top.height()),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, what)
+            p.setFont(font)
+        bx = top.right() - lock_w - what_w - tag_w + 2
         for icon, tint in badges:
             icons.paint_icon(p, QRectF(bx + 1, top.center().y() - 7, 14, 14), icon, tint, 1.5)
             bx += BADGE
