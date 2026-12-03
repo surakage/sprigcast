@@ -1191,7 +1191,8 @@ class CameraTab(QWidget):
         works = QHBoxLayout()
         works.setSpacing(8)
         self.works_with: list[QLabel] = []
-        for name in ((("TikTok LIVE Studio",) if systems.is_windows() else ()) + ("Zoom", "Discord", "OBS", "Browsers")):
+        own = ("TikTok LIVE Studio",) if systems.is_windows() else ("FaceTime",) if systems.is_mac() else ()
+        for name in own + ("Zoom", "Discord", "OBS", "Browsers"):
             chip = QLabel(tr(name))
             chip.setObjectName("worksWith")
             chip.setToolTip(tr("Lists it as \u201cSprigCast Camera\u201d. If the app wants another shape than what "
@@ -1223,6 +1224,7 @@ class CameraTab(QWidget):
         self.copy_command.clicked.connect(self._copy_command)
         command_row.addWidget(self.copy_command)
         command_row.addStretch(1)
+        command_row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
         self.command_row = QWidget()
         self.command_row.setLayout(command_row)
         setup_form.addRow(tt("Command"), self.command_row)
@@ -1246,6 +1248,7 @@ class CameraTab(QWidget):
         self.remove.clicked.connect(self._remove)
         row.addWidget(self.remove)
         row.addStretch(1)
+        row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
         self.setup_row = QWidget()
         self.setup_row.setLayout(row)
         setup_form.addRow(tt("Camera"), self.setup_row)
@@ -1257,9 +1260,25 @@ class CameraTab(QWidget):
         privacy_row = QHBoxLayout()
         privacy_row.addWidget(self.privacy)
         privacy_row.addStretch(1)
+        privacy_row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
         self.privacy_row = QWidget()
         self.privacy_row.setLayout(privacy_row)
         setup_form.addRow(tt("Privacy"), self.privacy_row)
+        # A Mac turns the camera on only once it's allowed in System Settings (Login Items & Extensions); macOS
+        # opens that page itself when it asks, and this button opens it again.
+        self.allow = QPushButton(tt("Open System Settings"))
+        self.allow.setToolTip(tr("System Settings → General → Login Items & Extensions → Camera Extensions: "
+                                 "turn SprigCast Camera on"))
+        self.allow.setStyleSheet(theme.PILL_STYLE)
+        self.allow.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.allow.clicked.connect(self._open_mac_settings)
+        allow_row = QHBoxLayout()
+        allow_row.addWidget(self.allow)
+        allow_row.addStretch(1)
+        allow_row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
+        self.allow_row = QWidget()
+        self.allow_row.setLayout(allow_row)
+        setup_form.addRow(tt("Allow"), self.allow_row)
         self.setup.setToolTip(tr("Copies the camera into Program Files and registers it with Windows, which asks for "
                               "permission once.\nIt uses no memory or CPU until an app opens it."))
         from sprigcast.app.settings_window import CardColumns
@@ -1325,7 +1344,18 @@ class CameraTab(QWidget):
         self.remove.setVisible(ok and installed)
         self.setup_form.setRowVisible(self.setup_row, self.setup.isVisibleTo(self) or self.remove.isVisibleTo(self))
         self.setup_form.setRowVisible(self.privacy_row, self.privacy.isVisibleTo(self))
+        self.setup_form.setRowVisible(self.allow_row, systems.is_mac() and ok and not installed)
         self.on.setEnabled(ok)
+
+    def _open_mac_settings(self) -> None:
+        import subprocess
+
+        from sprigcast.output import mac_camera
+
+        try:
+            subprocess.Popen(["open", mac_camera.SETTINGS_PAGE])
+        except OSError:
+            pass
 
     def _copy_command(self) -> None:
         from PySide6.QtCore import QTimer
@@ -1338,7 +1368,8 @@ class CameraTab(QWidget):
     def _set_up(self) -> None:
         if self.vc.set_up():
             self.status.setText(tr(systems.on_windows("Waiting for Windows… say Yes on its prompt.",
-                                                      "Waiting for your password…")))
+                                                      "Waiting for macOS… allow it in System Settings."
+                                                      if systems.is_mac() else "Waiting for your password…")))
             self._ticks = 0
             self._timer.start()
 

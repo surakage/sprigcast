@@ -2845,5 +2845,10 @@
  "Needs": "Necesita",
  "Command": "Comando",
  "Not ready yet. See Setup.": "Aún no está lista. Mira Instalación.",
- "Setup": "Instalación"
+ "Setup": "Instalación",
+ "Open System Settings": "Abrir Ajustes del Sistema",
+ "Allow": "Permitir",
+ "FaceTime": "FaceTime",
+ "Waiting for macOS… allow it in System Settings.": "Esperando a macOS… permítela en Ajustes del Sistema.",
+ "System Settings → General → Login Items & Extensions → Camera Extensions: turn SprigCast Camera on": "Ajustes del Sistema → General → Ítems de inicio y extensiones → Extensiones de cámara: activa SprigCast Camera"
 }
