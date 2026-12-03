@@ -60,7 +60,7 @@ SOUND_ROOT = "~sound"  # the Sound heading: mics, desktop sound and pages with s
 SPRIG_MIME = "application/x-sprigcast-sprig"  # a sprig dragged out of the library: its part id
 
 HEAD_GAP = 20  # room above each heading: the gap between the Blooms and Sprigs cards
-HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 34, 34
+HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 34, 42  # (V1 mockup 10: roomy rows, 26 px tiles)
 CARD_PAD = 0  # (V1: the list sits in a card that pads it already)
 SWATCH = (34, 20)
 SWATCH_FROM = 210  # rows narrower than this draw no swatch: see swatch_fits
@@ -126,6 +126,7 @@ class LibraryDelegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         font = QFont(option.font)
+        font.setWeight(QFont.Weight.Bold)  # (V1 mockup 10) every name in bold, the picked one in its green
         if row == "heading":  # (V1: no height, nothing drawn: the tabs above the list stand in for it)
             p.restore()
             return
@@ -161,17 +162,17 @@ class LibraryDelegate(QStyledItemDelegate):
         elif row == "sound":
             from sprigcast.app.build_stage import paint_kind_icon
 
-            paint_kind_icon(p, QRectF(x - 2, mid - 10, 20, 20), index.data(ROLE_SOURCE_KIND) or "audio_input",
+            paint_kind_icon(p, QRectF(x - 2, mid - 13, 26, 26), index.data(ROLE_SOURCE_KIND) or "audio_input",
                             selected=selected)
-            x += 26
+            x += 34
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         else:  # sprig: an icon for what it shows (camera, chat, game...), in sprig green
             from sprigcast.app.build_stage import paint_kind_icon
 
-            paint_kind_icon(p, QRectF(x - 2, mid - 10, 20, 20), index.data(ROLE_SOURCE_KIND) or "scene",
+            paint_kind_icon(p, QRectF(x - 2, mid - 13, 26, 26), index.data(ROLE_SOURCE_KIND) or "scene",
                             index.data(ROLE_COLOUR), selected=selected, sprig=True)
-            x += 26
+            x += 34
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         right = r.right() - 10
