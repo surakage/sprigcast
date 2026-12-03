@@ -1425,6 +1425,13 @@ NATURE_PICTURES = {
     "v1_box_on": lambda: _v1_box_svg(ACCENT, ACCENT, ACCENT_TEXT),
     "v1_box_off_disabled": lambda: _v1_box_svg("none", EDGE, None),
     "v1_box_on_disabled": lambda: _v1_box_svg(MUTED, MUTED, PANEL),
+    # On/off switches drawn for plain tick boxes too (user 2026-12-03: "toggles instead of the tick boxes
+    # everywhere"): live_stage.Switch's green pill and white knob, 40 x 22.
+    "v1_switch_on": lambda: _switch_svg(ACCENT, "#ffffff", True),
+    "v1_switch_off": lambda: _switch_svg(EDGE_STRONG, MUTED, False),
+    "v1_switch_hover": lambda: _switch_svg(LEAF_OFF, TEXT, False),
+    "v1_switch_on_disabled": lambda: _switch_svg(ACCENT, "#ffffff", True, 0.45),
+    "v1_switch_off_disabled": lambda: _switch_svg(EDGE_STRONG, MUTED, False, 0.45),
     # A section title's mark: a small filled leaf before the title.
     "section_leaf": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16">'
                              f'<path d="M2 14C2 6 7 2 14 2c0 7-4 12-12 12z" fill="{ACCENT}"/>'
@@ -1434,6 +1441,36 @@ NATURE_PICTURES = {
                         f'<path d="M3,4.5 L6,7.5 L9,4.5" fill="none" stroke="{MUTED}" stroke-width="1.6"'
                         ' stroke-linecap="round" stroke-linejoin="round"/></svg>'),
 }
+
+
+def _switch_svg(track: str, knob: str, on: bool, alpha: float = 1.0) -> str:
+    x = 29 if on else 11
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="22" viewBox="0 0 40 22" opacity="{alpha}">'
+            f'<rect x="0" y="0" width="40" height="22" rx="11" fill="{track}"/>'
+            f'<circle cx="{x}" cy="11" r="8" fill="{knob}"/></svg>')
+
+
+def v1_switches(selector: str = "") -> str:
+    """Every plain tick box under `selector` drawn as the V1 switch (its words stay beside it)."""
+    pic = nature_pictures()
+    clear = "border: none; background: transparent; border-radius: 0;"
+    s = f"{selector} " if selector else ""
+    return "\n".join((
+        f"{s}QCheckBox::indicator {{ width: 40px; height: 22px; {clear} image: url({pic['v1_switch_off']}); }}",
+        f"{s}QCheckBox::indicator:hover {{ {clear} image: url({pic['v1_switch_hover']}); }}",
+        f"{s}QCheckBox::indicator:checked {{ {clear} image: url({pic['v1_switch_on']}); }}",
+        f"{s}QCheckBox::indicator:disabled {{ {clear} image: url({pic['v1_switch_off_disabled']}); }}",
+        f"{s}QCheckBox::indicator:checked:disabled {{ {clear} image: url({pic['v1_switch_on_disabled']}); }}",
+        f"{s}QCheckBox {{ spacing: 12px; }}",
+        # A few picks of one thing in a row (Snap to: Edges, Parts, Center) read better as tick boxes (user
+        # 2026-12-03: "only add tick boxes if it makes it better"): tick.setProperty("tick", True).
+        f"{s}QCheckBox[tick=\"true\"]::indicator {{ width: 20px; height: 20px; {clear} image: url({pic['v1_box_off']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:hover {{ {clear} image: url({pic['v1_box_hover']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:checked {{ {clear} image: url({pic['v1_box_on']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:disabled {{ {clear} image: url({pic['v1_box_off_disabled']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:checked:disabled {{ {clear} image: url({pic['v1_box_on_disabled']}); }}",
+        f"{s}QCheckBox[tick=\"true\"] {{ spacing: 9px; }}",
+    )) + "\n"
 
 
 def nature_pictures(folder: str | None = None) -> dict[str, str]:

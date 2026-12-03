@@ -139,7 +139,12 @@ class EncoderForm(QGroupBox):
         best = pick_codec()
         if streaming and not streams_here(best):
             best = "libx264"  # an encoder that may not stream (recorder.streams_here; none today)
-        self.encoder.addItem(tr("Best on this PC ({value})", value=tr(codec_label(best))), "auto")
+        from sprigcast.output.recorder import codec_short
+
+        # "Best (NVENC HEVC)" in the box as in mockup 36; the whole name is its tip.
+        self.encoder.addItem(tr("Best ({value})", value=codec_short(best).replace(" (CPU)", "")), "auto")
+        self.encoder.setItemData(0, tr("Best on this PC ({value})", value=tr(codec_label(best))),
+                                 Qt.ItemDataRole.ToolTipRole)
         for codec in encoder_choices(streaming):
             self.encoder.addItem(tr(codec_label(codec)), codec)
         if self.encoder.findData(settings.encoder) < 0:
@@ -147,17 +152,26 @@ class EncoderForm(QGroupBox):
         self.encoder.setCurrentIndex(self.encoder.findData(settings.encoder))
         # Its longest name (longer in some languages) mustn't widen the page past the window; the list shows it all.
         self.encoder.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.encoder.setMinimumContentsLength(24)
+        self.encoder.setMinimumContentsLength(16)  # "Best (NVENC HEVC)" whole, the box no wider (mockup 36)
         self.encoder.view().setMinimumWidth(self.encoder.view().sizeHintForColumn(0) + 24)
         self._best = best
+        from sprigcast.app.card import FIELD_SIDES, ARROW_W, _metrics
+
+        def snug_to_pick(*_):  # as wide as the encoder shown, not the longest in the list
+            text = self.encoder.currentText()
+            self.encoder.setFixedWidth(max(120, _metrics(self.encoder).horizontalAdvance(text) + FIELD_SIDES + ARROW_W))
+
+        self.encoder.currentIndexChanged.connect(snug_to_pick)
+        snug_to_pick()
         encoder_row = QHBoxLayout()
         encoder_row.setSpacing(10)
-        encoder_row.addWidget(self.encoder, 1)
+        encoder_row.addWidget(self.encoder)
         self.chip = QLabel()
         self.chip.setObjectName("encoderChip")
         self.chip.setStyleSheet(f"QLabel#encoderChip {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
                                 " border: none; border-radius: 11px; padding: 4px 12px; font-weight: 600; }")
         encoder_row.addWidget(self.chip)
+        encoder_row.addStretch(1)
         form.addRow(tt("Video encoder"), encoder_row)
         self.quick = Segmented(list(QUICK_QUALITY))
         self.quick.picked.connect(self._quick_picked)
@@ -840,7 +854,10 @@ class RecordingTabs(QWidget):
 
         rec = collection.recording
         self.cards = cards = CardColumns()
-        self.same_as_stream = QCheckBox(tt("Same as stream while live"))
+        from sprigcast.app.live_stage import Switch
+
+        self.same_as_stream = Switch()  # the mockup's switch (user 2026-12-03)
+        self.same_as_stream.setAccessibleName(tt("Same as stream while live"))
         self.same_as_stream.setToolTip(tr("Records what you stream (same size, bitrate and sound) without a second "
                                        "encoder.\nLighter on your PC. Recording first and going live after uses "
                                        "the settings below."))
@@ -858,7 +875,9 @@ class RecordingTabs(QWidget):
         else:
             files_form, picture_form = recording_page.files_form, recording_page.picture_form
         # Ticks without a label line up with the boxes above them, never out under the labels (user, 2026-11-19).
-        picture_form.addRow("", self.same_as_stream)
+        from sprigcast.app.recording_dialog import switch_row
+
+        switch_row(picture_form, tt("Same as stream while live"), self.same_as_stream)
         # (Record when I go live is in Settings → General → Going Live now, user 2026-12-02)
         split_row = QHBoxLayout()
         split_row.setSpacing(10)

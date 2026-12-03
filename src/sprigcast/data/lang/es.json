@@ -2850,5 +2850,8 @@
  "Allow": "Permitir",
  "FaceTime": "FaceTime",
  "Waiting for macOS… allow it in System Settings.": "Esperando a macOS… permítela en Ajustes del Sistema.",
- "System Settings → General → Login Items & Extensions → Camera Extensions: turn SprigCast Camera on": "Ajustes del Sistema → General → Ítems de inicio y extensiones → Extensiones de cámara: activa SprigCast Camera"
+ "System Settings → General → Login Items & Extensions → Camera Extensions: turn SprigCast Camera on": "Ajustes del Sistema → General → Ítems de inicio y extensiones → Extensiones de cámara: activa SprigCast Camera",
+ "Best ({value})": "Mejor ({value})",
+ "Also record a copy without": "También grabar una copia sin",
+ "Another file per shape, next to the recording, e.g. game and webcam with no alerts.\nIt uses one more encoder while recording. Lit sources are left out of it.": "Otro archivo por forma, junto a la grabación, p. ej. juego y webcam sin alertas.\nUsa un codificador más al grabar. Las fuentes encendidas se dejan fuera."
 }

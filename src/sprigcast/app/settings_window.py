@@ -167,7 +167,8 @@ def window_style() -> str:
     t = theme
     try:
         arrow = t.combo_arrow_rule("#settingsWindow QComboBox")
-        ticks = t.v1_controls("#settingsWindow")  # V1's rounded tick boxes, filled green when on (mockup 26)
+        ticks = t.v1_controls("#settingsWindow")  # V1's sliders
+        ticks += t.v1_switches("#settingsWindow")  # every tick box a switch (user 2026-12-03, mockups 26-39)
     except OSError:  # can't write the pictures
         arrow = ticks = ""
     ink = t.TEXT_BRIGHT  # crisp words that pop: brightest in Dark, deepest ink in Light (user 2026-12-02, 12-03)
@@ -1249,6 +1250,7 @@ class SettingsWindow(QDialog):
             self.snap_to: dict[str, QCheckBox] = {}
             for key, label in (("edges", "Edges"), ("sources", "Parts"), ("center", "Center")):
                 tick = QCheckBox(tt(label))
+                tick.setProperty("tick", True)  # three picks in a row: tick boxes read better than switches
                 tick.setChecked(snap_now[key])
                 snap_row.addWidget(tick)
                 self.snap_to[key] = tick
