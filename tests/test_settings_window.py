@@ -241,7 +241,7 @@ def test_settings_look_titles_pills_and_pages(app):
     assert TABS == ["General", "Appearance", "Stream", "Audio", "Video", "Recording", "Connections"]
     w = _window(_collection(), tab="Stream/Quality")
     assert set(ABOUT) == set(TABS) and w.objectName() == "settingsWindow"
-    assert [b.text() for b in (w.cancel_button, w.apply_button, w.save_button)] == ["Cancel", "Apply", "Save"]
+    assert [b.text() for b in (w.cancel_button, w.apply_button, w.save_button)] == ["Close", "Apply", "Save"]
     w.expert.setChecked(True)
     form = w.stream_quality.stream_form
     w.show()
@@ -548,7 +548,7 @@ def test_general_ends_with_clear_all_my_data(app):
     asked = []
     w.on_clear_data = asked.append
     w.clear_data_button.click()
-    assert asked == [w] and w.clear_data_button.text() == "Clear All My Data…"
+    assert asked == [w] and w.clear_data_button.text() == "Clear My Data…"
 
 
 def test_save_leaves_pages_never_opened_as_they_were(app):
@@ -733,14 +733,14 @@ def test_the_recording_page_shows_its_boxes(app):
     w.close()
 
 
-def test_sections_are_titled_cards_with_a_leaf_and_fields_with_an_edge(app):
+def test_sections_are_titled_cards_with_bold_titles_and_fields_with_an_edge(app):
     from sprigcast.app import theme
-    from sprigcast.app.settings_window import window_style
+    from sprigcast.app.settings_window import SECTION_TITLE_PX, window_style
 
     style = window_style()
     assert theme.SECTION in style and theme.SECTION_EDGE in style and theme.FIELD_EDGE in style
-    assert theme.LABEL in style and f"font-size: {theme.SECTION_TITLE_PX}px" in style
-    assert theme.nature_pictures()["section_leaf"] in style
+    assert theme.LABEL in style and f"font-size: {SECTION_TITLE_PX}px" in style
+    assert theme.nature_pictures()["section_leaf"] not in style  # V1: bold titles, no leaf
 
 
 def test_form_labels_sit_level_with_their_boxes(app):
