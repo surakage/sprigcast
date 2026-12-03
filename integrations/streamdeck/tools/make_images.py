@@ -14,6 +14,9 @@ from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QGuiApplication, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import v1_icons  # noqa: E402  (SprigCast's V1 icons, for the SprigCast key style)
+
 HERE = Path(__file__).resolve().parent.parent
 IMGS = HERE / "com.slothbloom.sprigcast.sdPlugin" / "imgs"
 BRAND = HERE.parent.parent / "brand"
@@ -151,6 +154,48 @@ KEYS = {
 }
 
 
+# Keys whose Press picks another job wear that job's pictures (not in the manifest; the plugin swaps them in).
+VARIANTS = {
+    "monitor": (("monitor", MINT), ("monitor", DIM)),  # Sound key, Monitor: lit while you hear it
+    "ducking": (("ducking", MINT), ("ducking", DIM)),  # Sound key, Ducking: lit while it's on
+    "updates": (("updates", MINT), None),  # SprigCast key, Check for updates
+}
+KEYS.update({"countdown": (("countdown", DIM), ("countdown", MINT)), "app": (("optimize", MINT), None)})
+
+# The SprigCast style (SprigCast's own V1 icons): per key and state, (icon, tile colour); None = the dark off tile.
+# Pink (rose) stays for live and recording only.
+APP = {
+    "bloom": (("bloom", None), ("bloom", "green")), "mute": (("sound", "orange"), ("mute", None)),
+    "item": (("eye", "teal"), ("hide", None)), "live": (("live", None), ("live", "rose")),
+    "record": (("record", None), ("record", "rose")), "place": (("dest", None), ("dest", "rose")),
+    "clip": (("clip", "violet"),), "volume": (("mixer", "orange"),), "clips": (("clips", None), ("clips", "violet")),
+    "camera": (("vcam", None), ("vcam", "teal")), "media": (("play", "orange"), ("pause", "orange")),
+    "filter": (("filters", None), ("filters", "violet")), "transition": (("fade", None), ("fade", "blue")),
+    "garden": (("garden", None), ("garden", "green")), "path": (("path", None), ("path", "green")),
+    "screenshot": (("shot", "blue"),), "sprig-state": (("sprig", "green"),), "deaths": (("deaths", "slate"),),
+    "timer": (("clock", None), ("clock", "amber")), "timer-reset": (("timer-reset", "amber"),),
+    "timer-add": (("timer-add", "amber"),), "replay": (("replay", "violet"),), "freeze": (("freeze", "blue"),),
+    "record-pause": (("rec-pause", None), ("rec-pause", "amber")), "chapter": (("chapter", "amber"),),
+    "pngtuber": (("face", "violet"),), "run": (("run", "slate"),), "teleprompter": (("prompter", "orange"),),
+    "countdown": (("countdown", None), ("countdown", "amber")), "app": (("health", "green"),),
+    "monitor": (("monitor", "blue"), ("monitor", None)), "ducking": (("duck", "green"), ("duck", None)),
+    "updates": (("refresh", "slate"),),
+}
+
+
+def pack_lines(name: str) -> str:
+    """A V1 icon as the older styles draw glyphs: lines only (bodies outlined, small parts solid), 0..100 box."""
+    import re
+
+    body = re.sub(r"\bT_\s?", "", v1_icons.PATHS[name]).replace("S_", 'fill="{c}" stroke="none"')
+    return (f'<g transform="scale(4.1667)" stroke="{{c}}" stroke-width="1.7" stroke-linecap="round" '
+            f'stroke-linejoin="round" fill="none">{body}</g>')
+
+
+# The new keys' glyphs in the older styles come from the V1 icons too.
+GLYPHS.update({"countdown": pack_lines("countdown"), "optimize": pack_lines("health"), "updates": pack_lines("refresh"),
+               "monitor": pack_lines("monitor"), "ducking": pack_lines("duck")})
+
 # Groups for the Colour style (each kind of key its own colour; pink stays for live and recording).
 GROUP = {"bloom": "scene", "item": "scene", "garden": "scene", "path": "scene", "transition": "scene", "sprig-state": "scene",
          "mute": "sound", "volume": "sound", "media": "sound",
@@ -158,12 +203,13 @@ GROUP = {"bloom": "scene", "item": "scene", "garden": "scene", "path": "scene", 
          "clips": "capture", "clip": "capture", "screenshot": "capture", "camera": "capture",
          "filter": "fx", "deaths": "fx", "pngtuber": "fx", "run": "fx",
          "timer": "fx", "timer-reset": "fx", "timer-add": "fx", "replay": "capture", "freeze": "fx",
-         "record-pause": "capture", "chapter": "capture", "teleprompter": "sound"}
+         "record-pause": "capture", "chapter": "capture", "teleprompter": "sound", "countdown": "fx", "app": "fx",
+         "monitor": "sound", "ducking": "sound", "updates": "fx"}
 GROUP_TILE = {"scene": ("#1f7a4d", "#0b3322"), "sound": ("#1f6f86", "#0a2b38"), "capture": ("#8a6a1e", "#3a2a08"),
               "fx": ("#5b4a9a", "#221a45"), "live": ("#b4305f", "#4a0f26")}
 
 # Key styles the user can pick in the key settings (Key style). The first is the one in the manifest.
-STYLES = ("canopy", "colour", "graphite")
+STYLES = ("app", "canopy", "colour", "graphite")
 
 
 def rgb(colour: str) -> tuple[int, int, int]:
@@ -263,6 +309,79 @@ def style_graphite(glyph: str, lit: bool, pink: bool, _group: str, size: int):
                   colour or "#e8ecea", colour or "#b9c2bd", 0.5, None, 0.05, ("#ffffff", 22))
 
 
+OFF_TILE = ("#39433e", "#1b221e", "#0d1210")
+
+
+def mix(a: str, b: str, t: float) -> str:
+    x, y = rgb(a), rgb(b)
+    return "#" + "".join(f"{round(p + (q - p) * t):02x}" for p, q in zip(x, y))
+
+
+def v1_glyph_svg(name: str, lines: str, body: tuple[str, str]) -> str:
+    """The icon as the app draws it on a tile: a shaded white body, dark lines, solid small parts."""
+    import re
+
+    t = f'fill="url(#body)" stroke="{lines}" stroke-width="1.2"'
+
+    def part(match: re.Match) -> str:
+        tag = match.group(0)
+        style = re.sub(r' stroke-width="[^"]*"', "", t) if "stroke-width" in tag else t
+        return tag.replace("T_", style)
+
+    paths = re.sub(r"<[^>]*T_[^>]*>", part, v1_icons.PATHS[name]).replace("S_", f'fill="{lines}" stroke="none"')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><linearGradient id="body" x1="0" y1="0" '
+            f'x2="0" y2="1"><stop offset="0" stop-color="{body[0]}"/><stop offset="1" stop-color="{body[1]}"/></linearGradient>'
+            f'</defs><g fill="none" stroke="{lines}" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">'
+            f'{paths}</g></svg>')
+
+
+def app_key(name: str, colour: str | None, size: int, offline: bool = False):
+    """The SprigCast style: the icon's own coloured tile (calm gradient, lit top edge, fine rim), the icon a little
+    raised on it. Off keys sit on a dark tile; offline keys (SprigCast closed) go darker still."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    lit = colour is not None and not offline
+    top, bottom, edge = v1_icons.TILE[colour] if lit else OFF_TILE
+    if lit:
+        top, bottom = mix(top, bottom, 0.18), mix(bottom, edge, 0.35)
+    if offline:
+        top, bottom, edge = "#1d2420", "#0c100e", "#060807"
+    lines = mix(edge, "#000000", 0.25) if lit else ("#0f1311" if offline else "#151b18")
+    body = ("#ffffff", "#e9f1ed") if lit else (("#4f5a54", "#3d4641") if offline else ("#b9c4be", "#97a39c"))
+    out = Image.fromarray(np.clip(gradient(size, top, bottom), 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    y, x = np.mgrid[0:size, 0:size] / size
+    sheen = np.clip(1 - np.hypot(x - 0.5, y) / 0.9, 0, 1) * 255 * (0.22 if lit else 0.06)
+    out.alpha_composite(layer((255, 255, 255), sheen, size))
+    inset = size * 22 / 144
+    glyph = to_pil(raster(v1_glyph_svg(name, lines, body), size, (inset, inset, size - 2 * inset, size - 2 * inset)))
+    if not offline:
+        alpha = glyph.getchannel("A").filter(ImageFilter.GaussianBlur(size * 2 / 144))
+        shadow = layer(rgb(edge if lit else "#000000"), np.asarray(alpha).astype(float) * (0.45 if lit else 0.3), size)
+        out.alpha_composite(shadow, (0, round(size * 2.2 / 144)))
+    out.alpha_composite(glyph)
+    rim = Image.new("RGBA", (size, size))
+    draw = ImageDraw.Draw(rim)
+    radius, w = size * 26 / 144, max(1, round(size * 2.5 / 144))
+    highlight = Image.new("RGBA", (size, size))
+    ImageDraw.Draw(highlight).rounded_rectangle([w / 2, w / 2, size - 1 - w / 2, size - 1 - w / 2], radius,
+                                                outline=(255, 255, 255, int(255 * (0.55 if lit else 0.14))), width=w)
+    fade = np.clip(1 - y / 0.3, 0, 1)  # the lit edge only along the top
+    highlight.putalpha(Image.fromarray((np.asarray(highlight.getchannel("A")) * fade).astype(np.uint8)))
+    out.alpha_composite(highlight)
+    draw.rounded_rectangle([0, 0, size - 1, size - 1], radius, outline=rgb(edge) + (140,), width=max(1, round(size * 1.5 / 144)))
+    out.alpha_composite(rim)
+    if offline:  # the small grey ring in the corner: these keys aren't connected
+        ring = ImageDraw.Draw(out)
+        r, c, wid = size * 0.07, size * 0.84, max(1, size // 48)
+        ring.ellipse([c - r, size * 0.16 - r, c + r, size * 0.16 + r], outline=rgb("#6b7570"), width=wid)
+        ring.line([c - r * 0.7, size * 0.16 + r * 0.7, c + r * 0.7, size * 0.16 - r * 0.7], fill=rgb("#6b7570"), width=wid)
+    shape = Image.new("L", (size * 4, size * 4))  # the tile's rounded corners, smooth (drawn big, shrunk)
+    ImageDraw.Draw(shape).rounded_rectangle([0, 0, size * 4 - 1, size * 4 - 1], radius * 4, fill=255)
+    key = Image.new("RGBA", (size, size), (0, 0, 0, 255))  # the key's own black round the corners
+    key.paste(out, (0, 0), shape.resize((size, size), Image.LANCZOS))
+    return key.convert("RGB")
+
+
 DRAW = {"canopy": style_canopy, "colour": style_colour, "graphite": style_graphite}
 
 
@@ -280,8 +399,22 @@ def offline_image(glyph: str, size: int):
     return out
 
 
-def key_image(style: str, action: str, glyph: str, colour: str, size: int):
+def key_image(style: str, action: str, glyph: str, colour: str, size: int, n: int = 0):
+    if style == "app":
+        name, tile = APP[action][n]
+        return app_key(name, tile, size)
     return DRAW[style](glyph, colour != DIM, colour == PINK, GROUP[action], size)
+
+
+def list_icon(action: str) -> str:
+    """The actions list's icon: the V1 icon in white lines, its body faint (Elgato: white on see-through)."""
+    import re
+
+    paths = v1_icons.PATHS[APP[action][0][0]]
+    paths = re.sub(r"<[^>]*T_[^>]*>", lambda m: m.group(0).replace("T_", 'fill="#ffffff" fill-opacity="0.22"'), paths)
+    paths = paths.replace("S_", 'fill="#ffffff" stroke="none"')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#000000"/>'
+            f'<g fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{paths}</g></svg>')
 
 
 def svg_icon(glyph: str) -> str:
@@ -316,7 +449,7 @@ def key_folder(style: str, action: str) -> Path:
 
 def main() -> None:
     QGuiApplication(sys.argv)
-    for action, states in KEYS.items():
+    for action, states in {**KEYS, **VARIANTS}.items():
         for n, state in enumerate(states):
             if state is None:
                 continue
@@ -324,11 +457,12 @@ def main() -> None:
                 folder = key_folder(style, action)
                 folder.mkdir(parents=True, exist_ok=True)
                 for size, name in ((72, f"key{n}.png"), (144, f"key{n}@2x.png")):
-                    key_image(style, action, state[0], state[1], size).save(str(folder / name))
-        both(svg_icon(states[0][0]), 20, IMGS / "actions" / action / "icon", render_icon)
+                    key_image(style, action, state[0], state[1], size, n).save(str(folder / name))
+        if action in KEYS:
+            both(list_icon(action), 20, IMGS / "actions" / action / "icon", render_icon)
         offline = IMGS / "offline"
         offline.mkdir(parents=True, exist_ok=True)
-        offline_image(states[0][0], 144).save(str(offline / f"{action}.png"))
+        app_key(APP[action][0][0], None, 144, offline=True).save(str(offline / f"{action}.png"))
     tile = (BRAND / "sprigcast-app-icon.svg").read_text(encoding="utf-8")
     both(tile, 256, IMGS / "plugin" / "marketplace")
     render(tile, 288, IMGS / "plugin" / "store-icon-288.png")

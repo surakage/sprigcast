@@ -3,8 +3,8 @@
 
 import streamDeck, { SingletonAction } from "@elgato/streamdeck";
 
-import { SprigCast, addSeconds, clockText, placeTitle, timerText } from "./sprigcast.js";
-import { NEST, itemTarget } from "./items.js";
+import { SprigCast, addSeconds, clockText, countdownText, placeTitle, timerText } from "./sprigcast.js";
+import { NEST, filterOwner, itemTarget } from "./items.js";
 import { NoPageError, TELEPROMPTER_TITLES, teleprompterCommand, teleprompterPort, teleprompterSend } from "./teleprompter.js";
 
 const ID = "com.slothbloom.sprigcast";
@@ -12,8 +12,9 @@ const sprigcast = new SprigCast();
 const visible = new Set(); // action contexts on screen
 const all = [];
 
-let keyStyle = "canopy"; // Key style in the key settings: canopy (the manifest's own pictures), colour or graphite
-const STYLES = new Set(["canopy", "colour", "graphite"]);
+// Key style in the key settings: app (SprigCast's own V1 icons, the manifest's pictures), canopy, colour or graphite
+let keyStyle = "app";
+const STYLES = new Set(["app", "canopy", "colour", "graphite"]);
 let settingsLoaded = false; // connect only once the password is known (else SprigCast refuses the first tries)
 
 function refreshConnection() {
@@ -27,7 +28,7 @@ function useGlobalSettings(settings = {}) {
 	sprigcast.configure({ port: Number(settings.port) || 0, password: settings.password ?? "", pair: settings.pair ?? "" });
 	settingsLoaded = true;
 	refreshConnection();
-	const style = STYLES.has(settings.style) ? settings.style : "canopy";
+	const style = STYLES.has(settings.style) ? settings.style : "app";
 	if (style !== keyStyle) {
 		keyStyle = style;
 		for (const kind of all) for (const action of kind.actions) kind.dress(action).catch(() => {});
@@ -144,16 +145,25 @@ class SprigCastAction extends SingletonAction {
 	async onWillAppear(ev) {
 		visible.add(ev.action.id);
 		refreshConnection();
-		if (keyStyle !== "canopy" || !sprigcast.ready) await this.dress(ev.action);
+		if (keyStyle !== "app" || !sprigcast.ready || this.variant(ev.payload.settings) !== this.suffix) {
+			await this.dress(ev.action, ev.payload.settings);
+		}
 		return this.paint(ev.action, ev.payload.settings);
 	}
 
-	/** The key's pictures in the chosen Key style (canopy = the manifest's own, so the pictures reset). */
-	async dress(action) {
+	/** Which pictures a key wears: its own, or (a key whose Press picks another job) that job's. */
+	variant(_settings) {
+		return this.suffix;
+	}
+
+	/** The key's pictures in the chosen Key style (app = the manifest's own, so the pictures reset). */
+	async dress(action, settings) {
 		if (!action.isKey()) return;
-		if (!sprigcast.ready) return action.setImage(`imgs/offline/${this.suffix}.png`); // SprigCast closed: dark key
-		if (keyStyle === "canopy") return action.setImage();
-		const image = (n) => `imgs/styles/${keyStyle}/${this.suffix}/key${n}@2x.png`;
+		const pictures = this.variant(settings ?? await action.getSettings());
+		if (!sprigcast.ready) return action.setImage(`imgs/offline/${pictures}.png`); // SprigCast closed: dark key
+		if (keyStyle === "app" && pictures === this.suffix) return action.setImage();
+		const image = (n) => (keyStyle === "app" ? `imgs/actions/${pictures}/key${n}@2x.png`
+			: `imgs/styles/${keyStyle}/${pictures}/key${n}@2x.png`);
 		if (this.states === 1) return action.setImage(image(0));
 		for (let n = 0; n < this.states; n++) await action.setImage(image(n), { state: n });
 	}
@@ -163,7 +173,8 @@ class SprigCastAction extends SingletonAction {
 		refreshConnection();
 	}
 
-	onDidReceiveSettings(ev) {
+	async onDidReceiveSettings(ev) {
+		if (this.variant(ev.payload.settings) !== this.suffix || keyStyle !== "app") await this.dress(ev.action, ev.payload.settings);
 		return this.paint(ev.action, ev.payload.settings);
 	}
 
@@ -208,13 +219,46 @@ class ShowBloom extends SprigCastAction {
 	paint(action, s) { return action.setState(s.bloom && sprigcast.isOnAir(s.bloom) ? 1 : 0); }
 }
 
+const MONITOR_NEXT = { off: "on", on: "only", only: "off" };
+const MONITOR_TITLES = { off: "Monitor\nOff", on: "Monitor\nOn", only: "Monitor\nOnly" };
+
 class MuteSound extends SprigCastAction {
+	// The Sound key (UUID mute, so keys set up before keep working): mute a sound, who hears it (Monitor Off,
+	// On or Only), or Ducking (others dip while your mic talks).
 	constructor() { super("mute"); }
-	press(s) {
-		const muted = { mute: true, unmute: false }[s.mode];
+	variant(s) {
+		const mode = String(s?.mode ?? "");
+		return mode.startsWith("monitor") ? "monitor" : mode.startsWith("ducking") ? "ducking" : this.suffix;
+	}
+	async press(s, action) {
+		const mode = String(s.mode ?? "toggle");
+		if (mode.startsWith("monitor")) {
+			if (!sprigcast.has("sound.monitor")) throw new Error("Monitor needs a newer SprigCast");
+			const now = sprigcast.state.monitors[s.sound] ?? "off";
+			const want = mode === "monitor" ? MONITOR_NEXT[now] ?? "on" : mode.slice("monitor-".length);
+			const result = await sprigcast.run("sound.monitor", { sound: s.sound, mode: want });
+			sprigcast.state.monitors[s.sound] = result?.monitor ?? want;
+			return this.paint(action, s);
+		}
+		if (mode.startsWith("ducking")) {
+			const on = mode === "ducking-on" ? true : mode === "ducking-off" ? false : !sprigcast.state.ducking;
+			const result = await sprigcast.run("sound.micFirst", { on });
+			sprigcast.state.ducking = typeof result?.on === "boolean" ? result.on : on;
+			return this.paint(action, s);
+		}
+		const muted = { mute: true, unmute: false }[mode];
 		return sprigcast.run("sound.mute", { sound: s.sound, ...(muted === undefined ? {} : { muted }) });
 	}
-	paint(action, s) { return action.setState(sprigcast.state.sounds[s.sound] ? 1 : 0); }
+	async paint(action, s) {
+		const pictures = this.variant(s);
+		if (pictures === "monitor") {
+			const word = sprigcast.state.monitors[s.sound];
+			await action.setState(word && word !== "off" ? 0 : 1); // lit while you hear it
+			return action.setTitle(sprigcast.ready && word ? MONITOR_TITLES[word] : undefined);
+		}
+		if (pictures === "ducking") return action.setState(sprigcast.state.ducking ? 0 : 1);
+		return action.setState(sprigcast.state.sounds[s.sound] ? 1 : 0);
+	}
 }
 
 class ToggleItem extends SprigCastAction {
@@ -308,15 +352,18 @@ class MediaKey extends SprigCastAction {
 class FilterKey extends SprigCastAction {
 	constructor() { super("filter"); }
 	press(s) {
-		if (s.mode === "on" || s.mode === "off") return sprigcast.run("filter.set", { source: s.source, filter: s.filter, on: s.mode === "on" });
-		return sprigcast.run("filter.toggle", { source: s.source, filter: s.filter });
+		const owner = filterOwner(s);
+		if (owner.shape && !sprigcast.has("filters.shape")) throw new Error("A canvas needs a newer SprigCast");
+		if (s.mode === "on" || s.mode === "off") return sprigcast.run("filter.set", { ...owner, filter: s.filter, on: s.mode === "on" });
+		return sprigcast.run("filter.toggle", { ...owner, filter: s.filter });
 	}
 	async paint(action, s) {
-		const key = `${s.source}/${s.filter}`;
+		const owner = filterOwner(s);
+		const key = `${s.source}/${s.filter}${owner.shape ? `|${owner.shape}` : ""}`;
 		if (sprigcast.state.filters[key] === undefined && sprigcast.ready && s.source && s.filter) {
 			try {
-				for (const f of (await sprigcast.run("filters.list", { source: s.source })).filters) {
-					sprigcast.state.filters[`${s.source}/${f.name}`] = f.on;
+				for (const f of (await sprigcast.run("filters.list", owner)).filters) {
+					sprigcast.state.filters[`${s.source}/${f.name}${owner.shape ? `|${owner.shape}` : ""}`] = f.on;
 				}
 			} catch {
 				return undefined;
@@ -330,7 +377,8 @@ class TransitionKey extends SprigCastAction {
 	constructor() { super("transition"); }
 	press(s) {
 		const ms = Number(s.ms);
-		return sprigcast.run("transition.set", { ...(s.kind ? { kind: s.kind } : {}), ...(Number.isFinite(ms) && ms > 0 ? { ms } : {}) });
+		return sprigcast.run("transition.set", { ...(s.kind ? { kind: s.kind } : {}), ...(Number.isFinite(ms) && ms > 0 ? { ms } : {}),
+			...(s.easing ? { easing: s.easing } : {}) });
 	}
 	paint(action, s) {
 		const now = sprigcast.state.transition;
@@ -363,8 +411,20 @@ class CameraKey extends SprigCastAction {
 }
 
 class GoLive extends SprigCastAction {
+	// When SprigCast's stream check would warn first, an app's start is refused (no pop-up waits on a key):
+	// the key says so, or with "Go live anyway" it goes past the warnings.
 	constructor() { super("live"); }
-	press() { return sprigcast.run("stream.toggle"); }
+	press(s) { return sprigcast.run("stream.toggle", s.warned === "go" && !sprigcast.state.stream ? { force: true } : {}); }
+	async onKeyDown(ev) {
+		try {
+			await this.press(ev.payload.settings, ev.action);
+		} catch (error) {
+			streamDeck.logger.warn(`${this.manifestId}: ${error.message}`);
+			await ev.action.showAlert();
+			const word = error.code === "doctor_warnings" ? "Check\nSprigCast" : sprigcast.ready ? "Didn't\nwork" : "Not\nconnected";
+			await flash(ev.action, word);
+		}
+	}
 	paint(action) { return action.setState(sprigcast.state.stream ? 1 : 0); }
 }
 
@@ -517,6 +577,59 @@ class FreezeKey extends SprigCastAction {
 	said(result) { return result?.frozen?.length ? "Frozen" : "Moving"; }
 }
 
+class CountdownKey extends SprigCastAction {
+	// The Countdown plugin's time on the key (H:MM:SS from an hour on), counted down here between its events.
+	constructor() { super("countdown"); this.shown = new Map(); }
+	async press(s, action) {
+		const verb = { start: "countdown.start", pause: "countdown.pause", reset: "countdown.reset", add: "countdown.add" }[s.mode];
+		const fields = s.mode === "add" ? { seconds: addSeconds(s) } : {};
+		sprigcast.setCountdown(await sprigcast.run(verb ?? "countdown.toggle", fields));
+		return this.paint(action, s);
+	}
+	async paint(action, s) {
+		const countdown = sprigcast.state.countdown;
+		let title = sprigcast.ready && countdown ? countdownText(countdown) : undefined; // no old time while dark
+		if (s?.mode === "add") {
+			const seconds = addSeconds(s);
+			title = `${seconds < 0 ? "-" : "+"}${clockText(Math.abs(seconds))}`;
+		}
+		const state = countdown?.running ? 1 : 0;
+		const shown = `${state}|${title}`;
+		if (this.shown.get(action.id) === shown) return;
+		this.shown.set(action.id, shown);
+		await action.setState(state);
+		await action.setTitle(title);
+	}
+	onWillDisappear(ev) {
+		this.shown.delete(ev.action.id);
+		return super.onWillDisappear(ev);
+	}
+	async tick() {
+		if (!sprigcast.state.countdown?.running) return;
+		for (const action of this.actions) await this.paint(action, await action.getSettings()).catch(() => {});
+	}
+}
+
+class AppKey extends SprigCastAction {
+	// SprigCast itself: Optimize for this PC, or Check for updates (SprigCast shows its own pop-up for either).
+	constructor() { super("app", 1); this.okAfterPress = true; }
+	variant(s) { return s?.mode === "updates" ? "updates" : this.suffix; }
+	async press(s) {
+		if (s.mode === "updates") {
+			if (!sprigcast.has("app.checkUpdates")) throw new Error("Needs a newer SprigCast");
+			return { updates: await sprigcast.run("app.checkUpdates") };
+		}
+		if (!sprigcast.has("app.optimize")) throw new Error("Needs a newer SprigCast");
+		const result = await sprigcast.run("app.optimize");
+		if (result?.opened === false) throw new Error(result.note ?? "Optimize can't open now");
+		return result;
+	}
+	said(result) {
+		if (!result?.updates) return "Optimize";
+		return result.updates.available ? `Update\n${result.updates.version ?? ""}`.trim() : "Up to\ndate";
+	}
+}
+
 class RunAction extends SprigCastAction {
 	constructor() { super("run", 1); this.okAfterPress = true; }
 	press(s) {
@@ -539,7 +652,7 @@ class TeleprompterKey extends SprigCastAction {
 	onWillDisappear() {}
 	async dress(action) {
 		if (!action.isKey()) return;
-		if (keyStyle === "canopy") return action.setImage();
+		if (keyStyle === "app") return action.setImage();
 		return action.setImage(`imgs/styles/${keyStyle}/${this.suffix}/key0@2x.png`);
 	}
 	async onSendToPlugin() {}
@@ -563,12 +676,16 @@ const actions = [new ShowBloom(), new MuteSound(), new SoundVolume(), new Toggle
 	new ClipsKey(), new SaveClip(), new CameraKey(), new Screenshot(), new MediaKey(), new FilterKey(),
 	new TransitionKey(), new GardenKey(), new PathKey(), new SprigStateAction(), new DeathCount(), new Pngtuber(),
 	new TimerKey(), new TimerReset(), new TimerAdd(), new ReplayKey(), new FreezeKey(),
-	new RunAction(), new TeleprompterKey()];
+	new RunAction(), new TeleprompterKey(), new CountdownKey(), new AppKey()];
 for (const action of actions) streamDeck.actions.registerAction(action);
 
 sprigcast.on("changed", () => all.forEach((a) => a.repaintAll().catch(() => {})));
 const timerKeys = actions.find((a) => a instanceof TimerKey);
-setInterval(() => timerKeys.tick().catch(() => {}), 250); // a quarter second: the time turns over close to SprigCast's own
+const countdownKeys = actions.find((a) => a instanceof CountdownKey);
+setInterval(() => { // a quarter second: the time turns over close to SprigCast's own
+	timerKeys.tick().catch(() => {});
+	countdownKeys.tick().catch(() => {});
+}, 250);
 // Connected or gone: every key swaps between its own picture and the dark offline one, then shows SprigCast's state.
 sprigcast.on("connection", () => all.forEach((kind) => {
 	for (const action of kind.actions) kind.dress(action).catch(() => {});

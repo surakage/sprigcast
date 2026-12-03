@@ -9,3 +9,11 @@ export function itemTarget(s) {
 	return { bloom: s.bloom, item: s.item };
 }
 
+
+const SHAPES = new Set(["both", "horizontal", "vertical"]);
+
+/** Whose filters a Filter key works on: the source, or (a canvas picked) the sprig on that canvas. */
+export function filterOwner(s) {
+	const shape = SHAPES.has(s?.shape) ? s.shape : "both";
+	return shape === "both" ? { source: s?.source } : { sprig: s?.source, shape };
+}
