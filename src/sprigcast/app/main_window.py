@@ -959,30 +959,18 @@ class MainWindow(QMainWindow):
         from sprigcast.render.stinger import probe
 
         card = self.live_stage.transitions_card
-        title = QHBoxLayout()
-        title.addWidget(heading(tr("Transitions")), 1)
-        gear = QPushButton()
-        gear.setIcon(icons.icon("gear", theme.MUTED, 16))
-        gear.setStyleSheet(theme.LINK_STYLE)
-        gear.setCursor(Qt.CursorShape.PointingHandCursor)
-        gear.setToolTip(tr("Direction, edge, wipe image, stinger clips and sound"))
-        gear.clicked.connect(lambda: self.live_transitions.open_settings())
-        title.addWidget(gear)
-        card.layout().addLayout(title)
+        # (V1 mockup) No title and no gear: the A-to-B picture, the nine choices, Duration and the picked
+        # transition's own settings, then Between Blooms. It opens from the Blooms card's chip.
         self.live_transitions = TransitionsPanel(self.collection.transition,
                                                  lambda: self._transition_edited(self.live_transitions), probe,
-                                                 collection=self.collection, compact=True)
-        self.live_transitions.layout().setContentsMargins(0, 0, 0, 0)
+                                                 collection=self.collection, pop=True)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         scroll.setWidget(self.live_transitions)
-        # As wide as the panel needs (it scrolls only up and down): with Linux's wider fonts the card squeezed it
-        # and Fade and the Duration box ran past the card's edge (Ubuntu test PC, build 23, row 96).
-        scroll.setMinimumWidth(self.live_transitions.minimumSizeHint().width()
-                               + scroll.verticalScrollBar().sizeHint().width())
+        self._live_transitions_scroll = scroll
         card.layout().addWidget(scroll, 1)
 
     def _show_transition_chip(self) -> None:
@@ -1014,17 +1002,11 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "transitions_panel") or not hasattr(self, "live_panel"):
             return  # called again once both exist
         chip = self.live_panel.transition_chip
-        menu = QMenu(chip)
-        picks = {}
-        for kind, label, tip in KINDS:
-            action = menu.addAction(tt(label), lambda k=kind: self.transitions_panel.set_kind(k))
-            action.setToolTip(tr(tip))
-            action.setCheckable(True)
-            picks[kind] = action
-        menu.addSeparator()
-        menu.addAction(tt("Settings…"), self._show_transitions_panel)
-        menu.aboutToShow.connect(lambda: [a.setChecked(k == self.collection.transition.kind) for k, a in picks.items()])
-        chip.setMenu(menu)
+        # (V1 mockup) The chip opens the transition's pop-up: every choice and its settings in one place, where
+        # a list of names and "Settings…" used to be.
+        if not getattr(self, "_chip_opens_pop", False):
+            self._chip_opens_pop = True
+            chip.clicked.connect(self._open_live_transitions)
         self._show_transition_chip()
 
     def _show_transitions_panel(self) -> None:
@@ -1040,17 +1022,21 @@ class MainWindow(QMainWindow):
         card = self.live_stage.transitions_card
         chip = self.live_panel.transition_chip
         card.setParent(self, Qt.WindowType.Popup)
+        panel = self.live_transitions
+        screen = (chip.screen() or self.screen()).availableGeometry()
+        margins = card.layout().contentsMargins()
+        width = 340
+        # As tall as what it shows, up to the screen: a short screen scrolls inside the card.
+        tall = panel.sizeHint().height() + margins.top() + margins.bottom() + 2
         card.setMinimumSize(300, 0)
-        card.adjustSize()
-        width = max(card.sizeHint().width(), 320)
-        card.resize(width, max(card.sizeHint().height(), 220))
+        card.resize(width, min(tall, screen.height() - 16))
         corner = chip.mapToGlobal(chip.rect().bottomLeft())
         screen = (chip.screen() or self.screen()).availableGeometry()
         x = max(screen.left() + 8, min(corner.x(), screen.right() - width - 8))
         y = corner.y() + 6
         if y + card.height() > screen.bottom() - 8:  # no room under it (the chip is low on the screen): above
             y = chip.mapToGlobal(chip.rect().topLeft()).y() - card.height() - 6
-        card.move(x, y)
+        card.move(x, max(screen.top() + 8, y))
         card.show()
 
     # Window layout ---------------------------------------------------------------

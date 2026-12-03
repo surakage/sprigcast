@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app.modal import modal
-from sprigcast.app import theme
+from sprigcast.app import icons, theme
 from sprigcast.core.scene import ANY, SceneCollection, Transition, TransitionRule
 from sprigcast.core.lang import tr, tt
 
@@ -669,8 +669,12 @@ class TransitionsPanel(QWidget):
 
     def __init__(self, transition: Transition, changed: Callable[[], None],
                  probe: Callable[[str], float | None] | None = None, parent: QWidget | None = None,
-                 collection: SceneCollection | None = None, compact: bool = False, wide: bool = False):
+                 collection: SceneCollection | None = None, compact: bool = False, wide: bool = False,
+                 pop: bool = False):
+        """pop: Live's pop-up under the Blooms chip (V1 mockup): the A-to-B picture first, the nine choices,
+        Duration with a short box at the right, then Between Blooms under a rule."""
         super().__init__(parent)
+        self.pop = pop
         self.compact = compact  # Live's short card: the type and length here, the rest in a pop-up
         self.transition = transition
         self.changed = changed
@@ -679,7 +683,7 @@ class TransitionsPanel(QWidget):
         self._narrow = 180 if compact else NARROW  # Live's card keeps labels beside their settings
         self._updating = False
         root = QVBoxLayout(self)
-        root.setContentsMargins(8, 8, 8, 8)
+        root.setContentsMargins(*((0, 0, 0, 0) if pop else (8, 8, 8, 8)))
         root.setSpacing(12)
         self.setStyleSheet(FIELD_STYLE + (f"QLabel {{ color: {theme.MUTED}; }}" if compact else ""))
 
@@ -723,7 +727,10 @@ class TransitionsPanel(QWidget):
             self.kind_pick.setMenu(menu)
 
         self.picture = TransitionPicture(lambda: self.transition, wide=wide)
-        if not compact:
+        if pop:
+            self.picture.setFixedHeight(84)
+            root.insertWidget(0, self.picture)  # (V1) the picture leads, the choices under it
+        elif not compact:
             root.addWidget(self.picture)  # Live's card puts it last, in whatever room is left
 
         form = QFormLayout()
@@ -741,7 +748,17 @@ class TransitionsPanel(QWidget):
         self.length.setSingleStep(50)
         self.length.setSuffix(" ms")
         self.length.valueChanged.connect(self._edit)
-        form.addRow((tr("Duration") if compact else tr("Length")), self.length)
+        self.length_row: QWidget = self.length  # what the form holds for it (shown and hidden with its kind)
+        if pop:  # (V1 mockup) a short box at the right end of its row, its number at the right
+            self.length.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.length.setFixedWidth(self.length.fontMetrics().horizontalAdvance("5000 ms") + 56)
+            self.length.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+            self.length_row = QWidget()
+            at_right = QHBoxLayout(self.length_row)
+            at_right.setContentsMargins(0, 0, 0, 0)
+            at_right.addStretch(1)
+            at_right.addWidget(self.length)
+        form.addRow((tt("Duration") if compact or pop else tr("Length")), self.length_row)
         if compact:
             self.length.setStyleSheet(FIELD_STYLE.replace("padding: 6px 14px", f"padding: 9px {ChevronSpin.ARROWS}px 9px 14px")
                                       .replace("border-radius: 13px", "border-radius: 19px")
@@ -845,7 +862,7 @@ class TransitionsPanel(QWidget):
             row.setContentsMargins(0, 0, 0, 0)
             row.setHorizontalSpacing(16 if compact else 8)
             row.setVerticalSpacing(8)
-            label = QLabel(tr("Between blooms"))
+            label = QLabel(tt("Between blooms") if pop else tr("Between blooms"))
             label.setToolTip(tr("Give particular switches their own transition, like a stinger into BRB"))
             self.rules_count = QLabel("")
             self.rules_count.setStyleSheet(theme.MUTED_STYLE)
@@ -853,6 +870,12 @@ class TransitionsPanel(QWidget):
                 label.setStyleSheet(theme.MUTED_STYLE)
             self.rules_button = QPushButton(tt("Edit"))
             self.rules_button.setStyleSheet(PILL_STYLE)
+            if pop:  # the pencil tile before the word, as on the Live cards
+                from PySide6.QtCore import QSize
+
+                self.rules_button.setIcon(icons.tile_icon("pencil", theme.TOOL_TILES["edit"], 20))
+                self.rules_button.setIconSize(QSize(20, 20))
+                label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 700; background: transparent;")
             self.rules_button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.rules_button.clicked.connect(self.open_rules)
             # Its width never holds the panel open: resizeEvent moves the count and Edit under it instead.
@@ -863,10 +886,23 @@ class TransitionsPanel(QWidget):
             self._place_rules(False)
             self.rules_gap = QWidget()  # the space above it goes when it hides
             self.rules_gap.setFixedHeight(4)
+            if pop:  # a rule between the transition's own settings and the bloom-to-bloom table
+                self.rules_gap.setFixedHeight(1)
+                self.rules_gap.setStyleSheet(f"background: {theme.EDGE};")
             root.addWidget(self.rules_gap)
             root.addWidget(rules)
             self.rules_row = rules
             self.show_rule_count()
+        if pop:  # (V1 mockup) labels in the full ink and bold; each choice pill as wide as its words, at the right
+            for i in range(form.rowCount()):
+                item = form.itemAt(i, QFormLayout.ItemRole.LabelRole)
+                if item is not None and isinstance(item.widget(), QLabel):
+                    item.widget().setStyleSheet(f"color: {theme.TEXT}; font-weight: 700; background: transparent;")
+            for pill in (self.easing, self.unmatched):
+                pill.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+                form.setAlignment(pill, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            if self.rules_button is not None:
+                self.rules_count.setStyleSheet(f"color: {theme.SEG_TEXT}; font-weight: 600; background: transparent;")
         root.addStretch(1)
         self.load(transition)
 
@@ -1022,7 +1058,7 @@ class TransitionsPanel(QWidget):
         kind = self.transition.kind
         stinger = kind == "stinger"
         rows = {
-            self.length: kind in TIMED,
+            self.length_row: kind in TIMED,
             self.direction_buttons["left"].parentWidget(): kind in MOVES and not (kind == "wipe" and self.transition.wipe_image),
             self.softness: kind in SOFT,
             self.easing: kind == "move", self.unmatched: kind == "move",
@@ -1033,7 +1069,7 @@ class TransitionsPanel(QWidget):
         }
         if self.compact:
             rows = {widget: False for widget in rows}
-            rows[self.length] = kind in TIMED
+            rows[self.length_row] = kind in TIMED
             rows[self.clip_note] = stinger
             self.clip_note.setText(short_name(self.transition.stinger.path, tr("None yet")))
         for widget, shown in rows.items():

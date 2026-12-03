@@ -310,9 +310,16 @@ def test_panel_fits_narrow_cards_and_live_chip_picks_a_transition(tmp_path):
     try:
         chip = w.live_panel.transition_chip
         assert chip.text() == "Fade · 300 ms" and w.live_panel.chip_words.text() == chip.text()
-        bloom = next(a for a in chip.menu().actions() if a.text() == "Bloom")
-        bloom.trigger()
+        # (V1) The chip opens the transition's pop-up: the nine choices, Duration and Between Blooms.
+        assert chip.menu() is None
+        w.show()
+        chip.click()
+        card = w.live_stage.transitions_card
+        assert card.isVisible() and card.isWindow() and w.live_transitions.pop
+        assert w.live_transitions.picture.isVisibleTo(card) and w.live_transitions.rules_button.isVisibleTo(card)
+        w.live_transitions.kind_buttons["bloom"].click()
         assert col.transition.kind == "bloom" and chip.text().startswith("Bloom")
+        card.hide()
         assert w.transitions_panel.kind_buttons["bloom"].isChecked()
     finally:
         w.close()
