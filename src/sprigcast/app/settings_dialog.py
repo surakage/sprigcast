@@ -20,6 +20,7 @@ from typing import Any
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QFormLayout,
     QAbstractSpinBox,
     QCheckBox,
     QFrame,
@@ -42,7 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.app.card import CardDialog, combo, section_title
+from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label, section_title
 from sprigcast.app.card import section as card_section
 from sprigcast.app.leaf_pops import NUMBER_STYLE, _number, crisp_pill
 from sprigcast.app.live_stage import Switch
@@ -280,10 +281,31 @@ def _switch_line(box: QVBoxLayout, text: str, switch: QWidget) -> None:
 
 
 BOLD_COMBO = " QComboBox { font-size: 14px; font-weight: 700; }"
-NAME_CSS = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
+def _form(parent: QWidget | None = None) -> QFormLayout:
+    """A names-beside-boxes form (the Web panels dialog still uses it)."""
+    form = QFormLayout(parent) if parent is not None else QFormLayout()
+    form.setContentsMargins(0, 0, 0, 0)
+    form.setHorizontalSpacing(16)
+    form.setVerticalSpacing(12)
+    form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    return form
 
 
 def _name(text: str) -> QLabel:
+    """A field's name beside its box in a _form, level with the middle of a one-line box."""
+    label = field_label(tr(text))
+    label.setStyleSheet(label.styleSheet() + " padding-top: 9px;")
+    label.setMinimumHeight(BOX_HEIGHT)
+    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+    return label
+
+
+NAME_CSS = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
+
+
+def _bold(text: str) -> QLabel:
     """(user 2026-12-03 "crisp and bolder") a name: the brightest ink in Dark, the deepest in Light, big and bold."""
     label = QLabel(text)
     label.setStyleSheet(NAME_CSS)
@@ -293,7 +315,7 @@ def _name(text: str) -> QLabel:
 def _above(text: str, widget: QWidget) -> QVBoxLayout:
     col = QVBoxLayout()
     col.setSpacing(6)
-    col.addWidget(_name(text))
+    col.addWidget(_bold(text))
     col.addWidget(widget)
     return col
 
@@ -302,7 +324,7 @@ def _centred(text: str, box: QWidget) -> QVBoxLayout:
     """(user 2026-12-03) a number's name centred over its box; the box centred under a longer name."""
     col = QVBoxLayout()
     col.setSpacing(6)
-    name = _name(text)
+    name = _bold(text)
     name.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     col.addWidget(name, 0, Qt.AlignmentFlag.AlignHCenter)
     col.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -519,7 +541,7 @@ class SettingsDialog(CardDialog):
         grid.setVerticalSpacing(6)
         for i, (key, widget) in enumerate(rows):
             line, col = divmod(i, 3)
-            grid.addWidget(_name(_color_name(key)), line * 2, col)
+            grid.addWidget(_bold(_color_name(key)), line * 2, col)
             grid.addWidget(widget, line * 2 + 1, col)
         for col in range(3):
             grid.setColumnStretch(col, 1)
