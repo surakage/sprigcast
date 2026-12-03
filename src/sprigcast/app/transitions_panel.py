@@ -15,7 +15,6 @@ from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QCheckBox,
     QDialog,
     QFrame,
     QFileDialog,
@@ -1007,7 +1006,10 @@ class TransitionsPanel(QWidget):
         self.matte.setStyleSheet(PILL_STYLE)
         self.matte.setToolTip(tr("A track matte clip: picture in one half, black and white matte in the other"))
         self._build_matte_menu()
-        self.matte_only = QCheckBox(tt("Hide picture"))
+        from sprigcast.app.live_stage import LabeledSwitch
+
+        # switches, not tick boxes (user 2026-12-03: toggles instead of tick boxes everywhere)
+        self.matte_only = LabeledSwitch(tt("Hide picture"))
         self.matte_only.setToolTip(tr("Swap through the matte without showing the picture half"))
         self.matte_only.toggled.connect(self._edit)
         self.matte_row: QWidget = self.matte
@@ -1033,7 +1035,7 @@ class TransitionsPanel(QWidget):
         self.volume.setRange(-40, 6)
         self.volume.setToolTip(tr("Clip volume (dB)"))
         self.volume.valueChanged.connect(self._edit)
-        self.mute = QCheckBox(tt("Mute"))
+        self.mute = LabeledSwitch(tt("Mute"))
         self.mute.toggled.connect(self._edit)
         if pop:  # (mockup) a short slider at the right, its level in dB, then Mute
             self.volume.setFixedWidth(150)
