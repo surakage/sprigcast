@@ -2498,7 +2498,6 @@
  "Wed": "mer.",
  "Welcome to SprigCast": "Bienvenue dans SprigCast",
  "What SprigCast shows": "Ce qu'affiche SprigCast",
- "What SprigCast uses right now: its share of the whole CPU, its memory, and how busy the graphics card is (all apps)": "Ce que SprigCast utilise maintenant : sa part de tout le processeur, sa mémoire, et l'occupation de la carte graphique (toutes applis)",
  "What changed": "Ce qui a changé",
  "What do you make?": "Que créez-vous ?",
  "What do you use SprigCast for? Tap a leaf to turn it on or off.": "Pour quoi utilisez-vous SprigCast ? Touchez une feuille pour l'activer ou la désactiver.",
@@ -2823,5 +2822,14 @@
  "This PC is over its limit at this setting: expect missed frames. A lower stage or closing other apps helps.": "Ce PC dépasse sa limite avec ce réglage : attendez-vous à des images perdues. Une étape plus basse ou fermer d'autres applis aide.",
  " and ": " et ",
  "CPU {value}% In Use Now": "Processeur à {value} % en ce moment",
- "Graphics Card {value}% In Use Now": "Carte graphique à {value} % en ce moment"
+ "Graphics Card {value}% In Use Now": "Carte graphique à {value} % en ce moment",
+ "What SprigCast uses right now, its helpers included: its share of the whole CPU, its memory, and how busy the graphics card is (all apps)": "Ce que SprigCast utilise maintenant, ses assistants compris : sa part de tout le processeur, sa mémoire, et l'occupation de la carte graphique (toutes applis)",
+ "GPU, all apps": "GPU, toutes applis",
+ "{free_gb} GB free holds about {minutes} minutes of recording at your settings: clear some space or pick another folder in Settings → Recording.": "{free_gb} Go libres contiennent environ {minutes} minutes d'enregistrement avec vos réglages : libérez de la place ou choisissez un autre dossier dans Paramètres → Enregistrement.",
+ "Everything checks out: keys, GPU, audio and sources look good.": "Tout est en ordre : clés, GPU, audio et sources sont bons.",
+ "Your CPU does the encoding, as no graphics-card encoder is working: if your graphics card has one, updating its driver may bring it back.": "Votre processeur encode, car aucun encodeur de carte graphique ne fonctionne : si votre carte en a un, mettre à jour son pilote peut le rétablir.",
+ "Your graphics card is {gpu_pct}% busy, SprigCast included: a game or browser may slow the stream down.": "Votre carte graphique est occupée à {gpu_pct} %, SprigCast compris : un jeu ou un navigateur peut ralentir le stream.",
+ "Rough: a place lost its connection.": "Difficile : une destination a perdu sa connexion.",
+ "Rough: places lost their connection {count} times.": "Difficile : les destinations ont perdu leur connexion {count} fois.",
+ "Rough: {name} dropped {pct}% of its frames.": "Difficile : {name} a perdu {pct} % de ses images."
 }

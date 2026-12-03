@@ -22,7 +22,11 @@ def test_message_names_the_apps():
     text = busy_pc.busy_message(["OBS", "Meld Studio", "Camera Hub"], 81, 40)
     assert "CPU 81%" in text and "OBS, Meld Studio and Camera Hub are using it" in text
     assert "graphics card 92%" in busy_pc.busy_message(["OBS"], 30, 92) and "OBS is using" in busy_pc.busy_message(["OBS"], 90, 0)
-    assert "not from SprigCast" in busy_pc.busy_message([], 85, None)
+    assert "with other work" in busy_pc.busy_message([], 85, None)
+    # SprigCast itself most of a busy CPU: said so, other apps not blamed (user 2026-12-03)
+    text = busy_pc.busy_message(["OBS"], 90, None, own=60)
+    assert "SprigCast is 60% of that" in text and "OBS" not in text
+    assert "OBS is using it too" in busy_pc.busy_message(["OBS"], 90, None, own=20)
     assert busy_pc.friendly("obs64.exe") == "OBS" and busy_pc.friendly("Game.exe") == "Game"
 
 

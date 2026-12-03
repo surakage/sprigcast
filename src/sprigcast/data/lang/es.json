@@ -2515,7 +2515,6 @@
  "Wed": "mié",
  "Welcome to SprigCast": "Bienvenido a SprigCast",
  "What SprigCast shows": "Lo que muestra SprigCast",
- "What SprigCast uses right now: its share of the whole CPU, its memory, and how busy the graphics card is (all apps)": "Lo que usa SprigCast ahora: su parte de toda la CPU, su memoria y lo ocupada que está la tarjeta gráfica (todas las apps)",
  "What changed": "Qué cambió",
  "What do you make?": "¿Qué creas?",
  "What do you use SprigCast for? Tap a leaf to turn it on or off.": "¿Para qué usas SprigCast? Toca una hoja para activarla o desactivarla.",
@@ -2829,5 +2828,14 @@
  "This PC is over its limit at this setting: expect missed frames. A lower stage or closing other apps helps.": "Este PC supera su límite con este ajuste: habrá fotogramas perdidos. Una etapa más baja o cerrar otras apps ayuda.",
  " and ": " y ",
  "CPU {value}% In Use Now": "CPU al {value}% ahora",
- "Graphics Card {value}% In Use Now": "Tarjeta gráfica al {value}% ahora"
+ "Graphics Card {value}% In Use Now": "Tarjeta gráfica al {value}% ahora",
+ "What SprigCast uses right now, its helpers included: its share of the whole CPU, its memory, and how busy the graphics card is (all apps)": "Lo que usa SprigCast ahora, sus ayudantes incluidos: su parte de toda la CPU, su memoria y lo ocupada que está la tarjeta gráfica (todas las apps)",
+ "GPU, all apps": "GPU, todas las apps",
+ "{free_gb} GB free holds about {minutes} minutes of recording at your settings: clear some space or pick another folder in Settings → Recording.": "{free_gb} GB libres caben unos {minutes} minutos de grabación con tus ajustes: libera espacio o elige otra carpeta en Ajustes → Grabación.",
+ "Everything checks out: keys, GPU, audio and sources look good.": "Todo en orden: claves, GPU, audio y fuentes están bien.",
+ "Your CPU does the encoding, as no graphics-card encoder is working: if your graphics card has one, updating its driver may bring it back.": "Tu CPU codifica, porque no funciona ningún codificador de la tarjeta gráfica: si tu tarjeta tiene uno, actualizar su controlador puede recuperarlo.",
+ "Your graphics card is {gpu_pct}% busy, SprigCast included: a game or browser may slow the stream down.": "Tu tarjeta gráfica está ocupada al {gpu_pct}%, SprigCast incluido: un juego o navegador puede ralentizar el directo.",
+ "Rough: a place lost its connection.": "Irregular: un destino perdió la conexión.",
+ "Rough: places lost their connection {count} times.": "Irregular: los destinos perdieron la conexión {count} veces.",
+ "Rough: {name} dropped {pct}% of its frames.": "Irregular: {name} perdió el {pct}% de sus fotogramas."
 }

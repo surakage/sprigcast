@@ -29,6 +29,7 @@ from sprigcast.output.shared import FileTap
 from sprigcast.output.stream import (
     CONNECT_TIMEOUT,
     GRACE_SECONDS,
+    HEALTH_EVERY_S,
     HOLD_SECONDS,
     MAX_BACKLOG,
     RESUME_BACKLOG,
@@ -486,18 +487,32 @@ class StreamLink:
         return level, reason
 
     def _measure_health(self, now: float) -> tuple[str, str]:
-        sample = (now, self.frames, self.dropped, self.mux_seconds)
-        last, self._health = self._health, sample
+        last = self._health
+        said = getattr(self, "_health_said", None)
+        if last is not None and said is not None and 0 <= now - last[0] < HEALTH_EVERY_S and self.connected:
+            # Asked again within the second (the Live card and Garden check each ask): the same answer, not one
+            # judged over a few ms, where 1 frame lost of 1 read as "dropping 100% of frames".
+            return said
+        sample = (now, self.frames, self.dropped, self.behind_seconds)  # waiting on the network (mux_seconds counts lock waits too)
+        self._health = sample
+        self._health_said = said = self._judge_health(now, last, sample)
+        return said
+
+    def _judge_health(self, now: float, last, sample) -> tuple[str, str]:
         if not self.connected:
             return ("warning" if self.status.startswith(("connecting", "reconnecting")) else "bad"), self.status
         if last is None or now <= last[0] or now - self._connected_at < GRACE_SECONDS:
             return "good", f"live, {self.delay_s:g} s delay" if self.delay_s > 0 else "live"
         sent, lost = sample[1] - last[1], sample[2] - last[2]
         loss = lost / max(1, sent + lost)
+        # Named by what held it up, as a stream of its own does: frames dropped while the upload wasn't the wait
+        # are the shared encoder's, and "upload too slow" sent streamers to lower a bitrate that wasn't the cause.
+        waiting_on_network = (sample[3] - last[3]) / (now - last[0]) > 0.5
+        why = "upload too slow for this bitrate" if waiting_on_network else "encoder overloaded"
         if loss > 0.05:
-            return "bad", f"dropping {loss:.0%} of frames: upload too slow for this bitrate"
+            return "bad", f"dropping {loss:.0%} of frames: {why}"
         if lost:
-            return "warning", "falling behind: upload too slow for this bitrate"
+            return "warning", f"falling behind: {why}"
         behind = self.backlog_seconds()
         if behind > 1.0:
             return "warning", f"network slow, {behind:.1f} s behind"

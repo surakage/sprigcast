@@ -21,6 +21,7 @@ except ImportError:  # optional: the meter shows nothing without it
     psutil = None
 
 GPU_EVERY_S = 3.0
+HELPERS_EVERY_S = 10.0  # how often the list of SprigCast's helper processes is looked up again
 
 
 class ResourceMeter:
@@ -30,6 +31,12 @@ class ResourceMeter:
         if self._process is not None:
             self._process.cpu_percent()  # the first call only starts the measurement
         self.gpu_pct: float | None = None
+        # SprigCast's own helpers (capture, pages, plugins, sounds): counted in, or the numbers read low. Garden
+        # check said "CPU 4%, 312 MB" while the page and capture helpers used as much again (user 2026-12-03:
+        # nothing told to streamers may mislead). Looked up on a thread, read here.
+        self._helpers: dict[int, object] = {}
+        self._helpers_at = float("-inf")
+        self._helpers_job: threading.Thread | None = None
         self._stop = threading.Event()
         self._gpu_thread = None
         if gpu:
@@ -50,19 +57,70 @@ class ResourceMeter:
     def _ram_bytes(self) -> int:
         return _private_working_set(self._process)
 
+    def _look_up_helpers(self) -> None:
+        """Every HELPERS_EVERY_S, on a thread: the processes SprigCast started, kept so their CPU use is measured
+        between readings (a Process object remembers its last reading)."""
+        now = time.monotonic()
+        if now - self._helpers_at < HELPERS_EVERY_S or (self._helpers_job is not None and self._helpers_job.is_alive()):
+            return
+        self._helpers_at = now
+
+        def look() -> None:
+            try:
+                found = {child.pid: child for child in self._process.children(recursive=True)}
+            except (psutil.Error, OSError):
+                return
+            kept = {pid: self._helpers.get(pid) or proc for pid, proc in found.items()}
+            for pid, proc in kept.items():
+                if pid not in self._helpers:
+                    try:
+                        proc.cpu_percent()  # starts its measurement; counted from the next reading
+                    except (psutil.Error, OSError):
+                        pass
+            self._helpers = kept
+
+        self._helpers_job = threading.Thread(target=look, name="sprigcast-helper-meter", daemon=True)
+        self._helpers_job.start()
+
+    def _helpers_use(self) -> tuple[float, float]:
+        """(CPU % of one core, memory in bytes) of SprigCast's helper processes, as last measured."""
+        cpu = ram = 0.0
+        for proc in list(self._helpers.values()):
+            try:
+                cpu += proc.cpu_percent()
+                ram += _helper_bytes(proc.memory_info())
+            except (psutil.Error, OSError):
+                continue
+        return cpu, ram
+
     def sample(self) -> dict:
-        """{"cpu": % of the whole PC, "ram_mb": resident memory, "gpu": % or None}; {} without psutil."""
+        """{"cpu": % of the whole PC, "ram_mb": memory, "gpu": % or None}; {} without psutil.
+
+        cpu and ram_mb are SprigCast with its helper processes; own_cpu and own_ram_mb are the main process alone.
+        "gpu" is the whole graphics card (games and other apps too)."""
         if self._process is None:
             return {}
         try:
-            cpu = self._process.cpu_percent() / self._cores
-            ram = self._ram_bytes() / 1e6
+            own_cpu = self._process.cpu_percent() / self._cores
+            own_ram = self._ram_bytes() / 1e6
         except (psutil.Error, OSError):
             return {}
+        self._look_up_helpers()
+        helper_cpu, helper_ram = self._helpers_use()
         from sprigcast.app.gpu_usage import windows_encoder_load
 
-        return {"cpu": cpu, "ram_mb": ram, "gpu": self.gpu_pct, "encoder": windows_encoder_load(),
-                "at": time.monotonic()}
+        return {"cpu": own_cpu + helper_cpu / self._cores, "ram_mb": own_ram + helper_ram / 1e6,
+                "own_cpu": own_cpu, "own_ram_mb": own_ram, "helpers": len(self._helpers),
+                "gpu": self.gpu_pct, "encoder": windows_encoder_load(), "at": time.monotonic()}
+
+
+def _helper_bytes(info) -> float:
+    """A helper's own memory, without the libraries every process shares (counting those once per helper made the
+    page helpers read as hundreds of MB more than they hold): Windows' private bytes, Linux's resident less shared."""
+    private = getattr(info, "private", None)
+    if private:
+        return float(private)
+    return float(max(0, info.rss - (getattr(info, "shared", 0) or 0)))
 
 
 def memory_text(process) -> str:
@@ -151,8 +209,9 @@ HIGH_RAM_MB = 2000  # SprigCast normally sits well under this, even recording bo
 
 
 def ram_warning(sample: dict) -> str:
-    """A short warning when SprigCast's memory is unusually high, else ""."""
-    ram = sample.get("ram_mb") if sample else None
+    """A short warning when SprigCast's memory is unusually high, else "". The main process alone, as the limit
+    was set for (helpers such as the page process are counted in the numbers shown, not in this warning)."""
+    ram = (sample.get("own_ram_mb", sample.get("ram_mb")) if sample else None)
     if ram is None or ram < HIGH_RAM_MB:
         return ""
     return (f"SprigCast is using {ram / 1000:.1f} GB of memory, more than usual. If it keeps climbing, "
