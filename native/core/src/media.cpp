@@ -11,16 +11,19 @@
 #include "base.h"
 #include "media.h"
 
+#include "camera_reader.h"
 #include "ffmpeg.h"
 
 #ifdef _WIN32
 #  include <windows.h>
 #  include <d3d11.h>
+#  include <psapi.h>
 extern "C" {
 #  include <libavutil/hwcontext_d3d11va.h>
 }
 #else
 #  include <dlfcn.h>
+#  include <sys/resource.h>
 #endif
 
 #include <algorithm>
@@ -286,9 +289,12 @@ struct Held {
     SwsContext *sws = nullptr;
     int sws_key[7] = {0, 0, 0, 0, 0, 0, 0};
     std::vector<uint8_t> planes[4];  // where the scaler writes (padded rows), before a picture is packed
+    // A camera read by SprigCast's own reader (camera_reader.h) instead of FFmpeg's input: no fmt, no decoder.
+    std::unique_ptr<sc::cam::Reader> own;
 
     void release() {
         key.clear();
+        own.reset();
         if (sws) ff.sws_freeContext(sws);
         sws = nullptr;
         if (vdec) ff.avcodec_free_context(&vdec);
@@ -302,6 +308,7 @@ struct Held {
     }
     // After a fault inside FFmpeg nothing of it is touched again: what it held is left behind.
     void abandon() {
+        (void)own.release();
         fmt = nullptr;
         vdec = adec = nullptr;
         pkt = nullptr;
@@ -395,6 +402,11 @@ struct Core : std::enable_shared_from_this<Core> {
     std::atomic<bool> live_hold{false};  // sc_media_set_hold: a camera's pictures are decoded but don't show
     sc_media_look look = {};
     double looked_at = -1e9;
+    // SprigCast's own camera reader (Windows, camera_reader.h): off for this player once it failed in a way of
+    // its own, and what it last said when it didn't open the camera (said again only when that changes).
+    bool own_off = false;
+    std::string own_said;
+    int reader = 0;  // what reads the camera now: 1 FFmpeg, 2 SprigCast's own (sc_media_info.reader)
 
     // threads: `thread` is the serial of the decoder thread that counts (0 = none). An older one that is still
     // finishing sees it isn't the one any more and ends by itself: nothing ever waits for it.
@@ -508,6 +520,9 @@ struct Core : std::enable_shared_from_this<Core> {
     bool play_once(Held &held, uint64_t serial);
     bool decode(const std::string &file, uint64_t gen, uint64_t serial, double from, float at_speed, Held &held);
     void open(Held &held, const std::string &file);
+    bool open_own(Held &held);
+    void say_gives(const std::string &gives, int given_w, int given_h, double rate, const char *matrix,
+                   const char *transfer, const char *range);
     bool rewind(Held &held);
     void probe(const std::string &file);
     void wait_for_change(uint64_t gen, uint64_t serial, double timeout);
@@ -802,6 +817,29 @@ void Core::probe(const std::string &file) {
     if (length != AV_NOPTS_VALUE) duration = std::max(0.04, static_cast<double>(length) / 1e6);
 }
 
+// What a camera gives, on every open: size, format and rate, then its colors (whichever reader reads it).
+void Core::say_gives(const std::string &gives, int given_w, int given_h, double rate, const char *matrix,
+                     const char *transfer, const char *range) {
+    // A card that mirrors its input (the PC's HD60 X fed 1440p lists nothing smaller) gives more than was asked:
+    // the picture is shrunk to the size asked as it is read, said here so the line isn't read as "shown at 1440p".
+    const double fit_k = grow.load() ? 1.0
+                                     : std::min({1.0, static_cast<double>(max_w.load()) / std::max(1, given_w),
+                                                 static_cast<double>(max_h.load()) / std::max(1, given_h)});
+    const int shown_w = std::max(2, static_cast<int>(given_w * fit_k) / 2 * 2);
+    const int shown_h = std::max(2, static_cast<int>(given_h * fit_k) / 2 * 2);
+    char text[300];
+    if (fit_k < 1.0)
+        std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s at %.4g fps, shrunk to %dx%d as it is read",
+                      given_w, given_h, gives.c_str(), rate, shown_w, shown_h);
+    else
+        std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s at %.4g fps", given_w, given_h, gives.c_str(),
+                      rate);
+    sc::log_line(SC_LOG_INFO, text);
+    std::snprintf(text, sizeof text, "media: the camera's colors: matrix %s, transfer %s, range %s", matrix, transfer,
+                  range);
+    sc::log_line(SC_LOG_INFO, text);
+}
+
 void Core::open(Held &held, const std::string &file) {
     int r = 0;
     bool camera;
@@ -847,6 +885,7 @@ void Core::open(Held &held, const std::string &file) {
                 status = "ok";
                 opening_said = false;
                 refusal_said.clear();
+                reader = 1;
                 break;
             }
             held.fmt = nullptr;
@@ -900,22 +939,6 @@ void Core::open(Held &held, const std::string &file) {
                      : f == AV_PIX_FMT_BGR0 ? "bgr0" : "raw format " + std::to_string(f);
         }
         const double rate = v->avg_frame_rate.den > 0 ? av_q2d(v->avg_frame_rate) : 0.0;
-        // A card that mirrors its input (the PC's HD60 X fed 1440p lists nothing smaller) gives more than was asked:
-        // the picture is shrunk to the size asked as it is read, said here so the line isn't read as "shown at 1440p".
-        const int given_w = v->codecpar->width, given_h = v->codecpar->height;
-        const double fit_k = grow.load() ? 1.0
-                                         : std::min({1.0, static_cast<double>(max_w.load()) / std::max(1, given_w),
-                                                     static_cast<double>(max_h.load()) / std::max(1, given_h)});
-        const int shown_w = std::max(2, static_cast<int>(given_w * fit_k) / 2 * 2);
-        const int shown_h = std::max(2, static_cast<int>(given_h * fit_k) / 2 * 2);
-        char text[300];
-        if (fit_k < 1.0)
-            std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s at %.4g fps, shrunk to %dx%d as it is read",
-                          given_w, given_h, gives.c_str(), rate, shown_w, shown_h);
-        else
-            std::snprintf(text, sizeof text, "media: the camera gives %dx%d %s at %.4g fps", given_w, given_h,
-                          gives.c_str(), rate);
-        sc::log_line(SC_LOG_INFO, text);
         // Its colors as the camera tags them: an HDR game through a capture card (PQ, BT.2020) and the same card in
         // SDR look alike in the log otherwise (the PC's HD60 X, 2026-11-30: "the game looked out of tone").
         const AVCodecParameters *cp = v->codecpar;
@@ -928,9 +951,7 @@ void Core::open(Held &held, const std::string &file) {
                                : cp->color_trc == AVCOL_TRC_UNSPECIFIED  ? "untagged"
                                                                          : "SDR";
         const char *range = cp->color_range == AVCOL_RANGE_JPEG ? "full" : cp->color_range == AVCOL_RANGE_MPEG ? "TV" : "untagged";
-        std::snprintf(text, sizeof text, "media: the camera's colors: matrix %s, transfer %s, range %s", matrix, transfer,
-                      range);
-        sc::log_line(SC_LOG_INFO, text);
+        say_gives(gives, v->codecpar->width, v->codecpar->height, rate, matrix, transfer, range);
     }
     auto decoder = [&](int index, bool video) -> AVCodecContext * {
         const AVStream *s = held.fmt->streams[index];
@@ -1011,6 +1032,93 @@ void Core::open(Held &held, const std::string &file) {
     if (!held.frame) held.frame = ff.av_frame_alloc();
     if (!held.pkt || !held.frame) throw std::bad_alloc();
 }
+
+#ifdef _WIN32
+// SPRIGCAST_CAMERA_READER=ffmpeg reads every camera through FFmpeg's input, as before SprigCast had its own (to
+// compare the two on one PC). Asked at each open.
+bool own_reader_wanted() {
+    char value[16] = {};
+    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_CAMERA_READER", value, sizeof value);
+    return !(n > 0 && n < sizeof value && _stricmp(value, "ffmpeg") == 0);
+}
+
+// A camera through SprigCast's own reader (Windows, camera_reader.h): the modes asked in turn, best first, until one
+// asks for something only FFmpeg reads (MJPEG, H.264). False: FFmpeg opens it, trying every mode as before.
+bool Core::open_own(Held &held) {
+    std::string format;
+    std::vector<std::pair<std::string, std::string>> choices;
+    double gap;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        if (own_off) return false;
+        format = device_format;
+        choices = device_choices;
+        gap = live_gap;
+    }
+    if (format != "dshow" || !own_reader_wanted() || choices.empty() ||
+        !sc::cam::reader_takes(choices.front().first, choices.front().second))
+        return false;
+    bool first_try;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        first_try = !opening_said;
+        opening_said = true;
+    }
+    if (first_try)
+        sc::log_line(SC_LOG_INFO, "media: opening a camera, " + std::to_string(choices.size()) + " modes to try");
+    std::string refused;  // (the mode only: a device's name can hold its path)
+    std::string missing;  // a name no camera has: its other modes aren't looked for
+    for (const auto &[name, options] : choices) {
+        if (!sc::cam::reader_takes(name, options)) break;
+        if (name == missing) continue;
+        sc::cam::Outcome outcome = sc::cam::Outcome::broken;
+        std::string why;
+        std::unique_ptr<sc::cam::Reader> got = sc::cam::open_reader(name, options, gap, outcome, why);
+        if (got) {
+            const std::string mode = options.empty() ? std::string("its own mode") : options;
+            sc::log_line(SC_LOG_INFO, "media: a camera opened with " + mode + " (SprigCast's own reader: its pictures "
+                                      "go into memory kept for them, not new memory each time)");
+            if (!refused.empty()) sc::log_line(SC_LOG_INFO, "media: the camera refused " + refused);
+            const sc::cam::Colors &c = got->colors;
+            say_gives(got->format, got->width, got->height, got->fps,
+                      c.matrix == 709 ? "BT.709" : c.matrix == 2020 ? "BT.2020" : c.matrix == 601 ? "BT.601" : "untagged",
+                      c.transfer == 2 ? "PQ (HDR10)" : c.transfer == 3 ? "HLG (HDR)" : c.transfer == 1 ? "SDR" : "untagged",
+                      c.range == 1 ? "full" : c.range == 2 ? "TV" : "untagged");
+            held.own = std::move(got);
+            if (!held.frame) held.frame = ff.av_frame_alloc();
+            if (!held.frame) throw std::bad_alloc();
+            std::lock_guard<std::mutex> hold(lock);
+            status = "ok";
+            opening_said = false;
+            refusal_said.clear();
+            own_said.clear();
+            reader = 2;
+            return true;
+        }
+        if (refused.size() < 240)
+            refused += (refused.empty() ? "" : "; ") + (options.empty() ? std::string("its own mode") : options) + ": " + why;
+        if (outcome == sc::cam::Outcome::refused && why == "not found") missing = name;
+        if (outcome == sc::cam::Outcome::broken) {
+            sc::log_line(SC_LOG_WARNING, "media: SprigCast's own camera reader failed (" + why +
+                                             "); FFmpeg reads this camera from now on");
+            std::lock_guard<std::mutex> hold(lock);
+            own_off = true;
+            return false;
+        }
+        if (outcome != sc::cam::Outcome::refused) break;  // busy, or FFmpeg's from here: FFmpeg tries them all
+    }
+    bool news;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        news = own_said != refused;
+        own_said = refused;
+    }
+    if (news && !refused.empty())
+        sc::log_line(SC_LOG_INFO, "media: SprigCast's own reader didn't open the camera (" + refused +
+                                      "); FFmpeg's input tries every mode");
+    return false;
+}
+#endif  // _WIN32
 
 // Back to the start of an open file for the next pass of a loop, with its decoders reset. False if the file
 // can't seek (then it's opened again). Opening the file on every pass started FFmpeg's threads again each time.
@@ -1369,6 +1477,135 @@ bool crop_in_place(AVFrame *f, int left, int top, int right, int bottom) {
     return true;
 }
 
+// ---- a camera's minute in the log ----
+
+double thread_cpu_s() {  // CPU time of the calling thread
+#ifdef _WIN32
+    FILETIME made, ended, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &made, &ended, &kernel, &user)) return 0;
+    auto seconds = [](const FILETIME &t) {
+        return static_cast<double>(static_cast<uint64_t>(t.dwHighDateTime) << 32 | t.dwLowDateTime) / 1e7;
+    };
+    return seconds(kernel) + seconds(user);
+#else
+    rusage r{};
+    if (getrusage(RUSAGE_THREAD, &r) != 0) return 0;
+    return static_cast<double>(r.ru_utime.tv_sec + r.ru_stime.tv_sec) +
+           static_cast<double>(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6;
+#endif
+}
+
+uint64_t process_faults() {  // SprigCast's page faults so far (soft and hard: Windows gives one count)
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS counters = {};
+    counters.cb = sizeof counters;
+    return GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters) ? counters.PageFaultCount : 0;
+#else
+    rusage r{};
+    if (getrusage(RUSAGE_SELF, &r) != 0) return 0;
+    return static_cast<uint64_t>(r.ru_minflt + r.ru_majflt);
+#endif
+}
+
+// A camera's last minute in the log, a line a minute: pictures read and skipped, the reading thread's share of a
+// core, and the page faults SprigCast took a second. A page fault here is mostly fresh memory from Windows, zeroed
+// page by page: FFmpeg's input made new memory for each picture (a 1440p60 card, ~440 MB a second); SprigCast's
+// own reader copies into three buffers it keeps. The line says which read it, so the two compare on one PC
+// (SPRIGCAST_CAMERA_READER=ffmpeg for FFmpeg's).
+struct CameraMinute {
+    static constexpr double EVERY_S = 60.0;
+    double since = now_s();
+    double cpu = thread_cpu_s();
+    uint64_t faults = process_faults();
+    uint64_t read = 0, skipped = 0;  // FFmpeg's input
+    sc::cam::Tally own_then;          // SprigCast's own reader, at the last line
+
+    void tick(sc::cam::Reader *own) {
+        const double now = now_s();
+        if (now - since < EVERY_S) return;
+        const double span = now - since;
+        const double cpu_now = thread_cpu_s();
+        const uint64_t faults_now = process_faults();
+        const double share = 100.0 * std::max(0.0, cpu_now - cpu) / span;
+        const double per_s = static_cast<double>(faults_now >= faults ? faults_now - faults : 0) / span;
+        char text[400];
+        if (own) {
+            const sc::cam::Tally t = own->tally();
+            std::snprintf(text, sizeof text,
+                          "media: the camera's last %.0f s, SprigCast's own reader: %llu pictures came, %llu skipped as "
+                          "faster than wanted, %llu read, %llu replaced by a newer one first; this thread %.1f%% of a "
+                          "core; SprigCast took %.0f page faults a second",
+                          span, static_cast<unsigned long long>(t.arrived - own_then.arrived),
+                          static_cast<unsigned long long>(t.skipped - own_then.skipped),
+                          static_cast<unsigned long long>(t.taken - own_then.taken),
+                          static_cast<unsigned long long>(t.replaced - own_then.replaced), share, per_s);
+            own_then = t;
+        } else {
+            std::snprintf(text, sizeof text,
+                          "media: the camera's last %.0f s, FFmpeg's input: %llu pictures read, %llu skipped as faster "
+                          "than wanted; this thread %.1f%% of a core; SprigCast took %.0f page faults a second",
+                          span, static_cast<unsigned long long>(read), static_cast<unsigned long long>(skipped), share,
+                          per_s);
+        }
+        sc::log_line(SC_LOG_INFO, text);
+        since = now;
+        cpu = cpu_now;
+        faults = faults_now;
+        read = skipped = 0;
+    }
+};
+
+// A picture of SprigCast's own camera reader as an AVFrame over its memory (nothing copied, nothing made): packed
+// by make_picture exactly as one from FFmpeg's input.
+void own_view(const sc::cam::Frame &got, const sc::cam::Colors &colors, AVFrame *f) {
+    using sc::cam::Layout;
+    uint8_t *base = const_cast<uint8_t *>(got.data);
+    const int stride = got.stride;
+    const ptrdiff_t plane = static_cast<ptrdiff_t>(stride) * got.height;
+    f->width = got.width;
+    f->height = got.height;
+    switch (got.layout) {
+    case Layout::nv12:
+        f->format = AV_PIX_FMT_NV12;
+        f->data[0] = base;
+        f->data[1] = base + plane;
+        f->linesize[0] = f->linesize[1] = stride;
+        break;
+    case Layout::i420:
+    case Layout::yv12: {
+        f->format = AV_PIX_FMT_YUV420P;
+        uint8_t *first = base + plane, *second = base + plane + plane / 4;
+        f->data[0] = base;
+        f->data[1] = got.layout == Layout::i420 ? first : second;  // YV12: V before U
+        f->data[2] = got.layout == Layout::i420 ? second : first;
+        f->linesize[0] = stride;
+        f->linesize[1] = f->linesize[2] = stride / 2;
+        break;
+    }
+    case Layout::yuy2:
+    case Layout::uyvy:
+    case Layout::bgr0:
+    case Layout::bgr24:
+        f->format = got.layout == Layout::yuy2   ? AV_PIX_FMT_YUYV422
+                    : got.layout == Layout::uyvy ? AV_PIX_FMT_UYVY422
+                    : got.layout == Layout::bgr0 ? AV_PIX_FMT_BGR0
+                                                 : AV_PIX_FMT_BGR24;
+        // RGB the right way up: from its last row, upwards
+        f->data[0] = got.bottom_up ? base + plane - stride : base;
+        f->linesize[0] = got.bottom_up ? -stride : stride;
+        break;
+    }
+    f->colorspace = colors.matrix == 709    ? AVCOL_SPC_BT709
+                    : colors.matrix == 2020 ? AVCOL_SPC_BT2020_NCL
+                    : colors.matrix == 601  ? AVCOL_SPC_SMPTE170M
+                                            : AVCOL_SPC_UNSPECIFIED;
+    f->color_range = colors.range == 1 ? AVCOL_RANGE_JPEG : colors.range == 2 ? AVCOL_RANGE_MPEG : AVCOL_RANGE_UNSPECIFIED;
+    f->color_trc = colors.transfer == 2   ? AVCOL_TRC_SMPTE2084
+                   : colors.transfer == 3 ? AVCOL_TRC_ARIB_STD_B67
+                   : colors.transfer == 1 ? AVCOL_TRC_BT709
+                                          : AVCOL_TRC_UNSPECIFIED;
+}
+
 // Decode until the end, a jump or sleep. True when it played out (or is a file waiting for play).
 bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double from, float at_speed, Held &held) {
     bool camera;
@@ -1431,27 +1668,38 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             continue;
         }
         replay.clear();  // shown at another size now (or loop turned off): decode as before
-        if (!held.fmt) {
+        if (held.own) {
+            // a camera already open in SprigCast's own reader (a jump): read on
+        } else if (!held.fmt) {
+#ifdef _WIN32
+            if (!camera || !open_own(held)) open(held, file);
+#else
             open(held, file);
+#endif
         } else if (!rewind(held)) {  // the next pass: from the top of the open file
             held.release();
             held.key = key;
             open(held, file);
         }
-        const AVStream *video = held.vi >= 0 ? held.fmt->streams[held.vi] : nullptr;
-        const AVStream *sound = held.ai >= 0 ? held.fmt->streams[held.ai] : nullptr;
+        sc::cam::Reader *own = held.own.get();
+        const AVStream *video = !own && held.vi >= 0 ? held.fmt->streams[held.vi] : nullptr;
+        const AVStream *sound = !own && held.ai >= 0 ? held.fmt->streams[held.ai] : nullptr;
+        const int video_w = own ? own->width : video ? held.vdec->width : 0;
+        const int video_h = own ? own->height : video ? held.vdec->height : 0;
         int size_w = 0, size_h = 0;
         int fitted_from_w = 0, fitted_from_h = 0;  // the picture size size_w, size_h were fitted from
         const int as = picture_format.load();
-        if (video) {
-            fit_size(held.vdec->width, held.vdec->height, max_w.load(), max_h.load(), grow.load(), size_w, size_h);
-            fitted_from_w = held.vdec->width;
-            fitted_from_h = held.vdec->height;
+        if (video_w > 0) {
+            fit_size(video_w, video_h, max_w.load(), max_h.load(), grow.load(), size_w, size_h);
+            fitted_from_w = video_w;
+            fitted_from_h = video_h;
         }
         {
             std::lock_guard<std::mutex> hold(lock);
-            has_video = video != nullptr;
-            if (held.fmt->duration != AV_NOPTS_VALUE) {
+            has_video = video != nullptr || own != nullptr;
+            if (own) {
+                // a camera: no length
+            } else if (held.fmt->duration != AV_NOPTS_VALUE) {
                 duration = std::max(0.04, static_cast<double>(held.fmt->duration) / 1e6);
             } else if (video && video->duration != AV_NOPTS_VALUE && video->time_base.den) {
                 duration = std::max(0.04, static_cast<double>(video->duration) * av_q2d(video->time_base));
@@ -1459,17 +1707,19 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             length = duration;
             width = size_w;
             height = size_h;
-            given_width = video ? held.vdec->width : 0;
-            given_height = video ? held.vdec->height : 0;
-            hdr = !video ? 0
+            given_width = video_w;
+            given_height = video_h;
+            hdr = own ? (own->colors.transfer == 2 ? 1 : own->colors.transfer == 3 ? 2 : 0)
+                  : !video ? 0
                   : held.vdec->color_trc == AVCOL_TRC_SMPTE2084   ? 1
                   : held.vdec->color_trc == AVCOL_TRC_ARIB_STD_B67 ? 2
                                                                    : 0;
             status = "ok";
         }
         // Times in the file can start above 0 (MPEG-TS, some MP4s): count from the file's start.
-        const double origin = held.fmt->start_time != AV_NOPTS_VALUE ? static_cast<double>(held.fmt->start_time) / 1e6
-                                                                     : 0.0;
+        const double origin = own || held.fmt->start_time == AV_NOPTS_VALUE
+                                  ? 0.0
+                                  : static_cast<double>(held.fmt->start_time) / 1e6;
         const double skip_to = offset == 0.0 ? from : 0.0;
         kept.clear();
         kept_bytes = 0;
@@ -1486,6 +1736,60 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
         int bad = 0;
         bool have_sound_time = false;
         double sound_time = 0;
+
+        // A picture ready in memory (decoded, or a camera's from SprigCast's own reader) made into the one shown.
+        // False: stop decoding (a jump).
+        auto show = [&](AVFrame *f, double at) -> bool {
+            if (camera) {
+                if (const int dark = look_dark.load(); dark > 0 && !f->hw_frames_ctx && now_s() - looked_at >= 0.3) {
+                    sc_media_look seen = {};
+                    look_at(f, dark, seen);
+                    std::lock_guard<std::mutex> hold(lock);
+                    seen.serial = look.serial + 1;
+                    look = seen;
+                    looked_at = now_s();
+                }
+                const int cl = crop[0].load(), ct = crop[1].load(), cr = crop[2].load(), cb = crop[3].load();
+                const int whole_w = f->width, whole_h = f->height;
+                if ((cl | ct | cr | cb) && !f->hw_frames_ctx) crop_in_place(f, cl, ct, cr, cb);
+                // Cut (or whole again, or another size than it opened at): the size it shows at follows.
+                if (f->width != fitted_from_w || f->height != fitted_from_h) {
+                    fitted_from_w = f->width;
+                    fitted_from_h = f->height;
+                    fit_size(f->width, f->height, max_w.load(), max_h.load(), grow.load(), size_w, size_h);
+                    std::lock_guard<std::mutex> hold(lock);
+                    width = size_w;
+                    height = size_h;
+                    given_width = whole_w;
+                    given_height = whole_h;
+                }
+            }
+            const float shrink_now = shrink.load();  // a new size shows from the next picture on
+            int ow, oh;
+            shrunk(size_w, size_h, shrink_now, ow, oh);
+            PicturePtr picture = make_picture(held, f, ow, oh, ow < f->width || oh < f->height, as, camera,
+                                              camera && mirror.load());
+            ff.av_frame_unref(f);
+            {
+                std::lock_guard<std::mutex> hold(lock);
+                on_card = held.hardware;
+            }
+            if (keeping && shrink_now != kept_shrink) keeping = false;  // pictures of two sizes: not kept
+            if (keeping) {
+                kept_bytes += picture->data.size();
+                if (kept_bytes > LOOP_KEEP_BYTES) {
+                    keeping = false;  // too big: decoded each pass
+                } else {
+                    kept.emplace_back(at, picture);
+                }
+            }
+            if (!keeping) kept.clear();
+            {
+                std::lock_guard<std::mutex> hold(lock);
+                ++decoded;
+            }
+            return push_frame(offset + at, std::move(picture), gen, serial);
+        };
 
         // One packet (or the end of the file, pkt = nullptr) through a decoder. False: stop decoding (a jump).
         auto pictures = [&](const AVPacket *pkt) -> bool {
@@ -1540,55 +1844,7 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                     ff.av_frame_unref(f);
                     continue;
                 }
-                if (camera) {
-                    if (const int dark = look_dark.load(); dark > 0 && !f->hw_frames_ctx && now_s() - looked_at >= 0.3) {
-                        sc_media_look seen = {};
-                        look_at(f, dark, seen);
-                        std::lock_guard<std::mutex> hold(lock);
-                        seen.serial = look.serial + 1;
-                        look = seen;
-                        looked_at = now_s();
-                    }
-                    const int cl = crop[0].load(), ct = crop[1].load(), cr = crop[2].load(), cb = crop[3].load();
-                    const int whole_w = f->width, whole_h = f->height;
-                    if ((cl | ct | cr | cb) && !f->hw_frames_ctx) crop_in_place(f, cl, ct, cr, cb);
-                    // Cut (or whole again, or another size than it opened at): the size it shows at follows.
-                    if (f->width != fitted_from_w || f->height != fitted_from_h) {
-                        fitted_from_w = f->width;
-                        fitted_from_h = f->height;
-                        fit_size(f->width, f->height, max_w.load(), max_h.load(), grow.load(), size_w, size_h);
-                        std::lock_guard<std::mutex> hold(lock);
-                        width = size_w;
-                        height = size_h;
-                        given_width = whole_w;
-                        given_height = whole_h;
-                    }
-                }
-                const float shrink_now = shrink.load();  // a new size shows from the next picture on
-                int ow, oh;
-                shrunk(size_w, size_h, shrink_now, ow, oh);
-                PicturePtr picture = make_picture(held, f, ow, oh, ow < f->width || oh < f->height, as, camera,
-                                                  camera && mirror.load());
-                ff.av_frame_unref(f);
-                {
-                    std::lock_guard<std::mutex> hold(lock);
-                    on_card = held.hardware;
-                }
-                if (keeping && shrink_now != kept_shrink) keeping = false;  // pictures of two sizes: not kept
-                if (keeping) {
-                    kept_bytes += picture->data.size();
-                    if (kept_bytes > LOOP_KEEP_BYTES) {
-                        keeping = false;  // too big: decoded each pass
-                    } else {
-                        kept.emplace_back(at, picture);
-                    }
-                }
-                if (!keeping) kept.clear();
-                {
-                    std::lock_guard<std::mutex> hold(lock);
-                    ++decoded;
-                }
-                if (!push_frame(offset + at, std::move(picture), gen, serial)) return false;
+                if (!show(f, at)) return false;
             }
         };
         auto sounds = [&](const AVPacket *pkt) -> bool {
@@ -1622,18 +1878,42 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             }
         };
 
+        if (own) {  // a camera through SprigCast's own reader: its newest picture as it comes, nothing to decode
+            CameraMinute minute;
+            for (;;) {
+                {
+                    std::lock_guard<std::mutex> hold(lock);
+                    if (!current(gen, serial)) return false;
+                }
+                check_fault();
+                minute.tick(own);
+                sc::cam::Frame got;
+                if (!own->next(got, 0.25)) {  // none yet (a card with no signal sends nothing), or it went
+                    const std::string why = own->lost();
+                    if (!why.empty()) throw Error(why);
+                    continue;
+                }
+                AVFrame *f = held.frame;
+                ff.av_frame_unref(f);
+                own_view(got, own->colors, f);
+                if (!show(f, 0.0)) return false;
+            }
+        }
+
         // A camera faster than the rate asked for (a Facecam's 120 for 60): MJPEG and raw pictures stand alone, so
         // the extra ones are skipped before they're decoded.
         const bool skippable = camera && gap > 0 && held.vdec &&
                                (held.vdec->codec_id == AV_CODEC_ID_MJPEG || held.vdec->codec_id == AV_CODEC_ID_RAWVIDEO ||
                                 held.vdec->codec_id == AV_CODEC_ID_WRAPPED_AVFRAME);
         double last_packet = 0;
+        CameraMinute minute;
         for (;;) {
             {
                 std::lock_guard<std::mutex> hold(lock);
                 if (!current(gen, serial)) return false;
             }
             check_fault();
+            if (camera) minute.tick(nullptr);
             const int r = ff.av_read_frame(held.fmt, held.pkt);
             if (r == AVERROR(EAGAIN)) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -1646,12 +1926,14 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                 const double now = now_s();
                 if (now - last_packet < gap) {
                     ff.av_packet_unref(held.pkt);
+                    ++minute.skipped;
                     continue;
                 }
                 last_packet = now;
             }
             bool go = true;
             if (held.pkt->stream_index == held.vi) {
+                ++minute.read;
                 go = pictures(held.pkt);
             } else if (held.pkt->stream_index == held.ai) {
                 go = sounds(held.pkt);
@@ -2030,6 +2312,7 @@ SC_API int sc_media_info_get(sc_media *media, sc_media_info *out) {
         out->given_width = c.given_width;
         out->given_height = c.given_height;
         out->hdr = c.hdr;
+        out->reader = c.reader;
         std::snprintf(out->status, sizeof out->status, "%s", c.status.c_str());
         return SC_OK;
     });
