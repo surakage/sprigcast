@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.core.lang import tr, tt
 
-SIDE_WIDTH = 360  # Chat beside the canvases, Destinations under it
+SIDE_WIDTH = 360  # Chat: the whole right side of Live
 BOTTOM_HEIGHT = 300  # the Blooms | Sound | Destinations row under the canvas
 GAP = 20
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
@@ -1402,8 +1402,10 @@ class LiveStage(QWidget):
         ┌ stage ──────────────────────────────┐ ┌ Chat ──────┐
         │ the canvases                         │ │            │
         │ [Both|Horizontal|Vertical] [Clip|…]  │ │            │
-        └──────────────────────────────────────┘ └────────────┘
-        [Blooms (Fade · 0.3 s ▾)] [Sound]          [Destinations]
+        └──────────────────────────────────────┘ │            │
+        [Blooms (Fade · 0.3 s ▾)] [Sound] [Destinations] │            │
+                                                 └────────────┘
+    Chat takes the whole right side, top to bottom (V1 mockup 01; user 2026-12-02).
 
     Version 1: the transition is the chip in Blooms' title; its settings open from the chip's menu (the old
     Transitions card is kept, unshown, as their pop-up's home)."""
@@ -1413,18 +1415,18 @@ class LiveStage(QWidget):
         self.setObjectName("liveStage")
         self.setStyleSheet(f"#liveStage {{ background: {theme.CHROME}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        root = self.root_box = QVBoxLayout(self)
+        root = self.root_box = QHBoxLayout(self)
         root.setContentsMargins(GAP, 8, GAP, GAP)  # one gap size around and between every card
         root.setSpacing(GAP)
         self.narrow, self.small, self._blooms_wide = False, False, False
-        top = self.top_row = QHBoxLayout()
-        top.setSpacing(GAP)
+        left = self.top_row = QVBoxLayout()  # the stage over Blooms | Sound | Destinations
+        left.setSpacing(GAP)
         self.card = StageCard()
         self.card.root.addWidget(side.stage_bar, 0, Qt.AlignmentFlag.AlignHCenter)
-        top.addWidget(self.card, 1)
-        top.addWidget(side)  # Chat (and any other Live panels), as tall as the stage
-        root.addLayout(top, 1)
-        # Under it all: Blooms | Sound | Destinations (as wide as Chat above it).
+        left.addWidget(self.card, 1)
+        root.addLayout(left, 1)
+        root.addWidget(side)  # Chat (and any other Live panels): the whole right side, top to bottom
+        # Under the stage: Blooms | Sound | Destinations.
         self.bottom = QWidget()
         row = QHBoxLayout(self.bottom)
         row.setContentsMargins(0, 0, 0, 0)
@@ -1432,18 +1434,16 @@ class LiveStage(QWidget):
         self.blooms_card, self.transitions_card = side_card(), side_card()
         # The transition pop-up (Version 1 mockups 18 and 19): the mockups' slider knob and tick box
         self.transitions_card.setStyleSheet(self.transitions_card.styleSheet() + theme.v1_controls())
-        self.shares = {self.blooms_card: 5, side.sound_card: 7}
+        self.shares = {self.blooms_card: 5, side.sound_card: 4, side.where_card: 4}
         # Each card keeps enough room for its own controls; past that they share by these weights.
-        self.least = {self.blooms_card: 240, side.sound_card: 225}
+        self.least = {self.blooms_card: 240, side.sound_card: 225, side.where_card: 240}
         for card, share in self.shares.items():
             card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             card.setMinimumWidth(self.least[card])
             row.addWidget(card, share)
-        side.where_card.setFixedWidth(SIDE_WIDTH)
-        row.addWidget(side.where_card)
         self.bottom_row = row
         self.bottom.setFixedHeight(BOTTOM_HEIGHT)
-        root.addWidget(self.bottom)
+        left.addWidget(self.bottom)
         self.tiles_slot = self.blooms_card.layout()
         self.side = side
         self._fit_side(SIDE_WIDTH)
@@ -1458,7 +1458,7 @@ class LiveStage(QWidget):
         """Each bottom card's least width, for the layout in use."""
         if self.narrow:
             least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide else "blooms"],
-                     self.side.sound_card: NARROW_LEAST["sound"]}
+                     self.side.sound_card: NARROW_LEAST["sound"], self.side.where_card: 200}
         else:  # two lists side by side need a little more
             least = {**self.least, self.blooms_card: 360 if self._blooms_wide else 200}
         for card, width in least.items():
@@ -1479,6 +1479,16 @@ class LiveStage(QWidget):
             return
         self.small = small
         self.side.tools_group.set_bare(small)
+        # A half-screen window has no room for three cards beside Chat: Destinations goes under Chat there.
+        where = self.side.where_card
+        if small:
+            self.bottom_row.removeWidget(where)
+            self.side.root_box.addWidget(where)
+        else:
+            self.side.root_box.removeWidget(where)
+            where.setMinimumHeight(0)
+            where.setMaximumHeight(16777215)
+            self.bottom_row.addWidget(where, self.shares[where])
 
     def set_narrow(self, narrow: bool) -> None:
         if narrow == self.narrow:
@@ -1501,12 +1511,9 @@ class LiveStage(QWidget):
         self._set_least()
 
     def _fit_side(self, side: int) -> None:
-        """The side column at `side`, never under what Destinations' title and its three buttons need: wider with
-        Linux's fonts, and in French "+ Ajouter" covered the title's s and "Modifier" lost its r (Dew's row 106)."""
-        self.side.where_card.layout().activate()
-        side = max(side, self.side.where_card.layout().minimumSize().width())
+        """Chat's column at `side`. Destinations sits under the stage now and never goes under what its title and
+        three buttons need (_set_least): in French "+ Ajouter" covered the title's s once (Dew's row 106)."""
         self.side.setFixedWidth(side)
-        self.side.where_card.setFixedWidth(side)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -1514,3 +1521,5 @@ class LiveStage(QWidget):
         self.set_small(self.width() < SMALL_UNDER)
         # About a third of the screen, so a small laptop screen still has a canvas worth looking at.
         self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, int(self.height() * 0.32))))
+        if self.small:  # under Chat, level with Blooms and Sound
+            self.side.where_card.setFixedHeight(self.bottom.height())
