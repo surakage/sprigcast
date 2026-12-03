@@ -132,6 +132,27 @@ def _draw(p: QPainter, name: str) -> None:
         p.drawEllipse(QRectF(4, 4, 16, 16))
         p.drawEllipse(QRectF(8.5, 4, 7, 16))
         p.drawLine(P(4, 12), P(20, 12))
+    elif name == "reload":  # a round arrow: load the page again (Browser's Source card, mockup 48)
+        p.drawArc(QRectF(5, 5, 14, 14), 60 * 16, 290 * 16)
+        head = QPainterPath(P(15.5, 3.5))
+        head.lineTo(P(19, 6.5))
+        head.lineTo(P(15, 8.5))
+        p.drawPath(head)
+    elif name == "hand":  # a pointing finger: click and type in the page (Browser's Interact, mockup 48)
+        hand = QPainterPath(P(10, 13))
+        hand.lineTo(P(10, 5.5))
+        hand.arcTo(QRectF(10, 4, 3, 3), 180, -180)
+        hand.lineTo(P(13, 11))
+        hand.lineTo(P(17, 12))
+        hand.quadTo(P(18.5, 12.5), P(18, 14.5))
+        hand.lineTo(P(17, 18))
+        hand.quadTo(P(16.5, 20), P(14.5, 20))
+        hand.lineTo(P(11.5, 20))
+        hand.quadTo(P(10, 20), P(9, 18.5))
+        hand.lineTo(P(6.5, 15))
+        hand.quadTo(P(6, 13.5), P(7.5, 13.2))
+        hand.lineTo(P(10, 15))
+        p.drawPath(hand)
     elif name == "phone":  # a phone upright, its speaker slot at the top (Phone Screen's tiles, mockup 47)
         p.drawRoundedRect(QRectF(7, 3, 10, 18), 2.5, 2.5)
         p.drawLine(P(10.5, 5.8), P(13.5, 5.8))
@@ -556,7 +577,7 @@ FILTER_ICONS = ("spin", "curtain", "mist", "greenscreen", "backdrop", "tone", "c
 NAMES = ("sprig", "bloom", "leaf", "gear", "search", "lock", "unlock", "link", "key", "upload", "monitor", "mic",
          "camera", "disk", "bolt", "panel", "plus", "pencil", "compass", "folder", "trash", "speaker", "speaker-off",
          "gamepad", "keyboard", "shutter", "chat", "note", "trophy", "ball", "broadcast", "record", "landscape",
-         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "tune", "close", "menu", "pop-out", "safe-zone", "phone", "picture", "film", "globe") + FILTER_ICONS
+         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "tune", "close", "menu", "pop-out", "safe-zone", "phone", "picture", "film", "globe", "reload", "hand") + FILTER_ICONS
 
 
 def paint_icon(p: QPainter, r: QRectF, name: str, colour: str | QColor | None = None, width: float = 1.9) -> None:
