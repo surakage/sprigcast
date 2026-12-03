@@ -8,7 +8,17 @@ works as before (output/stream_details.py splits and checks the tags).
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget, QWidgetItem
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+    QWidgetItem,
+)
 
 from sprigcast.app import theme
 from sprigcast.app.live_panel import FlowLayout
@@ -185,3 +195,165 @@ class TagField(QFrame):
     def _grow(self) -> None:
         self.updateGeometry()
         self.setMinimumHeight(max(36, self.flow.heightForWidth(max(self.width(), 200))))
+
+
+# Twitch's own tag box (user 2026-12-02: "use the idea from twitch to better improve visibility of how tags are
+# added ... with the maximum tag limit for each"): a find-style field and Add Tag, the tags as chips under it, a
+# count at the right and the place's rules in a line below. The limits are each place's own (Twitch: 10 tags of
+# up to 25 letters or numbers; YouTube: 500 characters for all tags together, as YouTube counts them).
+TAG_RULES = {
+    "twitch": "Add up to 10 tags. Each tag can be 25 characters long with no spaces or special characters.",
+    "youtube": "Tags help people find your stream. Up to 500 characters in all; a comma between tags counts.",
+}
+
+
+class TagBox(QWidget):
+    """TagBox(service): the tags with Twitch's look. text(), setText(), tags() and edited as TagField's."""
+
+    edited = Signal()
+
+    def __init__(self, service: str, parent: QWidget | None = None):
+        from PySide6.QtGui import QAction
+
+        from sprigcast.app import icons
+        from sprigcast.output import stream_details as sd
+
+        super().__init__(parent)
+        self.service = service
+        self._sd = sd
+        self.setObjectName("tagBox")
+        self.setStyleSheet("#tagBox { background: transparent; }")
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        top = QHBoxLayout()
+        top.setSpacing(0)
+        self.box = QLineEdit()
+        self.box.setPlaceholderText(tr("Use Enter after each tag"))
+        self.box.addAction(QAction(icons.icon("search", theme.LABEL, 16), "", self.box),
+                           QLineEdit.ActionPosition.LeadingPosition)
+        self.box.setStyleSheet(
+            f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-right: none;"
+            f" border-top-left-radius: 10px; border-bottom-left-radius: 10px; padding: 7px 8px;"
+            f" color: {theme.TEXT_BRIGHT}; font-weight: 600; }}"
+            f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
+        if service == "twitch":
+            self.box.setMaxLength(sd.TWITCH_TAG_LEN)
+        self.add_button = QPushButton(tr("Add Tag"))
+        self.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add_button.setStyleSheet(
+            theme.button_style(10, "7px 14px")
+            + "QPushButton { border-top-left-radius: 0px; border-bottom-left-radius: 0px; font-weight: 800;"
+            " min-height: 20px; }")
+        self.box.setMinimumHeight(36)
+        self.add_button.setMinimumHeight(36)
+        top.addWidget(self.box, 1)
+        top.addWidget(self.add_button)
+        column.addLayout(top)
+        chips_row = QHBoxLayout()
+        chips_row.setSpacing(10)
+        self.chip_area = QWidget()
+        self.chip_area.setStyleSheet("background: transparent;")
+        self.flow = FlowLayout(self.chip_area, spacing=6)
+        chips_row.addWidget(self.chip_area, 1)
+        self.count = QLabel()
+        self.count.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        chips_row.addWidget(self.count, 0, Qt.AlignmentFlag.AlignTop)
+        column.addLayout(chips_row)
+        self.rules = QLabel(tr(TAG_RULES.get(service, "")))
+        self.rules.setWordWrap(True)
+        self.rules.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
+        column.addWidget(self.rules)
+        self.chips: list[_Chip] = []
+        self.box.returnPressed.connect(self._take)
+        self.add_button.clicked.connect(self._take)
+        self.box.textEdited.connect(self._typed)
+        self._show()
+
+    # The tags ---------------------------------------------------------------------------------------------
+
+    def tags(self) -> list[str]:
+        return [c.text for c in self.chips]
+
+    def text(self) -> str:
+        return ", ".join(self.tags() + ([self.box.text().strip()] if self.box.text().strip() else []))
+
+    def setText(self, text: str) -> None:  # noqa: N802 (like QLineEdit)
+        for chip in list(self.chips):
+            self._drop(chip, quiet=True)
+        self.box.clear()
+        for tag in text.split(","):
+            self._add(tag, check=False)
+        self._show()
+
+    def _clean(self, tag: str) -> str:
+        if self.service == "twitch":  # letters and numbers only, as Twitch takes them
+            return "".join(ch for ch in tag.strip().lstrip("#") if ch.isalnum())[: self._sd.TWITCH_TAG_LEN]
+        return " ".join(tag.replace("#", " ").split())
+
+    def _used(self, tags: list[str]) -> int:
+        if self.service == "twitch":
+            return len(tags)
+        return sum(len(t) + (2 if " " in t else 0) for t in tags) + max(0, len(tags) - 1)
+
+    def _limit(self) -> int:
+        return self._sd.TWITCH_TAGS_MAX if self.service == "twitch" else self._sd.YOUTUBE_TAGS_MAX
+
+    def _add(self, tag: str, check: bool = True) -> bool:
+        tag = self._clean(tag)
+        if not tag or tag.lower() in (t.lower() for t in self.tags()):
+            return False
+        if check and self._used([*self.tags(), tag]) > self._limit():
+            return False  # full: the count shows it, nothing is lost from the box
+        chip = _Chip(tag, self.chip_area)
+        chip.removed.connect(self._drop)
+        self.chips.append(chip)
+        self.flow.addWidget(chip)
+        chip.show()
+        return True
+
+    def _drop(self, chip: _Chip, quiet: bool = False) -> None:
+        if chip in self.chips:
+            self.chips.remove(chip)
+        for i in range(self.flow.count()):
+            if self.flow.itemAt(i).widget() is chip:
+                self.flow.takeAt(i)
+                break
+        chip.hide()
+        chip.deleteLater()
+        if not quiet:
+            self._show()
+            self.edited.emit()
+
+    def _typed(self, text: str) -> None:
+        if "," in text or (self.service == "twitch" and " " in text.strip()):
+            *done, rest = text.replace(" ", ",").split(",") if self.service == "twitch" else text.split(",")
+            for tag in done:
+                self._add(tag)
+            self.box.setText(rest.lstrip())
+            self._show()
+        self.edited.emit()
+
+    def _take(self) -> None:
+        if self.box.text().strip() and self._add(self.box.text()):
+            self.box.clear()
+            self._show()
+            self.edited.emit()
+
+    def _show(self) -> None:
+        used, limit = self._used(self.tags()), self._limit()
+        self.count.setText(f"{used}/{limit}")
+        full = used >= limit if self.service == "twitch" else used > limit - 3
+        self.count.setStyleSheet(f"color: {theme.BAD if full else theme.TEXT_BRIGHT}; font-weight: 700;"
+                                 " background: transparent;")
+        self.box.setEnabled(not (self.service == "twitch" and used >= limit))
+        self.add_button.setEnabled(self.box.isEnabled())
+        self.chip_area.setVisible(bool(self.chips))
+        self.chip_area.setMinimumHeight(self.flow.heightForWidth(max(self.chip_area.width(), 240))
+                                        if self.chips else 0)
+        self.updateGeometry()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().resizeEvent(event)
+        if self.chips:
+            self.chip_area.setMinimumHeight(self.flow.heightForWidth(self.chip_area.width()))

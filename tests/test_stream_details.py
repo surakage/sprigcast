@@ -590,3 +590,27 @@ def test_youtube_privacy_is_your_last_choice_not_your_last_streams(monkeypatch):
     sd.remember_privacy("nonsense")
     assert sd.chosen_privacy() == "private"
     QSettings().remove(sd.PRIVACY_SETTING)
+
+
+def test_tag_box_keeps_each_places_limits():
+    """Tags as Twitch draws them (user 2026-12-02): Enter or Add Tag makes a chip, a count, each place's limit."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.tag_field import TagBox
+
+    twitch = TagBox("twitch")
+    twitch.box.setText("Cozy #Games!")
+    twitch.add_button.click()
+    assert twitch.tags() == ["CozyGames"] and twitch.count.text() == "1/10"
+    twitch.setText(", ".join(f"t{i}" for i in range(10)))
+    assert len(twitch.tags()) == 10 and not twitch.box.isEnabled()  # full at 10
+    youtube = TagBox("youtube")
+    youtube.setText("cozy games, sloth facts")
+    assert youtube.tags() == ["cozy games", "sloth facts"] and youtube.count.text() == "26/500"
+    youtube.box.setText("x" * 480)
+    youtube._take()
+    assert len(youtube.tags()) == 2 and youtube.box.text()  # over 500: refused, the words stay to shorten

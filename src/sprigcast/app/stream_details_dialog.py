@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import icons, platform_logos, theme  # noqa: F401 (icons: the category's search mark)
 from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog
-from sprigcast.app.tag_field import TagField
+from sprigcast.app.tag_field import TagBox
 from sprigcast.output import stream_details as sd
 from sprigcast.core.lang import tr, tt
 
@@ -119,7 +119,10 @@ def _row(label: str, field: QWidget) -> QHBoxLayout:
     name = QLabel(tr(label))
     name.setFixedWidth(LABEL_W)
     name.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 700;")
-    row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop if isinstance(field, QPlainTextEdit) else Qt.AlignmentFlag.AlignVCenter)
+    if isinstance(field, TagBox):  # level with its field, not the middle of the chips and rules under it
+        name.setMinimumHeight(36)
+    row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop if isinstance(field, (QPlainTextEdit, TagBox))
+                  else Qt.AlignmentFlag.AlignVCenter)
     row.addWidget(field, 1)
     return row
 
@@ -212,15 +215,15 @@ class Pane(QWidget):
             self._search_timer.setInterval(SEARCH_WAIT_MS)
             self._search_timer.timeout.connect(self._search)
             form.addLayout(_row(tr("Category"), self.category))
-        if service != "youtube":  # YouTube's go under its description
-            self.tags = TagField("Add…")
+        if service == "twitch":  # YouTube's go under its description; Kick has none (user 2026-12-02)
+            self.tags = TagBox("twitch")
             form.addLayout(_row(tr("Tags"), self.tags))
         if service == "youtube":
             self.description = QPlainTextEdit()
             self.description.setStyleSheet(BOX_STYLE)
             self.description.setFixedHeight(96)
             form.addLayout(_row(tr("Description"), self.description))
-            self.tags = TagField("Add…")
+            self.tags = TagBox("youtube")
             form.addLayout(_row(tr("Tags"), self.tags))
             self.privacy = QComboBox()
             for key, name in PRIVACY_NAMES.items():
