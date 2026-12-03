@@ -501,8 +501,9 @@ class CardColumns(QWidget):
         for column in range(self.MOST):
             self.grid.setColumnStretch(column, 1)
 
-    def add(self, card: QWidget, _column: int = 0, wide: bool = False) -> None:
-        """wide: the card takes a whole row (a preview, a list)."""
+    def add(self, card: QWidget, _column: int = 0, wide: bool = False, at: int | None = None) -> None:
+        """wide: the card takes a whole row (a preview, a list). at: its place among the cards (one made a tick
+        later, Audio → Devices' Hearing It Yourself, still lands beside Devices); None: after the others."""
         for box in card.findChildren(QComboBox):  # a long choice never widens its column past the other
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(8)
@@ -514,7 +515,7 @@ class CardColumns(QWidget):
             spacer = QWidget()
             spacer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
             inside.addRow(spacer)
-        self.cards.append(card)
+        self.cards.insert(len(self.cards) if at is None else min(at, len(self.cards)), card)
         card.setProperty("wideCard", wide)
         card.installEventFilter(self)  # shown or hidden later (Expert rows, a Twitch-only card): laid out again
         self._lay_out(self._wanted(self.width()) if self.isVisible() else self.count, force=True)

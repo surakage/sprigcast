@@ -414,12 +414,11 @@ def test_a_tabs_further_cards_can_be_made_a_tick_apart_in_their_places():
     assert not hasattr(page, "listen_through")  # Hearing it yourself: not made yet
     waiting[1]()  # the last card first
     waiting[0]()
-    box = page.tabs.widget(page.TABS.index("Devices")).layout()
-    titles = [box.itemAt(i).widget().title() for i in range(box.count()) if box.itemAt(i).widget() is not None]
-    assert titles[0] == "Devices" and len(titles) == 3 and titles[1] != titles[2]
+    titles = [card.title() for card in page.device_cards.cards]  # two columns: Devices | Hearing It Yourself, ...
+    assert titles[0] == "Devices" and titles[1] == "Hearing It Yourself" and titles[-1] == "Push to Talk"
     assert hasattr(page, "listen_through") and not page._parts_waiting
     waiting[0]()  # once only
-    assert box.count() == 4  # three cards and the stretch
+    assert len(page.device_cards.cards) == len(titles)
     again = AudioPage(col, {}, first="Sounds")
     again.build_tab("Devices", later=lambda call: None)
     again.finish()  # makes what was still waiting

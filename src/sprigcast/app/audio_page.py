@@ -334,24 +334,31 @@ class AudioPage(QWidget):
         if name in self.later:
             self.later.remove(name)
         devices = None
-        if name == "Devices":
+        box.setSpacing(14)
+        more = []
+        if name == "Devices":  # two columns (user 2026-12-02): Devices | Hearing It Yourself, Added by You | Push to Talk
+            from sprigcast.app.settings_window import CardColumns
+
             devices = self._audio_devices
             devices = devices() if callable(devices) else devices
-            card = self._devices(devices)
-        elif name == "Tracks":
-            card = self._tracks(self.recording)
+            self.device_cards = CardColumns()
+            self.device_cards.add(self._devices(devices))
+            if self._own_card is not None:
+                self.device_cards.add(self._own_card)
+            box.addWidget(self.device_cards)
+            box.addStretch(1)
+            target = self.device_cards
+            more = [(1, lambda: self._hearing(devices.get("playback", devices.get("audio_output", [])))),
+                    (3, self._push)]
         else:
-            card = self._grid()
-        box.setSpacing(14)
-        box.addWidget(card)
-        box.addStretch(1)
-        more = []
-        if name == "Devices":
-            more = [lambda: self._hearing(devices.get("playback", devices.get("audio_output", []))), self._push]
-        if name == "Sounds":
-            more = [self._ducking]
-        for at, make in enumerate(more, 1):
-            part = (box, at, make)
+            card = self._tracks(self.recording) if name == "Tracks" else self._grid()
+            box.addWidget(card)
+            box.addStretch(1)
+            target = box
+            if name == "Sounds":
+                more = [(1, self._ducking)]
+        for at, make in more:
+            part = (target, at, make)
             self._parts_waiting.append(part)
             if later is None:
                 self._make_part(part)
@@ -365,6 +372,9 @@ class AudioPage(QWidget):
             return
         self._parts_waiting.remove(part)
         box, at, make = part
+        if hasattr(box, "cards"):  # Devices' two columns
+            box.add(make(), at=at)
+            return
         box.insertWidget(min(at, box.count() - 1), make())  # in its place, whichever is made first; above the stretch
 
     def finish(self) -> None:
@@ -489,12 +499,12 @@ class AudioPage(QWidget):
         form = QFormLayout()
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(10)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         global_ids = c.global_device_ids()
         self.global_rows: list[QWidget] = []
         for source in (s for s in c.sources if s.id in global_ids):
             combo = self._combo(source, audio_devices.get(source.kind, []))
-            form.addRow((tr("Desktop sound") if source.kind == "audio_output" else tr("Mic")), self._with_meter(source, combo))
+            form.addRow((tt("Desktop sound") if source.kind == "audio_output" else tt("Mic")), self._with_meter(source, combo))
             self.global_rows.append(combo)
         if not global_ids:
             form.addRow(_hint(tr("No global devices. Add a mic or desktop sound in Build → + Add.")))
@@ -504,17 +514,17 @@ class AudioPage(QWidget):
                                 "each list. A game or window capture can take its own sound too: right-click it → "
                                 "Sound. If you use a Wave Link mix that holds your mic, turn the separate Mic off.")))
         own = [s for s in c.sources if s.kind in AUDIO_DEVICE_KINDS and s.id not in global_ids]
-        if own:
-            box.addSpacing(6)
-            box.addWidget(_hint(tr("Added by you")))
-            own_form = QFormLayout()
+        self._own_card = None
+        if own:  # a card of its own, under Devices (mockup 30)
+            self._own_card = QGroupBox(tt("Added by you"))
+            own_form = QFormLayout(self._own_card)
+            own_form.setContentsMargins(0, 0, 0, 0)
             own_form.setHorizontalSpacing(18)
             own_form.setVerticalSpacing(10)
-            own_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            own_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             for source in own:
                 combo = self._combo(source, audio_devices.get(source.kind, []))
                 own_form.addRow(source.name, self._with_meter(source, combo))
-            box.addLayout(own_form)
         self.global_on.toggled.connect(self._global_toggled)
         self._global_toggled(self.global_on.isChecked())
         return group
@@ -528,7 +538,7 @@ class AudioPage(QWidget):
         box.setSpacing(12)
         form = QFormLayout()
         form.setHorizontalSpacing(18)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.listen_through = QComboBox()
         self.listen_through.addItem(tr(systems.default_device_label()), "")
         for name in speakers:
@@ -558,7 +568,7 @@ class AudioPage(QWidget):
         form.setContentsMargins(0, 0, 0, 0)
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(10)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.push_mode = Segmented([("off", "Off"), ("talk", "Push to talk"), ("mute", "Push to mute")],
                                    audio.push_mode)
         mic = self.collection.source(audio.push_mic(self.collection)) if audio.push_mic(self.collection) else None
