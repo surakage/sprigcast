@@ -266,8 +266,10 @@ def mode_of(theme_name: str) -> str:
 # (user 2026-12-02, again: "the card and the background blends too well ... darken the background and give the
 # card a nicer light shade instead of straight white": panels and pop-ups a soft sage, the cards on them a pale
 # mint a clear step lighter, the window darker still; nothing is plain white but a text field.)
-LIGHT_SURFACES = {"BG": 0.76, "CHROME": 0.835, "PANEL": 0.905, "CARD": 0.93, "RAISED": 0.875, "RAISED_HOVER": 0.845,
-                  "PRESSED": 0.855, "SECTION": 0.955, "FIELD": 0.99, "EDGE": 0.79, "EDGE_STRONG": 0.68,
+# (later: "the white on cream looks weird": the cards a richer cream, not near white, a clear step off the
+# background; fields cream too.)
+LIGHT_SURFACES = {"BG": 0.71, "CHROME": 0.785, "PANEL": 0.855, "CARD": 0.885, "RAISED": 0.825, "RAISED_HOVER": 0.795,
+                  "PRESSED": 0.805, "SECTION": 0.925, "FIELD": 0.95, "EDGE": 0.79, "EDGE_STRONG": 0.68,
                   "CARD_EDGE": 0.62, "SECTION_EDGE": 0.68, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
 
 
@@ -281,7 +283,7 @@ LIGHT_PICKED = {"SELECT_BG": (0.686, 0.40), "SELECT_TEXT": (0.125, 0.75), "SELEC
 
 # A light theme's surfaces in a colorway of their own rather than its accent's hue, as Dark is a deep green rather
 # than black (user 2026-12-02: "does not have to be white but a lighter colorway maybe cream"): (hue, saturation).
-LIGHT_SURFACE_HUES = {"morning": (0.118, 0.42)}  # Morning Canopy: warm cream, its greens kept for accents
+LIGHT_SURFACE_HUES = {"morning": (0.118, 0.55)}  # Morning Canopy: warm cream, its greens kept for accents
 
 
 def in_light(name: str, color: str, theme_name: str | None = None) -> str:
@@ -296,7 +298,7 @@ def in_light(name: str, color: str, theme_name: str | None = None) -> str:
         return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
     if name in LIGHT_SURFACES and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
         hue, _light, sat = colorsys.rgb_to_hls(*_rgb(color))
-        sat = min(1.0, sat * 1.6)
+        sat = min(1.0, max(sat * 1.6, 0.30))  # tinted enough to read as the theme's colour, never plain white
         if (theme_name or theme_in_use) in LIGHT_SURFACE_HUES:
             hue, sat = LIGHT_SURFACE_HUES[theme_name or theme_in_use]
         return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], sat))
@@ -666,6 +668,15 @@ def cross_icon(colour: str | None = None, size: int = 10, width: float = 1.6):
         p.end()
         _CROSS_ICONS[key] = QIcon(pixmap)
     return _CROSS_ICONS[key]
+
+
+# (user 2026-12-02) Remove pops in both modes: a raised red pill with white words. Between Blooms, places...
+REMOVE_PILL = (
+    "QPushButton { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e65157, stop:1 #c4323a);"
+    " color: #ffffff; border: 1px solid #9c2229; border-radius: 15px; padding: 5px 16px;"
+    " min-height: 20px; font-weight: 800; }"
+    "QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ee6268, stop:1 #d03b43); }"
+    "QPushButton:pressed { background: #b02a31; }")
 
 
 def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):

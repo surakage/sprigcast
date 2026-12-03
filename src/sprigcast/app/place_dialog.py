@@ -7,7 +7,7 @@ Connection (and Twitch's Enhanced Broadcasting) on the left, Picture on the righ
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
@@ -84,14 +84,6 @@ class PlaceDialog(CardDialog):
         close.setToolTip(tt("Close"))
         close.setAccessibleName(tt("Close"))
         close.clicked.connect(self.reject)
-        # Same icon scheme in both modes (mockup): the round × keeps Dark's raised disc and white cross in Light.
-        close.setStyleSheet(
-            "QPushButton { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #43554b, stop:0.5 #334139,"
-            " stop:1 #2a3530); border: 1px solid #1b2420; border-radius: 15px; padding: 0;"
-            " min-height: 30px; max-height: 30px; min-width: 30px; max-width: 30px; }"
-            "QPushButton:hover { background: #43554b; }")
-        close.setIcon(icons.icon("close", "#eef5f0", 14))
-        close.setIconSize(QSize(13, 13))
         hero.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
 
         # Two columns: Connection and Enhanced Broadcasting | Picture
@@ -181,10 +173,7 @@ class PlaceDialog(CardDialog):
                     font.setPixelSize(17)
                     font.setWeight(font.Weight.ExtraBold)
                     title.setFont(font)
-        # Remove as the mockup draws it: red words in a red edge, no fill.
-        page.remove_button.setStyleSheet(theme.button_style(12, "4px 12px") + (
-            f"QPushButton {{ background: transparent; color: {theme.BAD}; border-color: {theme.BAD}; }}"
-            f"QPushButton:hover {{ background: {theme.RAISED}; }}"))
+        page.remove_button.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove pops, a red pill)
         # The heading's words, as the mockup: bright and bold, the name a little smaller.
         for label in (page.enabled_label, page.bandwidth_label):
             label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; font-size: 14px; background: transparent;")
