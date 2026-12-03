@@ -668,8 +668,9 @@ def short_note(note: str) -> str:
 
 
 class _Bubble(QWidget):
-    """A small rounded speech bubble under what the pointer rests on, with a tail up to it: why a place's ⚠ or ⛔ is
-    there (user 2026-12-02: "when you hover over it a small cloud popup of sort shows and states why")."""
+    """A small rounded speech bubble above what the pointer rests on and off to its right, its tail down to it: why
+    a place's ⚠ or ❗ is there (user 2026-12-02: "a small cloud popup ... states why"; then "pops above and not
+    below and to the right away from it", so it never covers the rows or the switch)."""
 
     PAD, TAIL, WIDTH = 12, 7, 260
     _one: _Bubble | None = None
@@ -695,14 +696,16 @@ class _Bubble(QWidget):
         bubble.label.adjustSize()
         inner = bubble.label.size()
         bubble.resize(inner.width() + 2 * cls.PAD, inner.height() + 2 * cls.PAD - 4 + cls.TAIL)
-        bubble.label.move(cls.PAD, cls.TAIL + cls.PAD - 2)
-        point = anchor.mapToGlobal(QPoint(anchor.width() // 2, anchor.height() + 2))
-        x = point.x() - bubble.width() + 22  # its tail near its right end, under the icon (the card's right side)
+        bubble.label.move(cls.PAD, cls.PAD - 2)
+        point = anchor.mapToGlobal(QPoint(anchor.width() // 2, -2))
+        x = point.x() - 20  # its tail near its left end, over the icon; the bubble runs off to the right
+        y = point.y() - bubble.height()
         screen = anchor.screen().availableGeometry() if anchor.screen() else None
         if screen is not None:
             x = max(screen.left() + 4, min(x, screen.right() - bubble.width() - 4))
+            y = max(screen.top() + 4, y)
         bubble._tail_x = max(14, min(bubble.width() - 14, point.x() - x))
-        bubble.move(x, point.y())
+        bubble.move(x, y)
         bubble.show()
         bubble.raise_()
         bubble.update()
@@ -715,13 +718,14 @@ class _Bubble(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        body = QRectF(0.5, self.TAIL + 0.5, self.width() - 1, self.height() - self.TAIL - 1)
+        body = QRectF(0.5, 0.5, self.width() - 1, self.height() - self.TAIL - 1)
         path = QPainterPath()
         path.addRoundedRect(body, 12, 12)
-        tail = QPainterPath()
-        tail.moveTo(self._tail_x - self.TAIL, self.TAIL + 1)
-        tail.lineTo(self._tail_x, 0.5)
-        tail.lineTo(self._tail_x + self.TAIL, self.TAIL + 1)
+        tail = QPainterPath()  # pointing down at the icon
+        bottom = self.height() - 0.5
+        tail.moveTo(self._tail_x - self.TAIL, body.bottom() - 1)
+        tail.lineTo(self._tail_x, bottom)
+        tail.lineTo(self._tail_x + self.TAIL, body.bottom() - 1)
         tail.closeSubpath()
         path = path.united(tail)
         p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
