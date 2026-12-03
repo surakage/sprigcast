@@ -31,12 +31,28 @@ Send your own event to every connected app.
 {"id": "1", "do": "app.broadcast", "data": {}}
 ```
 
+#### `app.checkUpdates`
+
+Look for a newer SprigCast now, as Check for updates does. Answers available, version (the newer one, else null) and current. When one is out SprigCast shows its update pop-up too (while live or recording it waits until both are off).
+
+```json
+{"id": "1", "do": "app.checkUpdates"}
+```
+
 #### `app.info`
 
 Version, API version, the shapes that are on, each canvas's size, event groups and features. *(looks only)*
 
 ```json
 {"id": "1", "do": "app.info"}
+```
+
+#### `app.optimize`
+
+Open Optimize for this PC, as its button does: it checks the PC, then you pick what to apply. Answers at once (opened, or note why not); optimize.finished says what was applied when it closes. Not while live, recording or keeping clips.
+
+```json
+{"id": "1", "do": "app.optimize"}
 ```
 
 #### `app.protocol`
@@ -212,6 +228,7 @@ Add a filter to a source or a placed sprig. *(can be in one_step)*
 | `source` | no | string | name or id |
 | `sprig` | no | string | a sprig instead: its filters where it's placed (name or id) |
 | `in` | no | string | with sprig: only where it's placed in this bloom or sprig (both canvases) (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows) |
 
 ```json
 {"id": "1", "do": "filter.add", "kind": "Name"}
@@ -228,6 +245,7 @@ Move a filter to a new place in the list (0 = top). *(can be in one_step)*
 | `source` | no | string | name or id |
 | `sprig` | no | string | a sprig instead: its filters where it's placed (name or id) |
 | `in` | no | string | with sprig: only where it's placed in this bloom or sprig (both canvases) (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows) |
 
 ```json
 {"id": "1", "do": "filter.move", "filter": "Name", "index": 1}
@@ -243,6 +261,7 @@ Remove a filter from a source or a placed sprig. *(can be in one_step)*
 | `source` | no | string | name or id |
 | `sprig` | no | string | a sprig instead: its filters where it's placed (name or id) |
 | `in` | no | string | with sprig: only where it's placed in this bloom or sprig (both canvases) (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows) |
 
 ```json
 {"id": "1", "do": "filter.remove", "filter": "Name"}
@@ -260,6 +279,7 @@ Turn a filter on or off and/or change some of its settings (others stay). *(can 
 | `source` | no | string | name or id |
 | `sprig` | no | string | a sprig instead: its filters where it's placed (name or id) |
 | `in` | no | string | with sprig: only where it's placed in this bloom or sprig (both canvases) (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows) |
 
 ```json
 {"id": "1", "do": "filter.set", "filter": "Name"}
@@ -275,6 +295,7 @@ Turn a filter on if off, off if on.
 | `source` | no | string | name or id |
 | `sprig` | no | string | a sprig instead: its filters where it's placed (name or id) |
 | `in` | no | string | with sprig: only where it's placed in this bloom or sprig (both canvases) (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows) |
 
 ```json
 {"id": "1", "do": "filter.toggle", "filter": "Name"}
@@ -297,6 +318,7 @@ A source's or a placed sprig's filters, top to bottom. *(looks only)*
 | `source` | no | string | name or id |
 | `sprig` | no | string | a sprig instead: its filters where it's placed (name or id) |
 | `in` | no | string | with sprig: only where it's placed in this bloom or sprig (both canvases) (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows) |
 
 ```json
 {"id": "1", "do": "filters.list"}
@@ -312,6 +334,7 @@ A placed sprig: the same filters on both canvases (the usual), or its own on eac
 | `source` | no | string | name or id |
 | `sprig` | no | string | a sprig instead: its filters where it's placed (name or id) |
 | `in` | no | string | with sprig: only where it's placed in this bloom or sprig (both canvases) (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows) |
 
 ```json
 {"id": "1", "do": "filters.share", "on": true}
@@ -919,6 +942,19 @@ Lower everything else while your mic talks (ducking).
 {"id": "1", "do": "sound.micFirst", "on": true}
 ```
 
+#### `sound.monitor`
+
+Who hears a sound: off (the stream only), on (the stream and your headphones) or only (your headphones, never the stream). Monitor Off / On / Only in SprigCast.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sound` | yes | string | name or id |
+| `mode` | yes | `off` \| `on` \| `only` | off, on or only |
+
+```json
+{"id": "1", "do": "sound.monitor", "sound": "Name", "mode": "off"}
+```
+
 #### `sound.mute`
 
 Mute or unmute a sound (no muted: toggle). *(can be in one_step)*
@@ -960,7 +996,7 @@ Set a sound's volume in dB, or change it by some dB. *(can be in one_step)*
 
 #### `sounds.list`
 
-Every sound in the mixer with its volume and mute. *(looks only)*
+Every sound in the mixer with its volume, mute and monitor, and whether ducking is on. *(looks only)*
 
 ```json
 {"id": "1", "do": "sounds.list"}
@@ -1233,6 +1269,7 @@ Fields that name exactly one thing by its id, never by a name:
 | `media.changed` | media | `media`, `id`, `file`, `loop`, `state`, `position`, `duration` | A video or sound file played, paused, stopped or ended. |
 | `meters` | meters | `levels` | Sound levels, about 15 a second; only when asked for by name. |
 | `nowplaying.changed` | plugin | `playing`, `title`, `artist`, `album`, `app`, `length`, `position` | The song changed, paused or jumped while the card is on screen. (Now playing plugin) |
+| `optimize.finished` | output | `applied`, `changes`, `restart` | Optimize for this PC closed: applied says if anything was, changes names each change, restart says the canvas waits for the next start. |
 | `path.changed` | path | `path` | Another path is in use. |
 | `paths.changed` | path | `paths` | Paths were added, removed or renamed. |
 | `place.changed` | output | `place`, `name`, `service`, `shape`, `state`, `was`, `reconnects`, `dropped` | One place started, dropped, is trying again, came back or stopped. |
@@ -1243,7 +1280,8 @@ Fields that name exactly one thing by its id, never by a name:
 | `replay.ended` | plugin | `source`, `sourceId`, `reason` | A replay ended. (Instant replay plugin) |
 | `replay.started` | plugin | `source`, `sourceId`, `seconds`, `speed` | A replay started playing. (Instant replay plugin) |
 | `snap.taken` | plugin | none | A screenshot became a polaroid on stream. (Snap plugin) |
-| `sound.changed` | sound | `id`, `name`, `muted`, `volumeDb`, `balance` | A sound's mute, volume or balance changed. |
+| `sound.changed` | sound | `id`, `name`, `muted`, `volumeDb`, `balance`, `monitor` | A sound's mute, volume, balance or monitor (off, on, only) changed. |
+| `sound.ducking` | sound | `on` | Ducking (lower everything else while your mic talks) was turned on or off. |
 | `source.changed` | source | `source`, `sourceId`, `settings` | A source's settings changed. |
 | `sources.changed` | source | `sources`, `added`, `removed`, `renamed` | Sources were added, removed or renamed. |
 | `sprig.state` | sprig | `sprig`, `sprigId`, `state` | A sprig switched Live state. |

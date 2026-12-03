@@ -5716,11 +5716,23 @@ class MainWindow(QMainWindow):
                              detail="Its window may be behind SprigCast", kind="warn", ms=20000)
         self._share_asked = asking
 
+    def _start_size_of(self, source_id: str, size):
+        """The size a new source is placed by. A picture is placed by its file's own size, read from the file:
+        until one is picked the engine reports the 64 px missing-picture pattern, and fitting that into the
+        start box scaled a 4K picture picked later 11x too big (Ubuntu sim, Dew row 186: X 20000, W 4000)."""
+        config = next((c for c in self.collection.sources if c.id == source_id), None)
+        if config is None or config.kind != "image":
+            return size
+        from sprigcast.sources.image import image_size, resolve
+
+        path = str(config.settings.get("path", "") or "").strip()
+        return image_size(resolve(path)) if path else None  # no picture yet (or unreadable): wait for one
+
     def _place_new_sources(self, sizes: dict) -> None:
         """New sources whose size just became known: fitted into START_BOX (scaled with the canvas, kept
         inside it, or inside the part of the canvas a small sprig covers), centred. Text keeps its own size."""
         for source_id, scene_id in list(self._start_sizes.items()):
-            size = sizes.get(source_id)
+            size = self._start_size_of(source_id, sizes.get(source_id))
             if not size or not size[0] or not size[1]:
                 continue
             del self._start_sizes[source_id]
@@ -6941,6 +6953,10 @@ class MainWindow(QMainWindow):
             if config.kind == "image" and not changes.get("path"):
                 return False
             config.settings = {**config.settings, **changes}
+            scene = self._scene()
+            if (config.kind == "image" and not str(before.get("path", "") or "").strip() and scene is not None
+                    and any(i.source == config.id for i in scene.items)):
+                self._start_sizes[config.id] = scene.id  # its first picture: placed by that picture's size
         elif config.kind == "display_capture":
             changes = self._display_dialog(config.settings)
             if changes is None:
@@ -9468,8 +9484,10 @@ class MainWindow(QMainWindow):
                  "applied" if accepted and wizard.chosen else "closed without changes", height, fps_q,
                  ", ".join(f"{cv.id} {cv.width}x{cv.height}" for cv in self.collection.canvases if cv.enabled),
                  len(wizard.chosen) if accepted else 0)
+        self.last_optimize = {"applied": False, "changes": [], "restart": False}  # what optimize.finished says
         if not accepted or not wizard.chosen:
             return False
+        self.last_optimize["changes"] = [str(change.label) for change in wizard.chosen]
         fps = wizard.plan.apply(wizard.chosen)
         for change in wizard.chosen:
             log.info("optimize: applied %s (was %s)", change.label, change.now)
@@ -9482,6 +9500,7 @@ class MainWindow(QMainWindow):
         self.collection.save(self.scenes_path)
         self._keep_path_file()  # the path's own file too, at once
         self._after_settings()
+        self.last_optimize.update(applied=True, restart=bool(waits))
         self.statusBar().showMessage(
             "Optimized for this PC." + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
         return True
