@@ -537,14 +537,25 @@ def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", r
     )
 
 
-CLOSE_RED = "#d93a42"  # every × (Close, Cancel, Remove, Clear): a red disc with a white cross (user 2026-12-02)
-ON_GREEN = "#2fbf6e"  # a round on/off button while on (a sound's Mute while it plays); off is CLOSE_RED
+CLOSE_RED = "#ec3b48"  # every × (Close, Cancel, Remove, Clear): a red disc with a white cross (user 2026-12-02)
+ON_GREEN = "#1fc469"  # a round on/off button while on (a sound's Mute while it plays); off is CLOSE_RED
 
 
 def color_disc(size: int, base: str, selector: str = "QPushButton", extra: str = "", checked: str | None = None) -> str:
     """A round icon button on a bright color (white icon), raised like disc_style; `checked`: its color when on."""
     inner = size - 2
     on = checked or base
+
+    def lit(c: str) -> str:  # crisp: a clean lit top into the full color, no muddy foot (user 2026-12-02)
+        return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(c, 0.16)}, stop:0.45 {c},"
+                f" stop:1 {shade(c, -0.07)})")
+
+    def raised(c: str) -> str:
+        return lit(c)
+
+    def rim(c: str) -> str:
+        return shade(c, -0.24)
+
     return (
         f"{selector} {{ background: {raised(base)}; color: #ffffff; border: 1px solid {rim(base)};"
         f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
@@ -623,13 +634,13 @@ def round_button_style(size: int = 28) -> str:
 _CROSS_ICONS: dict = {}  # (colour, size): one drawn × for every button that shows it
 
 
-def cross_icon(colour: str | None = None, size: int = 10):
+def cross_icon(colour: str | None = None, size: int = 10, width: float = 1.6):
     """A drawn ×: two even strokes with round ends, centred and sharp at any scale. The letter × sat small
     and off centre, and its button took the letter's shape (user 2026-11-19: "fix the shape of the x that
     closes, across the app")."""
     from PySide6.QtGui import QIcon, QPixmap
 
-    key = (colour or TEXT, size)
+    key = (colour or TEXT, size, width)
     if key not in _CROSS_ICONS:
         ratio = 3.0
         pixmap = QPixmap(round(size * ratio), round(size * ratio))
@@ -637,7 +648,7 @@ def cross_icon(colour: str | None = None, size: int = 10):
         pixmap.fill(Qt.GlobalColor.transparent)
         p = QPainter(pixmap)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor(key[0]), 1.6)
+        pen = QPen(QColor(key[0]), width)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.drawLine(QPointF(1.5, 1.5), QPointF(size - 1.5, size - 1.5))
@@ -653,8 +664,8 @@ def make_cross(button, size: int = 30, styled: bool = True, extra: str = ""):
     from PySide6.QtCore import QSize
 
     button.setText("")
-    button.setIcon(cross_icon("#ffffff" if styled else None))
-    button.setIconSize(QSize(10, 10))
+    button.setIcon(cross_icon("#ffffff", 11, 2.2) if styled else cross_icon(None))  # (bold, crisp on red)
+    button.setIconSize(QSize(11, 11) if styled else QSize(10, 10))
     button.setFixedSize(size, size)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if styled:

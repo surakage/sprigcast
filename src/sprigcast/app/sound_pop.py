@@ -276,7 +276,8 @@ class SoundPop(CardDialog):
         show()
 
     def _mute(self, on: bool) -> None:
-        self.mute.setIcon(icons.icon("speaker-off" if on else "speaker", "#ffffff", 16))
+        self.mute.setIcon(icons.icon("speaker-off" if on else "speaker", "#ffffff", 18))
+        self.mute.setIconSize(QSize(17, 17))
         self.mute.setToolTip(tt("Muted") if on else tt("Mute"))
         if self.tune.mute.isChecked() != on:
             self.tune.mute.setChecked(on)
