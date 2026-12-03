@@ -256,7 +256,7 @@ def test_settings_look_titles_pills_and_pages(app):
     assert form.values().encoder == "libx264" and form.values().x264_preset == "faster"
     assert form.quality.currentData() == "better"
     tabs = lambda t: [t.tabText(i) for i in range(t.count())]  # noqa: E731
-    assert tabs(w.stream_tabs) == ["Places", "Quality"]
+    assert tabs(w.stream_tabs) == ["Destinations", "Quality"]
     assert tabs(w.recording_tabs.tabs) == ["Recording", "Clips"]
     assert tabs(w.video_tabs) == ["Canvases", "Virtual camera"]
     assert tabs(w.audio_page.tabs) == ["Devices", "Sounds", "Tracks"]
@@ -788,7 +788,7 @@ def test_accounts_is_gone_and_old_links_land_on_stream_places(app):
     w.ensure_all()
     app.processEvents()
     assert "Accounts" not in TABS and w.current_tab() == "Stream"
-    assert w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Places"
+    assert w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Destinations"
     w.close()
 
 

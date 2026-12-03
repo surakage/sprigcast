@@ -9436,7 +9436,7 @@ class MainWindow(QMainWindow):
             commands.append(Command(tr("{value} projector", value=canvas.id.capitalize()), tr("Canvas"),
                                     lambda cid=canvas.id: self.open_projector(cid, None)))
         for tab, label in (("General", "General"), ("Appearance", "Appearance"),
-                           ("Stream/Places", "Places to stream"),
+                           ("Stream/Destinations", "Places to stream"),
                            ("Stream/Quality", "Stream quality"), ("Audio", "Audio devices"), ("Video", "Canvases"),
                            ("Video/Virtual camera", "Virtual camera"), ("Recording", "Recording"),
                            ("Recording/Clips", "Clips"), ("Hotkeys", "Hotkeys"),

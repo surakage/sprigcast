@@ -68,7 +68,7 @@ TABS = ["General", "Appearance", "Stream", "Audio", "Video", "Recording", "Conne
 # Older names, and the windows that left Settings, land somewhere sensible ("Tab/Sub": a page's own tab).
 TAB_ALIASES = {"Output": "Stream/Quality", "Clips": "Recording/Clips", "Replay": "Recording/Clips",
                "Advanced": "General", "Camera": "Video/Virtual camera", "Hotkeys": "General", "Plugins": "General",
-               "Accounts": "Stream/Places"}  # sign-in is on each place now (user, 2026-11-19)
+               "Accounts": "Stream/Destinations"}  # sign-in is on each place now (user, 2026-11-19)
 ABOUT = {  # one line under each page's title
     "General": "How SprigCast behaves, and how much this PC carries.",
     "Appearance": "How SprigCast looks: theme, text size and colors.",
@@ -105,11 +105,11 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Priority", "General", False), ("Graphics card", "General", False),
     ("Hidden sources", "General", False),
     ("Preview", "General", False), ("Preview while live", "General", False), ("Preview speed", "General", False),
-    ("Places to stream", "Stream/Places", False), ("Stream key", "Stream/Places", False),
-    ("Server", "Stream/Places", False), ("Resolution", "Stream/Places", False),
-    ("Frame rate (stream)", "Stream/Places", False), ("Bitrate (stream)", "Stream/Places", False),
-    ("Auto-pilot bitrate", "Stream/Places", False), ("Twitch Enhanced Broadcasting", "Stream/Places", False),
-    ("Bandwidth test (Test only)", "Stream/Places", False), ("Ignore service recommendations", "Stream/Places", True),
+    ("Places to stream", "Stream/Destinations", False), ("Stream key", "Stream/Destinations", False),
+    ("Server", "Stream/Destinations", False), ("Resolution", "Stream/Destinations", False),
+    ("Frame rate (stream)", "Stream/Destinations", False), ("Bitrate (stream)", "Stream/Destinations", False),
+    ("Auto-pilot bitrate", "Stream/Destinations", False), ("Twitch Enhanced Broadcasting", "Stream/Destinations", False),
+    ("Bandwidth test (Test only)", "Stream/Destinations", False), ("Ignore service recommendations", "Stream/Destinations", True),
     ("Stream encoder", "Stream/Quality", False), ("Stream quality", "Stream/Quality", False),
     ("Stream delay", "Stream/Quality", False), ("Rate control", "Stream/Quality", True),
     ("Keyframe interval", "Stream/Quality", True), ("Preset", "Stream/Quality", True),
@@ -134,9 +134,9 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Output size", "Video/Canvases", True),
     ("Scaling", "Video/Canvases", True), ("Downscale filter", "Video/Canvases", True),
     ("Virtual camera", "Video/Virtual camera", False),
-    ("Accounts", "Stream/Places", False), ("Sign in", "Stream/Places", False), ("Sign out", "Stream/Places", False),
-    ("Twitch account", "Stream/Places", False), ("YouTube account", "Stream/Places", False),
-    ("Kick account", "Stream/Places", False),
+    ("Accounts", "Stream/Destinations", False), ("Sign in", "Stream/Destinations", False), ("Sign out", "Stream/Destinations", False),
+    ("Twitch account", "Stream/Destinations", False), ("YouTube account", "Stream/Destinations", False),
+    ("Kick account", "Stream/Destinations", False),
     ("Control API", "Connections", False), ("Password (API)", "Connections", False),
     ("Pair a device", "Connections", False), ("Streamer.bot", "Connections", False),
     ("OBS-style connection", "Connections", False), ("Port", "Connections", False),
@@ -887,6 +887,7 @@ class SettingsWindow(QDialog):
 
     def _show_sub(self, tab: str) -> None:
         sub = self._subs.pop(tab, "")
+        sub = {"Places": "Destinations"}.get(sub, sub)  # the tab's old name (renamed 2026-12-03)
         holder = {"Stream": "stream_tabs", "Recording": "recording_tabs", "Audio": "audio_page",
                   "Video": "video_tabs"}.get(tab)
         page = self.__dict__.get(holder) if holder else None
@@ -1761,7 +1762,7 @@ class SettingsWindow(QDialog):
             self.stream_page.set_live(self.live_places)
         box.addWidget(self.stream_page, 1)
         self.stream_tabs = QTabWidget()
-        self.stream_tabs.addTab(places, tt("Places"))
+        self.stream_tabs.addTab(places, tt("Destinations"))
         self.stream_tabs.addTab(QWidget(), tr("Quality"))  # made a tick later (_slice), or now if it's the one asked
         self.stream_tabs.currentChanged.connect(self._stream_tab_changed)
 
@@ -2201,7 +2202,7 @@ class SettingsWindow(QDialog):
         built = self._built
         if "Stream" in built:
             if not self.stream_page.apply_to(self.collection):
-                self.open_tab("Stream/Places")
+                self.open_tab("Stream/Destinations")
                 return False
             self.stream_quality.apply_to(self.collection)
         if "Recording" in built:

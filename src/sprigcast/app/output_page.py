@@ -630,7 +630,7 @@ class StreamQuality(QWidget):
         self.upload = QLabel()
         upload.addWidget(self.upload)
         places.addLayout(upload)
-        self.change_places = QPushButton(tt("Change in Places"))
+        self.change_places = QPushButton(tt("Change in Destinations"))
         self.change_places.setStyleSheet(theme.LINK_STYLE)
         self.change_places.setCursor(Qt.CursorShape.PointingHandCursor)
         self.change_places.setAutoDefault(False)
