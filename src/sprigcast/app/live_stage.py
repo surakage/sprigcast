@@ -15,6 +15,7 @@ beside the stage (app/panels.py). The header widgets (header_box) and the bar un
 
 from __future__ import annotations
 
+import html
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -651,6 +652,43 @@ class FitScroll(QScrollArea):
         return QSize(0, min(shortest, self._content.sizeHint().height()))
 
 
+class _PlaceNote(QLabel):
+    """A place's second line, "Horizontal · Won't connect" with the state in its colour, cut with "…" when the
+    card is narrow (Chat's full-height column left Destinations less room; the end was simply cut off)."""
+
+    def __init__(self):
+        super().__init__()
+        self.setTextFormat(Qt.TextFormat.RichText)
+        self._parts = ("", "", "")
+
+    def set_parts(self, shape: str, state: str, colour: str) -> None:
+        if self._parts != (shape, state, colour):
+            self._parts = (shape, state, colour)
+            self._fit()
+
+    def full_text(self) -> str:
+        """The whole line, however much of it shows."""
+        return f"{self._parts[0]} · {self._parts[1]}"
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        shape, state, colour = self._parts
+        fm, dot = self.fontMetrics(), "  ·  "
+        room = self.width() - fm.horizontalAdvance(shape + dot) - 2
+        whole = fm.horizontalAdvance(state) <= room
+        if room < fm.horizontalAdvance("W…"):
+            shown = html.escape(fm.elidedText(shape, Qt.TextElideMode.ElideRight, max(10, self.width() - 2)))
+        else:
+            cut = state if whole else fm.elidedText(state, Qt.TextElideMode.ElideRight, room)
+            shown = f'{html.escape(shape)}{dot}<span style="color:{colour}">{html.escape(cut)}</span>'
+        if shown != self.text():
+            self.setText(shown)
+        self.setToolTip("" if whole else f"{shape} · {state}")
+
+
 class _PlaceDrag:
     """A place's row: a press and a pull starts dragging it (LiveSide._place_mouse). Its own mouse handlers, not an
     event filter: a filter ran Python for every event of every row, the Garden check's open among them (its
@@ -837,10 +875,18 @@ class LiveSide(QWidget):
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
         self.add_menu = QMenu(self)
+        # (V1 mockup 03, "+ Add": the logos as 24 px tiles, roomy rows, the names heavier)
+        from sprigcast.app.menu_look import _BigIcons
+
+        big = _BigIcons(24)
+        big.setParent(self.add_menu)
+        self.add_menu.setStyle(big)
+        self.add_menu.setStyleSheet("QMenu::item { padding: 8px 40px 8px 8px; font-weight: 600; }"
+                                    " QMenu::icon { padding-left: 8px; }")
         for key, label in SERVICE_CHOICES:
             # A turn later, once the menu has closed: Settings opened from inside the menu's click came up with
             # nothing for screen readers to read (no controls listed at all; PC, 2026-11-20). Sound's menus: #784.
-            self.add_menu.addAction(platform_logos.icon(key, 20, "RT" if key == "custom" else label[:2]),
+            self.add_menu.addAction(platform_logos.icon(key, 24, "RT" if key == "custom" else label[:2]),
                                     tr(label)).triggered.connect(
                 lambda _=False, k=key: QTimer.singleShot(0, self, lambda: on_destination(f"new:{k}")))
         self.add_menu.addSeparator()
@@ -1101,7 +1147,7 @@ class LiveSide(QWidget):
             colour = HEALTH_COLORS.get(level, HEALTH_COLORS['idle'])
             # The second line: the shape, then how it's doing (the live bitrate in its health colour).
             state = colour if place.on and level != "idle" else theme.MUTED
-            text = f'{tr(place.canvas.capitalize())}  ·  <span style="color:{state}">{tr(_sentence(place.note))}</span>'
+            text = (tr(place.canvas.capitalize()), tr(_sentence(place.note)), state)
             key = (place.on, self.is_live, place.name, text, place.canvas, place.test)
             if switch.isChecked() != place.on:  # (also a switch flipped by hand that didn't take: it goes back)
                 switch.blockSignals(True)
@@ -1117,8 +1163,7 @@ class LiveSide(QWidget):
             if before is None or before[0] != place.on:
                 name.setStyleSheet(f"color: {theme.TEXT_BRIGHT if place.on else theme.TEXT}; font-weight: 600;"
                                    " background: transparent;")
-            if note.text() != text:
-                note.setText(text)
+            note.set_parts(*text)
             tools = self.place_tools.get(place.id)
             if tools:
                 for shape in ("horizontal", "vertical"):
@@ -1159,11 +1204,10 @@ class LiveSide(QWidget):
                                            ratio=max(2.0, self.devicePixelRatioF())))
         tile.setAccessibleName(place.name)
         tile.setStyleSheet("background: transparent;")
-        name, note = Elided(), QLabel()
+        name, note = Elided(), _PlaceNote()
         for label in (name, note):  # a long name or note is cut at the card's edge, never the switch
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             label.setMinimumWidth(40)
-        note.setTextFormat(Qt.TextFormat.RichText)
         note.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px; font-weight: 600;")
         name.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")  # (mockup: heavy)
         for label in (tile, name, note):
