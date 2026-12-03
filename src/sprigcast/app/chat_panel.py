@@ -726,7 +726,7 @@ class ChatView(QTextBrowser):
             first = self.cursorForPosition(event.rect().topLeft()).block()  # skip what's scrolled away
             messages = self.messages if self.document().blockCount() == len(self.messages) else ()
             block, number = first, first.blockNumber()
-            plain, notice, mention = QColor(theme.RAISED), QColor(theme.SELECT_BG), QColor(theme.SELECT_BG)
+            plain, notice, mention = QColor(theme.RAISED), QColor(theme.SELECT_SOFT), QColor(theme.SELECT_SOFT)
             plain.setAlpha(200)
             dx = BUBBLE_INSET
             while block.isValid():
@@ -769,7 +769,7 @@ class ChatView(QTextBrowser):
             fmt.setLeftMargin(side)
             fmt.setRightMargin(side)
         if on:
-            fmt.setBackground(QColor(theme.SELECT_BG))
+            fmt.setBackground(QColor(theme.SELECT_SOFT))
         elif fmt.hasProperty(fmt.Property.BackgroundBrush):
             fmt.clearBackground()
         elif not changed:

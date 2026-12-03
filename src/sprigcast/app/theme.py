@@ -37,6 +37,7 @@ ACCENT_HOVER = "#6be3a3"
 ACCENT_TEXT = "#07130d"  # text on an ACCENT fill
 SELECT_BG = "#214030"  # ACCENT at 13% over PANEL
 SELECT_TEXT = "#bff3d6"
+SELECT_SOFT = "#214030"  # a tint behind ordinary text (chat mentions); in Light the pale pick, not the deep one
 SELECT_EDGE = "#4fd88f"  # the edge a picked choice wears (the accent in dark; a deeper green in light)
 LIVE = "#f0477f"  # on air and recording only
 LIVE_HOVER = "#f4699a"
@@ -271,7 +272,7 @@ def mode_of(theme_name: str) -> str:
 # (later still: "these cards ... are too white" and "the selection should be a shade darker white instead of a shade
 # darker cream so it can stand out": cards a deeper cream, and the pills and chips on them a soft off-white.)
 LIGHT_SURFACES = {"BG": 0.70, "CHROME": 0.775, "PANEL": 0.835, "CARD": 0.87, "RAISED": 0.955, "RAISED_HOVER": 0.935,
-                  "PRESSED": 0.92, "SECTION": 0.885, "FIELD": 0.95, "EDGE": 0.79, "EDGE_STRONG": 0.68,
+                  "PRESSED": 0.92, "SECTION": 0.885, "FIELD": 0.99, "EDGE": 0.79, "EDGE_STRONG": 0.68,
                   "CARD_EDGE": 0.62, "SECTION_EDGE": 0.68, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
 
 
@@ -280,7 +281,11 @@ LIGHT_SURFACES = {"BG": 0.70, "CHROME": 0.775, "PANEL": 0.835, "CARD": 0.87, "RA
 # Canopy: fill #aedcc2, text #0a3d22, edge #4f9e74). Dark is unchanged.
 # (user 2026-12-02, later: "the highlights are too bright so you cant see what is selected": deepened again, to
 # Night Canopy's fill #8fcfab, edge #3b8660.)
-LIGHT_PICKED = {"SELECT_BG": (0.686, 0.40), "SELECT_TEXT": (0.125, 0.75), "SELECT_EDGE": (0.38, 0.39)}
+# (user 2026-12-02, place pop-up: "change the background to white and the highlight to a different color that matches
+# the light mode and make the text darker and richer to pop with the off white": fields white; a picked segment,
+# tab or row the deep green of Light's switches and Go Live, white words; text a deep ink in the theme's own hue.)
+LIGHT_PICKED = {"SELECT_BG": (0.27, 0.52), "SELECT_TEXT": (0.975, 0.40), "SELECT_EDGE": (0.20, 0.55),
+                "SELECT_SOFT": (0.80, 0.40), "TEXT": (0.11, 0.42), "TEXT_BRIGHT": (0.085, 0.50), "LABEL": (0.14, 0.32)}
 
 
 # A light theme's surfaces in a colorway of their own rather than its accent's hue, as Dark is a deep green rather
@@ -358,7 +363,7 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
 # line, so secondary words never wash into a pale card or window.)
 LIGHT_READS = (("MUTED", "RAISED", 6.5), ("MUTED", "BG", 6.5), ("LABEL", "BG", 9.0), ("WARN", "RAISED", 4.5),
                ("BAD", "RAISED", 4.5), ("INFO", "RAISED", 4.5), ("ACCENT", "RAISED", 4.5), ("ACCENT_HOVER", "RAISED", 5.0),
-               ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 7.0), ("FIELD_EDGE", "SECTION", 3.0),
+               ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 5.5), ("FIELD_EDGE", "SECTION", 3.0),
                ("FIELD_EDGE", "FIELD", 3.0), ("BUTTON_EDGE", "PANEL", 2.2), ("CARD_EDGE", "PANEL", 1.9),
                ("CARD_EDGE", "BG", 1.5), ("ACCENT", "PANEL", 4.5), ("WARN", "PANEL", 4.5), ("BAD", "PANEL", 4.5),
                ("INFO", "PANEL", 4.5), ("MUTED", "PANEL", 6.5))  # (the panels a deeper cream since 2026-12-02)

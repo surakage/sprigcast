@@ -506,7 +506,8 @@ class StreamPage(QWidget):
         yield
         # Server and key: where the stream goes, in the same Connection card (V1), under the account.
         self._key_section = QWidget()
-        self._key_section.setStyleSheet("background: transparent;")
+        self._key_section.setObjectName("keySection")  # (by name: a bare rule also cleared the fields' white)
+        self._key_section.setStyleSheet("#keySection { background: transparent; }")
         form = QFormLayout(self._key_section)
         form.setContentsMargins(26, 0, 26, 0)
         form.setHorizontalSpacing(14)
