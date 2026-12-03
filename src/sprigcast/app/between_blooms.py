@@ -401,10 +401,13 @@ class BetweenBloomsDialog(CardDialog):
         self.page_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         head.addWidget(self.page_title, 1)
         self.remove_button = QPushButton(tt("Remove"))
-        self.remove_button.setStyleSheet(theme.button_style(12, "4px 12px") + (
-            f"QPushButton {{ background: transparent; color: {theme.BAD}; border-color: {theme.BAD};"
-            " font-weight: 700; }"
-            f"QPushButton:hover {{ background: {theme.RAISED}; }}"))
+        # (user 2026-12-02) Remove pops in both modes: a raised red pill with white words
+        self.remove_button.setStyleSheet(
+            "QPushButton { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e65157, stop:1 #c4323a);"
+            " color: #ffffff; border: 1px solid #9c2229; border-radius: 15px; padding: 5px 16px;"
+            " min-height: 20px; font-weight: 800; }"
+            "QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ee6268, stop:1 #d03b43); }"
+            "QPushButton:pressed { background: #b02a31; }")
         self.remove_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove_button.clicked.connect(self._remove_clicked)
         head.addWidget(self.remove_button)
