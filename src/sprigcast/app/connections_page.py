@@ -10,7 +10,9 @@ from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
+    QFormLayout,
     QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -40,14 +42,17 @@ from sprigcast.app.control_server import (
 from sprigcast.control.protocol import new_password
 from sprigcast.core.lang import tr, tt
 
-FIELD_H = 40  # server, port and password share one height so the address reads as one line
+FIELD_H = 38  # server, port and password share one height
+SERVER_W, PORT_W, PASSWORD_W = 160, 96, 180  # mockup 38 widths: each box as wide as what it holds
+GAP = 16  # between the cards
+RIGHT_LEAST = 320  # Connected Now and Paired Devices: below this beside Remote Control, they go under it
 
 
 def page_style() -> str:
     """One sheet for the page: the address box, the fields with their names above, and the app rows."""
     t = theme
     return (
-        f"QFrame#connAddress {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE}; border-radius: 12px; }}"
+        f"QFrame#connAddress {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px; }}"
         f"QLabel#connUrl {{ color: {t.TEXT_BRIGHT}; {t.MONO_CSS}"
         f" font-size: 14px; }}"
         f"QLabel#fieldName {{ color: {t.LABEL}; font-size: 12px; }}"
@@ -58,7 +63,23 @@ def page_style() -> str:
         f"QLabel#appNote {{ color: {t.MUTED}; }}"
         f"QLabel#appOn {{ color: {t.ACCENT}; font-weight: 600; }}"
         f"QFrame#appLine {{ background: {t.SECTION_EDGE}; border: none; max-height: 1px; min-height: 1px; }}"
+        f"QFrame#appRow {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE}; border-radius: 10px; }}"
+        f"QLabel#appDot {{ background: {t.ACCENT}; border-radius: 4px; }}"
+        f"QFrame#pairPanel {{ background: {_tint(t.ACCENT, 0.14)}; border: 1px solid {t.ACCENT}; border-radius: 12px; }}"
+        f"QLabel#pairCode {{ color: {t.TEXT_BRIGHT}; {t.MONO_CSS} font-size: 26px; font-weight: 700;"
+        f" letter-spacing: 4px; }}"
+        f"QLabel#pairTitle {{ color: {t.TEXT_BRIGHT}; font-weight: 600; }}"
+        f"QLabel#pairNote {{ color: {t.LABEL}; }}"
+        f"QLabel#formName {{ color: {t.LABEL}; }}"
     )
+
+
+def _tint(colour: str, amount: float) -> str:
+    """The accent faintly over the card, so the code panel reads green in both looks (light: never dark green)."""
+    from PySide6.QtGui import QColor
+
+    c = QColor(colour)
+    return f"rgba({c.red()}, {c.green()}, {c.blue()}, {round(amount * 255)})"
 
 
 def _stacked(name: str, field) -> QVBoxLayout:
@@ -117,26 +138,27 @@ def connected_apps(server) -> list[tuple[str, str]]:
     return sorted(apps, key=lambda a: a[0].lower())
 
 
-def _app_row(name: str, note: str, *right: QWidget, tile_text: str = "") -> QWidget:
-    row = QWidget()
+def _app_row(name: str, note: str, *right: QWidget, dot: bool = False) -> QWidget:
+    """One app on a rounded line (V1 mockup 38): a green dot when it's connected now, its name, then a small note
+    beside it ("OBS-style connection", "Paired Nov 18")."""
+    row = QFrame()
+    row.setObjectName("appRow")
     line = QHBoxLayout(row)
-    line.setContentsMargins(0, 6, 0, 6)
-    line.setSpacing(12)
-    tile = QLabel(tile_text or initials(name))
-    tile.setObjectName("appTile")
-    tile.setFixedSize(30, 30)
-    tile.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    line.addWidget(tile)
-    words = QVBoxLayout()
-    words.setSpacing(1)
+    line.setContentsMargins(14, 8, 10, 8)
+    line.setSpacing(10)
+    if dot:
+        mark = QLabel()
+        mark.setObjectName("appDot")
+        mark.setFixedSize(8, 8)
+        line.addWidget(mark, 0, Qt.AlignmentFlag.AlignVCenter)
     title = QLabel(name)
     title.setObjectName("appName")
     title.setTextFormat(Qt.TextFormat.PlainText)  # a paired app chose its own name
-    words.addWidget(title)
+    line.addWidget(title, 0, Qt.AlignmentFlag.AlignVCenter)
     small = QLabel(tr(note))
     small.setObjectName("appNote")
-    words.addWidget(small)
-    line.addLayout(words, 1)
+    small.setMinimumWidth(0)
+    line.addWidget(small, 1, Qt.AlignmentFlag.AlignVCenter)
     for widget in right:
         line.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
     return row
@@ -148,10 +170,11 @@ def _connected() -> QLabel:
     return label
 
 
-def _line() -> QFrame:
-    line = QFrame()
-    line.setObjectName("appLine")
-    return line
+def _line() -> QWidget:
+    """The gap between two rows (each row is its own rounded line now)."""
+    gap = QWidget()
+    gap.setFixedHeight(8)
+    return gap
 
 
 def _empty(rows: QVBoxLayout) -> None:
@@ -212,19 +235,16 @@ class ConnectionsPage(QWidget):
         self.setStyleSheet(page_style())
         self._seen_timer = QTimer(self, interval=SEEN_MS)
         self._seen_timer.timeout.connect(self._seen_tick)
-        main = self.remote = BadgedGroup("Remote control", "", theme.SELECT_TEXT)
-        self.status = main.badge  # "On · 2 apps connected", at the right of the title
+        main = self.remote = BadgedGroup(tt("Remote control"), "", theme.SELECT_TEXT)
+        self.status = main.badge  # "On · 2 apps connected", left of the switch in the title
         box = QVBoxLayout(main)
         box.setSpacing(14)
-        self.enabled = Switch()  # a whole feature on or off: a switch
+        self.enabled = Switch()  # a whole feature on or off: a switch, at the right of the title (mockup 38)
         self.enabled.setChecked(s["enabled"])
-        self.enabled.setToolTip(tr("Stream tools, control decks and bots can switch blooms, mute sounds and go live"))
-        on_row = QHBoxLayout()
-        on_row.setSpacing(10)
-        on_row.addWidget(self.enabled)
-        on_row.addWidget(QLabel(tr("Let apps control SprigCast")))
-        on_row.addStretch(1)
-        box.addLayout(on_row)
+        self.enabled.setToolTip(tr("Let apps control SprigCast: stream tools, control decks and bots can switch"
+                                   " blooms, mute sounds and go live"))
+        self.enabled.setAccessibleName(tr("Let apps control SprigCast"))
+        main.set_corner(self.enabled)
 
         # The address apps type in, then the server, port and password that make it up.
         block = self.block = QWidget()
@@ -234,7 +254,7 @@ class ConnectionsPage(QWidget):
         address = QFrame()
         address.setObjectName("connAddress")
         top = QHBoxLayout(address)
-        top.setContentsMargins(14, 8, 8, 8)
+        top.setContentsMargins(14, 6, 8, 6)
         top.setSpacing(10)
         self.dot = QLabel()
         self.dot.setFixedSize(8, 8)
@@ -242,6 +262,7 @@ class ConnectionsPage(QWidget):
         self.address = QLabel()
         self.address.setObjectName("connUrl")
         self.address.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.address.setMinimumWidth(0)
         top.addWidget(self.address, 1)
         self.copy = _pill(tr("Copy"))
         self.copy.setToolTip(tr("Copy the address, port and password for the app you're connecting"))
@@ -251,13 +272,12 @@ class ConnectionsPage(QWidget):
 
         self.port = QSpinBox()
         self.port.setRange(1024, 65535)
-        self.port.setFixedSize(110, FIELD_H)
-        self.port.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.port.setFixedSize(PORT_W, FIELD_H)
         self.port.setValue(s["port"])
         self.password = QLineEdit(s["password"])
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.password.setCursorPosition(0)  # a long one starts at its start, not scrolled to its end
-        self.password.setFixedHeight(FIELD_H)
+        self.password.setFixedSize(PASSWORD_W, FIELD_H)
         self.show_password = _pill(tr("Show"))
         self.show_password.setCheckable(True)
         self.show_password.toggled.connect(self._reveal)
@@ -266,22 +286,28 @@ class ConnectionsPage(QWidget):
         self.new_password.clicked.connect(lambda: self.password.setText(new_password()))
         server_box = QLineEdit("127.0.0.1")
         server_box.setReadOnly(True)
-        server_box.setFixedHeight(FIELD_H)
-        fields = QHBoxLayout()
-        fields.setSpacing(12)
-        fields.addLayout(_stacked("Server", server_box), 2)
-        fields.addLayout(_stacked("Port", self.port))
+        server_box.setFixedSize(SERVER_W, FIELD_H)
+        form = QFormLayout()  # names on the left, boxes at their own width (user 2026-12-02: not stretched)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+        form.setHorizontalSpacing(24)
+        form.setVerticalSpacing(12)
         pw = QHBoxLayout()
         pw.setSpacing(8)
-        pw.addWidget(self.password, 1)
+        pw.addWidget(self.password)
         pw.addWidget(self.show_password)
         pw.addWidget(self.new_password)
-        fields.addLayout(_stacked("Password", pw), 3)
-        bl.addLayout(fields)
+        pw.addStretch(1)
+        for name, field in (("Server", server_box), ("Port", self.port), ("Password", pw)):
+            label = QLabel(tt(name))
+            label.setObjectName("formName")
+            form.addRow(label, field)
+        bl.addLayout(form)
         self.use_password = QCheckBox(tt("Ask for a password"))
         self.use_password.setChecked(s["use_password"])
         bl.addWidget(self.use_password)
-        self.obs_door = QCheckBox(tt("OBS-style connection (for Streamer.bot and other OBS tools)"))
+        self.obs_door = QCheckBox(tt("OBS-style connection"))
         self.obs_door.setToolTip(tr("Apps made for OBS (Streamer.bot, THSV StreamBridge) connect as they would to OBS"))
         self.obs_door.setChecked(s["obs_door"])
         bl.addWidget(self.obs_door)
@@ -294,14 +320,18 @@ class ConnectionsPage(QWidget):
         self.web_door.setChecked(s["web_door"])
         bl.addWidget(self.web_door)
         box.addWidget(block)
+        box.addStretch(1)
         self.use_password.toggled.connect(lambda on: [w.setEnabled(on) for w in (self.password, self.show_password, self.new_password)])
         self.use_password.toggled.emit(self.use_password.isChecked())
         self.enabled.toggled.connect(block.setEnabled)
         block.setEnabled(self.enabled.isChecked())
 
         now = self.connected_card = QGroupBox(tt("Connected now"))
-        self.connected_rows = QVBoxLayout(now)
+        now_box = QVBoxLayout(now)
+        self.connected_rows = QVBoxLayout()
         self.connected_rows.setSpacing(0)
+        now_box.addLayout(self.connected_rows)
+        now_box.addStretch(1)
         self._apps_shown: list | None = None
 
         pair_card = self._pair_card()
@@ -326,14 +356,65 @@ class ConnectionsPage(QWidget):
 
             server.on_clients_changed = clients_changed
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(14)
-        for card in (main, now, pair_card):
-            layout.addWidget(card)
+        # Remote Control on the left; what's connected and the paired devices stacked on the right (mockup 38).
+        # A narrow window puts them under each other.
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(GAP)
+        self.grid.setVerticalSpacing(GAP)
+        self._cards = (main, now, pair_card)
+        from PySide6.QtWidgets import QSizePolicy
+
+        for card in self._cards:  # the page takes the window's width; _lay_out picks one or two columns for it
+            card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._columns = 0
+        self._lay_out(2)
         self._saved_password = s["password"]
         self._refresh()
         self.set_expert(False)
+
+    def _lay_out(self, columns: int) -> None:
+        if columns == self._columns:
+            return
+        self._columns = columns
+        main, now, pair = self._cards
+        for card in self._cards:
+            self.grid.removeWidget(card)
+        if columns == 2:
+            self.grid.addWidget(main, 0, 0, 2, 1)
+            self.grid.addWidget(now, 0, 1)
+            self.grid.addWidget(pair, 1, 1)
+            self.grid.setColumnStretch(0, 11)
+            self.grid.setColumnStretch(1, 9)
+            self.grid.setRowStretch(0, 0)
+            self.grid.setRowStretch(1, 1)
+            self.grid.setRowStretch(2, 0)
+        else:
+            for row, card in enumerate(self._cards):
+                self.grid.addWidget(card, row, 0, 1, 2)
+            self.grid.setRowStretch(1, 0)
+            self.grid.setRowStretch(2, 0)
+
+    def _right_need(self) -> int:
+        """Connected Now and Paired Devices at their full width: a device row never cuts its name or Remove."""
+        main, now, pair = self._cards
+        return max(RIGHT_LEAST, now.sizeHint().width(), pair.sizeHint().width())
+
+    def two_columns_fit(self, width: int) -> bool:
+        return width >= self._cards[0].minimumSizeHint().width() + GAP + self._right_need()
+
+    def minimumSizeHint(self):  # noqa: N802
+        from PySide6.QtCore import QSize
+
+        least = max(card.minimumSizeHint().width() for card in self._cards)
+        return QSize(least, super().minimumSizeHint().height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        two = self.two_columns_fit(event.size().width())
+        self._lay_out(2 if two else 1)
+        self.grid.setColumnMinimumWidth(0, self._cards[0].minimumSizeHint().width() if two else 0)
+        self.grid.setColumnMinimumWidth(1, self._right_need() if two else 0)
+        super().resizeEvent(event)
 
     def set_expert(self, on: bool) -> None:
         """LAN and web links are expert rows, unless one is already on (then it's shown, never hidden while on)."""
@@ -343,28 +424,57 @@ class ConnectionsPage(QWidget):
     # Pair a device ---------------------------------------------------------------------
 
     def _pair_card(self) -> QFrame:
-        """Pair a device: a 6-digit code for 2 minutes instead of the password, and the devices paired so far."""
-        card = QGroupBox(tt("Paired devices"))
+        """Pair a device: a 6-digit code for 2 minutes instead of the password, and the devices paired so far.
+        The + in the title makes a code; the code shows in its own panel under the devices (mockup 39)."""
+        from PySide6.QtCore import QSize
+
+        from sprigcast.app import icons
+        from sprigcast.app.live_stage import ADD_TILE
+
+        card = BadgedGroup(tt("Paired devices"), "")
         box = QVBoxLayout(card)
         box.setSpacing(12)
+        self.pair_button = QPushButton()
+        self.pair_button.setObjectName("pairAdd")
+        self.pair_button.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
+        self.pair_button.setIconSize(QSize(ADD_TILE, ADD_TILE))
+        self.pair_button.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
+        self.pair_button.setStyleSheet("QPushButton#pairAdd { background: transparent; border: none; padding: 0; }")
+        self.pair_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pair_button.setToolTip(tr("Pair a device"))
+        self.pair_button.setAccessibleName(tr("Pair a device"))
+        self.pair_button.clicked.connect(self._pair)
+        card.set_corner(self.pair_button)
         self.device_rows = QVBoxLayout()
         self.device_rows.setSpacing(0)
         box.addLayout(self.device_rows)
-        line = QHBoxLayout()
-        line.setSpacing(16)
-        self.pair_button = _pill(tr("Pair a device"))
-        self.pair_button.clicked.connect(self._pair)
-        line.addWidget(self.pair_button, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        panel = self.pair_panel = QFrame()
+        panel.setObjectName("pairPanel")
+        line = QHBoxLayout(panel)
+        line.setContentsMargins(18, 10, 12, 10)
+        line.setSpacing(18)
         self.pair_code = QLabel()
+        self.pair_code.setObjectName("pairCode")
         self.pair_code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.pair_code.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; {theme.MONO_CSS}"
-                                     " font-size: 26px; font-weight: 700; letter-spacing: 4px;")
         self.pair_code.hide()
         line.addWidget(self.pair_code, 0, Qt.AlignmentFlag.AlignVCenter)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        self.pair_title = QLabel(tr("Type it in the app"))
+        self.pair_title.setObjectName("pairTitle")
+        self.pair_title.setWordWrap(True)
+        words.addWidget(self.pair_title)
         self.pair_note = QLabel()
-        self.pair_note.setStyleSheet(theme.MUTED_STYLE)
-        line.addWidget(self.pair_note, 1, Qt.AlignmentFlag.AlignVCenter)
-        box.addLayout(line)
+        self.pair_note.setObjectName("pairNote")
+        self.pair_note.setWordWrap(True)
+        words.addWidget(self.pair_note)
+        line.addLayout(words, 1)
+        self.pair_again = _pill(tr("New code"))
+        self.pair_again.clicked.connect(self._pair)
+        line.addWidget(self.pair_again, 0, Qt.AlignmentFlag.AlignVCenter)
+        panel.hide()
+        box.addWidget(panel)
         self._pair_timer = QTimer(self, interval=1000)
         self._pair_timer.timeout.connect(self._pair_tick)
         self._paired_count = len(self._pairing.devices) if self._pairing else 0
@@ -385,7 +495,9 @@ class ConnectionsPage(QWidget):
         self._paired_count = len(self._pairing.devices)
         self.pair_code.setText(tr("{value} {value2}", value=code[:3], value2=code[3:]))
         self.pair_code.show()
-        self.pair_button.setText(tr("New code"))
+        self.pair_title.setText(tr("Type it in the app"))
+        self.pair_note.show()
+        self.pair_panel.show()
         self._pair_timer.start()
         self._pair_tick()
 
@@ -406,13 +518,15 @@ class ConnectionsPage(QWidget):
         if not left:
             self._pair_done("Code ran out")
             return
-        self.pair_note.setText(tr("Type it in the app · {value}:{value2}", value=left // 60, value2=format(left % 60, '02d')))
+        self.pair_note.setText(tr("Code works for {value}:{value2}", value=left // 60, value2=format(left % 60, '02d')))
 
     def _pair_done(self, note: str) -> None:
+        """The code is gone: the panel says why, and New Code makes another."""
         self._pair_timer.stop()
         self.pair_code.hide()
-        self.pair_button.setText(tr("Pair a device"))
-        self.pair_note.setText(tr(note))
+        self.pair_note.hide()
+        self.pair_title.setText(tr(note))
+        self.pair_panel.show()
 
     def _fill_devices(self) -> None:
         _empty(self.device_rows)
@@ -441,7 +555,7 @@ class ConnectionsPage(QWidget):
                 seen.setObjectName("appNote")
                 self._seen_labels[device.id] = seen
                 right = [seen, remove]
-            self.device_rows.addWidget(_app_row(device.name, paired_on(device.added), *right))
+            self.device_rows.addWidget(_app_row(device.name, paired_on(device.added), *right, dot=device.key in here))
 
     def _seen_tick(self) -> None:
         """"Last seen 2 min ago" moves on (the server keeps each device's last_seen current, and tells nobody)."""
@@ -475,8 +589,7 @@ class ConnectionsPage(QWidget):
         for at, (name, note) in enumerate(apps):
             if at:
                 self.connected_rows.addWidget(_line())
-            self.connected_rows.addWidget(_app_row(name, note, _connected(),
-                                                   tile_text="OBS" if note == OBS_STYLE else ""))
+            self.connected_rows.addWidget(_app_row(name, note, dot=True))
         if {a for a in apps if a[1] == "Paired device"} != paired_before:
             self._fill_devices()  # its row says Connected
 

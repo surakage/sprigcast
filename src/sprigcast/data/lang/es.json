@@ -2836,5 +2836,8 @@
  "▶ Show": "▶ Mostrar",
  "●  Connected": "●  Conectado",
  "✓ Added": "✓ Añadido",
- "✓ Opened": "✓ Abierto"
+ "✓ Opened": "✓ Abierto",
+ "Type it in the app": "Escríbelo en la app",
+ "Code works for {value}:{value2}": "El código vale {value}:{value2}",
+ "Let apps control SprigCast: stream tools, control decks and bots can switch blooms, mute sounds and go live": "Deja que las apps controlen SprigCast: herramientas de stream, paneles de control y bots pueden cambiar blooms, silenciar sonidos y salir en vivo"
 }
