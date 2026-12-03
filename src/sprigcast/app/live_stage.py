@@ -493,6 +493,7 @@ class Destination:
     canvas: str = "horizontal"
     test: bool | None = None  # Twitch bandwidth test on/off; None where the service has none
     service: str = ""  # a key of output/stream.py SERVICES: picks the little tile
+    detail: str = ""  # more on the note, for its hover (why it won't connect)
 
 
 PLACE_MIME = "application/x-sprigcast-place"  # a destination being dragged to a new spot in the list
@@ -652,41 +653,59 @@ class FitScroll(QScrollArea):
         return QSize(0, min(shortest, self._content.sizeHint().height()))
 
 
-class _PlaceNote(QLabel):
-    """A place's second line, "Horizontal · Won't connect" with the state in its colour, cut with "…" when the
-    card is narrow (Chat's full-height column left Destinations less room; the end was simply cut off)."""
+def short_note(note: str) -> str:
+    """A place's problem in a word or two for its row; the whole of it goes in the hover (user 2026-12-02: "make the
+    warnings one or two words and if they hover over it share a more in depth detail")."""
+    words = {"Needs a server URL": "No server", "Needs a stream key": "No key", "Won't connect": "Can't connect"}
+    if note in words:
+        return words[note]
+    if note.startswith("The ") and note.endswith(" canvas is off"):
+        return "Canvas off"
+    if "kbps" in note:  # live: just the bitrate
+        return note.split(" · ")[0]
+    parts = note.split()
+    return note if len(parts) <= 2 else " ".join(parts[:2])
+
+
+class _PlaceNote(QWidget):
+    """A place's second line: only when something needs a look (or, live, its bitrate). Its shape and on/off show
+    in the switch and the shape buttons, so "Horizontal · Ready" is gone (user 2026-12-02): a warning icon and a
+    word or two in the state's colour, the details on hover."""
 
     def __init__(self):
         super().__init__()
-        self.setTextFormat(Qt.TextFormat.RichText)
-        self._parts = ("", "", "")
-
-    def set_parts(self, shape: str, state: str, colour: str) -> None:
-        if self._parts != (shape, state, colour):
-            self._parts = (shape, state, colour)
-            self._fit()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(5)
+        self.icon, self.words = QLabel(), QLabel()
+        self.icon.setStyleSheet("background: transparent;")
+        self.words.setTextFormat(Qt.TextFormat.RichText)  # its colour inline: a new state re-polishes nothing
+        self.words.setStyleSheet("background: transparent; font-size: 12px; font-weight: 700;")
+        self.words.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        row.addWidget(self.icon)
+        row.addWidget(self.words, 1)
+        self._parts = ("", "", "", False)
+        self.hide()
 
     def full_text(self) -> str:
-        """The whole line, however much of it shows."""
-        return f"{self._parts[0]} · {self._parts[1]}"
+        """The whole note, however little of it shows."""
+        return self._parts[1]
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._fit()
+    def text(self) -> str:
+        """What the row shows."""
+        return self._parts[0]
 
-    def _fit(self) -> None:
-        shape, state, colour = self._parts
-        fm, dot = self.fontMetrics(), "  ·  "
-        room = self.width() - fm.horizontalAdvance(shape + dot) - 2
-        whole = fm.horizontalAdvance(state) <= room
-        if room < fm.horizontalAdvance("W…"):
-            shown = html.escape(fm.elidedText(shape, Qt.TextElideMode.ElideRight, max(10, self.width() - 2)))
-        else:
-            cut = state if whole else fm.elidedText(state, Qt.TextElideMode.ElideRight, room)
-            shown = f'{html.escape(shape)}{dot}<span style="color:{colour}">{html.escape(cut)}</span>'
-        if shown != self.text():
-            self.setText(shown)
-        self.setToolTip("" if whole else f"{shape} · {state}")
+    def set_parts(self, short: str, full: str, colour: str, warn: bool) -> None:
+        if self._parts == (short, full, colour, warn):
+            return
+        restyle = (colour, warn) != self._parts[2:]  # (a new bitrate is new words, not a new style: no re-polish)
+        self._parts = (short, full, colour, warn)
+        self.setVisible(bool(short))
+        self.icon.setVisible(warn)
+        if warn and restyle:
+            self.icon.setPixmap(icons.pixmap("warning", colour, 14, max(2.0, self.devicePixelRatioF())))
+        self.words.setText(f'<span style="color:{colour}">{html.escape(short)}</span>')
+        self.setToolTip(full if full != short else "")
 
 
 class _PlaceDrag:
@@ -1145,9 +1164,16 @@ class LiveSide(QWidget):
             tile, name, note, switch = self.place_rows[place.id]
             level = levels.get(place.id, "idle" if place.on else "off")
             colour = HEALTH_COLORS.get(level, HEALTH_COLORS['idle'])
-            # The second line: the shape, then how it's doing (the live bitrate in its health colour).
-            state = colour if place.on and level != "idle" else theme.MUTED
-            text = (tr(place.canvas.capitalize()), tr(_sentence(place.note)), state)
+            # The second line only for a problem (a warning icon, a word or two, the rest on hover) or, live, the
+            # bitrate in its health colour; Ready, Off and the shape show in the switch and shape buttons.
+            quiet = place.note in ("Ready", "Off") or level in ("idle", "off") and place.note not in (
+                "Won't connect",) and not place.note.startswith(("Needs", "The "))
+            warn = not quiet and (level in ("warning", "bad") or place.note.startswith(("Needs", "The ", "Won't")))
+            state = colour if level in ("good", "warning", "bad") else theme.WARN
+            full = tr(_sentence(place.note))
+            if place.detail:
+                full += f"\n{tr(place.detail)}"
+            text = ("" if quiet else tr(short_note(place.note)), full, state, warn)
             key = (place.on, self.is_live, place.name, text, place.canvas, place.test)
             if switch.isChecked() != place.on:  # (also a switch flipped by hand that didn't take: it goes back)
                 switch.blockSignals(True)
@@ -1208,9 +1234,8 @@ class LiveSide(QWidget):
         for label in (name, note):  # a long name or note is cut at the card's edge, never the switch
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             label.setMinimumWidth(40)
-        note.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px; font-weight: 600;")
         name.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")  # (mockup: heavy)
-        for label in (tile, name, note):
+        for label in (tile, name):  # (not the note: its hover tells the whole problem)
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         words = QVBoxLayout()
         words.setSpacing(1)

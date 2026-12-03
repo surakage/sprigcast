@@ -421,10 +421,10 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         switch = side.place_rows["tt"][3]
         assert side.place_rows["tw"][3].isChecked() and not switch.isChecked()
         switch.click()  # turn TikTok on from Live
-        assert col.outputs[1].enabled and not side.place_rows["tt"][2].text().endswith(">Off</span>")
+        assert col.outputs[1].enabled and side.place_rows["tt"][2].text() != "Off"
         side.place_rows["tw"][3].click()
-        note = side.place_rows["tw"][2].text()  # the shape, then how it's doing
-        assert not col.outputs[0].enabled and note.startswith("Horizontal") and note.endswith(">Off</span>")
+        note = side.place_rows["tw"][2].text()  # off: no words (the switch says it; user 2026-12-02)
+        assert not col.outputs[0].enabled and note == ""
         tile = side.place_rows["tw"][0]  # the platform's little tile: its logo, named for screen readers
         assert tile.pixmap() is not None and not tile.pixmap().isNull() and tile.accessibleName() == "Twitch"
         # Edit opens the list on the first one; only + Add makes a new one.

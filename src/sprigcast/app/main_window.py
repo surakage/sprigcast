@@ -2804,9 +2804,10 @@ class MainWindow(QMainWindow):
             if sum(1 for o in streams if o.service == output.service) > 1:  # two Twitch rows: say which shape
                 name += f" · {output.canvas.capitalize()}"
             on = output.enabled if sending is None else output.id in sending  # live: on means sending now
+            detail = getattr(self, "_unreachable", {}).get(output.id, "") if note == "Won't connect" else ""
             places.append(Destination(output.id, name, on, note, output.canvas,
                                       output.bandwidth_test if service.bandwidth_test else None,
-                                      output.service or "custom"))
+                                      output.service or "custom", detail))
         self.live_side.show_destinations(places, levels)
         key = tuple((o.id, o.enabled, o.service, o.server, o.canvas) for o in streams)
         if key != getattr(self, "_reach_key", key) and self.streaming is None:  # a place added, switched or moved: try it soon
