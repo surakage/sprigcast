@@ -811,6 +811,9 @@ class _Feed:
                     given = (getattr(info, "given_width", 0), getattr(info, "given_height", 0))
                     self.given = given if min(given) > 0 else self.picture
                     self.hdr = int(getattr(info, "hdr", 0))  # core/hdr_follow.py
+                    # Which reads it: SprigCast's own reader (Windows, raw pictures) or FFmpeg's input (MJPEG, and
+                    # whatever the own one can't open). Shown in reports and memcheck.
+                    self.backend = "Engine (SprigCast reader)" if getattr(info, "reader", 0) == 2 else "Engine (FFmpeg)"
                     _note_capture(self, device.name)
                     if getattr(self, "asked_first", None):
                         if not_given(device.name, (w, h), self.given):

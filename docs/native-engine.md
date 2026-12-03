@@ -495,6 +495,17 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   decoder thread, and opens an unplugged or busy camera again every 2 s. The camera source hands the player to
   the render thread like a video's; frames Python draws read it back. A player that can't be made, or faults,
   hands the camera back to Python's reader. `SPRIGCAST_NO_NATIVE_CAMERA=1` reads cameras in Python.
+- **SprigCast's own camera reader** (Windows, interface 51, `native/core/src/camera_reader.cpp`): a mode asking raw
+  pictures (NV12, YUY2, UYVY, I420, YV12, RGB) is opened with a small DirectShow graph of our own instead of
+  FFmpeg's `dshow` input, which made new memory for every picture (a 1440p60 card: ~440 MB a second, zeroed page by
+  page). The sink copies each picture into one of three buffers kept while the camera is open (the one being read,
+  the newest, the next), skips one that comes faster than asked before copying it, and the player packs it as an
+  AVFrame over that memory, exactly as before. Modes, names and log lines are FFmpeg's; the first mode asking
+  MJPEG/H.264 (or a camera this reader can't open) goes to FFmpeg's input, which tries every mode as before.
+  `sc_media_info.reader` says which reads it (1 FFmpeg, 2 own); a line a minute per camera says how many pictures
+  came, were skipped and read, the reading thread's CPU and SprigCast's page faults a second.
+  `SPRIGCAST_CAMERA_READER=ffmpeg` reads every camera through FFmpeg, to compare the two on one PC. CI reads
+  SprigCast Camera (native/camera) through it (`tests/test_native_camera_reader.py`).
 - **A phone's screen** (`sources/android_screen.py`, Android Screen): the same player decodes the H.264 adb
   sends. Python only passes adb's bytes on, over a socket on this PC the player opens as `tcp://127.0.0.1:port`
   (format `h264`), cut into whole pictures with an access unit delimiter after each so a still screen's one

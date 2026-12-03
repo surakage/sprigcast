@@ -25,7 +25,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 50  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 51  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -1311,7 +1311,7 @@ class MediaInfo(ctypes.Structure):
                 ("duration", ctypes.c_double), ("speed", ctypes.c_double), ("decoded", ctypes.c_uint64),
                 ("passes", ctypes.c_uint64), ("picture_bytes", ctypes.c_uint64), ("status", ctypes.c_char * 96),
                 ("hardware", ctypes.c_int), ("given_width", ctypes.c_int), ("given_height", ctypes.c_int),
-                ("hdr", ctypes.c_int)]
+                ("hdr", ctypes.c_int), ("reader", ctypes.c_int)]
 
     @property
     def state_name(self) -> str:
