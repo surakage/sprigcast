@@ -154,6 +154,27 @@ def file_problem(path: str) -> str:
     return ""
 
 
+
+_CHECKER: tuple | None = None  # (the theme's two colours, the brush) so a theme change makes a new one
+
+
+def _checker_brush():
+    """A soft 12 px checkerboard as one brush tile."""
+    global _CHECKER
+    from PySide6.QtGui import QBrush, QPixmap
+
+    colors = (theme.CARD, theme.PANEL)
+    if _CHECKER is None or _CHECKER[0] != colors:
+        cell = 12
+        tile = QPixmap(cell * 2, cell * 2)
+        tile.fill(QColor(theme.PANEL))
+        painter = QPainter(tile)
+        painter.fillRect(cell, 0, cell, cell, QColor(theme.CARD))
+        painter.fillRect(0, cell, cell, cell, QColor(theme.CARD))
+        painter.end()
+        _CHECKER = (colors, QBrush(tile))
+    return _CHECKER[1]
+
 class FilterForm(QWidget):
     """Sliders, checkboxes and color buttons for one filter's fields. Emits `changed` on every edit."""
 
@@ -821,15 +842,10 @@ class BeforeAfter(QWidget):
         p.fillRect(box, QColor(theme.CHROME))
         split_x = box.left() + box.width() * self.split
         # the After side on a soft checkerboard, so a key or cut-out shows what's see-through
-        cell = 12
-        light, dark = QColor(theme.CARD), QColor(theme.PANEL)
         right = QRectF(split_x, box.top(), box.right() - split_x, box.height())
-        p.save()
-        p.setClipRect(right, Qt.ClipOperation.IntersectClip)
-        for y in range(0, int(box.height()) + cell, cell):
-            for x in range(int(split_x) // cell * cell, int(box.right()) + cell, cell):
-                p.fillRect(QRectF(x, y, cell, cell), light if (x // cell + y // cell) % 2 else dark)
-        p.restore()
+        # One tiled brush, not a fillRect per 12 px cell: thousands of Python calls a paint froze the window for
+        # 2.4 s on a slow PC (Ubuntu build 36).
+        p.fillRect(right, _checker_brush())
         picture = self._picture_rect(box.adjusted(10, 10, -10, -10))
         for image, side in ((self.before, QRectF(box.left(), box.top(), split_x - box.left(), box.height())),
                             (self.after, right)):
