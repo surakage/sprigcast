@@ -473,6 +473,9 @@ class VirtualCamera:
         self.scenes = scenes  # callable: the collection's scenes (id, canvas), to find a bloom's canvas
         self._pad = None  # (size, numpy NV12 buffer) for letter/pillarboxing a picture of another shape
         self._open_block = open_block
+        # Windows' own opener runs on a worker (see poll): the window never waits on it.
+        self._open_aside = sys.platform == "win32" and open_block is globals()["open_block"]
+        self._opening = None
         self._clock = clock
         self._dll = None
         self.block: SharedBlock | None = None
@@ -566,6 +569,9 @@ class VirtualCamera:
 
     def stop(self) -> None:
         self._untap()
+        if self._opening is not None:  # a block still being looked for: closed when it turns up, never kept
+            asked, self._opening = self._opening, None
+            asked.add_done_callback(lambda f: f.exception() is None and f.result() is not None and f.result().close())
         if self.block is not None:
             self.block.close()
             self.block = None
@@ -600,12 +606,31 @@ class VirtualCamera:
 
     # Once a second ------------------------------------------------------------------------
 
+    def _opened(self):
+        """The camera's shared block, or None while no app watches. On Windows it is looked for on a worker and
+        picked up on the next poll: asked from the window's own thread once a second, the look-up held the window
+        788 ms on a PC at 98% CPU (user's PC, build 34, 2026-12-02)."""
+        if not self._open_aside:
+            return self._open_block()
+        from sprigcast.core import workers
+
+        if self._opening is None:
+            self._opening = workers.run(self._open_block, name="virtual camera block")
+            return None
+        if not self._opening.done():
+            return None
+        asked, self._opening = self._opening, None
+        try:
+            return asked.result()
+        except Exception:  # noqa: BLE001 - logged by the worker; looked for again next second
+            return None
+
     def poll(self) -> None:
         if self._retired is not None:
             self._retired.close()
             self._retired = None
         if self.block is None:
-            self.block = self._open_block()
+            self.block = self._opened()
             if self.block is None:
                 return
         block = self.block
