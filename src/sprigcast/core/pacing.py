@@ -464,6 +464,30 @@ def watch_threads(now: float | None = None) -> str | None:
     return line
 
 
+_faults_then: tuple[float, int] | None = None
+
+
+def watch_faults(now: float | None = None) -> str | None:
+    """Once a minute on Windows: the whole process's page faults a second. The camera's minute line had the only
+    reading, so with the camera hidden there was none (user's PC, build 36: 23-26k a second idle and live)."""
+    global _faults_then
+    if sys.platform != "win32":
+        return None
+    try:
+        import psutil
+
+        count = int(psutil.Process().memory_info().num_page_faults)
+    except Exception:  # noqa: BLE001 (only a log line)
+        return None
+    now = time.monotonic() if now is None else now
+    then, _faults_then = _faults_then, (now, count)
+    if then is None or now - then[0] <= 0:
+        return None
+    line = f"page faults: {(count - then[1]) / (now - then[0]):,.0f} a second over the last {now - then[0]:.0f} s"
+    log.info(line)
+    return line
+
+
 _native_labels: dict[int, str] = {}
 
 
