@@ -1129,7 +1129,7 @@ class CameraTab(QWidget):
         self.setup.clicked.connect(self._set_up)
         row.addWidget(self.setup)
         self.remove = QPushButton(tt("Remove"))
-        self.remove.setStyleSheet(theme.PILL_STYLE)
+        self.remove.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
         self.remove.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove.clicked.connect(self._remove)
         row.addWidget(self.remove)

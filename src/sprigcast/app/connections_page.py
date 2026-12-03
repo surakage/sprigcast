@@ -431,6 +431,7 @@ class ConnectionsPage(QWidget):
             if at:
                 self.device_rows.addWidget(_line())
             remove = _pill(tr("Remove"))
+            remove.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
             remove.setToolTip(tr("It can't connect any more (pair it again to bring it back)"))
             remove.clicked.connect(lambda _=False, d=device.id: self._remove_device(d))
             if device.key in here:

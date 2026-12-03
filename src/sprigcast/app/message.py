@@ -34,8 +34,7 @@ DOT = {"warn": theme.WARN, "bad": theme.BAD}
 ARM_S = 0.5
 log = logging.getLogger(__name__)
 PLAIN_PILL = theme.button_style(17, "9px 18px")
-DANGER_PILL = PLAIN_PILL + (f"QPushButton {{ color: {theme.BAD}; border-color: {theme.BAD}; font-weight: 600; }}"
-                            f"QPushButton:hover {{ background: {theme.BAD}; color: {theme.ACCENT_TEXT}; }}")
+DANGER_PILL = PLAIN_PILL + theme.REMOVE_PILL.replace("border-radius: 15px; padding: 5px 16px;", "")  # red, as Remove
 
 
 class MessageCard(CardDialog):

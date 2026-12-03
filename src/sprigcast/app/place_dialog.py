@@ -109,7 +109,7 @@ class PlaceDialog(CardDialog):
         page.remove_button.clicked.connect(self._remove)
         self.save_button = QPushButton(tt("Save"))
         self.save_button.setStyleSheet(PRIMARY_PILL + "QPushButton { font-size: 15px; font-weight: 800;"
-                                       " padding: 9px 30px; border-radius: 19px; }")  # the mockup's big Save
+                                       " padding: 9px 30px; border-radius: 19px; }" + theme.SAVE_COLORS)  # the mockup's big Save
         self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_button.setDefault(True)
         self.save_button.clicked.connect(self._save)

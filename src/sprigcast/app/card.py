@@ -42,6 +42,7 @@ FIELD_STYLE = (
 PRIMARY_PILL = theme.PRIMARY_STYLE + ("QPushButton { border-radius: 20px; padding: 9px 30px; font-size: 16px;"
                                       " font-weight: 800; }") + \
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
+SAVE_PILL = PRIMARY_PILL + theme.SAVE_COLORS  # every big Save: light green, faded (not grey) when nothing changed
 
 
 SECTION_NAME = "sectionCard"
@@ -309,7 +310,7 @@ class CardDialog(QDialog):
         no.setStyleSheet(theme.button_style(17, "9px 18px"))
         no.clicked.connect(self.reject)
         yes = QPushButton(tt(primary))
-        yes.setStyleSheet(PRIMARY_PILL)
+        yes.setStyleSheet(SAVE_PILL if primary in ("Save", tr("Save")) else PRIMARY_PILL)
         yes.setDefault(True)
         yes.clicked.connect(self.accept)
         for button in (no, yes):

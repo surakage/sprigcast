@@ -214,9 +214,8 @@ DOWNSCALE_LABELS = {
 AUDIO_KINDS = ("audio_input", "audio_output", "app_audio")
 
 # QSettings keys
-SAVE_STYLE = theme.PILL_STYLE + (
-    f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border-color: {theme.GO_RIM}; }}"
-    f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}")
+SAVE_STYLE = theme.PILL_STYLE + theme.SAVE_COLORS  # every Save is the same light green (user 2026-12-02)
+APPLY_STYLE = theme.PILL_STYLE + theme.APPLY_COLORS
 
 CONFIRM_STREAM = "general/confirm_end_stream"
 CONFIRM_GO_LIVE = "general/confirm_go_live"  # off unless picked: Go live has always gone at once
@@ -603,7 +602,7 @@ class SettingsWindow(QDialog):
         self.apply_button = QPushButton(tt("Apply"))
         self.save_button = QPushButton(tt("Save"))
         for button, style, slot in ((self.cancel_button, theme.PILL_STYLE, self.reject),
-                                    (self.apply_button, theme.PILL_STYLE, self.apply),
+                                    (self.apply_button, APPLY_STYLE, self.apply),
                                     (self.save_button, SAVE_STYLE, self._ok)):
             button.setStyleSheet(style)
             button.setMinimumWidth(96)

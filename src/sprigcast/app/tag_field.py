@@ -198,7 +198,7 @@ class TagField(QFrame):
 
 
 # Twitch's own tag box (user 2026-12-02: "use the idea from twitch to better improve visibility of how tags are
-# added ... with the maximum tag limit for each"): a find-style field and Add Tag, the tags as chips under it, a
+# added ... with the maximum tag limit for each"): a find-style field (Enter adds), the tags as chips under it, a
 # count at the right and the place's rules in a line below. The limits are each place's own (Twitch: 10 tags of
 # up to 25 letters or numbers; YouTube: 500 characters for all tags together, as YouTube counts them).
 TAG_RULES = {
@@ -233,22 +233,15 @@ class TagBox(QWidget):
         self.box.addAction(QAction(icons.icon("search", theme.LABEL, 16), "", self.box),
                            QLineEdit.ActionPosition.LeadingPosition)
         self.box.setStyleSheet(
-            f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-right: none;"
-            f" border-top-left-radius: 10px; border-bottom-left-radius: 10px; padding: 7px 8px;"
+            f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+            f" border-radius: 10px; padding: 7px 8px;"
             f" color: {theme.TEXT_BRIGHT}; font-weight: 600; }}"
             f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
         if service == "twitch":
             self.box.setMaxLength(sd.TWITCH_TAG_LEN)
-        self.add_button = QPushButton(tr("Add Tag"))
-        self.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add_button.setStyleSheet(
-            theme.button_style(10, "7px 14px")
-            + "QPushButton { border-top-left-radius: 0px; border-bottom-left-radius: 0px; font-weight: 800;"
-            " min-height: 20px; }")
+        # (user 2026-12-02: no Add Tag button; Enter adds the tag)
         self.box.setMinimumHeight(36)
-        self.add_button.setMinimumHeight(36)
         top.addWidget(self.box, 1)
-        top.addWidget(self.add_button)
         column.addLayout(top)
         chips_row = QHBoxLayout()
         chips_row.setSpacing(10)
@@ -266,7 +259,6 @@ class TagBox(QWidget):
         column.addWidget(self.rules)
         self.chips: list[_Chip] = []
         self.box.returnPressed.connect(self._take)
-        self.add_button.clicked.connect(self._take)
         self.box.textEdited.connect(self._typed)
         self._show()
 
@@ -347,7 +339,6 @@ class TagBox(QWidget):
         self.count.setStyleSheet(f"color: {theme.BAD if full else theme.TEXT_BRIGHT}; font-weight: 700;"
                                  " background: transparent;")
         self.box.setEnabled(not (self.service == "twitch" and used >= limit))
-        self.add_button.setEnabled(self.box.isEnabled())
         self.chip_area.setVisible(bool(self.chips))
         self.chip_area.setMinimumHeight(self.flow.heightForWidth(max(self.chip_area.width(), 240))
                                         if self.chips else 0)

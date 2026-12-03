@@ -221,7 +221,7 @@ class Pane(QWidget):
         if service == "youtube":
             self.description = QPlainTextEdit()
             self.description.setStyleSheet(BOX_STYLE)
-            self.description.setFixedHeight(96)
+            self.description.setFixedHeight(72)  # two lines, as the mockup
             form.addLayout(_row(tr("Description"), self.description))
             self.tags = TagBox("youtube")
             form.addLayout(_row(tr("Tags"), self.tags))
@@ -555,7 +555,7 @@ class StreamDetailsDialog(CardDialog):
         self.note = _quiet()
         bottom.addWidget(self.note, 1)
         self.save_button = QPushButton(tt("Save"))
-        self.save_button.setStyleSheet(PRIMARY_PILL)
+        self.save_button.setStyleSheet(PRIMARY_PILL + theme.SAVE_COLORS)
         self.save_button.clicked.connect(self._save)
         for button in (self.save_button,):
             button.setCursor(Qt.CursorShape.PointingHandCursor)

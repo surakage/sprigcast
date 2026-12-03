@@ -682,7 +682,30 @@ REMOVE_PILL = (
     " color: #ffffff; border: 1px solid #9c2229; border-radius: 15px; padding: 5px 16px;"
     " min-height: 20px; font-weight: 800; }"
     "QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ee6268, stop:1 #d03b43); }"
-    "QPushButton:pressed { background: #b02a31; }")
+    "QPushButton:pressed { background: #b02a31; }"
+    "QPushButton:disabled { background: rgba(214, 64, 72, 0.35); color: rgba(255, 255, 255, 0.7);"
+    " border-color: rgba(156, 34, 41, 0.45); }")
+
+# (user 2026-12-02: "all save buttons are green, remove buttons are red, apply I will let you decide")
+# Save: the mockup's light green in both modes, dark words; a Save with nothing to save stays green, just faded.
+# Apply: a soft sky blue, so "use it now" reads apart from "keep it" (green) and "take it away" (red).
+# Colours only: add them after a button's own size and shape.
+SAVE_COLORS = (
+    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7cebaa, stop:1 #43cf84);"
+    " color: #0c2b1a; border: 1px solid #2a9a5c; }"
+    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #8ff2b8, stop:1 #52d891);"
+    " border-color: #2a9a5c; }"
+    "QPushButton:enabled:pressed { background: #3cbf78; }"
+    "QPushButton:disabled { background: rgba(80, 214, 140, 0.38); color: rgba(12, 43, 26, 0.6);"
+    " border: 1px solid rgba(42, 154, 92, 0.5); }")
+APPLY_COLORS = (
+    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #8fd0f5, stop:1 #57a9e0);"
+    " color: #0b2236; border: 1px solid #3a80b5; }"
+    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #a2daf8, stop:1 #66b4e6);"
+    " border-color: #3a80b5; }"
+    "QPushButton:enabled:pressed { background: #4c9bd1; }"
+    "QPushButton:disabled { background: rgba(98, 174, 226, 0.35); color: rgba(11, 34, 54, 0.6);"
+    " border: 1px solid rgba(58, 128, 181, 0.5); }")
 
 
 def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):

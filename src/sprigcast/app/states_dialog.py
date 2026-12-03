@@ -52,6 +52,7 @@ class StatesDialog(CardDialog):
             b.setStyleSheet(theme.button_style(15, "7px 12px"))
             b.setAutoDefault(False)
             row.addWidget(b)
+        remove.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
         left.addLayout(row)
         self.item_list = QListWidget()
         self.item_list.itemChanged.connect(self._item_ticked)

@@ -1644,7 +1644,7 @@ class ChatPanel(QWidget):
         row.insertStretch(row.count(), 1)
         row.takeAt(0)  # the button sits on the left
         layout.addLayout(row)
-        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE, self._use_hidden)))
+        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE + theme.SAVE_COLORS, self._use_hidden)))
         return page
 
     def _words_page(self) -> QWidget:
@@ -1659,7 +1659,7 @@ class ChatPanel(QWidget):
         self.hide_links_box = QCheckBox(tt("Hide lines with links"))
         self.hide_links_box.setStyleSheet(f"color: {theme.TEXT}")
         layout.addWidget(self.hide_links_box)
-        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE, self._use_words)))
+        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE + theme.SAVE_COLORS, self._use_words)))
         return page
 
     def ask_words(self) -> None:

@@ -219,7 +219,7 @@ PAGE_STYLE = (
     f"#streamDivider {{ background: {theme.EDGE}; }}"
     + PLACE_CARDS_STYLE
     + theme.button_style(13, "6px 13px", "QPushButton#streamSmall, QPushButton#streamRemove")
-    + f"QPushButton#streamRemove {{ color: {theme.BAD}; }}"
+    + theme.REMOVE_PILL.replace("QPushButton", "QPushButton#streamRemove")  # (user 2026-12-02: Remove is red)
     + f"#streamCard QLineEdit, #streamCard QComboBox, #streamCard QSpinBox {{ background: {theme.FIELD};"
     f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 13px; min-height: 20px; }}"
     + f"#streamCard QLineEdit:focus, #streamCard QComboBox:focus, #streamCard QSpinBox:focus"

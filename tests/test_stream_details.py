@@ -604,7 +604,7 @@ def test_tag_box_keeps_each_places_limits():
 
     twitch = TagBox("twitch")
     twitch.box.setText("Cozy #Games!")
-    twitch.add_button.click()
+    twitch.box.returnPressed.emit()
     assert twitch.tags() == ["CozyGames"] and twitch.count.text() == "1/10"
     twitch.setText(", ".join(f"t{i}" for i in range(10)))
     assert len(twitch.tags()) == 10 and not twitch.box.isEnabled()  # full at 10
