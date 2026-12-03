@@ -170,13 +170,14 @@ def window_style() -> str:
         ticks = t.v1_controls("#settingsWindow")  # V1's rounded tick boxes, filled green when on (mockup 26)
     except OSError:  # can't write the pictures
         arrow = ticks = ""
-    ink = t.TEXT_BRIGHT if t.mode_in_use == "light" else t.LABEL  # Light: crisp dark words on the cream (user)
+    ink = t.TEXT_BRIGHT  # crisp words that pop: brightest in Dark, deepest ink in Light (user 2026-12-02, 12-03)
     light = t.mode_in_use == "light"
     tab_ink, tab_weight = (t.TEXT_BRIGHT, 600) if light else (t.MUTED, 500)  # Light: tab words crisp (user 2026-12-02)
     # Light: the words in fields and lists are full ink too, and a switched-off one still reads (user 2026-12-02)
-    crisp = (f"#settingsWindow QLineEdit, #settingsWindow QSpinBox, #settingsWindow QComboBox {{ color: {t.TEXT_BRIGHT}; }}"
-             f"#settingsWindow QLineEdit:disabled, #settingsWindow QComboBox:disabled {{ color: {t.LABEL}; }}"
-             if t.mode_in_use == "light" else "")
+    # Dark too (user 2026-12-03): brightest in Dark, deepest in Light.
+    crisp = (f"#settingsWindow QLineEdit, #settingsWindow QSpinBox, #settingsWindow QComboBox {{ color: {t.TEXT_BRIGHT};"
+             f" font-weight: 600; }}"
+             f"#settingsWindow QLineEdit:disabled, #settingsWindow QComboBox:disabled {{ color: {t.LABEL}; }}")
     return f"""
 #settingsWindow {{ background: {t.BG}; border: none; }}
 #settingsSide {{ background: {t.SECTION}; border: 1px solid {t.SECTION_EDGE}; border-radius: 20px; }}

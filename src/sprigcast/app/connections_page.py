@@ -43,7 +43,6 @@ from sprigcast.control.protocol import new_password
 from sprigcast.core.lang import tr, tt
 
 FIELD_H = 38  # server, port and password share one height
-SERVER_W, PORT_W, PASSWORD_W = 160, 96, 180  # mockup 38 widths: each box as wide as what it holds
 GAP = 16  # between the cards
 RIGHT_LEAST = 320  # Connected Now and Paired Devices: below this beside Remote Control, they go under it
 
@@ -54,13 +53,13 @@ def page_style() -> str:
     return (
         f"QFrame#connAddress {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px; }}"
         f"QLabel#connUrl {{ color: {t.TEXT_BRIGHT}; {t.MONO_CSS}"
-        f" font-size: 14px; }}"
+        f" font-size: 14px; font-weight: 700; }}"
         f"QLabel#fieldName {{ color: {t.LABEL}; font-size: 12px; }}"
         f"QSpinBox::up-button, QSpinBox::down-button {{ width: 0px; border: none; }}"
         f"QLabel#appTile {{ background: {t.RAISED}; color: {t.ACCENT}; border-radius: 8px; font-size: 11px;"
         f" font-weight: 700; }}"
         f"QLabel#appName {{ color: {t.TEXT_BRIGHT}; font-size: 14px; font-weight: 600; }}"
-        f"QLabel#appNote {{ color: {t.MUTED}; }}"
+        f"QLabel#appNote {{ color: {t.TEXT}; }}"
         f"QLabel#appOn {{ color: {t.ACCENT}; font-weight: 600; }}"
         f"QFrame#appLine {{ background: {t.SECTION_EDGE}; border: none; max-height: 1px; min-height: 1px; }}"
         f"QFrame#appRow {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE}; border-radius: 10px; }}"
@@ -69,8 +68,8 @@ def page_style() -> str:
         f"QLabel#pairCode {{ color: {t.TEXT_BRIGHT}; {t.MONO_CSS} font-size: 26px; font-weight: 700;"
         f" letter-spacing: 4px; }}"
         f"QLabel#pairTitle {{ color: {t.TEXT_BRIGHT}; font-weight: 600; }}"
-        f"QLabel#pairNote {{ color: {t.LABEL}; }}"
-        f"QLabel#formName {{ color: {t.LABEL}; }}"
+        f"QLabel#pairNote {{ color: {t.TEXT}; }}"
+        f"QLabel#formName {{ color: {t.TEXT_BRIGHT}; }}"
     )
 
 
@@ -272,12 +271,12 @@ class ConnectionsPage(QWidget):
 
         self.port = QSpinBox()
         self.port.setRange(1024, 65535)
-        self.port.setFixedSize(PORT_W, FIELD_H)
+        self.port.setFixedHeight(FIELD_H)
         self.port.setValue(s["port"])
         self.password = QLineEdit(s["password"])
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.password.setCursorPosition(0)  # a long one starts at its start, not scrolled to its end
-        self.password.setFixedSize(PASSWORD_W, FIELD_H)
+        self.password.setFixedHeight(FIELD_H)
         self.show_password = _pill(tr("Show"))
         self.show_password.setCheckable(True)
         self.show_password.toggled.connect(self._reveal)
@@ -286,7 +285,14 @@ class ConnectionsPage(QWidget):
         self.new_password.clicked.connect(lambda: self.password.setText(new_password()))
         server_box = QLineEdit("127.0.0.1")
         server_box.setReadOnly(True)
-        server_box.setFixedSize(SERVER_W, FIELD_H)
+        server_box.setFixedHeight(FIELD_H)
+        # Each box as wide as what it holds (user 2026-12-03): the address, five numbers, the password.
+        from sprigcast.app.card import FIELD_SIDES, _metrics, snug_number
+
+        server_box.setFixedWidth(_metrics(server_box).horizontalAdvance("127.0.0.1") + FIELD_SIDES + 6)
+        snug_number(self.port, "65535", least=0)
+        self._fit_password()
+        self.password.textChanged.connect(self._fit_password)
         form = QFormLayout()  # names on the left, boxes at their own width (user 2026-12-02: not stretched)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
@@ -536,7 +542,7 @@ class ConnectionsPage(QWidget):
         devices = sorted(pairing.devices, key=lambda d: d.name.lower()) if pairing else []
         if not devices:
             none = QLabel(tr("None yet"))
-            none.setStyleSheet(theme.MUTED_STYLE)
+            none.setStyleSheet(f"color: {theme.TEXT}")
             self.device_rows.addWidget(none)
         sessions = getattr(self.server, "sessions", None) or []
         sessions = list(sessions.values()) if isinstance(sessions, dict) else list(sessions)
@@ -584,7 +590,7 @@ class ConnectionsPage(QWidget):
         _empty(self.connected_rows)
         if not apps:
             none = QLabel(tr("No apps yet"))
-            none.setStyleSheet(theme.MUTED_STYLE)
+            none.setStyleSheet(f"color: {theme.TEXT}")
             self.connected_rows.addWidget(none)
         for at, (name, note) in enumerate(apps):
             if at:
@@ -600,6 +606,15 @@ class ConnectionsPage(QWidget):
             self.server.drop_key(key)
             self._paired_count = len(self._pairing.devices)
             self._fill_devices()
+
+    def _fit_password(self, *_args) -> None:
+        """As wide as the password, shown or hidden (its dots are wider than letters), never cut short."""
+        from sprigcast.app.card import FIELD_SIDES, _metrics
+
+        metrics = _metrics(self.password)
+        text = self.password.text() or "x" * 16
+        dots = metrics.horizontalAdvance("\u25cf" * len(text))
+        self.password.setFixedWidth(max(metrics.horizontalAdvance(text), dots) + FIELD_SIDES + 8)
 
     def _reveal(self, on: bool) -> None:
         self.password.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)

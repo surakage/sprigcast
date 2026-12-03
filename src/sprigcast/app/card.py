@@ -555,3 +555,47 @@ def colour_row(menu, current: str | None, on_pick):
     action = QWidgetAction(menu)
     action.setDefaultWidget(ColourRow(list(FOLDER_COLOURS), current, on_pick, menu))
     return action
+
+
+# Settings boxes as wide as what they hold (user 2026-12-03: "shrink the boxes to fit the max amount"): the
+# field's side padding (13 px each side), its edge, and a drop-down's arrow (34 px), with a little air.
+FIELD_SIDES = 13 * 2 + 2 + 10
+ARROW_W = 34
+FIELD_WEIGHT = 600  # Settings field words are semi-bold so they read crisp (user 2026-12-03)
+
+
+def _metrics(widget):
+    """The widget's font as its words are drawn in Settings (semi-bold), measured before the style sheet lands."""
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    font = QFont(widget.font())
+    font.setWeight(QFont.Weight(FIELD_WEIGHT))
+    return QFontMetrics(font)
+
+
+def snug_combo(box: QComboBox, least: int = 90) -> int:
+    """A drop-down as wide as its longest choice, no wider; the width it got."""
+    metrics = _metrics(box)
+    longest = max((metrics.horizontalAdvance(box.itemText(i)) for i in range(box.count())), default=0)
+    width = max(least, longest + FIELD_SIDES + ARROW_W)
+    box.setFixedWidth(width)
+    return width
+
+
+def snug_number(box, widest: str, least: int = 70) -> int:
+    """A number box as wide as its widest value ("99000 kbps"): its left padding, the room its little arrows keep
+    on the right (24 px) and its edge."""
+    width = max(least, _metrics(box).horizontalAdvance(widest) + 13 + 24 + 2 + 8)  # left pad, arrows' room
+    box.setFixedWidth(width)
+    return width
+
+
+def snug_text(field, least: int = 160, most: int = 380) -> None:
+    """A text field (a folder) as wide as what's in it, between least and most; it follows as the text changes."""
+
+    def fit(*_):
+        want = _metrics(field).horizontalAdvance(field.text()) + FIELD_SIDES + 6
+        field.setFixedWidth(max(least, min(most, want)))
+
+    field.textChanged.connect(fit)
+    fit()

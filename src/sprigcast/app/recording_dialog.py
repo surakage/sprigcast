@@ -72,9 +72,13 @@ class RecordingPage(QWidget):
         self.folder = QLineEdit(settings.folder or default_folder)
         browse = QPushButton(tt("Browse…"))
         browse.clicked.connect(self._browse)
+        from sprigcast.app.card import snug_combo, snug_number, snug_text
+
+        snug_text(self.folder)  # as long as the folder's name, not the card
         row = QHBoxLayout()
-        row.addWidget(self.folder, 1)
+        row.addWidget(self.folder)
         row.addWidget(browse)
+        row.addStretch(1)
         form.addRow(tt("Folder"), row)
 
 
@@ -123,24 +127,24 @@ class RecordingPage(QWidget):
             self.canvas_boxes[canvas.id] = box
             form.addRow((tt("Record") if i == 0 else ""), box)
         self.size = QComboBox()
-        self.size.setFixedWidth(220)
         for short, label in SIZE_LABELS.items():
             self.size.addItem(tr(label), short)
         if self.size.findData(settings.short_side) < 0:
             self.size.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)
         self.size.setCurrentIndex(self.size.findData(settings.short_side))
+        snug_combo(self.size)
         form.addRow(tt("Size"), self.size)
         self.bitrate = QSpinBox()
-        self.bitrate.setRange(1000, 100000)
+        self.bitrate.setRange(1000, 99000)  # five numbers at most (user 2026-12-03)
         self.bitrate.setSingleStep(1000)
         self.bitrate.setSuffix(" kbps")
         self.bitrate.setValue(settings.bitrate_kbps)
-        self.bitrate.setFixedWidth(150)
+        snug_number(self.bitrate, "99000 kbps")
         self.bitrate.setToolTip(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
         form.addRow(tt("Video bitrate"), self.bitrate)
         hint = QLabel(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
         hint.setObjectName("recordHint")
-        hint.setStyleSheet(f"color: {theme.LABEL if theme.mode_in_use == 'light' else theme.MUTED}")
+        hint.setStyleSheet(f"color: {theme.TEXT}")  # crisp in both looks (user 2026-12-03: never faded)
         hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
         form.addRow("", hint)
 

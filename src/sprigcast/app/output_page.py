@@ -60,7 +60,7 @@ CLIP_LENGTHS = (15, 30, 45, 60)
 def _hint(text: str) -> QLabel:
     label = QLabel(tr(text))
     label.setWordWrap(True)
-    label.setStyleSheet(f"color: {theme.MUTED}")
+    label.setStyleSheet(f"color: {theme.TEXT}")  # crisp, not faded, in both looks (user 2026-12-03)
     return label
 
 
@@ -464,7 +464,9 @@ class SpaceBox(QGroupBox):
         box.setPrefix("Keep the last ")
         box.setSuffix(f" {what}")
         box.setValue(max(0, value))
-        box.setFixedWidth(260)
+        from sprigcast.app.card import snug_number
+
+        snug_number(box, f"Keep the last 10000 {what}")  # its longest reading, no wider (user 2026-12-03)
         return box
 
     def folder(self):
@@ -869,7 +871,9 @@ class RecordingTabs(QWidget):
                                (rec.split_minutes, rec.split_gb))
             here = self.split.count() - 1
         self.split.setCurrentIndex(here)
-        self.split.setFixedWidth(220)
+        from sprigcast.app.card import snug_combo
+
+        snug_combo(self.split)  # as long as its longest choice (user 2026-12-03)
         self.split.setToolTip(tr("A new file starts with nothing lost between them.\n"
                               "Drives formatted FAT32 can't hold a file over 4 GB."))
         split_row.addWidget(self.split)
@@ -996,7 +1000,9 @@ class RecordingTabs(QWidget):
             self.clips_idle.addItem(tr(label), minutes)
         idle = collection.recording.clips_idle_minutes
         self.clips_idle.setCurrentIndex(max(0, self.clips_idle.findData(idle if idle in (0, 5, 15, 30) else 15)))
-        self.clips_idle.setFixedWidth(190)
+        from sprigcast.app.card import snug_combo
+
+        snug_combo(self.clips_idle)
         self.clips_idle.setToolTip(tr("While nothing is streamed or recorded and no clip is saved, clips pause to\n"
                                    "save memory and the graphics card. They come back when you go live or record."))
         for name, widget in (("Length", lengths), ("Shapes", shapes), ("Ready when SprigCast opens", self.clips_on_start),

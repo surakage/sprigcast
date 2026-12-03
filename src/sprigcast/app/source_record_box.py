@@ -31,7 +31,7 @@ class SourceRecordBox(QGroupBox):
         self.on.setChecked(settings.source_record)
         box.addWidget(self.on)
         hint = QLabel(tr("Leave out"))
-        hint.setStyleSheet(f"color: {theme.MUTED}")
+        hint.setStyleSheet(f"color: {theme.TEXT}")
         box.addWidget(hint)
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
