@@ -1828,7 +1828,7 @@ class MainWindow(QMainWindow):
                     keeps.setToolTip(tr("Draw the Overlay on top of this {SHOW}", SHOW=SHOW))
                     keeps.triggered.connect(lambda on, sid=scene.id: self._keep_overlay(sid, on))
                 if scene.canvas != self.collection.canvases[0].id:
-                    link = menu.addMenu(icons.icon("link"), tr("Switch together with"))
+                    link = menu.addMenu(icons.icon("link"), tr("Link With"))
                     self._fill_link_menu(link)
             else:
                 part = self.collection.main_part(scene)
@@ -3525,7 +3525,7 @@ class MainWindow(QMainWindow):
             menu.addAction(tt("Select a {build_canvas} {SHOW} first", build_canvas=self.build_canvas, SHOW=SHOW)).setEnabled(False)
             return
         others = [s for s in self.collection.scenes if s.kind == "show" and s.canvas != scene.canvas]
-        none = menu.addAction(tt("Not linked"))
+        none = menu.addAction(tt("Not Linked"))
         none.setCheckable(True)
         none.setChecked(scene.linked_to is None)
         none.triggered.connect(lambda: self._link_scene(scene.id, None))
@@ -5563,7 +5563,7 @@ class MainWindow(QMainWindow):
             link_options = ["(not linked)"] + [s.name for s in shows]
             # Suggest the main-canvas bloom with the same name, if there is one.
             guess = next((i + 1 for i, s in enumerate(shows) if s.name.lower() == name.strip().lower()), 0)
-            at = popups.ask_choice(self, title, "Switch together with", link_options, guess, "Add")
+            at = popups.ask_choice(self, title, "Link With", link_options, guess, "Add")
             if at is None:
                 return
             linked = shows[at - 1].id if at else None

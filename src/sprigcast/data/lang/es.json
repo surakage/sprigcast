@@ -2985,5 +2985,7 @@
  "Spacing": "Espaciado",
  "Snug": "Compacto",
  "Normal": "Normal",
- "Roomy": "Amplio"
+ "Roomy": "Amplio",
+ "Link With": "Vincular con",
+ "Not Linked": "Sin vincular"
 }
