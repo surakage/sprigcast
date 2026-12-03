@@ -125,8 +125,8 @@ def test_hotkeys_and_plugins_open_their_own_windows(window, monkeypatch):
     window._open_settings("Hotkeys")
     window._open_settings("Plugins")
     assert opened == ["hotkeys", "plugins"]
-    tools = next(m for m in window.menuBar().findChildren(type(window.menuBar().addMenu("x")))
-                 if m.title() == "&Tools")
+    tools = window._tools_menu
+    assert tools.title() == "&Tools"
     assert {"Hotkeys…", "Plugin Store…"} <= {a.text() for a in tools.actions()}
 
 
