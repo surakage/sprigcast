@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -82,6 +83,34 @@ def open_windows_holding_garden() -> list[str]:
 
 SHELF_HOTKEYS = ("garden:", "path:")  # hotkeys that switch gardens and paths
 WORDS = {"garden": (COLLECTION, COLLECTIONS), "path": (PROFILE, PROFILES)}
+
+
+HERB_SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g stroke-linecap="round" stroke-linejoin="round">'
+    b'<path d="M12 21.5c0-5-1-9 0-14" fill="none" stroke="#2f8f4a" stroke-width="1.8"/>'
+    b'<path d="M12 12.5c2-4.4 5.2-6.6 9-7-1 4-4.7 6.5-9 7z" fill="#58c26c" stroke="#2f8f4a" stroke-width="1.1"/>'
+    b'<path d="M11.7 16.5c-2.1-3.9-5.1-5.5-8.7-5.5 1.3 3.5 4.7 5.5 8.7 5.5z" fill="#3fa85a" stroke="#2f8f4a"'
+    b' stroke-width="1.1"/>'
+    b'<path d="M12 8.2c-.9-2.3-.4-4.300 1.200-6 1.300 2 1.100 4.200-1.200 6z" fill="#7ad68a" stroke="#2f8f4a" stroke-width="1.1"/>'
+    b'</g></svg>')
+
+
+def herb_icon(size: int = 18) -> QIcon:
+    """The garden chip's sprig as the V1 mockup shows it: filled green leaves, its own colours in every theme."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainter, QPixmap
+    from PySide6.QtSvg import QSvgRenderer
+    made = QIcon()
+    for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
+        pix = QPixmap(round(size * ratio), round(size * ratio))
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        QSvgRenderer(HERB_SVG).render(p, QRectF(0, 0, pix.width(), pix.height()))
+        p.end()
+        pix.setDevicePixelRatio(ratio)
+        made.addPixmap(pix)
+    return made
 
 
 class GardenControl:
@@ -364,12 +393,17 @@ class GardenControl:
 
         chip = QToolButton()
         chip.setObjectName("shelfChip")
-        chip.setIcon(icons.icon("leaf", theme.ACCENT, 16))
+        chip.setIcon(herb_icon(18))  # the mockup's little green sprig, the same in Dark and Light
         chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         chip.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        chip.setStyleSheet(
-            theme.button_style(18, "7px 16px", "QToolButton#shelfChip", extra="font-weight: 500;"))
+        roomy = (theme.button_style(18, "7px 30px 7px 14px", "QToolButton#shelfChip", extra="font-weight: 600;")
+                 + theme.combo_arrow_rule("QToolButton#shelfChip").replace(
+                     "::down-arrow {", "::menu-indicator { subcontrol-origin: padding;"
+                     " subcontrol-position: right center; right: 4px;"))
+        # The sprig alone on the tightest header: no chevron, the old padding, so nothing grows at 1024 wide.
+        self._chip_styles = (roomy, theme.button_style(18, "7px 16px", "QToolButton#shelfChip"))
+        chip.setStyleSheet(roomy)
         menu = QMenu(chip)
         menu.aboutToShow.connect(lambda: self._fill_chip(menu))
         chip.setMenu(menu)
@@ -383,6 +417,9 @@ class GardenControl:
             garden, path = self.shelf.garden().name, self.shelf.path().name
             brief = getattr(self, "chip_brief", 0)  # a tight header: the garden alone (1), then the leaf alone (2)
             chip.setText("" if brief >= 2 else (garden if brief else f"{garden}  ·  {path}").replace("&", "&&"))
+            style = self._chip_styles[1 if brief >= 2 else 0]
+            if chip.styleSheet() != style:
+                chip.setStyleSheet(style)
             chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if brief >= 2
                                     else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             chip.setToolTip(tr("{value}: {garden}\n{value2}: {path}", value=cap(COLLECTION), garden=garden, value2=cap(PROFILE), path=path))
