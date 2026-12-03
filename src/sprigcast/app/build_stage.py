@@ -25,6 +25,7 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QPixmap,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -241,7 +242,35 @@ def _mix(top: str | QColor, under: str, amount: float) -> QColor:
                   round(a.blue() * amount + b.blue() * (1 - amount)))
 
 
+_KIND_ICONS: dict[tuple, QPixmap] = {}  # each icon drawn once per look and size, then one drawPixmap a paint
+KIND_ICONS_KEPT = 256
+
+
 def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None, selected: bool = False,
+                    sprig: bool = False) -> None:
+    """The kind icon from a small picture kept for its kind, colour, pick, size and screen sharpness: drawing it
+    line by line was some twenty calls into Qt for every row at every paint, each waiting for Python's lock while
+    live. A list repainting under a right-click menu froze the window 0.4-1.1 s on the 2018 MacBook Pro (Dew,
+    build 38, SC-6L7MSM)."""
+    ratio = max(1.0, p.device().devicePixelRatioF()) if p.device() is not None else 1.0
+    w, h = r.width(), r.height()
+    key = (kind, colour, selected, sprig, round(w * 4), round(h * 4), ratio, theme.PANEL, theme.SELECT_BG,
+           theme.mode_in_use)
+    pix = _KIND_ICONS.get(key)
+    if pix is None:
+        pix = QPixmap(max(1, round(w * ratio)), max(1, round(h * ratio)))
+        pix.setDevicePixelRatio(ratio)
+        pix.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pix)
+        _draw_kind_icon(painter, QRectF(0, 0, w, h), kind, colour, selected, sprig)
+        painter.end()
+        if len(_KIND_ICONS) >= KIND_ICONS_KEPT:
+            _KIND_ICONS.pop(next(iter(_KIND_ICONS)))
+        _KIND_ICONS[key] = pix
+    p.drawPixmap(r.topLeft(), pix)
+
+
+def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None, selected: bool = False,
                     sprig: bool = False) -> None:
     """A small drawn icon on a soft colour chip saying what a source is: screen, window, game, camera,
     picture... Each kind has its own icon and colour, so you can tell them apart whatever they're named.
