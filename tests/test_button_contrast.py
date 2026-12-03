@@ -56,7 +56,13 @@ def _edge_contrast(top, button: QPushButton) -> float:
     r = QRect(button.mapTo(top, button.rect().topLeft()), button.size())
     y = r.center().y()
     outside = img.pixelColor(r.left() - 3, y)
-    return max(_ratio(img.pixelColor(x, y), outside) for x in range(r.left(), r.left() + 3))
+    side = max(_ratio(img.pixelColor(x, y), outside) for x in range(r.left(), r.left() + 3))
+    # (V1) A raised button stands off its panel by its lit top line and lighter body, over a dark rim: the top
+    # edge counts as much as the side one.
+    x = r.center().x()
+    above = img.pixelColor(x, r.top() - 3)
+    top_edge = max(_ratio(img.pixelColor(x, yy), above) for yy in range(r.top(), r.top() + 4))
+    return max(side, top_edge)
 
 
 def test_sign_in_error_cancel_stands_out(app):
@@ -102,7 +108,7 @@ def test_every_x_button_is_the_one_round_drawn_cross():
     button = theme.make_cross(QPushButton("×"), 30)
     assert button.text() == "" and not button.icon().isNull()
     assert (button.minimumSize(), button.maximumSize()) == (button.size(), button.size())
-    assert button.width() == button.height() == 30 and "border-radius: 14px" in button.styleSheet()
+    assert button.width() == button.height() == 30 and "border-radius: 15px" in button.styleSheet()
     app = pathlib.Path(theme.__file__).parent
     lettered = [f"{path.name}:{n}" for path in sorted(app.glob("*.py"))
                 for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)

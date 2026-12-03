@@ -399,7 +399,7 @@ class GardenControl:
                      "::down-arrow {", "::menu-indicator { subcontrol-origin: padding;"
                      " subcontrol-position: right center; right: 4px;"))
         # The sprig alone on the tightest header: no chevron, the old padding, so nothing grows at 1024 wide.
-        self._chip_styles = (roomy, theme.button_style(18, "7px 16px", "QToolButton#shelfChip"))
+        self._chip_styles = (roomy, theme.button_style(18, "7px 11px", "QToolButton#shelfChip"))
         chip.setStyleSheet(roomy)
         menu = QMenu(chip)
         menu.aboutToShow.connect(lambda: self._fill_chip(menu))
