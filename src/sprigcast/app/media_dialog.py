@@ -69,23 +69,43 @@ def _name(text: str) -> QLabel:
 class Choice(QWidget):
     """A row of chips; one is picked. value() gives the picked one's value."""
 
-    def __init__(self, options, current, parent: QWidget | None = None, style: str = CHIP):
+    def __init__(self, options, current, parent: QWidget | None = None, style: str = CHIP, pill: bool = False,
+                 stretch: bool = True):
+        """pill: the V1 look (mockup 14), the picks in one rounded field, the picked one lit; stretch=False
+        keeps it as wide as its words."""
         super().__init__(parent)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
+        if pill:
+            from sprigcast.app.segmented import room_for_bold, segmented_style
+
+            self.setObjectName("segmented")
+            self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            self.setStyleSheet(segmented_style().replace("QFrame#segmented", "#segmented"))
+            row.setContentsMargins(3, 3, 3, 3)
+            row.setSpacing(2)
         self.group = QButtonGroup(self)
         self.values: list[Any] = []
         for value, text in options:
             chip = QPushButton(tt(text))
             chip.setCheckable(True)
-            chip.setStyleSheet(style)
+            chip.setAutoDefault(False)
+            if not pill:
+                chip.setStyleSheet(style)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
-            chip.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)  # share the width evenly
-            chip.setMinimumWidth(chip.sizeHint().width())
+            if stretch:
+                chip.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)  # share the width evenly
+                chip.setMinimumWidth(chip.sizeHint().width())
+            else:
+                chip.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            if pill:
+                room_for_bold(chip)
             self.group.addButton(chip, len(self.values))
             self.values.append(value)
-            row.addWidget(chip, 1)
+            row.addWidget(chip, 1 if stretch else 0)
+        if not stretch:
+            self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.set_value(current)
 
     def set_value(self, value) -> None:
