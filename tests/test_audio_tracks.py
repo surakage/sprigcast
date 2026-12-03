@@ -421,7 +421,7 @@ def test_a_tabs_further_cards_can_be_made_a_tick_apart_in_their_places():
     waiting[1]()  # the last card first
     waiting[0]()
     titles = [card.title() for card in page.device_cards.cards]  # two columns: Devices | Monitoring, ...
-    assert titles[0] == "Devices" and titles[1] == "Monitoring" and titles[-1] == "Talk Key"
+    assert titles[0] == "Devices" and titles[1] == "Monitoring" and titles[-1] == "Hotkey"
     assert hasattr(page, "listen_through") and not page._parts_waiting
     waiting[0]()  # once only
     assert len(page.device_cards.cards) == len(titles)

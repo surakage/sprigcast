@@ -640,7 +640,7 @@ class AudioPage(QWidget):
         own = [s for s in c.sources if s.kind in AUDIO_DEVICE_KINDS and s.id not in global_ids]
         self._own_card = None
         if own:  # a card of its own, under Devices (mockup 30)
-            self._own_card = QGroupBox(tt("Your Devices"))
+            self._own_card = QGroupBox(tt("Extra Audio"))
             own_form = QFormLayout(self._own_card)
             own_form.setContentsMargins(0, 0, 0, 0)
             own_form.setHorizontalSpacing(18)
@@ -688,7 +688,7 @@ class AudioPage(QWidget):
         from PySide6.QtWidgets import QKeySequenceEdit
 
         audio = self.collection.audio
-        group = QGroupBox(tt("Talk Key"))
+        group = QGroupBox(tt("Hotkey"))
         form = QFormLayout(group)
         form.setContentsMargins(0, 0, 0, 0)
         form.setHorizontalSpacing(18)
