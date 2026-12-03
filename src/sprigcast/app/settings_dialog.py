@@ -58,6 +58,8 @@ LOOKS_ACROSS = 3  # ready-made looks a row
 PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
 
 LABELS = {
+    "youtube": "YouTube",
+    "tiktok": "TikTok",
     "done_text": "End Message",
     "restart_on_show": "Auto Restart",
     "vine": "Progress Bar",
@@ -159,6 +161,7 @@ COLOR_PILL_STYLE = (
     "#colorPill QLineEdit { background: transparent; border: none; padding: 0; min-height: 0;"
     f" color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 700; }}"
 )
+COUNTDOWN_KINDS = ("countdown", "countdown_timer")  # Snap's "seconds" is a short wait, not a time to count down
 CLOCK_KINDS = ("countdown", "countdown_timer", "local_time", "stream_timer", "ad_break")
 
 
@@ -233,6 +236,8 @@ def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
     bold.setWeight(QFont.Weight.Bold)
     widest = max(QFontMetrics(bold).horizontalAdvance(text) for text in (*samples, "0000"))
     box.setStyleSheet(NUMBER_ANY)
+    box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+    box.setPrefix(LEAN)  # (user 2026-12-03) dead centre: Qt draws a spin box's text a little left
     box.setFixedSize(max(72, widest + 30), 36)
     box.setAlignment(Qt.AlignmentFlag.AlignCenter)
     return box
@@ -300,6 +305,7 @@ class SettingsDialog(CardDialog):
         self.add_close(*_mark(cls))
         self.setStyleSheet(FORM_STYLE)
         self.collection = collection
+        self.kind = str(getattr(cls, "kind", "") or "")
         self.ranges: dict[str, tuple] = dict(getattr(cls, "ranges", None) or {})
         self.looks: dict[str, dict] = dict(getattr(cls, "looks", None) or {})
         self._kept = {k: v for k, v in settings.items() if k not in defaults}  # what the form doesn't show
@@ -605,7 +611,7 @@ class SettingsDialog(CardDialog):
         return rows
 
     def _field(self, key: str, default: Any, value: Any) -> QWidget:
-        if key == "seconds" and isinstance(default, float):  # (mockup 54) the countdown's time as H : M : S
+        if key == "seconds" and isinstance(default, float) and self.kind in COUNTDOWN_KINDS:  # (mockup 54) H : M : S
             box = TimeBoxes(value)
             self.fields[key] = box
             return box
@@ -704,6 +710,7 @@ class SettingsDialog(CardDialog):
             return edit
         edit = QLineEdit(str(value))
         edit.setStyleSheet(FIELD_STYLE)  # (user 2026-12-03) the mockup's dark field, bright bold words
+        edit.setCursorPosition(0)  # a long line shows its start, not its end
         if key in self.placeholders:
             edit.setPlaceholderText(tr(self.placeholders[key]))
         self.fields[key] = edit
