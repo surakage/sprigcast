@@ -1767,7 +1767,10 @@ def card_shadow(w: int, h: int, ratio: float, colour: str) -> tuple:
     return found
 
 
-BIG_CARD = 700 * 450  # a card this big (Filters, Hotkeys, Plugin store) paints its shadow's edges straight on
+# A card this big paints its shadow's edges straight on rather than putting a whole picture together for its size.
+# Was 700 x 450: the Transitions pop-up (under that, and growing page by page) put a new whole picture together for
+# each size and froze 412 ms on the 2018 MacBook Pro (Dew, build 38, SC-6L7MSM).
+BIG_CARD = 360 * 300
 
 
 def paint_card_shadow(window, card) -> None:
