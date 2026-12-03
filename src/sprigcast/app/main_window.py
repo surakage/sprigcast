@@ -3109,6 +3109,10 @@ class MainWindow(QMainWindow):
             action.setVisible(mode == "build")
         for action in getattr(self, "_live_only", []):
             action.setVisible(mode == "live")
+        # The header has other parts now: fit it again (only a resize did, so Live's header kept Build's fit and
+        # ran past a 944 window's edge when no resize followed the switch). Again once the parts have their sizes.
+        self._fit_header()
+        QTimer.singleShot(0, self, self._fit_header)
 
     def _zoom_moved(self) -> None:
         control = getattr(self, "zoom_control", None)
