@@ -6239,7 +6239,7 @@ class MainWindow(QMainWindow):
 
         monitors = list_monitors()
         if not monitors:
-            msgbox.information(self, tr("SprigCast"), tr("Display capture is only available on Windows."))
+            msgbox.information(self, tr("SprigCast"), tr("SprigCast found no screens to capture."))
             return None
         grab = self._draft_grab("display_capture")
         dialog = DisplayCaptureDialog(settings, monitors, self, grab=grab)
@@ -6260,7 +6260,7 @@ class MainWindow(QMainWindow):
 
         windows = list_windows()
         if not windows and not settings.get("title"):
-            msgbox.information(self, tr("SprigCast"), tr("Window capture is only available on Windows."))
+            msgbox.information(self, tr("SprigCast"), tr("SprigCast found no windows to capture."))
             return None
         grab = self._draft_grab("window_capture")
         dialog = WindowCaptureDialog(settings, windows, has_sound, self, list_windows=list_windows,

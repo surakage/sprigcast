@@ -119,17 +119,19 @@ def warm() -> None:
     _refresh_later(False)
 
 
-def listing(include_own: bool = False, fresh: bool = False) -> dict:
+def listing(include_own: bool = False, fresh: bool = False, windows: bool = False) -> dict:
     """{"displays": [...], "windows": [...]} from the helper, kept LIST_TTL_S. Empty lists when it can't list.
 
     On the UI thread a held listing comes back at once, however old, and a new one is made on a worker: the
-    helper's listing held the Display capture card 0.5-1.1 s on the Mac (build 32, row 189)."""
+    helper's listing held the Display capture card 0.5-1.1 s on the Mac (build 32, row 189). windows: the caller
+    needs the windows, so a held listing without any isn't reused (Window capture said "no windows" on the Mac
+    from one, build 34, row 210)."""
     helper = helper_path()
     if helper is None:
         return {"displays": [], "windows": []}
     if not fresh and _on_ui_thread():
         kept = _listed.get(include_own)
-        if kept is not None and kept[1].get("displays"):
+        if kept is not None and kept[1].get("displays") and (kept[1].get("windows") or not windows):
             if time.monotonic() - kept[0] >= LIST_TTL_S:
                 _refresh_later(include_own)
             return kept[1]
@@ -150,6 +152,9 @@ def listing(include_own: bool = False, fresh: bool = False) -> dict:
                           f"listing failed ({done.returncode}): {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             _say_once(f"listing failed: {exc}")
+        if not got["windows"]:  # what was looked for and found, so a picker that says "none" can be traced
+            _say_once(f"the helper listed {len(got['displays'])} screen(s) and no windows "
+                      f"({'with' if include_own else 'without'} SprigCast's own; screen recording allowed: {_allowed()})")
         _listed[include_own] = (time.monotonic(), got)
         return got
 
@@ -166,7 +171,7 @@ def list_windows(include_own: bool = False) -> list[WindowInfo]:
     """Windows on screen with a title; process is the app's bundle id (stays the same when its title changes)."""
     return [WindowInfo(hwnd=int(w["id"]), title=str(w.get("title") or ""), process=str(w.get("bundle") or w.get("app") or ""),
                        app=str(w.get("app") or ""), pid=int(w.get("pid") or 0))
-            for w in listing(include_own)["windows"]]
+            for w in listing(include_own, windows=True)["windows"]]
 
 
 def display_id(index: int) -> int | None:
