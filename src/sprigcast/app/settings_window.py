@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QBoxLayout,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -515,7 +516,22 @@ class CardColumns(QWidget):
             inside.addRow(spacer)
         self.cards.append(card)
         card.setProperty("wideCard", wide)
+        card.installEventFilter(self)  # shown or hidden later (Expert rows, a Twitch-only card): laid out again
         self._lay_out(self._wanted(self.width()) if self.isVisible() else self.count, force=True)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        from PySide6.QtCore import QEvent
+
+        if event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent) and not self._relaying:
+            self._relaying = True
+            QTimer.singleShot(0, self, self._relay)
+        return False
+
+    _relaying = False
+
+    def _relay(self) -> None:
+        self._relaying = False
+        self._lay_out(self.count, force=True)
 
     def _wanted(self, width: int) -> int:
         need = max([self.MIN_COLUMN] + [card.minimumSizeHint().width() for card in self.cards if not _put_away(card)])
@@ -545,10 +561,27 @@ class CardColumns(QWidget):
                 row, column = row + 1, 0
         row += 1 if column else 0
         for at, card in enumerate(c for c in self.cards if _put_away(c)):  # kept in the page, out of sight
-            self.grid.addWidget(card, row + at, 0)
+            self.grid.addWidget(card, row + at, 0, 1, count if card.property("wideCard") else 1)
         for column in range(self.MOST):
             self.grid.setColumnStretch(column, 1 if column < count else 0)
         self.grid.setRowStretch(self.grid.rowCount(), 1)
+
+
+class _FitCombo(QComboBox):
+    """A combo exactly as wide as its longest choice, plus room for the arrow (Settings → Language)."""
+
+    def _fit(self) -> QSize:
+        self.ensurePolished()
+        metrics = self.fontMetrics()
+        widest = max((metrics.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0)
+        hint = super().sizeHint()
+        return QSize(widest + 56, hint.height())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        return self._fit()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        return self._fit()
 
 
 class _Picks(Segmented):
@@ -567,6 +600,7 @@ class _Picks(Segmented):
             self.set_value(keys[index])
 
 
+PLACE_ROW_HEIGHT = 66  # Stream → Places: the row of place cards along the top
 THEME_TILES_ACROSS = 3  # theme tiles a row: the Theme card is half the page (two columns)
 SECTION_TITLE_PX = 17  # card titles: bold, no leaf (V1 mockup 26)
 SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
@@ -1376,13 +1410,13 @@ class SettingsWindow(QDialog):
         form.addRow(tt("Colors"), self.color_preset)
         from sprigcast.core import lang
 
-        self.language = QComboBox()
+        self.language = _FitCombo()
         self.language.setObjectName("languagePick")
+        self.language.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         for code, name in lang.LANGUAGES.items():  # each by its own name, so anyone finds theirs
             self.language.addItem(name, code)
         saved = str(QSettings().value(lang.KEY, lang.chosen()) or lang.ENGLISH)
         self.language.setCurrentIndex(max(0, self.language.findData(saved)))
-        self.language.setMinimumWidth(220)
         language_row = QHBoxLayout()
         language_row.addWidget(self.language)
         language_row.addStretch(1)
@@ -1523,6 +1557,191 @@ class SettingsWindow(QDialog):
         form.addRow(tt("Outside canvas"), self.show_overflow)
         return card
 
+    def _v1_stream_places(self) -> None:
+        """Stream → Places as V1 mockup 28 (user's Settings layout, 2026-12-02): the places as a row of cards
+        along the top with the add tile; the picked place's logo, name and a ▾ for its service, Active, Test only
+        and a red Remove; Connection, Picture and Enhanced Broadcasting in two columns of same-height cards. The
+        rows, rules and saving are StreamPage's own (and the place pop-up's)."""
+        import shiboken6
+
+        page = self.__dict__.get("stream_page")
+        if page is None or not shiboken6.isValid(page) or getattr(page, "_v1", False):
+            return
+        page.finish()
+        page._v1 = True
+        from sprigcast.app import icons
+
+        # The places along the top
+        root = page.layout()
+        left = root.itemAt(0).layout()
+        for i in range(root.count()):
+            item = root.itemAt(i)
+            if item.widget() is not None and item.widget().objectName() == "streamDivider":
+                item.widget().hide()
+        scroll = next(root.itemAt(i).widget() for i in range(root.count())
+                      if root.itemAt(i).widget() is not None and root.itemAt(i).widget().objectName() == "streamScroll")
+        root.removeWidget(scroll)
+        while left.count():
+            item = left.takeAt(0)
+            if item.widget() is not None and item.widget().objectName() == "streamListTitle":
+                item.widget().hide()
+        root.removeItem(left)
+        while root.count():
+            root.takeAt(0)
+        holder = QWidget()
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(14)
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        places = page.list
+        places.setFlow(QListWidget.Flow.LeftToRight)
+        places.setWrapping(False)
+        places.setMinimumWidth(0)
+        places.setMaximumWidth(16777215)
+        places.setSpacing(4)
+        places.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        places.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        places.setSizeAdjustPolicy(QListWidget.SizeAdjustPolicy.AdjustIgnored)
+        def fit_row() -> None:  # as wide as its cards, so the add tile sits just after the last one
+            QTimer.singleShot(0, places, lambda: places.setFixedWidth(min(
+                sum(places.visualItemRect(places.item(i)).width() + 2 * places.spacing()
+                    for i in range(places.count())) + 6, max(200, holder.width() - 60))))
+
+        page._fit_list = fit_row  # (it fitted the list's height to a column of cards)
+        places.setMaximumHeight(16777215)
+        places.setFixedHeight(PLACE_ROW_HEIGHT)
+        places.setStyleSheet("#placeCards::item { margin-bottom: 0px; margin-right: 6px; min-width: 150px; }")
+        top.addWidget(places)
+        page.add_button.setText("")
+        page.add_button.setObjectName("")
+        page.add_button.setIcon(icons.tile_icon("add", size=30))
+        page.add_button.setIconSize(QSize(30, 30))
+        page.add_button.setFixedSize(34, 34)
+        page.add_button.setStyleSheet(theme.BARE_ICON_STYLE)
+        page.add_button.setToolTip(tr("Add place"))
+        page.add_button.setAccessibleName(tr("Add place"))
+        top.addWidget(page.add_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addStretch(1)
+        column.addLayout(top)
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {theme.EDGE};")
+        column.addWidget(line)
+        column.addWidget(scroll, 1)
+        root.addWidget(holder, 1)
+        fit_row()
+
+        # The picked place's heading: logo, name ▾ (its service), Active, Test only … Remove
+        form = page.form_widget
+        groups = form.layout()
+        hero = groups.itemAt(0).layout()
+        hero.setStretchFactor(page.hero, 0)
+        pick = QPushButton("")
+        pick.setIcon(icons.icon("chevron-down", theme.MUTED, 16))
+        pick.setFixedSize(26, 26)
+        pick.setCursor(Qt.CursorShape.PointingHandCursor)
+        pick.setToolTip(tr("Service"))
+        pick.setAccessibleName(tr("Service"))
+        pick.setStyleSheet("QPushButton { background: transparent; border: none; padding: 0; }")
+        pick.clicked.connect(lambda: self._service_menu(pick))
+        self.service_pick = pick
+        hero.insertWidget(hero.indexOf(page.hero) + 1, pick)
+        hero.insertSpacing(hero.indexOf(pick) + 1, 18)
+        for label in (page.enabled_label, page.bandwidth_label):
+            label.setWordWrap(False)
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+        hero.addStretch(1)
+        foot = next(groups.itemAt(i).layout() for i in range(groups.count()) if groups.itemAt(i).layout() is not None
+                    and groups.itemAt(i).layout().indexOf(page.remove_button) >= 0)
+        foot.removeWidget(page.remove_button)
+        page.remove_button.setStyleSheet(theme.REMOVE_PILL)
+        hero.addWidget(page.remove_button)
+        font = page.hero.font()
+        font.setPixelSize(22)
+        font.setWeight(font.Weight.Black)
+        page.hero.setFont(font)
+
+        # The cards: titles without the leaf, labels on the left, no helper lines (their words become tooltips)
+        for leaf in form.findChildren(QLabel, "streamLeaf"):
+            leaf.setParent(page._spare)
+        cards = (page._connection, page.video_box, page.enhanced_box)
+        for card in cards:
+            head = card.layout().itemAt(0).layout()
+            head.setContentsMargins(20, 16, 20, 0)
+            for i in range(head.count()):
+                title = head.itemAt(i).widget()
+                if isinstance(title, QLabel) and title.text():
+                    font = title.font()
+                    font.setPixelSize(SECTION_TITLE_PX)
+                    font.setWeight(font.Weight.ExtraBold)
+                    title.setFont(font)
+                    title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+        for layout in form.findChildren(QFormLayout):
+            layout.setContentsMargins(20, 0, 20, 0)
+            layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        for label in form.findChildren(QLabel, "streamLabel"):
+            label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT if theme.mode_in_use == 'light' else theme.LABEL};"
+                                " background: transparent;")
+        page.enhanced.setToolTip(page.enhanced_intro.text().split("<a")[0].strip())
+        page.key.setToolTip(page.key.toolTip())
+        for widget in (page.service, page.help, page.limits, page.video_note, page.enhanced_intro, page.enhanced_note):
+            for layout in form.findChildren(QFormLayout):
+                if layout.indexOf(widget) >= 0:
+                    row = layout.takeRow(widget)
+                    for item in (row.labelItem, row.fieldItem):
+                        if item is not None and item.widget() is not None:
+                            item.widget().setParent(page._spare)
+                    break
+        for combo in (page.size, page.fps):
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(8)
+        at = groups.indexOf(page._connection)
+        for card in cards:
+            groups.removeWidget(card)
+        columns = CardColumns()
+        for card in cards:
+            columns.add(card)
+        groups.insertWidget(at, columns)
+        self.stream_cards = columns
+
+    def _v1_stream_quality(self) -> None:
+        """Stream → Quality in the Settings layout (mockup 29, user 2026-12-02): Encoder and Per Place side by side,
+        Sound and Delay under them, Fine tuning (Expert) across the page; Twitch's note stays on top."""
+        quality = self.stream_quality
+        box = quality.layout()
+        cards = [quality.stream_form, quality.places_box]
+        sound_delay = [box.itemAt(i).widget() for i in range(box.count())
+                       if isinstance(box.itemAt(i).widget(), QGroupBox) and box.itemAt(i).widget() not in
+                       (quality.stream_form, quality.places_box, quality.stream_form.fine)]
+        at = box.indexOf(quality.stream_form)
+        for card in [*cards, *sound_delay, quality.stream_form.fine]:
+            box.removeWidget(card)
+        quality.places_box.setTitle(tt("Per place"))
+        columns = CardColumns()
+        for card in [*cards, *sound_delay]:
+            columns.add(card)
+        columns.add(quality.stream_form.fine, wide=True)
+        box.insertWidget(at, columns)
+        self.quality_cards = columns
+
+    def _service_menu(self, button: QPushButton) -> None:
+        """The ▾ beside a place's name: its service (Stream's Service list, the same choices)."""
+        from PySide6.QtWidgets import QMenu
+
+        page = self.stream_page
+        menu = QMenu(self)
+        theme.rounded_menus(menu)
+        for i in range(page.service.count()):
+            if not page.service.itemData(i):
+                continue  # ("Pick a service": a new place's starting line)
+            action = menu.addAction(page.service.itemIcon(i), page.service.itemText(i))
+            action.setCheckable(True)
+            action.setChecked(i == page.service.currentIndex())
+            action.triggered.connect(lambda _=False, i=i: page.service.setCurrentIndex(i))
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
     def _optimize(self) -> None:
         self.optimize_requested.emit()
         self.reject()
@@ -1531,6 +1750,7 @@ class SettingsWindow(QDialog):
         self.stream_page = StreamPage(self.collection, later=True)  # the list now, the form a part a tick
         for _part in range(StreamPage.PARTS):
             self._slice(self.stream_page.take_part)
+        self._slice(self._v1_stream_places)  # once the form is all made: laid out as mockup 28
         gardens = getattr(self.parent(), "gardens", None)
         if gardens is not None:
             self.stream_page.other_paths_ids = gardens.taken_output_ids()
@@ -1554,6 +1774,7 @@ class SettingsWindow(QDialog):
             if hasattr(self.stream_quality, "set_expert"):
                 self.stream_quality.set_expert(self._expert)
             self.stream_quality.go_to_places = lambda: self.stream_tabs.setCurrentIndex(0)
+            self._v1_stream_quality()
             self.stream_quality.show_places(self.stream_page.outputs, self.collection.canvases)
             self._show_encoder_room()
             if now:
