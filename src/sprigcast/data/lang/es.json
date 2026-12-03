@@ -2883,5 +2883,8 @@
  "Filters: {names}": "Filtros: {names}",
  "Only the sounds that play in {bloom}": "Solo los sonidos que suenan en {bloom}",
  "Add a sound": "Añadir un sonido",
- "Time 12-Hour": "Hora 12 horas"
+ "Time 12-Hour": "Hora 12 horas",
+ "Save as mood": "Guardar como Ambiente",
+ "Save as mood…": "Guardar como Ambiente…",
+ "Save these colors as a mood (a .cube LUT): the Mood filter, or any app that opens LUTs, can use it": "Guarda estos colores como Ambiente (un LUT .cube): el filtro Ambiente o cualquier app que abra LUT puede usarlo"
 }

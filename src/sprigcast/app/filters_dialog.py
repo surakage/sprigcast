@@ -1500,9 +1500,10 @@ class FiltersDialog(CardWindow):
         self.remove_button.setAccessibleName(tr("Remove the selected filter"))
         self.remove_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove_button.clicked.connect(self._remove)
-        self.save_look_button = QPushButton(tt("Save as look…"))
+        # (user 2026-12-03: named for the Mood filter that loads it)
+        self.save_look_button = QPushButton(tt("Save as mood…"))
         self.save_look_button.setStyleSheet(SMALL_BUTTON)
-        self.save_look_button.setToolTip(tr("Save these color settings as a .cube LUT you can use anywhere"))
+        self.save_look_button.setToolTip(tr("Save these colors as a mood (a .cube LUT): the Mood filter, or any app that opens LUTs, can use it"))
         self.save_look_button.clicked.connect(self._save_look)
         self.save_look_button.hide()
         self.settings_box = card = QWidget()  # the right side: picture, name, settings, buttons
@@ -1892,7 +1893,7 @@ class FiltersDialog(CardWindow):
 
             folder = looks_folder()
             folder.mkdir(parents=True, exist_ok=True)
-            path, _ = QFileDialog.getSaveFileName(self, tr("Save as look"), str(folder / f"{self.source.name} look.cube"),
+            path, _ = QFileDialog.getSaveFileName(self, tr("Save as mood"), str(folder / f"{self.source.name} mood.cube"),
                                                   tr("LUT (*.cube)"))
             if not path:
                 return None

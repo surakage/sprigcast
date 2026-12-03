@@ -2877,5 +2877,8 @@
  "Filters: {names}": "Filtres : {names}",
  "Only the sounds that play in {bloom}": "Seulement les sons qui jouent dans {bloom}",
  "Add a sound": "Ajouter un son",
- "Time 12-Hour": "Heure 12 h"
+ "Time 12-Hour": "Heure 12 h",
+ "Save as mood": "Enregistrer comme Humeur",
+ "Save as mood…": "Enregistrer comme Humeur…",
+ "Save these colors as a mood (a .cube LUT): the Mood filter, or any app that opens LUTs, can use it": "Enregistrer ces couleurs comme Humeur (un LUT .cube) : le filtre Humeur ou toute app qui ouvre les LUT peut l'utiliser"
 }
