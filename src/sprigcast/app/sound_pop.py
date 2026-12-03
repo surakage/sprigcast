@@ -17,7 +17,6 @@ from sprigcast.app import card, icons, theme
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.sound_card import GROUP_COLOURS, Sound, TunePage
-from sprigcast.app.transitions_panel import ms_box_width
 from sprigcast.core.lang import tr, tt
 
 WIDTH = 1000  # (mockup: 1220 at its scale; two cards of about 470 each)
@@ -61,18 +60,18 @@ def _row(*widgets, stretch_at: int | None = None) -> QHBoxLayout:
     return row
 
 
-def _value_width() -> int:
+def _value_width(*texts: str) -> int:
+    """A value box just wide enough for its longest value in bold, with a 10 px gap each side."""
     from PySide6.QtGui import QFont, QFontMetrics
 
     bold = QFont()
-    bold.setWeight(QFont.Weight.DemiBold)
+    bold.setWeight(QFont.Weight.Bold)
     metrics = QFontMetrics(bold)
-    return max(metrics.horizontalAdvance(tr(t)) for t in ("100% right", "100% left", "−60 dB", "Center")) + 2 * 10 + 6
+    return max(metrics.horizontalAdvance(tr(t)) for t in texts) + 2 * 10 + 4
 
 
-VALUE_W = 0  # set on first use (needs the app's font)
 VALUE_BOX = (f"background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
-             f" padding: 6px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 600;")
+             f" padding: 6px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700;")
 
 # Goes To as the mockup: an outlined pill in the picked color when on, a quiet raised one when off
 GOES_PILL = (f"QPushButton#goesPill {{ background: {theme.RAISED}; color: {theme.LABEL}; border: 1px solid transparent;"
@@ -91,8 +90,6 @@ class SoundPop(CardDialog):
                  on_apps: Callable[[str], None] | None = None):
         from sprigcast.app.between_blooms import _room
 
-        global VALUE_W
-        VALUE_W = VALUE_W or _value_width()
         super().__init__(sound.name, parent, width=min(WIDTH, _room(parent)))
         self.heading.hide()
         self.sound = sound
@@ -161,22 +158,24 @@ class SoundPop(CardDialog):
 
         # Volume: Volume and Left and Right as slider + value box; Delay box and Mono switch
         _volume, box = self._box(left, "Volume")
-        for slider, value, text in ((tune.volume, tune.volume_label, "Volume"),
-                                    (tune.balance, tune.balance_label, "Left and right")):
+        for slider, value, text, longest in ((tune.volume, tune.volume_label, "Volume", ("−60 dB", "+12 dB")),
+                                             (tune.balance, tune.balance_label, "Left and right",
+                                              ("100% right", "100% left", "Center"))):
             value.setStyleSheet(VALUE_BOX)
             value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            value.setFixedWidth(VALUE_W)  # just the longest value ("100% Right", "−60 dB") and a gap
+            value.setFixedWidth(_value_width(*longest))  # just its longest value and a gap (user 2026-12-02)
             slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             box.addLayout(_row(_label(text), slider, value, stretch_at=1))
         # Delay: up to four numbers, at the right with a gap before the edge (user 2026-12-02)
         tune.delay.setStyleSheet(
             f"QSpinBox#tuneDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
-            f" border-radius: 10px; padding: 4px 12px; color: {theme.TEXT_BRIGHT}; font-weight: 600; }}"
+            f" border-radius: 10px; padding: 4px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
             f"QSpinBox#tuneDelay:focus {{ border-color: {theme.ACCENT}; }}"
             "QSpinBox#tuneDelay::up-button, QSpinBox#tuneDelay::down-button { subcontrol-origin: margin;"
             " width: 0px; height: 0px; border: none; }")
         tune.delay.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        tune.delay.setFixedWidth(ms_box_width(tune.delay, "2000 ms") - 4)
+        tune.delay.lineEdit().setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        tune.delay.setFixedWidth(_value_width("2000 ms") + 4)
         self.mono = Switch()
         self.mono.setAccessibleName(tr("Mono"))
         self.mono.setToolTip(tune.mono.toolTip())
@@ -194,6 +193,9 @@ class SoundPop(CardDialog):
 
         # Monitor: Off | On | Only, then Goes to
         _monitor, box = self._box(right, "Monitor")
+        # Off | On | Only in bold, in the full ink (they read faded in Light at the page's 500 weight)
+        tune.hear_pick.setStyleSheet(tune.hear_pick.styleSheet().replace("font-weight: 500", "font-weight: 700")
+                                     .replace(f"color: {theme.LABEL}", f"color: {theme.TEXT_BRIGHT}"))
         box.addWidget(tune.hear_pick)
         goes_label = QLabel(tt("Goes to"))
         goes_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
