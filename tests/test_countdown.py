@@ -49,21 +49,21 @@ def test_it_counts_down_ends_and_its_vine_shrinks(countdown):
     assert countdown.started(countdown.paused(s, 430.0), 900.0)["run_since"] == 900.0
 
 
-def test_a_countdown_to_a_time_of_day_runs_by_itself(countdown):
-    from datetime import datetime
-
-    at = datetime(2026, 11, 16, 20, 0)
-    read = countdown.reading({"until": "8:30 PM"}, now=at.timestamp(), now_dt=at)
-    assert read["text"] == "30:00" and read["counting"] and read["vine"] is None
-    assert countdown.to_a_time({"until": "8:30 PM"})
-    assert countdown.reading({"until": "soon", "minutes": 2.0}, now=0.0)["problem"]
+def test_one_time_in_seconds_and_old_countdowns_carry_over(countdown):
+    """User 2026-12-02: Until is gone and the Time is one H:M:S value, kept as seconds."""
+    assert countdown.seconds_of({"seconds": 90.0}) == 90.0
+    assert countdown.seconds_of({"minutes": 2.0}) == 120.0  # saved before: its minutes, in seconds
+    assert countdown.seconds_of({"seconds": 45.0, "minutes": 9.0}) == 45.0  # the pop-up's seconds win
+    assert "until" not in countdown.CountdownSource.defaults
+    read = countdown.reading({"until": "8:30 PM", "minutes": 2.0}, now=0.0)  # an old Until is left unread
+    assert read["text"] == "2:00" and not read["problem"] and read["vine"] is not None
 
 
 def test_its_box_is_the_card_and_stays_put_while_it_counts(countdown, monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(countdown.time, "time", lambda: now[0])
     cls = countdown.CountdownSource
-    source = create_source("countdown", "cd", countdown.started({**cls.defaults, "minutes": 10.0}, 1000.0))
+    source = create_source("countdown", "cd", countdown.started({**cls.defaults, "seconds": 600.0}, 1000.0))
     first = source.video_frame()
     w, h = source.size
     assert h == 220 and first.shape == (220, w, 4)
@@ -75,7 +75,7 @@ def test_its_box_is_the_card_and_stays_put_while_it_counts(countdown, monkeypatc
         now[0] = t
         assert source.video_frame() is not None
         assert source.size == (w, h)
-    five = create_source("countdown", "cd5", {**cls.defaults, "minutes": 5.0})
+    five = create_source("countdown", "cd5", {**cls.defaults, "seconds": 300.0})
     five.video_frame()
     assert five.size[0] < w  # a shorter countdown, a narrower card
 
