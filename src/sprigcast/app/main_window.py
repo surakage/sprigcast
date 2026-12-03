@@ -7369,6 +7369,14 @@ class MainWindow(QMainWindow):
                 dialog = TextLeafDialog(config.name, config.settings, self)
             elif config.kind == "pngtuber":
                 dialog = self._pngtuber_dialog(config.name, config.settings, config.id)
+            elif config.kind == "chat":  # (V1 mockups 49, 50) Settings | Style
+                from sprigcast.app.leaf_pops import ChatBoxDialog
+
+                dialog = ChatBoxDialog(config.name, config.settings, self)
+            elif config.kind == "gradient":  # (V1 mockups 49, 53) its strip on top, looks, colors, shape
+                from sprigcast.app.leaf_pops import GradientDialog
+
+                dialog = GradientDialog(config.name, config.settings, self)
             else:
                 if getattr(cls, "preview", False):
                     leaf_grab = self._draft_grab(config.kind)  # its live Preview card: a draft beside the leaf
