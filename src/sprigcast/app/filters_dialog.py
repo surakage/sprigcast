@@ -347,9 +347,10 @@ class FilterForm(QWidget):
 RAISED_PILL = theme.SMALL_PILL_STYLE
 # (V1 mockup 15) the settings card's small buttons: Save as Look…, Defaults, and Remove in red
 SMALL_BUTTON = theme.button_style(11, "4px 11px", extra="font-size: 13px; font-weight: 700; min-height: 18px;")
-REMOVE_SMALL = SMALL_BUTTON + (
-    f"QPushButton {{ color: {theme.BAD}; border-color: {theme.BAD}; }}"
-    f"QPushButton:hover {{ color: #ffffff; background: {theme.BAD}; }}")
+# (user 2026-12-03) Remove is the app's red pill and Defaults gets its own amber, at the small buttons' size
+_SMALL_SHAPE = "QPushButton { border-radius: 11px; padding: 4px 11px; font-size: 13px; font-weight: 800; min-height: 18px; }"
+REMOVE_SMALL = theme.REMOVE_PILL + _SMALL_SHAPE
+RESET_SMALL = SMALL_BUTTON + theme.RESET_COLORS
 # A part of the Filters window (the list, a filter's settings): a soft card on the window, so the parts read apart.
 SECTION_STYLE = "#{name} {{ background: %s; border: 1px solid %s; border-radius: 18px; }}" % (theme.SECTION,
                                                                                          theme.SECTION_EDGE)
@@ -1488,12 +1489,12 @@ class FiltersDialog(CardWindow):
         self.form_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.form_area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         self.reset_button = QPushButton(tt("Defaults"))
-        self.reset_button.setStyleSheet(SMALL_BUTTON)
+        self.reset_button.setStyleSheet(RESET_SMALL)
         self.reset_button.setToolTip(tr("Put this filter's settings back to their defaults"))
         self.reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_button.clicked.connect(self._reset)
         self.remove_button = QPushButton(tt("Remove"))
-        # (user 2026-12-02: Remove buttons are red; mockup 15: red words in a red edge)
+        # (user 2026-12-02: Remove buttons are red, the same red pill as the rest of the app)
         self.remove_button.setStyleSheet(REMOVE_SMALL)
         self.remove_button.setToolTip(tr("Remove this filter"))
         self.remove_button.setAccessibleName(tr("Remove the selected filter"))

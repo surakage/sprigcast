@@ -715,6 +715,17 @@ APPLY_COLORS = (
     "QPushButton:disabled { background: rgba(98, 174, 226, 0.35); color: rgba(11, 34, 54, 0.6);"
     " border: 1px solid rgba(58, 128, 181, 0.5); }")
 
+# Defaults (user 2026-12-03: "give default a color as well"): warm amber, "put it back", apart from Save's green,
+# Apply's blue and Remove's red.
+RESET_COLORS = (
+    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffd27a, stop:1 #e8a83a);"
+    " color: #3a2504; border: 1px solid #b07a1e; }"
+    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffdb90, stop:1 #efb34a);"
+    " border-color: #b07a1e; }"
+    "QPushButton:enabled:pressed { background: #d9982c; }"
+    "QPushButton:disabled { background: rgba(232, 168, 58, 0.35); color: rgba(58, 37, 4, 0.6);"
+    " border: 1px solid rgba(176, 122, 30, 0.5); }")
+
 
 def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):
     """Turn `button` into the app's one × button: a true circle of `size` with the drawn cross in its
