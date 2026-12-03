@@ -738,6 +738,8 @@ class GradientDialog(CardDialog):
         self.angle_slider.setCursor(Qt.CursorShape.PointingHandCursor)
         self.angle_slider.setAccessibleName(tt("Angle"))
         self.angle = _number(s["angle"], 0, 360, "°")
+        # (user 2026-12-03 "not centered") the digits in the middle and the ° hanging after them, as a reader sees it
+        self.angle.setStyleSheet(NUMBER_STYLE.replace("padding: 6px 4px", "padding: 6px 4px 6px 12px"))
         self.angle.setAccessibleName(tt("Angle"))
         self.angle_slider.setValue(self.angle.value())
         self.angle_slider.valueChanged.connect(self.angle.setValue)

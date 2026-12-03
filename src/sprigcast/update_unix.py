@@ -166,6 +166,7 @@ else
   say "couldn't put the new app in place; the one you had stays"
 fi
 if [ "$restart" = 1 ]; then
+  say "starting the new app (updater pid $$)"
   if [ "$mac" = 1 ]; then open "$app"; else nohup "$app/SprigCast" >/dev/null 2>&1 & fi
 fi
 """
@@ -177,8 +178,9 @@ def launch(new_app: Path, pid: int, restart: bool, log_file: Path, app: Path | N
     if app is None:
         raise OSError("SprigCast isn't running from its app here")
     script = SCRIPT.replace("$WAIT", str(WAIT_S))
-    subprocess.Popen(["/bin/sh", "-c", script, "sprigcast-update", str(pid), str(new_app), str(app),
-                      "1" if restart else "0", str(log_file), "1" if sys.platform == "darwin" else "0"],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True, close_fds=True)
-    log.info("update: the new app goes in once SprigCast closes (restart=%s)", restart)
+    proc = subprocess.Popen(["/bin/sh", "-c", script, "sprigcast-update", str(pid), str(new_app), str(app),
+                             "1" if restart else "0", str(log_file), "1" if sys.platform == "darwin" else "0"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True, close_fds=True)
+    log.info("update: the new app goes in once SprigCast (pid %s) closes (restart=%s, updater pid %s)", pid,
+             restart, proc.pid)

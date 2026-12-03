@@ -1880,8 +1880,12 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
                     continue;
                 }
             } else if (progress < 1.0) {
+                // Easing (Fade, Slide, Swipe, Wipe, Leaf, Bloom; not a stinger, timed by its clip): the same curves
+                // as the Move's. A spring's overshoot is held at the end by the shader (it clamps 0 .. 1).
+                const int easing = run.how.mode == SC_TRANSITION_STINGER ? 0 : run.how.easing;
+                const double eased = easing > 0 ? sc::move_ease(easing - 1, progress) : progress;
                 check(sc_canvas_render_transition(c, run.from, cfg.scene, seconds, &run.how,
-                                                  static_cast<float>(progress)));
+                                                  static_cast<float>(eased)));
                 continue;
             }
             run.on = false;

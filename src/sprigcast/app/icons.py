@@ -660,15 +660,22 @@ def pixmap(name: str, colour: str | QColor | None = None, size: int = 18, ratio:
 _cache: dict[tuple, QIcon] = {}
 
 
-def icon(name: str, colour: str | QColor | None = None, size: int = 18) -> QIcon:
-    """A QIcon of `name`, drawn once per colour."""
-    key = (name, QColor(colour or theme.TEXT).name(QColor.NameFormat.HexArgb), size)
+RATIOS = (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)  # one picture per common scale (100-300%), so Qt never stretches
+# one: a 2x picture shrunk to 150% is what made the top bar's icons look soft (PC, 2026-11-20)
+
+
+def icon(name: str, colour: str | QColor | None = None, size: int = 18, greyed: str | QColor | None = None) -> QIcon:
+    """A QIcon of `name`, drawn once per colour (and `greyed`: its look while switched off)."""
+    grey = QColor(greyed).name(QColor.NameFormat.HexArgb) if greyed is not None else None
+    key = (name, QColor(colour or theme.TEXT).name(QColor.NameFormat.HexArgb), size, grey)
+    # The greyed one is kept too: drawn afresh for every tile each time the Filters window filled, it froze the
+    # window for 6 s on a slow PC (Ubuntu test PC, build 33, row 201).
     if key not in _cache:
         made = QIcon()
-        # One picture per common Windows scale (100-300%), so Qt never stretches or shrinks one: a 2x
-        # picture shrunk to 150% is what made the top bar's icons look soft (PC, 2026-11-20).
-        for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
+        for ratio in RATIOS:
             made.addPixmap(pixmap(name, colour, size, ratio))
+            if greyed is not None:
+                made.addPixmap(pixmap(name, greyed, size, ratio), QIcon.Mode.Disabled)
         _cache[key] = made
     return _cache[key]
 

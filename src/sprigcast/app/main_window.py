@@ -495,6 +495,14 @@ MENU_OPEN_STYLE = (f"QToolButton:checked {{ background: {theme.SELECT_BG}; borde
                    if theme.mode_in_use != "light" else
                    f"QToolButton:checked {{ background: {theme.raised(theme.ACCENT, 0.10, -0.05)}; border-color: {theme.shade(theme.ACCENT, -0.12)}; }}")
 
+def _lighter_hint(collection) -> str:
+    """What's left to try when a recording is as light as it goes. Not "30 fps" when the canvas is already there
+    (Ubuntu build 36: the note said try 30 fps on a 30 fps canvas)."""
+    if all(int(c.fps or 30) <= 30 for c in collection.canvases):
+        return "Try a smaller canvas in Settings → Video, or close other apps while recording"
+    return "Try a smaller canvas or 30 fps in Settings → Video"
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
@@ -4118,9 +4126,13 @@ class MainWindow(QMainWindow):
                     # its state changed under the card: a picture picked after "no picture picked" kept saying
                     # so (Ubuntu VM, build 31, row 176)
                     self._refresh_properties()
-                if selected is not None and self.spin["w"].value() == 0 and selected.source in self.source_sizes:
+                if selected is not None and selected.source in self.source_sizes and \
+                        self._spin_key(selected) != getattr(self, "_spin_shown", None) and \
+                        not any(box.hasFocus() for box in self.spin.values()):  # (never under your typing)
+                    # its size became known, or changed (a 4K picture's first size, then its real one), or it was
+                    # placed again: X 20000, Y 12150, W 4000, H 2430 stayed for a picture drawn right (row 186)
                     self._updating = True
-                    self._show_spin_values(selected)  # its size just became known
+                    self._show_spin_values(selected)
                     self._updating = False
             elif isinstance(event, EngineError):
                 graphics = event.graphics or "compositor" in event.message
@@ -5576,11 +5588,12 @@ class MainWindow(QMainWindow):
         if device is None:
             self._edit_source_settings()  # nothing obvious: let them pick
             return
-        self._swap_camera(config.id, device)
+        self._swap_camera(config.id, device, "the Use the real camera button")
 
-    def _swap_camera(self, source_id: str, device) -> None:
+    def _swap_camera(self, source_id: str, device, why: str = "the Swap camera menu") -> None:
         """Point a camera source at another device, keeping its size and frame rate where that device can."""
         config = self.collection.source(source_id)
+        log.info("%s: camera picked by hand from %s: %r", source_id, why, device.name)
         wanted = {k: config.settings[k] for k in ("width", "height", "fps", "mirror", "pause_off_screen", "delay_ms")
                   if k in config.settings}
         dialog = CameraDialog([device], {"name": device.name, "path": device.path, **wanted}, self,
@@ -7087,6 +7100,11 @@ class MainWindow(QMainWindow):
         self._set_item_visible(scene.items[index], row.checkState() == Qt.CheckState.Checked)
         self._changed()
 
+    def _spin_key(self, item: SceneItem) -> tuple:
+        """What Place's numbers were worked out from: the source's size and where and how big the leaf is."""
+        return (item.source, self.source_sizes.get(item.source), item.x, item.y, item.scale, item.scale_y,
+                item.crop, item.bounded and item.bounds_size)
+
     def _show_spin_values(self, item: SceneItem) -> None:
         """Fill Place (X and Y are the pin point), Bounds and Crop for the selected item."""
         size = self.source_sizes.get(item.source)
@@ -7094,6 +7112,7 @@ class MainWindow(QMainWindow):
         w, h = item.drawn_size(size) if known else (0.0, 0.0)
         x, y = item.pin(size) if known else (item.x, item.y)
         values = {"x": x, "y": y, "w": w, "h": h, "rotation": item.rotation}
+        self._spin_shown = self._spin_key(item)
         for key, box in self.spin.items():
             box.blockSignals(True)
             box.setValue(float(values[key]))
@@ -8029,7 +8048,7 @@ class MainWindow(QMainWindow):
                     "the next one is lighter: " + ", ".join(done) if done else "already as light as it goes")
         self._step_down_note = (tr("About {value}% of this recording's frames are missing", value=format(missing * 100, ".0f")),
                                 ("Your next recording is lighter: " + ", ".join(done) if done else
-                                 "Try a smaller canvas or 30 fps in Settings → Video"))
+                                 _lighter_hint(self.collection)))
         self._say_step_down()
 
     def _say_step_down(self) -> None:
@@ -8254,7 +8273,10 @@ class MainWindow(QMainWindow):
         # Nothing to do when the window is as wide and the header says the same as after the last fit: a filter
         # change or a layout notice from a panel asked for a refit every time (build 34 stress: about 15 of 25
         # freezes were this measuring eleven levels over again).
-        if self._header_said() == getattr(self, "_header_fitted", None):
+        # Words alone (the clock ticks every second, the Garden check's numbers change) count only when the header no
+        # longer fits: comparing them too still refit on every tick (build 36 cloud bed: 73 freezes in Filters, most
+        # of them here). One size check is cheap; the eleven-level fit is not.
+        if self._header_key() == getattr(self, "_header_fitted", None) and bar.sizeHint().width() <= self.width():
             return
         self._fitting = True
         try:
@@ -8287,7 +8309,7 @@ class MainWindow(QMainWindow):
             bar.layout().activate()  # lay it out now, so nothing stays tucked away from a narrower moment
         finally:
             self._fitting = False
-        self._header_fitted = self._header_said()
+        self._header_fitted = self._header_key()
 
     def _header_said(self) -> tuple:
         """What the header fit depends on: the window's width, and which header parts show and their words and
@@ -8312,6 +8334,13 @@ class MainWindow(QMainWindow):
             button.setFixedSize(size, size)
             button.setStyleSheet(theme.disc_style(size, "QToolButton")
                                  + (checked if button is self.menu_button else ""))
+
+    def _header_key(self) -> tuple:
+        """What a header refit is needed for whatever the words say: the window's width, the font, the theme and
+        which header parts show (not their changing words)."""
+        said = [self.width(), self.font().key(), theme.mode_in_use]
+        said += [widget.isHidden() for widget in self._header_parts]
+        return tuple(said)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -9595,6 +9624,14 @@ class MainWindow(QMainWindow):
             timer.setInterval(wanted)
             log.info("window %s: checking for news every %d ms", "out of sight" if wanted > 33 else "shown", wanted)
 
+    def _load_now(self) -> dict:
+        """What Optimize reads once a second while it checks: how the open garden draws and how busy the card is."""
+        from sprigcast.core.scene import drawing_fps
+
+        stats = self._last_stats
+        return {"draw_ms": getattr(stats, "render_ms", None), "fps": getattr(stats, "fps", None),
+                "target": drawing_fps(self.collection.canvases), "gpu": getattr(self.meter, "gpu_pct", None)}
+
     def _show_render_health(self, event) -> None:
         """One plain word (Smooth / Busy / Struggling) that colors the status pill and is in its tooltip; the numbers are
         in the stats card (Ctrl+Shift+S)."""
@@ -9830,6 +9867,7 @@ class MainWindow(QMainWindow):
             return False
         wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self,
                                 one_click=one_click)
+        wizard.loads = self._load_now  # the open garden as it draws now, and the graphics card
         if wants is not None:  # Get started already asked: live, record
             wizard.wants_stream.setChecked(wants[0])
             wizard.wants_record.setChecked(wants[1])

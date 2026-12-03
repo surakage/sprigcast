@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 50
+#define SC_INTERFACE_VERSION 51
 
 enum {
     SC_OK = 0,
@@ -289,7 +289,9 @@ typedef struct sc_transition {
     float seconds;         /* how long it runs (the engine's own transitions) */
     float direction[2];    /* where slide, swipe and wipe move to: left (-1, 0), right (1, 0), up (0, -1), down (0, 1) */
     float softness;        /* wipe, leaf and bloom edge, 0 .. 1 */
-    int reserved;
+    int easing;            /* how it speeds up and settles: 0 straight (as before), else 1 + SC_MOVE_SMOOTH ..
+                              SC_MOVE_SPRING. Applied where the engine times it (sc_engine_canvas_transition);
+                              sc_canvas_render_transition draws the progress it is given. */
     uint64_t wipe_map;     /* wipe: a picture set with sc_mask_set, dark parts change first; 0 = a straight edge */
     uint64_t overlay;      /* stinger: the source showing the clip (a player attached with sc_engine_source_media);
                               0 or no picture yet: it just cuts at cut_seconds */
@@ -694,6 +696,7 @@ typedef struct sc_media_info {
     int hardware;          /* the pictures now are decoded on the graphics card (sc_media_set_decode) */
     int given_width, given_height;  /* what the file or device gives, before it is shrunk to fit (version 43) */
     int hdr;               /* the picture is tagged HDR: 1 PQ (HDR10), 2 HLG, 0 SDR or untagged (version 50) */
+    int reader;            /* a camera is read by 1 FFmpeg's input, 2 SprigCast's own reader (Windows); 0 not yet (version 51) */
 } sc_media_info;
 
 /* What sc_media_video_frame answered. */

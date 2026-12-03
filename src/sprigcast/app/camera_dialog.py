@@ -84,7 +84,12 @@ class CameraDialog(CardDialog):
             self.device.addItem(cam_icon, camera_label(cam.name), i)
         index = next((i for i, c in enumerate(cameras) if c.path and c.path == current.get("path")), None)
         if index is None:
-            index = next((i for i, c in enumerate(cameras) if c.name == current.get("name")), 0)
+            index = next((i for i, c in enumerate(cameras) if c.name == current.get("name")), None)
+        if index is None:  # "EƖgato" saved as "Elgato" (or back): never the first camera listed in its place
+            from sprigcast.sources.camera import _plain
+
+            want = _plain(str(current.get("name") or ""))
+            index = next((i for i, c in enumerate(cameras) if want and _plain(c.name) == want), 0)
         self.device.setCurrentIndex(index)
         if modes and cameras:
             self._modes[self._key(cameras[index])] = list(modes)

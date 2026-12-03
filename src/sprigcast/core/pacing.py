@@ -389,6 +389,9 @@ def thread_census() -> tuple[int, dict[str, int]]:
         kind = re.sub(r"-[a-z0-9]{6,}$", "", kind)
         kinds[kind] = kinds.get(kind, 0) + 1
     total = sum(kinds.values())
+    counted = _windows_thread_count() if sys.platform == "win32" else None
+    if counted:
+        return counted, kinds
     try:
         import psutil
 
@@ -396,6 +399,45 @@ def thread_census() -> tuple[int, dict[str, int]]:
     except Exception:
         pass
     return total, kinds
+
+
+def _windows_thread_count() -> int | None:
+    """This process's threads, counted from a snapshot of the PC's threads, or None when Windows won't say.
+
+    psutil's count asks Windows for every process and thread on the PC in one call and keeps Python's lock while
+    it waits. On a worker that still stopped every Python thread: a hitch on the same second of each minute, 0.15
+    to 1.6 s on the user's PC at 91-98% CPU, before any camera was open (build 34 log, 2026-12-02). Each call here
+    lets go of Python's lock while Windows works, so the window, the render pacing and the sound carry on."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ThreadID", wintypes.DWORD),
+                    ("th32OwnerProcessID", wintypes.DWORD), ("tpBasePri", wintypes.LONG),
+                    ("tpDeltaPri", wintypes.LONG), ("dwFlags", wintypes.DWORD)]
+
+    try:
+        k32 = ctypes.WinDLL("kernel32")
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        k32.Thread32First.argtypes = k32.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        snapshot = k32.CreateToolhelp32Snapshot(0x00000004, 0)  # TH32CS_SNAPTHREAD
+        if not snapshot or snapshot == wintypes.HANDLE(-1).value:
+            return None
+        try:
+            me, count = os.getpid(), 0
+            entry = Entry(dwSize=ctypes.sizeof(Entry))
+            more = k32.Thread32First(snapshot, ctypes.byref(entry))
+            while more:
+                if entry.th32OwnerProcessID == me:
+                    count += 1
+                more = k32.Thread32Next(snapshot, ctypes.byref(entry))
+            return count or None
+        finally:
+            k32.CloseHandle(snapshot)
+    except (OSError, AttributeError):
+        return None
 
 
 def watch_threads(now: float | None = None) -> str | None:
@@ -419,6 +461,30 @@ def watch_threads(now: float | None = None) -> str | None:
                 log.info("native threads by who started them: %s", native)
 
         threading.Thread(target=name_them, name="sprigcast-thread-names", daemon=True).start()
+    return line
+
+
+_faults_then: tuple[float, int] | None = None
+
+
+def watch_faults(now: float | None = None) -> str | None:
+    """Once a minute on Windows: the whole process's page faults a second. The camera's minute line had the only
+    reading, so with the camera hidden there was none (user's PC, build 36: 23-26k a second idle and live)."""
+    global _faults_then
+    if sys.platform != "win32":
+        return None
+    try:
+        import psutil
+
+        count = int(psutil.Process().memory_info().num_page_faults)
+    except Exception:  # noqa: BLE001 (only a log line)
+        return None
+    now = time.monotonic() if now is None else now
+    then, _faults_then = _faults_then, (now, count)
+    if then is None or now - then[0] <= 0:
+        return None
+    line = f"page faults: {(count - then[1]) / (now - then[0]):,.0f} a second over the last {now - then[0]:.0f} s"
+    log.info(line)
     return line
 
 

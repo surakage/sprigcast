@@ -413,7 +413,7 @@ class Fold(QFrame):
         row.setSpacing(10)
         row.addWidget(section_title(tt(title)))
         self.hint = QLabel(tr(hint))
-        self.hint.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 600; background: transparent;")
+        self.hint.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 700; background: transparent;")
         row.addWidget(self.hint)
         row.addStretch(1)
         self.chevron = QLabel()
@@ -554,7 +554,7 @@ class PngtuberDialog(CardDialog):
         self.folder_name = QLabel()
         self.folder_name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         self.folder_detail = QLabel()
-        self.folder_detail.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 600;"
+        self.folder_detail.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 700;"
                                          " background: transparent;")
         words.addWidget(self.folder_name)
         words.addWidget(self.folder_detail)
