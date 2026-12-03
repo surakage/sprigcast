@@ -40,9 +40,11 @@ from sprigcast.sources.browser import DEFAULT_CSS, DEFAULTS, STANDARD_FPS, page_
 from sprigcast.core.lang import tr, tt
 
 SPIN_STYLE = (
+    # (user 2026-12-03) the number big and in the middle of its box: no room kept for the hidden arrows
     f"QSpinBox {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
-    f" padding: 6px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }} QSpinBox:focus {{ border-color: {theme.ACCENT}; }}"
-    "QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }"
+    f" padding: 6px 4px; color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 700; }}"
+    f"QSpinBox:focus {{ border-color: {theme.ACCENT}; }}"
+    "QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: margin; width: 0px; height: 0px; border: none; }"
 )
 CHIP = theme.button_style(15, "7px 14px")
 
@@ -164,7 +166,7 @@ class WebPageDialog(CardDialog):
         grid.addWidget(field_label("Size"), 0, 0)
         self.width_box, self.height_box = self._spin(int(s["width"]), 1, 7680), self._spin(int(s["height"]), 1, 7680)
         size = QHBoxLayout()
-        size.setSpacing(6)
+        size.setSpacing(10)
         size.addWidget(self.width_box)
         size.addWidget(_muted("×"))
         size.addWidget(self.height_box)
@@ -196,7 +198,12 @@ class WebPageDialog(CardDialog):
                                 "Pick more for smooth animations.", value=STANDARD_FPS))
         self.rate.setAccessibleName(tr("Frame rate"))
         self.rate.currentIndexChanged.connect(self._pick_rate)
-        rate.addWidget(self.rate, 1)
+        font = self.rate.font()
+        font.setPixelSize(15)
+        self.rate.setFont(font)
+        self.rate.setFixedWidth(140)
+        rate.addWidget(self.rate)
+        rate.addStretch(1)
         grid.addLayout(rate, 1, 1)
         grid.setColumnStretch(1, 1)
         self.custom_fps.toggled.connect(self._show_fps)
@@ -244,7 +251,7 @@ class WebPageDialog(CardDialog):
         box.setRange(low, high)
         box.setValue(value)
         box.setStyleSheet(SPIN_STYLE)
-        box.setMinimumWidth(78)
+        box.setFixedSize(84, 36)
         box.setAlignment(Qt.AlignmentFlag.AlignCenter)
         return box
 

@@ -217,9 +217,11 @@ class MediaDialog(CardDialog):
                                 f"QPushButton:checked {{ background: {theme.LIVE}; border-color: {theme.LIVE}; }}")
         self.mute.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mute.toggled.connect(self._show_volume)
-        self.volume_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: {theme.FIELD};"
-                                       f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 10px;")
-        self.volume_note.setMinimumWidth(76)
+        self.volume_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 700;"
+                                       f" background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                                       " border-radius: 10px; padding: 0px 12px;")
+        self.volume_note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.volume_note.setFixedSize(80, 36)
         volume_row.addWidget(self.mute)
         volume_row.addWidget(self.volume, 1)
         volume_row.addWidget(self.volume_note)
