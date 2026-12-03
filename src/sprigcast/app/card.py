@@ -246,6 +246,32 @@ class CardDialog(QDialog):
         heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         self.body.addWidget(heading)
 
+    def add_close(self, icon: str | None = None, icon_colour: str | None = None) -> QPushButton:
+        """The mockups' top line: the heading (with its own little icon after it, if given), then the red × at
+        the far right, which closes as Cancel does. Returns the ×."""
+        from sprigcast.app import icons
+
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        self.body.removeWidget(self.heading)
+        self.heading.setWordWrap(False)
+        top.addWidget(self.heading)
+        if icon:
+            mark = QLabel()
+            mark.setPixmap(icons.icon(icon, icon_colour or theme.ACCENT, 20).pixmap(20, 20))
+            mark.setStyleSheet("background: transparent;")
+            top.addWidget(mark)
+        top.addStretch(1)
+        close = QPushButton()
+        close.setToolTip(tt("Close"))
+        close.setAccessibleName(tt("Close"))
+        close.setCursor(Qt.CursorShape.PointingHandCursor)
+        theme.make_cross(close, 30)
+        close.clicked.connect(self.reject)
+        top.addWidget(close)
+        self.body.insertLayout(0, top)
+        return close
+
     def paintEvent(self, event) -> None:  # noqa: N802
         theme.paint_card_shadow(self, self._card)
 

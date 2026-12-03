@@ -6,14 +6,18 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QFormLayout,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QSlider,
+    QVBoxLayout,
     QWidget,
 )
 
-from sprigcast.app import theme
-from sprigcast.app.card import CardDialog
+from sprigcast.app import icons, theme
+from sprigcast.app.card import CardDialog, section_title
 from sprigcast.app.card import section as card_section
 from sprigcast.app.labels import literal
 from sprigcast.core.scene import AudioSettings, SceneCollection
@@ -26,82 +30,236 @@ def is_voice(settings: dict, kind: str) -> bool:
     return bool(settings.get("duck_voice", kind == "audio_input" or (kind == "browser" and bool(settings.get("phone")))))
 
 
-def _slider(low: int, high: int, value: float, fmt: str, name: str = "") -> tuple[QWidget, QSlider]:
+KIND_ICONS = {"audio_input": "mic", "audio_output": "speaker", "app_audio": "monitor", "media": "note"}
+
+
+def _value_box(fmt, value: int, widest: str) -> QLabel:
+    from sprigcast.app.sound_pop import VALUE_BOX, _value_width
+
+    box = QLabel(fmt(value))
+    box.setStyleSheet(f"QLabel {{ {VALUE_BOX} }} QLabel:disabled {{ color: {theme.BUTTON_EDGE}; }}")
+    box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)  # (as the sound pop-up's)
+    box.setFixedWidth(_value_width(widest))  # one width for all: the sliders line up
+    return box
+
+
+def _slider(low: int, high: int, value: float, fmt, name: str = "") -> tuple[QWidget, QSlider]:
+    """fmt(value) is what its box says."""
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(14)
     slider = QSlider(Qt.Orientation.Horizontal)
     slider.setRange(low, high)
     slider.setValue(int(round(value)))
     slider.setAccessibleName(name)
-    label = QLabel(fmt.format(slider.value()))
-    label.setMinimumWidth(64)
-    slider.valueChanged.connect(lambda v: label.setText(fmt.format(v)))
+    label = _value_box(fmt, slider.value(), "3000 ms")
+    slider.valueChanged.connect(lambda v: label.setText(fmt(v)))
     layout.addWidget(slider, 1)
     layout.addWidget(label)
     return row, slider
 
 
+def _chip(text: str, icon: str, colour: str, on_x=None) -> QFrame:
+    """A sound as the mockup's chip: its icon, its name, and a little red × that moves it out."""
+    chip = QFrame()
+    chip.setObjectName("duckChip")
+    chip.setStyleSheet(f"#duckChip {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG};"
+                       " border-radius: 16px; }")
+    chip.setFixedHeight(34)
+    row = QHBoxLayout(chip)
+    row.setContentsMargins(12, 0, 8 if on_x else 14, 0)
+    row.setSpacing(8)
+    mark = QLabel()
+    mark.setPixmap(icons.icon(icon, colour, 15).pixmap(15, 15))
+    words = QLabel(literal(text))
+    words.setStyleSheet(f"QLabel {{ color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent; }}"
+                        f" QLabel:disabled {{ color: {theme.BUTTON_EDGE}; }}")
+    mark.setStyleSheet("background: transparent;")
+    row.addWidget(mark)
+    row.addWidget(words)
+    if on_x is not None:
+        row.addSpacing(6)
+        x = QPushButton()
+        theme.make_cross(x, 16)
+        x.setCursor(Qt.CursorShape.PointingHandCursor)
+        x.setToolTip(tr("Move to Background"))
+        x.setAccessibleName(tr("Move {name} to Background", name=text))
+        x.clicked.connect(on_x)
+        row.addWidget(x)
+    return chip
+
+
+class _Flow(QWidget):
+    """Chips in rows, as many to a row as fit (the mockup's three or four)."""
+
+    def __init__(self, per_row: int = 4):
+        super().__init__()
+        self.per_row = per_row
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(8)
+        self.grid.setVerticalSpacing(8)
+        self.setStyleSheet("background: transparent;")
+
+    def fill(self, chips: list[QWidget], empty: str) -> None:
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        if not chips:
+            none = QLabel(tr(empty))
+            none.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+            self.grid.addWidget(none, 0, 0)
+            return
+        for at, chip in enumerate(chips):
+            self.grid.addWidget(chip, at // self.per_row, at % self.per_row)
+        self.grid.setColumnStretch(self.per_row, 1)
+
+
+def _plus(tip: str) -> QPushButton:
+    button = QPushButton()
+    button.setStyleSheet(theme.disc_style(28))
+    button.setFixedSize(28, 28)
+    button.setIcon(icons.icon("plus", theme.DISC_ICON, 14))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setToolTip(tt(tip))
+    button.setAccessibleName(tt(tip))
+    return button
+
+
+def _titled(title: str, button: QPushButton | None = None) -> tuple[QFrame, QVBoxLayout]:
+    frame, box = card_section("", 14)
+    top = QHBoxLayout()
+    heading = section_title(tt(title))
+    top.addWidget(heading)
+    top.addStretch(1)
+    if button is not None:
+        top.addWidget(button)
+    box.addLayout(top)
+    return frame, box
+
+
 class DuckingDialog(CardDialog):
+    """Ducking as Version 1 draws it (mockup 44): the switch, Priority and Background as chips, and How It Sounds
+    with each value in its box. voice_boxes keeps a tick per sound (hidden): Priority is the ticked ones."""
+
     def __init__(self, collection: SceneCollection, parent: QWidget | None = None):
-        super().__init__("Ducking", parent, width=500)
-        from sprigcast.app.game_dialog import _row
+        from sprigcast.app.between_blooms import _room
         from sprigcast.app.live_stage import Switch
 
+        super().__init__("Ducking", parent, width=min(680, _room(parent)))
+        self.add_close()
         audio = collection.audio
         self.enabled = Switch()
         self.enabled.setChecked(audio.ducking)
         self.enabled.setAccessibleName(tr("Lower other sounds while I talk"))
+        top = QHBoxLayout()
+        said = QLabel(tr("Lower other sounds while I talk"))
+        said.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        top.addWidget(said, 1)
+        top.addWidget(self.enabled)
+        self.body.addLayout(top)
 
-        voices, voice_box = card_section(tt("Priority"), 8)
+        self.sources = [s for s in collection.sources if s.kind in AUDIO_KINDS]
         self.voice_boxes: dict[str, QCheckBox] = {}
-        sources = [s for s in collection.sources if s.kind in AUDIO_KINDS]
-        for source in sources:
-            box = QCheckBox(literal(source.name))
+        for source in self.sources:
+            box = QCheckBox(literal(source.name), self)
+            box.hide()  # the chips show it; the tick holds it
             box.setChecked(is_voice(source.settings, source.kind))
+            box.toggled.connect(lambda _on: self._fill())
             self.voice_boxes[source.id] = box
-            voice_box.addWidget(box)
-        if not sources:
-            voice_box.addWidget(QLabel(tr("No audio sources yet.")))
 
-        sound, sound_box = card_section(tt("How it sounds"))
+        self.add_voice = _plus("Add to Priority")
+        self.add_voice.clicked.connect(lambda: self._move_menu(self.add_voice, True))
+        voices, voice_box = _titled("Priority", self.add_voice)
+        self.voice_flow = _Flow()
+        voice_box.addWidget(self.voice_flow)
+        self.add_rest = _plus("Add to Background")
+        self.add_rest.clicked.connect(lambda: self._move_menu(self.add_rest, False))
+        rest, rest_box = _titled("Background", self.add_rest)
+        self.rest_flow = _Flow()
+        rest_box.addWidget(self.rest_flow)
+        self._fill()
+
+        sound, sound_box = _titled("How it sounds")
         form = QFormLayout()
         sound_box.addLayout(form)
-        form.setHorizontalSpacing(16)
+        form.setHorizontalSpacing(22)
         form.setVerticalSpacing(10)
-        row, self.amount = _slider(3, 30, -audio.duck_amount_db, "−{} dB", "Lower others by")
-        form.addRow(tt("Lower others by"), row)
-        row, self.threshold = _slider(-60, -10, audio.duck_threshold_db, "{} dB", "Talk sensitivity")
+        row, self.amount = _slider(3, 30, -audio.duck_amount_db, "−{} dB".format, "Lower others by")
+        form.addRow(self._name(tt("Lower others by")), row)
+        row, self.threshold = _slider(-60, -10, audio.duck_threshold_db, lambda v: f"{v} dB".replace("-", "−"), "Talk sensitivity")
         self.threshold.setToolTip(tr("Lower = reacts to quieter speech. Raise it if background noise sets it off."))
-        form.addRow(tt("Talk sensitivity"), row)
-        row, self.attack = _slider(50, 1000, audio.duck_attack_ms, "{} ms", "Fade down")
-        form.addRow(tt("Fade down"), row)
-        row, self.release = _slider(200, 3000, audio.duck_release_ms, "{} ms", "Come back")
-        form.addRow(tt("Come back"), row)
-        row, self.hold = _slider(0, 2000, audio.duck_hold_ms, "{} ms", "Wait before")
+        form.addRow(self._name(tt("Talk sensitivity")), row)
+        row, self.attack = _slider(50, 1000, audio.duck_attack_ms, "{} ms".format, "Fade down")
+        form.addRow(self._name(tt("Fade down")), row)
+        row, self.release = _slider(200, 3000, audio.duck_release_ms, "{} ms".format, "Come back")
+        form.addRow(self._name(tt("Come back")), row)
+        row, self.hold = _slider(0, 2000, audio.duck_hold_ms, "{} ms".format, "Wait before")
         self.hold.setToolTip(tr("How long to wait after you stop talking, so it doesn't bounce between words"))
-        form.addRow(tt("Wait before"), row)
+        form.addRow(self._name(tt("Wait before")), row)
 
         # Off: the voices and how it sounds can't be changed, and look it (PC 2026-11-20: the ticks looked
         # live but didn't respond).
-        for part in (voices, sound):
+        for part in (voices, rest, sound):
             part.setProperty("duckPart", True)  # its name stays the section card's (its look)
-        # (The tick boxes' own leaf pictures already have a quiet off version: only the words and bars change.)
         self.setStyleSheet(
-            f"QFrame[duckPart='true'] QCheckBox:disabled, QFrame[duckPart='true'] QLabel:disabled {{ color: {theme.BUTTON_EDGE}; }}"
+            f"QFrame[duckPart='true'] QLabel:disabled {{ color: {theme.BUTTON_EDGE}; }}"
             f"QFrame[duckPart='true'] QSlider::sub-page:horizontal:disabled {{ background: {theme.EDGE_STRONG}; }}")
 
         def toggle(on: bool) -> None:
-            voices.setEnabled(on)
-            sound.setEnabled(on)
+            for part in (voices, rest, sound):
+                part.setEnabled(on)
 
         self.enabled.toggled.connect(toggle)
         toggle(audio.ducking)
-        self.section().addLayout(_row(tr("Lower other sounds while I talk"), tr(self.enabled)))
         self.body.addWidget(voices)
+        self.body.addWidget(rest)
         self.body.addWidget(sound)
         self.ok = self.add_buttons(tr("Save"))
 
+    @staticmethod
+    def _name(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setStyleSheet(f"QLabel {{ color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent; }}"
+                            f" QLabel:disabled {{ color: {theme.BUTTON_EDGE}; }}")
+        return label
+
+    def _look(self, source) -> tuple[str, str]:
+        from sprigcast.app.sound_card import GROUP_COLOURS
+
+        group = str(source.settings.get("group", "") or "")
+        colour = theme.ink_on(GROUP_COLOURS.get(group, theme.ACCENT), theme.RAISED, theme.INK_DOT)
+        return KIND_ICONS.get(source.kind, "speaker"), colour
+
+    def _fill(self) -> None:
+        voices, rest = [], []
+        for source in self.sources:
+            icon, colour = self._look(source)
+            if self.voice_boxes[source.id].isChecked():
+                box = self.voice_boxes[source.id]
+                voices.append(_chip(source.name, icon, colour, lambda _=False, b=box: b.setChecked(False)))
+            else:
+                rest.append(_chip(source.name, icon, colour))
+        self.voice_flow.fill(voices, "Nothing yet: + adds your mic")
+        self.rest_flow.fill(rest, "No other sounds yet." if self.sources else "No audio sources yet.")
+        self.add_voice.setEnabled(bool(rest))
+        self.add_rest.setEnabled(bool(voices))
+
+    def _move_menu(self, button: QPushButton, to_voice: bool) -> None:
+        """+ on Priority lifts a Background sound into it; + on Background moves a Priority sound down."""
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
+        menu = V1Menu("", self)
+        for source in self.sources:
+            box = self.voice_boxes[source.id]
+            if box.isChecked() != to_voice:
+                icon, _colour = self._look(source)
+                menu.addAction(line_icon({"speaker": "sound", "note": "sound"}.get(icon, icon)), literal(source.name)).triggered.connect(
+                    lambda _=False, b=box: b.setChecked(to_voice))
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
     def settings(self, keep: AudioSettings | None = None) -> AudioSettings:
         """The ducking options, on top of the rest of the audio settings (track names, sound types...)."""
         return (keep or AudioSettings()).model_copy(update={

@@ -5013,50 +5013,29 @@ class MainWindow(QMainWindow):
             self._open_build_sound(config.id)
 
     def _pick_app_sound_apps(self, source_id: str) -> None:
-        """Tick the apps an app sound catches: its usual ones, the game in front, or apps open now."""
+        """Pick the apps an app sound catches (V1 mockup 44): its usual ones, the game in front, or apps open now;
+        or a whole output instead."""
+        from sprigcast.app.sound_pickers import AppSoundPicker
         from sprigcast.sources.app_audio import TYPES, follows_game, running_apps
+        from sprigcast.sources.audio import device_label
 
         config = self.collection.source(source_id)
         kind = TYPES.get(str(config.settings.get("preset", "")))
         picked = [str(a) for a in config.settings.get("apps") or []]
-        menu = QMenu(self)
-        from sprigcast.sources.audio import device_label
-
         outputs = [d.name for d in list_audio_devices(loopback=True, rescan=False)]
         device = str(config.settings.get("device") or "")
         if device and device not in outputs:
-            outputs.append(device)  # not plugged in right now: still shown, ticked
-        if outputs:
-            menu.addSection(tr("From an output"))
-            for name in outputs:
-                act = menu.addAction(device_label(name))
-                act.setCheckable(True)
-                act.setChecked(name == device)
-                act.triggered.connect(lambda _=False, d=name: self._set_app_sound(source_id, device=d))
-            menu.addSection(tr("From apps"))
-        usual = menu.addAction((tt("Usual apps ({hint})", hint=kind.hint) if kind and kind.apps else tt("Usual apps")))
-        usual.setCheckable(True)
-        usual.setChecked(not picked and not device)
-        usual.setEnabled(bool(kind and kind.apps))
-        usual.triggered.connect(lambda: self._set_app_sound(source_id, apps=[]))
-        game = menu.addAction(tt("The full-screen game in front"))
-        game.setCheckable(True)
-        game.setChecked(follows_game(config.settings))
-        game.triggered.connect(lambda on: self._set_app_sound(source_id, auto_game=on))
-        menu.addSection(tr("Apps open now"))
-        lower = {a.lower() for a in picked}
-        apps = running_apps() or []
-        for app in sorted(set(apps) | set(picked), key=str.lower):
-            action = menu.addAction((tr(app[:-4]) if app.lower().endswith(".exe") else tr(app)))
-            action.setCheckable(True)
-            action.setChecked(app.lower() in lower)
-            action.triggered.connect(lambda on, a=app: self._set_app_sound(
-                source_id, apps=[p for p in picked if p.lower() != a.lower()] + ([a] if on else [])))
-        if not apps and not picked:
-            menu.addAction(tt("Open the app, then come back here")).setEnabled(False)
-        theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
-        menu.exec(QCursor.pos())
-        menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
+            outputs.append(device)  # not plugged in right now: still shown, picked
+        apps = sorted(set(running_apps() or []) | set(picked), key=str.lower)
+        dialog = AppSoundPicker(
+            tt("Usual apps ({hint})", hint=kind.hint) if kind and kind.apps else tt("Usual apps"),
+            bool(kind and kind.apps), not picked and not device, follows_game(config.settings),
+            [(a, tr(a[:-4]) if a.lower().endswith(".exe") else tr(a)) for a in apps], picked,
+            [(name, device_label(name)) for name in outputs], device, self)
+        if modal(dialog):
+            changes = dialog.changes()
+            if changes:
+                self._set_app_sound(source_id, **changes)
 
     def _set_app_sound(self, source_id: str, **changes) -> None:
         config = self.collection.source(source_id)
@@ -5124,8 +5103,9 @@ class MainWindow(QMainWindow):
             names.append(current)
         labels = [systems.default_device_label(kind)] + [sound_label(n) for n in names[1:]]
         start = names.index(current) if current in names else 0
-        title = title or ("Desktop audio" if kind == "audio_output" else "Microphone")
-        at = popups.ask_choice(self, title, "Device", labels, start, primary)
+        from sprigcast.app.sound_pickers import ask_device
+
+        at = ask_device(self, kind, labels, start, primary)  # (V1 mockup 44: Audio Input / Audio Output)
         return None if at is None else names[at]
 
     def _add_audio(self, kind: str, device: str | None = None) -> None:
