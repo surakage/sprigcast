@@ -340,7 +340,7 @@ def test_tracks_name_the_sounds_on_each_as_ticked_in_sounds():
     def chips(n):
         row = page.track_chips[n - 1]
         labels = [row.itemAt(i).widget() for i in range(row.count()) if isinstance(row.itemAt(i).widget(), QLabel)]
-        names = [w.text() for w in labels if not w.text().endswith(" more")]
+        names = [w.accessibleName() or w.text() for w in labels if not w.text().endswith(" more")]
         more = [w.toolTip() for w in labels if w.text().endswith(" more")]  # the rest are in "+2 more"'s tip
         return names + [n for tip in more for n in tip.split(", ")]
 
@@ -356,7 +356,9 @@ def test_tracks_name_the_sounds_on_each_as_ticked_in_sounds():
     col.sources += [SourceConfig(id=f"m{i}", kind="audio_input", name=f"Mic {i}") for i in range(6)]
     many = AudioPage(col, {})
     row = many.track_chips[0]
-    assert row.itemAt(3).widget().text().endswith("more")  # three named, the rest counted
+    from sprigcast.app.audio_page import CHIPS_SHOWN
+
+    assert row.itemAt(CHIPS_SHOWN).widget().text().endswith("more")  # the first few named, the rest counted
 
 
 def test_devices_set_listen_through_windows_ducking_and_push_to_talk():
@@ -414,8 +416,8 @@ def test_a_tabs_further_cards_can_be_made_a_tick_apart_in_their_places():
     assert not hasattr(page, "listen_through")  # Hearing it yourself: not made yet
     waiting[1]()  # the last card first
     waiting[0]()
-    titles = [card.title() for card in page.device_cards.cards]  # two columns: Devices | Hearing It Yourself, ...
-    assert titles[0] == "Devices" and titles[1] == "Hearing It Yourself" and titles[-1] == "Push to Talk"
+    titles = [card.title() for card in page.device_cards.cards]  # two columns: Devices | Monitoring, ...
+    assert titles[0] == "Devices" and titles[1] == "Monitoring" and titles[-1] == "Talk Key"
     assert hasattr(page, "listen_through") and not page._parts_waiting
     waiting[0]()  # once only
     assert len(page.device_cards.cards) == len(titles)
