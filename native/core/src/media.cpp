@@ -1938,8 +1938,8 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                     ++minute.skipped;
                     continue;
                 }
-                const double step = gap / 0.95;  // on a steady beat: a late picture doesn't push the next one out
-                last_packet = now - last_packet < 2 * step ? last_packet + step : now;
+                const double beat = gap / 0.95;  // on a steady beat: a late picture doesn't push the next one out
+                last_packet = now - last_packet < 2 * beat ? last_packet + beat : now;
             }
             bool go = true;
             if (held.pkt->stream_index == held.vi) {

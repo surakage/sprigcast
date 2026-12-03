@@ -959,9 +959,9 @@ public:
             int64_t interval = 0;
             double camera_fps = 0;
             if (header_of(*chosen.mt, nullptr, &interval) && interval > 0) camera_fps = 10000000.0 / interval;
-            const double wanted = gap > 0 ? 0.95 / gap : 0;
+            const double wanted_fps = gap > 0 ? 0.95 / gap : 0;
             std::lock_guard<std::mutex> hold(shared_->lock);
-            shared_->gap = (wanted > 0 && camera_fps > wanted * 1.1) ? gap : 0;
+            shared_->gap = (wanted_fps > 0 && camera_fps > wanted_fps * 1.1) ? gap : 0;
         }
         hr = graph_->AddFilter(sink_, L"SprigCast reader");
         if (FAILED(hr)) {
