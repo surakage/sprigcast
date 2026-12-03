@@ -424,14 +424,28 @@ class FilterRow(QStyledItemDelegate):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.SELECT_BG if picked else theme.RAISED_HOVER))
             p.drawRoundedRect(QRectF(r), 12, 12)
-        # (V1 mockup 15) the filter's own colored tile, a white glyph on it; dimmed while the filter is off
-        tile = QRectF(r.left() + 8, r.center().y() - 13, 26, 26)
         kind = index.data(Qt.ItemDataRole.UserRole + 1) or ""
-        p.setPen(Qt.PenStyle.NoPen)
-        if not on:
-            p.setOpacity(0.55)
-        paint_filter_tile(p, tile, kind)
-        p.setOpacity(1.0)
+        info = filter_kind(kind)
+        if info is not None and info.media == "audio":
+            # (V1 mockup 42) a sound filter's place in the chain: a grip to drag it by, then its number
+            tile = QRectF(r.left() + 8, r.top(), 40, r.height())
+            p.setPen(QColor(theme.MUTED))
+            p.setFont(option.font)
+            p.drawText(QRectF(tile.left(), tile.top(), 14, tile.height()), Qt.AlignmentFlag.AlignCenter, "⠿")
+            number = QFont(option.font)
+            number.setWeight(QFont.Weight.Bold)
+            p.setFont(number)
+            p.setPen(QColor(theme.SELECT_TEXT if picked else theme.TEXT))
+            p.drawText(QRectF(tile.left() + 16, tile.top(), 24, tile.height()), Qt.AlignmentFlag.AlignCenter,
+                       str(index.row() + 1))
+        else:
+            # (V1 mockup 15) the filter's own colored tile, a white glyph on it; dimmed while the filter is off
+            tile = QRectF(r.left() + 8, r.center().y() - 13, 26, 26)
+            p.setPen(Qt.PenStyle.NoPen)
+            if not on:
+                p.setOpacity(0.55)
+            paint_filter_tile(p, tile, kind)
+            p.setOpacity(1.0)
         sw = self._switch_rect(r)
         text = QRect(int(tile.right()) + 10, r.top(), sw.left() - int(tile.right()) - 18, r.height())
         font = QFont(option.font)
@@ -448,7 +462,7 @@ class FilterRow(QStyledItemDelegate):
         p.setPen(Qt.PenStyle.NoPen)
         knob = sw.height() - 6
         x = sw.right() - 2 - knob if on else sw.left() + 3
-        p.setBrush(QColor(theme.ACCENT_TEXT if on else theme.TEXT))
+        p.setBrush(QColor("#ffffff" if on else theme.TEXT))  # (mockups 15, 42) a white knob on the green
         p.drawEllipse(QRectF(x, sw.top() + 3, knob, knob))
         p.restore()
 
@@ -994,8 +1008,8 @@ class SoundView(QWidget):
     filter), twin Before/After meters, and the Listen switch. Draws from preview.snapshot() 15 times a second,
     only while showing. Fixed height, as BeforeAfter."""
 
-    HEIGHT = 286
-    PANEL_HEIGHT = 196
+    HEIGHT = 262
+    PANEL_HEIGHT = 178
     EVERY_MS = 66
     SLOWEST_MS = 500  # a slow PC: the view still moves, twice a second
     PAINT_BUDGET_MS = 12  # a paint that takes longer than this slows the view down
@@ -1007,57 +1021,66 @@ class SoundView(QWidget):
         self.setFixedHeight(self.HEIGHT)
         self.setAccessibleName(tr("Sound before and after"))
         self._held = [DB_LOW, DB_LOW]  # meter peaks, falling slowly
-        self.panel = QWidget(self)
-        self.panel.setFixedHeight(self.PANEL_HEIGHT)
-        self.panel.paintEvent = self._paint_panel  # type: ignore[method-assign]
-        self.meters = QWidget(self)
-        self.meters.setFixedHeight(40)
-        self.meters.paintEvent = self._paint_meters  # type: ignore[method-assign]
-        listen = QLabel(tr("Listen"))
-        listen.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 600;")
+        # (V1 mockup 42) One titled card: "Before and After" with Listen Off | Before | After at the right of its
+        # title, the view under it, and the two meters standing beside the view.
+        self.bottom = QFrame(self)
+        self.bottom.setObjectName("soundMeters")
+        self.bottom.setStyleSheet(SECTION_STYLE.format(name="soundMeters"))
+        card = QVBoxLayout(self.bottom)
+        card.setContentsMargins(18, 12, 14, 14)
+        card.setSpacing(10)
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        title = QLabel(tt("Before and after"))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+                            " background: transparent;")
+        head.addWidget(title)
+        head.addStretch(1)
+        listen = QLabel(tt("Listen"))
+        listen.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700;")
+        head.addWidget(listen)
+        seg = QFrame()
+        seg.setObjectName("listenSeg")
+        seg.setStyleSheet(
+            f"#listenSeg {{ background: {theme.CHROME}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 17px; }}"
+            f"#listenSeg QPushButton {{ background: transparent; color: {theme.TEXT}; border: 1px solid transparent;"
+            " border-radius: 13px; padding: 3px 14px; min-height: 20px; font-weight: 700; }"
+            f"#listenSeg QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}"
+            f"#listenSeg QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
+            f" border-color: {theme.SELECT_EDGE}; }}")
+        switch_row = QHBoxLayout(seg)
+        switch_row.setContentsMargins(3, 3, 3, 3)
+        switch_row.setSpacing(2)
         self.listen_buttons: dict[str, QPushButton] = {}
-        switch_row = QHBoxLayout()
-        switch_row.setSpacing(0)
         for mode, text in (("off", "Off"), ("before", "Before"), ("after", "After")):
             b = QPushButton(tt(text))
             b.setCheckable(True)
+            b.setAutoDefault(False)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setAccessibleName((tr("Listen {value}", value=text.lower()) if mode != "off" else tr("Listen off")))
-            first, last = mode == "off", mode == "after"
-            radius = f"border-top-left-radius: {15 if first else 0}px; border-bottom-left-radius: {15 if first else 0}px;" \
-                     f" border-top-right-radius: {15 if last else 0}px; border-bottom-right-radius: {15 if last else 0}px;"
-            b.setStyleSheet(
-                f"QPushButton {{ background: {theme.RAISED}; color: {theme.TEXT}; border: 1px solid {theme.BUTTON_EDGE};"
-                f" {radius} padding: 5px 16px; min-height: 20px; }}"
-                f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
-                f"QPushButton:checked {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border-color: {theme.ACCENT};"
-                " font-weight: 650; }")
             b.clicked.connect(lambda _=False, m=mode: self.set_listen(m))
-            b.ensurePolished()
-            # Never squeezed until its word is cut ("Afte", PC 2026-11-26), measured in the bolder type it has
-            # when picked: the plain word's width still cut "After" once it was picked (26r).
+            # Never squeezed until its word is cut ("Afte", PC 2026-11-26), measured in its bold type.
             bold = QFont(b.font())
-            bold.setWeight(QFont.Weight(650))
-            b.setMinimumWidth(max(b.sizeHint().width(), QFontMetrics(bold).horizontalAdvance(text) + 2 * 16 + 2 + 8))
+            bold.setWeight(QFont.Weight.Bold)
+            b.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(tt(text)) + 2 * 14 + 2 + 8)
             self.listen_buttons[mode] = b
             switch_row.addWidget(b)
         self.listen_buttons["off"].setChecked(True)
-        # The meters and the switch in a card of their own, held off its edges (PC 2026-11-26: "Before" sat on the
-        # window's edge and the switch's "After" was cut off).
-        self.bottom = QFrame(self)
-        self.bottom.setObjectName("soundMeters")
-        self.bottom.setStyleSheet(f"#soundMeters {{ background: {theme.CHROME}; border-radius: 14px; }}")
-        bottom = QHBoxLayout(self.bottom)
-        bottom.setContentsMargins(16, 10, 12, 10)
-        bottom.setSpacing(14)
-        self.meters.setMinimumWidth(160)
-        bottom.addWidget(self.meters, 1)
-        bottom.addWidget(listen)
-        bottom.addLayout(switch_row)
+        head.addWidget(seg)
+        card.addLayout(head)
+        body = QHBoxLayout()
+        body.setSpacing(16)
+        self.panel = QWidget()
+        self.panel.setFixedHeight(self.PANEL_HEIGHT)
+        self.panel.paintEvent = self._paint_panel  # type: ignore[method-assign]
+        body.addWidget(self.panel, 1)
+        self.meters = QWidget()
+        self.meters.setFixedSize(92, self.PANEL_HEIGHT)
+        self.meters.paintEvent = self._paint_meters  # type: ignore[method-assign]
+        body.addWidget(self.meters)
+        card.addLayout(body)
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(12)
-        col.addWidget(self.panel)
         col.addWidget(self.bottom)
         self.timer = QTimer(self)
         self.timer.setInterval(self.EVERY_MS)
@@ -1138,13 +1161,18 @@ class SoundView(QWidget):
         clip.addRoundedRect(box, 14, 14)
         p.setClipPath(clip)
         p.fillRect(box, QColor(theme.CHROME))
+        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        for i in range(1, 4):  # the mockup's grid behind every view
+            x = box.left() + box.width() * i / 4
+            y = box.top() + box.height() * i / 4
+            p.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
+            p.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
         inner = box.adjusted(16, 48, -16, -14)
         view = self.view()
         flt = self.selected()
+        key: tuple = ()
         if view == "curve" and flt is not None:
-            self._paint_curve(p, inner, flt, levels)
-            self._chip(p, box, "Live curve")
-            key = (("Now", theme.TEXT_BRIGHT), ("Your settings", theme.ACCENT))
+            self._paint_curve(p, box.adjusted(4, 4, -4, -4), flt, levels)  # (mockup 42) the whole view, no chips
         elif view == "spectrum":
             self._paint_spectrum(p, inner, before, after)
             self._chip(p, box, "Spectrum")
@@ -1201,21 +1229,13 @@ class SoundView(QWidget):
                        Qt.AlignmentFlag.AlignCenter, tr(label))
 
     def _paint_curve(self, p: QPainter, box: QRectF, flt: Filter, levels) -> None:
-        side = min(box.width(), box.height())
-        area = QRectF(box.center().x() - side / 2 * 1.6, box.top(), side * 1.6, side)
-        area = area.intersected(box)
+        area = box
 
         def at(level_in: float, level_out: float) -> QPointF:
             fx = (level_in - DB_LOW) / -DB_LOW
             fy = (min(0.0, max(DB_LOW, level_out)) - DB_LOW) / -DB_LOW
             return QPointF(area.left() + fx * area.width(), area.bottom() - fy * area.height())
 
-        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
-        for db in (-48, -36, -24, -12):
-            x = at(db, db).x()
-            y = at(db, db).y()
-            p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
-            p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
         p.setPen(QPen(QColor(theme.MUTED), 1.2, Qt.PenStyle.DashLine))
         p.drawLine(at(DB_LOW, DB_LOW), at(0, 0))  # as it comes in
         settings = settings_for(flt.kind, flt.settings)
@@ -1234,6 +1254,12 @@ class SoundView(QWidget):
             x = at(float(threshold), 0).x()
             p.setPen(QPen(QColor(theme.WARN), 1.2, Qt.PenStyle.DashLine))
             p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
+            tag = QFont(self.font())
+            tag.setWeight(QFont.Weight.Bold)
+            p.setFont(tag)
+            p.setPen(QColor(theme.WARN))
+            p.drawText(QRectF(x + 6, area.top() + 4, 80, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       f"{float(threshold):.0f} dB".replace("-", "−"))
         level_in = levels[0]
         if level_in > DB_LOW:  # the sound now: how loud it comes in, and where this filter's curve takes it
             dot = at(min(0.0, level_in), curve_out(flt.kind, settings, min(0.0, level_in)))
@@ -1244,48 +1270,44 @@ class SoundView(QWidget):
             p.drawEllipse(dot, 11, 11)
             p.setBrush(QColor(theme.TEXT_BRIGHT))
             p.drawEllipse(dot, 5, 5)
-        p.setPen(QColor(theme.MUTED))
-        small = QFont(self.font())
-        small.setPointSizeF(max(7.0, small.pointSizeF() - 1.5))
-        p.setFont(small)
-        p.drawText(QRectF(area.left(), area.bottom() - 16, area.width() - 4, 16),
-                   Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, tr("In"))
-        p.drawText(QRectF(area.left() + 4, area.top(), 40, 16), Qt.AlignmentFlag.AlignLeft, tr("Out"))
 
     def _paint_meters(self, _event) -> None:
+        """(mockup 42) Two standing meters, Before and After, their names under them; a thin mark holds the
+        peak and falls back gently."""
+        from PySide6.QtGui import QLinearGradient
+
         _before, _after, levels = self.preview.snapshot()
         p = QPainter(self.meters)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         box = QRectF(self.meters.rect())
         font = QFont(self.font())
-        font.setWeight(QFont.Weight.DemiBold)
+        font.setWeight(QFont.Weight.Bold)
         p.setFont(font)
-        label_w = QFontMetrics(font).horizontalAdvance("Before") + 10
-        number_w = QFontMetrics(font).horizontalAdvance("−60 dB") + 6
-        for row, (name, color) in enumerate((("Before", theme.MUTED), ("After", theme.ACCENT))):
+        label_h = 22
+        for row, name in enumerate(("Before", "After")):
             level = levels[row]
-            self._held[row] = max(level, self._held[row] - 1.5)  # the peak falls back gently
-            y = box.top() + row * box.height() / 2
-            line = QRectF(box.left(), y, box.width(), box.height() / 2)
-            p.setPen(QColor(theme.LABEL))
-            p.drawText(QRectF(line.left(), line.top(), label_w, line.height()),
-                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tr(name))
-            track = QRectF(line.left() + label_w, line.center().y() - 3, line.width() - label_w - number_w - 8, 6)
+            self._held[row] = max(level, self._held[row] - 1.5)
+            column = QRectF(box.left() + row * box.width() / 2, box.top(), box.width() / 2, box.height())
+            track = QRectF(column.center().x() - 6, column.top() + 2, 12, column.height() - label_h - 8)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.TRACK))
-            p.drawRoundedRect(track, 3, 3)
+            p.setBrush(QColor(theme.CHROME))
+            p.drawRoundedRect(track, 6, 6)
             frac = max(0.0, min(1.0, (level - DB_LOW) / -DB_LOW))
             if frac > 0:
-                p.setBrush(QColor(color))
-                p.drawRoundedRect(QRectF(track.left(), track.top(), track.width() * frac, track.height()), 3, 3)
+                grad = QLinearGradient(track.bottomLeft(), track.topLeft())
+                grad.setColorAt(0.0, QColor(theme.ACCENT))
+                grad.setColorAt(0.7, QColor(theme.ACCENT))
+                grad.setColorAt(1.0, QColor(theme.WARN))
+                p.setBrush(grad)
+                h = track.height() * frac
+                p.drawRoundedRect(QRectF(track.left(), track.bottom() - h, track.width(), h), 6, 6)
             held = max(0.0, min(1.0, (self._held[row] - DB_LOW) / -DB_LOW))
             if held > 0:
                 p.setBrush(QColor(theme.TEXT_BRIGHT))
-                p.drawRect(QRectF(track.left() + track.width() * held - 1, track.top() - 2, 2, track.height() + 4))
-            p.setPen(QColor(theme.TEXT))
-            shown = "−∞ dB" if level <= DB_LOW else f"{level:.0f} dB".replace("-", "−")
-            p.drawText(QRectF(track.right() + 8, line.top(), number_w, line.height()),
-                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, tr(shown))
+                p.drawRect(QRectF(track.left() - 1, track.bottom() - track.height() * held - 1, track.width() + 2, 2))
+            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.drawText(QRectF(column.left() - 4, column.bottom() - label_h, column.width() + 8, label_h),
+                       Qt.AlignmentFlag.AlignCenter, tt(name))
         p.end()
 
 
@@ -1339,7 +1361,7 @@ class FiltersDialog(CardWindow):
         sound = self.media == "audio"
         live_sound = sound and hear is not None
         super().__init__(tr("Filters for “{name}”", name=source.name), parent,
-                         (920, 640) if picture else (920, 690) if live_sound else (820, 540))
+                         (920, 640) if picture else (920, 760) if live_sound else (820, 540))  # (mockup 42) every setting shows
         edge = QColor(theme.ACCENT)
         edge.setAlpha(80)  # a soft green edge, so the window stands off whatever is behind it
         self.card.setStyleSheet(f"#windowCard {{ background: {theme.PANEL}; border: 1px solid {edge.name(QColor.NameFormat.HexArgb)};"
@@ -1403,6 +1425,14 @@ class FiltersDialog(CardWindow):
         header = QHBoxLayout()
         header.setSpacing(12)
         header.addWidget(heading)
+        if self.media == "audio":  # (V1 mockup 42) the sound's own icon before its name, as on its strip
+            from sprigcast.app.sound_strips import _kind_icon
+
+            mark = QLabel()
+            mark.setPixmap(icons.icon(_kind_icon(source.kind), theme.ACCENT, 18).pixmap(18, 18))
+            mark.setStyleSheet("background: transparent;")
+            header.addWidget(mark)
+            header.addSpacing(-6)
         header.addWidget(whose)
 
         self.list = QListWidget()
