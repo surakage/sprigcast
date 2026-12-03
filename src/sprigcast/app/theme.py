@@ -1305,7 +1305,10 @@ def shadow_pieces(w: int, h: int, left: int, top: int, right: int, bottom: int) 
     ys = ((-top, top + corner, 0, top + corner),
           (corner, h - 2 * corner, top + corner, side - 2 * corner),
           (h - corner, corner + bottom, top + side - corner, corner + bottom))
-    return [((tx, ty, tw, th), (sx, sy, sw, sh)) for ty, th, sy, sh in ys for tx, tw, sx, sw in xs if tw > 0 and th > 0]
+    return [((tx, ty, tw, th), (sx, sy, sw, sh)) for i, (ty, th, sy, sh) in enumerate(ys)
+            for j, (tx, tw, sx, sw) in enumerate(xs) if tw > 0 and th > 0 and not (i == 1 and j == 1)]
+    # (the middle piece is left out: the card covers it. Stretched over a big window's whole card, it was most of
+    # the 380-647 ms Filters took to paint its shadow on the 2018 MacBook Pro, Dew row 216, build 36)
 
 
 _shadows_put_together: dict[tuple, tuple] = {}
@@ -1339,13 +1342,29 @@ def card_shadow(w: int, h: int, ratio: float, colour: str) -> tuple:
     return found
 
 
+BIG_CARD = 700 * 450  # a card this big (Filters, Hotkeys, Plugin store) paints its shadow's edges straight on
+
+
 def paint_card_shadow(window, card) -> None:
-    """From a pop-up's paintEvent: the soft shadow under its card (see CARD_SHADOW)."""
+    """From a pop-up's paintEvent: the soft shadow under its card (see CARD_SHADOW). A big window's card paints the
+    shadow's eight edge pieces from the small picture: putting a whole picture together for each size it took as it
+    opened was 2400x1600 pixels a time at 2x, 380-647 ms on the 2018 MacBook Pro (Dew row 216, build 36). Its paints
+    are few (it isn't redrawn with the canvases), so the handful of calls into Qt costs nothing that matters."""
     rect = card.geometry().getRect()
     x, y, w, h = rect
     if w <= 0 or h <= 0 or _no_shadows():
         return
-    picture, left, top = card_shadow(w, h, window.devicePixelRatioF(), PANEL)
+    ratio = window.devicePixelRatioF()
+    if w * h >= BIG_CARD:
+        picture, left, top, right, bottom = _shadow_picture(ratio, PANEL)
+        painter = QPainter(window)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        for (tx, ty, tw, th), (sx, sy, sw, sh) in shadow_pieces(w, h, left, top, right, bottom):
+            painter.drawPixmap(QRectF(x + tx, y + ty, tw, th), picture,
+                               QRectF(sx * ratio, sy * ratio, sw * ratio, sh * ratio))
+        painter.end()
+        return
+    picture, left, top = card_shadow(w, h, ratio, PANEL)
     painter = QPainter(window)
     painter.drawPixmap(x + left, y + top, picture)
     painter.end()
