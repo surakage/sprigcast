@@ -121,7 +121,7 @@ def test_optimize_plans_720p30_on_the_graphics_encoder_with_the_older_pc_changes
     col.recording.container = "mp4"
     assert p.older and p.hardware
     plan = optimize.plan(p, col)
-    assert plan.recommended == (720, 30)
+    assert plan.recommended == (480, 30)  # 720p30 read past the gauge's green on this PC (user 2026-12-03)
     labels = [c.label for c in plan.changes]
     assert any("Vertical canvas off" in label for label in labels)
     assert any("MKV" in label for label in labels)
@@ -207,7 +207,7 @@ def test_older_amd_graphics_streams_with_x264_and_keeps_it():
     assert p.cpu_encodes and not p.hardware and p.used_codec == "libx264"
     col = _collection()
     plan = optimize.plan(p, col)
-    assert plan.recommended == (720, 30)
+    assert plan.recommended == (480, 30)  # what Mikedog151 streams at; 720p30 read past the gauge's green
     moved = [c for c in plan.changes if c.label.startswith("Stream encoder")]
     assert [c.label for c in moved] == [
         "Stream encoder: x264 on the CPU, the built-in graphics only draws, superfast preset"]

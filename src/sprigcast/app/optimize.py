@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 LADDER: list[tuple[int, int]] = [(1080, 60), (720, 60), (1080, 30), (720, 30), (480, 30)]
 # Bitrate each step needs to look clean on H.264 (roughly what Twitch and OBS suggest).
 STEP_KBPS = {(1080, 60): 6000, (720, 60): 4500, (1080, 30): 4500, (720, 30): 3000, (480, 30): 1500}
-UPLOAD_SHARE = 0.75  # use at most this share of the measured upload for video, the rest is headroom
+UPLOAD_SHARE = 0.6  # use at most this share of the measured upload (the gauge's green, GREEN_PCT), the rest is headroom
 CPU_BUDGET = 0.45  # x264 may use this share of the whole CPU (games need the rest) ...
 CPU_BUDGET_WEAK = 0.35  # ... less on a PC with little to spare
 CPU_FULL = 0.9  # the whole CPU busy past this share drops frames: the gauge's 100% when x264 adds to what's running
@@ -657,9 +657,9 @@ def usable_upload(p: PcProfile) -> int | None:
 QUALITY = "quality"  # PcProfile.extra key: the quality picked by hand in the wizard, overriding the suggestion
 
 
-def target(p: PcProfile, encodes: int = 1) -> Target:
+def target(p: PcProfile, encodes: int = 1, c: SceneCollection | None = None) -> Target:
     """The quality to use: picked by hand (PcProfile.extra["quality"]), else what the PC can carry."""
-    t = pc_target(p, encodes)
+    t = pc_target(p, encodes, c)
     chosen = p.extra.get(QUALITY)
     return Target(tuple(chosen), t.preset, t.light) if chosen else t
 
@@ -676,9 +676,24 @@ def software_drawn(p: PcProfile) -> bool:
         return False
 
 
-def pc_target(p: PcProfile, encodes: int = 1) -> Target:
-    """What one PC can carry for `encodes` encodes at once (streams plus recordings), as busy as it is now."""
-    return _within_load(p, _parts_target(p, encodes))
+GREEN_PCT = 60  # the gauges' green: Optimize suggests only what keeps both gauges at or under this
+
+
+def pc_target(p: PcProfile, encodes: int = 1, c: SceneCollection | None = None) -> Target:
+    """What one PC can carry for `encodes` encodes at once (streams plus recordings), as busy as it is now. With the
+    collection: a step down at a time until both gauges (room) are in the green. 1080p60 was suggested at 67% of
+    the PC, yellow, "with room left for your game" (user's PC, V1, 2026-12-03: "keeping everything in the green")."""
+    t = _within_load(p, _parts_target(p, encodes))
+    if c is None:
+        return t
+    # What even the lightest step reads (a PC already busy with other apps) can't be stepped away: green, or no
+    # more than that.
+    least_pc, least_upload = room(p, c, LADDER[-1])
+    for step in LADDER[LADDER.index(t.step):]:
+        pc, upload = room(p, c, step)
+        if pc <= max(GREEN_PCT, least_pc) and (upload is None or upload <= max(GREEN_PCT, least_upload or 0)):
+            return t if step == t.step else Target(step, t.preset, t.light)
+    return Target(LADDER[-1], t.preset, t.light)
 
 
 def _parts_target(p: PcProfile, encodes: int = 1) -> Target:
@@ -767,14 +782,14 @@ def recommended_step(p: PcProfile, c: SceneCollection) -> tuple[int, int]:
     """The one quality that fits this PC and upload, before any site's own limit."""
     from sprigcast.output.stream import SERVICES
 
-    t = pc_target(p, _encodes(p, c))
+    t = pc_target(p, _encodes(p, c), c)
     budget = _budget(p, c, honour_choice=False) if p.wants_stream else float("inf")
     return _best_step(t, SERVICES["custom"], _Canvas1080, budget)
 
 
 def pc_step(p: PcProfile, c: SceneCollection) -> tuple[int, int]:
     """What this PC could carry with all the upload in the world."""
-    return pc_target(p, _encodes(p, c)).step
+    return pc_target(p, _encodes(p, c), c).step
 
 
 def upload_is_the_limit(p: PcProfile, c: SceneCollection) -> bool:
@@ -794,7 +809,7 @@ def upload_note(p: PcProfile, c: SceneCollection) -> str:
     if not upload or not places or not upload_is_the_limit(p, c):
         return ""
     video = int(upload * UPLOAD_SHARE)
-    t = pc_target(p, _encodes(p, c))
+    t = pc_target(p, _encodes(p, c), c)
     text = f"Your upload ({upload / 1000:.1f} Mbps) is the limit, not your PC: it safely carries about {video} kbps"
     if places == 1:
         return text + "."
@@ -831,7 +846,7 @@ def stream_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
     outputs = _stream_outputs(c)
     if not outputs:
         return []
-    t = target(p, _encodes(p, c))
+    t = target(p, _encodes(p, c), c)
     canvases = {cv.id: cv for cv in c.canvases}
     changes = []
     for o, step, kbps in _plan_streams(p, c, t, _budget(p, c)):
@@ -870,7 +885,7 @@ def _canvas_needs(p: PcProfile, c: SceneCollection, canvas) -> int | None:
     """The frame rate this canvas's own streams and recordings ask for; None when it has neither."""
     from sprigcast.output.stream import SERVICES
 
-    t = target(p, _encodes(p, c))
+    t = target(p, _encodes(p, c), c)
     streams = [o for o in _stream_outputs(c) if o.canvas == canvas.id] if p.wants_stream else []
     budget = _budget(p, c)
     steps = [_best_step(t, SERVICES.get(o.service or "custom", SERVICES["custom"]), canvas, budget) for o in streams]
@@ -920,7 +935,7 @@ def light_canvas_sizes(p: PcProfile, c: SceneCollection) -> dict[str, tuple[int,
     if not p.weak_reasons:
         return {}
     quality = tuple(p.extra.get(QUALITY) or recommended_step(p, c))
-    if max(quality[0], target(p, _encodes(p, c)).step[0]) > 720:
+    if max(quality[0], target(p, _encodes(p, c), c).step[0]) > 720:
         return {}
     sizes = {}
     for canvas in c.canvases:
@@ -933,7 +948,7 @@ def light_canvas_sizes(p: PcProfile, c: SceneCollection) -> dict[str, tuple[int,
 def recording_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
     from sprigcast.app.lowend import LIGHT_RECORDING_KBPS
 
-    t = target(p, _encodes(p, c))
+    t = target(p, _encodes(p, c), c)
     if not p.wants_record and not t.light:
         return []  # (a light PC's recordings are fitted even when Get started said "stream": a 1080p recording
         # left at 12000 kbps lost 99% of its frames on one, Dew row 175, build 32)
@@ -975,7 +990,7 @@ def encoder_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
     from sprigcast.app import lowend
     from sprigcast.output.recorder import X264_PRESETS, codec_short
 
-    t = target(p, _encodes(p, c))
+    t = target(p, _encodes(p, c), c)
     names = {"p1": "fastest", "p2": "faster", "p3": "fast", "p4": "medium", "p5": "quality",
              "p6": "higher quality", "p7": "best quality"}
 
@@ -1088,7 +1103,7 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
     if LADDER.index(quality) < LADDER.index(recommended):
         notes.insert(0, "That's more than this PC or upload suits: watch for dropped frames.")
     return Plan(headline(p, c), changes, notes, quality, recommended, site_limits(p, c, quality),
-                target(p, _encodes(p, c)).step)
+                target(p, _encodes(p, c), c).step)
 
 
 def step_text(step: tuple[int, int]) -> str:
@@ -1102,7 +1117,7 @@ def site_limits(p: PcProfile, c: SceneCollection, quality: tuple[int, int]) -> l
     if not p.wants_stream:
         return []
     canvases = {cv.id: cv for cv in c.canvases}
-    t = target(p, _encodes(p, c))
+    t = target(p, _encodes(p, c), c)
     lines = []
     for o in _stream_outputs(c):
         if o.canvas not in canvases:
