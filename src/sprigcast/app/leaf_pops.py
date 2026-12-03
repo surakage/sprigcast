@@ -76,11 +76,7 @@ def crisp_pill(choice: QWidget) -> QWidget:
 
 def lit_fill() -> QColor:
     """A picked tile's fill: the pick colour in Dark; in Light a soft green, so dark words stay readable on it."""
-    if theme.mode_in_use == "light":
-        soft = QColor(theme.ACCENT)
-        soft.setAlphaF(0.18)
-        return soft
-    return QColor(theme.SELECT_BG)
+    return QColor(theme.SELECT_BG)  # (user 2026-12-03 "Switch to gray") the gray pick in both modes
 
 
 def _card(title: str = "") -> tuple[QFrame, QVBoxLayout]:
@@ -295,7 +291,7 @@ class LookTile(_Tile):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         on = self.isChecked()
-        p.setPen(QPen(QColor(theme.ACCENT if on else theme.EDGE), 1.5 if on else 1))
+        p.setPen(QPen(QColor(theme.SELECT_EDGE if on else theme.EDGE), 1.5 if on else 1))
         p.setBrush(lit_fill() if on else QColor(theme.RAISED))
         p.drawRoundedRect(r, TILE_RADIUS, TILE_RADIUS)
         well = QRectF(r.left() + 9, r.top() + 9, r.width() - 18, self.picture_height)
@@ -411,7 +407,7 @@ class GradientTile(_Tile):
         font.setPixelSize(12)
         font.setWeight(QFont.Weight.Bold)
         p.setFont(font)
-        p.setPen(QColor(theme.ACCENT if on else theme.TEXT_BRIGHT))
+        p.setPen(QColor(theme.TEXT_BRIGHT))
         p.drawText(QRectF(0, swatch.bottom() + 4, self.width(), self.height() - swatch.bottom() - 4),
                    Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, tt(self.name))
         p.end()

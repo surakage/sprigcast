@@ -452,7 +452,11 @@ class BloomTile(QPushButton):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(ring))
             p.drawRoundedRect(tag, 6, 6)
-            p.setPen(QColor("#ffffff" if BloomTile.streaming else theme.ACCENT_TEXT))
+            if BloomTile.streaming:
+                ink = "#ffffff"
+            else:  # (user 2026-12-03 gray picks) whichever ink reads best on the gray tag
+                ink = max(("#ffffff", theme.ACCENT_TEXT, theme.TEXT_BRIGHT), key=lambda c: theme.contrast(c, ring))
+            p.setPen(QColor(ink))
             small = QFont(self._small_font())
             small.setWeight(QFont.Weight.ExtraBold)
             p.setFont(small)
@@ -896,6 +900,20 @@ class LivePanel(QWidget):
     def _run_menu(menu: QMenu, where) -> None:
         menu.exec(where)
         menu.deleteLater()  # a new menu each right-click: kept, each one held a window handle for good
+
+    def rename_tile(self, scene_id: str, text: str, done: Callable[[str], None]) -> bool:
+        """(user 2026-12-03 "change all in place") a bloom tile's name turns into a text box on the tile itself.
+        False when the tile isn't showing (the caller asks another way)."""
+        from PySide6.QtCore import QRect
+
+        from sprigcast.app.inline_rename import rename_in_place
+
+        tile = self.buttons.get(scene_id)
+        if tile is None or not tile.isVisible():
+            return False
+        left = max(0, int(tile._text_left()) - 9)
+        rename_in_place(tile, QRect(0, 0, tile.width(), tile.height()), left, text, done, tr("Bloom name"))
+        return True
 
     def scene_menu(self, scene_id: str) -> QMenu:
         """A bloom tile's right-click menu: things you do with a bloom while live (editing is in Build)."""

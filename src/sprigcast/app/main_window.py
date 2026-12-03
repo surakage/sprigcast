@@ -1529,10 +1529,17 @@ class MainWindow(QMainWindow):
 
         if self._rename_row(ROLE_ID, scene_id, scene.name, keep):  # (user 2026-12-03) on its own row
             return
+        if self._rename_tile(scene_id, scene.name, keep):  # (user 2026-12-03) or on its Live tile
+            return
         what = cap(SHOW) if scene.kind == "show" else cap(PART)
         name, ok = popups.ask_text(self, tr("Rename"), tr("{what} name", what=what), scene.name, "Rename")
         if ok:
             keep(name)
+
+    def _rename_tile(self, scene_id: str, text: str, keep) -> bool:
+        """A bloom's Live tile turns into a text box, when Live is showing it."""
+        panel = getattr(self, "live_panel", None)
+        return panel is not None and panel.isVisible() and panel.rename_tile(scene_id, text, keep)
 
     def _library_double_click(self, item, _column: int = 0) -> None:
         """A double-click on a bloom's, sprig's or folder's name renames it right there, as on a sound's strip."""
@@ -1987,7 +1994,20 @@ class MainWindow(QMainWindow):
         self._open_sound_pop(source_id)
 
     def _rename_sound(self, source_id: str) -> None:
+        """(user 2026-12-03 "change all in place") the name turns into a text box where it is: at the top of the
+        sound's open pop-up, else on its strip; the small Rename window only when neither is showing."""
         config = self.collection.source(source_id)
+        if config is None:
+            return
+        side = getattr(getattr(self, "live_side", None), "sound", None)
+        for pop in (getattr(self, "_sound_pop", None), getattr(side, "pop", None)):
+            if pop is not None and pop.isVisible() and hasattr(pop, "rename_here"):
+                pop.rename_here(lambda name: self._set_sound_name(source_id, name))
+                return
+        strip = getattr(getattr(self, "sound_strips", None), "strips", {}).get(source_id)
+        if strip is not None and strip.isVisible() and strip.on_rename is not None:
+            strip.start_rename()
+            return
         name, ok = popups.ask_text(self, tr("Rename sound"), tr("Name"), config.name, "Rename")
         if ok:
             self._set_sound_name(source_id, name)
@@ -6042,8 +6062,19 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None:
             return
+
+        def keep(name: str) -> None:
+            self._name_scene(scene, name)
+
+        # (user 2026-12-03 "change all in place") on its library row or Live tile when one is showing
+        if self._rename_row(ROLE_ID, scene.id, scene.name, keep) or self._rename_tile(scene.id, scene.name, keep):
+            return
         name, ok = popups.ask_text(self, tr("Rename scene"), tr("Scene name"), scene.name, "Rename")
-        if ok and name.strip():
+        if ok:
+            keep(name)
+
+    def _name_scene(self, scene, name: str) -> None:
+        if name.strip() and name.strip() != scene.name:
             scene.name = name.strip()
             if scene.kind == "part":
                 main = self.collection.main_part(scene)
