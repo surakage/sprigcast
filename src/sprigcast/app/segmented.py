@@ -20,7 +20,8 @@ def segmented_style() -> str:
     t = theme
     light = t.mode_in_use == "light"
     # Light: the words are crisp ink and a switched-off pick stays readable, never faded (user 2026-12-02)
-    words, off = (t.TEXT_BRIGHT, t.LABEL) if light else (t.LABEL, t.MUTED)
+    # Both modes: the choices pop off their field (user 2026-12-02: Dark brighter, Light darker), never faded
+    words, off = (t.TEXT_BRIGHT, t.LABEL) if light else (t.TEXT_BRIGHT, t.LABEL)
     return (
         f"QFrame#segmented {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE}; border-radius: 12px; }}"
         f"QFrame#segmented QPushButton {{ background: transparent; color: {words}; border: none;"
@@ -29,7 +30,7 @@ def segmented_style() -> str:
         f"QFrame#segmented QPushButton:checked {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT};"
         f" font-weight: 600; }}"
         f"QFrame#segmented QPushButton:disabled {{ color: {off}; }}"
-        + (f"QFrame#segmented QPushButton:checked:disabled {{ color: {t.SELECT_TEXT}; }}" if light else "")
+        + f"QFrame#segmented QPushButton:checked:disabled {{ color: {t.SELECT_TEXT}; }}"
     )
 
 

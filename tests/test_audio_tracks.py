@@ -324,7 +324,7 @@ def test_ducking_picks_under_the_sounds_change_only_what_was_picked():
         col.audio.ducking, col.audio.duck_amount_db = False, -9.0
 
     page.on_ducking = more
-    page.ducking_button.click()
+    page._more_ducking()
     assert not page.duck_on.isChecked() and page.duck_by.value() is None  # shown as it now is
     page.apply_to(col)
     assert not col.audio.ducking and col.audio.duck_amount_db == -9.0  # and not put back
@@ -710,3 +710,20 @@ def test_tracks_chips_put_a_sound_on_a_track_and_take_it_off():
     assert page.track_ticks["mic"][0].isChecked() and page.track_ticks["mic"][1].isChecked()
     page.apply_to(col)
     assert col.audio.track_name(1) == "Track 1"
+
+
+def test_ducking_priority_and_background_are_on_the_card():
+    """No Voices window (user 2026-12-02): × moves a sound across, Save keeps it."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    page = AudioPage(col, {})
+    page.finish()
+    assert page.duck_voice["mic"] is True and page.duck_voice["desktop"] is False
+    page.set_duck_voice("mic", False)
+    page.set_duck_voice("desktop", True)
+    page.apply_to(col)
+    assert col.source("mic").settings["duck_voice"] is False and col.source("desktop").settings["duck_voice"] is True

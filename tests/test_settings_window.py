@@ -503,7 +503,7 @@ def test_only_the_shown_page_is_made_before_the_window_opens(app, monkeypatch):
     assert made == ["Audio"] and w.current_tab() == "Audio"
     ducked = []
     w.on_ducking = ducked.append  # set after the page was made: still reaches it
-    w.audio_page.ducking_button.click()
+    w.audio_page._more_ducking()
     assert ducked == [w.audio_page]
     for _ in range(len(TABS) * 3):  # the others wait for their tab: making them all held SprigCast up while live
         app.processEvents()

@@ -138,15 +138,15 @@ def page_style() -> str:
         f"QPushButton#trackAdd:hover {{ border-color: {t.ACCENT}; }}"
         f"QLabel#audioChip {{ background: {chip}; color: {t.TEXT_BRIGHT}; border-radius: 12px;"
         f" padding: 3px 10px; font-weight: 600; }}"
-        f"QPushButton#trackPill {{ background: {t.RAISED}; color: {t.LABEL}; border: 1px solid transparent;"
+        f"QPushButton#trackPill {{ background: {t.RAISED}; color: {t.TEXT_BRIGHT}; border: 1px solid transparent;"
         f" border-radius: 13px; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0;"
         f" font-weight: 700; }}"
         f"QPushButton#trackPill:checked {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; border-color: {t.ACCENT}; }}"
-        f"QPushButton#trackPill:disabled {{ color: {t.EDGE_STRONG}; }}"
-        f"QPushButton#mixPill {{ background: {t.RAISED}; color: {t.LABEL}; border: 1px solid transparent;"
+        f"QPushButton#trackPill:disabled {{ color: {t.LABEL}; }}"
+        f"QPushButton#mixPill {{ background: {t.RAISED}; color: {t.TEXT_BRIGHT}; border: 1px solid transparent;"
         f" border-radius: 9px; min-height: 24px; max-height: 24px; padding: 0px 10px; font-weight: 700; }}"
         f"QPushButton#mixPill:checked {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; border: 1px solid {t.ACCENT}; }}"
-        f"QPushButton#mixPill:disabled {{ color: {t.EDGE_STRONG}; }}"
+        f"QPushButton#mixPill:disabled {{ color: {t.LABEL}; }}"
         + _pick_style()
         + f"QSlider#balance::sub-page:horizontal {{ background: {t.EDGE_STRONG}; }}"
         f"QSpinBox#audioDelay {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE}; border-radius: 9px;"
@@ -170,12 +170,12 @@ def _pick_style(name: str = "audioPick") -> str:
     except OSError:
         arrow = ""
     return (
-        f"QComboBox#{name} {{ background: {t.BUTTON}; color: {t.TEXT}; border: 1px solid {t.BUTTON_EDGE};"
+        f"QComboBox#{name} {{ background: {t.BUTTON}; color: {t.TEXT_BRIGHT}; font-weight: 600; border: 1px solid {t.BUTTON_EDGE};"
         f" border-top-color: {t.BUTTON_TOP}; border-radius: 14px; padding: 3px 12px; min-height: 22px;"
         " font-weight: 600; }"
         f"QComboBox#{name}:hover, QComboBox#{name}:focus {{ background: {t.BUTTON_HOVER};"
         f" border-color: {t.ACCENT}; }}"
-        f"QComboBox#{name}:disabled {{ color: {t.MUTED}; background: transparent; border-color: {t.EDGE}; }}"
+        f"QComboBox#{name}:disabled {{ color: {t.LABEL}; background: transparent; border-color: {t.EDGE}; }}"
         f"QComboBox#{name}::drop-down {{ border: none; background: transparent; width: 24px; }}" + arrow
     )
 
@@ -515,29 +515,33 @@ class AudioPage(QWidget):
         said = QLabel(tr("Lower other sounds while I talk"))
         said.setObjectName("duckSaid")
         said.mousePressEvent = lambda _e: self.duck_on.toggle()
-        self.ducking_button = QPushButton(tt("Voices…"))
-        self.ducking_button.setAutoDefault(False)
-        self.ducking_button.setToolTip(tr("Pick which sounds count as you talking"))
-        self.ducking_button.setAccessibleName(tr("More ducking settings"))
-        self.ducking_button.clicked.connect(self._more_ducking)
         top.addWidget(self.duck_on)
         top.addWidget(said)
         top.addStretch(1)
-        top.addWidget(self.ducking_button)
         grid.addLayout(top, 0, 0, 1, 5)
         self.duck_picks: dict[str, Segmented] = {}
-        for at, (field, label, picks, tip) in enumerate(self.DUCK_TUNING):
-            row, half = 1 + at % 3, at // 3
+        for at, (field, label, picks, tip) in enumerate(self.DUCK_TUNING):  # how it sounds: one column, left
             pick = Segmented(list(picks))
             pick.setAccessibleName(tr(label))
             pick.setToolTip(tr(tip))
             name = QLabel(tt(label))
             name.setToolTip(tr(tip))
-            grid.addWidget(name, row, half * 3)
-            grid.addWidget(pick, row, half * 3 + 1, Qt.AlignmentFlag.AlignLeft)
+            grid.addWidget(name, 1 + at, 0)
+            grid.addWidget(pick, 1 + at, 1, Qt.AlignmentFlag.AlignLeft)
             self.duck_picks[field] = pick
-        grid.setColumnMinimumWidth(2, 24)
-        grid.setColumnStretch(2, 1)
+        # Which sounds: the right half shows who counts as talking and what goes down (mockup 44's Priority and
+        # Background), so the card holds the whole of ducking and no empty middle (user 2026-12-02).
+        self.duck_lists: dict[bool, ChipRow] = {}
+        for at, (voice, label, tip) in enumerate(((True, "Priority", "These count as you talking"),
+                                                  (False, "Background", "These go down while you talk"))):
+            name = QLabel(tt(label))
+            name.setToolTip(tr(tip))
+            chips = ChipRow()
+            self.duck_lists[voice] = chips
+            grid.addWidget(name, 1 + 2 * at, 3, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            grid.addWidget(chips, 2 + 2 * at, 3, 1, 2, Qt.AlignmentFlag.AlignTop)
+        grid.setColumnMinimumWidth(2, 40)
+        grid.setColumnStretch(1, 1)
         grid.setColumnStretch(4, 1)
         self.duck_by = self.duck_picks["duck_amount_db"]
         self.duck_on.toggled.connect(self._duck_enable)
@@ -553,10 +557,72 @@ class AudioPage(QWidget):
         audio = self.collection.audio
         self._duck_loaded = {"ducking": bool(audio.ducking),
                              **{field: float(getattr(audio, field)) for field in self.duck_picks}}
+        from sprigcast.app.ducking_dialog import AUDIO_KINDS, is_voice
+
+        self.duck_voice = {s.id: is_voice(s.settings, s.kind) for s in self.collection.sources if s.kind in AUDIO_KINDS}
         self.duck_on.setChecked(bool(audio.ducking))
         for field, pick in self.duck_picks.items():
             pick.set_value(float(getattr(audio, field)))  # a value set under More… lights none
         self._duck_enable(bool(audio.ducking))
+        self._fill_duck_lists()
+
+    def _fill_duck_lists(self) -> None:
+        """Priority and Background on the card (user 2026-12-02: no separate window): a chip's × moves the sound
+        to the other list, + brings one over."""
+        import html
+
+        from sprigcast.app.sound_card import GROUP_COLOURS
+
+        for voice, chips in getattr(self, "duck_lists", {}).items():
+            while chips.count():
+                item = chips.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().deleteLater()
+            names = sorted((s for s in self.collection.sources if self.duck_voice.get(s.id) == voice),
+                           key=lambda s: s.name.lower())
+            other = tr("Background") if voice else tr("Priority")
+            for source in names:
+                chip = QLabel(self)
+                chip.setObjectName("audioChip")
+                chip.setAccessibleName(source.name)
+                chip.setTextFormat(Qt.TextFormat.RichText)
+                colour = GROUP_COLOURS.get(self._type_of(source), theme.MUTED)
+                chip.setText(f'<span style="color:{colour}">●</span>&nbsp; {html.escape(source.name)}'
+                             f'&nbsp;&nbsp;<span style="color:{theme.LABEL}">×</span>')
+                chip.setToolTip(tr("Move {name} to {where}", name=source.name, where=other))
+                chip.setCursor(Qt.CursorShape.PointingHandCursor)
+                chip.mousePressEvent = (lambda _e, sid=source.id, v=voice:
+                                        QTimer.singleShot(0, self, lambda: self.set_duck_voice(sid, not v)))
+                chips.addWidget(chip)
+            if not names:
+                none = QLabel(tr("None yet"), self)
+                none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600;")
+                chips.addWidget(none)
+            add = QPushButton("+", self)
+            add.setObjectName("trackAdd")
+            add.setAutoDefault(False)
+            add.setCursor(Qt.CursorShape.PointingHandCursor)
+            add.setToolTip(tr("Add to {where}", where=tr("Priority") if voice else tr("Background")))
+            add.clicked.connect(lambda _c=False, v=voice, b=add: self._duck_menu(v, b))
+            chips.addWidget(add)
+            chips.addStretch(1)
+
+    def _duck_menu(self, voice: bool, button: QPushButton) -> None:
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(button)
+        names = {s.id: s.name for s in self.collection.sources}
+        for sid in sorted((i for i, v in self.duck_voice.items() if v != voice), key=lambda i: names.get(i, "").lower()):
+            menu.addAction(names.get(sid, sid), lambda sid=sid: self.set_duck_voice(sid, voice))
+        if menu.isEmpty():
+            menu.addAction(tr("Every sound is here")).setEnabled(False)
+        menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def set_duck_voice(self, source_id: str, voice: bool) -> None:
+        """Priority (counts as you talking) or Background (goes down): kept until Apply or Save."""
+        if source_id in self.duck_voice:
+            self.duck_voice[source_id] = voice
+            self._fill_duck_lists()
 
     def _more_ducking(self) -> None:
         if self.on_ducking:
@@ -1123,7 +1189,9 @@ class AudioPage(QWidget):
             hear.addItem(tr(text), value)
         hear.setCurrentIndex(2 if current == "only" else 1 if current else 0)
         hear.setEnabled(source.kind != "audio_output")  # desktop sound already plays on your speakers
-        hear.setFixedWidth(112)
+        hear.setMinimumWidth(112)
+        hear.setMaximumWidth(170)
+        hear.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         grid.addWidget(hear, 2 * row, 5)
         ticks = []
         have = planned_tracks(source)  # (Just me shows where it goes once it's back) once a row, not once a tick (on_track asks for all of them each time)
@@ -1153,6 +1221,7 @@ class AudioPage(QWidget):
             ticks.append(tick)
         pills.addStretch(1)
         grid.addLayout(pills, 2 * row, 6)
+        pills.setSpacing(8)
         mute = QCheckBox()
         mute.setChecked(bool(st.get("muted", False)))
         mute.setToolTip(tr("Mute {name}", name=source.name))
@@ -1230,14 +1299,12 @@ class AudioPage(QWidget):
         self.sound_type.setStyleSheet(theme.button_style(13, "0px 28px 0px 12px", extra="min-height: 26px;") + chevron)
         menu = QMenu(self.sound_type)
         counts = {g: sum(t == g for t in self._sound_type.values()) for g in GROUPS}
-        menu.setMinimumWidth(200)
-        self.sound_type_actions = {"": menu.addAction(tt("All types"), lambda: self._pick_sound_type(""))}
+        menu.setMinimumWidth(220)
+        self.sound_type_rows: dict[str, QWidget] = {}
+        self.sound_type_actions = {"": self._type_row(menu, "", tt("All types"), None, None)}
         menu.addSeparator()
         for g in GROUPS:  # the count at the right, as a hint (mockup 40, Type filter)
-            self.sound_type_actions[g] = menu.addAction(_dot(GROUP_COLOURS[g]), f"{tr(g)}\t{counts[g]}",
-                                                        lambda g=g: self._pick_sound_type(g))
-        for action in self.sound_type_actions.values():
-            action.setCheckable(True)
+            self.sound_type_actions[g] = self._type_row(menu, g, tr(g), GROUP_COLOURS[g], counts[g])
         self.sound_type.setMenu(menu)
         bar.addWidget(self.sound_type)
         view = str(QSettings().value(self.VIEW_KEY, "levels"))
@@ -1253,16 +1320,63 @@ class AudioPage(QWidget):
         self._pick_sound_type("", filter_now=False)
         return bar
 
+    def _type_row(self, menu, key: str, text: str, colour: str | None, count: int | None):
+        """One row of the Type menu: the type's dot, name and count; the one showing is lit green with a tick
+        (user 2026-12-02: plain bold didn't say which one is picked)."""
+        from PySide6.QtWidgets import QWidgetAction
+
+        row = QWidget(menu)
+        row.setObjectName("typeRow")
+        row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        row.setCursor(Qt.CursorShape.PointingHandCursor)
+        line = QHBoxLayout(row)
+        line.setContentsMargins(12, 7, 12, 7)
+        line.setSpacing(10)
+        dot = QLabel(row)
+        dot.setFixedSize(10, 10)
+        if colour:
+            dot.setStyleSheet(f"background: {colour}; border-radius: 5px;")
+        name = QLabel(text, row)
+        name.setObjectName("typeName")
+        line.addWidget(dot)
+        line.addWidget(name, 1)
+        if count is not None:
+            amount = QLabel(str(count), row)
+            amount.setObjectName("typeCount")
+            line.addWidget(amount)
+        tick = QLabel("✓", row)
+        tick.setObjectName("typeTick")
+        tick.setFixedWidth(14)
+        line.addWidget(tick)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(row)
+        action.setText(text)
+        action.triggered.connect(lambda _c=False, k=key: self._pick_sound_type(k))
+        row.mousePressEvent = lambda _e, a=action: (a.trigger(), menu.close())
+        menu.addAction(action)
+        self.sound_type_rows[key] = row
+        return action
+
+    def _light_type_rows(self) -> None:
+        t = theme
+        for key, row in getattr(self, "sound_type_rows", {}).items():
+            on = key == getattr(self, "sound_type_shown", "")
+            back = t.SELECT_BG if on else "transparent"
+            ink = t.SELECT_TEXT if on else t.TEXT_BRIGHT
+            row.setStyleSheet(
+                f"QWidget#typeRow {{ background: {back}; border-radius: 9px; }}"
+                f"QWidget#typeRow:hover {{ background: {t.SELECT_BG if on else t.RAISED}; }}"
+                f"QLabel#typeName {{ color: {ink}; font-weight: {700 if on else 500}; background: transparent; }}"
+                f"QLabel#typeCount {{ color: {ink if on else t.LABEL}; background: transparent; }}"
+                f"QLabel#typeTick {{ color: {ink}; font-weight: 800; background: transparent; }}")
+            row.findChild(QLabel, "typeTick").setText("✓" if on else "")  # (kept wide: the counts stay in line)
+
     def _pick_sound_type(self, group: str, filter_now: bool = True) -> None:
         from sprigcast.app.sound_card import GROUP_COLOURS
         from sprigcast.app.sound_strips import _dot
 
         self.sound_type_shown = group
-        for key, action in getattr(self, "sound_type_actions", {}).items():
-            action.setChecked(key == group)
-            font = action.font()
-            font.setBold(key == group)  # the type showing reads bold (a dot takes the tick's place)
-            action.setFont(font)
+        self._light_type_rows()
         self.sound_type.setText(tt(group or "All types"))
         self.sound_type.setIcon(_dot(GROUP_COLOURS[group]) if group else QIcon())
         if filter_now:
@@ -1297,7 +1411,7 @@ class AudioPage(QWidget):
 
     # How each view shares the card's width (mockup 31-32): the room goes to the sound's name and the controls, so
     # no empty band opens between the last two columns (user 2026-12-02).
-    SPREAD = {"levels": {0: 5, 1: 4, 2: 3, 3: 1, 4: 2}, "routing": {0: 3, 5: 1, 6: 2}}
+    SPREAD = {"levels": {0: 5, 1: 4, 2: 3, 3: 1, 4: 2}, "routing": {0: 2, 5: 2, 6: 3}}
 
     def _spread_columns(self) -> None:
         grid = getattr(self, "_sound_grid", None)
@@ -1356,6 +1470,12 @@ class AudioPage(QWidget):
         if self.push_release.value() is not None:  # (a time set by hand in the file lights none: left as it is)
             audio.push_release_ms = int(self.push_release.value())
         audio.track_names = [e.text().strip() or TRACK_NAMES[i] for i, e in enumerate(self.track_names)]
+        from sprigcast.app.ducking_dialog import is_voice
+
+        for source in collection.sources:  # Priority / Background, only where it changed
+            voice = getattr(self, "duck_voice", {}).get(source.id)
+            if voice is not None and voice != is_voice(source.settings, source.kind):
+                source.settings = {**source.settings, "duck_voice": voice}
         if self.duck_on.isChecked() != self._duck_loaded["ducking"]:  # only what was changed here: More… saves its own
             audio.ducking = self.duck_on.isChecked()
         for field, pick in self.duck_picks.items():
