@@ -33,6 +33,10 @@ DRAFT_ID = "pop-up-preview"  # the draft leaf's id: only ever in the engine's co
 WAKE_VIEW = "pop-up-preview"  # a view of it nothing taps: keeps it awake with the Python engine
 OWN_DEVICE = ("camera", "game_capture")  # one leaf at a time can have the device (or the game's hook)
 EVERY_MS = 300  # how often the pop-up's choices are looked at
+# A screen or window a leaf already captures is shown from that leaf, not from a second capture of it: on the Mac
+# each pop-up started its own screen helper (10 helpers in one run, build 36), and on Wayland a second capture asks
+# the desktop's "share your screen" question again, behind the window (Dew row 185).
+SHARED_PICTURE = ("display_capture", "window_capture")
 
 
 def behind_a_virtual_camera(collection, settings: dict) -> str | None:
@@ -50,6 +54,11 @@ def behind_a_virtual_camera(collection, settings: dict) -> str | None:
         if other and is_virtual(other) and _plain(other).split()[0] == brand:
             return other
     return None
+
+
+def same_choices(saved: dict, chosen: dict) -> bool:
+    """Every choice the pop-up shows is what this leaf already has (keys the pop-up doesn't show don't count)."""
+    return bool(chosen) and all(saved.get(key) == value for key, value in chosen.items())
 
 
 def same_camera(a: dict, b: dict) -> bool:
@@ -96,6 +105,11 @@ class DraftGrab:
                     return self.source_id, None
                 return self.source_id, SourceConfig(id=self.source_id, kind=self.kind, name="Preview",
                                                     settings=dict(settings))
+        if self.kind in SHARED_PICTURE:
+            same = sorted((s for s in collection.sources if s.kind == self.kind and same_choices(s.settings, settings)),
+                          key=lambda s: s.id != self.source_id)  # the leaf being edited first
+            if same:
+                return same[0].id, None  # that leaf's own picture: nothing new is started
         return DRAFT_ID, SourceConfig(id=DRAFT_ID, kind=self.kind, name="Preview", settings=dict(settings))
 
     def show(self, settings: dict) -> None:

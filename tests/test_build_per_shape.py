@@ -163,10 +163,48 @@ def test_new_sources_start_at_720p_but_text(tmp_path, monkeypatch):
         screen = next(i for s in col.scenes for i in s.items if i.source == "screen")
         assert (screen.x, screen.y, round(2560 * screen.scale)) == (320, 180, 1280) and not w._start_sizes
         w._pick_bloom("v")
-        w._add_item(SourceConfig(id="pic", kind="image", name="Pic"))
+        from PySide6.QtGui import QImage
+
+        wide = tmp_path / "wide.png"
+        QImage(1920, 1080, QImage.Format.Format_RGB32).save(str(wide))
+        w._add_item(SourceConfig(id="pic", kind="image", name="Pic", settings={"path": str(wide)}))
         w._place_new_sources({"pic": (1920, 1080)})
         pic = next(i for s in col.scenes for i in s.items if i.source == "pic")
         assert round(1920 * pic.scale) == 1080 and pic.x == 0  # as wide as the tall canvas, not past it
+    finally:
+        w.close()
+        QSettings().clear()
+
+
+def test_a_picture_added_before_its_file_is_placed_by_the_file(tmp_path, monkeypatch):
+    """An image leaf with no picture yet shows the 64 px missing pattern; it waits for its file instead of
+    being fitted to the pattern (11.25x: a 4K picture then read X 20000, W 4000, Ubuntu sim, Dew row 186)."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PictureLaterTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    big = tmp_path / "big.png"
+    QImage(3840, 2160, QImage.Format.Format_RGB32).save(str(big))
+    col = SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas=H)])
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        w._pick_bloom("b")
+        w._add_item(SourceConfig(id="pic", kind="image", name="Pic", settings={"path": ""}))
+        w._place_new_sources({"pic": (64, 64)})  # the missing-picture pattern
+        assert "pic" in w._start_sizes
+        col.source("pic").settings["path"] = str(big)
+        w._place_new_sources({"pic": (64, 64)})  # the engine hasn't read the new file yet: the file's size wins
+        pic = next(i for s in col.scenes for i in s.items if i.source == "pic")
+        assert (round(3840 * pic.scale), pic.x, pic.y) == (1280, 320, 180) and not w._start_sizes
     finally:
         w.close()
         QSettings().clear()
