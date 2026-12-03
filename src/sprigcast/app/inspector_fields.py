@@ -43,34 +43,40 @@ class _NumberBox(QDoubleSpinBox):
 
 
 class NumberField(QFrame):
-    """A rounded pill: a muted label on the left, the number after it, an optional unit at the end."""
+    """(V1 mockup 10) The label on the left, then the number in its own box, an optional unit inside it.
+    `label_width` lines the boxes of a column up."""
 
     def __init__(self, label: str, low: float, high: float, decimals: int = 0, suffix: str = "",
                  on_change: Callable[[float], None] | None = None, label_width: int = 0):
         super().__init__()
-        self.setObjectName("numField")
+        self.setObjectName("numRow")
         self.setFixedHeight(FIELD_H)
-        self.setStyleSheet(
-            f"#numField {{ background: {theme.CARD}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
-            f"#numField:hover {{ border-color: {theme.EDGE_STRONG}; }}"
-            f"#numField[focused=\"true\"] {{ border-color: {theme.ACCENT}; }}"
-            "QLabel { background: transparent; }")
+        self.setStyleSheet("#numRow { background: transparent; } QLabel { background: transparent; }")
         row = QHBoxLayout(self)
-        row.setContentsMargins(14, 0, 12, 0)
-        row.setSpacing(8)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
         self.label = QLabel(tr(label))
-        self.label.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; font-size: 12px;")
+        self.label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700;")
         if label_width:
-            self.label.setFixedWidth(label_width)  # every value in a card starts at the same place
+            self.label.setMinimumWidth(label_width)  # every box in a column starts at the same place
         row.addWidget(self.label)
         if not label:
             self.label.hide()
+        self.field = QFrame()
+        self.field.setObjectName("numField")
+        self.field.setStyleSheet(
+            f"#numField {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; }}"
+            f"#numField:hover {{ border-color: {theme.EDGE_STRONG}; }}"
+            f"#numField[focused=\"true\"] {{ border-color: {theme.ACCENT}; }}")
+        inner = QHBoxLayout(self.field)
+        inner.setContentsMargins(3, 0, 6, 0)
+        row.addWidget(self.field, 1)
         self.box = _NumberBox()
-        self.box.frame = self
+        self.box.frame = self.field
         self.box.setRange(low, high)
         self.box.setMinimumWidth(40)  # the range's longest number made every pill wide enough for "-20000"
         self.box.setDecimals(decimals)
-        # The number right after its label (it sat at the far end, looking pushed off to the side).
+        self.box.setGroupSeparatorShown(True)  # 1,690 as the mockup
         self.box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         if suffix:
             self.box.setSuffix(suffix)
@@ -79,7 +85,7 @@ class NumberField(QFrame):
             " font-weight: 600; }"
             "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {"
             " subcontrol-origin: margin; width: 0px; height: 0px; border: none; }")
-        row.addWidget(self.box, 1)
+        inner.addWidget(self.box, 1)
         if on_change is not None:
             self.box.valueChanged.connect(on_change)
         self.setCursor(Qt.CursorShape.IBeamCursor)
@@ -88,6 +94,18 @@ class NumberField(QFrame):
         self.box.setFocus()
         self.box.selectAll()
         super().mousePressEvent(event)
+
+
+def field_box(widget: QWidget) -> QFrame:
+    """A small widget (the pin point's dots) in a field's box, the height of the number boxes beside it."""
+    box = QFrame()
+    box.setObjectName("pinField")
+    box.setStyleSheet(f"#pinField {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; }}")
+    box.setFixedHeight(FIELD_H)
+    row = QHBoxLayout(box)
+    row.setContentsMargins(4, 0, 4, 0)
+    row.addWidget(widget, 0, Qt.AlignmentFlag.AlignCenter)
+    return box
 
 
 def link_button(on: bool, on_toggle: Callable[[bool], None]) -> QPushButton:
@@ -175,10 +193,10 @@ class InspectorTabs(QWidget):
         bar = QFrame()
         bar.setObjectName("inspTabs")
         bar.setStyleSheet(
-            f"#inspTabs {{ background: {theme.CARD}; border-radius: 18px; }}"
-            f"#inspTabs QPushButton {{ background: transparent; border: none; border-radius: 14px; padding: 7px 0;"
-            f" color: {theme.MUTED}; font-weight: 600; }}"
-            f"#inspTabs QPushButton:hover {{ color: {theme.TEXT}; }}"
+            f"#inspTabs {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+            f"#inspTabs QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 14px;"
+            f" padding: 7px 0; color: {theme.TEXT}; font-weight: 600; }}"
+            f"#inspTabs QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}"
             f"#inspTabs QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}")
         row = QHBoxLayout(bar)
         row.setContentsMargins(4, 4, 4, 4)
@@ -208,18 +226,22 @@ class InspectorTabs(QWidget):
         saved = str(QSettings().value(self.KEY, names[0]) or names[0])
         self.show_tab(saved if saved in names else names[0], remember=False)
 
-    def group(self, tab: str, title: str | None) -> QWidget:
-        """A titled rounded card of rows on `tab`."""
+    def group(self, tab: str, title: str | None, plain: bool = False) -> QWidget:
+        """A titled rounded card of rows on `tab`; `plain`: the rows straight on the page, no card (V1 Place
+        and Crop)."""
         holder = QFrame()
         holder.setObjectName("inspGroup")
-        holder.setStyleSheet(f"#inspGroup {{ background: {theme.SECTION}; border: 1px solid {theme.EDGE_STRONG};"
-                             " border-radius: 18px; }")
+        if plain:
+            holder.setStyleSheet("#inspGroup { background: transparent; border: none; }")
+        else:
+            holder.setStyleSheet(f"#inspGroup {{ background: {theme.SECTION}; border: 1px solid {theme.EDGE_STRONG};"
+                                 " border-radius: 18px; }")
         box = QVBoxLayout(holder)
-        box.setContentsMargins(12, 12, 12, 12)
-        box.setSpacing(10)
-        if title:
+        box.setContentsMargins(*((0, 0, 0, 0) if plain else (14, 12, 14, 14)))
+        box.setSpacing(12)
+        if title and not plain:
             label = QLabel(tr(title))
-            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 16px; background: transparent;")
             box.addWidget(label)
         self.pages[tab].layout().addWidget(holder)
         return holder

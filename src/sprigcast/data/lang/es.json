@@ -2861,5 +2861,20 @@
  "Desktop Sound": "Sonido del escritorio",
  "App Sound": "Sonido de app",
  "Sprig": "Sprig",
- "Capture Card": "Capturadora"
+ "Capture Card": "Capturadora",
+ "Also in {shape}": "También en {shape}",
+ "Only Here": "Solo aquí",
+ "Pin Point": "Punto de anclaje",
+ "Whether this leaf shows in the {shape} shape too": "Si esta hoja se ve también en la forma {shape}",
+ "Link this to a {shape} one first (Link, over the canvas)": "Primero vincúlala a una {shape} (Vincular, sobre el lienzo)",
+ "Color Settings": "Ajustes de color",
+ "Image Settings": "Ajustes de imagen",
+ "Monitor Settings": "Ajustes de monitor",
+ "Window Settings": "Ajustes de ventana",
+ "Game Settings": "Ajustes de juego",
+ "Camera Settings": "Ajustes de cámara",
+ "Text Settings": "Ajustes de texto",
+ "Page Settings": "Ajustes de página",
+ "Chat Box Settings": "Ajustes del chat",
+ "Source Settings": "Ajustes de la fuente"
 }

@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QActionGroup,
     QColor,
     QCursor,
+    QFontMetrics,
     QGuiApplication,
     QIcon,
     QImage,
@@ -2198,24 +2199,24 @@ class MainWindow(QMainWindow):
         self.prop_sections: list[QWidget] = []  # hidden while nothing is selected
         self.prop_section_toggles: dict[str, tuple[QPushButton, QWidget]] = {}
 
-        from sprigcast.app.inspector_fields import Card, NumberField, link_button
+        from sprigcast.app.inspector_fields import Card, NumberField, field_box, link_button
 
         from sprigcast.app.inspector_fields import InspectorTabs
 
-        # One page now: Transform (position, size, turn, bounds, crop). Look, Shapes and Device went (user,
-        # 2026-11-20): Filters… holds the looks and shapes, Properties… the device.
-        self.inspector_tabs = InspectorTabs(("Transform",))
+        # (V1 mockups 10-12) Place | Crop | Look: where it sits, its crop, then its look (Filters, Fit, Uncrop)
+        # and its device's own settings.
+        self.inspector_tabs = InspectorTabs(("Place", "Crop", "Look"))
         self.prop_sections.append(self.inspector_tabs)
-        tab_of = {"Place": "Transform", "Bounds": "Transform", "Crop": "Transform"}
-        self._prop_spare = QWidget(panel)  # the old tabs' buttons, kept for their shortcuts, never shown
+        tab_of = {"Place": "Place", "Bounds": "Place", "Crop": "Crop", "Look": "Look", "Device": "Look"}
+        self._prop_spare = QWidget(panel)  # kept for shortcuts, never shown
         self._prop_spare.hide()
 
         def section(title: str) -> QVBoxLayout:
-            """A group on the inspector's page: Transform holds the place, Bounds and Crop."""
+            """A group on its tab: Place and Crop's rows sit straight on the page, Look and Device are cards."""
             tab = tab_of.get(title)
             if tab is None:
                 return QVBoxLayout(QWidget(self._prop_spare))
-            body = self.inspector_tabs.group(tab, "Position and size" if title == "Place" else title)
+            body = self.inspector_tabs.group(tab, title, plain=title in ("Place", "Bounds", "Crop"))
             self.prop_section_toggles[title] = (self.inspector_tabs.buttons[tab], body)
             return body.layout()
 
@@ -2225,9 +2226,24 @@ class MainWindow(QMainWindow):
         self.prop_name.setPlaceholderText(tr("Pick something to change it"))
         self.prop_name.setStyleSheet(
             f"QLineEdit {{ background: transparent; border: none; padding: 2px 0; color: {theme.TEXT_BRIGHT};"
-            f" font-size: 17px; font-weight: 600; }} QLineEdit:focus {{ background: {theme.PANEL}; }}")
+            f" font-size: 18px; font-weight: 700; }} QLineEdit:focus {{ background: {theme.PANEL}; }}")
         self.prop_name.editingFinished.connect(self._on_name_edited)
-        top.addWidget(self.prop_name)
+        name_row = QHBoxLayout()
+        name_row.setSpacing(8)
+        name_row.addWidget(self.prop_name, 1)
+        # (V1 mockup 10) Also in Vertical: the same leaf in the other shape's twin (a linked bloom, or the sprig's
+        # layout for that shape).
+        self.prop_also = QPushButton("")
+        self.prop_also.setStyleSheet(theme.SMALL_PILL_STYLE + "QPushButton::menu-indicator { image: none; width: 0px; }")
+        self.prop_also.setIcon(icons.icon("chevron-down", theme.TEXT, 14))
+        self.prop_also.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the arrow after the words
+        self.prop_also.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.prop_also_menu = QMenu(self)
+        self.prop_also_menu.aboutToShow.connect(self._fill_also_menu)
+        self.prop_also.setMenu(self.prop_also_menu)
+        self.prop_also.hide()
+        name_row.addWidget(self.prop_also, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addLayout(name_row)
         self.prop_status = QLabel("")
         self.prop_status.setWordWrap(True)
         self.prop_status.setStyleSheet(theme.MUTED_STYLE)
@@ -2284,7 +2300,7 @@ class MainWindow(QMainWindow):
         sprig_box.setContentsMargins(0, 10, 0, 6)  # even room: buttons, 12 px, the pill, 18 px, the cards
         sprig_box.setSpacing(8)
         actions = QHBoxLayout()  # Open sprig (sprigs only) and Filters, side by side
-        actions.setContentsMargins(0, 12, 0, 0)
+        actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(8)
         self.prop_open_sprig = QPushButton(tt("Open {PART}", PART=PART))
         self.prop_open_sprig.setIcon(icons.icon("sprig", theme.ACCENT_TEXT, 16))
@@ -2317,14 +2333,13 @@ class MainWindow(QMainWindow):
 
         def field(key: str, label: str, low: float, high: float, decimals: int = 0, suffix: str = "") -> NumberField:
             made = NumberField(label, low, high, decimals, suffix,
-                               lambda value, k=key: self._on_transform_edited(k, value),
-                               label_width=34 if len(label) > 1 else 14)
+                               lambda value, k=key: self._on_transform_edited(k, value), label_width=0)
             self.spin[key] = made.box
             return made
 
         def pair(*widgets) -> QHBoxLayout:
             row = QHBoxLayout()
-            row.setSpacing(8)
+            row.setSpacing(12)
             for widget in widgets:
                 row.addWidget(widget, 0 if isinstance(widget, QPushButton) else 1)
             return row
@@ -2335,30 +2350,39 @@ class MainWindow(QMainWindow):
         for key in ("w", "h"):
             self.spin[key].setSpecialValueText("–")  # shown until the source's size is known
         place.addLayout(pair(width, self.keep_shape, height))
-        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align))
+        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True)
         self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
         turn = QHBoxLayout()
         turn.setSpacing(12)
         turn.addWidget(field("rotation", "Turn", -360, 360, 1, "°"), 1, Qt.AlignmentFlag.AlignVCenter)
-        turn.addWidget(self.pin_grid)
+        pin_label = QLabel(tr("Pin Point"))
+        pin_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        turn.addWidget(pin_label)
+        turn.addWidget(field_box(self.pin_grid))
         place.addLayout(turn)
 
         bounds = section(tt("Bounds"))
         self.bounds_mode = QComboBox()
-        self.bounds_mode.setStyleSheet(combo_style() + f"QComboBox {{ background: {theme.CARD};"
-                                       f" border-color: {theme.EDGE}; border-radius: 16px; padding-left: 14px; }}")
+        self.bounds_mode.setStyleSheet(combo_style() + f"QComboBox {{ background: {theme.FIELD};"
+                                       f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; padding-left: 12px;"
+                                       f" color: {theme.TEXT_BRIGHT}; font-weight: 600; }}")
         self.bounds_mode.setFixedHeight(36)
         self.bounds_mode.setCursor(Qt.CursorShape.PointingHandCursor)
         for key, text in (("off", "Off"), ("fit", "Fit inside"), ("fill", "Fill and crop"),
                           ("fill_same", "Fill, fit when turned"), ("stretch", "Stretch")):
             self.bounds_mode.addItem(tr(text), key)
         self.bounds_mode.currentIndexChanged.connect(lambda _i: self._on_bounds_mode())
-        self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align))
+        self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align), compact=True)
         self.bounds_grid.setToolTip(tr("Where it sits in its box"))
         brow = QHBoxLayout()
         brow.setSpacing(12)
+        bounds_label = QLabel(tr("Bounds"))
+        bounds_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        bounds_label.setMinimumWidth(QFontMetrics(bounds_label.font()).horizontalAdvance(tr("Bounds")) + 30)
+        brow.addWidget(bounds_label)
         brow.addWidget(self.bounds_mode, 1, Qt.AlignmentFlag.AlignVCenter)
-        brow.addWidget(self.bounds_grid)
+        self.bounds_box = field_box(self.bounds_grid)
+        brow.addWidget(self.bounds_box)
         bounds.addLayout(brow)
 
         crop = section(tt("Crop"))
@@ -2366,7 +2390,7 @@ class MainWindow(QMainWindow):
         crop_fields = []
         for i, label in enumerate(("Left", "Top", "Right", "Bottom")):
             made = NumberField(label, 0, 20000, 0, "", lambda value, side=i: self._on_crop_edited(side, int(value)),
-                               label_width=44)
+                               label_width=QFontMetrics(self.font()).horizontalAdvance(tr("Bottom")) + 12)
             made.setToolTip(tr("Or hold Alt and drag a side on the canvas"))
             self.crop_spin[i] = made.box
             crop_fields.append(made)
@@ -2379,7 +2403,7 @@ class MainWindow(QMainWindow):
         look = section(tt("Look"))
         chips = QHBoxLayout()
         chips.setSpacing(8)
-        chip_style = theme.button_style(16, "8px 14px")
+        chip_style = theme.button_style(16, "7px 14px")
         self.prop_extra = QPushButton("")
         self.prop_extra.clicked.connect(self._edit_source_settings)
         self.prop_filters = QPushButton(tt("Filters"))
@@ -2394,13 +2418,14 @@ class MainWindow(QMainWindow):
         for chip in (self.prop_extra, self.prop_filters, self.prop_fit, self.prop_uncrop):
             chip.setStyleSheet(chip_style)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        for chip in (self.prop_fit, self.prop_uncrop):
+        # Filters (looks, shapes, keys...) leads Look, on its own tile (V1 mockup 12).
+        self.prop_filters.setIcon(icons.tile_icon("filters", "green", 22))
+        self.prop_filters.setIconSize(QSize(22, 22))
+        for chip in (self.prop_filters, self.prop_fit, self.prop_uncrop):
             chips.addWidget(chip)
         chips.addStretch(1)
         look.addLayout(chips)
-        # Filters (looks, shapes, keys...) is one button under the name, the way in to every filter.
-        actions.addWidget(self.prop_filters, 0)
-        self._filters_stretch = QWidget()  # keeps Filters at the left while Open sprig is hidden
+        self._filters_stretch = QWidget()  # keeps Open sprig at the left
         self._filters_stretch.setStyleSheet("background: transparent;")
         actions.addWidget(self._filters_stretch, 1)
         device = section(tt("Device"))
@@ -4737,6 +4762,82 @@ class MainWindow(QMainWindow):
         if item is not None:
             self.prop_status.setText(self._status_text(item.source))
 
+    # Also in the other shape (V1 mockup 10) ------------------------------------------------
+
+    def _also_twin(self):
+        """(the other shape's id, the scene there that matches the one open, or None)."""
+        scene = self._scene()
+        if scene is None:
+            return None, None
+        others = [c.id for c in self.collection.canvases if c.enabled and c.id != scene.canvas]
+        if not others:
+            return None, None
+        other = others[0]
+        if scene.kind == "part":
+            main = self.collection.main_part(scene)
+            twin = next((s for s in [main, *self.collection.shapes(main)] if s.canvas == other), None)
+        else:
+            twin = next((s for s in self.collection.linked_with(scene.id) if s.canvas == other), None)
+        return other, twin
+
+    def _show_also(self, item) -> None:
+        other, twin = self._also_twin()
+        self.prop_also.setVisible(other is not None)
+        if other is None:
+            return
+        there = twin is not None and any(i.source == item.source for i in twin.items)
+        name = other.capitalize()
+        self.prop_also.setText(tr("Also in {shape}", shape=name) if there else tr("Only Here"))
+        self.prop_also.setToolTip(tr("Whether this leaf shows in the {shape} shape too", shape=name) if twin is not None
+                                  else tr("Link this to a {shape} one first (Link, over the canvas)", shape=name))
+
+    def _fill_also_menu(self) -> None:
+        menu = self.prop_also_menu
+        menu.clear()
+        item = self._item()
+        other, twin = self._also_twin()
+        if item is None or other is None:
+            return
+        there = twin is not None and any(i.source == item.source for i in twin.items)
+        here = menu.addAction(tt("Only Here"))
+        here.setCheckable(True)
+        here.setChecked(not there)
+        also = menu.addAction(tt("Also in {shape}", shape=other.capitalize()))
+        also.setCheckable(True)
+        also.setChecked(there)
+        for action in (here, also):
+            action.setEnabled(twin is not None)
+        here.triggered.connect(lambda: self._set_also(False))
+        also.triggered.connect(lambda: self._set_also(True))
+
+    def _set_also(self, on: bool) -> None:
+        """Put the picked leaf in the other shape's twin too (scaled to that shape), or take it out of it."""
+        item = self._item()
+        scene = self._scene()
+        other, twin = self._also_twin()
+        if item is None or scene is None or twin is None:
+            return
+        there = next((i for i in twin.items if i.source == item.source), None)
+        if on and there is None:
+            here_canvas = self.collection.canvas(scene.canvas)
+            there_canvas = self.collection.canvas(twin.canvas)
+            fx, fy = there_canvas.width / here_canvas.width, there_canvas.height / here_canvas.height
+            copy = item.model_copy(deep=True)
+            copy.x, copy.y = item.x * fx, item.y * fy
+            copy.scale = item.scale * min(fx, fy)
+            if item.scale_y is not None:
+                copy.scale_y = item.scale_y * min(fx, fy)
+            copy.bounds_size = (item.bounds_size[0] * fx, item.bounds_size[1] * fy)
+            twin.items.append(copy)
+        elif not on and there is not None:
+            twin.items.remove(there)
+        else:
+            return
+        log.info("also in: %s %s %s", item.source, "added to" if on else "taken out of", twin.id)
+        self._changed()
+        self._refresh_previews()
+        self._show_also(item)
+
     def _status_text(self, source_id: str) -> str:
         """Short: '1080p120 → 720p30'. The full status is the label's tooltip."""
         status = self.source_statuses.get(source_id, "")
@@ -4769,7 +4870,7 @@ class MainWindow(QMainWindow):
             self.prop_name.setText(config.name)
             self._show_spin_values(item)
             self.prop_uncrop.setVisible(any(item.crop))
-            self.prop_extra.setText(
+            self.prop_extra.setText(tr(
                 {
                     "color": "Color",
                     "image": "Image",
@@ -4779,9 +4880,15 @@ class MainWindow(QMainWindow):
                     "camera": "Camera",
                     "text": "Text",
                     "browser": "Page",
-                    "chat": "Chat box",
-                }.get(config.kind, "Source") + " settings"
-            )
+                    "chat": "Chat Box",
+                }.get(config.kind, "Source") + " Settings"
+            ))
+            from sprigcast.app.build_stage import KIND_TILES
+
+            pack, shade = KIND_TILES.get(config.kind, (None, "slate"))
+            self.prop_extra.setIcon(icons.tile_icon(pack or "gear", shade, 22))
+            self.prop_extra.setIconSize(QSize(22, 22))
+            self._show_also(item)
             self.prop_status.setText(self._status_text(item.source))
             self.prop_status.setVisible(bool(self.prop_status.text()))  # no empty line's gap
             self._problem_for = (item.source, self.source_statuses.get(item.source, ""))
@@ -4809,6 +4916,7 @@ class MainWindow(QMainWindow):
             self.prop_vcam.hide()
             self.prop_name.clear()
             self.prop_extra.setText("")
+            self.prop_also.hide()
             self.prop_status.setText("")
             self.prop_locked.setChecked(False)
         self._updating = False
@@ -6936,7 +7044,7 @@ class MainWindow(QMainWindow):
         self.bounds_mode.blockSignals(True)
         self.bounds_mode.setCurrentIndex(max(0, self.bounds_mode.findData(item.bounds if item.bounded else "off")))
         self.bounds_mode.blockSignals(False)
-        self.bounds_grid.setVisible(item.bounded and item.bounds != "stretch")
+        self.bounds_box.setVisible(item.bounded and item.bounds != "stretch")
         for side, box in self.crop_spin.items():
             box.blockSignals(True)
             if known:
