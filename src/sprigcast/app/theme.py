@@ -537,6 +537,27 @@ def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", r
     )
 
 
+CLOSE_RED = "#d93a42"  # every × (Close, Cancel, Remove, Clear): a red disc with a white cross (user 2026-12-02)
+ON_GREEN = "#2fbf6e"  # a round on/off button while on (a sound's Mute while it plays); off is CLOSE_RED
+
+
+def color_disc(size: int, base: str, selector: str = "QPushButton", extra: str = "", checked: str | None = None) -> str:
+    """A round icon button on a bright color (white icon), raised like disc_style; `checked`: its color when on."""
+    inner = size - 2
+    on = checked or base
+    return (
+        f"{selector} {{ background: {raised(base)}; color: #ffffff; border: 1px solid {rim(base)};"
+        f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
+        f" min-width: {inner}px; max-width: {inner}px; {extra} }}"
+        f"{selector}:hover {{ background: {raised(shade(base, 0.06))}; }}"
+        f"{selector}:pressed {{ background: {shade(base, -0.06)}; }}"
+        f"{selector}:checked {{ background: {raised(on)}; border-color: {rim(on)}; }}"
+        f"{selector}:checked:hover {{ background: {raised(shade(on, 0.06))}; }}"
+        f"{selector}:disabled {{ background: {shade(base, -0.2)}; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
+
+
 PRIMARY_STYLE = (  # the one big "do it" button on a panel, such as Go
     f"QPushButton {{ font-weight: bold; padding: 6px 28px; }}"
     # V1 (mockup "Option B"): the go button is lit from above, a bright top fading to the accent, with a deeper edge.
@@ -632,14 +653,14 @@ def make_cross(button, size: int = 30, styled: bool = True, extra: str = ""):
     from PySide6.QtCore import QSize
 
     button.setText("")
-    button.setIcon(cross_icon(DISC_ICON if styled else None))
+    button.setIcon(cross_icon("#ffffff" if styled else None))
     button.setIconSize(QSize(10, 10))
     button.setFixedSize(size, size)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if styled:
         # The size is pinned in the style too: the app's QPushButton min-height (18 px) otherwise won over
         # setFixedSize and squeezed every × to 20 px tall, a flat rectangle instead of a circle (user 2026-11-22).
-        button.setStyleSheet(disc_style(size, extra=extra))
+        button.setStyleSheet(color_disc(size, CLOSE_RED, extra=extra))  # (user 2026-12-02: every × is red)
     return button
 
 
