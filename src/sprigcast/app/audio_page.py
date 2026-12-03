@@ -208,6 +208,16 @@ DEVICE_BOX_W = 250  # a device list's width (Devices, Added by You, Listen Throu
 
 
 
+
+def room_for_default(combo: QComboBox) -> None:
+    """Wide enough for "Default (follows the system)" whole; a longer device name is cut, and its tooltip says it
+    all (Dew's V1 check row 12: the default was cut at "…syste")."""
+    combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    combo.setMinimumContentsLength(max(len(combo.itemText(i)) for i in range(min(2, combo.count()))) + 2
+                                   if combo.count() else 20)
+    combo.setToolTip(combo.currentText())
+    combo.currentTextChanged.connect(combo.setToolTip)
+
 class KeyBox(QLineEdit):
     """One key, set without a button (user 2026-12-03): click the box, press the key, then Enter.
 
@@ -792,6 +802,7 @@ class AudioPage(QWidget):
         if combo.findData(current) < 0:
             combo.addItem(tr("{current} (not connected)", current=current), current)
         combo.setCurrentIndex(combo.findData(current))
+        room_for_default(combo)
         self.device_combos[source.id] = combo
         return combo
 
@@ -852,6 +863,7 @@ class AudioPage(QWidget):
         self.listen_through.addItem(tr(systems.default_device_label()), "")
         for name in speakers:
             self.listen_through.addItem(nice_device_name(name), name)
+        room_for_default(self.listen_through)
         if audio.monitor_device and self.listen_through.findData(audio.monitor_device) < 0:
             self.listen_through.addItem(tr("{value} (not connected)", value=nice_device_name(audio.monitor_device)),
                                         audio.monitor_device)

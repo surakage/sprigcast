@@ -622,26 +622,29 @@ class InsideDelegate(QStyledItemDelegate):
         p.setFont(font)
         badges = tag_badges(index.data(ROLE_TAG) or "")  # small icons, not words (the tooltip says it)
         tag_w = BADGE * len(badges) + 6 if badges else 0
+        # Room for the row's icons only while they show: an idle, unlocked row gives the name that width too, so
+        # names aren't cut very short (Dew's V1 check row 16).
+        room = lock_w if tools or locked else 6
         # What it is ("Text", "Color"), quiet, where the row's tools go when you point at it.
         what = "" if tools else kind_word(index.data(ROLE_KIND) or ("scene" if sprig else ""))
         small = QFont(option.font)
         small.setPointSizeF(max(7.0, option.font.pointSizeF() - 1))
         small.setWeight(QFont.Weight.DemiBold)
         what_w = QFontMetrics(small).horizontalAdvance(what) + 12 if what else 0
-        if what and metrics.horizontalAdvance(name) > top.right() - lock_w - x - tag_w - what_w - 8:
+        if what and metrics.horizontalAdvance(name) > top.right() - room - x - tag_w - what_w - 8:
             what, what_w = "", 0  # a narrow list: the name whole before the kind (its tile says the kind too)
         colour = theme.TEXT_BRIGHT if selected else theme.TEXT_BRIGHT if shown else theme.LABEL
         p.setPen(QColor(colour))
-        width = int(top.right() - lock_w - x - tag_w - what_w - 8)
+        width = int(top.right() - room - x - tag_w - what_w - 8)
         p.drawText(QRectF(x, top.y(), width, top.height()), Qt.AlignmentFlag.AlignVCenter,
                    metrics.elidedText(name, Qt.TextElideMode.ElideRight, width))
         if what:
             p.setFont(small)
             p.setPen(QColor(quiet))
-            p.drawText(QRectF(top.right() - lock_w - what_w, top.y(), what_w, top.height()),
+            p.drawText(QRectF(top.right() - room - what_w, top.y(), what_w, top.height()),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, what)
             p.setFont(font)
-        bx = top.right() - lock_w - what_w - tag_w + 2
+        bx = top.right() - room - what_w - tag_w + 2
         for icon, tint in badges:
             icons.paint_icon(p, QRectF(bx + 1, top.center().y() - 7, 14, 14), icon, tint, 1.5)
             bx += BADGE

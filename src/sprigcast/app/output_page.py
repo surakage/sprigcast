@@ -348,7 +348,10 @@ class EncoderForm(QGroupBox):
         self.quality.blockSignals(False)
         # "Custom" is only shown when the expert rows made it so
         self.quality.view().setRowHidden(self.quality.findData("custom"), key != "custom")
-        self.quick.set_value(key)  # none lit for Lightest, Best or Custom (shown under Quality steps)
+        # (Dew's V1 check: no pick lit looked broken) Lightest lights Faster and Best lights Sharper, the end of the
+        # row they sit past; Custom (the expert rows) lights none and says so.
+        self.quick.set_value({"lightest": "lighter", "best": "better"}.get(key, key))
+        self.quick.setToolTip(tr("Custom: set under Fine Tuning") if key == "custom" else "")
         self.chip.setText(encoder_chip(self.codec()))
 
     def reset_to_defaults(self) -> None:

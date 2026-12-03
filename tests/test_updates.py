@@ -577,3 +577,12 @@ def test_taking_an_old_offer_gets_the_newest_build(qt, monkeypatch, tmp_path):
     monkeypatch.setattr(update, "fetch_newest", lambda channel: (_ for _ in ()).throw(OSError("offline")))
     updater._download_worker(offered)
     assert got == [offered]  # no answer: the one that was offered
+
+
+def test_private_build_is_not_offered_test_builds() -> None:
+    # Dew's V1 check: the V1 look build (no test build number) was offered older build 38 at every start.
+    from sprigcast import update as up
+
+    assert up.private_copy({"kind": "test", "run": "123", "commit": "dc708bf"})
+    assert not up.private_copy({"kind": "test", "test": 38, "commit": "53d690b"})
+    assert not up.private_copy({})

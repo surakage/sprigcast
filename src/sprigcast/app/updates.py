@@ -57,6 +57,8 @@ def auto_check_enabled() -> bool:
 
 def channel() -> str:
     """The saved update channel when it's one we know, else the build's own default."""
+    if update.private_copy():  # a private build is never offered a numbered test build: it may be older
+        return update.STABLE
     saved = QSettings().value(CHANNEL, "", type=str)
     return saved if saved in update.CHANNELS else update.default_channel()
 
@@ -322,6 +324,9 @@ class Updater(QObject):
         if not manual:
             if self._opened:
                 log.info("update check: not made (the check for this run was already made)")
+                return
+            if update.private_copy():
+                log.info("update check: not made (a private build: only a check by hand looks for updates)")
                 return
             if not auto_check_enabled() or self.pending is not None:
                 log.info("update check: not made (%s)", "automatic checks are off" if self.pending is None else

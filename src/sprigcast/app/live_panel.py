@@ -167,6 +167,7 @@ class BloomTile(QPushButton):
                     font.setPixelSize(size)
                     if QFontMetrics(font).horizontalAdvance(longest) <= width:
                         break
+        font = theme.colour_emoji(font)  # an emoji in a name in its own colours
         self._font_for, self._name_font_now = key, font
         return font
 
@@ -244,7 +245,9 @@ class BloomTile(QPushButton):
     def _badge_width(self) -> int:
         if not (self.badge and self.isChecked() and self._roomy()):
             return 0
-        return QFontMetrics(self._small_font()).horizontalAdvance(self.badge) + 16 + 8
+        heavy = QFont(self._small_font())
+        heavy.setWeight(QFont.Weight.ExtraBold)  # measured as it is drawn: "Horizontal" was cut (Dew's V1 check)
+        return QFontMetrics(heavy).horizontalAdvance(self.badge) + 16 + 8
 
     def set_badge(self, badge: str) -> None:
         if badge != self.badge:

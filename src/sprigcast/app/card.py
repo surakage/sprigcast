@@ -317,8 +317,16 @@ class CardDialog(QDialog):
         for button in (no, yes):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             row.addWidget(button)
-        self.body.addSpacing(4)
-        self.body.addLayout(row)
+        # (Dew's V1 check, 2026-12-03) under the scrolling part, never inside it: on a 768 px screen Text's and
+        # Phone Screen's Save sat below the fold until you scrolled.
+        bar = QWidget()
+        bar.setObjectName("popCardButtons")
+        bar.setStyleSheet("#popCardButtons { background: transparent; }")
+        row.setContentsMargins(24, 10, 24, 0)
+        bar.setLayout(row)
+        self._card.layout().addWidget(bar)
+        self._scroll.chrome += bar.sizeHint().height() + max(0, self._card.layout().spacing())
+        self.button_row = row
         return yes
 
     def mousePressEvent(self, event) -> None:  # noqa: N802

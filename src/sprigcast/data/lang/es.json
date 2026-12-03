@@ -2319,6 +2319,7 @@
  "The {noun} is asked for {value}{shrink}.": "El {noun} se pide para {value}{shrink}.",
  "Theme": "Tema",
  "Theme, text size and colors change after a restart": "El tema, el tamaño del texto y los colores cambian tras reiniciar",
+ "Theme, text size, spacing and colors change after a restart": "El tema, el tamaño del texto, el espaciado y los colores cambian tras reiniciar",
  "Then": "Luego",
  "Then delete the MKV": "Luego borrar el MKV",
  "Then delete the MOV": "Luego borrar el MOV",

@@ -82,7 +82,7 @@ LOOKS = (  # one click sets the style; A to Z. Everything stays changeable on St
 # (V1 mockup 14) small raised pills for the words and the looks; the look the text has now is lit
 SMALL_CHIP = (theme.SMALL_PILL_STYLE + "QPushButton { padding: 4px 12px; font-size: 13px; font-weight: 600; }"
               f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-              f" border-color: {theme.ACCENT}; }}")
+              f" border-color: {theme.SELECT_EDGE}; }}")
 
 
 def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
