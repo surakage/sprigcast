@@ -65,7 +65,9 @@ def _label(text: str, style: str = "") -> QLabel:
 def _room_colour(pct: int | None) -> str:
     if pct is None:
         return theme.MUTED
-    return theme.ACCENT if pct <= 60 else theme.WARN if pct <= 85 else theme.BAD
+    from sprigcast.app.optimize import GREEN_PCT
+
+    return theme.ACCENT if pct <= GREEN_PCT else theme.WARN if pct <= 85 else theme.BAD
 
 
 class LeafChoice(QPushButton):
