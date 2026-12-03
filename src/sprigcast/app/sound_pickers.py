@@ -57,7 +57,7 @@ def tick_pixmap(colour: str, size: int = 14) -> QPixmap:
     return pix
 
 
-def pick_pill(text: str, icon: str) -> QPushButton:
+def pick_pill(text: str, icon: str | None) -> QPushButton:
     """A pill to pick: its icon, its name in bold, and a tick at the far end while it's picked."""
     button = QPushButton()
     button.setObjectName("pickPill")
@@ -83,14 +83,18 @@ def pick_pill(text: str, icon: str) -> QPushButton:
     for part in (mark, words, tick):
         part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         part.setStyleSheet("background: transparent;")
-    inside.addWidget(mark)
+    if icon:
+        inside.addWidget(mark)
+    else:
+        mark.hide()
     inside.addWidget(words, 1)
     inside.addWidget(tick)
 
     def look(on: bool) -> None:
         colour = theme.SELECT_TEXT if on else theme.TEXT_BRIGHT
         words.setStyleSheet(f"background: transparent; color: {colour};")
-        mark.setPixmap(icons.icon(icon, theme.SELECT_TEXT if on else theme.LABEL, 15).pixmap(15, 15))
+        if icon:
+            mark.setPixmap(icons.icon(icon, theme.SELECT_TEXT if on else theme.LABEL, 15).pixmap(15, 15))
         tick.setVisible(on)
 
     button.toggled.connect(look)
@@ -141,7 +145,7 @@ class PillGrid(QScrollArea):
         self.group.setExclusive(exclusive)
         self.pills: list[QPushButton] = []
 
-    def add(self, text: str, icon: str, picked: bool = False) -> QPushButton:
+    def add(self, text: str, icon: str | None, picked: bool = False) -> QPushButton:
         pill = pick_pill(text, icon)
         pill.setChecked(picked)
         self.group.addButton(pill, len(self.pills))
@@ -296,3 +300,41 @@ class AppSoundPicker(CardDialog):
         if self.game.isChecked() != self._game_start:
             out["auto_game"] = self.game.isChecked()
         return out
+
+
+class BloomsPicker(CardDialog):
+    """Blooms (mockup 44): which blooms a sound plays in. Every Bloom, or the ones picked under Plays In; picked()
+    is their ids (none: every bloom). What it does is unchanged: the sound is heard only while one of them is on
+    air (sound per bloom)."""
+
+    def __init__(self, blooms: list[tuple[str, str]], picked: list[str], every_word: str = "Every bloom",
+                 parent: QWidget | None = None):
+        from sprigcast.app.card import section
+        from sprigcast.app.live_stage import Switch
+
+        super().__init__("Blooms", parent, width=WIDTH + 40)
+        self.add_close()
+        self.every = Switch()
+        self.every.setChecked(not picked)
+        self.every.setAccessibleName(tt(every_word))
+        line = QHBoxLayout()
+        words = QLabel(tt(every_word))
+        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        line.addWidget(words, 1)
+        line.addWidget(self.every)
+        self.body.addLayout(line)
+        frame, box = section(tt("Plays in"), 12)
+        self.list = PillGrid(exclusive=False)
+        for bloom_id, name in blooms:
+            pill = self.list.add(name, None, bloom_id in picked)
+            pill.bloom = bloom_id
+        box.addWidget(self.list)
+        self.body.addWidget(frame)
+        # Every Bloom and picked blooms are either-or, as the menu's ticks were
+        self.every.toggled.connect(lambda on: on and [p.setChecked(False) for p in self.list.pills])
+        self.list.group.buttonToggled.connect(lambda _p, on: self.every.setChecked(
+            not any(p.isChecked() for p in self.list.pills)))
+        self.ok = self.add_buttons(tr("Save"))
+
+    def picked(self) -> list[str]:
+        return [] if self.every.isChecked() else [p.bloom for p in self.list.pills if p.isChecked()]
