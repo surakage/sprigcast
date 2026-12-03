@@ -836,6 +836,10 @@ class SettingsWindow(QDialog):
                 item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
                 if item is not None and item.widget() is found:
                     field = form.itemAt(row, QFormLayout.ItemRole.FieldRole)
+                    if field is not None and field.widget() is None and field.layout() is not None:
+                        inner = field.layout()  # a row (a box and a stretch): the first thing in it
+                        field = next((inner.itemAt(i) for i in range(inner.count()) if inner.itemAt(i).widget()),
+                                     None)
                     target = field.widget() if field is not None and field.widget() is not None else found
                     break
         holder = found.parentWidget()
