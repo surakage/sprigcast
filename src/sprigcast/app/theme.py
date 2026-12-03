@@ -348,7 +348,9 @@ def chosen_theme() -> str:
     if os.environ.get("SPRIGCAST_THEME", "").lower() == "system":
         return "system"
     try:
-        name = str(_settings().value(THEME_KEY, "slothbloom"))
+        q = _settings()
+        # (Linux .ini: "general" can read back as "General" until systems.mend_general_settings() puts it right)
+        name = str(q.value(THEME_KEY, q.value("General/theme", "slothbloom")))
     except Exception:  # noqa: BLE001  (no settings yet)
         return "slothbloom"
     return name if name in THEMES else "slothbloom"
@@ -1844,3 +1846,26 @@ from sprigcast.core import system_fonts as _system_fonts  # noqa: E402
 MONO_FAMILY = _system_fonts.mono()
 MONO_CSS = f"font-family: '{MONO_FAMILY}', monospace;"
 
+
+
+_spare_holder = None
+
+
+def spare_holder():
+    """A hidden widget that is never shown: where a widget waiting for deleteLater goes instead of having no parent
+    (a parentless widget becomes its own window if anything shows it; Ubuntu stray window, Dew's V1 check row 15).
+    Its children go with it when SprigCast closes."""
+    global _spare_holder
+    from PySide6.QtWidgets import QWidget
+
+    try:
+        if _spare_holder is not None:
+            _spare_holder.objectName()  # still there (raises once Qt has deleted it)
+            return _spare_holder
+    except RuntimeError:
+        pass
+    _spare_holder = QWidget()
+    _spare_holder.setObjectName("spareHolder")
+    _spare_holder.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    _spare_holder.hide()
+    return _spare_holder

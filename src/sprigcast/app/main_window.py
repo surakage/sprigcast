@@ -4465,6 +4465,10 @@ class MainWindow(QMainWindow):
         log.info("closing: %s", close_reason(user, QApplication.instance()))  # who ended this run, in the log
         if tray is not None:
             tray.remove()
+        if not getattr(self, "_forgetting", False):
+            # Where the window is, before it's hidden: on Ubuntu (GNOME, X11) a hidden window is no longer
+            # maximized, so the next start came back un-maximized (Dew's V1 check, 2026-12-03).
+            self._save_layout()
         self.hide()  # gone at once; what follows only tidies up
         from sprigcast.core import pacing
 
@@ -4486,7 +4490,6 @@ class MainWindow(QMainWindow):
                 timer.stop()
         else:
             self._save_pending()
-            self._save_layout()
             self._save_thumbs()
             self.gardens.close()
         self.hotkeys.stop()
