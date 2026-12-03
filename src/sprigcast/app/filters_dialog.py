@@ -180,7 +180,7 @@ class FilterForm(QWidget):
                 continue
             self.rows[f.key] = self._widget(f, values.get(f.key, f.default))
             label = QLabel(tr(f.label))
-            label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")  # the theme's text, not Qt's dark
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")  # the theme's text, not Qt's dark
             form.addRow(tr(label), self.rows[f.key])
         self.changed.connect(self._show_rows)
         self._show_rows()
@@ -263,7 +263,7 @@ class FilterForm(QWidget):
         row = QHBoxLayout()
         row.setSpacing(8)
         name = QLabel()
-        name.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         choose = QPushButton(tt("Choose…"))
         choose.setStyleSheet(RAISED_PILL)
         choose.setCursor(Qt.CursorShape.PointingHandCursor)

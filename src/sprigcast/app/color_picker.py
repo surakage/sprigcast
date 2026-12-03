@@ -303,7 +303,7 @@ class ColorPicker(CardDialog):
         self.opacity_note = QLabel()
         self.opacity_note.setFixedWidth(44)
         self.opacity_note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.opacity_note.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.opacity_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         if alpha:
             box.addWidget(self.opacity_bar)
 

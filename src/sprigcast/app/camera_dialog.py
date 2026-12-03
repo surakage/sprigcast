@@ -165,7 +165,7 @@ class CameraDialog(CardDialog):
         self.delay.setToolTip(tr("Holds the picture back to line it up with a voice that arrives late"))
         self.delay.setStyleSheet(
             f"QSpinBox#videoDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
-            f" border-radius: 12px; padding: 6px 14px; color: {theme.TEXT}; }}"
+            f" border-radius: 12px; padding: 6px 14px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
             f"QSpinBox#videoDelay:focus {{ border-color: {theme.ACCENT}; }}"
             "QSpinBox#videoDelay::up-button, QSpinBox#videoDelay::down-button { subcontrol-origin: margin;"
             " width: 0px; height: 0px; border: none; }")

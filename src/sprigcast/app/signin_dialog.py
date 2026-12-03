@@ -69,7 +69,7 @@ class SignInDialog(CardDialog):
         layout = self.body
         self.message = QLabel(tr("Finish signing in to {label} in your browser.", label=label))
         self.message.setWordWrap(True)
-        self.message.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.message.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         layout.addWidget(self.message)
         self.hint = QLabel(tr(hint))
         self.hint.setWordWrap(True)

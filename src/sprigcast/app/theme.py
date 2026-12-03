@@ -864,6 +864,7 @@ QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
     border-color: {ACCENT};
 }}
+QLineEdit, QPlainTextEdit, QTextEdit {{ placeholder-text-color: {LABEL}; }}
 QComboBox QAbstractItemView {{ background: {PANEL}; border: 1px solid {EDGE_STRONG}; border-radius: 12px; outline: none;
     padding: 4px; }}
 QComboBox QAbstractItemView::item {{ padding: 6px 10px; min-height: 18px; border-radius: 9px; border: none; }}
@@ -1224,7 +1225,7 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
         QPalette.ColorRole.Highlight: SELECT_BG,
         QPalette.ColorRole.HighlightedText: SELECT_TEXT,
         QPalette.ColorRole.Link: ACCENT,
-        QPalette.ColorRole.PlaceholderText: MUTED,
+        QPalette.ColorRole.PlaceholderText: LABEL,  # (user 2026-12-03) hints that read, not fade
     }
     for role, color in roles.items():
         palette.setColor(role, QColor(color))

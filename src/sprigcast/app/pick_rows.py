@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
@@ -71,11 +71,18 @@ class PickRow(QAbstractButton):
         p.drawRoundedRect(r, 12, 12)
         x = r.left() + 14
         if not self.row_icon.isNull():
-            p.drawPixmap(int(x), int(r.center().y() - 8), self.row_icon.pixmap(16, 16))
+            pix = self.row_icon.pixmap(16, 16)
+            if on:  # the icon in the picked row's ink, so it shows on the picked fill (Light's deep green)
+                pix = QPixmap(pix)
+                tint = QPainter(pix)
+                tint.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+                tint.fillRect(pix.rect(), QColor(theme.SELECT_TEXT))
+                tint.end()
+            p.drawPixmap(int(x), int(r.center().y() - 8), pix)
             x += 16 + 12
         right = r.right() - (34 if on else 12)
         bold = QFont(self.font())
-        bold.setWeight(QFont.Weight.Bold)
+        bold.setWeight(QFont.Weight.ExtraBold)  # (user 2026-12-03) names that pop off the row
         p.setFont(bold)
         ink = QColor(theme.SELECT_TEXT if on else theme.TEXT_BRIGHT)
         p.setPen(ink)
@@ -85,7 +92,7 @@ class PickRow(QAbstractButton):
                        title)
             small = QFont(self.font())
             small.setPixelSize(11)
-            small.setWeight(QFont.Weight.DemiBold)
+            small.setWeight(QFont.Weight.Bold)
             p.setFont(small)
             p.setPen(QColor(theme.SELECT_TEXT if on else theme.LABEL))
             detail = QFontMetrics(small).elidedText(self.detail, Qt.TextElideMode.ElideMiddle, int(right - x))
@@ -264,7 +271,7 @@ class ComboSegments(QFrame):
         self.setObjectName("comboSegs")
         self.setStyleSheet(
             f"#comboSegs {{ background: {theme.CHROME}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 17px; }}"
-            f"#comboSegs QPushButton {{ background: transparent; color: {theme.TEXT}; border: 1px solid transparent;"
+            f"#comboSegs QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT}; border: 1px solid transparent;"
             " border-radius: 13px; padding: 3px 12px; min-height: 20px; font-weight: 700; }"
             f"#comboSegs QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}"
             f"#comboSegs QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"

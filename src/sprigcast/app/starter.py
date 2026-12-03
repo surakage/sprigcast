@@ -255,8 +255,8 @@ def combo_style() -> str:
         arrow = f"QComboBox::down-arrow {{ image: url({theme.nature_pictures()['chevron']}); width: 12px; height: 12px; }}"
     except OSError:
         arrow = ""
-    return (f"QComboBox {{ background: {theme.FIELD}; color: {theme.TEXT}; border: 1px solid {theme.FIELD_EDGE};"
-            " border-radius: 10px; padding: 6px 10px; min-height: 20px; font-weight: 600; }"
+    return (f"QComboBox {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; border: 1px solid {theme.FIELD_EDGE};"
+            " border-radius: 10px; padding: 6px 10px; min-height: 20px; font-weight: 700; }"
             f"QComboBox:focus, QComboBox:hover {{ border-color: {theme.ACCENT}; }}"
             f"QComboBox:disabled {{ color: {theme.MUTED}; background: transparent; border-color: {theme.EDGE}; }}"
             "QComboBox::drop-down { border: none; background: transparent; width: 30px; }" + arrow)

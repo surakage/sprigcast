@@ -35,7 +35,8 @@ from sprigcast.core.lang import tr, tt
 FIELD_STYLE = (
     # (V1 mockup .field: a rounded box, not a pill, with the field's own fill and edge and medium-weight words)
     f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
-    f" padding: 7px 10px; color: {theme.TEXT}; font-weight: 600; }}"
+    f" padding: 7px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700; placeholder-text-color: {theme.LABEL}; }}"
+    # (user 2026-12-03) crisp words, and a hint that reads instead of fading to half
     f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
 )
 # (V1 mockup .btn.go: the pop-up's one big button, 16 px and heavy)

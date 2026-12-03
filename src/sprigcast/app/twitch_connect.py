@@ -35,7 +35,7 @@ class TwitchConnectDialog(CardDialog):
         layout = self.body
         self.message = QLabel(tr("Asking Twitch for a sign-in code…"))
         self.message.setWordWrap(True)
-        self.message.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.message.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         layout.addWidget(self.message)
         self.code = QLabel("")
         font = QFont(self.font())

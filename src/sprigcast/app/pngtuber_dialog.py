@@ -83,7 +83,7 @@ def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
 
 def _label(text: str) -> QLabel:
     label = QLabel(tr(text))
-    label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
     label.setFixedWidth(LABEL_W)
     return label
 
@@ -411,7 +411,7 @@ class PngtuberDialog(CardDialog):
         for text, switch in (("Idle sway", self.sway), ("Shake on yell", self.shake), ("Blink", self.blink)):
             switch.setAccessibleName(tr(text))
             label = QLabel(tr(text))
-            label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
             switches.addWidget(label)
             switches.addWidget(switch)
             switches.addSpacing(14)

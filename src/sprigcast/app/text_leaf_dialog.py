@@ -534,7 +534,7 @@ class TextLeafDialog(CardDialog):
         label = QLabel()
         label.setFixedWidth(52)
         label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         return label
 
     def _insert(self, token: str) -> None:

@@ -112,6 +112,29 @@ def _draw(p: QPainter, name: str) -> None:
         p.drawRoundedRect(QRectF(3.5, 4.5, 17, 11.5), 2, 2)
         p.drawLine(P(12, 16), P(12, 19.5))
         p.drawLine(P(8, 19.5), P(16, 19.5))
+    elif name == "picture":  # a framed picture, hill and sun (the Image pop-up's title, mockup 48)
+        p.drawRoundedRect(QRectF(3.5, 5, 17, 14), 2.5, 2.5)
+        hill = QPainterPath(P(4.5, 17.5))
+        hill.lineTo(P(9.5, 12))
+        hill.lineTo(P(13, 15.5))
+        hill.lineTo(P(15.5, 13))
+        hill.lineTo(P(19.5, 17.5))
+        p.drawPath(hill)
+        p.drawEllipse(QRectF(14, 7.5, 3, 3))
+    elif name == "film":  # a screen with a play mark (the Video File pop-up's title, mockup 48)
+        p.drawRoundedRect(QRectF(3.5, 5, 17, 14), 2.5, 2.5)
+        tri = QPainterPath(P(10.5, 9))
+        tri.lineTo(P(15, 12))
+        tri.lineTo(P(10.5, 15))
+        tri.closeSubpath()
+        p.drawPath(tri)
+    elif name == "globe":  # the Browser pop-up's title (mockup 48)
+        p.drawEllipse(QRectF(4, 4, 16, 16))
+        p.drawEllipse(QRectF(8.5, 4, 7, 16))
+        p.drawLine(P(4, 12), P(20, 12))
+    elif name == "phone":  # a phone upright, its speaker slot at the top (Phone Screen's tiles, mockup 47)
+        p.drawRoundedRect(QRectF(7, 3, 10, 18), 2.5, 2.5)
+        p.drawLine(P(10.5, 5.8), P(13.5, 5.8))
     elif name == "mic":
         p.drawRoundedRect(QRectF(9, 3, 6, 11), 3, 3)
         p.drawArc(QRectF(5.5, 6, 13, 11), 180 * 16, 180 * 16)
@@ -533,7 +556,7 @@ FILTER_ICONS = ("spin", "curtain", "mist", "greenscreen", "backdrop", "tone", "c
 NAMES = ("sprig", "bloom", "leaf", "gear", "search", "lock", "unlock", "link", "key", "upload", "monitor", "mic",
          "camera", "disk", "bolt", "panel", "plus", "pencil", "compass", "folder", "trash", "speaker", "speaker-off",
          "gamepad", "keyboard", "shutter", "chat", "note", "trophy", "ball", "broadcast", "record", "landscape",
-         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "tune", "close", "menu", "pop-out", "safe-zone") + FILTER_ICONS
+         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "tune", "close", "menu", "pop-out", "safe-zone", "phone", "picture", "film", "globe") + FILTER_ICONS
 
 
 def paint_icon(p: QPainter, r: QRectF, name: str, colour: str | QColor | None = None, width: float = 1.9) -> None:
