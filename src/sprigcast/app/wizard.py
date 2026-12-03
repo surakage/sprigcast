@@ -667,6 +667,11 @@ class OptimizeWizard(CardWindow):
                  "on time (%d readings); held to %s", *(_rounded(p.extra.get(k), n) for k, n in (
                      (optimize.BUSY, 1), (optimize.GPU_BUSY, 1), (optimize.DRAW_MS, 1), (optimize.DRAWN, 2))),
                  len(p.extra.get(optimize.SAMPLES) or ()), optimize.measured_limits(p))
+        if p.intel_mac:
+            # Row 217 (Mac build 36): "held to (1080, 60, [])" above is the load alone; the pick said 720p60
+            # with nothing saying why.
+            log.info("optimize: an Intel Mac: held to 720p60 at most (its small graphics chip draws every picture "
+                     "and it slows down as it heats up)")
         if p.extra.get("proven_kbps"):
             log.info("optimize: your last clean stream carried %s kbps", p.extra["proven_kbps"])
         self.upload_row.setVisible(self.profile.wants_stream)
