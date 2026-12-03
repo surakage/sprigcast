@@ -753,13 +753,59 @@ def test_slow_drawing_holds_the_frame_rate_then_the_size():
     assert optimize.recommended_step(p, c) == (720, 30)
 
 
-def test_the_load_check_reads_the_cpu_and_the_drawing_time(monkeypatch):
+def test_the_load_check_reads_the_cpu_the_card_and_the_drawing(monkeypatch):
     monkeypatch.setattr(optimize, "cpu_busy", lambda *a, **k: 91.4)
     p = _strong()
-    p.extra[optimize.DRAWING] = lambda: 6.25
+    p.extra[optimize.SAMPLES] = [{"draw_ms": 6.0, "fps": 60.0, "target": 60, "gpu": 40.0},
+                                 {"draw_ms": 6.5, "fps": 59.8, "target": 60, "gpu": 44.0},
+                                 {"draw_ms": 30.0, "fps": 60.0, "target": 60, "gpu": 97.0}]  # one spike doesn't count
     said = optimize._check_load(p)
-    assert said == "CPU 91% in use, a frame takes 6.2 ms to draw" or "6.3 ms" in said
-    assert p.extra[optimize.BUSY] == 91.4 and p.extra[optimize.DRAW_MS] == 6.25
+    assert said == "CPU 91% in use, graphics card 44%, a frame takes 6.5 ms to draw"
+    assert p.extra[optimize.BUSY] == 91.4 and p.extra[optimize.DRAW_MS] == 6.5 and p.extra[optimize.GPU_BUSY] == 44.0
     assert "load" in [ch.key for ch in optimize.CHECKS]
+    monkeypatch.undo()
     busy = optimize.cpu_busy(seconds=0.06, samples=3)
     assert busy is None or 0 <= busy <= 100
+    assert optimize._check_load(optimize.PcProfile()) != ""  # nothing from the window: still answers
+
+
+def test_a_busy_graphics_card_or_frames_already_late_lower_the_pick():
+    c = _collection()
+    p = _strong()
+    p.extra[optimize.GPU_BUSY] = 96.0  # a game has the card
+    assert optimize.recommended_step(p, c) == (720, 60)
+    assert "graphics card is already 96% busy" in optimize.plan(p, c).headline
+    p = _strong()
+    p.extra[optimize.DRAWN], p.extra["drawn_target"] = 0.8, 60  # 48 of 60 before anything is sent
+    assert optimize.recommended_step(p, c) == (1080, 30)
+    p.extra["drawn_target"] = 30  # behind at 30 too
+    assert optimize.recommended_step(p, c) == (720, 30)
+
+
+def test_the_gauge_never_reads_below_what_is_in_use_now():
+    c = _collection()
+    p = _strong()
+    quiet = optimize.room(p, c, (720, 60))[0]
+    p.extra[optimize.BUSY] = 93.0
+    assert quiet < 93 and optimize.room(p, c, (720, 60))[0] == 93
+
+
+def test_the_wizard_collects_readings_from_the_window(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.wizard import OptimizeWizard
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(optimize, "cpu_busy", lambda *a, **k: 30.0)
+
+    def parts(p):
+        p.threads, p.memory_gb, p.codec, p.upload_kbps = 16, 32.0, "h264_nvenc", 40000
+        return "fake"
+
+    monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("all", "Everything", parts),
+                                             optimize.Check("load", "Load", optimize._check_load)])
+    w = OptimizeWizard(_collection(), run_in_thread=False)
+    w.loads = lambda: {"draw_ms": 15.0, "fps": 60.0, "target": 60, "gpu": 20.0}
+    w.test_upload.setChecked(False)
+    w.start_checks()
+    assert w.profile.extra[optimize.DRAW_MS] == 15.0 and w.plan.recommended == (1080, 30)
