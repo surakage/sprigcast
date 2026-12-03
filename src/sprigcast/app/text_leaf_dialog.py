@@ -87,14 +87,14 @@ SMALL_CHIP = (theme.SMALL_PILL_STYLE + "QPushButton { padding: 4px 12px; font-si
 
 def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
     """A card whose title has the little green leaf before it (mockup 14)."""
-    from sprigcast.app import icons
     from sprigcast.app.card import section_title
+    from sprigcast.app.gardens_menu import herb_icon
 
     card, box = card_section("", 10)
     head = QHBoxLayout()
     head.setSpacing(8)
     mark = QLabel()
-    mark.setPixmap(icons.icon("leaf", theme.ACCENT, 18).pixmap(18, 18))
+    mark.setPixmap(herb_icon(18, 18).pixmap(18, 18))  # the mockup's own leaf (user 2026-12-03: "use the mockup icons")
     mark.setStyleSheet("background: transparent;")
     head.addWidget(mark)
     head.addWidget(section_title(tr(title)))
