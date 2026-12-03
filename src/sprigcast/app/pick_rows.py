@@ -256,7 +256,8 @@ class ComboRows(QWidget):
 class ComboSegments(QFrame):
     """A short combo as one pill of choices side by side (Find it again: Exact Title | Same App)."""
 
-    def __init__(self, combo: QComboBox, parent: QWidget | None = None):
+    def __init__(self, combo: QComboBox, texts: Callable[[int], str] | None = None, parent: QWidget | None = None):
+        """texts(index): a button's shorter text (Frame Rate: "60" for "60 fps"); default: the item's text."""
         super().__init__(parent)
         self.combo = combo
         combo.hide()
@@ -273,7 +274,8 @@ class ComboSegments(QFrame):
         row.setSpacing(2)
         self.buttons: list[QPushButton] = []
         for i in range(combo.count()):
-            b = QPushButton(tt(combo.itemText(i)))
+            b = QPushButton(texts(i) if texts else tt(combo.itemText(i)))
+            b.setAccessibleName(combo.itemText(i))
             b.setCheckable(True)
             b.setAutoDefault(False)
             b.setCursor(Qt.CursorShape.PointingHandCursor)

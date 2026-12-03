@@ -177,9 +177,10 @@ def test_the_pop_ups_get_a_preview_card_that_follows_their_choices():
     dialog.close()
 
 
-def test_a_long_pop_ups_preview_stands_beside_its_settings_on_a_short_screen(monkeypatch):
+def test_the_camera_pop_up_stands_in_two_columns_when_the_screen_has_room(monkeypatch):
+    """(mockup 47) Picture and Device Mode left, Preview and Options right; one column on a narrow screen."""
     app = _app()
-    from sprigcast.app import source_preview
+    from sprigcast.app import camera_dialog
     from sprigcast.app.camera_dialog import CameraDialog
     from sprigcast.sources.camera import CameraDevice
 
@@ -195,8 +196,8 @@ def test_a_long_pop_ups_preview_stands_beside_its_settings_on_a_short_screen(mon
         def stop(self):
             pass
 
-    def height(short):
-        monkeypatch.setattr(source_preview, "_short_screen", lambda dialog: short)
+    def height(roomy):
+        monkeypatch.setattr(camera_dialog, "_roomy", lambda parent: roomy)
         dialog = CameraDialog([CameraDevice(index=0, name="Facecam", path="p1")], {}, grab=Grab())
         dialog.show()
         for _ in range(5):
