@@ -72,8 +72,8 @@ INFO = "#7fb8ff"
 TEXT_SIZE_KEY = "appearance/text_size"
 COLORS_KEY = "appearance/colors"
 TEXT_SIZES = {"small": ("Small", 0.9), "normal": ("Normal", 1.0), "large": ("Large", 1.15)}
-COLOR_PRESETS = {"default": "Default", "colorblind": "Color-blind friendly", "contrast": "High contrast"}
-# What each preset changes. Color-blind friendly: blue, yellow and orange-red in place of green, yellow and red
+COLOR_PRESETS = {"default": "Default", "colorblind": "Color-Blind friendly", "contrast": "High contrast"}
+# What each preset changes. Color-Blind friendly: blue, yellow and orange-red in place of green, yellow and red
 # (told apart with the common kinds of color blindness). High contrast: brighter text and stronger edges.
 PRESET_COLORS: dict[str, dict[str, str]] = {
     "default": {},

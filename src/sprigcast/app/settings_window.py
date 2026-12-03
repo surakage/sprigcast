@@ -88,7 +88,7 @@ PREVIEW_FPS = {"smooth": 30, "light": 15, "off": 0}
 SEARCH: list[tuple[str, str, bool]] = [
     ("Theme", "Appearance", False), ("Text size", "Appearance", False), ("Colors", "Appearance", False),
     ("Language", "Appearance", False),
-    ("Color-blind friendly", "Appearance", False), ("High contrast", "Appearance", False), ("Start with Windows", "General", False), ("Start minimized", "General", False),
+    ("Color-Blind friendly", "Appearance", False), ("High contrast", "Appearance", False), ("Start with Windows", "General", False), ("Start minimized", "General", False),
     ("Updates", "General", False), ("Ask before ending the stream", "General", False),
     ("Ask before going live", "General", False), ("Keep recording when the stream ends", "General", False),
     ("Start Instant replay when I go live", "General", False), ("Snapping", "General", False),
@@ -116,7 +116,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Audio bitrate (stream)", "Stream/Quality", True),
     ("Recordings folder", "Recording", False), ("File type", "Recording", False), ("Repot as MP4", "Recording", False),
     ("Recording size", "Recording", False), ("Recording bitrate", "Recording", False),
-    ("Same as stream", "Recording", False), ("Record when I go live", "Recording", False),
+    ("Same as stream", "Recording", False), ("Record when I go live", "General", False),
     ("Split files", "Recording", False), ("Source record", "Recording", False), ("Recording encoder", "Recording", False),
     ("Recording quality", "Recording", False), ("Space", "Recording", False), ("Keep screenshots", "Recording", False),
     ("File names", "Recording", True), ("Audio bitrate (recordings)", "Recording", True),
@@ -500,7 +500,8 @@ class CardColumns(QWidget):
         for column in range(self.MOST):
             self.grid.setColumnStretch(column, 1)
 
-    def add(self, card: QWidget, _column: int = 0) -> None:
+    def add(self, card: QWidget, _column: int = 0, wide: bool = False) -> None:
+        """wide: the card takes a whole row (a preview, a list)."""
         for box in card.findChildren(QComboBox):  # a long choice never widens its column past the other
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(8)
@@ -513,6 +514,7 @@ class CardColumns(QWidget):
             spacer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
             inside.addRow(spacer)
         self.cards.append(card)
+        card.setProperty("wideCard", wide)
         self._lay_out(self._wanted(self.width()) if self.isVisible() else self.count, force=True)
 
     def _wanted(self, width: int) -> int:
@@ -529,11 +531,21 @@ class CardColumns(QWidget):
         self.count = count
         while self.grid.count():
             self.grid.takeAt(0)
-        shown = [card for card in self.cards if not _put_away(card)]
-        for at, card in enumerate(shown):
-            self.grid.addWidget(card, at // count, at % count)
+        row = column = 0
+        for card in (c for c in self.cards if not _put_away(c)):
+            if card.property("wideCard"):
+                if column:
+                    row, column = row + 1, 0
+                self.grid.addWidget(card, row, 0, 1, count)
+                row += 1
+                continue
+            self.grid.addWidget(card, row, column)
+            column += 1
+            if column == count:
+                row, column = row + 1, 0
+        row += 1 if column else 0
         for at, card in enumerate(c for c in self.cards if _put_away(c)):  # kept in the page, out of sight
-            self.grid.addWidget(card, len(shown) // count + 1 + at, 0)
+            self.grid.addWidget(card, row + at, 0)
         for column in range(self.MOST):
             self.grid.setColumnStretch(column, 1 if column < count else 0)
         self.grid.setRowStretch(self.grid.rowCount(), 1)
@@ -555,6 +567,7 @@ class _Picks(Segmented):
             self.set_value(keys[index])
 
 
+THEME_TILES_ACROSS = 3  # theme tiles a row: the Theme card is half the page (two columns)
 SECTION_TITLE_PX = 17  # card titles: bold, no leaf (V1 mockup 26)
 SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
 NAV_ICON = 28
@@ -1114,8 +1127,13 @@ class SettingsWindow(QDialog):
             self.confirm_recording = QCheckBox(tt("Ask before stopping a recording"))
             self.confirm_recording.setChecked(confirm_enabled(CONFIRM_RECORDING))
             box.addWidget(self.confirm_recording)
+            # Going live and recording together (user 2026-12-02): only here now, not on the Recording page.
+            self.record_with_live = QCheckBox(tt("Record when I go live"))
+            self.record_with_live.setToolTip(tr("Recording starts with the stream and stops when it ends."))
+            self.record_with_live.setChecked(self.collection.recording.record_when_live)
+            box.addWidget(self.record_with_live)
             self.keep_recording = QCheckBox(tt("Keep recording when the stream ends"))
-            self.keep_recording.setToolTip(tr("For \"Record when I go live\" (Recording): the recording carries on"))
+            self.keep_recording.setToolTip(tr("With \"Record when I go live\": the recording carries on"))
             self.keep_recording.setChecked(q.value(KEEP_RECORDING, False, type=bool))
             box.addWidget(self.keep_recording)
             self.replay_on_live = QCheckBox(tt("Start Instant replay when I go live"))
@@ -1310,7 +1328,7 @@ class SettingsWindow(QDialog):
             tile.setChecked(key == self.theme.currentData())
             tile.clicked.connect(lambda _=False, k=key: self.theme.setCurrentIndex(self.theme.findData(k)))
             self.theme_tiles[key] = tile
-        for column in range(6):
+        for column in range(THEME_TILES_ACROSS):
             tiles.setColumnStretch(column, 1)
         box.addLayout(tiles)
         last_in: dict[str, str] = {theme.mode_of(self.theme.currentData()): self.theme.currentData()}
@@ -1321,7 +1339,7 @@ class SettingsWindow(QDialog):
                 tiles.removeWidget(tile)
                 tile.hide()
             for i, key in enumerate(shown):
-                tiles.addWidget(self.theme_tiles[key], i // 6, i % 6)
+                tiles.addWidget(self.theme_tiles[key], i // THEME_TILES_ACROSS, i % THEME_TILES_ACROSS)
                 self.theme_tiles[key].show()
             if pick and theme.mode_of(self.theme.currentData()) != mode:  # the theme last picked in this mode
                 self.theme.setCurrentIndex(self.theme.findData(last_in.get(mode, shown[0])))
@@ -1331,7 +1349,6 @@ class SettingsWindow(QDialog):
         self.theme.currentIndexChanged.connect(  # coming back to a mode brings back the theme last picked in it
             lambda *_: last_in.__setitem__(theme.mode_of(self.theme.currentData()), self.theme.currentData()))
         self.color_preview = LookPreview(self.theme.currentData(), theme.chosen_colors(), theme.chosen_text_size())
-        box.addWidget(self.color_preview)
 
         def theme_picked() -> None:
             key = self.theme.currentData()
@@ -1361,8 +1378,19 @@ class SettingsWindow(QDialog):
             self.language.addItem(name, code)
         saved = str(QSettings().value(lang.KEY, lang.chosen()) or lang.ENGLISH)
         self.language.setCurrentIndex(max(0, self.language.findData(saved)))
-        form.addRow(tt("Language"), self.language)
-        return _page(look, text)
+        self.language.setMinimumWidth(220)
+        language_row = QHBoxLayout()
+        language_row.addWidget(self.language)
+        language_row.addStretch(1)
+        form.addRow(tt("Language"), language_row)
+        preview = QGroupBox(tt("Preview"))  # how the picked theme, size and colors look (not in mockup 27: kept)
+        preview_box = QVBoxLayout(preview)
+        preview_box.addWidget(self.color_preview)
+        page = CardColumns()
+        for card in (look, text):
+            page.add(card)
+        page.add(preview, wide=True)
+        return page
 
     def _apply_appearance(self) -> None:
         settings = QSettings()
@@ -1823,6 +1851,7 @@ class SettingsWindow(QDialog):
 
     def _apply_general(self) -> None:
         settings = QSettings()
+        self.collection.recording.record_when_live = self.record_with_live.isChecked()
         settings.setValue(CONFIRM_STREAM, self.confirm_stream.isChecked())
         settings.setValue(CONFIRM_RECORDING, self.confirm_recording.isChecked())
         settings.setValue(CONFIRM_GO_LIVE, self.confirm_go_live.isChecked())

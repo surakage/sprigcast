@@ -1275,3 +1275,17 @@ def test_search_scrolls_to_the_row_it_found(app):
     finally:
         w.close()
 
+
+
+def test_record_when_i_go_live_is_in_going_live_only(app):
+    """User 2026-12-02: going live and recording start and stop together, set in General's Going Live (the
+    Recording page doesn't have it any more)."""
+    col = _collection()
+    w = _window(col, tab="General")
+    w.ensure_all()
+    assert not w.record_with_live.isChecked() and not hasattr(w.recording_tabs, "record_when_live")
+    w.record_with_live.setChecked(True)
+    assert w.apply() and col.recording.record_when_live
+    w.record_with_live.setChecked(False)
+    assert w.apply() and not col.recording.record_when_live
+    w.close()
