@@ -514,7 +514,9 @@ private:
                 ++s.tally.short_;
                 return;
             }
-            s.last = now;
+            // On a steady beat, not from this arrival: a late picture doesn't push the next one out of its slot.
+            const double step = s.gap / 0.95;
+            s.last = (s.gap > 0 && now - s.last < 2 * step) ? s.last + step : now;
             for (int i = 0; i < 3; ++i) {  // three buffers: the one being read, the newest, and this one
                 if (i != s.newest && i != s.taken) {
                     slot = i;
@@ -950,8 +952,16 @@ public:
         }
         sink_->pin()->want(*chosen.mt);
         {
+            // Skipping is only for a camera that really runs faster than wanted (a Facecam at 120 fps for 60). One
+            // at the wanted rate arrives with jitter: the Elgato Virtual Camera at 59.9999 fps for a 60 fps canvas
+            // had about 1100 of its 3600 pictures a minute left as "faster than wanted" by their arrival times
+            // alone (user's PC, build 36).
+            int64_t interval = 0;
+            double camera_fps = 0;
+            if (header_of(*chosen.mt, nullptr, &interval) && interval > 0) camera_fps = 10000000.0 / interval;
+            const double wanted_fps = gap > 0 ? 0.95 / gap : 0;
             std::lock_guard<std::mutex> hold(shared_->lock);
-            shared_->gap = gap;
+            shared_->gap = (wanted_fps > 0 && camera_fps > wanted_fps * 1.1) ? gap : 0;
         }
         hr = graph_->AddFilter(sink_, L"SprigCast reader");
         if (FAILED(hr)) {
