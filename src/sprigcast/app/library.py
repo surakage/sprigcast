@@ -96,6 +96,20 @@ def _row_rect(option) -> QRectF:
     return QRectF(CARD_PAD, option.rect.y(), max(0, width - 2 * CARD_PAD), option.rect.height())
 
 
+def name_left(tree, item) -> int:
+    """Where a row's name starts, as the delegate draws it: where renaming in place puts its text box."""
+    depth, parent = 0, item.parent()
+    while parent is not None:
+        depth, parent = depth + 1, parent.parent()
+    x = CARD_PAD + 4 + max(0, depth - 1) * INDENT + 10
+    row = item.data(0, ROLE_ROW)
+    if row == "folder":
+        return int(x + 16 + 17)
+    if row == "bloom":
+        return int(x + (SWATCH[0] + 10 if swatch_fits(tree.viewport().width() - 2 * CARD_PAD) else 0))
+    return int(x + 34)
+
+
 class LibraryDelegate(QStyledItemDelegate):
     """Draws headings, folders, blooms and sprigs. Indentation is drawn here, not by the tree."""
 
