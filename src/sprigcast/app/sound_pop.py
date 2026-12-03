@@ -2,7 +2,7 @@
 pop-up (2026-12-02). Live's Sound card opens it when a sound is clicked.
 
 It is the same TunePage the card used, laid out as the mockup: the sound's icon, name, rename pencil, Mute and
-× at the top; Where It Comes From, Volume and More on the left; Monitor (with Goes to) and Filters on the right;
+× at the top; Source, Volume and More on the left; Monitor (with Goes to) and Filters on the right;
 Done. Every change still applies at once, through the page's own on_change.
 """
 
@@ -17,6 +17,7 @@ from sprigcast.app import card, icons, theme
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.sound_card import GROUP_COLOURS, Sound, TunePage
+from sprigcast.app.transitions_panel import ms_box_width
 from sprigcast.core.lang import tr, tt
 
 WIDTH = 1000  # (mockup: 1220 at its scale; two cards of about 470 each)
@@ -38,7 +39,10 @@ def _disc(icon: str, tip: str, checkable: bool = False) -> QPushButton:
 
 def _label(text: str, width: int | None = LABEL_W) -> QLabel:
     label = QLabel(tt(text))
-    label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 700; background: transparent;")
+    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+    bold = label.font()
+    bold.setWeight(bold.Weight.Bold)  # (in the font itself: a sheet's weight didn't reach these labels)
+    label.setFont(bold)
     if width:
         label.setFixedWidth(width)
     return label
@@ -57,8 +61,18 @@ def _row(*widgets, stretch_at: int | None = None) -> QHBoxLayout:
     return row
 
 
+def _value_width() -> int:
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    bold = QFont()
+    bold.setWeight(QFont.Weight.DemiBold)
+    metrics = QFontMetrics(bold)
+    return max(metrics.horizontalAdvance(tr(t)) for t in ("100% right", "100% left", "−60 dB", "Center")) + 2 * 10 + 6
+
+
+VALUE_W = 0  # set on first use (needs the app's font)
 VALUE_BOX = (f"background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
-             f" padding: 6px 10px; color: {theme.TEXT}; font-weight: 600;")
+             f" padding: 6px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 600;")
 
 # Goes To as the mockup: an outlined pill in the picked color when on, a quiet raised one when off
 GOES_PILL = (f"QPushButton#goesPill {{ background: {theme.RAISED}; color: {theme.LABEL}; border: 1px solid transparent;"
@@ -73,13 +87,16 @@ class SoundPop(CardDialog):
     """modal(SoundPop(sound, on_change, on_filters, on_rename)): one sound's settings."""
 
     def __init__(self, sound: Sound, on_change: Callable[[str, dict], None], on_filters: Callable[[str], None],
-                 on_rename: Callable[[str], None] | None = None, parent: QWidget | None = None):
+                 on_rename: Callable[[str], None] | None = None, parent: QWidget | None = None,
+                 on_apps: Callable[[str], None] | None = None):
         from sprigcast.app.between_blooms import _room
 
+        global VALUE_W
+        VALUE_W = VALUE_W or _value_width()
         super().__init__(sound.name, parent, width=min(WIDTH, _room(parent)))
         self.heading.hide()
         self.sound = sound
-        tune = self.tune = TunePage(on_change, on_filters, self.accept)
+        tune = self.tune = TunePage(on_change, on_filters, self.accept, on_apps)
         tune.setParent(self)
         tune.hide()  # its widgets move into the cards below; the page itself stays behind, out of sight
         tune.meter.hide()
@@ -124,10 +141,23 @@ class SoundPop(CardDialog):
         columns.addLayout(right, 1)
         self.body.addLayout(columns)
 
-        # Where It Comes From: the device, app or file (only when there is one to name)
-        self.where, box = self._box(left, "Where it comes from")
-        tune.apps.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
-        box.addWidget(tune.apps)
+        # Source (user 2026-12-02: one plain word): the device, app or file, and Change (only when there is one)
+        self.where, box = self._box(left, "Source")
+        tune.apps.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        source = QHBoxLayout()
+        source.setSpacing(10)
+        self.source_icon = QLabel()
+        self.source_icon.setStyleSheet("background: transparent;")
+        source.addWidget(self.source_icon)
+        source.addWidget(tune.apps, 1)
+        if on_apps is not None:
+            change = QPushButton(tt("Change"))
+            change.setStyleSheet(theme.button_style(12, "4px 12px") + "QPushButton { font-weight: 700; }")
+            change.setCursor(Qt.CursorShape.PointingHandCursor)
+            change.setToolTip(tr("Change where this sound comes from"))
+            change.clicked.connect(lambda: on_apps(self.sound.id))
+            source.addWidget(change)
+        box.addLayout(source)
 
         # Volume: Volume and Left and Right as slider + value box; Delay box and Mono switch
         _volume, box = self._box(left, "Volume")
@@ -135,11 +165,18 @@ class SoundPop(CardDialog):
                                     (tune.balance, tune.balance_label, "Left and right")):
             value.setStyleSheet(VALUE_BOX)
             value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            value.setFixedWidth(value.fontMetrics().horizontalAdvance("100% right") + 24)
+            value.setFixedWidth(VALUE_W)  # just the longest value ("100% Right", "−60 dB") and a gap
             slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             box.addLayout(_row(_label(text), slider, value, stretch_at=1))
-        tune.delay.setFixedWidth(110)
+        # Delay: up to four numbers, at the right with a gap before the edge (user 2026-12-02)
+        tune.delay.setStyleSheet(
+            f"QSpinBox#tuneDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+            f" border-radius: 10px; padding: 4px 12px; color: {theme.TEXT_BRIGHT}; font-weight: 600; }}"
+            f"QSpinBox#tuneDelay:focus {{ border-color: {theme.ACCENT}; }}"
+            "QSpinBox#tuneDelay::up-button, QSpinBox#tuneDelay::down-button { subcontrol-origin: margin;"
+            " width: 0px; height: 0px; border: none; }")
         tune.delay.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        tune.delay.setFixedWidth(ms_box_width(tune.delay, "2000 ms") - 4)
         self.mono = Switch()
         self.mono.setAccessibleName(tr("Mono"))
         self.mono.setToolTip(tune.mono.toolTip())
@@ -149,6 +186,7 @@ class SoundPop(CardDialog):
 
         # More: Type, Always show, Lowers others when it talks
         _more, box = self._box(left, "More")
+        self._type_pill(tune.group)
         box.addLayout(_row(_label("Type"), None, tune.group))
         box.addLayout(_row(_label("Always show", None), None, tune.pin))
         box.addLayout(_row(_label("Lowers others when it talks", None), None, tune.duck))
@@ -158,7 +196,8 @@ class SoundPop(CardDialog):
         _monitor, box = self._box(right, "Monitor")
         box.addWidget(tune.hear_pick)
         goes_label = QLabel(tt("Goes to"))
-        goes_label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        goes_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+        goes_label.setFont(_label("").font())
         box.addSpacing(4)
         box.addWidget(goes_label)
         goes = QHBoxLayout()
@@ -171,8 +210,9 @@ class SoundPop(CardDialog):
 
         # Filters: numbered rows, Edit in the title
         filters, box = self._box(right, "Filters")
-        edit = QPushButton(tt("Edit"))
-        edit.setStyleSheet(theme.button_style(12, "4px 12px") + "QPushButton { font-weight: 700; }")
+        edit = QPushButton()  # the pencil tile alone, like every Edit (user 2026-12-02)
+        edit.setToolTip(tr("Noise gate, compressor, EQ..."))
+        theme.edit_icon(edit)
         edit.setCursor(Qt.CursorShape.PointingHandCursor)
         edit.clicked.connect(lambda: on_filters(sound.id))
         self._filters_head.addWidget(edit)
@@ -181,7 +221,8 @@ class SoundPop(CardDialog):
             held.removeItem(tune.filter_rows)
             tune.filter_rows.setParent(None)
         box.addLayout(tune.filter_rows)
-        tune.filters.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        tune.filters.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        tune.filters.setFont(_label("").font())
         box.addWidget(tune.filters)
         box.addStretch(1)
         right.addStretch(1)
@@ -210,6 +251,26 @@ class SoundPop(CardDialog):
         column.addWidget(frame)
         return frame, box
 
+    def _type_pill(self, pill) -> None:
+        """Type as the mockup's pick: the type's colored dot, its name, then the same chevron as every pick."""
+        from sprigcast.app.transitions_panel import chevron_pill, pill_words
+
+        chevron_pill(pill)
+        dot = QLabel()
+        dot.setFixedSize(10, 10)
+        pill.layout().insertWidget(0, dot)
+        pill.layout().setContentsMargins(12, 0, 12, 0)
+        pill.layout().setSpacing(7)
+
+        def show() -> None:
+            name = pill.currentText()
+            dot.setStyleSheet(f"background: {GROUP_COLOURS.get(name, theme.MUTED)}; border-radius: 5px;")
+            pill_words(pill, tr(name))
+            pill.setFixedWidth(pill.maximumWidth() + 17)
+
+        pill._show = show  # (PillPick redraws through _show: now it fills this row, not its own text)
+        show()
+
     def _mute(self, on: bool) -> None:
         self.mute.setIcon(icons.icon("speaker-off" if on else "speaker", theme.DISC_ICON, 16))
         self.mute.setToolTip(tt("Muted") if on else tt("Mute"))
@@ -221,6 +282,8 @@ class SoundPop(CardDialog):
         self.sound = sound
         self.tune.show_sound(sound)
         self.where.setVisible(sound.apps is not None)
+        colour = theme.ink_on(GROUP_COLOURS.get(sound.group, theme.MUTED), theme.PANEL, theme.INK_DOT)
+        self.source_icon.setPixmap(icons.icon("mic" if sound.group == "Voice" else "speaker", colour, 16).pixmap(16, 16))
         self.mono.blockSignals(True)
         self.mono.setChecked(sound.mono)
         self.mono.blockSignals(False)

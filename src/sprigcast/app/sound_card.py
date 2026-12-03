@@ -268,6 +268,7 @@ class SoundCard(QWidget):
         self.on_change, self.on_filters = on_change, on_filters
         self.on_settings: Callable[[], None] | None = None  # opens Settings → Audio → Sounds
         self.on_rename: Callable[[str], None] | None = None  # renames a sound (the pop-up's pencil)
+        self.on_apps: Callable[[str], None] | None = None  # changes where a sound comes from (Source → Change)
         self.sounds: dict[str, Sound] = {}
         self.editing = False
         self.heard: dict[str, float] = {}
@@ -691,7 +692,7 @@ class SoundCard(QWidget):
             return
         self.tuning = sound_id
         self.pop = SoundPop(self.sounds[sound_id], self._tune_changed, lambda sid: self.on_filters(sid),
-                            self.on_rename, self.window())
+                            self.on_rename, self.window(), self.on_apps)
         try:
             modal(self.pop)
         finally:

@@ -2588,6 +2588,7 @@ class MainWindow(QMainWindow):
         self.live_side.on_pause = lambda: self.pause_recording(None)
         self.live_side.sound.on_settings = lambda: self._open_settings("Audio/Sounds")
         self.live_side.sound.on_rename = self._rename_sound
+        self.live_side.sound.on_apps = self._change_sound_source
         self.live_side.on_health = lambda: self._open_health()
         self._show_last_stream()
         self.live_side.on_screenshot = lambda: self._screenshot(background=True)
