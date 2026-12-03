@@ -282,17 +282,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "CHANGELOG.md needs a section for $version" }
           $shown = (& packaging\build\python\python.exe -c "import sprigcast; print(sprigcast.display_version())").Trim()
           gh release create $tag $setup packaging\out\SHA256.txt --title "SprigCast $shown" --notes-file notes.md --verify-tag --latest
-      # The release's card in the Discord's public #releases: version, what's new, download, size. Without the
-      # DISCORD_RELEASES_WEBHOOK secret nothing is posted; a Discord failure never fails the release.
-      - name: Post the release to Discord
-        if: startsWith(github.ref, 'refs/tags/v')
-        continue-on-error: true
-        shell: pwsh
-        env:
-          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
-        run: |
-          $setup = "packaging\out\SprigCast-Setup-$("${{ github.ref_name }}".TrimStart("v")).exe"
-          & packaging\build\python\python.exe packaging\discord_post.py release "${{ github.ref_name }}" $setup
+      # A public release isn't posted to Discord from here: the Discord office posts it by hand in the right
+      # channel (user, 2026-12-03). Test builds still post their card to #tester-news below.
       # A test-* tag (for example test-2026-11-21) publishes a pre-release for testers: a download link that
       # lasts, with docs/tester-guide.md as its text. The in-app updater skips pre-releases, so nobody is offered
       # a test build as an update. The build names itself a test build (sprigcast.build_label).
