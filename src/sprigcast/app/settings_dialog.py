@@ -276,6 +276,17 @@ def _switch_line(box: QVBoxLayout, text: str, switch: QWidget) -> None:
     box.addLayout(row)
 
 
+def _centred(text: str, box: QWidget) -> QVBoxLayout:
+    """(user 2026-12-03) a number's name centred over its box; the box centred under a longer name."""
+    col = QVBoxLayout()
+    col.setSpacing(6)
+    name = field_label(text)
+    name.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+    col.addWidget(name, 0, Qt.AlignmentFlag.AlignHCenter)
+    col.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
+    return col
+
+
 def _is_small(widget: QWidget) -> bool:
     """A number box on its own: a few of them share a row."""
     return isinstance(widget, QAbstractSpinBox)
@@ -415,7 +426,7 @@ class SettingsDialog(CardDialog):
                 line = QHBoxLayout()
                 line.setSpacing(18)
                 while i < len(rows) and _is_small(rows[i][1]) and line.count() < 3:
-                    line.addLayout(_labelled(_title_label(rows[i][0]), rows[i][1]))
+                    line.addLayout(_centred(_title_label(rows[i][0]), rows[i][1]))
                     i += 1
                 line.addStretch(1)
                 box.addLayout(line)
