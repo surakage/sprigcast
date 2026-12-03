@@ -345,13 +345,19 @@ class FilterForm(QWidget):
 
 # On a PANEL pop-up, pills use the shared button look and number boxes are one step lighter.
 RAISED_PILL = theme.SMALL_PILL_STYLE
+# (V1 mockup 15) the settings card's small buttons: Save as Look…, Defaults, and Remove in red
+SMALL_BUTTON = theme.button_style(11, "4px 11px", extra="font-size: 13px; font-weight: 700; min-height: 18px;")
+REMOVE_SMALL = SMALL_BUTTON + (
+    f"QPushButton {{ color: {theme.BAD}; border-color: {theme.BAD}; }}"
+    f"QPushButton:hover {{ color: #ffffff; background: {theme.BAD}; }}")
 # A part of the Filters window (the list, a filter's settings): a soft card on the window, so the parts read apart.
 SECTION_STYLE = "#{name} {{ background: %s; border: 1px solid %s; border-radius: 18px; }}" % (theme.SECTION,
                                                                                          theme.SECTION_EDGE)
 NUMBER_STYLE = (
-    f"QSpinBox, QDoubleSpinBox, QLineEdit, QComboBox {{ background: {theme.RAISED}; color: {theme.TEXT};"
-    f" border: none; border-radius: 12px; padding: 5px 10px; }}"
-    f"QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {{ background: {theme.RAISED_HOVER}; }}"
+    # (V1 mockup 15) the value boxes are fields: the field fill with its edge, green while typing in one
+    f"QSpinBox, QDoubleSpinBox, QLineEdit, QComboBox {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT};"
+    f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; padding: 5px 10px; }}"
+    f"QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
     "QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button"
     " { subcontrol-origin: margin; width: 0px; height: 0px; border: none; }")
 
@@ -367,6 +373,26 @@ KIND_ICONS = {
 
 def icon_name(kind: str) -> str:
     return KIND_ICONS.get(kind, "sliders")
+
+
+# (V1 mockup 15) each filter's tile color, by its group: Color amber, Cut out green, Look violet, Motion blue
+GROUP_TILES = {"Color": "amber", "Cut out": "green", "Look": "violet", "Motion": "blue", "More": "slate"}
+
+
+def paint_filter_tile(p: QPainter, tile: QRectF, kind: str) -> None:
+    """The filter's tile: its group's pack gradient, a soft edge, and the filter's glyph in white."""
+    from PySide6.QtGui import QLinearGradient
+
+    from sprigcast.app import icon_pack, icons
+
+    top, mid, edge = icon_pack.TILE[GROUP_TILES.get(KIND_GROUPS.get(kind, "More"), "slate")]
+    fill = QLinearGradient(tile.topLeft(), tile.bottomLeft())
+    fill.setColorAt(0, QColor(top))
+    fill.setColorAt(1, QColor(mid))
+    p.setBrush(fill)
+    p.setPen(QColor(edge))
+    p.drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+    icons.paint_icon(p, tile.adjusted(6, 6, -6, -6), icon_name(kind), "#ffffff", 1.6)
 
 
 class FilterRow(QStyledItemDelegate):
@@ -397,24 +423,28 @@ class FilterRow(QStyledItemDelegate):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.SELECT_BG if picked else theme.RAISED_HOVER))
             p.drawRoundedRect(QRectF(r), 12, 12)
-        tile = QRectF(r.left() + 8, r.center().y() - 14, 28, 28)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.SELECT_BG if on and not picked else theme.RAISED))
-        p.drawRoundedRect(tile, 8, 8)
+        # (V1 mockup 15) the filter's own colored tile, a white glyph on it; dimmed while the filter is off
+        tile = QRectF(r.left() + 8, r.center().y() - 13, 26, 26)
         kind = index.data(Qt.ItemDataRole.UserRole + 1) or ""
-        icons.paint_icon(p, tile.adjusted(6, 6, -6, -6), icon_name(kind), theme.ACCENT if on else theme.MUTED, 1.6)
+        p.setPen(Qt.PenStyle.NoPen)
+        if not on:
+            p.setOpacity(0.55)
+        paint_filter_tile(p, tile, kind)
+        p.setOpacity(1.0)
         sw = self._switch_rect(r)
         text = QRect(int(tile.right()) + 10, r.top(), sw.left() - int(tile.right()) - 18, r.height())
         font = QFont(option.font)
-        font.setWeight(QFont.Weight.DemiBold if picked else QFont.Weight.Medium)
+        font.setWeight(QFont.Weight.Bold)
         p.setFont(font)
-        p.setPen(QColor(theme.SELECT_TEXT if picked else (theme.TEXT if on else theme.MUTED)))
+        p.setPen(QColor(theme.SELECT_TEXT if picked else (theme.TEXT_BRIGHT if on else theme.LABEL)))
         name = QFontMetrics(font).elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "", Qt.TextElideMode.ElideRight,
                                              text.width())
         p.drawText(text, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
-        p.setPen(Qt.PenStyle.NoPen)
+        # on the picked row's green (Light) the switch kept its shape only by a thin edge in the row's ink
+        p.setPen(QPen(QColor(theme.SELECT_TEXT), 1.5) if picked else Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.ACCENT if on else theme.BUTTON_EDGE))
         p.drawRoundedRect(QRectF(sw), sw.height() / 2, sw.height() / 2)
+        p.setPen(Qt.PenStyle.NoPen)
         knob = sw.height() - 6
         x = sw.right() - 2 - knob if on else sw.left() + 3
         p.setBrush(QColor(theme.ACCENT_TEXT if on else theme.TEXT))
@@ -1354,26 +1384,25 @@ class FiltersDialog(CardWindow):
         from sprigcast.app.audio_page import _pick_style
 
         # Header: what this is, whose filters, and a close button (a frameless window has no title bar ×).
-        heading = QLabel(tr("Filters"))
-        heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 17px; font-weight: 650; background: transparent;")
+        # (V1 mockup 15) the heavy title, whose filters, the green Add tile, and the red × far right
+        heading = QLabel(tt("Filters"))
+        font = heading.font()
+        font.setPixelSize(22)
+        font.setWeight(font.Weight.Black)
+        heading.setFont(font)
+        heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         whose = QLabel(source.name)
-        whose.setStyleSheet(f"color: {theme.MUTED}; font-size: 15px; background: transparent;")
+        whose.setStyleSheet(f"color: {theme.LABEL}; font-size: 17px; font-weight: 600; background: transparent;")
         close = QPushButton()
-        close.setIcon(icons.icon("close", theme.MUTED, 18))
         close.setToolTip(tr("Close"))
         close.setAccessibleName(tr("Close"))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.setStyleSheet(
-            f"QPushButton {{ background: transparent; border: none; border-radius: 15px; min-width: 30px;"
-            f" max-width: 30px; min-height: 30px; max-height: 30px; padding: 0; }}"
-            f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}")
+        theme.make_cross(close, 30, red=True)
         close.clicked.connect(self.reject)
         header = QHBoxLayout()
-        header.setSpacing(10)
+        header.setSpacing(12)
         header.addWidget(heading)
         header.addWidget(whose)
-        header.addStretch(1)
-        header.addWidget(close)
 
         self.list = QListWidget()
         self.list.setFixedWidth(236)
@@ -1400,18 +1429,27 @@ class FiltersDialog(CardWindow):
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._list_menu)
         self._picker: AddPicker | None = None  # made on first use: one less pop-up to build as the window opens
-        self.add_button = add = QPushButton(tt("Add filter"))
-        add.setIcon(icons.icon("plus", theme.TEXT, 16))
-        add.setStyleSheet(RAISED_PILL)
+        self.add_button = add = QPushButton()  # (mockup 15) the green Add tile after the title
+        add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        add.setIconSize(QSize(26, 26))
+        add.setFixedSize(30, 30)
+        add.setStyleSheet(theme.BARE_ICON_STYLE)
+        add.setToolTip(tt("Add filter"))
+        add.setAccessibleName(tt("Add filter"))
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.clicked.connect(self._open_picker)
+        header.addWidget(add)
+        header.addStretch(1)
+        header.addWidget(close)
         self.empty = QLabel(tr("No filters yet"))
         self.empty.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)  # Paste into an empty list too
         self.empty.customContextMenuRequested.connect(
             lambda pos: self._list_menu(self.list.viewport().mapFromGlobal(self.empty.mapToGlobal(pos))))
-        self.same = QCheckBox(tt("Same on both canvases"))
+        from sprigcast.app.live_stage import LabeledSwitch
+
+        self.same = LabeledSwitch(tt("Same on both canvases"))  # a switch, not a tick box (user 2026-12-03)
         self.same.setCursor(Qt.CursorShape.PointingHandCursor)
         self.same.setVisible(self.collection is not None or self.canvas_col is not None)
         if self.canvas_col is not None:
@@ -1432,12 +1470,11 @@ class FiltersDialog(CardWindow):
         left.addWidget(self.canvas_switch)
         left.addWidget(self.list, 1)
         left.addWidget(self.empty, 1)
-        left.addWidget(add)
         left.addWidget(self.same)
 
         # The picked filter's name (and a plugin's note), over its settings.
         self.title = QLabel("")
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 650; background: transparent;")
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 17px; font-weight: 800; background: transparent;")
         # A long note wraps under the name rather than widening the window (Dew row 162).
         self.title.setWordWrap(True)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -1451,19 +1488,19 @@ class FiltersDialog(CardWindow):
         self.form_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.form_area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         self.reset_button = QPushButton(tt("Defaults"))
-        self.reset_button.setStyleSheet(RAISED_PILL)
+        self.reset_button.setStyleSheet(SMALL_BUTTON)
         self.reset_button.setToolTip(tr("Put this filter's settings back to their defaults"))
         self.reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_button.clicked.connect(self._reset)
         self.remove_button = QPushButton(tt("Remove"))
-        self.remove_button.setIcon(icons.icon("trash", "#ffffff", 15))
-        self.remove_button.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
+        # (user 2026-12-02: Remove buttons are red; mockup 15: red words in a red edge)
+        self.remove_button.setStyleSheet(REMOVE_SMALL)
         self.remove_button.setToolTip(tr("Remove this filter"))
         self.remove_button.setAccessibleName(tr("Remove the selected filter"))
         self.remove_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove_button.clicked.connect(self._remove)
         self.save_look_button = QPushButton(tt("Save as look…"))
-        self.save_look_button.setStyleSheet(RAISED_PILL)
+        self.save_look_button.setStyleSheet(SMALL_BUTTON)
         self.save_look_button.setToolTip(tr("Save these color settings as a .cube LUT you can use anywhere"))
         self.save_look_button.clicked.connect(self._save_look)
         self.save_look_button.hide()
@@ -1529,6 +1566,7 @@ class FiltersDialog(CardWindow):
             footer.addWidget(self.apply_button)
             root.addLayout(footer)
         self._refresh(0)
+        self.list.setFocus()  # (not the Add tile, which drew its focus ring as the window opened)
 
     def _draft(self) -> list[Filter]:
         return [f.model_copy(deep=True) for f in self.source.filters]

@@ -82,6 +82,30 @@ class Switch(QCheckBox):
         p.end()
 
 
+class LabeledSwitch(Switch):
+    """A Switch with its words after it (instead of a tick box, user 2026-12-03); the words click it too."""
+
+    GAP = 10
+
+    def __init__(self, text: str, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setText(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(text)
+        from PySide6.QtGui import QFontMetrics
+
+        self.setFixedSize(self.W + self.GAP + QFontMetrics(self.font()).horizontalAdvance(text) + 4, self.H)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setPen(QColor(theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
+        p.drawText(QRectF(self.W + self.GAP, 0, self.width() - self.W - self.GAP, self.H),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
+        p.end()
+
+
 def heading(text: str, size: int = 14) -> QLabel:
     label = QLabel(tr(text))
     font = label.font()
