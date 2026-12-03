@@ -85,28 +85,25 @@ SHELF_HOTKEYS = ("garden:", "path:")  # hotkeys that switch gardens and paths
 WORDS = {"garden": (COLLECTION, COLLECTIONS), "path": (PROFILE, PROFILES)}
 
 
-HERB_SVG = (
-    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g stroke-linecap="round" stroke-linejoin="round">'
-    b'<path d="M12 21.5c0-5-1-9 0-14" fill="none" stroke="#2f8f4a" stroke-width="1.8"/>'
-    b'<path d="M12 12.5c2-4.4 5.2-6.6 9-7-1 4-4.7 6.5-9 7z" fill="#58c26c" stroke="#2f8f4a" stroke-width="1.1"/>'
-    b'<path d="M11.7 16.5c-2.1-3.9-5.1-5.5-8.7-5.5 1.3 3.5 4.7 5.5 8.7 5.5z" fill="#3fa85a" stroke="#2f8f4a"'
-    b' stroke-width="1.1"/>'
-    b'<path d="M12 8.2c-.9-2.3-.4-4.300 1.200-6 1.300 2 1.100 4.200-1.200 6z" fill="#7ad68a" stroke="#2f8f4a" stroke-width="1.1"/>'
-    b'</g></svg>')
+def herb_icon(size: int = 16, box: int = 24) -> QIcon:
+    """The garden chip's leaf: the very one in the V1 mockup (data/herb.png, drawn from Noto Color Emoji's herb,
+    OFL), its own colours in every theme. Scaled once per screen scale, so it stays sharp; it sits in the middle of
+    a clear `box`, the size a toolbar gives its buttons' icons, so the toolbar never stretches it."""
+    from importlib import resources
 
-
-def herb_icon(size: int = 18) -> QIcon:
-    """The garden chip's sprig as the V1 mockup shows it: filled green leaves, its own colours in every theme."""
-    from PySide6.QtCore import QRectF
     from PySide6.QtGui import QPainter, QPixmap
-    from PySide6.QtSvg import QSvgRenderer
     made = QIcon()
+    with resources.as_file(resources.files("sprigcast.data").joinpath("herb.png")) as path:
+        full = QPixmap(str(path))
+    if full.isNull():
+        return icons.icon("leaf", theme.ACCENT, size)
     for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
-        pix = QPixmap(round(size * ratio), round(size * ratio))
+        side = round(size * ratio)
+        leaf = full.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        pix = QPixmap(round(box * ratio), round(box * ratio))
         pix.fill(Qt.GlobalColor.transparent)
         p = QPainter(pix)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        QSvgRenderer(HERB_SVG).render(p, QRectF(0, 0, pix.width(), pix.height()))
+        p.drawPixmap((pix.width() - leaf.width()) // 2, (pix.height() - leaf.height()) // 2, leaf)
         p.end()
         pix.setDevicePixelRatio(ratio)
         made.addPixmap(pix)
@@ -393,7 +390,7 @@ class GardenControl:
 
         chip = QToolButton()
         chip.setObjectName("shelfChip")
-        chip.setIcon(herb_icon(18))  # the mockup's little green sprig, the same in Dark and Light
+        chip.setIcon(herb_icon(16))  # the mockup's own leaf, the same in Dark and Light
         chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         chip.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         chip.setCursor(Qt.CursorShape.PointingHandCursor)

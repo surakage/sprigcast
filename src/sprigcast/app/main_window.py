@@ -2917,9 +2917,9 @@ class MainWindow(QMainWindow):
         brand_row.setContentsMargins(0, 0, 0, 0)
         brand_row.setSpacing(10)
         logo = QLabel()
-        from sprigcast.app.main import brand_mark
+        from sprigcast.app.main import header_mark
 
-        icon = brand_mark()
+        icon = header_mark()
         if icon.isNull():
             icon = QApplication.windowIcon()
         if not icon.isNull():
@@ -2927,8 +2927,8 @@ class MainWindow(QMainWindow):
         brand_row.addWidget(logo)
         name = QLabel(tr("SprigCast"))
         font = name.font()
-        font.setPixelSize(19)
-        font.setWeight(font.Weight.ExtraBold)  # (V1 mockup: the name is heavy)
+        font.setPixelSize(21)
+        font.setWeight(font.Weight.Black)  # (V1 mockup: the name is 21 px at the heaviest weight)
         name.setFont(font)
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT};")
         brand_row.addWidget(name)

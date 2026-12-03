@@ -1,0 +1,3 @@
+herb.png is the "herb" picture (U+1F33F) from Noto Color Emoji, (c) Google LLC,
+used under the SIL Open Font License 1.1 (font) / Apache License 2.0 (artwork).
+https://github.com/googlefonts/noto-emoji

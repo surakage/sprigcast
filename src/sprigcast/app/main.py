@@ -97,6 +97,15 @@ def brand_mark():
         return QIcon(str(path))
 
 
+def header_mark():
+    """The header's S as the V1 mockup draws it (data/logo.svg): larger in its box, with a thin dark green
+    outline so it holds on the pale Light header too."""
+    from PySide6.QtGui import QIcon
+
+    with resources.as_file(resources.files("sprigcast.data").joinpath("logo.svg")) as path:
+        return QIcon(str(path))
+
+
 LEAN_RECORDING = "migrations/recording_no_b_frames"
 
 
