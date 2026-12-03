@@ -47,7 +47,7 @@ def test_button_edge_and_fill_read_on_every_surface(surface):
 
 def test_shared_styles_all_draw_an_edge():
     for style in (theme.PILL_STYLE, theme.SMALL_PILL_STYLE, theme.LINK_STYLE, theme.button_style()):
-        assert f"border: 1px solid {theme.BUTTON_EDGE}" in style
+        assert f"border: 1px solid {theme.BUTTON_RIM}" in style  # (V1: raised buttons wear the darker rim)
         assert "border: none" not in style
 
 

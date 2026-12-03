@@ -63,8 +63,8 @@ LAST_TEXT = "Nothing is scheduled on YouTube, so this is your last stream's. Sav
 DUAL_SETUP_URL = "https://www.youtube.com/live_dashboard"  # opens YouTube Studio's Live Control Room  # every platform chip the same width
 SEARCH_WAIT_MS = 350  # look a category up once typing pauses
 PRIVACY_NAMES = {"public": "Public", "unlisted": "Unlisted", "private": "Private"}
-BOX_STYLE = (f"QPlainTextEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 14px;"
-             f" padding: 6px 10px; color: {theme.TEXT}; }} QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
+BOX_STYLE = (f"QPlainTextEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
+             f" padding: 6px 8px; color: {theme.TEXT}; font-weight: 600; }} QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
 
 
 class Jobs:
@@ -118,7 +118,7 @@ def _row(label: str, field: QWidget) -> QHBoxLayout:
     row.setSpacing(10)
     name = QLabel(tr(label))
     name.setFixedWidth(LABEL_W)
-    name.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 600;")
+    name.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 700;")
     row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop if isinstance(field, QPlainTextEdit) else Qt.AlignmentFlag.AlignVCenter)
     row.addWidget(field, 1)
     return row
@@ -251,7 +251,7 @@ class Pane(QWidget):
             choose.setCursor(Qt.CursorShape.PointingHandCursor)
             choose.clicked.connect(self._choose_thumb)
             tl.addWidget(choose)
-            self.thumb_name = _quiet("Keep the current one")
+            self.thumb_name = _quiet("")  # (V1: no words until a picture is picked; then its name)
             tl.addWidget(self.thumb_name, 1)
             self.thumb_clear = _link(tr("Keep current"))
             self.thumb_clear.clicked.connect(lambda: self._set_thumb(""))
@@ -387,7 +387,7 @@ class Pane(QWidget):
 
     def _set_thumb(self, path: str) -> None:
         self.thumb_path = path
-        self.thumb_name.setText((os.path.basename(path) if path else tr("Keep the current one")))
+        self.thumb_name.setText((os.path.basename(path) if path else ""))
         self.thumb_name.setToolTip(path)
         self.thumb_clear.setVisible(bool(path))
         from PySide6.QtGui import QPixmap

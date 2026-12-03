@@ -33,11 +33,14 @@ from sprigcast.app import theme
 from sprigcast.core.lang import tr, tt
 
 FIELD_STYLE = (
-    f"QLineEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 17px;"
-    f" padding: 7px 14px; color: {theme.TEXT}; }}"
+    # (V1 mockup .field: a rounded box, not a pill, with the field's own fill and edge and medium-weight words)
+    f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
+    f" padding: 7px 10px; color: {theme.TEXT}; font-weight: 600; }}"
     f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
 )
-PRIMARY_PILL = theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 9px 22px; }" \
+# (V1 mockup .btn.go: the pop-up's one big button, 16 px and heavy)
+PRIMARY_PILL = theme.PRIMARY_STYLE + ("QPushButton { border-radius: 20px; padding: 9px 30px; font-size: 16px;"
+                                      " font-weight: 800; }") + \
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
 
 
@@ -61,16 +64,16 @@ def section(title: str = "", spacing: int = 12) -> tuple[QFrame, QVBoxLayout]:
 
 
 def section_title(text: str) -> QLabel:
-    heading = QLabel(tr(text))
+    heading = QLabel(tt(text))
     heading.setObjectName("sectionTitle")
-    heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 650; font-size: {theme.SECTION_TITLE_PX}px;"
+    heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
                           " background: transparent;")
     return heading
 
 
 def field_label(text: str) -> QLabel:
-    label = QLabel(tr(text))
-    label.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
+    label = QLabel(tt(text))
+    label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
     return label
 
 
@@ -234,11 +237,11 @@ class CardDialog(QDialog):
         self.body.setContentsMargins(24, 6, 20, 6)  # with the holder's: 24 / 20 / 24 / 20 as before
         self._scroll.setWidget(inner)
         self.body.setSpacing(14)
-        heading = self.heading = QLabel(tr(title))
+        heading = self.heading = QLabel(tt(title))
         heading.setWordWrap(True)
         font = heading.font()
-        font.setPixelSize(19)
-        font.setWeight(font.Weight.DemiBold)
+        font.setPixelSize(22)  # (V1 mockup .ttl: 22 px at the heaviest weight)
+        font.setWeight(font.Weight.Black)
         heading.setFont(font)
         heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         self.body.addWidget(heading)

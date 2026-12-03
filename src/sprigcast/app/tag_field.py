@@ -89,8 +89,8 @@ class TagField(QFrame):
         self.setFocusProxy(self.box)
 
     def _style(self, focus: bool) -> None:
-        self.setStyleSheet(f"#tagField {{ background: {theme.CARD}; border: 1px solid "
-                           f"{theme.ACCENT if focus else theme.EDGE_STRONG}; border-radius: 17px; }}")
+        self.setStyleSheet(f"#tagField {{ background: {theme.FIELD}; border: 1px solid "
+                           f"{theme.ACCENT if focus else theme.FIELD_EDGE}; border-radius: 10px; }}")
 
     def focusInEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().focusInEvent(event)
