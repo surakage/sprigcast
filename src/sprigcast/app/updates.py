@@ -320,13 +320,19 @@ class Updater(QObject):
             if manual and self._dialog is not None:
                 self._dialog.raise_()
             return
+        if update.private_copy():
+            # A private build (the Version 1 look, from its own branch) is never offered an update: a numbered test
+            # build or a release would swap it for the old look. The user pressed Update on build 38 from the V1
+            # build and was put back on the old look (2026-12-03, Dew's V1 check row 1). It's replaced by hand.
+            log.info("update check: not made (a private build: it's never offered updates)")
+            if manual:
+                self._message("Private build", f"SprigCast {this_build()} is a private build, so it isn't offered "
+                              "updates. Install the next build by hand.")
+            return
         settings = QSettings()
         if not manual:
             if self._opened:
                 log.info("update check: not made (the check for this run was already made)")
-                return
-            if update.private_copy():
-                log.info("update check: not made (a private build: only a check by hand looks for updates)")
                 return
             if not auto_check_enabled() or self.pending is not None:
                 log.info("update check: not made (%s)", "automatic checks are off" if self.pending is None else

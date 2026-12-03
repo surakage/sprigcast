@@ -91,8 +91,8 @@ def is_test_copy(stamp: dict | None = None) -> bool:
 
 def private_copy(stamp: dict | None = None) -> bool:
     """A private build (one made from its own branch with no test build number, like the Version 1 look build):
-    it can't tell whether a numbered test build is newer or older than itself, so nothing is offered to it when
-    SprigCast opens; asking by hand still checks (Dew's V1 check: every start offered older build 38)."""
+    it can't tell whether a numbered test build or a release is newer or older than itself, so nothing is ever
+    offered to it (Dew's V1 check: every start offered older build 38, and Update put the old look back)."""
     stamp = build_stamp() if stamp is None else stamp
     return bool(stamp) and test_build(stamp) == 0
 
