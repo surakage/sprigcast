@@ -224,7 +224,9 @@ def open_camera(name: str, width: int, height: int, fps: int, errors: list[str] 
             log.info("iPhone screen opened with %s: %s, %d sound stream(s)", mode,
                      f"{video.width}x{video.height}" if video else "no picture", len(container.streams.audio))
         else:
-            log.info("Mac camera %r opened with %s", name, mode)
+            # What was asked too: the stream report said "asked 1920x1080 at 60 fps" beside a camera opened at
+            # 720p30 with nothing saying the bigger modes were refused (Mac build 36).
+            log.info("Mac camera %r opened with %s (asked %dx%d at %d fps)", name, mode, width, height, fps)
         return container
     return None
 
