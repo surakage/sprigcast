@@ -1902,7 +1902,16 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
 
         // A camera faster than the rate asked for (a Facecam's 120 for 60): MJPEG and raw pictures stand alone, so
         // the extra ones are skipped before they're decoded.
-        const bool skippable = camera && gap > 0 && held.vdec &&
+        // Only a camera really faster than wanted: one at the wanted rate arrives with jitter, and arrival times
+        // alone left about a third of a 59.9999 fps virtual camera's pictures on a 60 fps canvas (build 36).
+        AVRational given{0, 1};
+        if (held.fmt && held.vi >= 0) {
+            const AVStream *vs = held.fmt->streams[held.vi];
+            given = vs->avg_frame_rate.num > 0 ? vs->avg_frame_rate : vs->r_frame_rate;
+        }
+        const double given_fps = given.den > 0 ? static_cast<double>(given.num) / given.den : 0.0;
+        const bool faster = gap > 0 && given_fps > (0.95 / gap) * 1.1;
+        const bool skippable = camera && faster && held.vdec &&
                                (held.vdec->codec_id == AV_CODEC_ID_MJPEG || held.vdec->codec_id == AV_CODEC_ID_RAWVIDEO ||
                                 held.vdec->codec_id == AV_CODEC_ID_WRAPPED_AVFRAME);
         double last_packet = 0;
@@ -1929,7 +1938,8 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                     ++minute.skipped;
                     continue;
                 }
-                last_packet = now;
+                const double step = gap / 0.95;  // on a steady beat: a late picture doesn't push the next one out
+                last_packet = now - last_packet < 2 * step ? last_packet + step : now;
             }
             bool go = true;
             if (held.pkt->stream_index == held.vi) {
