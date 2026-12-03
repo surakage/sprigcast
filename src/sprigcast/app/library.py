@@ -384,15 +384,10 @@ class Library(QFrame):
         layout.addWidget(self.search)
         row = QHBoxLayout()
         row.setSpacing(10)
-        pill = QFrame()
+        pill = self.tabs_pill = QFrame()
         pill.setObjectName("libraryTabs")
-        pill.setStyleSheet(
-            f"#libraryTabs {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 14px; }}"
-            f"#libraryTabs QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 11px;"
-            f" padding: 0 10px; min-height: 30px; max-height: 30px; color: {theme.SEG_TEXT}; font-weight: 700; }}"
-            f"#libraryTabs QPushButton:hover {{ color: {theme.TEXT}; }}"
-            f"#libraryTabs QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-            f" border-color: {theme.SELECT_EDGE}; }}")
+        self.small = None
+        self.tabs_row = row
         tabs = QHBoxLayout(pill)
         tabs.setContentsMargins(3, 3, 3, 3)
         tabs.setSpacing(2)
@@ -416,7 +411,24 @@ class Library(QFrame):
         layout.addLayout(row)
         layout.addWidget(tree, 1)
         tree.currentItemChanged.connect(lambda now, _before: self._follow(now))
+        self.set_small(False)
         self.set_tab("")
+
+    def set_small(self, small: bool) -> None:
+        """The small list (a half-screen window): less edge and padding, so the tabs and Add still fit whole."""
+        if small == self.small:
+            return
+        self.small = small
+        pad = 4 if small else 10
+        self.layout().setContentsMargins(*((8, 12, 8, 10) if small else (12, 14, 12, 12)))
+        self.tabs_row.setSpacing(6 if small else 10)
+        self.tabs_pill.setStyleSheet(
+            f"#libraryTabs {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 14px; }}"
+            f"#libraryTabs QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 11px;"
+            f" padding: 0 {pad}px; min-height: 30px; max-height: 30px; color: {theme.SEG_TEXT}; font-weight: 700; }}"
+            f"#libraryTabs QPushButton:hover {{ color: {theme.TEXT}; }}"
+            f"#libraryTabs QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
+            f" border-color: {theme.SELECT_EDGE}; }}")
 
     def set_tab(self, key: str) -> None:
         """Show Blooms ("") or Sprigs (PART_ROOT)."""

@@ -305,6 +305,16 @@ def _draw(p: QPainter, name: str) -> None:
         path.lineTo(P(9, 12))
         path.lineTo(P(14, 17))
         p.drawPath(path)
+    elif name == "safe-zone":  # a tall phone with the clear middle marked: where the app's buttons stay off
+        p.drawRoundedRect(QRectF(6.5, 3, 11, 18), 2.5, 2.5)
+        p.drawLine(P(9, 7.5), P(15, 7.5))
+        p.drawLine(P(9, 16.5), P(13, 16.5))
+    elif name == "pop-out":  # an arrow leaving up and right: open in its own window (V1 mockup 10)
+        p.drawLine(P(7, 17), P(17, 7))
+        path = QPainterPath(P(9.5, 7))
+        path.lineTo(P(17, 7))
+        path.lineTo(P(17, 14.5))
+        p.drawPath(path)
     elif name == "chevron-up":
         path = QPainterPath(P(7, 14))
         path.lineTo(P(12, 9))

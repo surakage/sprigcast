@@ -360,15 +360,15 @@ def canvas_tab_text(canvas, short: bool = False, bare: bool = False) -> str:
     the name alone when bare."""
     if bare:
         return canvas.id.capitalize()
-    mark = "▯" if canvas.height > canvas.width else "▭"
-    return f"{mark}  {canvas.id.capitalize()}" + ("" if short else f"   {canvas.width} × {canvas.height}")
+    # (V1 mockup 10: the name and its size, no shape mark)
+    return canvas.id.capitalize() + ("" if short else f"   {canvas.width}×{canvas.height}")
 
 
 def shape_tabs_style(padding: int = 16) -> str:
     """The look of Build's shape tabs; the padding beside the words is the first thing a tight header gives up."""
     return ("#shapeTabs { background: transparent; }"
             f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 4px 2px; height: 30px; border: none;"
-            f" border-radius: 15px; background: transparent; color: {theme.MUTED}; font-weight: 600; }}"
+            f" border-radius: 15px; background: transparent; color: {theme.TEXT}; font-weight: 700; }}"
             f"#shapeTabs::tab:hover {{ color: {theme.TEXT}; }}"
             f"#shapeTabs::tab:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border: none; }}")
 
@@ -618,6 +618,8 @@ class MainWindow(QMainWindow):
         self.safe_zone_button.setToolTip(tr("Show where TikTok, YouTube Shorts and Reels put their buttons and captions, "
                                          "so faces and text stay clear of them. Approximate; not on the stream."))
         self.safe_zone_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.safe_zone_button.setIcon(icons.icon("safe-zone", theme.LABEL, 16))
+        self.safe_zone_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         zone_menu = QMenu(self)
         zone_group = QActionGroup(self)
         self.zone_actions: dict[str, QAction] = {}
@@ -2957,7 +2959,8 @@ class MainWindow(QMainWindow):
         # Record and Go live (Build is for making things; the show runs in Live).
         shapes = QFrame()
         shapes.setObjectName("shapePill")
-        shapes.setStyleSheet(f"#shapePill {{ background: {theme.PANEL}; border-radius: 19px; }}")
+        shapes.setStyleSheet(f"#shapePill {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                             " border-radius: 19px; }")
         shapes.setFixedHeight(38)  # tabs 30 high + 4 each side: the highlight sits evenly inside the pill
         shapes_row = QHBoxLayout(shapes)
         shapes_row.setContentsMargins(2, 0, 2, 0)
@@ -2968,6 +2971,7 @@ class MainWindow(QMainWindow):
         shapes.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # every tab in full, never squeezed
         over.addWidget(shapes)
         over.addStretch(1)
+        self.build_stage.tools_bar.lead = shapes
         self._build_only = []
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -2996,9 +3000,10 @@ class MainWindow(QMainWindow):
                                                              self.part_preview] if p is not None])
         tools_row.addWidget(self.zoom_control)
         over.addWidget(tools)
+        self.build_stage.tools_bar.resized.connect(self._fit_tools)
         self._live_only.append(bar.addWidget(self.live_side.header_box))
         self.screenshot_button = QToolButton()
-        self.screenshot_button.setIcon(icons.icon("shutter", theme.DISC_ICON, 18))
+        self.screenshot_button.setIcon(icons.icon("shutter", theme.TEXT, 18))
         self.screenshot_button.setIconSize(QSize(18, 18))
         self.screenshot_button.setFixedSize(38, 38)
         self.screenshot_button.setToolTip(tr("Screenshot every canvas, to your Screenshots folder"))
@@ -3006,7 +3011,7 @@ class MainWindow(QMainWindow):
         self.screenshot_button.clicked.connect(lambda: self._screenshot(background=True))
         over.addWidget(self.screenshot_button)  # Live has Screenshot under its canvases
         self.pop_canvas_button = QToolButton()
-        self.pop_canvas_button.setIcon(icons.icon("monitor", theme.DISC_ICON, 18))
+        self.pop_canvas_button.setIcon(icons.icon("pop-out", theme.TEXT, 18))
         self.pop_canvas_button.setIconSize(QSize(18, 18))
         self.pop_canvas_button.setFixedSize(38, 38)
         self.pop_canvas_button.setCheckable(True)
@@ -3028,7 +3033,8 @@ class MainWindow(QMainWindow):
         # The first click after start-up opened nothing and logged nothing once (PC 2026-11-26): say when the button
         # itself first hears a press, so the next log tells a lost click from a pop-up that didn't show.
         self.palette_button.pressed.connect(self._palette_first_press)
-        self.screenshot_button.setStyleSheet(self.palette_button.styleSheet())
+        # Over the canvas (V1 mockup 10): raised like the zoom's buttons, not the header's discs.
+        self.screenshot_button.setStyleSheet(self.pop_canvas_button.styleSheet())
         bar.addWidget(self.palette_button)
         # Version 1: the menus live behind one round button beside search and settings (the menu bar is gone off
         # a Mac; a Mac keeps its own menu bar too).
@@ -3197,6 +3203,7 @@ class MainWindow(QMainWindow):
         self.link_button.setVisible(self.build_canvas != primary)
         canvas = self.collection.canvas(self.build_canvas)
         self.safe_zone_button.setVisible(canvas.height > canvas.width)  # only vertical canvases get zones
+        self._fit_tools()  # Link and Safe zones take room in the row over the canvas
         self._zoom_moved()
 
     # One canvas or both ----------------------------------------------------------------
@@ -3231,6 +3238,10 @@ class MainWindow(QMainWindow):
         """Bring tabs, previews, the record boxes and the menu in line with which canvases are on."""
         for i, canvas in enumerate(self.collection.canvases):
             self.canvas_tabs.setTabVisible(i, canvas.enabled)
+        self.canvas_tabs.updateGeometry()  # the pill around the tabs grows to hold a tab that just came back
+        if self.canvas_tabs.parentWidget() is not None:
+            self.canvas_tabs.parentWidget().adjustSize()
+        self._fit_tools()
         if not self.collection.canvas(self.build_canvas).enabled:
             first = next((i for i, c in enumerate(self.collection.canvases) if c.enabled), None)
             if first is not None:
@@ -3266,7 +3277,7 @@ class MainWindow(QMainWindow):
             preview.safe_zones = choice
             preview.update()
         self._safe_zones_choice = choice
-        self.safe_zone_button.setText((tr("Safe zones") if getattr(self, "_header_is_short", False) else tr("Safe zones: {choice}", choice=choice)))
+        self._set_safe_zones_text()
         if choice in self.zone_actions:
             self.zone_actions[choice].setChecked(True)
         QSettings().setValue("preview/safe_zones", choice)
@@ -7988,37 +7999,67 @@ class MainWindow(QMainWindow):
         label.setMinimumWidth(width)
 
     def _header_short(self, short: bool) -> None:
-        """The header's last saving on a narrow window (both are in tooltips and on the Destinations card)."""
+        """The header's last saving on a narrow window: "Offline" without its note, a narrower Go live."""
         if short == getattr(self, "_header_is_short", False):
             return
         self._header_is_short = short
-        for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
-            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, short, bare=getattr(self, "_header_is_tight", 0) >= 2))
         if self.streaming is None and not getattr(self, "_side_parts", None):
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
+        self.live_side.live.setMinimumWidth(120 if short else 150)
+
+    def _header_tight(self, tight: int) -> None:
+        """Past short: the garden chip gives up its path (2), then shows its leaf alone (3)."""
+        if tight == getattr(self, "_header_is_tight", 0):
+            return
+        self._header_is_tight = tight
+        self.gardens.chip_brief = max(0, tight - 1)
+        self.gardens.refresh_chip()
+
+    def _tools_step(self, step: int) -> None:
+        """Build's row over the canvas on a narrow canvas, a step at a time: the tabs without their sizes, the
+        zoom's − and + resting and Safe zones without its choice (1); the tabs on a line of their own over the
+        tools, sizes back (2); Link and Safe zones show their marks alone (3); the tabs without sizes and with less
+        padding, the tools closer (4); the tabs' names alone (5). Both tab names always stay whole."""
+        if step == getattr(self, "_tools_level", 0):
+            return
+        self._tools_level = step
+        short = step >= 1
+        tabs_short = step == 1 or step >= 4
+        self.build_stage.tools_bar.wrap(step >= 2)
+        self.build_stage.tools_row.setSpacing(5 if step >= 4 else 8)
+        self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if step >= 4 else 16))
+        for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
+            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, tabs_short, bare=step >= 5))
+        self.canvas_tabs.updateGeometry()
+        if self.canvas_tabs.parentWidget() is not None:
+            self.canvas_tabs.parentWidget().adjustSize()
         zoom = getattr(self, "zoom_control", None)
         if zoom is not None:  # − and + rest: the wheel, Ctrl+- and Ctrl+=, and the % menu still zoom
             zoom.out.setVisible(not short)
             zoom.inn.setVisible(not short)
-        self.live_side.live.setMinimumWidth(120 if short else 150)
-        # The Vertical tab's two extra buttons: the choice stays in the menu's tick.
-        self.safe_zone_button.setText((tr("Safe zones") if short else tr("Safe zones: {value}", value=getattr(self, '_safe_zones_choice', ''))))
+        for button in (self.link_button, self.safe_zone_button):  # their words stay in the tooltip and menu
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if step >= 3
+                                      else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._set_safe_zones_text()
 
-    def _header_tight(self, tight: int) -> None:
-        """Past short, where the words are wider than we planned for (another text engine, an odd scaling): the
-        shape tabs give up side padding and Link shows its mark alone (1), then the tabs give up their marks and
-        the garden chip its path (2), then the chip shows its leaf alone (3). Both tab names stay whole."""
-        if tight == getattr(self, "_header_is_tight", 0):
+    def _set_safe_zones_text(self) -> None:
+        choice = getattr(self, "_safe_zones_choice", "")
+        self.safe_zone_button.setText(tr("Safe zones") if getattr(self, "_tools_level", 0) >= 1 or not choice
+                                      else tr("Safe zones: {choice}", choice=choice))
+
+    def _fit_tools(self) -> None:
+        """Fit Build's row over the canvas to the canvas's width, a step at a time (see _tools_step)."""
+        bar = getattr(getattr(self, "build_stage", None), "tools_bar", None)
+        if bar is None or getattr(self, "_fitting_tools", False) or bar.width() <= 0:
             return
-        self._header_is_tight = tight
-        self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if tight else 16))
-        self.link_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if tight
-                                            else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.gardens.chip_brief = max(0, tight - 1)
-        self.gardens.refresh_chip()
-        short = getattr(self, "_header_is_short", False)
-        for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
-            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, short, bare=tight >= 2))
+        self._fitting_tools = True
+        try:
+            for step in range(6):
+                self._tools_step(step)
+                if bar.needs() <= bar.width():
+                    break
+        finally:
+            self._fitting_tools = False
 
     def _fit_header(self) -> None:
         """Keep Garden check, Record and Go live on screen: on a narrow window the header drops, in turn,
@@ -8048,7 +8089,7 @@ class MainWindow(QMainWindow):
                     bar.ensurePolished()
                 self.brand_name.setVisible(level < 5)
                 self._round_buttons(32 if level >= 6 else 38)
-                # Last, for a 1024-wide screen: the shape tabs without their sizes, "Offline" without its note.
+                # Last, for a 1024-wide screen: "Offline" without its note.
                 self._header_short(level >= 6)
                 self._header_tight(level - 6 if level > 6 else 0)
                 if getattr(self, "_side_parts", None) and hasattr(self, "_clock_html"):
@@ -8079,14 +8120,13 @@ class MainWindow(QMainWindow):
         return tuple(said)
 
     def _round_buttons(self, size: int) -> None:
-        """The header's round buttons (screenshot, canvas window, search, menu, settings) a little smaller on the
+        """The header's round buttons (search, menu, settings) a little smaller on the
         tightest steps, so a 1024-wide screen keeps every one of them."""
         if getattr(self, "_round_size", 38) == size:
             return
         self._round_size = size
         checked = MENU_OPEN_STYLE
-        for button in (self.screenshot_button, self.pop_canvas_button, self.palette_button, self.menu_button,
-                       self.settings_button):
+        for button in (self.palette_button, self.menu_button, self.settings_button):
             button.setFixedSize(size, size)
             button.setStyleSheet(theme.disc_style(size, "QToolButton")
                                  + (checked if button is self.menu_button else ""))

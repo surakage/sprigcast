@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QMenu,
     QPushButton,
     QScrollArea,
@@ -1695,6 +1696,13 @@ class LiveStage(QWidget):
             where.setMinimumHeight(0)
             where.setMaximumHeight(16777215)
             self.bottom_row.addWidget(where, self.shares[where])
+        self._measure_again()
+
+    def _measure_again(self) -> None:
+        """Forget every layout's remembered sizes after a change of arrangement: the window, sized in this same
+        pass, otherwise read the wide layout's minimum and stayed 988 wide when asked for 944."""
+        for box in (self.layout(), *self.findChildren(QLayout)):
+            box.invalidate()
 
     def set_narrow(self, narrow: bool) -> None:
         if narrow == self.narrow:
@@ -1725,6 +1733,8 @@ class LiveStage(QWidget):
         super().resizeEvent(event)
         self.set_narrow(self.width() < NARROW_UNDER)
         self.set_small(self.width() < SMALL_UNDER)
+        if self.minimumSizeHint().width() > self.width():  # perhaps an old measure (see _measure_again)
+            self._measure_again()
         # About a third of the screen, so a small laptop screen still has a canvas worth looking at.
         self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, int(self.height() * 0.32))))
         if self.small:  # under Chat, level with Blooms and Sound

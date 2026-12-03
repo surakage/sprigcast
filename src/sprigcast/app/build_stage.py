@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QListView,
     QListWidget,
     QSizePolicy,
@@ -85,6 +86,58 @@ class BuildBar(QWidget):
         self.note.setText(tr(note))
 
 
+class ToolsBar(QWidget):
+    """Build's row over the canvas (shape tabs, zoom, canvas tools): as wide as the canvas, never wider."""
+
+    resized = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        lines = QVBoxLayout(self)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(10)
+        self.top_line = QHBoxLayout()  # the shape tabs on a line of their own, when the canvas is narrow
+        self.top_line.setContentsMargins(0, 0, 0, 0)
+        lines.addLayout(self.top_line)
+        self.row = QHBoxLayout()
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(8)
+        lines.addLayout(self.row)
+        self.lead = None  # the shape tabs' pill, set by the main window
+        self.wrapped = False
+
+    def wrap(self, wrapped: bool) -> None:
+        """Shape tabs over the tools (two lines), or beside them (one)."""
+        if wrapped == self.wrapped or self.lead is None:
+            return
+        self.wrapped = wrapped
+        if wrapped:
+            self.row.removeWidget(self.lead)
+            self.top_line.addWidget(self.lead)
+            self.top_line.addStretch(1)
+        else:
+            while self.top_line.count():
+                self.top_line.takeAt(0)
+            self.row.insertWidget(0, self.lead)
+        self.layout().invalidate()
+        self.setFixedHeight(self.layout().sizeHint().height())  # one line high or two
+
+    def needs(self) -> int:
+        """The width the parts take as they say now."""
+        # Every part's remembered size, nested ones too: Qt otherwise answers with the size from before a word
+        # was dropped until its own notice lands, and the row went a step further than it had to.
+        for part in self.findChildren(QWidget):
+            part.updateGeometry()
+        for layout in (*self.findChildren(QLayout), self.layout()):
+            layout.invalidate()
+        return self.layout().sizeHint().width()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.resized.emit()
+
+
 def _card(name: str) -> QFrame:
     """A rounded panel card, like the canvas's."""
     card = QFrame()
@@ -118,6 +171,7 @@ class BuildStage(QWidget):
         self.bar = bar
         # Left: every bloom and sprig.
         self.rail_panel, self.rail = column(LEFT_WIDTH)
+        self.library = library
         self.rail.addWidget(library, 3)
         body.addWidget(self.rail_panel)
         # Middle: what you're editing, then the canvas.
@@ -127,10 +181,11 @@ class BuildStage(QWidget):
         bar.hide()  # the shape tabs say where you are now; the list shows the bloom
         # (V1) Over the canvas: the shape tabs on the left, the zoom and canvas tools on the right. The main
         # window fills it.
-        self.tools_row = QHBoxLayout()
-        self.tools_row.setContentsMargins(0, 0, 0, 0)
-        self.tools_row.setSpacing(8)
-        middle.addLayout(self.tools_row)
+        # The row never makes the window wider: it takes the canvas's width and its parts fit themselves to it
+        # (the main window listens to `resized` and drops the sizes from the tabs, then padding, and so on).
+        self.tools_bar = ToolsBar()
+        self.tools_row = self.tools_bar.row
+        middle.addWidget(self.tools_bar)
         self.card = QFrame()
         self.card.setObjectName("buildCard")
         self.card.setStyleSheet(f"#buildCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 28px; }}"
@@ -203,6 +258,8 @@ class BuildStage(QWidget):
         self.set_narrow(self.width() < NARROW_UNDER)
         small = self.width() < SMALL_UNDER
         self.rail_panel.setFixedWidth(SMALL_LEFT if small else NARROW_LEFT if self.narrow else LEFT_WIDTH)
+        if hasattr(self.library, "set_small"):
+            self.library.set_small(small)  # Blooms | Sprigs and the Add tile in the small list
 
     def set_narrow(self, narrow: bool) -> None:
         if narrow == self.narrow:

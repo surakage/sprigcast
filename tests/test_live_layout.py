@@ -253,7 +253,7 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
             assert (w.build_stage if mode == "build" else w.live_stage).narrow
         assert w.build_stage.rail_panel.width() == build_stage.NARROW_LEFT
         assert w.live_side.width() == live_stage.NARROW_SIDE and w.live_side.add_place.text() == ""
-        assert w._header_is_short and "×" not in w.canvas_tabs.tabText(0)
+        assert w._tools_level >= 1 and not w.zoom_control.out.isVisibleTo(w.zoom_control)
         assert not w.zoom_control.out.isVisibleTo(w.zoom_control)
         for mode in ("live", "build"):  # a stage hears of the new size when it is the one showing
             w._set_mode(mode)
@@ -262,7 +262,7 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
                 app.processEvents()
             assert not (w.build_stage if mode == "build" else w.live_stage).narrow
         assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == ""  # icon-only (V1)
-        assert not w._header_is_short and "×" in w.canvas_tabs.tabText(0)
+        assert not w._tools_level and "×" in w.canvas_tabs.tabText(0)
         assert w.zoom_control.out.isVisibleTo(w.zoom_control)
     finally:
         w.close()
@@ -283,14 +283,14 @@ def test_a_projector_keeps_its_picture_with_the_previews_off():
 
 
 def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, tmp_path, monkeypatch):
-    """On a 1366x768 laptop at 125% the words came out wider than the header had planned for: the tab bar
-    squeezed and its scroll arrows covered "Vertical" (Dew's row 48). The tabs never scroll now; a header
-    that is still too wide when short takes padding off the tabs, then their marks."""
+    """On a 1366x768 laptop at 125% the words came out wider than planned: the tab bar squeezed and its scroll
+    arrows covered "Vertical" (Dew's row 48). The tabs never scroll; the row over the canvas (V1) that is still
+    too wide without the sizes takes padding off the tabs, then shows their names alone."""
     from sprigcast.app import main_window
 
     plain = main_window.canvas_tab_text
     monkeypatch.setattr(main_window, "canvas_tab_text",
-                        lambda canvas, short=False, bare=False: plain(canvas, short, bare) + ("" if bare else "  wide"))
+                        lambda canvas, short=False, bare=False: plain(canvas, short, bare) + ("" if bare else "  wide  wider  widest"))
     w = _window(tmp_path, monkeypatch)
     try:
         w.show()
@@ -300,31 +300,36 @@ def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, t
             app.processEvents()
         tabs = w.canvas_tabs
         assert not tabs.usesScrollButtons()
-        assert w._header_is_short and w._header_is_tight
+        assert w._tools_level >= 4, w._tools_level
         assert tabs.width() >= tabs.sizeHint().width(), (tabs.width(), tabs.sizeHint().width())
-        assert w.mode_bar.sizeHint().width() <= w.width()
-        if w._header_is_tight >= 2:
+        bar = w.build_stage.tools_bar
+        assert bar.needs() <= bar.width()
+        if w._tools_level >= 5:
             assert [tabs.tabText(i) for i in range(tabs.count())] == ["Horizontal", "Vertical"]
-        w.resize(1440, 860)
+        w.resize(1900, 1000)
         for _ in range(10):
             app.processEvents()
-        assert not w._header_is_tight and "×" in tabs.tabText(0) and "▭" in tabs.tabText(0)
+        assert not w._tools_level and "×" in tabs.tabText(0)
     finally:
         w.close()
 
 
-def test_the_header_measures_each_step_as_it_stands(app, tmp_path, monkeypatch):
-    """Short is enough at 1008 wide with our own words: the header is measured with the zoom's − and + already
-    gone, so it does not go on to the tight steps on a stale width."""
+def test_the_row_over_the_canvas_keeps_the_sizes_when_there_is_room(app, tmp_path, monkeypatch):
+    """With our own words at 1440 wide the tabs keep their sizes and the zoom its − and +; at 1008 only the
+    first step is taken (the sizes go, the padding stays)."""
     w = _window(tmp_path, monkeypatch)
     try:
         w.show()
         w._set_mode("build")
+        w.resize(1440, 860)
+        for _ in range(10):
+            app.processEvents()
+        assert not w._tools_level and "×" in w.canvas_tabs.tabText(0)
         w.resize(1008, 688)
         for _ in range(10):
             app.processEvents()
-        assert w._header_level == 6 and not getattr(w, "_header_is_tight", 0), w._header_level
-        assert "▭" in w.canvas_tabs.tabText(0)
+        assert w._tools_level in (1, 2), w._tools_level  # the sizes go or the tabs take their own line
+        assert w.link_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
     finally:
         w.close()
 
@@ -343,6 +348,7 @@ def test_the_vertical_tabs_extra_buttons_fit_a_1024_wide_screen(app, tmp_path, m
         assert w.link_button.isVisible() and w.safe_zone_button.text() == "Safe zones"
         assert w.mode_bar.sizeHint().width() <= w.width(), (w.mode_bar.sizeHint().width(), w._header_level)
         assert w.canvas_tabs.width() >= w.canvas_tabs.sizeHint().width()
+        assert w.build_stage.tools_bar.needs() <= w.build_stage.tools_bar.width()
         w.resize(1900, 860)
         for _ in range(10):
             app.processEvents()
