@@ -9240,26 +9240,61 @@ class MainWindow(QMainWindow):
         return {"draw_ms": getattr(stats, "render_ms", None), "fps": getattr(stats, "fps", None),
                 "target": drawing_fps(self.collection.canvases), "gpu": getattr(self.meter, "gpu_pct", None)}
 
+    def _output_second(self) -> dict:
+        """What the stream and recording lost since the last second (for the status word, app/health_word.py)."""
+        out: dict = {}
+        before = getattr(self, "_out_before", {})
+        now: dict = {}
+        session = self.streaming
+        if session is not None:
+            streamers = list({id(st): st for _, st in session.streamers}.values())
+            now["sent"] = max((int(getattr(st, "frames", 0) or 0) for st in streamers), default=0)
+            now["dropped"] = max((int(getattr(st, "dropped", 0) or 0) for st in streamers), default=0)
+            out.update(live=True,
+                       stream_frames=max(0, now["sent"] - before.get("sent", now["sent"])),
+                       stream_dropped=max(0, now["dropped"] - before.get("dropped", now["dropped"])),
+                       reconnecting=any(not getattr(st, "connected", True)
+                                        and not getattr(st, "delay_left", lambda: 0.0)() for st in streamers))
+        rec = self.recording
+        if rec is not None and not getattr(rec, "paused", False):
+            fps = max((getattr(enc, "fps", 30) for _, enc in getattr(rec, "recorders", [])), default=30)
+            now["rec_s"] = float(getattr(rec, "elapsed", 0.0))
+            now["lost"] = sum(int(getattr(rec, name, 0) or 0) for name in ("missed", "eased", "dropped"))
+            out.update(recording=True,
+                       record_due=max(0.0, now["rec_s"] - before.get("rec_s", now["rec_s"])) * fps,
+                       record_lost=max(0, now["lost"] - before.get("lost", now["lost"])))
+        self._out_before = now
+        return out
+
     def _show_render_health(self, event) -> None:
-        """One plain word in the status bar (Smooth / Busy / Struggling); the numbers are in its tooltip."""
+        """One plain word in the status bar (Smooth / Busy / Struggling), judged over the last seconds and, while
+        live or recording, by what viewers get first (app/health_word.py); the numbers and the cause in its tooltip."""
         health = getattr(self, "_health", None)
         if health is not None:
             health.render(event)
+        from sprigcast.app.health_word import HealthJudge, Second
         from sprigcast.core.scene import drawing_fps
 
         target = drawing_fps(self.collection.canvases)
         late = max(0, event.dropped_ticks - getattr(self, "_late_before", 0))  # the engine counts them up
         self._late_before = event.dropped_ticks
         budget = 1000 / target
-        if event.fps < target * 0.85 or late > target * 0.05:
-            word, colour = "Struggling", theme.BAD
-        elif event.fps < target * 0.95 or late > 1 or event.render_ms > budget * 0.6:  # one hitch isn't "busy"
-            word, colour = "Busy", theme.WARN
-        else:
-            word, colour = "Smooth", theme.ACCENT
+        judge = getattr(self, "_judge", None)
+        if judge is None:
+            judge = self._judge = HealthJudge()
+        try:
+            output = self._output_second()
+        except Exception:  # noqa: BLE001 (the word goes on from the drawing alone)
+            output = {}
+        word, cause = judge.feed(Second(fps=float(event.fps), target=float(target), late=late,
+                                        render_ms=float(event.render_ms), **output))
+        if word != getattr(self, "_render_word", "Smooth"):
+            log.info("status word: %s%s", word, f" ({cause})" if cause else "")
+        colour = {"Struggling": theme.BAD, "Busy": theme.WARN}.get(word, theme.ACCENT)
         self._render_word = word
         self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
-        self.stats_strip.setToolTip(tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
+        why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
+        self.stats_strip.setToolTip(why + tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
 
     # Command palette -------------------------------------------------------------
 
