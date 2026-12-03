@@ -250,7 +250,8 @@ def tint(color: str, look: dict[str, tuple[float, float] | None]) -> str:
 
 
 MODES = {"dark": "Dark", "light": "Light"}  # Appearance's switch: each mode has its own themes, never shared
-LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE")  # Live's pink is the same in every theme and mode
+LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE",  # Live's pink is the same in every theme and mode
+               "V1_KNOB")  # and the slider knob stays pale, as the mockups draw it in Light too
 
 
 def mode_of(theme_name: str) -> str:
@@ -1175,6 +1176,7 @@ def paint_leaf(p: QPainter, rect: QRectF, filled: bool, colour: str | QColor = A
 
 
 ACCENT_DARK = _themed("ACCENT_DARK", "#2a9c5e")  # a deeper leaf green, for a sprout drawn on a light knob
+V1_KNOB = _themed("V1_KNOB", "#e6f8ec")  # Version 1's slider knob: a pale mint inside the green ring
 
 
 def paint_sprout(p: QPainter, rect: QRectF, colour: str | QColor = ACCENT_DARK) -> None:
@@ -1206,6 +1208,35 @@ def _seed_handle_svg() -> str:
             f'<path d="M12,18 L12,11" stroke="{ACCENT_DARK}" stroke-width="1.8" stroke-linecap="round"/>'
             f'<path d="M12,12 C12,8 15,6 18,6 C18,9.5 15.5,11.5 12,12 Z" fill="{ACCENT_DARK}"/>'
             f'<path d="M12,13.5 C12,10.5 9.5,9 6.5,9 C6.5,12 9,13.5 12,13.5 Z" fill="{ACCENT_DARK}"/></svg>')
+
+
+def _v1_box_svg(fill: str, edge: str, tick: str | None) -> str:
+    """Version 1's tick box: a plain rounded square with a clear edge; ticked, green with a dark tick."""
+    mark = (f'<path d="{TICK_D}" fill="none" stroke="{tick}" stroke-width="2.4" stroke-linecap="round"'
+            ' stroke-linejoin="round"/>') if tick else ""
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+            f'<rect x="2" y="2" width="20" height="20" rx="5.5" fill="{fill}" stroke="{edge}" stroke-width="1.6"/>'
+            f'{mark}</svg>')
+
+
+def v1_controls(selector: str = "") -> str:
+    """Version 1's sliders and tick boxes, for a pop-up's style sheet (the rest of the app keeps its own)."""
+    pic = nature_pictures()
+    clear = "border: none; background: transparent;"
+    s = f"{selector} " if selector else ""
+    rules = [
+        f"{s}QCheckBox::indicator {{ width: 20px; height: 20px; {clear} border-radius: 0; image: url({pic['v1_box_off']}); }}",
+        f"{s}QCheckBox::indicator:hover {{ {clear} image: url({pic['v1_box_hover']}); }}",
+        f"{s}QCheckBox::indicator:checked {{ {clear} image: url({pic['v1_box_on']}); }}",
+        f"{s}QCheckBox::indicator:disabled {{ {clear} image: url({pic['v1_box_off_disabled']}); }}",
+        f"{s}QCheckBox::indicator:checked:disabled {{ {clear} image: url({pic['v1_box_on_disabled']}); }}",
+        f"{s}QCheckBox {{ spacing: 9px; color: {TEXT_BRIGHT}; font-weight: 600; }}",  # (reads in Light too)
+        f"{s}QSlider::handle:horizontal {{ {clear} width: 18px; height: 18px; margin: -7px 0; border-radius: 9px;"
+        f" image: url({pic['v1_knob']}); }}",
+        f"{s}QSlider::handle:vertical {{ {clear} width: 18px; height: 18px; margin: 0 -7px; border-radius: 9px;"
+        f" image: url({pic['v1_knob']}); }}",
+    ]
+    return "\n".join(rules) + "\n"
 
 
 # The tick box: a rounded square cut like a leaf, two opposite corners fully round (top-left, bottom-right)
@@ -1290,6 +1321,14 @@ NATURE_PICTURES = {
     "seed_off_disabled": lambda: _seed_svg(EDGE_STRONG, PANEL, None),
     "seed_on_disabled": lambda: _seed_svg(MUTED, MUTED, PANEL),
     "seed_handle": _seed_handle_svg,
+    # Version 1 pop-ups (mockups 21, 41): a plain light knob with a green ring, and a rounded tick box.
+    "v1_knob": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+                        f'<circle cx="12" cy="12" r="10" fill="{V1_KNOB}" stroke="{ACCENT}" stroke-width="3"/></svg>'),
+    "v1_box_off": lambda: _v1_box_svg("none", LEAF_OFF, None),
+    "v1_box_hover": lambda: _v1_box_svg("none", ACCENT, None),
+    "v1_box_on": lambda: _v1_box_svg(ACCENT, ACCENT, ACCENT_TEXT),
+    "v1_box_off_disabled": lambda: _v1_box_svg("none", EDGE, None),
+    "v1_box_on_disabled": lambda: _v1_box_svg(MUTED, MUTED, PANEL),
     # A section title's mark: a small filled leaf before the title.
     "section_leaf": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16">'
                              f'<path d="M2 14C2 6 7 2 14 2c0 7-4 12-12 12z" fill="{ACCENT}"/>'

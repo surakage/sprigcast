@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, theme
 from sprigcast.app.card import field_label
 from sprigcast.app.live_stage import Elided, Switch, ThinMeter, heading
+from sprigcast.app.modal import modal
 from sprigcast.app.segmented import Segmented
 from sprigcast.core.lang import tr, tt
 
@@ -266,6 +267,7 @@ class SoundCard(QWidget):
         super().__init__()
         self.on_change, self.on_filters = on_change, on_filters
         self.on_settings: Callable[[], None] | None = None  # opens Settings → Audio → Sounds
+        self.on_rename: Callable[[str], None] | None = None  # renames a sound (the pop-up's pencil)
         self.sounds: dict[str, Sound] = {}
         self.editing = False
         self.heard: dict[str, float] = {}
@@ -329,9 +331,7 @@ class SoundCard(QWidget):
         col.addStretch(1)  # spare height goes below the groups, never between them
         self.pages.addWidget(overview)
 
-        # Page 1: tune one sound.
-        self.tune = TunePage(self._tune_changed, lambda sid: self.on_filters(sid), self.close_tune)
-        self.pages.addWidget(self.tune)
+        self.pop = None  # one sound's settings pop-up while it is open (Version 1 mockup 41)
         self.pages.currentChanged.connect(self._fit_page)
         self._fit_page(0)
 
@@ -368,8 +368,8 @@ class SoundCard(QWidget):
             if isinstance(meter, VolumeMeter) and meter.db != sound.volume_db:
                 meter.db = sound.volume_db
                 meter.update()
-        if self.tuning in self.sounds:
-            self.tune.show_sound(self.sounds[self.tuning])
+        if self.tuning in self.sounds and self.pop is not None:
+            self.pop.show_sound(self.sounds[self.tuning])
         elif self.tuning is not None:
             self.close_tune()
         self._apply_visibility()
@@ -391,8 +391,6 @@ class SoundCard(QWidget):
                 loudest[sound.group] = (peak, sound.name)
         for group, meter in self.group_meters.items():
             meter.set_db(loudest.get(group, (-60.0, ""))[0])
-        if self.tuning in levels:
-            self.tune.meter.set_db(levels[self.tuning][0])
         self._apply_visibility(now, {g: name for g, (_, name) in loudest.items()})
 
     # Building -----------------------------------------------------------------------------
@@ -686,15 +684,23 @@ class SoundCard(QWidget):
     # Tune page ----------------------------------------------------------------------------
 
     def open_tune(self, sound_id: str) -> None:
-        if sound_id not in self.sounds:
+        """A sound's settings, in their own pop-up (Version 1 mockup 41; they were a page of this card)."""
+        from sprigcast.app.sound_pop import SoundPop
+
+        if sound_id not in self.sounds or self.pop is not None:
             return
         self.tuning = sound_id
-        self.tune.show_sound(self.sounds[sound_id])
-        self.pages.setCurrentIndex(1)
+        self.pop = SoundPop(self.sounds[sound_id], self._tune_changed, lambda sid: self.on_filters(sid),
+                            self.on_rename, self.window())
+        try:
+            modal(self.pop)
+        finally:
+            self.pop = None
+            self.tuning = None
 
     def close_tune(self) -> None:
-        self.tuning = None
-        self.pages.setCurrentIndex(0)
+        if self.pop is not None:
+            self.pop.accept()
 
     def _tune_changed(self, sound_id: str, changes: dict) -> None:
         sound = self.sounds.get(sound_id)

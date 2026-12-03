@@ -2587,6 +2587,7 @@ class MainWindow(QMainWindow):
                                     else (None, None)))
         self.live_side.on_pause = lambda: self.pause_recording(None)
         self.live_side.sound.on_settings = lambda: self._open_settings("Audio/Sounds")
+        self.live_side.sound.on_rename = self._rename_sound
         self.live_side.on_health = lambda: self._open_health()
         self._show_last_stream()
         self.live_side.on_screenshot = lambda: self._screenshot(background=True)
@@ -3404,26 +3405,37 @@ class MainWindow(QMainWindow):
         selected thing's actions are its right-click menu, switching gardens and paths is the header chip,
         Stats is the line along the bottom, Optimize and Check for updates are in Settings → General and the
         Starter kit is on the + beside Blooms (their keys and the palette still reach them)."""
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
         bar = self.menuBar()
 
-        file_menu = bar.addMenu(tr("&File"))
-        file_menu.addAction(tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
-        file_menu.addAction(tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
+        def menu(title: str) -> V1Menu:  # (V1 mockups 22-25: line icons, group headings, key caps)
+            made = V1Menu(title, self)
+            bar.addMenu(made)
+            return made
+
+        def entry(into: QMenu, icon: str, text: str):
+            return into.addAction(line_icon(icon), text)
+
+        file_menu = menu(tr("&File"))
+        file_menu.heading(tt("Recordings"))
+        entry(file_menu, "folder", tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
+        entry(file_menu, "fade", tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
+        file_menu.heading(tt("Settings"))
+        entry(file_menu, "out", tt("Export settings…")).triggered.connect(lambda: self.export_settings())
+        entry(file_menu, "in", tt("Import settings…")).triggered.connect(lambda: self.import_settings())
         file_menu.addSeparator()
-        file_menu.addAction(tt("Export settings…")).triggered.connect(lambda: self.export_settings())
-        file_menu.addAction(tt("Import settings…")).triggered.connect(lambda: self.import_settings())
-        file_menu.addSeparator()
-        quit_action = QAction(tt("Quit"), self)
+        quit_action = QAction(line_icon("power"), tt("Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
-        file_menu.addAction(tt(quit_action))
+        file_menu.addAction(quit_action)
 
         # Edit: Undo and Redo. The selected thing's actions are its right-click menu (their keys work in Build).
-        edit_menu = bar.addMenu(tr("&Edit"))
-        undo = edit_menu.addAction(tt("Undo"))
+        edit_menu = menu(tr("&Edit"))
+        undo = entry(edit_menu, "undo", tt("Undo"))
         undo.setShortcut(QKeySequence.StandardKey.Undo)
         undo.triggered.connect(self.undo)
-        redo = edit_menu.addAction(tt("Redo"))
+        redo = entry(edit_menu, "redo", tt("Redo"))
         redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
         redo.triggered.connect(self.redo)
 
@@ -3437,7 +3449,7 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda _=False, f=slot: f())
             self.addAction(action)
 
-        self.docks_menu = bar.addMenu(tr("&Panels"))
+        self.docks_menu = menu(tr("&Panels"))
         self.stats_action = QAction(tt("Stats"), self)  # the line along the bottom; the key still opens it
         self.stats_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
         self.stats_action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -3453,40 +3465,45 @@ class MainWindow(QMainWindow):
 
         self.gardens.build_menus(bar)
 
-        tools_menu = bar.addMenu(tr("&Tools"))
-        tools_menu.addAction(tt("Get started…")).triggered.connect(lambda: self._get_started_from_menu())
-        doctor_action = tools_menu.addAction(tt("Stream doctor…"))
+        tools_menu = menu(tr("&Tools"))
+        entry(tools_menu, "sprig", tt("Get started…")).triggered.connect(lambda: self._get_started_from_menu())
+        doctor_action = entry(tools_menu, "health", tt("Stream doctor…"))
         doctor_action.setShortcut(QKeySequence("Ctrl+Shift+D"))
         doctor_action.triggered.connect(lambda: self._open_doctor())
+        entry(tools_menu, "hotkey", tt("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
+        entry(tools_menu, "plug", tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
+        entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
         tools_menu.addSeparator()
-        tools_menu.addAction(tt("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
-        tools_menu.addAction(tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
-        tools_menu.addAction(tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
-        tools_menu.addAction(tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
+        entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
         self._plugin_tool_actions: list = []
         tools_menu.aboutToShow.connect(self._fill_plugin_tools)
 
-        help_menu = bar.addMenu(tr("&Help"))
-        help_menu.addAction(tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
-        help_menu.addAction(tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
+        help_menu = menu(tr("&Help"))
+        help_menu.heading(tt("Learn"))
+        entry(help_menu, "eye", tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
+        entry(help_menu, "hotkey", tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
+        entry(help_menu, "chat", tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
+        help_menu.heading(tt("Problems"))
+        entry(help_menu, "flag", tt("Report a problem…")).triggered.connect(lambda: self.report_problem())
+        entry(help_menu, "out", tt("Export report")).triggered.connect(lambda: self.export_report())
+        entry(help_menu, "folder", tt("Open logs folder")).triggered.connect(lambda: self._open_logs())
         help_menu.addSeparator()
-        help_menu.addAction(tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
-        help_menu.addAction(tt("Report a problem…")).triggered.connect(lambda: self.report_problem())
-        help_menu.addAction(tt("Export report")).triggered.connect(lambda: self.export_report())
-        help_menu.addAction(tt("Open logs folder")).triggered.connect(lambda: self._open_logs())
-        help_menu.addSeparator()
-        help_menu.addAction(tt("About SprigCast")).triggered.connect(lambda: self._show_about())
-        help_menu.addAction(tt("Support SprigCast")).triggered.connect(lambda: self._open_tip_page())
+        entry(help_menu, "info", tt("About SprigCast")).triggered.connect(lambda: self._show_about())
+        entry(help_menu, "health", tt("Support SprigCast")).triggered.connect(lambda: self._open_tip_page())
         self._hide_menu_bar()
 
-    MENU_ICONS = {"File": "folder", "Edit": "note", "Panels": "panel", "Gardens": "tree", "Paths": "compass",
-                  "Tools": "plug", "Help": "chat"}
+    # (V1 mockup) each menu's tile: icon and its colour
+    MENU_ICONS = {"File": ("folder", "blue"), "Edit": ("edit", "slate"), "Panels": ("shapes", "teal"),
+                  "Gardens": ("garden", "green"), "Paths": ("dest", "amber"), "Tools": ("wrench", "violet"),
+                  "Help": ("info", "blue")}
 
     def menus_popup(self) -> QMenu:
         """The menu button's list: each menu of the menu bar, with its icon (File, Edit, Gardens, Paths, Tools,
         Help). The same menus, so everything in them, their keys and plugins' entries, is the same."""
-        popup = QMenu(self)
+        from sprigcast.app.menu_look import top_list
+
+        popup = top_list(self)
         theme.rounded_menus(popup)
         for action in self.menuBar().actions():
             menu = action.menu()
@@ -3495,7 +3512,8 @@ class MainWindow(QMainWindow):
             name = action.text().replace("&", "")
             entry = popup.addMenu(menu)
             entry.setText(name)
-            entry.setIcon(icons.icon(self.MENU_ICONS.get(name, "note"), theme.ACCENT, 18))
+            icon, colour = self.MENU_ICONS.get(name, ("shapes", "slate"))
+            entry.setIcon(icons.tile_icon(icon, colour, 24))
         return popup
 
     def _open_menus(self) -> None:
@@ -6395,7 +6413,7 @@ class MainWindow(QMainWindow):
 
         monitors = list_monitors()
         if not monitors:
-            msgbox.information(self, tr("SprigCast"), tr("Display capture is only available on Windows."))
+            msgbox.information(self, tr("SprigCast"), tr("SprigCast found no screens to capture."))
             return None
         grab = self._draft_grab("display_capture")
         dialog = DisplayCaptureDialog(settings, monitors, self, grab=grab)
@@ -6416,7 +6434,7 @@ class MainWindow(QMainWindow):
 
         windows = list_windows()
         if not windows and not settings.get("title"):
-            msgbox.information(self, tr("SprigCast"), tr("Window capture is only available on Windows."))
+            msgbox.information(self, tr("SprigCast"), tr("SprigCast found no windows to capture."))
             return None
         grab = self._draft_grab("window_capture")
         dialog = WindowCaptureDialog(settings, windows, has_sound, self, list_windows=list_windows,
@@ -8031,10 +8049,15 @@ class MainWindow(QMainWindow):
         bar = getattr(self, "mode_bar", None)
         if bar is None or getattr(self, "_fitting", False):
             return
+        if not hasattr(self, "_header_parts"):  # innermost first
+            self._header_parts = list(reversed(bar.findChildren(QWidget)))
+        # Nothing to do when the window is as wide and the header says the same as after the last fit: a filter
+        # change or a layout notice from a panel asked for a refit every time (build 34 stress: about 15 of 25
+        # freezes were this measuring eleven levels over again).
+        if self._header_said() == getattr(self, "_header_fitted", None):
+            return
         self._fitting = True
         try:
-            if not hasattr(self, "_header_parts"):  # innermost first
-                self._header_parts = list(reversed(bar.findChildren(QWidget)))
             for level in range(11):
                 self._header_level = level
                 self.live_side.set_header_bare(level >= 10)  # a half-screen window: Record as its dot
@@ -8064,6 +8087,19 @@ class MainWindow(QMainWindow):
             bar.layout().activate()  # lay it out now, so nothing stays tucked away from a narrower moment
         finally:
             self._fitting = False
+        self._header_fitted = self._header_said()
+
+    def _header_said(self) -> tuple:
+        """What the header fit depends on: the window's width, and which header parts show and their words and
+        pictures (the parts the fit itself hides or rewords come out the same each time, so they can be counted)."""
+        said = [self.width(), self.font().key(), theme.mode_in_use]
+        for widget in self._header_parts:
+            said.append(widget.isHidden())
+            text = getattr(widget, "text", None)
+            said.append(text() if callable(text) else None)
+            icon = getattr(widget, "icon", None)
+            said.append(icon().cacheKey() if callable(icon) and not isinstance(widget, QLabel) else None)
+        return tuple(said)
 
     def _round_buttons(self, size: int) -> None:
         """The header's round buttons (screenshot, canvas window, search, menu, settings) a little smaller on the

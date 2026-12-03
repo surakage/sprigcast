@@ -1430,6 +1430,8 @@ class LiveStage(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(GAP)
         self.blooms_card, self.transitions_card = side_card(), side_card()
+        # The transition pop-up (Version 1 mockups 18 and 19): the mockups' slider knob and tick box
+        self.transitions_card.setStyleSheet(self.transitions_card.styleSheet() + theme.v1_controls())
         self.shares = {self.blooms_card: 5, side.sound_card: 7}
         # Each card keeps enough room for its own controls; past that they share by these weights.
         self.least = {self.blooms_card: 240, side.sound_card: 225}

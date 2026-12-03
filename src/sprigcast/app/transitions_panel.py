@@ -12,7 +12,7 @@ import os
 from collections.abc import Callable
 
 from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -60,6 +60,8 @@ IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp)"
 MATTES = [("none", "No matte"), ("right", "Matte on the right"), ("below", "Matte below")]
 EASINGS = [("smooth", "Smooth"), ("ease_out", "Ease out"), ("ease_in", "Ease in"), ("linear", "Linear"),
            ("spring", "Spring")]
+# Besides Move, the kinds whose speed follows the Easing pick (render/engine.py EASED_KINDS: not cut or stinger)
+EASED = ("fade", "slide", "swipe", "wipe", "leaf", "bloom")
 UNMATCHED = [("fade", "Fade"), ("scale", "Scale"), ("slide", "Slide")]  # what only one bloom shows
 
 # The panel sits on a PANEL card (Live's side column, Build's left column, or its own window), so its
@@ -157,6 +159,50 @@ QUIET = [False]
 def set_quiet(quiet: bool) -> None:
     QUIET[0] = quiet
 
+def chevron_pill(button: QPushButton) -> None:
+    """A pick in a Version 1 pop-up: its words, then the chevron at the far end, as the From, To and Transition
+    picks draw them (user 2026-12-02: every drop-down arrow the same). pill_words() sets what it says."""
+    button.setText("")
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    # (the sheet's own height: a fixed height set in code is undone when the sheet is applied)
+    button.setStyleSheet(theme.button_style(12, "0px 12px 0px 14px")
+                         + "QPushButton { min-height: 32px; max-height: 32px; }"
+                         "QPushButton::menu-indicator { image: none; width: 0px; }")
+    inside = QHBoxLayout(button)
+    inside.setContentsMargins(14, 0, 12, 0)
+    inside.setSpacing(10)
+    words = QLabel()
+    words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+    bold = words.font()
+    bold.setWeight(QFont.Weight.Bold)
+    words.setFont(bold)
+    chevron = QLabel()
+    chevron.setPixmap(icons.icon("chevron-down", theme.TEXT, 14).pixmap(14, 14))
+    chevron.setStyleSheet("background: transparent;")
+    for part in (words, chevron):
+        part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    inside.addWidget(words)
+    inside.addWidget(chevron)
+    button.words = words
+
+
+def ms_box_width(box: QWidget, widest: str = "9999 ms") -> int:
+    """A Version 1 number box just wide enough for its longest value in bold, with a 14 px gap each side."""
+    bold = QFont(box.font())
+    bold.setWeight(QFont.Weight.DemiBold)
+    return QFontMetrics(bold).horizontalAdvance(widest) + 2 * 14 + 2 + 8
+
+
+def pill_words(button: QPushButton, text: str) -> None:
+    button.words.setText(text)
+    button.setFixedWidth(button.words.fontMetrics().horizontalAdvance(text) + 14 + 10 + 14 + 12 + 8)
+
+
+PREVIEW_A = ("#2f6e4e", "#1b3d2c")  # the pop-up screen's bloom A: green, top left to bottom right
+PREVIEW_B = ("#6c4892", "#34214f")  # and bloom B: purple
+
+
 class TransitionPicture(QWidget):
     """A small moving picture of the transition: bloom "A" turning into bloom "B", looping.
 
@@ -173,6 +219,7 @@ class TransitionPicture(QWidget):
         super().__init__(parent)
         self.transition = transition
         self.wide = wide  # a little stream screen (the pop-up) rather than a thin strip
+        self.v1 = False  # Version 1's pop-ups (mockups 18, 19): green A, purple B, their letters on chips
         self.setFixedHeight(56 if not wide else self.WIDE_HEIGHT)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._clock = QElapsedTimer()
@@ -270,6 +317,12 @@ class TransitionPicture(QWidget):
         frame.addRoundedRect(box, radius, radius)
         p.setClipPath(frame)
         p.drawImage(box, self.frame(self.progress))
+        t = self.transition()
+        if self.v1 and t.kind == "stinger":  # (mockup 19) which clip plays, on a chip over the screen
+            import os
+
+            clip = os.path.basename(t.stinger.path) if t.stinger.path else ""
+            self._chip(p, QPointF(10, 10), tr("Stinger") + (f" · {clip}" if clip else ""))
         # A hairline round the screen, so a dark bloom still has an edge on a dark card.
         p.setPen(QPen(QColor(theme.SECTION_EDGE), 2))
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -290,7 +343,11 @@ class TransitionPicture(QWidget):
         progress = min(1.0, max(0.0, progress))
         if t.kind == "move":
             return self._move_picture(w, h, dpr, progress, t)
-        ease = progress * progress * (3 - 2 * progress)
+        if t.kind in EASED:  # (user 2026-12-02) Fade and Slide take Move's easings too
+            from sprigcast.render.move import ease as eased
+
+            progress = min(1.0, max(0.0, eased(t.easing, progress)))  # (as on air: a spring never overshoots)
+        ease = progress if t.kind in EASED else progress * progress * (3 - 2 * progress)
         dx, dy = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}[t.direction]
         if t.kind in ("cut", "stinger"):
             out = b if progress >= 0.5 else a
@@ -407,7 +464,8 @@ class TransitionPicture(QWidget):
         """Blooms A and B at this size, as float RGBA arrays, with each pixel's (x, y) from 0 to 1."""
         import numpy as np
 
-        key = (w, h, dpr, self.wide)
+        bare = self.v1 and self.transition().kind == "stinger"  # (its own chip names the clip instead)
+        key = (w, h, dpr, self.wide, self.v1, bare)
         if self._scenes is None or self._scenes[0] != key:
             pictures = []
             for label, fill, ink, flip in (("A", theme.STAGE_EMPTY, theme.SELECT_TEXT, False),
@@ -427,13 +485,13 @@ class TransitionPicture(QWidget):
         return self._scenes[1:]
 
     def _scene(self, p: QPainter, rect: QRectF, label: str, ink: str, flip: bool) -> None:
-        """One bloom: its backdrop and letter, and on the pop-up's screen a camera and a name bar (on the
-        other sides for B, so the change reads even where the colours meet)."""
+        """One bloom: its backdrop and letter. On the pop-up's screen (Version 1 mockup 18) A is green and B
+        purple, each with its letter on a small dark chip at its top left, which travels with it."""
         self._backdrop(p, rect, flip)
-        if self.wide:
-            cam, bar = self._spots(rect, flip)
-            self._camera(p, cam, ink, 0.2)
-            self._name_bar(p, bar, ink, 0.2)
+        if self.v1:
+            if self.transition().kind != "stinger":
+                self._chip(p, QPointF(rect.left() + 10, rect.top() + 10), label)
+            return
         # A's letter sits left of centre and B's right of it, so a fade never stacks one on the other.
         spot = QRectF(rect)
         spot.setWidth(rect.width() * 0.5)
@@ -454,10 +512,35 @@ class TransitionPicture(QWidget):
             bar.moveBottomLeft(QPointF(rect.left() + 0.6 * unit, rect.bottom() - 0.7 * unit))
         return cam, bar
 
-    @staticmethod
-    def _backdrop(p: QPainter, rect: QRectF, flip: bool) -> None:
+    def _chip(self, p: QPainter, at: QPointF, text: str) -> None:
+        """A small dark label chip (the mockup's "A", "B", "Stinger · clip.webm") with its top left at `at`."""
+        p.save()
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.ExtraBold)
+        p.setFont(font)
+        metrics = QFontMetrics(font)
+        h = 22.0
+        w = max(h, metrics.horizontalAdvance(text) + 18.0)
+        box = QRectF(at.x(), at.y(), w, h)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 115))
+        p.drawRoundedRect(box, 9, 9)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        p.restore()
+
+    def _backdrop(self, p: QPainter, rect: QRectF, flip: bool) -> None:
         """A bloom's background: A is the dark stage, B the accent, each with a soft slant of light and a
-        faint leaf, so the two never read as one flat block."""
+        faint leaf, so the two never read as one flat block. On the pop-up's screen, the mockup's green A and
+        purple B (the same in Dark and Light: they stand for two blooms, not for the app's colors)."""
+        if self.v1:
+            top, bottom = (PREVIEW_B if flip else PREVIEW_A)
+            shade = QLinearGradient(rect.topLeft(), rect.bottomRight())
+            shade.setColorAt(0.0, QColor(top))
+            shade.setColorAt(1.0, QColor(bottom))
+            p.fillRect(rect, shade)
+            return
         base = QColor(theme.ACCENT if flip else theme.STAGE_EMPTY)
         shade = QLinearGradient(rect.topLeft(), rect.bottomRight())
         shade.setColorAt(0.0, base.lighter(112 if flip else 128))
@@ -720,7 +803,7 @@ class TransitionsPanel(QWidget):
             self.side_box.setContentsMargins(0, 0, 0, 0)
             self.side_box.setSpacing(12)
             clips = QLabel(tr("Clips").upper())
-            clips.setStyleSheet(f"color: {theme.MUTED}; font-weight: 800; font-size: 12px; letter-spacing: 1px;"
+            clips.setStyleSheet(f"color: {theme.LABEL}; font-weight: 900; font-size: 12px; letter-spacing: 1px;"
                                 " background: transparent;")
             self.side_box.addWidget(clips)
             self.side_box.addStretch(1)
@@ -780,7 +863,8 @@ class TransitionsPanel(QWidget):
         if bare:
             self.picture.hide()  # (kept: the rows still play it when they change)
         elif pop:
-            self.picture.setFixedHeight(84)
+            self.picture.v1 = True
+            self.picture.setFixedHeight(96)
             root.insertWidget(0, self.picture)  # (V1) the picture leads, the choices under it
         elif not compact:
             root.addWidget(self.picture)  # Live's card puts it last, in whatever room is left
@@ -821,6 +905,12 @@ class TransitionsPanel(QWidget):
             self.length.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             self.length.setMinimumWidth(self.length.fontMetrics().horizontalAdvance("5000 ms")
                                         + ChevronSpin.ARROWS + 14 + 6)
+        if pop:  # (user 2026-12-02) the number at the right with a gap before the edge, the box sized for "#### ms"
+            self.length.setStyleSheet(f"QSpinBox {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                                      f" border-radius: 16px; padding: 7px 14px; color: {theme.TEXT_BRIGHT};"
+                                      " font-weight: 600; }")
+            self.length.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.length.setFixedWidth(ms_box_width(self.length))
 
         arrows = QWidget()
         row = QHBoxLayout(arrows)
@@ -892,7 +982,7 @@ class TransitionsPanel(QWidget):
         self.cut_at = QSpinBox()
         self.cut_at.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.cut_at.setMinimumWidth(96)
-        self.cut_at.setRange(0, 20000)
+        self.cut_at.setRange(0, 9999 if pop else 20000)  # (user 2026-12-02: four numbers at most)
         self.cut_at.setSingleStep(50)
         self.cut_at.setSuffix(" ms")
         self.cut_at.setToolTip(tr("When the blooms swap, while the clip covers the screen"))
@@ -902,8 +992,9 @@ class TransitionsPanel(QWidget):
         if pop:  # (mockup) a short box at the right, its number at the right, then "of 1.2 s"
             self.cut_at.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.cut_at.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-            self.cut_at.setFixedWidth(self.cut_at.fontMetrics().horizontalAdvance("20000 ms") + 36)
-            self.clip_length.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; font-size: 12px;"
+            self.cut_at.setStyleSheet(f"QSpinBox {{ color: {theme.TEXT_BRIGHT}; font-weight: 600; padding: 7px 14px; }}")
+            self.cut_at.setFixedWidth(ms_box_width(self.cut_at))
+            self.clip_length.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 12px;"
                                            " background: transparent;")
             cut_layout.addStretch(1)
             cut_layout.addWidget(self.cut_at)
@@ -923,6 +1014,7 @@ class TransitionsPanel(QWidget):
         if pop:  # (mockup) the Matte pick and Hide picture side by side at the right
             self.matte.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
             self.matte.setCursor(Qt.CursorShape.PointingHandCursor)
+            chevron_pill(self.matte)  # the same chevron at the end as every other pick (user 2026-12-02)
             self.matte_row = QWidget()
             matte_layout = QHBoxLayout(self.matte_row)
             matte_layout.setContentsMargins(0, 0, 0, 0)
@@ -948,7 +1040,7 @@ class TransitionsPanel(QWidget):
             self.volume_db = QLabel("")
             self.volume_db.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.volume_db.setFixedWidth(self.volume_db.fontMetrics().horizontalAdvance("−40 dB") + 6)
-            self.volume_db.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; font-size: 12px;"
+            self.volume_db.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 12px;"
                                          " background: transparent;")
             self.volume.valueChanged.connect(lambda v: self.volume_db.setText(f"{v:+d} dB".replace("-", "−")
                                                                              .replace("+", "") if v else "0 dB"))
@@ -994,12 +1086,11 @@ class TransitionsPanel(QWidget):
                 label.setStyleSheet(theme.MUTED_STYLE)
             self.rules_button = QPushButton(tt("Edit"))
             self.rules_button.setStyleSheet(PILL_STYLE)
-            if pop:  # the pencil tile before the word, as on the Live cards
-                from PySide6.QtCore import QSize
-
-                self.rules_button.setIcon(icons.tile_icon("pencil", theme.TOOL_TILES["edit"], 20))
-                self.rules_button.setIconSize(QSize(20, 20))
-                label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 700; background: transparent;")
+            if pop:
+                # Version 1: the pencil tile alone, no button behind it, like every other Edit (user 2026-12-02)
+                self.rules_button.setToolTip(tr("Edit the transitions for particular switches"))
+                theme.edit_icon(self.rules_button)
+                label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
             self.rules_button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.rules_button.clicked.connect(self.open_rules)
             # Its width never holds the panel open: resizeEvent moves the count and Edit under it instead.
@@ -1029,7 +1120,7 @@ class TransitionsPanel(QWidget):
                 pill.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
                 form.setAlignment(pill, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             if self.rules_button is not None:
-                self.rules_count.setStyleSheet(f"color: {theme.SEG_TEXT}; font-weight: 600; background: transparent;")
+                self.rules_count.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         root.addStretch(1)
         self.load(transition)
 
@@ -1093,11 +1184,17 @@ class TransitionsPanel(QWidget):
             action.setCheckable(True)
             pill.actions_by_value[value] = action
         pill.setMenu(menu)
+        if self.pop:
+            chevron_pill(pill)
         return pill
 
     @staticmethod
     def _show_pick(pill: QPushButton, value: str) -> None:
-        pill.setText(tr(dict(pill.choices).get(value, pill.choices[0][1])) + "  ▾")
+        words = tr(dict(pill.choices).get(value, pill.choices[0][1]))
+        if hasattr(pill, "words"):
+            pill_words(pill, words)
+        else:
+            pill.setText(words + "  ▾")
         for v, action in pill.actions_by_value.items():
             action.setChecked(v == value)
 
@@ -1120,7 +1217,11 @@ class TransitionsPanel(QWidget):
         self.matte.setMenu(menu)
 
     def _show_matte(self, value: str) -> None:
-        self.matte.setText(tt(dict(MATTES).get(value, MATTES[0][1])) + "  ▾")
+        words = tt(dict(MATTES).get(value, MATTES[0][1]))
+        if hasattr(self.matte, "words"):
+            pill_words(self.matte, words)
+        else:
+            self.matte.setText(words + "  ▾")
 
     def _set_matte(self, value: str) -> None:
         self.transition.stinger.matte = value
@@ -1142,8 +1243,8 @@ class TransitionsPanel(QWidget):
             layout.setSpacing(6)
             pick.setStyleSheet(
                 f"QPushButton {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
-                f" padding: 7px 10px; color: {theme.TEXT}; font-weight: 600; text-align: left; }}"
-                f"QPushButton:hover {{ border-color: {theme.BUTTON_EDGE_HOVER}; }}")
+                f" padding: 7px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 600; text-align: left; }}"
+                f"QPushButton:hover {{ border-color: {theme.BUTTON_EDGE_HOVER}; }}")  # (darkest ink in Light)
             choose = QPushButton(tt("Choose…"))
             choose.setStyleSheet(theme.SMALL_PILL_STYLE + "QPushButton { font-weight: 700; }")
             choose.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1205,7 +1306,7 @@ class TransitionsPanel(QWidget):
             self.length_row: kind in TIMED,
             self.way_row: kind in MOVES and not (kind == "wipe" and self.transition.wipe_image),
             self.softness: kind in SOFT,
-            self.easing: kind == "move", self.unmatched: kind == "move",
+            self.easing: kind == "move" or kind in EASED, self.unmatched: kind == "move",
             self.wipe_image: kind == "wipe",
             self.clip: stinger, self.tall_clip: stinger, self.cut_at.parentWidget(): stinger,
             self.matte_row: stinger, self.volume.parentWidget(): stinger,
@@ -1446,7 +1547,7 @@ class PopUp(QDialog):
         card = QFrame()
         card.setObjectName("popCard")
         card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
-                           " border-radius: 24px; }")
+                           " border-radius: 24px; }" + theme.v1_controls())  # the mockups' knob and tick box
         self._card = card  # its shadow: drawn once per size, under it (paintEvent, theme.paint_card_shadow)
         outer.addWidget(card)
         layout = QVBoxLayout(card)

@@ -1,0 +1,189 @@
+"""The menu button's menus as the Version 1 mockup draws them (mockups 22-25, v1.html "menuScreen").
+
+- The top list: each menu with its colored tile (File, Edit, Gardens, Paths, Tools, Help) and a ›.
+- Inside a menu: a line icon before each entry, bold words, small group headings (RECORDINGS, SETTINGS…),
+  keyboard keys drawn as little key caps (Ctrl Shift D) and a › for a submenu.
+
+V1Menu draws the headings, key caps and › itself, after Qt has drawn the rows: the app's style sheet draws
+menu rows its own way, so a style can't add them. A menu is only painted while it is open, so this costs nothing
+the rest of the time.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen
+from PySide6.QtWidgets import QMenu, QProxyStyle, QStyle, QWidget
+
+from sprigcast.app import icons, theme
+
+GROUP = "menuGroup"  # an action with this property set is a group heading (disabled, drawn small)
+PAD_LEFT, PAD_RIGHT = 12, 12
+CAP_GAP, CAP_PAD, CAPS_LEFT = 3, 6, 18
+
+MENU_STYLE = (
+    "QMenu { padding: 6px; border-radius: 16px; }"
+    # rows: the mockup's bold words; the right room is where the key caps or the › go
+    f"QMenu::item {{ padding: 6px 29px 6px {PAD_LEFT - 1}px; border: 1px solid transparent; border-radius: 10px;"
+    " font-weight: 700; }"
+    # the picked row: the shared highlight and, as in the mockup's Light, its edge
+    f"QMenu::item:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border-color:"
+    f" {theme.SELECT_EDGE if theme.mode_in_use == 'light' else 'transparent'}; }}"
+    "QMenu::icon { padding-left: 12px; }"
+    "QMenu::right-arrow { image: none; width: 0px; height: 0px; }"
+    f"QMenu::separator {{ height: 1px; background: {theme.EDGE}; margin: 5px 8px; }}"
+)
+
+
+class _BigIcons(QProxyStyle):
+    """The top list's tiles at the mockup's size (a menu's icons are otherwise 16 px)."""
+
+    def __init__(self, size: int):
+        super().__init__()
+        self._size = size
+
+    def pixelMetric(self, metric, option=None, widget=None):  # noqa: N802
+        if metric == QStyle.PixelMetric.PM_SmallIconSize:
+            return self._size
+        return super().pixelMetric(metric, option, widget)
+
+
+def line_icon(name: str, size: int = 17) -> QIcon:
+    """A pack line icon for a menu row: muted, and in the picked row's ink while it is picked."""
+    made = QIcon()
+    for mode, colour in ((QIcon.Mode.Normal, theme.MUTED), (QIcon.Mode.Active, theme.SELECT_TEXT),
+                         (QIcon.Mode.Selected, theme.SELECT_TEXT), (QIcon.Mode.Disabled, theme.MUTED)):
+        for ratio in (1.0, 1.5, 2.0, 3.0):
+            made.addPixmap(icons.pixmap(f"pack:{name}", colour, size, ratio), mode)
+    return made
+
+
+def caps_of(action: QAction) -> list[str]:
+    keys = action.shortcut()
+    if keys.isEmpty():
+        return []
+    text = keys.toString(QKeySequence.SequenceFormat.NativeText)
+    return [k for k in text.replace("++", "+Plus").split("+") if k]
+
+
+class V1Menu(QMenu):
+    """A menu that draws group headings, key caps and the submenu ›, as the V1 mockup."""
+
+    def __init__(self, title: str = "", parent: QWidget | None = None):
+        super().__init__(title, parent)
+        self.setStyleSheet(MENU_STYLE)
+        self.aboutToShow.connect(self._ready)
+
+    def heading(self, text: str, before: QAction | None = None) -> QAction:
+        """A small group heading (RECORDINGS, SETTINGS…): not an entry, it can't be picked."""
+        action = QAction(text, self)
+        action.setEnabled(False)
+        action.setProperty(GROUP, True)
+        if before is not None:
+            self.insertAction(before, action)
+        else:
+            self.addAction(action)
+        return action
+
+    def _cap_font(self) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.ExtraBold)
+        return font
+
+    def _caps_width(self, caps: list[str]) -> int:
+        metrics = QFontMetrics(self._cap_font())
+        return sum(metrics.horizontalAdvance(c) + 2 * CAP_PAD + 2 for c in caps) + CAP_GAP * (len(caps) - 1)
+
+    def _ready(self) -> None:
+        """Before it opens: Qt's own shortcut words give way to the key caps, and the menu is wide enough for
+        each row's words, its caps and its ›."""
+        bold = QFont(self.font())
+        bold.setWeight(QFont.Weight.Bold)
+        metrics = QFontMetrics(bold)
+        icon = self.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, self)
+        need = 0
+        for action in self.actions():
+            if action.isSeparator() or not action.isVisible():
+                continue
+            caps = caps_of(action)
+            if caps:
+                action.setShortcutVisibleInContextMenu(False)
+            width = (PAD_LEFT + icon + 12 + metrics.horizontalAdvance(action.text().replace("&", ""))
+                     + (CAPS_LEFT + self._caps_width(caps) if caps else 0) + 30 + 12)
+            need = max(need, width)
+        self.setMinimumWidth(max(need, 200))
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for action in self.actions():
+            if not action.isVisible() or action.isSeparator():
+                continue
+            r = QRectF(self.actionGeometry(action))
+            if r.isEmpty() or not r.intersects(QRectF(event.rect())):
+                continue
+            picked = action is self.activeAction() and action.isEnabled()
+            if action.property(GROUP):
+                self._paint_heading(p, r, action.text())
+                continue
+            if action.menu() is not None:
+                p.setPen(QColor(theme.SELECT_TEXT if picked else theme.MUTED))
+                font = QFont(self.font())
+                font.setPixelSize(16)
+                font.setWeight(QFont.Weight.Black)
+                p.setFont(font)
+                p.drawText(r.adjusted(0, -1, -PAD_RIGHT - 2, 0),
+                           Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "›")
+                continue
+            caps = caps_of(action)
+            if caps and not action.isShortcutVisibleInContextMenu():
+                self._paint_caps(p, r, caps)
+        p.end()
+
+    def _paint_heading(self, p: QPainter, r: QRectF, text: str) -> None:
+        # Over the disabled row Qt drew: the panel's fill, then the small uppercase words at its foot.
+        p.fillRect(r, QColor(theme.PANEL))
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.Black)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.7)
+        p.setFont(font)
+        p.setPen(QColor(theme.MUTED))
+        p.drawText(r.adjusted(PAD_LEFT, 0, -PAD_RIGHT, -3),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, text.replace("&", "").upper())
+
+    def _paint_caps(self, p: QPainter, r: QRectF, caps: list[str]) -> None:
+        font = self._cap_font()
+        metrics = QFontMetrics(font)
+        p.setFont(font)
+        x = r.right() - PAD_RIGHT - self._caps_width(caps)
+        h = metrics.height() + 4
+        y = r.center().y() - h / 2
+        for cap in caps:
+            w = metrics.horizontalAdvance(cap) + 2 * CAP_PAD
+            box = QRectF(x, y, w, h)
+            p.setPen(QPen(QColor(theme.EDGE), 1))
+            p.setBrush(QColor(theme.CHROME))
+            p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, 1.5), 6, 6)  # the deeper bottom edge of a key
+            p.setBrush(QColor(theme.CHROME))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(box.adjusted(1, 1, -1, -0.5), 5.5, 5.5)
+            p.setPen(QColor(theme.LABEL))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, cap)
+            x += w + 2 + CAP_GAP
+
+
+def top_list(parent: QWidget) -> V1Menu:
+    """The menu button's first list: tiles at 24 px."""
+    menu = V1Menu("", parent)
+    style = _BigIcons(24)
+    style.setParent(menu)
+    menu.setStyle(style)
+    menu.setStyleSheet(MENU_STYLE + "QMenu::item { padding: 7px 29px 7px 7px; } QMenu::icon { padding-left: 8px; }")
+    return menu
+
+
+def sized(size: int) -> QSize:
+    return QSize(size, size)

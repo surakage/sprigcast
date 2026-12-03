@@ -572,7 +572,9 @@ def pixmap(name: str, colour: str | QColor | None = None, size: int = 18, ratio:
     pix.setDevicePixelRatio(ratio)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
-    if name in icon_pack.APP_NAMES:  # Version 1: the icon pack's drawing
+    if name.startswith("pack:"):  # any of the pack's own names, drawn as a line icon
+        paint_pack(p, QRectF(0, 0, size, size), name[5:], "line", QColor(colour or theme.TEXT).name())
+    elif name in icon_pack.APP_NAMES:  # Version 1: the icon pack's drawing
         paint_pack(p, QRectF(0, 0, size, size), icon_pack.APP_NAMES[name], "line", QColor(colour or theme.TEXT).name())
     else:
         paint_icon(p, QRectF(0, 0, size, size), name, colour)

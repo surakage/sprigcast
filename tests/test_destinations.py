@@ -713,7 +713,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         def texts(i):
             menu = w.menuBar().actions()[i].menu()
             menu.aboutToShow.emit()
-            return [a.text() for a in menu.actions() if not a.isSeparator()]
+            return [a.text() for a in menu.actions() if not a.isSeparator() and not a.property("menuGroup")]
 
         # Only what has no other home on screen (each removed item is still reachable elsewhere).
         assert texts(0) == ["Open Recordings Folder", "Repot as MP4…", "Export Settings…", "Import Settings…", "Quit"]

@@ -220,7 +220,7 @@ class CardDialog(QDialog):
         card.setFixedWidth(width - 40)
         card.setObjectName("popCard")
         card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
-                           " border-radius: 24px; }")
+                           " border-radius: 24px; }" + theme.v1_controls())  # the mockups' knob and tick box
         # Its shadow is a picture made once per size and drawn under it (paintEvent), as the other pop-ups' is. A
         # drop-shadow effect blurred the whole card in software on its first paint and again on every repaint
         # inside it, the text field's blinking caret among them (Gardens > New, 61 ms on the PC, 2026-11-19).
