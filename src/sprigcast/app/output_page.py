@@ -267,7 +267,7 @@ class EncoderForm(QGroupBox):
         outer.addLayout(self._fine_grid)
         self._fine_pairs: dict[QWidget, QLabel] = {}
         for name, text in self.FINE_LABELS:
-            label = QLabel(tr(text), self.fine)  # owned by the card from the start: a row this encoder doesn't use
+            label = QLabel(tt(text), self.fine)  # owned by the card from the start: a row this encoder doesn't use
             label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             widget = getattr(self, name)
             widget.setParent(self.fine)  # is never laid out, and a widget with no parent outlives the window
