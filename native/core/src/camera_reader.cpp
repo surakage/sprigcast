@@ -1028,13 +1028,13 @@ private:
             REFERENCE_TIME *interval = nullptr;
             BITMAPINFOHEADER *bih = edit_header(*mt.mt, &source, &target, &interval);
             if (!bih) continue;
-            const LONG height = bih->biHeight < 0 ? -bih->biHeight : bih->biHeight;
+            const LONG bi_height = bih->biHeight < 0 ? -bih->biHeight : bih->biHeight;
             if (want.width) {
                 const bool ranged = caps->MaxOutputSize.cx > 0 && caps->MaxOutputSize.cy > 0;
                 const bool fits = ranged ? want.width >= caps->MinOutputSize.cx && want.width <= caps->MaxOutputSize.cx &&
                                                want.height >= caps->MinOutputSize.cy &&
                                                want.height <= caps->MaxOutputSize.cy
-                                         : want.width == bih->biWidth && want.height == height;
+                                         : want.width == bih->biWidth && want.height == bi_height;
                 if (!fits) continue;
             }
             if (want.interval) {
