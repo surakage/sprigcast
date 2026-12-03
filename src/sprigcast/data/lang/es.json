@@ -2892,5 +2892,7 @@
  "Add type": "Añadir tipo",
  "Sounds in": "Sonidos en",
  "Remove {name}": "Quitar {name}",
- "Rename or recolor": "Renombrar o cambiar color"
+ "Rename or recolor": "Renombrar o cambiar color",
+ "Add to this {SHOW}": "Añadir a este {SHOW}",
+ "Add bloom": "Añadir bloom"
 }

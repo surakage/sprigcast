@@ -373,7 +373,8 @@ def test_new_part_dialog(app):
     dialog.name.setText("  Brand bar ")
     assert dialog.ok.isEnabled()
     assert dialog.values() == ("Brand bar", "v", True)  # the show's shape, and add it there
-    assert "Gaming (v)" in dialog.add_label.text()
+    assert dialog.add_label.text() == "Add to This Bloom"  # (user 2026-12-02) no bloom name in it
+    assert "Gaming (v)" in dialog.add_to_show.accessibleName()
     dialog = NewPartDialog(col, None)
     dialog.name.setText("x")
     assert dialog.values() == ("x", "h", False) and not dialog.add_row.isVisibleTo(dialog)

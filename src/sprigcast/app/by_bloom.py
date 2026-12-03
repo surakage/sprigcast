@@ -42,22 +42,15 @@ IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
 
 
 def section(title: str) -> tuple[QFrame, QVBoxLayout]:
-    """A titled card like the video settings' sections."""
-    frame = QFrame()
-    frame.setObjectName("bloomSection")
-    frame.setStyleSheet(f"#bloomSection {{ background: {theme.CARD}; border-radius: 16px; }}")
-    box = QVBoxLayout(frame)
-    box.setContentsMargins(18, 14, 18, 16)
-    box.setSpacing(12)
-    heading = QLabel(tr(title))
-    heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-    box.addWidget(heading)
-    return frame, box
+    """(V1 mockup 45) A titled section card with its edge, the bold title as every pop-up's."""
+    from sprigcast.app.card import section as card_section
+
+    return card_section(tt(title), 12)
 
 
 def name_label(text: str) -> QLabel:
-    label = QLabel(tr(text))
-    label.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+    label = QLabel(tt(text))
+    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
     label.setFixedWidth(LABEL_WIDTH)
     return label
 
@@ -87,32 +80,47 @@ class ByBloom(QFrame):
         self.blooms = dict(blooms)  # id -> name, in the garden's order
         self.order = [b for b, _ in blooms]
         self.file_filter = file_filter
-        self.setObjectName("bloomSection")
-        self.setStyleSheet(f"#bloomSection {{ background: {theme.CARD}; border-radius: 16px; }}")
+        from PySide6.QtCore import QSize
+
+        from sprigcast.app import icons
+        from sprigcast.app.card import SECTION_NAME, SECTION_STYLE, section_title
+
+        self.setObjectName(SECTION_NAME)  # (V1 mockup 45) a titled card with its edge, like the one above it
+        self.setStyleSheet(SECTION_STYLE)
         box = QVBoxLayout(self)
         box.setContentsMargins(18, 14, 18, 16)
         box.setSpacing(12)
-        heading = QLabel((tr("Color per bloom") if kind == "color" else tr("File per bloom")))
-        heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-        box.addWidget(heading)
+        top = QHBoxLayout()
+        top.addWidget(section_title(tt("Color per bloom") if kind == "color" else tt("File per bloom")))
+        top.addStretch(1)
+        # The green Add tile in the title picks a bloom to change (it was a "+ Add bloom" button under the rows)
+        self.add = QPushButton()
+        self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        self.add.setIconSize(QSize(26, 26))
+        self.add.setFixedSize(30, 30)
+        self.add.setStyleSheet(theme.BARE_ICON_STYLE)
+        self.add.setToolTip(tt("Add bloom"))
+        self.add.setAccessibleName(tt("Add bloom"))
+        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add.clicked.connect(self._add_menu)
+        top.addWidget(self.add)
+        box.addLayout(top)
         line = QHBoxLayout()
         line.setSpacing(14)
-        line.addWidget(name_label("Change by bloom"))
+        changes = name_label("Change by bloom")
+        changes.setFixedWidth(QLabel().fontMetrics().horizontalAdvance(changes.text()) + 24)
+        line.addWidget(changes)
+        line.addStretch(1)
         self.on = Switch()
         self.on.setChecked(bool(settings.get(PER_BLOOM_ON)))
         self.on.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.on.setAccessibleName(tt("Change by bloom"))
         self.on.toggled.connect(self._show)
         line.addWidget(self.on)
-        line.addStretch(1)
         box.addLayout(line)
         self.list = QVBoxLayout()
         self.list.setSpacing(8)
         box.addLayout(self.list)
-        self.add = QPushButton(tt("+ Add bloom"))
-        self.add.setStyleSheet(CHIP)
-        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add.clicked.connect(self._add_menu)
-        box.addWidget(self.add)
         self.rows: dict[str, tuple[QWidget, Callable[[], str]]] = {}
         per = settings.get(PER_BLOOM) or {}
         for bloom in self.order:  # the garden's order, blooms since deleted left out
@@ -125,9 +133,10 @@ class ByBloom(QFrame):
         on = self.on.isChecked()
         for row, _ in self.rows.values():
             row.setVisible(on)
-        self.add.setVisible(on and len(self.rows) < len(self.order))
+        self.add.setEnabled(len(self.rows) < len(self.order))  # every bloom has its own already: nothing to add
 
     def _add_menu(self) -> None:
+        self.on.setChecked(True)  # adding a bloom turns Change by bloom on
         menu = QMenu(self)
         for bloom in self.order:
             if bloom not in self.rows:
@@ -179,7 +188,7 @@ class ByBloom(QFrame):
             line.addWidget(button)
             read = lambda: path.text().strip()  # noqa: E731
             choose = choose_file
-        remove = theme.make_cross(QPushButton(), 30)
+        remove = theme.make_cross(QPushButton(), 26)
         remove.setCursor(Qt.CursorShape.PointingHandCursor)
         remove.setToolTip(tr("Use the main one here"))
         remove.clicked.connect(lambda: self._remove(bloom))
@@ -211,7 +220,8 @@ class PictureCard:
 
     def __new__(cls, kind: str, title: str, settings: dict[str, Any], blooms: list[tuple[str, str]],
                 parent: QWidget | None = None):
-        dialog = CardDialog(tr(title), parent, width=540)
+        dialog = CardDialog(tr(title), parent, width=460 if kind == "color" else 540)
+        dialog.add_close()  # (V1 mockup 45) the red × at the top right
         main, box = section((tr("Color") if kind == "color" else tr("File")))
         row = QHBoxLayout()
         row.setSpacing(8)
