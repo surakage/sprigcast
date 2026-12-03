@@ -685,3 +685,28 @@ def test_between_blooms_groups_rules_by_bloom_and_searches_a_long_list():
     # A new rule copies the card's transition into the first bloom (A-Z) that has no rule yet.
     table.add()
     assert col.transition_rules[-1].to_scene == "s4" and col.transition_rules[-1].transition.kind == "fade"
+
+
+@pytest.mark.parametrize("easing,at_quarter", [("linear", 0.25), ("smooth", 0.0625), ("ease_in", 0.015625),
+                                               ("ease_out", 0.578125)])
+def test_fade_and_slide_follow_their_easing(easing, at_quarter):
+    """Easing isn't only the Move's: Fade, Slide and the rest speed up and settle the same way (sc_transition.easing
+    where the engine times it)."""
+    from sprigcast import sprigcore
+
+    for kind in ("fade", "slide"):
+        t = Transition(kind=kind, duration_ms=1000, easing=easing)
+        engine = Engine(collection("a"))
+        engine._start_transitions(collection("a"), collection("b", t))
+        running = engine._transitions["h"]
+        step = engine._transition_step(None, "h", running.began + 0.25)
+        assert step["progress"] == pytest.approx(at_quarter)
+        assert sprigcore.transition_spec(t).easing == sprigcore.MOVE_EASINGS.index(easing) + 1
+
+
+def test_a_springs_overshoot_is_held_at_the_end():
+    t = Transition(kind="fade", duration_ms=1000, easing="spring")
+    engine = Engine(collection("a"))
+    engine._start_transitions(collection("a"), collection("b", t))
+    running = engine._transitions["h"]
+    assert engine._transition_step(None, "h", running.began + 0.8)["progress"] == 1.0

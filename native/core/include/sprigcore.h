@@ -289,7 +289,9 @@ typedef struct sc_transition {
     float seconds;         /* how long it runs (the engine's own transitions) */
     float direction[2];    /* where slide, swipe and wipe move to: left (-1, 0), right (1, 0), up (0, -1), down (0, 1) */
     float softness;        /* wipe, leaf and bloom edge, 0 .. 1 */
-    int reserved;
+    int easing;            /* how it speeds up and settles: 0 straight (as before), else 1 + SC_MOVE_SMOOTH ..
+                              SC_MOVE_SPRING. Applied where the engine times it (sc_engine_canvas_transition);
+                              sc_canvas_render_transition draws the progress it is given. */
     uint64_t wipe_map;     /* wipe: a picture set with sc_mask_set, dark parts change first; 0 = a straight edge */
     uint64_t overlay;      /* stinger: the source showing the clip (a player attached with sc_engine_source_media);
                               0 or no picture yet: it just cuts at cut_seconds */
