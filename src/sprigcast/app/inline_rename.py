@@ -41,7 +41,8 @@ def rename_in_place(view: QAbstractItemView, row: QRect, left: int, text: str, d
     edit.setText(text)
     edit.setAccessibleName(name)
     edit.setStyleSheet(f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.ACCENT}; border-radius: 9px;"
-                       f" color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 13px; padding: 2px 8px; }}")
+                       f" color: {theme.TEXT_BRIGHT}; selection-background-color: {theme.pick_gray()};"
+                       f" selection-color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 13px; padding: 2px 8px; }}")
     top = row.center().y() - EDIT_H // 2
     edit.setGeometry(QRect(row.left() + left, top, max(80, row.right() - 8 - (row.left() + left)), EDIT_H))
     edit.show()

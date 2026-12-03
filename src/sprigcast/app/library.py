@@ -148,11 +148,11 @@ class LibraryDelegate(QStyledItemDelegate):
         r = QRectF(x, full.y() + 2, full.right() - x - 2, full.height() - 4)
         if selected or (hover and row != "folder"):
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.SELECT_BG if selected else theme.RAISED))
+            p.setBrush(QColor(theme.pick_gray() if selected else theme.RAISED))
             p.drawRoundedRect(r, 12, 12)
         x = r.x() + 10
         mid = r.center().y()
-        text_colour = QColor(theme.SELECT_TEXT if selected else theme.TEXT)
+        text_colour = QColor(theme.TEXT_BRIGHT if selected else theme.TEXT)
         if row == "folder":
             open_ = bool(option.state & QStyle.StateFlag.State_Open)
             p.setPen(QColor(theme.MUTED))
