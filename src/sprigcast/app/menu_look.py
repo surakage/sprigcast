@@ -11,13 +11,14 @@ the rest of the time.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import QMenu, QProxyStyle, QStyle, QWidget
 
-from sprigcast.app import icons, theme
+from sprigcast.app import icon_pack, icons, theme
 
 GROUP = "menuGroup"  # an action with this property set is a group heading (disabled, drawn small)
+DANGER = "menuDanger"  # an action with this property set is drawn in red (Remove, V1 mockup 40)
 PAD_LEFT, PAD_RIGHT = 12, 12
 CAP_GAP, CAP_PAD, CAPS_LEFT = 3, 6, 18
 
@@ -31,6 +32,8 @@ MENU_STYLE = (
     f" {theme.SELECT_EDGE if theme.mode_in_use == 'light' else 'transparent'}; }}"
     "QMenu::icon { padding-left: 12px; }"
     "QMenu::right-arrow { image: none; width: 0px; height: 0px; }"
+    # a picked choice gets the mockup's ✓ at the right (drawn in paintEvent), not Qt's box at the left
+    "QMenu::indicator { width: 0px; height: 0px; }"
     f"QMenu::separator {{ height: 1px; background: {theme.EDGE}; margin: 5px 8px; }}"
 )
 
@@ -54,7 +57,8 @@ def line_icon(name: str, size: int = 17) -> QIcon:
     for mode, colour in ((QIcon.Mode.Normal, theme.MUTED), (QIcon.Mode.Active, theme.SELECT_TEXT),
                          (QIcon.Mode.Selected, theme.SELECT_TEXT), (QIcon.Mode.Disabled, theme.MUTED)):
         for ratio in (1.0, 1.5, 2.0, 3.0):
-            made.addPixmap(icons.pixmap(f"pack:{name}", colour, size, ratio), mode)
+            made.addPixmap(icons.pixmap(f"pack:{name}" if name in icon_pack.KIND else name, colour, size, ratio),
+                           mode)
     return made
 
 
@@ -128,6 +132,14 @@ class V1Menu(QMenu):
             if action.property(GROUP):
                 self._paint_heading(p, r, action.text())
                 continue
+            if action.property(DANGER):
+                self._paint_danger(p, r, action, picked)
+                continue
+            if action.isCheckable() and action.isChecked() and action.menu() is None:
+                p.setPen(QPen(QColor(theme.SELECT_TEXT if picked else theme.ACCENT), 2))
+                x, y = r.right() - PAD_RIGHT - 12, r.center().y()
+                p.drawPolyline([QPointF(x, y), QPointF(x + 4, y + 4), QPointF(x + 11, y - 4)])
+                continue
             if action.menu() is not None:
                 p.setPen(QColor(theme.SELECT_TEXT if picked else theme.MUTED))
                 font = QFont(self.font())
@@ -141,6 +153,27 @@ class V1Menu(QMenu):
             if caps and not action.isShortcutVisibleInContextMenu():
                 self._paint_caps(p, r, caps)
         p.end()
+
+    def _paint_danger(self, p: QPainter, r: QRectF, action: QAction, picked: bool) -> None:
+        """A Remove row: its words and icon in red (over what Qt drew)."""
+        from PySide6.QtWidgets import QStyleOptionMenuItem
+
+        option = QStyleOptionMenuItem()
+        self.initStyleOption(option, action)
+        icon = self.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, self)
+        red = QColor(theme.BAD if action.isEnabled() else theme.MUTED)
+        if picked:
+            red = QColor(theme.SELECT_TEXT)
+        # the words start where Qt put them: the row's left padding, the icon and its gap
+        left = r.left() + PAD_LEFT + icon + 4
+        cover = QRectF(left - 1, r.top() + 2, r.right() - left - 8, r.height() - 4)
+        p.fillRect(cover, QColor(theme.SELECT_BG if picked else theme.PANEL))
+        bold = QFont(self.font())
+        bold.setWeight(QFont.Weight.Bold)
+        p.setFont(bold)
+        p.setPen(red)
+        p.drawText(cover.adjusted(1, 0, 0, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   action.text().replace("&", ""))
 
     def _paint_heading(self, p: QPainter, r: QRectF, text: str) -> None:
         # Over the disabled row Qt drew: the panel's fill, then the small uppercase words at its foot.
@@ -209,3 +242,13 @@ class V1ClickMenu(V1Menu):
 def click_list(parent: QWidget | None) -> V1Menu:
     """top_list whose submenus also open on a click (+ Add, mockup 13)."""
     return top_list(parent, V1ClickMenu)
+
+
+def danger(action: QAction) -> QAction:
+    """Draw this row in red (Remove), with a red trash icon."""
+    action.setProperty(DANGER, True)
+    made = QIcon()
+    for ratio in (1.0, 1.5, 2.0, 3.0):
+        made.addPixmap(icons.pixmap("pack:trash", theme.BAD, 17, ratio))
+    action.setIcon(made)
+    return action

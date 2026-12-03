@@ -847,14 +847,23 @@ class MainWindow(QMainWindow):
 
     def _fill_add_sound_menu(self, menu: QMenu) -> None:
         """+ beside Sound (under the canvas): A to Z."""
-        self._fill_app_sound_menu(menu.addMenu(tt("Application Audio")))  # the names + Add uses (user, 2026-11-20)
-        menu.addAction(tt("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
-        menu.addAction(tt("Audio Input…")).triggered.connect(lambda: self._add_audio("audio_input"))
-        menu.addAction(tt("Audio Output…")).triggered.connect(lambda: self._add_audio("audio_output"))
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
+        # (V1 mockup 40) a line icon before each, bold words
+        apps = V1Menu(tt("Application Audio"), menu)
+        apps.setIcon(line_icon("monitor"))
+        menu.addMenu(apps)
+        self._fill_app_sound_menu(apps)  # the names + Add uses (user, 2026-11-20)
+        menu.addAction(line_icon("note"), tt("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
+        menu.addAction(line_icon("mic"), tt("Audio Input…")).triggered.connect(lambda: self._add_audio("audio_input"))
+        menu.addAction(line_icon("speaker"), tt("Audio Output…")).triggered.connect(
+            lambda: self._add_audio("audio_output"))
 
     def _sound_strip_menu(self, source_id: str | None, at) -> None:
         """Right-click a sound strip (or the + beside Sound)."""
-        menu = QMenu(self)
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu("", self)  # (V1 mockup 40)
         if source_id is None:
             self._fill_add_sound_menu(menu)
         else:
@@ -1798,7 +1807,10 @@ class MainWindow(QMainWindow):
     # Sounds in Build's library --------------------------------------------------------
 
     def _fill_sound_menu(self, menu: QMenu, source_id: str) -> None:
-        """A sound's right-click menu: its own short list, not the bloom one."""
+        """A sound's right-click menu: its own short list, not the bloom one. (V1 mockup 40: a line icon before
+        each, Type and Playback open to the side, Remove in red.)"""
+        from sprigcast.app.menu_look import V1Menu, danger, line_icon
+
         config = next((c for c in self.collection.sources if c.id == source_id), None)
         if config is None:
             return
@@ -1810,20 +1822,31 @@ class MainWindow(QMainWindow):
         # Playback (files) and Remove. Tracks and sync are inside Settings. Settings… is left out while the sound's
         # page is already open (user 2026-11-20: picked then, it seemed to do nothing).
         if not (self.selected_sound_id == source_id and self.build_stage.right_stack.currentIndex() == 1):
-            menu.addAction(tt("Settings…")).triggered.connect(lambda _=False: self._select_sound(source_id))
-        menu.addAction(tt("Filters…")).triggered.connect(
+            menu.addAction(line_icon("gear"), tt("Settings…")).triggered.connect(
+                lambda _=False: self._select_sound(source_id))
+        menu.addAction(line_icon("tune"), tt("Filters…")).triggered.connect(
             lambda _=False: later(lambda: self._open_filters(source_id, "audio")))
         menu.addSeparator()
-        menu.addAction(tt("Rename…")).triggered.connect(lambda _=False: later(lambda: self._rename_sound(source_id)))
+        menu.addAction(line_icon("pencil"), tt("Rename…")).triggered.connect(
+            lambda _=False: later(lambda: self._rename_sound(source_id)))
         muted = bool(config.settings.get("muted", False))
-        menu.addAction((tr("Unmute") if muted else tr("Mute"))).triggered.connect(
+        menu.addAction(line_icon("speaker-off" if muted else "speaker"),
+                       (tr("Unmute") if muted else tr("Mute"))).triggered.connect(
             lambda _=False: self._build_tune_changed(source_id, {"muted": not muted}))
-        menu.addAction(tt("Blooms…")).triggered.connect(lambda _=False: later(lambda: self._plays_in_popup(source_id)))
-        self._fill_type_menu(menu.addMenu(tt("Type")), source_id)
+        menu.addAction(line_icon("bloom"), tt("Blooms…")).triggered.connect(
+            lambda _=False: later(lambda: self._plays_in_popup(source_id)))
+
+        def submenu(icon: str, title: str) -> QMenu:
+            made = V1Menu(tt(title), menu)
+            made.setIcon(line_icon(icon))
+            menu.addMenu(made)
+            return made
+
+        self._fill_type_menu(submenu("flag", "Type"), source_id)
         if config.kind == "media":
-            self._fill_media_menu(menu.addMenu(tt("Playback")), source_id)
+            self._fill_media_menu(submenu("clock", "Playback"), source_id)
         menu.addSeparator()
-        remove = menu.addAction(tt("Remove"))
+        remove = danger(menu.addAction(tt("Remove")))
         placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
         if placed:
             remove.setEnabled(False)
@@ -1834,8 +1857,10 @@ class MainWindow(QMainWindow):
     def _fill_type_menu(self, menu: QMenu, source_id: str) -> None:
         """Put a sound in one of your types (the Sound card's groups and Build's Type filter), or a new one."""
         now = self._sound_item(self.collection.source(source_id)).group
+        from sprigcast.app.sound_strips import group_colour
+
         for group in GROUPS:
-            action = menu.addAction(tt(group))
+            action = menu.addAction(_dot(group_colour(group), 12), tt(group))  # (mockup 40) its color dot
             action.setCheckable(True)
             action.setChecked(group == now)
             action.triggered.connect(lambda _=False, g=group: self._build_tune_changed(source_id, {"group": g}))

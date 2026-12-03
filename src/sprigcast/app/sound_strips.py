@@ -500,7 +500,9 @@ class SoundStrips(QFrame):
         self.kind.setToolTip(tr("Show one type"))
         self.kind.setStyleSheet(theme.button_style(15, "0px 12px", extra="font-size: 12px; font-weight: 600;")
                                 + theme.menu_arrow_style())
-        self.kind_menu = QMenu(self.kind)
+        from sprigcast.app.menu_look import V1Menu
+
+        self.kind_menu = V1Menu("", self.kind)  # (V1 mockup 40)
         theme.rounded_menus(self.kind_menu)
         self.kind_actions: dict[str, object] = {}
         self.kind.setMenu(self.kind_menu)
@@ -617,9 +619,12 @@ class SoundStrips(QFrame):
         menu = self.kind_menu
         menu.clear()
         self.kind_actions = {"": menu.addAction(tt("All types"), lambda: self._pick_type(""))}
-        for g in GROUPS:
-            self.kind_actions[g] = menu.addAction(_dot(group_colour(g)), tr("{g} ({value})", g=g, value=counts[g]),
+        for g in GROUPS:  # (V1 mockup 40) the type's dot, its name, and how many sounds it has at the right
+            self.kind_actions[g] = menu.addAction(_dot(group_colour(g)), f"{tr(g)}\t{counts[g]}",
                                                   lambda g=g: self._pick_type(g))
+        for g, action in self.kind_actions.items():  # the one shown is lit
+            action.setCheckable(True)
+            action.setChecked(g == self.type_shown)
         menu.addSeparator()
         # Opened after the menu has closed, as right-click → Type does: a window opened from inside the button's
         # menu was missing for Windows' UI Automation (PC 2026-11-20) and could swallow the click.

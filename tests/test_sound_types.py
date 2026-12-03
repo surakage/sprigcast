@@ -118,8 +118,9 @@ def test_type_pill_lists_types_and_new_type(window):
     w = window
     strips = w.sound_strips
     texts = [a.text() for a in strips.kind_menu.actions() if not a.isSeparator()]
-    assert texts == ["All Types", "Browser (0)", "Game (2)", "Music (0)", "Other (0)", "SFX (0)",
-                     "TTS (0)", "Voice (1)", "New Type…"]
+    # (V1 mockup 40) each type's count sits at the right of its row
+    assert texts == ["All Types", "Browser\t0", "Game\t2", "Music\t0", "Other\t0", "SFX\t0",
+                     "TTS\t0", "Voice\t1", "New Type…"]
     strips.kind_actions["Game"].trigger()
     assert sorted(sid for sid, s in strips.strips.items() if s.isVisibleTo(strips)) == ["desk", "game"]
     assert "Edit Game…" in [a.text() for a in strips.kind_menu.actions()]
