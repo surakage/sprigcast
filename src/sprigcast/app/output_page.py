@@ -1028,6 +1028,9 @@ def camera_wanted() -> bool:
     return QSettings().value(CAMERA_ON, False, type=bool)
 
 
+CAMERA_BOX_W = 330  # Shows and Sound to (V1 mockup 35)
+
+
 class CameraTab(QWidget):
     """Virtual camera: set it up once (administrator prompt), then switch it on or off."""
 
@@ -1050,7 +1053,7 @@ class CameraTab(QWidget):
         form = QFormLayout()
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(12)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.on = Switch()  # a whole feature on or off: a switch (Settings redesign, 2026-11-19)
         self.on.setChecked(camera_wanted())
         self.on_text = QLabel()
@@ -1078,6 +1081,7 @@ class CameraTab(QWidget):
                     self.shows.addItem(tr("Source: {name}", name=source.name), f"source:{source.id}")
         current = self.shows.findData(camera_choice())
         self.shows.setCurrentIndex(max(0, current))
+        self.shows.setFixedWidth(CAMERA_BOX_W)  # the mockup's width, not the card's (V1 mockup 35)
         form.addRow(tt("Shows"), self.shows)
         self.sound = QComboBox()
         self.sound.addItem(tr("Not sent"), "")
@@ -1101,7 +1105,21 @@ class CameraTab(QWidget):
         self.sound.setToolTip(tr("For TikTok LIVE Studio, send the sound to a virtual cable (like CABLE Input) and "
                               "pick its other end (CABLE Output) as the mic there.\n"
                               "It plays only while an app has the camera open."))
+        self.sound.setFixedWidth(CAMERA_BOX_W)
         form.addRow(tt("Sound to"), self.sound)
+        inner.addLayout(form)
+        inner.addStretch(1)
+        # Setup, its own card beside the camera (V1 mockup 35): which apps list it, set up or update and remove,
+        # and Windows' camera privacy when it blocks it.
+        setup_card = QGroupBox(tt("Setup"))
+        setup_box = QVBoxLayout(setup_card)
+        setup_form = QFormLayout()
+        setup_box.addLayout(setup_form)
+        setup_box.addStretch(1)  # rows keep their height when the card matches the camera card's
+        setup_form.setHorizontalSpacing(18)
+        setup_form.setVerticalSpacing(12)
+        setup_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.setup_form = setup_form
         works = QHBoxLayout()
         works.setSpacing(8)
         self.works_with: list[QLabel] = []
@@ -1113,10 +1131,10 @@ class CameraTab(QWidget):
             works.addWidget(chip)
             self.works_with.append(chip)
         works.addStretch(1)
-        form.addRow(tt("Works with"), works)
-        group.setStyleSheet(f"QLabel#worksWith {{ color: {theme.LABEL}; border: 1px solid {theme.FIELD_EDGE};"
-                            f" border-radius: 12px; padding: 4px 11px; }}")
-        inner.addLayout(form)
+        setup_form.addRow(tt("Works with"), works)
+        setup_card.setStyleSheet(f"QLabel#worksWith {{ color: {theme.TEXT_BRIGHT}; background: {theme.RAISED};"
+                                 f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; padding: 4px 11px;"
+                                 " font-weight: 600; }")
         row = QHBoxLayout()
         row.setSpacing(10)
         self.setup = QPushButton(tt("Set up the camera"))
@@ -1129,17 +1147,29 @@ class CameraTab(QWidget):
         self.remove.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove.clicked.connect(self._remove)
         row.addWidget(self.remove)
+        row.addStretch(1)
+        self.setup_row = QWidget()
+        self.setup_row.setLayout(row)
+        setup_form.addRow(tt("Camera"), self.setup_row)
         self.privacy = QPushButton(tt("Open settings"))
         self.privacy.setToolTip(tr("Windows Settings → Privacy & security → Camera"))
         self.privacy.setStyleSheet(theme.PILL_STYLE)
         self.privacy.setCursor(Qt.CursorShape.PointingHandCursor)
         self.privacy.clicked.connect(lambda: self.vc.open_privacy_settings())
-        row.addWidget(self.privacy)
-        row.addStretch(1)
-        inner.addLayout(row)
+        privacy_row = QHBoxLayout()
+        privacy_row.addWidget(self.privacy)
+        privacy_row.addStretch(1)
+        self.privacy_row = QWidget()
+        self.privacy_row.setLayout(privacy_row)
+        setup_form.addRow(tt("Privacy"), self.privacy_row)
         self.setup.setToolTip(tr("Copies the camera into Program Files and registers it with Windows, which asks for "
                               "permission once.\nIt uses no memory or CPU until an app opens it."))
-        box.addWidget(group)
+        from sprigcast.app.settings_window import CardColumns
+
+        self.cards = CardColumns()
+        self.cards.add(group)
+        self.cards.add(setup_card)
+        box.addWidget(self.cards)
         box.addStretch(1)
         self._timer = QTimer(self, interval=1500)  # after the admin prompt: notice when setup finished
         self._timer.timeout.connect(self._tick)
@@ -1190,6 +1220,8 @@ class CameraTab(QWidget):
         self.setup.setVisible(ok and (not installed or self.vc.needs_update()))
         self.setup.setText((tr("Update the camera") if installed else tr("Set up the camera")))
         self.remove.setVisible(ok and installed)
+        self.setup_form.setRowVisible(self.setup_row, self.setup.isVisibleTo(self) or self.remove.isVisibleTo(self))
+        self.setup_form.setRowVisible(self.privacy_row, self.privacy.isVisibleTo(self))
         self.on.setEnabled(ok)
 
     def _set_up(self) -> None:

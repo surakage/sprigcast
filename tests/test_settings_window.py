@@ -258,7 +258,7 @@ def test_settings_look_titles_pills_and_pages(app):
     tabs = lambda t: [t.tabText(i) for i in range(t.count())]  # noqa: E731
     assert tabs(w.stream_tabs) == ["Destinations", "Quality"]
     assert tabs(w.recording_tabs.tabs) == ["Recording", "Clips"]
-    assert tabs(w.video_tabs) == ["Canvases", "Virtual camera"]
+    assert tabs(w.video_tabs) == ["Canvases", "Virtual Camera"]
     assert tabs(w.audio_page.tabs) == ["Devices", "Sounds", "Tracks"]
     assert not w.findChildren(type(w.tabs), "settingsColour")
     w.close()
@@ -482,7 +482,7 @@ def test_virtual_camera_tab(app, monkeypatch):
     monkeypatch.setattr(virtualcam, "supported", lambda: (False, "The SprigCast camera needs Windows 11."))
     w = _window(_collection(), tab="Camera")
     tab = w.camera_tab
-    assert w.current_tab() == "Video" and w.video_tabs.tabText(w.video_tabs.currentIndex()) == "Virtual camera"
+    assert w.current_tab() == "Video" and w.video_tabs.tabText(w.video_tabs.currentIndex()) == "Virtual Camera"
     assert "Windows 11" in tab.status.text() and not tab.setup.isVisible() and not tab.on.isEnabled()
     tab.on.setEnabled(True)
     tab.on.setChecked(True)

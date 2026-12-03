@@ -446,7 +446,7 @@ class CanvasShape(QWidget):
 
     def __init__(self, width: int, height: int, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setFixedSize(68, 44)
+        self.setFixedSize(100, 56)
         self.shape = (width, height)
 
     def set_size(self, width: int, height: int) -> None:
@@ -459,14 +459,21 @@ class CanvasShape(QWidget):
         from PySide6.QtGui import QColor, QPainter, QPen
 
         w, h = self.shape
-        k = min((self.width() - 2) / max(1, w), (self.height() - 2) / max(1, h))
+        k = min((self.width() - 2) / max(1, w), (self.height() - 2) / max(1, h))  # (as big as the tile allows)
         box = QRectF(0, 0, w * k, h * k)
         box.moveCenter(QRectF(self.rect()).center())
+        box.moveLeft(1)  # lined up on the left, beside its size (V1 mockup 34)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(theme.ACCENT), 1.6))
-        p.setBrush(QColor(theme.FIELD))
-        p.drawRoundedRect(box, 3, 3)
+        # Filled like a small picture of the canvas (V1 mockup 34): deep green, a soft light from the top left.
+        from PySide6.QtGui import QLinearGradient
+
+        fill = QLinearGradient(box.topLeft(), box.bottomRight())
+        fill.setColorAt(0, QColor(theme.SELECT_BG).lighter(118))
+        fill.setColorAt(1, QColor(theme.SELECT_BG).darker(135))
+        p.setPen(QPen(QColor(theme.FIELD_EDGE), 1))
+        p.setBrush(fill)
+        p.drawRoundedRect(box, 5, 5)
         p.end()
 
 
@@ -931,7 +938,7 @@ class SettingsWindow(QDialog):
             return
         if isinstance(page, QTabWidget):
             for i in range(page.count()):
-                if page.tabText(i) == sub:
+                if page.tabText(i).lower() == sub.lower():  # (tabs are in Title Case; links may not be)
                     page.setCurrentIndex(i)
         elif hasattr(page, "show_tab"):
             page.show_tab(sub)
@@ -1960,8 +1967,9 @@ class SettingsWindow(QDialog):
             form = QFormLayout()
             form.setVerticalSpacing(12)
             form.setHorizontalSpacing(18)
-            form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             size = QComboBox()
+            size.setFixedWidth(250)  # the mockup's width, not the card's (V1 mockup 34)
             for w, h, name in canvas_sizes(int(values["width"]), int(values["height"])):
                 size.addItem(f"{w}×{h} ({name})" if name else f"{w}×{h}", f"{w}x{h}")
             form.addRow(tt("Size"), size)
@@ -2077,7 +2085,7 @@ class SettingsWindow(QDialog):
         self.video_tabs.addTab(_scrolled(_page(*widgets)), tr("Canvases"))
         if not systems.has("virtual_camera"):
             return self.video_tabs
-        self.video_tabs.addTab(QWidget(), tr("Virtual camera"))  # made a tick later (_slice), or now if it's asked
+        self.video_tabs.addTab(QWidget(), tt("Virtual camera"))  # made a tick later (_slice), or now if it's asked
 
         def camera():
             self.camera_tab = CameraTab(self.collection)
@@ -2085,10 +2093,10 @@ class SettingsWindow(QDialog):
             current = tabs.currentIndex()
             stand_in = tabs.widget(1)
             tabs.removeTab(1)
-            tabs.insertTab(1, _scrolled(self.camera_tab), tr("Virtual camera"))
+            tabs.insertTab(1, _scrolled(self.camera_tab), tt("Virtual camera"))
             tabs.setCurrentIndex(current)
             stand_in.deleteLater()
-        if self._subs.get("Video") == "Virtual camera":
+        if self._subs.get("Video", "").lower() == "virtual camera":
             camera()
         else:
             self._slice(camera)
