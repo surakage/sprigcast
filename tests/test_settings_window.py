@@ -483,7 +483,8 @@ def test_virtual_camera_tab(app, monkeypatch):
     w = _window(_collection(), tab="Camera")
     tab = w.camera_tab
     assert w.current_tab() == "Video" and w.video_tabs.tabText(w.video_tabs.currentIndex()) == "Virtual Camera"
-    assert "Windows 11" in tab.status.text() and not tab.setup.isVisible() and not tab.on.isEnabled()
+    assert "Windows 11" in tab.needs.text() and "See Setup" in tab.status.text()  # the why moved into Setup
+    assert not tab.setup.isVisible() and not tab.on.isEnabled()
     tab.on.setEnabled(True)
     tab.on.setChecked(True)
     assert w.apply() and camera_wanted()
