@@ -30,6 +30,7 @@ OFFLINE_RETRY = 5.0  # the PC can't look the server up (its internet is down): a
 CONNECT_TIMEOUT, SEND_TIMEOUT = 10.0, 20.0  # seconds: connecting, and any one send stalled on the network
 GRACE_SECONDS = 5.0  # right after connecting, frames queued during the handshake are still going out
 HOLD_SECONDS = 10.0  # a warning stays on screen this long so it can be read
+HEALTH_EVERY_S = 0.9  # health() asked again sooner than this answers as last time (it compares with the last ask)
 SEVERITY = {"good": 0, "warning": 1, "bad": 2}
 # Encoded packets wait in a send buffer so a slow network never stalls the encoder. Up to
 # MAX_BACKLOG seconds of video can queue up (a few MB); past that, new frames are skipped until
@@ -451,8 +452,18 @@ class Streamer(Recorder):
         return level, reason
 
     def _measure_health(self, now: float) -> tuple[str, str]:
+        last = self._health
+        said = getattr(self, "_health_said", None)
+        if last is not None and said is not None and 0 <= now - last[0] < HEALTH_EVERY_S and self.connected:
+            # Asked again within the second (the Live card and Garden check each ask): the same answer, not one
+            # judged over a few ms, where 1 frame lost of 1 read as "dropping 100% of frames".
+            return said
         sample = (now, self.frames, self.dropped, self.mux_seconds)
-        last, self._health = self._health, sample
+        self._health = sample
+        self._health_said = said = self._judge_health(now, last, sample)
+        return said
+
+    def _judge_health(self, now: float, last, sample) -> tuple[str, str]:
         if not self.connected:
             if self.delay_left() > 0:
                 return "good", self.waiting_text()

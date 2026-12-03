@@ -121,6 +121,7 @@ def test_bandwidth_test_url():
 
 def test_health_levels(monkeypatch):
     monkeypatch.setattr(stream_mod, "GRACE_SECONDS", 0.0)
+    monkeypatch.setattr(stream_mod, "HEALTH_EVERY_S", 0.0)  # asked 50 ms apart here
     st = Streamer("T", "rtmp://x/app", "k", 16, 16, 30, 1000, "libx264", 0.0)
     assert st.health() == ("warning", "connecting")
     st.status = "disconnected: Broken pipe; retrying in 2 s"
@@ -139,6 +140,7 @@ def test_health_levels(monkeypatch):
 
 
 def test_health_grace_after_connect_and_warnings_are_held(monkeypatch):
+    monkeypatch.setattr(stream_mod, "HEALTH_EVERY_S", 0.0)  # asked 50 ms apart here
     st = Streamer("T", "rtmp://x/app", "k", 16, 16, 30, 1000, "libx264", 0.0)
     st.connected, st._connected_at = True, time.monotonic()
     st.health()
@@ -158,6 +160,20 @@ def test_health_grace_after_connect_and_warnings_are_held(monkeypatch):
     st.frames += 30
     time.sleep(0.05)  # Windows clock ticks every ~16 ms
     assert st.health() == ("good", "live")
+
+
+def test_health_asked_twice_in_a_second_answers_the_same(monkeypatch):
+    """The Live card and Garden check both ask each second: the second ask, a few ms later, isn't judged over
+    those few ms (1 frame lost of 1 read as "dropping 100% of frames")."""
+    monkeypatch.setattr(stream_mod, "GRACE_SECONDS", 0.0)
+    st = Streamer("T", "rtmp://x/app", "k", 16, 16, 30, 1000, "libx264", 0.0)
+    st.connected = True
+    st.health()
+    st._health = (st._health[0] - 1.0, *st._health[1:])  # a second ago
+    st.frames += 30
+    assert st.health() == ("good", "live")
+    st.dropped += 1  # one frame lost right after
+    assert st.health() == ("good", "live")  # same second: same answer
 
 
 def test_summary_names_the_bottleneck():

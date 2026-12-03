@@ -98,6 +98,14 @@ class HealthJudge:
         self.word = "Smooth"
         self.cause = ""
 
+    def drawing(self) -> tuple[float, float] | None:
+        """(frames drawn a second, ms a frame takes) averaged over the window, or None before LEAST_S seconds. The
+        Stream doctor reads these: one second's numbers said "The preview runs at 41 of 60 fps" from a bloom switch."""
+        seconds = list(self.seconds)
+        if len(seconds) < LEAST_S:
+            return None
+        return (sum(s.fps for s in seconds) / len(seconds), sum(s.render_ms for s in seconds) / len(seconds))
+
     def feed(self, second: Second) -> tuple[str, str]:
         self.seconds.append(second)
         level, cause = _level(list(self.seconds))
