@@ -50,6 +50,7 @@ from sprigcast.render import move
 from sprigcast.render.stinger import StingerPlayer, open_stinger
 
 log = logging.getLogger(__name__)
+EASED_KINDS = ("fade", "slide", "swipe", "wipe", "leaf", "bloom")  # transitions Easing applies to (and Move)
 _LIVE = lambda: None  # the engine made last (stir)
 
 
@@ -1425,6 +1426,10 @@ class Engine:
             self._finish_transition(canvas_id, compositor)
             return None
         extra = {"previous": running.outgoing, "progress": max(0.0, progress), "transition": running.settings}
+        if running.stinger is None and running.settings.kind in EASED_KINDS:
+            # How it speeds up and settles, the same curves as the Move's (the engine does the same when it times
+            # one itself: sc_transition.easing). A spring's overshoot is held at the end.
+            extra["progress"] = min(1.0, max(0.0, move.ease(running.settings.easing, progress)))
         if running.settings.kind == "move":
             canvas = next((c for c in self._collection.canvases if c.id == canvas_id), None)
             if canvas is not None:

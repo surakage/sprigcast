@@ -678,7 +678,14 @@ def _parts_target(p: PcProfile, encodes: int = 1) -> Target:
     weak = bool(p.weak_reasons)
     encodes = max(1, encodes)
     if p.hardware:
-        return Target((720, 30), LIGHT_PRESET, True) if weak else Target(LADDER[0], STRONG_PRESET, False)
+        if weak:
+            return Target((720, 30), LIGHT_PRESET, True)
+        # An Intel Mac: Apple's encoder is fine, but a small built-in graphics chip draws every picture in a laptop
+        # that slows down when it runs hot. Optimize put the user's 2018 MacBook Pro (Intel UHD 630) at 1080p60
+        # (build 34, report SC-SEPVHW); it streams cleanly at 720p60.
+        if p.intel_mac:
+            return Target((720, 60), STRONG_PRESET, True)
+        return Target(LADDER[0], STRONG_PRESET, False)
     if p.x264_ms_720 is None:
         return Target((720, 30), CPU_PRESET, True)
     budget = CPU_BUDGET_WEAK if weak else CPU_BUDGET

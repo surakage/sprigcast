@@ -942,6 +942,11 @@ class AndroidScreenSource(Source):
                              daemon=True).start()
             held = ended = False
             damaged = [0]
+            # The stream is cut into pictures by a context of its own, made afresh after each flush. SprigCast crashed
+            # in the parser (a segmentation fault in codec.parse, the user's Mac, build 34, report SC-SEPVHW) with
+            # parsing carrying on after a still screen's flush, on the decoder's own context. Now that context only
+            # decodes, and no parser carries on after a flush.
+            splitter = _splitter()
             while not ended and not self._stop.is_set():
                 try:
                     data = chunks.get(timeout=IDLE_S)
@@ -950,8 +955,11 @@ class AndroidScreenSource(Source):
                         continue
                     data = None
                 ended = data is _EOF
-                packets = codec.parse(None if data is None or ended else data)
-                held = not (data is None or ended)
+                flush = data is None or ended
+                packets = splitter.parse(None if flush else data)
+                if flush and not ended:
+                    splitter = _splitter()  # the next picture starts clean
+                held = not flush
                 if self._show(mine, self._decoded(codec, packets, damaged), camera_picture):
                     break
         except Exception as exc:  # noqa: BLE001 (unplugged mid-stream, a phone that can't record: tried again)
@@ -1333,6 +1341,13 @@ class AndroidScreenSource(Source):
 
 
 _EOF = b""
+
+
+def _splitter():
+    """A context only for cutting adb's H.264 into pictures (CodecContext.parse), never opened to decode."""
+    import av
+
+    return av.CodecContext.create("h264", "r")
 
 
 class DamagedQuiet(logging.Filter):

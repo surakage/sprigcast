@@ -809,3 +809,16 @@ def test_the_wizard_collects_readings_from_the_window(monkeypatch):
     w.test_upload.setChecked(False)
     w.start_checks()
     assert w.profile.extra[optimize.DRAW_MS] == 15.0 and w.plan.recommended == (1080, 30)
+
+
+def test_an_intel_mac_on_apples_encoder_is_held_to_720p60(monkeypatch):
+    """The user's 2018 MacBook Pro (Intel UHD 630) streaming on VideoToolbox was offered 1080p60 (build 34)."""
+    from sprigcast.output import recorder
+
+    monkeypatch.setattr(recorder, "apple_silicon", lambda: False)
+    mac = optimize.PcProfile(threads=12, memory_gb=16, codec="h264_videotoolbox", upload_kbps=30_000)
+    if not mac.hardware:
+        pytest.skip("VideoToolbox doesn't count as a hardware encoder here")
+    assert optimize._parts_target(mac).step == (720, 60)
+    monkeypatch.setattr(recorder, "apple_silicon", lambda: True)
+    assert optimize._parts_target(mac).step == (1080, 60)
