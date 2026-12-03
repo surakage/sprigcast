@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QCompleter,
     QDialog,
+    QBoxLayout,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -165,11 +166,13 @@ def window_style() -> str:
     t = theme
     try:
         arrow = t.combo_arrow_rule("#settingsWindow QComboBox")
-    except OSError:  # can't write the picture
-        arrow = ""
+        ticks = t.v1_controls("#settingsWindow")  # V1's rounded tick boxes, filled green when on (mockup 26)
+    except OSError:  # can't write the pictures
+        arrow = ticks = ""
+    ink = t.TEXT_BRIGHT if t.mode_in_use == "light" else t.LABEL  # Light: crisp dark words on the cream (user)
     return f"""
 #settingsWindow {{ background: {t.BG}; border: none; }}
-#settingsSide {{ background: {t.BG}; border: none; border-right: 1px solid {t.SECTION_EDGE}; }}
+#settingsSide {{ background: {t.SECTION}; border: 1px solid {t.SECTION_EDGE}; border-radius: 20px; }}
 #settingsNav {{ background: transparent; border: none; padding: 0px; outline: none; }}
 #settingsNav::item {{ color: {t.TEXT_BRIGHT}; padding: 9px 10px; margin: 3px 0px; border-radius: 12px; border: none; }}
 #settingsNav::item:hover {{ background: {t.PANEL}; }}
@@ -181,8 +184,8 @@ def window_style() -> str:
 #settingsWindow QGroupBox::title {{ subcontrol-origin: padding; subcontrol-position: top left; left: 18px;
     top: 16px; padding: 0px; color: {t.TEXT_BRIGHT}; font-size: {SECTION_TITLE_PX}px; font-weight: 800;
     background: transparent; padding-left: 0px; }}
-#settingsWindow QGroupBox QLabel {{ color: {t.LABEL}; }}
-#settingsWindow QGroupBox QCheckBox, #settingsWindow QGroupBox QRadioButton {{ color: {t.LABEL}; }}
+#settingsWindow QGroupBox QLabel {{ color: {ink}; }}
+#settingsWindow QGroupBox QCheckBox, #settingsWindow QGroupBox QRadioButton {{ color: {ink}; }}
 #settingsWindow QLineEdit, #settingsWindow QSpinBox, #settingsWindow QDoubleSpinBox,
 #settingsWindow QComboBox, #settingsWindow QPlainTextEdit {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE};
     border-radius: 10px; padding: 6px 13px; min-height: 20px; }}
@@ -193,6 +196,7 @@ def window_style() -> str:
 #settingsWindow QComboBox:focus {{ border-color: {t.ACCENT}; }}
 #settingsWindow QComboBox::drop-down {{ border: none; width: 34px; background: transparent; }}
 {arrow}
+{ticks}
 #settingsWindow QSpinBox::up-button, #settingsWindow QSpinBox::down-button,
 #settingsWindow QDoubleSpinBox::up-button, #settingsWindow QDoubleSpinBox::down-button {{
     border: none; background: transparent; width: 18px; }}
@@ -473,36 +477,47 @@ def _page(*widgets: QWidget, stretch: bool = True) -> QWidget:
     return page
 
 
+def _put_away(widget: QWidget) -> bool:
+    """Hidden on purpose (Privacy where it isn't offered), not merely not shown yet."""
+    return widget.isHidden() and widget.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)
+
+
 class CardColumns(QWidget):
-    """A page's cards side by side (V1 mockup 26): three columns on a wide window, two, or one on a narrow one.
-    add(card, column) says where a card sits with three; with fewer, cards fill the shortest column in reading
-    order."""
+    """A page's cards two to a row, most important first (user 2026-12-02: two columns and a scroll, every card
+    the same size, evenly spaced). Each row's two cards are the same height; a narrow window has one column."""
 
     MIN_COLUMN = 340
-    MOST = 3
+    MOST = 2
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.cards: list[tuple[QWidget, int]] = []
-        self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(SECTION_GAP)
-        self.columns: list[QVBoxLayout] = []
-        self.holders: list[QWidget] = []
-        self.count = 0
-        self._lay_out(self.MOST)
+        self.cards: list[QWidget] = []
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(SECTION_GAP + 2)
+        self.grid.setVerticalSpacing(SECTION_GAP + 2)
+        self.count = self.MOST
+        for column in range(self.MOST):
+            self.grid.setColumnStretch(column, 1)
 
-    def add(self, card: QWidget, column: int = 0) -> None:
-        for box in card.findChildren(QComboBox):  # a long choice never widens its column past the others
+    def add(self, card: QWidget, _column: int = 0) -> None:
+        for box in card.findChildren(QComboBox):  # a long choice never widens its column past the other
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(8)
-        self.cards.append((card, max(0, min(self.MOST - 1, column))))
+        card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        inside = card.layout()
+        if isinstance(inside, QBoxLayout):  # beside a taller card, its rows stay together at the top
+            inside.addStretch(1)
+        elif isinstance(inside, QFormLayout):
+            spacer = QWidget()
+            spacer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+            inside.addRow(spacer)
+        self.cards.append(card)
         self._lay_out(self._wanted(self.width()) if self.isVisible() else self.count, force=True)
 
     def _wanted(self, width: int) -> int:
-        need = max([self.MIN_COLUMN] + [card.minimumSizeHint().width() for card, _at in self.cards
-                                        if not card.isHidden()])
-        return max(1, min(self.MOST, (width + self.row.spacing()) // (need + self.row.spacing())))
+        need = max([self.MIN_COLUMN] + [card.minimumSizeHint().width() for card in self.cards if not _put_away(card)])
+        return max(1, min(self.MOST, (width + self.grid.horizontalSpacing()) // (need + self.grid.horizontalSpacing())))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -511,36 +526,17 @@ class CardColumns(QWidget):
     def _lay_out(self, count: int, force: bool = False) -> None:
         if count == self.count and not force:
             return
-        for card, _at in self.cards:
-            card.setParent(self)  # out of the old columns (kept hidden or shown as they were)
-        for holder in self.holders:
-            self.row.removeWidget(holder)
-            holder.deleteLater()
         self.count = count
-        self.columns, self.holders = [], []
-        for _ in range(count):
-            # Each column the same width whatever its cards ask for (a long drop-down choice is cut, not the page)
-            holder = QWidget(self)
-            holder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            column = QVBoxLayout(holder)
-            column.setContentsMargins(0, 0, 0, 0)
-            column.setSpacing(SECTION_GAP + 2)
-            self.row.addWidget(holder, 1)
-            self.columns.append(column)
-            self.holders.append(holder)
-        if count >= self.MOST:
-            for card, at in self.cards:
-                self.columns[at].addWidget(card)
-        else:  # reading order (across, then down), each into the shortest column so far
-            stacks = [[card for card, at in self.cards if at == i] for i in range(self.MOST)]
-            order = [stack[d] for d in range(max(map(len, stacks))) for stack in stacks if d < len(stack)]
-            heights = [0] * count
-            for card in order:
-                shortest = heights.index(min(heights))
-                self.columns[shortest].addWidget(card)
-                heights[shortest] += card.sizeHint().height() if not card.isHidden() else 0
-        for column in self.columns:
-            column.addStretch(1)
+        while self.grid.count():
+            self.grid.takeAt(0)
+        shown = [card for card in self.cards if not _put_away(card)]
+        for at, card in enumerate(shown):
+            self.grid.addWidget(card, at // count, at % count)
+        for at, card in enumerate(c for c in self.cards if _put_away(c)):  # kept in the page, out of sight
+            self.grid.addWidget(card, len(shown) // count + 1 + at, 0)
+        for column in range(self.MOST):
+            self.grid.setColumnStretch(column, 1 if column < count else 0)
+        self.grid.setRowStretch(self.grid.rowCount(), 1)
 
 
 class _Picks(Segmented):
@@ -557,16 +553,6 @@ class _Picks(Segmented):
         keys = list(self.buttons)
         if 0 <= index < len(keys):
             self.set_value(keys[index])
-
-
-def _clear_data_style() -> str:
-    """A red outline: it deletes everything (V1 mockup 26)."""
-    from PySide6.QtGui import QColor
-
-    soft = QColor(theme.BAD)
-    soft.setAlphaF(0.14)
-    return (f"QPushButton {{ color: {theme.BAD}; background: transparent; border: 1.5px solid {theme.BAD}; }}"
-            f"QPushButton:hover {{ background: {soft.name(QColor.NameFormat.HexArgb)}; }}")
 
 
 SECTION_TITLE_PX = 17  # card titles: bold, no leaf (V1 mockup 26)
@@ -687,6 +673,7 @@ class SettingsWindow(QDialog):
         side_panel = QWidget()
         side_panel.setObjectName("settingsSide")
         side_panel.setFixedWidth(SIDE_WIDTH)
+        side_panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         side = QVBoxLayout(side_panel)
         side.setContentsMargins(16, 22, 16, 18)
         side.setSpacing(14)
@@ -730,7 +717,7 @@ class SettingsWindow(QDialog):
         self.cancel_button = QPushButton(tt("Close"))
         self.apply_button = QPushButton(tt("Apply"))
         self.save_button = QPushButton(tt("Save"))
-        for button, style, slot in ((self.cancel_button, theme.PILL_STYLE, self.reject),
+        for button, style, slot in ((self.cancel_button, theme.REMOVE_PILL, self.reject),  # red (user 2026-12-02)
                                     (self.apply_button, APPLY_STYLE, self.apply),
                                     (self.save_button, SAVE_STYLE, self._ok)):
             button.setStyleSheet(style)
@@ -746,7 +733,7 @@ class SettingsWindow(QDialog):
         main.addLayout(top)
         main.addWidget(self.stack, 1)
         root = QHBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
+        root.setContentsMargins(14, 14, 0, 14)  # the side panel is a card of its own, off the window's edges
         root.setSpacing(0)
         root.addWidget(side_panel)
         root.addLayout(main, 1)
@@ -1074,8 +1061,7 @@ class SettingsWindow(QDialog):
         start_box.addWidget(self.start_minimized)
 
         page = CardColumns()
-        page.add(self._this_pc_card(), 0)
-        page.add(startup, 0)
+        page.add(self._this_pc_card())
 
         def rest() -> None:
             """Features, Updates, Confirmations, Logs and Your data: a tick after the page (Save, or asking for one
@@ -1284,9 +1270,8 @@ class SettingsWindow(QDialog):
                 used_box.addWidget(tick)
                 self.feature_ticks[name] = tick
 
-            for card, column in ((used, 0), (safety, 1), (self._data_card(), 1), (snapping, 1), (updates, 1),
-                                 (in_tray, 2), (popouts, 2), (logs, 2), (private, 2)):
-                page.add(card, column)
+            for card in (safety, startup, updates, snapping, used, in_tray, popouts, self._data_card(), logs, private):
+                page.add(card)  # in order of importance, two to a row
 
         if self.isVisible():
             self._slice(rest)
@@ -1389,29 +1374,31 @@ class SettingsWindow(QDialog):
         settings.setValue(lang.KEY, self.language.currentData() or lang.ENGLISH)
 
     def _data_card(self) -> QGroupBox:
-        """Import and your data: scenes from OBS, Streamlabs or Meld (where people look for it, beside the Gardens
-        menu's Import), and Clear my data (keys, sign-ins, settings and files go, then SprigCast closes)."""
-        card = QGroupBox(tt("Import and your data"))
-        row = QHBoxLayout(card)
-        row.setContentsMargins(0, 0, 0, 0)  # (the card's own padding is room enough)
-        row.setSpacing(8)
-        self.import_button = QPushButton(tt("Import from OBS, Streamlabs, Meld…"))
-        tight = "QPushButton { font-size: 13px; padding: 5px 9px; }"  # both fit one row of a column (mockup 26)
-        self.import_button.setStyleSheet(theme.SMALL_PILL_STYLE + tight)
+        """Your Data: scenes from OBS, Streamlabs or Meld (where people look for it, beside the Gardens menu's
+        Import), and Clear My Data (keys, sign-ins, settings and files go, then SprigCast closes)."""
+        card = QGroupBox(tt("Your data"))
+        box = QVBoxLayout(card)
+        box.setSpacing(12)
+        box.addWidget(_hint("Bring your scenes over from OBS, Streamlabs or Meld."))
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.import_button = QPushButton(tt("Import"))
+        self.import_button.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.import_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.import_button.setAutoDefault(False)
-        self.import_button.setToolTip(tr("Bring your scenes over. Settings closes first; changes you haven't applied "
-                                         "are dropped."))
+        self.import_button.setToolTip(tr("Settings closes first. Changes you haven't applied are dropped."))
         self.import_button.clicked.connect(lambda: self.on_import and self.on_import(self))
         row.addWidget(self.import_button)
         self.clear_data_button = QPushButton(tt("Clear my data…"))
-        self.clear_data_button.setStyleSheet(theme.SMALL_PILL_STYLE + _clear_data_style() + tight)
+        self.clear_data_button.setStyleSheet(theme.REMOVE_PILL)
         self.clear_data_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_data_button.setAutoDefault(False)
         self.clear_data_button.setToolTip(tr("Delete everything SprigCast keeps on this PC."))
         self.clear_data_button.clicked.connect(lambda: self.on_clear_data and self.on_clear_data(self))
         row.addWidget(self.clear_data_button)
         row.addStretch(1)
+        box.addLayout(row)
+        box.addStretch(1)
         return card
 
     def _this_pc_card(self) -> QGroupBox:
