@@ -96,6 +96,20 @@ def _row_rect(option) -> QRectF:
     return QRectF(CARD_PAD, option.rect.y(), max(0, width - 2 * CARD_PAD), option.rect.height())
 
 
+def name_left(tree, item) -> int:
+    """Where a row's name starts, as the delegate draws it: where renaming in place puts its text box."""
+    depth, parent = 0, item.parent()
+    while parent is not None:
+        depth, parent = depth + 1, parent.parent()
+    x = CARD_PAD + 4 + max(0, depth - 1) * INDENT + 10
+    row = item.data(0, ROLE_ROW)
+    if row == "folder":
+        return int(x + 16 + 17)
+    if row == "bloom":
+        return int(x + (SWATCH[0] + 10 if swatch_fits(tree.viewport().width() - 2 * CARD_PAD) else 0))
+    return int(x + 34)
+
+
 class LibraryDelegate(QStyledItemDelegate):
     """Draws headings, folders, blooms and sprigs. Indentation is drawn here, not by the tree."""
 
@@ -134,11 +148,11 @@ class LibraryDelegate(QStyledItemDelegate):
         r = QRectF(x, full.y() + 2, full.right() - x - 2, full.height() - 4)
         if selected or (hover and row != "folder"):
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.SELECT_BG if selected else theme.RAISED))
+            p.setBrush(QColor(theme.pick_gray() if selected else theme.RAISED))
             p.drawRoundedRect(r, 12, 12)
         x = r.x() + 10
         mid = r.center().y()
-        text_colour = QColor(theme.SELECT_TEXT if selected else theme.TEXT)
+        text_colour = QColor(theme.TEXT_BRIGHT if selected else theme.TEXT)
         if row == "folder":
             open_ = bool(option.state & QStyle.StateFlag.State_Open)
             p.setPen(QColor(theme.MUTED))

@@ -512,6 +512,20 @@ def shade(color: str, step: float) -> str:
     return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
 
 
+def pick_gray() -> str:
+    """(user 2026-12-03 "the green highlight is too much make it a grayish color for light and dark") the fill
+    behind a picked library or leaf row and behind selected text: a soft gray a step off the list's own surface,
+    only a whisper of the theme's hue, so the name on it keeps its usual bright (Dark) or deep (Light) ink."""
+    import colorsys
+
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(PANEL))
+    if light < 0.5:
+        light = min(1.0, light + 0.11)
+    else:
+        light = max(0.0, light - 0.09)
+    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, min(sat, 0.06)))
+
+
 def _pale(color: str) -> bool:
     import colorsys
 
@@ -825,7 +839,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
 
 STYLESHEET = f"""
-QWidget {{ selection-background-color: {SELECT_BG}; selection-color: {SELECT_TEXT}; }}
+QWidget {{ selection-background-color: {pick_gray()}; selection-color: {TEXT_BRIGHT}; }}
 QMainWindow::separator {{ background: {BG}; width: 6px; height: 6px; }}
 QToolTip {{ color: {TEXT}; background: {PANEL}; border: 1px solid {EDGE_STRONG}; border-radius: 10px; padding: 5px 9px; }}
 QDockWidget {{ color: {MUTED}; }}
@@ -1222,8 +1236,8 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
         QPalette.ColorRole.Button: RAISED,
         QPalette.ColorRole.ButtonText: TEXT,
         QPalette.ColorRole.BrightText: LIVE,
-        QPalette.ColorRole.Highlight: SELECT_BG,
-        QPalette.ColorRole.HighlightedText: SELECT_TEXT,
+        QPalette.ColorRole.Highlight: pick_gray(),  # (user 2026-12-03) gray, not green, behind selected text
+        QPalette.ColorRole.HighlightedText: TEXT_BRIGHT,
         QPalette.ColorRole.Link: ACCENT,
         QPalette.ColorRole.PlaceholderText: LABEL,  # (user 2026-12-03) hints that read, not fade
     }

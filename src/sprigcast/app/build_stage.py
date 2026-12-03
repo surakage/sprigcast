@@ -330,7 +330,7 @@ def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     tint = QColor(str(colour or "#888888")[:7]) if kind == "color" else QColor(KIND_TINTS.get(kind, "#9fb3a9"))
-    under = theme.SELECT_BG if selected else theme.PANEL
+    under = theme.pick_gray() if selected else theme.PANEL
     tile = KIND_TILES.get(kind)
     if tile is not None:  # (V1) the icon pack's coloured tile, the same in Dark and Light
         pack, shade = tile
@@ -555,7 +555,7 @@ class InsideDelegate(QStyledItemDelegate):
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         if selected or hover:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.SELECT_BG if selected else theme.RAISED))
+            p.setBrush(QColor(theme.pick_gray() if selected else theme.RAISED))
             p.drawRoundedRect(r, 12, 12)
         top = QRectF(r.x(), r.y(), r.width(), ROW_H - 2)
         shown = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked.value or \
@@ -601,7 +601,7 @@ class InsideDelegate(QStyledItemDelegate):
         what_w = QFontMetrics(small).horizontalAdvance(what) + 12 if what else 0
         if what and metrics.horizontalAdvance(name) > top.right() - lock_w - x - tag_w - what_w - 8:
             what, what_w = "", 0  # a narrow list: the name whole before the kind (its tile says the kind too)
-        colour = theme.SELECT_TEXT if selected else theme.TEXT_BRIGHT if shown else theme.LABEL
+        colour = theme.TEXT_BRIGHT if selected else theme.TEXT_BRIGHT if shown else theme.LABEL
         p.setPen(QColor(colour))
         width = int(top.right() - lock_w - x - tag_w - what_w - 8)
         p.drawText(QRectF(x, top.y(), width, top.height()), Qt.AlignmentFlag.AlignVCenter,
@@ -630,7 +630,7 @@ class InsideDelegate(QStyledItemDelegate):
                                 selected, sprig=child_sprig)
                 p.setFont(QFont(option.font))
                 tx += 24
-            p.setPen(QColor(theme.MUTED if not selected else theme.SELECT_TEXT))
+            p.setPen(QColor(theme.MUTED if not selected else theme.TEXT_BRIGHT))
             p.drawText(QRectF(tx, y, top.right() - tx - 6, CHILD_H), Qt.AlignmentFlag.AlignVCenter, child)
             y += CHILD_H
         p.restore()

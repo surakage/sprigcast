@@ -41,6 +41,7 @@ def test_the_lists_keep_their_place_when_rebuilt(tmp_path, monkeypatch):
 
 
 def test_f2_renames_the_picked_bloom_sprig_or_leaf(tmp_path, monkeypatch):
+    """(user 2026-12-03) F2 renames right on the row, no pop-up: the bloom in the library, the leaf in Inside."""
     from PySide6.QtWidgets import QApplication
 
     from sprigcast.app import card as popups
@@ -58,7 +59,7 @@ def test_f2_renames_the_picked_bloom_sprig_or_leaf(tmp_path, monkeypatch):
         _settle(app)
 
     tree = w.scene_tree
-    from sprigcast.app.main_window import ROLE_ROW
+    from sprigcast.app.main_window import ROLE_ID, ROLE_ROW
 
     rows = [tree.topLevelItem(0).child(i) for i in range(tree.topLevelItem(0).childCount())]
     bloom = next(r for r in rows if r.data(0, ROLE_ROW) == "bloom")
@@ -66,10 +67,20 @@ def test_f2_renames_the_picked_bloom_sprig_or_leaf(tmp_path, monkeypatch):
     tree.setCurrentItem(bloom)
     _settle(app)
     rename()
-    assert asked == ["Bloom name"]  # the bloom's rename, not the leaf's
+    assert asked == []  # no pop-up
+    edit = tree._renaming
+    scene = col.scene(bloom.data(0, ROLE_ID))
+    assert edit is not None and edit.text() == scene.name and edit.isVisible()
+    edit.setText("Fresh Name")
+    edit.finish(edit.text())
+    _settle(app)
+    assert scene.name == "Fresh Name" and tree._renaming is None
     w.source_list.setFocus()
     w.source_list.setCurrentRow(0)
     _settle(app)
     rename()
-    assert asked[-1] == "Name"  # the leaf's rename
+    leaf = w.source_list._renaming
+    assert asked == [] and leaf is not None  # the leaf's rename, on its row
+    leaf.finish(None)  # Esc: the old name stays
+    assert w.source_list._renaming is None
     w.close()

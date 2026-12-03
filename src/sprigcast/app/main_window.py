@@ -662,6 +662,7 @@ class MainWindow(QMainWindow):
         self.new_menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
         self.new_menu.addAction(tt("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
         self.scene_tree = LibraryTree()  # every bloom and sprig, on Build's left (app/library.py)
+        self.scene_tree.itemDoubleClicked.connect(self._library_double_click)  # (user 2026-12-03) rename in place
         self.library = Library(self.scene_tree)
         self.build_bar = BuildBar()
         self.build_stage = BuildStage(self.library, self.build_bar)
@@ -1519,12 +1520,57 @@ class MainWindow(QMainWindow):
         scene = next((sc for sc in self.collection.scenes if sc.id == scene_id), None)
         if scene is None:
             return
+
+        def keep(name: str) -> None:
+            if name.strip() and name.strip() != scene.name:
+                scene.name = name.strip()
+                self._changed()
+                self._refresh_all()
+
+        if self._rename_row(ROLE_ID, scene_id, scene.name, keep):  # (user 2026-12-03) on its own row
+            return
         what = cap(SHOW) if scene.kind == "show" else cap(PART)
         name, ok = popups.ask_text(self, tr("Rename"), tr("{what} name", what=what), scene.name, "Rename")
-        if ok and name.strip() and name.strip() != scene.name:
-            scene.name = name.strip()
-            self._changed()
-            self._refresh_all()
+        if ok:
+            keep(name)
+
+    def _library_double_click(self, item, _column: int = 0) -> None:
+        """A double-click on a bloom's, sprig's or folder's name renames it right there, as on a sound's strip."""
+        if item is None:
+            return
+        row = item.data(0, ROLE_ROW)
+        if row in ("bloom", "sprig"):
+            self._rename_bloom(item.data(0, ROLE_ID))
+        elif row == "folder":
+            item.setExpanded(not item.isExpanded())  # the two clicks folded it and back: leave it as it was
+            self._rename_folder(item.data(0, ROLE_FOLDER))
+
+    def _rename_row(self, role, value: str, text: str, keep) -> bool:
+        """Rename a bloom, sprig or folder right on its row in Build's library, when it's showing there."""
+        from PySide6.QtWidgets import QTreeWidgetItemIterator
+
+        from sprigcast.app.inline_rename import rename_in_place
+        from sprigcast.app.library import name_left
+
+        tree = self.scene_tree
+        if not tree.isVisible():
+            return False
+        it = QTreeWidgetItemIterator(tree)
+        while it.value() is not None:
+            item = it.value()
+            if item.data(0, role) == value and item.data(0, ROLE_ROW) in ("bloom", "sprig", "folder"):
+                parent = item.parent()
+                while parent is not None:  # open the folders it's in, so the row can be seen
+                    parent.setExpanded(True)
+                    parent = parent.parent()
+                tree.scrollToItem(item)
+                rect = tree.visualItemRect(item)
+                if rect.isEmpty():
+                    return False
+                rename_in_place(tree, rect, name_left(tree, item), text, keep)
+                return True
+            it += 1
+        return False
 
     def _pop_out_menu(self, menu: QMenu) -> QMenu:
         """ "Projector" (user, 2026-11-20: one professional word, not "Pop out"): show it big on another screen,
@@ -2032,11 +2078,18 @@ class MainWindow(QMainWindow):
 
     def _rename_folder(self, folder_id: str) -> None:
         folder = self.collection.folder(folder_id)
+
+        def keep(name: str) -> None:
+            if name.strip():
+                folder.name = name.strip()
+                self._changed()
+                self._refresh_scenes()
+
+        if self._rename_row(ROLE_FOLDER, folder_id, folder.name, keep):  # (user 2026-12-03) on its own row
+            return
         name, ok = popups.ask_text(self, tr("Rename folder"), tr("Folder name"), folder.name, "Rename")
-        if ok and name.strip():
-            folder.name = name.strip()
-            self._changed()
-            self._refresh_scenes()
+        if ok:
+            keep(name)
 
     def _set_folder_live(self, folder_id: str, on: bool) -> None:
         self.collection.folder(folder_id).live = on
@@ -2199,11 +2252,30 @@ class MainWindow(QMainWindow):
         if item is None:
             return
         config = self.collection.source(item.source)
+
+        def keep(name: str) -> None:
+            if name.strip():
+                config.name = name.strip()
+                self._changed()
+                self._refresh_sources(keep_row=self.source_list.currentRow())
+
+        rows = self.source_list
+        row = rows.currentItem()
+        if rows.isVisible() and row is not None:  # (user 2026-12-03) on its own row in Inside, no pop-up
+            from PySide6.QtCore import QRect
+
+            from sprigcast.app.build_stage import EYE_W, ICON, ROW_H
+            from sprigcast.app.inline_rename import rename_in_place
+
+            rows.scrollToItem(row)
+            rect = rows.visualItemRect(row)
+            if not rect.isEmpty():
+                rename_in_place(rows, QRect(rect.x(), rect.y(), rect.width(), ROW_H), EYE_W + ICON + 10, config.name,
+                                keep)
+                return
         name, ok = popups.ask_text(self, tr("Rename source"), tr("Name"), config.name, "Rename")
-        if ok and name.strip():
-            config.name = name.strip()
-            self._changed()
-            self._refresh_sources(keep_row=self.source_list.currentRow())
+        if ok:
+            keep(name)
 
     def _show_transform(self) -> None:
         """Position, scale and rotation live in Build's inspector now."""
