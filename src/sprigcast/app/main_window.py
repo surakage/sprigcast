@@ -9484,8 +9484,10 @@ class MainWindow(QMainWindow):
                  "applied" if accepted and wizard.chosen else "closed without changes", height, fps_q,
                  ", ".join(f"{cv.id} {cv.width}x{cv.height}" for cv in self.collection.canvases if cv.enabled),
                  len(wizard.chosen) if accepted else 0)
+        self.last_optimize = {"applied": False, "changes": [], "restart": False}  # what optimize.finished says
         if not accepted or not wizard.chosen:
             return False
+        self.last_optimize["changes"] = [str(change.label) for change in wizard.chosen]
         fps = wizard.plan.apply(wizard.chosen)
         for change in wizard.chosen:
             log.info("optimize: applied %s (was %s)", change.label, change.now)
@@ -9498,6 +9500,7 @@ class MainWindow(QMainWindow):
         self.collection.save(self.scenes_path)
         self._keep_path_file()  # the path's own file too, at once
         self._after_settings()
+        self.last_optimize.update(applied=True, restart=bool(waits))
         self.statusBar().showMessage(
             "Optimized for this PC." + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
         return True

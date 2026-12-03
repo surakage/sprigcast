@@ -97,6 +97,10 @@ FEATURES = (
     "actions.toggles",     # sound.toggle, media.toggleLoop, item.toggleLock, camera.toggle
     "actions.aliases",     # record.togglePause, filter.share: newer names for record.toggle_pause, filters.share
     "api.v1",              # "api": 1 in the first message: data envelope, camelCase answers and events, set needs value
+    "sound.monitor",       # sound.monitor (off, on, only); sounds.list and sound.changed carry monitor
+    "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
+    "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
+    "filters.shape",       # filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements
 )
 
 
@@ -158,6 +162,14 @@ HIGH_VOLUME = ("meters",)  # only when asked for by name: about 15 a second
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio", "media")
 MAX_STEPS = 100  # in one {"steps": [...]} list
 MAX_WAIT_MS = 10 * 60 * 1000  # all its waits together
+
+
+# A sound's monitor setting as the API says it (V1: Monitor Off / On / Only) and as the garden keeps it.
+MONITOR_WORDS: dict[str, Any] = {"off": False, "on": True, "only": "only"}
+
+
+def monitor_word(value: Any) -> str:
+    return "only" if value == "only" else ("on" if value else "off")
 
 
 class ApiError(Exception):
@@ -703,7 +715,8 @@ class NativeApi:
     def _sound_info(self, source: SourceConfig) -> dict[str, Any]:
         st = source.settings
         return {"id": source.id, "name": source.name, "kind": source.kind, "muted": bool(st.get("muted", False)),
-                "volumeDb": float(st.get("volume_db", 0.0)), "balance": float(st.get("balance", 0.0) or 0.0)}
+                "volumeDb": float(st.get("volume_db", 0.0)), "balance": float(st.get("balance", 0.0) or 0.0),
+                "monitor": monitor_word(st.get("monitor"))}
 
     def _filter_info(self, f: Filter) -> dict[str, Any]:
         from sprigcast.core.filters import settings_for
@@ -758,6 +771,29 @@ class NativeApi:
     @action("app.stats", "Frames per second, render time and memory.")
     def app_stats(self, data):
         return self.host.stats()
+
+    @action("app.optimize", "Open Optimize for this PC, as its button does: it checks the PC, then you pick what "
+                            "to apply. Answers at once (opened, or note why not); optimize.finished says what was "
+                            "applied when it closes. Not while live, recording or keeping clips.")
+    def app_optimize(self, data):
+        opener = getattr(self.host, "open_optimize", None)
+        if opener is None:
+            raise ApiError("not_allowed", "Optimize isn't in this SprigCast.")
+        problem = opener()
+        if problem:
+            return {"opened": False, "note": problem}
+        return {"opened": True}
+
+    @action("app.checkUpdates", "Look for a newer SprigCast now, as Check for updates does. Answers available, "
+                                "version (the newer one, else null) and current. When one is out SprigCast shows its "
+                                "update pop-up too (while live or recording it waits until both are off).")
+    def app_check_updates(self, data):
+        later = self._later("check_updates_later")
+        if later is None:
+            if getattr(self.host, "check_updates_later", None) is None:
+                raise ApiError("not_allowed", "This SprigCast can't check for updates.")
+            raise ApiError("not_allowed", "app.checkUpdates can't be a step: send it on its own.")
+        return later()
 
     @action("app.broadcast", "Send your own event to every connected app.", data="any object")
     def app_broadcast(self, data):
@@ -1197,6 +1233,18 @@ class NativeApi:
             raise _bad("balance must be -1 to 1.")
         return self._set_sound(source, {"balance": balance})
 
+    @action("sound.monitor", "Who hears a sound: off (the stream only), on (the stream and your headphones) or only "
+                             "(your headphones, never the stream). Monitor Off / On / Only in SprigCast.",
+            sound="name or id", mode="off, on or only")
+    def sound_monitor(self, data):
+        source = self._sound(data)
+        mode = _get(data, "mode", str)
+        if mode not in MONITOR_WORDS:
+            raise _bad("mode must be one of off, on or only.")
+        if mode != "off" and source.kind == "audio_output":
+            raise ApiError("not_allowed", f"{source.name!r} already plays on your speakers: it can only be off.")
+        return self._set_sound(source, {"monitor": MONITOR_WORDS[mode]})
+
     @action("sound.micFirst", "Lower everything else while your mic talks (ducking).", on="true or false")
     def sound_mic_first(self, data):
         self.col.audio.ducking = _get(data, "on", bool)
@@ -1215,9 +1263,30 @@ class NativeApi:
                                         for f in k.fields]} for k in filter_kinds()]}
 
     _OWNER = {"source": "?name or id", "sprig": "?a sprig instead: its filters where it's placed",
-              "in": "?with sprig: only where it's placed in this bloom or sprig (both canvases)"}
+              "in": "?with sprig: only where it's placed in this bloom or sprig (both canvases)",
+              "shape": "?with sprig: both (default), horizontal or vertical: only its placements on that canvas "
+                       "(while it keeps the same filters on both, filters.share, the other canvas follows)"}
 
     def _filter_owners(self, data) -> list[SourceConfig]:
+        """What a filter request is about, narrowed to one canvas by "shape" (see _owners_in_shape)."""
+        return self._owners_in_shape(self._all_filter_owners(data), self._shape(data))
+
+    def _owners_in_shape(self, owners: list[SourceConfig], shape: str) -> list[SourceConfig]:
+        """A placed sprig's placements on one canvas. A source has one set of filters wherever it's shown, so a
+        canvas can't be picked for it; a sprig placed on both canvases can keep its own on each (filters.share)."""
+        if shape == "both":
+            return owners
+        if any(s.kind != PART_KIND for s in owners):
+            raise ApiError("not_allowed", "A source's filters are the same on every canvas: shape only picks a "
+                                          "canvas for a sprig's filters.", field="shape", reason="source")
+        there = {i.source for scene in self.col.scenes if scene.canvas == shape for i in scene.items}
+        mine = [s for s in owners if s.id in there]
+        if not mine:
+            raise ApiError("not_allowed", f"That isn't placed on the {shape} canvas.", field="shape",
+                           reason="not_placed")
+        return mine
+
+    def _all_filter_owners(self, data) -> list[SourceConfig]:
         """What a filter request is about: a source, or a placed sprig. A sprig has a placement in each bloom and on
         each canvas, each with filters of its own: {"sprig"} is all of them, with "in" the ones in that bloom or
         sprig (every canvas of it). "source" may also be one placement's id."""
@@ -2144,7 +2213,8 @@ class NativeApi:
             "blooms": [(b.id, b.name) for b in self._blooms()],
             "items": items,
             "places": places,
-            "sounds": {s.id: (bool(s.settings.get("muted", False)), float(s.settings.get("volume_db", 0.0)))
+            "sounds": {s.id: (bool(s.settings.get("muted", False)), float(s.settings.get("volume_db", 0.0)),
+                              float(s.settings.get("balance", 0.0) or 0.0), monitor_word(s.settings.get("monitor")))
                        for s in col.sources if self._has_sound(s)},
             "filters": filters,
             "settings": settings,
@@ -2262,9 +2332,9 @@ class NativeApi:
                     "crop": dict(zip(("left", "top", "right", "bottom"), crop)),
                     "bounds": {"mode": bounds, "width": bounds_size[0], "height": bounds_size[1],
                                "align": bounds_align}}))
-        for sid, (muted, db) in now["sounds"].items():
+        for sid, sound in now["sounds"].items():
             old = last["sounds"].get(sid)
-            if old is not None and old != (muted, db):
+            if old is not None and old != sound:
                 out.append(("sound.changed", self._sound_info(sources[sid])))
         for (sid, fid), state in now["filters"].items():
             old = last["filters"].get((sid, fid))
@@ -2391,7 +2461,7 @@ _OWN_EVENT_HEADS = {
     **{g: g for g in EVENT_GROUPS}, **{g: g for g in HIGH_VOLUME},
     **{"blooms": "bloom", "stream": "output", "record": "output", "clips": "output",
             "places": "output", "place": "output", "camera": "output", "items": "item", "gardens": "garden", "paths": "path",
-            "sources": "source", "plugins": "plugin", "effect": "filter"}}
+            "sources": "source", "plugins": "plugin", "effect": "filter", "optimize": "output", "update": "output"}}
 
 
 # Actions that only look: answering one changes nothing, so it needn't start a full look for events
