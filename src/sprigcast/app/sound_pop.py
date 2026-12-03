@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import card, icons, theme
@@ -118,6 +118,7 @@ class SoundPop(CardDialog):
         title.setFont(font)
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         head.addWidget(title)
+        self.title = title
         if on_rename is not None:
             pencil = _disc("pencil", "Rename")
             pencil.clicked.connect(lambda: on_rename(sound.id))
@@ -298,6 +299,39 @@ class SoundPop(CardDialog):
 
         pill._show = show  # (PillPick redraws through _show: now it fills this row, not its own text)
         show()
+
+    def rename_here(self, done: Callable[[str], None]) -> None:
+        """(user 2026-12-03 "change all in place") the name at the top turns into a text box, nothing pops up.
+        Enter or clicking away keeps it, Esc puts it back; done(new name) runs only when it changed."""
+        from sprigcast.app.inline_rename import EDIT_H, edit_style
+        from sprigcast.app.sound_strips import _NameEdit
+
+        if getattr(self, "_renaming", None) is not None:
+            return
+        keep = self.title.text()
+
+        def finished(value: str | None) -> None:
+            edit, self._renaming = self._renaming, None
+            self.title.show()
+            if edit is not None:
+                edit.hide()
+                edit.deleteLater()
+            new = (value or "").strip()
+            if value is not None and new and new != keep:
+                self.title.setText(new)
+                done(new)
+
+        edit = self._renaming = _NameEdit(self, finished)
+        edit.setText(keep)
+        edit.setAccessibleName(tr("Sound name"))
+        edit.setStyleSheet(edit_style(18))
+        at = self.title.mapTo(self, QPoint(0, 0))
+        width = max(self.title.width() + 40, 200)
+        edit.setGeometry(at.x() - 8, at.y() + self.title.height() // 2 - EDIT_H // 2 - 2, width, EDIT_H + 4)
+        self.title.hide()
+        edit.show()
+        edit.selectAll()
+        edit.setFocus()
 
     def _mute(self, on: bool) -> None:
         self.mute.setIcon(icons.icon("speaker-off" if on else "speaker", "#ffffff", 18))

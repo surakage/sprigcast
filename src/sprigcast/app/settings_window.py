@@ -246,8 +246,10 @@ PENDING_VIDEO = "video/pending"  # canvas changes saved here, applied at the nex
 def appearance_waiting() -> bool:
     """A theme, text size or colors saved that this run isn't drawn with yet (they're read when SprigCast starts)."""
     size = theme.text_size_in_use
+    room = theme.spacing_in_use
     picked = chosen_theme()
     return (theme.chosen_colors() != theme.colors_in_use or (size is not None and theme.chosen_text_size() != size)
+            or (room is not None and theme.chosen_spacing() != room)
             or (picked != "system" and picked != theme.theme_in_use) or language_waiting())
 
 
@@ -950,7 +952,7 @@ class SettingsWindow(QDialog):
     _PAGE_OF = {"stream_page": "Stream", "stream_quality": "Stream", "stream_tabs": "Stream",
                 "recording_tabs": "Recording", "recording_page": "Recording", "audio_page": "Audio",
                 "video_tabs": "Video", "camera_tab": "Video", "video_fields": "Video", "video_output": "Video",
-                "connections_page": "Connections", "theme": "Appearance", "text_size": "Appearance",
+                "connections_page": "Connections", "theme": "Appearance", "text_size": "Appearance", "spacing": "Appearance",
                 "color_preset": "Appearance"}
 
     def __getattr__(self, name: str):
@@ -1451,6 +1453,10 @@ class SettingsWindow(QDialog):
                                    theme.chosen_text_size())
         self.text_size.picked.connect(self.color_preview.show_text_size)
         form.addRow(tt("Text size"), self.text_size)
+        self.spacing = Segmented([(key, label) for key, (label, _scale) in theme.SPACINGS.items()],
+                                 theme.chosen_spacing())
+        self.spacing.setToolTip(tr("The room between and around things. Takes effect the next time SprigCast opens."))
+        form.addRow(tt("Spacing"), self.spacing)
         self.color_preset = Segmented(list(theme.COLOR_PRESETS.items()), theme.chosen_colors())
         self.color_preset.picked.connect(self.color_preview.show_preset)
         self.color_preset.picked.connect(lambda preset: [t.show_preset(preset) for t in self.theme_tiles.values()])
@@ -1481,6 +1487,7 @@ class SettingsWindow(QDialog):
         settings = QSettings()
         settings.setValue(theme.THEME_KEY, self.theme.currentData())
         settings.setValue(theme.TEXT_SIZE_KEY, self.text_size.value() or "normal")
+        settings.setValue(theme.SPACING_KEY, self.spacing.value() or "normal")
         settings.setValue(theme.COLORS_KEY, self.color_preset.value() or "default")
         from sprigcast.core import lang
 

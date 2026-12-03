@@ -70,6 +70,9 @@ INFO = "#7fb8ff"
 # Settings → Appearance: text size and a color preset. Both are read once, when SprigCast starts: every style in
 # the app is built from the names above as it loads, so a change shows after a restart (Settings says so).
 TEXT_SIZE_KEY = "appearance/text_size"
+# (user 2026-12-03) Settings → Appearance → Spacing: the room between and around things, for every layout.
+SPACINGS = {"snug": ("Snug", 0.8), "normal": ("Normal", 1.0), "roomy": ("Roomy", 1.2)}
+SPACING_KEY = "appearance/spacing"
 COLORS_KEY = "appearance/colors"
 TEXT_SIZES = {"small": ("Small", 0.9), "normal": ("Normal", 1.0), "large": ("Large", 1.15)}
 COLOR_PRESETS = {"default": "Default", "colorblind": "Color-Blind friendly", "contrast": "High contrast"}
@@ -160,6 +163,14 @@ def chosen_text_size() -> str:
     except Exception:  # noqa: BLE001
         return "normal"
     return name if name in TEXT_SIZES else "normal"
+
+
+def chosen_spacing() -> str:
+    try:
+        name = str(_settings().value(SPACING_KEY, "normal"))
+    except Exception:  # noqa: BLE001
+        return "normal"
+    return name if name in SPACINGS else "normal"
 
 
 # Themes: Night Canopy in other colors. Each one keeps every surface, edge and text exactly as bright as Night
@@ -356,7 +367,27 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     out = {name: tint(value, look) for name, value in colors.items()}
     if mode_of(theme_name) == "light":
         out = readable_in_light({name: in_light(name, value, theme_name) for name, value in out.items()})
+    # (user 2026-12-03 "Switch to gray") every pick, tab, segment, menu row and drop-down choice: a soft gray off
+    # the panel, not the green, with the usual bright (Dark) or deep (Light) words and a gray edge.
+    out["SELECT_BG"] = _gray_off(out["PANEL"], 0.11, 0.09)
+    out["SELECT_EDGE"] = _gray_off(out["PANEL"], 0.30, 0.42)
+    out["SELECT_TEXT"] = out["TEXT_BRIGHT"]
+    # the tint behind a chat line that mentions you: the same gray in Dark, a paler one in Light
+    out["SELECT_SOFT"] = out["SELECT_BG"] if mode_of(theme_name) != "light" else _gray_off(out["PANEL"], 0.11, 0.05)
     return out
+
+
+def _gray_off(color: str, darker_up: float, lighter_down: float) -> str:
+    """A near-neutral gray `darker_up` lighter than a dark `color`, or `lighter_down` darker than a light one."""
+    import colorsys
+
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(color))
+    if light < 0.5:  # every dark theme's gray the same plain gray as Night Canopy's, so each reads the same
+        light = min(1.0, colorsys.rgb_to_hls(*_rgb(_NIGHT_CANOPY["PANEL"]))[1] + darker_up)
+        sat = 0.0
+    else:
+        light = max(0.0, light - lighter_down)
+    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, min(sat, 0.06)))
 
 
 # Light mode: (what is read, what it is read on, the least contrast). Text reads at 4.5 or better and an edge that
@@ -488,6 +519,7 @@ theme_in_use = _chosen if _chosen in THEME_LOOKS else "slothbloom"  # the colors
 mode_in_use = mode_of(theme_in_use)
 colors_in_use = chosen_colors()  # what this run is drawn with (Settings compares it to what's saved)
 text_size_in_use: str | None = None  # set when the theme is first applied
+spacing_in_use: str | None = None  # likewise (Appearance → Spacing)
 globals().update(palette(theme_in_use, colors_in_use))
 
 # Older names, kept so plugins and older code keep working.
@@ -513,17 +545,8 @@ def shade(color: str, step: float) -> str:
 
 
 def pick_gray() -> str:
-    """(user 2026-12-03 "the green highlight is too much make it a grayish color for light and dark") the fill
-    behind a picked library or leaf row and behind selected text: a soft gray a step off the list's own surface,
-    only a whisper of the theme's hue, so the name on it keeps its usual bright (Dark) or deep (Light) ink."""
-    import colorsys
-
-    hue, light, sat = colorsys.rgb_to_hls(*_rgb(PANEL))
-    if light < 0.5:
-        light = min(1.0, light + 0.11)
-    else:
-        light = max(0.0, light - 0.09)
-    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, min(sat, 0.06)))
+    """(user 2026-12-03) the soft gray behind a picked row and selected text: the pick colour itself now."""
+    return SELECT_BG
 
 
 def _pale(color: str) -> bool:
@@ -1015,6 +1038,37 @@ def _set_text_size(app: QApplication) -> None:
         app.setFont(font)
 
 
+def _set_spacing() -> None:
+    """Settings → Appearance → Spacing: every layout's gaps and margins a little tighter or roomier. Once, at
+    start. It scales the numbers as SprigCast's own code hands them to a layout (a hook on the Python call, like
+    fit_widgets), so Qt never calls into Python while it lays out or draws."""
+    global spacing_in_use
+    spacing_in_use = chosen_spacing()
+    scale = SPACINGS[spacing_in_use][1]
+    if scale == 1.0:
+        return
+    from PySide6.QtWidgets import QBoxLayout, QGridLayout, QLayout
+
+    def scaled(value):
+        return value if not isinstance(value, int) or value <= 0 else max(1, round(value * scale))
+
+    def hook(cls, name: str) -> None:
+        call = getattr(cls, name)
+
+        def hooked(self, *args, _call=call):
+            if len(args) == 1 and hasattr(args[0], "left"):  # setContentsMargins(QMargins)
+                m = args[0]
+                return _call(self, scaled(m.left()), scaled(m.top()), scaled(m.right()), scaled(m.bottom()))
+            return _call(self, *(scaled(a) for a in args))
+        setattr(cls, name, hooked)
+
+    for name in ("setSpacing", "setContentsMargins"):
+        hook(QLayout, name)
+    hook(QBoxLayout, "addSpacing")
+    for name in ("setHorizontalSpacing", "setVerticalSpacing"):
+        hook(QGridLayout, name)
+
+
 def guarded_style(base: str):
     """The system look. A plain Qt style: no Python in it (see roomy_style)."""
     from PySide6.QtWidgets import QStyleFactory
@@ -1218,6 +1272,7 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
         _set_brand_font(app)
         _set_symbol_fallbacks(app)
         _set_text_size(app)
+        _set_spacing()
     if wanted == "system":
         app.setStyleSheet("")
         app.setStyle(guarded_style(_system_style))  # the system look, still with the wheel guard
