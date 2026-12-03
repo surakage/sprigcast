@@ -467,17 +467,28 @@ def watch_threads(now: float | None = None) -> str | None:
 _faults_then: tuple[float, int] | None = None
 
 
-def watch_faults(now: float | None = None) -> str | None:
-    """Once a minute on Windows: the whole process's page faults a second. The camera's minute line had the only
-    reading, so with the camera hidden there was none (user's PC, build 36: 23-26k a second idle and live)."""
-    global _faults_then
-    if sys.platform != "win32":
-        return None
+def page_faults() -> int | None:
+    """Page faults since the process started: Windows from psutil, a Mac and Linux from getrusage."""
     try:
-        import psutil
+        if sys.platform == "win32":
+            import psutil
 
-        count = int(psutil.Process().memory_info().num_page_faults)
+            return int(psutil.Process().memory_info().num_page_faults)
+        import resource
+
+        used = resource.getrusage(resource.RUSAGE_SELF)
+        return int(used.ru_minflt + used.ru_majflt)
     except Exception:  # noqa: BLE001 (only a log line)
+        return None
+
+
+def watch_faults(now: float | None = None) -> str | None:
+    """Once a minute: the whole process's page faults a second. The camera's minute line had the only reading, so
+    with the camera hidden there was none (user's PC, build 36: 23-26k a second idle and live). On a Mac and Linux
+    it's the minor and major faults together (getrusage), so the three can be compared (Mac build 38 had no line)."""
+    global _faults_then
+    count = page_faults()
+    if count is None:
         return None
     now = time.monotonic() if now is None else now
     then, _faults_then = _faults_then, (now, count)
