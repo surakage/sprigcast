@@ -652,7 +652,7 @@ DEVICE = "device:"
 
 
 def _listen_choices(collection=None) -> list[tuple[str, str]]:
-    out = [("auto", "Auto (your mic)")]
+    out = [("auto", "Your mic (Auto)")]  # (V1 mockup 51)
     if collection is not None:
         sounds = [s for s in collection.sources if s.kind in ("audio_input", "audio_output", "app_audio")]
         for s in sorted(sounds, key=lambda s: s.name.lower()):

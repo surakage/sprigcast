@@ -279,8 +279,11 @@ class GardenControl:
     # Menus --------------------------------------------------------------------------------------
 
     def build_menus(self, bar) -> None:
+        from sprigcast.app.menu_look import V1Menu
+
         for kind in ("garden", "path"):
-            menu = bar.addMenu(cap(WORDS[kind][1]))
+            menu = V1Menu(cap(WORDS[kind][1]), self.w)
+            bar.addMenu(menu)
             menu.aboutToShow.connect(lambda m=menu, k=kind: self.fill(m, k))
             self.fill(menu, kind)
 
@@ -302,23 +305,31 @@ class GardenControl:
 
             menu.addAction(icons.icon("bolt", theme.ACCENT), tr(SET_UP)).triggered.connect(lambda: self.w.open_optimizer())
             menu.addSeparator()
-        menu.addAction(tt("New…")).triggered.connect(lambda: self._ask_new(kind, copy=False))
-        menu.addAction(tt("Duplicate…")).triggered.connect(lambda: self._ask_new(kind, copy=True))
-        menu.addAction(tt("Rename…")).triggered.connect(lambda: self._ask_rename(kind))
-        remove = menu.addAction(tt("Remove"))
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
+        menu.addAction(line_icon("add"), tt("New…")).triggered.connect(lambda: self._ask_new(kind, copy=False))
+        menu.addAction(line_icon("copy"), tt("Duplicate…")).triggered.connect(lambda: self._ask_new(kind, copy=True))
+        menu.addAction(line_icon("edit"), tt("Rename…")).triggered.connect(lambda: self._ask_rename(kind))
+        remove = menu.addAction(line_icon("trash"), tt("Remove"))
         remove.setEnabled(len(entries) > 1)
         remove.triggered.connect(lambda: self._ask_remove(kind))
         menu.addSeparator()
         if kind == "path":
-            menu.addAction(tt("Import…")).triggered.connect(lambda: self._import(kind))
-            menu.addAction(tt("Export…")).triggered.connect(lambda: self._export(kind))
+            menu.addAction(line_icon("in"), tt("Import…")).triggered.connect(lambda: self._import(kind))
+            menu.addAction(line_icon("out"), tt("Export…")).triggered.connect(lambda: self._export(kind))
             return
-        self.fill_imports(menu.addMenu(tt("Import")))
-        exports = menu.addMenu(tt("Export"))
+        imports = V1Menu(tt("Import"), menu)
+        imports.setIcon(line_icon("in"))
+        menu.addMenu(imports)
+        self.fill_imports(imports)
+        exports = V1Menu(tt("Export"), menu)
+        exports.setIcon(line_icon("out"))
+        menu.addMenu(exports)
         exports.addAction(tt("Just the {COLLECTION}…", COLLECTION=COLLECTION)).triggered.connect(lambda: self._export(kind))
         exports.addAction(tt("With its files…")).triggered.connect(lambda: self._export_pack())
-        menu.addAction(tt("Missing files…")).triggered.connect(lambda: self.show_missing())
-        menu.addAction(tt("Show file")).triggered.connect(lambda: self.w._show_garden_file())
+        menu.addSeparator()
+        menu.addAction(line_icon("search"), tt("Missing files…")).triggered.connect(lambda: self.show_missing())
+        menu.addAction(line_icon("folder"), tt("Show file")).triggered.connect(lambda: self.w._show_garden_file())
 
     def fill_imports(self, imports: QMenu, kind: str = "garden") -> None:
         """From a file…, then the scene collections OBS and Streamlabs keep on this PC, by app."""

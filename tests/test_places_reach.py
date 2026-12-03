@@ -72,7 +72,7 @@ def test_a_place_that_wont_connect_is_named_beside_go_live(app, tmp_path, monkey
         assert side.unreachable.isVisibleTo(side.header_box) and "won't connect" in side.unreachable.text()
         assert "down.example refused the connection" in side.unreachable.toolTip()
         _tile, _name, note, _switch = side.place_rows["kk"]
-        assert "Won't connect" in note.text()
+        assert "Won't connect" in note.full_text()
         found = doctor.examine(w._checkup())
         assert any(f.area == "Places" and f.level == "warning" for f in found)
         side.set_live(True)  # live: Destinations shows each place's health instead

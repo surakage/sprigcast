@@ -575,3 +575,18 @@ def test_a_source_going_back_and_forth_is_logged_once_in_a_while(monkeypatch, ca
         engine._charge("game", source, 0.012)
     lines = [r.getMessage() for r in caplog.records if "game" in r.getMessage() and "frame" in r.getMessage()]
     assert len(lines) == 3 and "more times since its last line" in lines[-1]
+
+
+def test_a_camera_is_never_drawn_every_second_frame():
+    """Mac build 36 (row 214): a 30 fps camera on a 60 fps canvas averaged 3.6-6.1 ms and flipped between every
+    frame and every 2nd, skipping and doubling its pictures. It costs only when its next picture comes."""
+    engine, _col = _engine()
+    source = engine._sources["cam"]
+    source.kind = "camera"
+    for _ in range(120):
+        engine._charge("cam", source, 0.012)
+    assert engine._source_every.get("cam", 1) == 1
+    source.kind = "color"
+    for _ in range(120):
+        engine._charge("cam", source, 0.012)
+    assert engine._source_every["cam"] > 1  # anything else that slow is still drawn less often

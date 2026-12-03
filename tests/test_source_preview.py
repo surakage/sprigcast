@@ -177,9 +177,10 @@ def test_the_pop_ups_get_a_preview_card_that_follows_their_choices():
     dialog.close()
 
 
-def test_a_long_pop_ups_preview_stands_beside_its_settings_on_a_short_screen(monkeypatch):
+def test_the_camera_pop_up_stands_in_two_columns_when_the_screen_has_room(monkeypatch):
+    """(mockup 47) Picture and Device Mode left, Preview and Options right; one column on a narrow screen."""
     app = _app()
-    from sprigcast.app import source_preview
+    from sprigcast.app import camera_dialog
     from sprigcast.app.camera_dialog import CameraDialog
     from sprigcast.sources.camera import CameraDevice
 
@@ -195,8 +196,8 @@ def test_a_long_pop_ups_preview_stands_beside_its_settings_on_a_short_screen(mon
         def stop(self):
             pass
 
-    def height(short):
-        monkeypatch.setattr(source_preview, "_short_screen", lambda dialog: short)
+    def height(roomy):
+        monkeypatch.setattr(camera_dialog, "_roomy", lambda parent: roomy)
         dialog = CameraDialog([CameraDevice(index=0, name="Facecam", path="p1")], {}, grab=Grab())
         dialog.show()
         for _ in range(5):
@@ -207,3 +208,16 @@ def test_a_long_pop_ups_preview_stands_beside_its_settings_on_a_short_screen(mon
 
     stacked, beside = height(False), height(True)
     assert beside[0] > stacked[0] and beside[1] < stacked[1] - 150
+
+
+def test_the_pop_up_never_previews_a_camera_another_app_makes_a_virtual_camera_from():
+    """Row 213 (build 35): previewing the Facecam itself took it from Camera Hub, which came back without its blur."""
+    from sprigcast.app.source_preview import behind_a_virtual_camera
+    from sprigcast.core.scene import SceneCollection, SourceConfig
+
+    c = SceneCollection(canvases=[], sources=[SourceConfig(id="camera-2", kind="camera", name="Cam",
+                                              settings={"name": "EƖgato Virtual Camera"})])
+    assert behind_a_virtual_camera(c, {"name": "Elgato Facecam MK.2"}) == "EƖgato Virtual Camera"
+    assert behind_a_virtual_camera(c, {"name": "EƖgato Virtual Camera"}) is None
+    assert behind_a_virtual_camera(c, {"name": "Logitech C920"}) is None
+    assert behind_a_virtual_camera(SceneCollection(canvases=[]), {"name": "Elgato Facecam MK.2"}) is None

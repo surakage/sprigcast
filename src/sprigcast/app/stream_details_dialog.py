@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import icons, platform_logos, theme  # noqa: F401 (icons: the category's search mark)
 from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog
-from sprigcast.app.tag_field import TagField
+from sprigcast.app.tag_field import TagBox
 from sprigcast.output import stream_details as sd
 from sprigcast.core.lang import tr, tt
 
@@ -63,8 +63,8 @@ LAST_TEXT = "Nothing is scheduled on YouTube, so this is your last stream's. Sav
 DUAL_SETUP_URL = "https://www.youtube.com/live_dashboard"  # opens YouTube Studio's Live Control Room  # every platform chip the same width
 SEARCH_WAIT_MS = 350  # look a category up once typing pauses
 PRIVACY_NAMES = {"public": "Public", "unlisted": "Unlisted", "private": "Private"}
-BOX_STYLE = (f"QPlainTextEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 14px;"
-             f" padding: 6px 10px; color: {theme.TEXT}; }} QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
+BOX_STYLE = (f"QPlainTextEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
+             f" padding: 6px 8px; color: {theme.TEXT}; font-weight: 600; }} QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
 
 
 class Jobs:
@@ -118,8 +118,11 @@ def _row(label: str, field: QWidget) -> QHBoxLayout:
     row.setSpacing(10)
     name = QLabel(tr(label))
     name.setFixedWidth(LABEL_W)
-    name.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 600;")
-    row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop if isinstance(field, QPlainTextEdit) else Qt.AlignmentFlag.AlignVCenter)
+    name.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 700;")
+    if isinstance(field, TagBox):  # level with its field, not the middle of the chips and rules under it
+        name.setMinimumHeight(36)
+    row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop if isinstance(field, (QPlainTextEdit, TagBox))
+                  else Qt.AlignmentFlag.AlignVCenter)
     row.addWidget(field, 1)
     return row
 
@@ -212,15 +215,15 @@ class Pane(QWidget):
             self._search_timer.setInterval(SEARCH_WAIT_MS)
             self._search_timer.timeout.connect(self._search)
             form.addLayout(_row(tr("Category"), self.category))
-        if service != "youtube":  # YouTube's go under its description
-            self.tags = TagField("Add…")
+        if service == "twitch":  # YouTube's go under its description; Kick has none (user 2026-12-02)
+            self.tags = TagBox("twitch")
             form.addLayout(_row(tr("Tags"), self.tags))
         if service == "youtube":
             self.description = QPlainTextEdit()
             self.description.setStyleSheet(BOX_STYLE)
-            self.description.setFixedHeight(96)
+            self.description.setFixedHeight(72)  # two lines, as the mockup
             form.addLayout(_row(tr("Description"), self.description))
-            self.tags = TagField("Add…")
+            self.tags = TagBox("youtube")
             form.addLayout(_row(tr("Tags"), self.tags))
             self.privacy = QComboBox()
             for key, name in PRIVACY_NAMES.items():
@@ -251,7 +254,7 @@ class Pane(QWidget):
             choose.setCursor(Qt.CursorShape.PointingHandCursor)
             choose.clicked.connect(self._choose_thumb)
             tl.addWidget(choose)
-            self.thumb_name = _quiet("Keep the current one")
+            self.thumb_name = _quiet("")  # (V1: no words until a picture is picked; then its name)
             tl.addWidget(self.thumb_name, 1)
             self.thumb_clear = _link(tr("Keep current"))
             self.thumb_clear.clicked.connect(lambda: self._set_thumb(""))
@@ -387,7 +390,7 @@ class Pane(QWidget):
 
     def _set_thumb(self, path: str) -> None:
         self.thumb_path = path
-        self.thumb_name.setText((os.path.basename(path) if path else tr("Keep the current one")))
+        self.thumb_name.setText((os.path.basename(path) if path else ""))
         self.thumb_name.setToolTip(path)
         self.thumb_clear.setVisible(bool(path))
         from PySide6.QtGui import QPixmap
@@ -509,7 +512,7 @@ class StreamDetailsDialog(CardDialog):
         self.body.removeWidget(self.heading)
         top = QHBoxLayout()
         top.addWidget(self.heading, 1)
-        x = theme.make_cross(QPushButton(), 32)
+        x = theme.make_cross(QPushButton(), 32, red=True)
         x.setToolTip(tt("Close"))
         x.setAccessibleName(tt("Close"))
         x.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -552,7 +555,7 @@ class StreamDetailsDialog(CardDialog):
         self.note = _quiet()
         bottom.addWidget(self.note, 1)
         self.save_button = QPushButton(tt("Save"))
-        self.save_button.setStyleSheet(PRIMARY_PILL)
+        self.save_button.setStyleSheet(PRIMARY_PILL + theme.SAVE_COLORS)
         self.save_button.clicked.connect(self._save)
         for button in (self.save_button,):
             button.setCursor(Qt.CursorShape.PointingHandCursor)

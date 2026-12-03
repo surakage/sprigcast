@@ -49,12 +49,12 @@ class UserCard(card.CardDialog):
 
         about = self.section(tt("About"))
         self.age = QLabel(tr("Account made: …"))
-        self.age.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.age.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         self.age.setVisible(message.platform in ("twitch", "youtube"))
         about.addWidget(self.age)
         count = len(lines)
         said = QLabel(tr("This stream: {count} message{value}", count=count, value='s' if count != 1 else ''))
-        said.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        said.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         about.addWidget(said)
 
         if lines:
@@ -63,7 +63,7 @@ class UserCard(card.CardDialog):
                 text = QLabel(tr(line.text))
                 text.setWordWrap(True)
                 text.setTextFormat(Qt.TextFormat.PlainText)
-                text.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+                text.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
                 recent.addWidget(text)
 
         self.buttons: dict[str, QPushButton] = {}

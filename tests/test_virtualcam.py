@@ -372,3 +372,43 @@ def test_a_30_fps_camera_takes_every_other_frame_of_a_60_fps_canvas():
     assert all(engine._tap_due(tap, 30, n / 30) for n in range(4))  # a 30 fps canvas: every frame
     every = types.SimpleNamespace(__self__=types.SimpleNamespace())
     assert all(engine._tap_due(every, 60, n / 60) for n in range(4))
+
+
+def test_windows_looks_for_the_camera_block_off_the_window_thread(monkeypatch):
+    """Once a second with no app watching, the look-up ran on the window's thread and held it 788 ms on a PC at
+    98% CPU (user's PC, build 34): on Windows it runs on a worker and the next poll picks the block up."""
+    import threading
+    from concurrent.futures import Future
+
+    from sprigcast.core import workers
+    from sprigcast.output import virtualcam
+
+    asked = []
+
+    def run(job, *args, name=""):
+        future = Future()
+        asked.append((job, future))
+        return future
+
+    monkeypatch.setattr(workers, "run", run)
+    monkeypatch.setattr(virtualcam.sys, "platform", "win32")
+    opened_on = []
+    monkeypatch.setattr(virtualcam, "open_block", lambda: opened_on.append(threading.get_ident()) or None)
+    cam = virtualcam.VirtualCamera(object(), lambda: [], open_block=virtualcam.open_block, clock=lambda: 0)
+    assert cam._open_aside
+    cam.poll()
+    assert len(asked) == 1 and not opened_on and cam.block is None  # asked for, not waited for
+    cam.poll()
+    assert len(asked) == 1  # still out: not asked twice
+    asked[0][1].set_result(None)  # nobody watches: no block
+    cam.poll()
+    assert cam.block is None
+    cam.poll()
+    assert len(asked) == 2  # looked for again
+
+
+def test_a_given_opener_is_called_straight_away():
+    from sprigcast.output import virtualcam
+
+    cam = virtualcam.VirtualCamera(object(), lambda: [], open_block=lambda: None, clock=lambda: 0)
+    assert not cam._open_aside

@@ -342,3 +342,20 @@ def test_f2_renames_the_picked_filter(monkeypatch):
     monkeypatch.setattr(card, "ask_text", lambda *a, **k: ("", False))
     assert not d.rename_selected() and flt.name == "Green wall"
     d.close()
+
+
+def test_the_add_filter_tiles_icons_are_drawn_once_per_run(monkeypatch):
+    """Row 201 (Ubuntu test PC, build 33): every tile's greyed icon drawn afresh each time the Filters window filled
+    froze it for 6 s. Each icon, greyed one too, is drawn once a run."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import icons, theme
+
+    QApplication.instance() or QApplication([])
+    drawn = []
+    real = icons.pixmap
+    monkeypatch.setattr(icons, "pixmap", lambda *a, **k: drawn.append(a) or real(*a, **k))
+    first = icons.icon("prism", theme.ACCENT, 22, greyed=theme.MUTED)
+    count = len(drawn)
+    assert count == 2 * len(icons.RATIOS)
+    assert icons.icon("prism", theme.ACCENT, 22, greyed=theme.MUTED) is first and len(drawn) == count

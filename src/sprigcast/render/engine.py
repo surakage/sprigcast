@@ -50,6 +50,7 @@ from sprigcast.render import move
 from sprigcast.render.stinger import StingerPlayer, open_stinger
 
 log = logging.getLogger(__name__)
+EASED_KINDS = ("fade", "slide", "swipe", "wipe", "leaf", "bloom")  # transitions Easing applies to (and Move)
 _LIVE = lambda: None  # the engine made last (stir)
 
 
@@ -90,6 +91,7 @@ SOURCE_BUDGET_MS = 5.0  # a source averaging more than this per frame is drawn l
 BUDGET_LOG_S = 300.0  # after a source's slow-down and recovery lines, its next ones wait this long (_charge)
 
 CHARGE_CAP_MS = 4 * SOURCE_BUDGET_MS  # the most one frame adds to a source's average (_charge)
+OWN_PACE_KINDS = frozenset({"camera"})  # pictures at their own rate: never drawn less often
 BUDGET_MARGIN = 0.8  # ...and drawn more often again only under this share of the lower step's budget
 WAKE_WAIT_S = 2.0  # a switch to a bloom whose camera is closed shows the old bloom until it opens, at most this
 STAGED_VIEW = "~next:"  # + canvas id: the engine's view of the bloom Build edits there (Engine._native_views)
@@ -1425,6 +1427,10 @@ class Engine:
             self._finish_transition(canvas_id, compositor)
             return None
         extra = {"previous": running.outgoing, "progress": max(0.0, progress), "transition": running.settings}
+        if running.stinger is None and running.settings.kind in EASED_KINDS:
+            # How it speeds up and settles, the same curves as the Move's (the engine does the same when it times
+            # one itself: sc_transition.easing). A spring's overshoot is held at the end.
+            extra["progress"] = min(1.0, max(0.0, move.ease(running.settings.easing, progress)))
         if running.settings.kind == "move":
             canvas = next((c for c in self._collection.canvases if c.id == canvas_id), None)
             if canvas is not None:
@@ -2621,6 +2627,11 @@ class Engine:
         self._source_ms[source_id] = avg
         before = self._source_every.get(source_id, 1)
         every = min(4, max(1, math.ceil(avg / SOURCE_BUDGET_MS))) if avg > SOURCE_BUDGET_MS else 1
+        if getattr(source, "kind", "") in OWN_PACE_KINDS:
+            # A camera costs only when its next picture comes: a 30 fps FaceTime HD on a 60 fps canvas averaged
+            # 3.6-6.1 ms and flipped between every frame and every 2nd, which skipped and doubled its pictures
+            # (Mac build 36, row 214). Asking less often saves nothing it wouldn't skip by itself.
+            every = 1
         if every < before and avg > (every * SOURCE_BUDGET_MS) * BUDGET_MARGIN:
             every = before  # only back to drawing more often once well under: Instant replay at 5.1-5.2 ms
             # switched 6 times in 6 s in the 2026-11-17 heavy run

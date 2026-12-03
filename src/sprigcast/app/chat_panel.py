@@ -726,7 +726,7 @@ class ChatView(QTextBrowser):
             first = self.cursorForPosition(event.rect().topLeft()).block()  # skip what's scrolled away
             messages = self.messages if self.document().blockCount() == len(self.messages) else ()
             block, number = first, first.blockNumber()
-            plain, notice, mention = QColor(theme.RAISED), QColor(theme.SELECT_BG), QColor(theme.SELECT_BG)
+            plain, notice, mention = QColor(theme.RAISED), QColor(theme.SELECT_SOFT), QColor(theme.SELECT_SOFT)
             plain.setAlpha(200)
             dx = BUBBLE_INSET
             while block.isValid():
@@ -769,7 +769,7 @@ class ChatView(QTextBrowser):
             fmt.setLeftMargin(side)
             fmt.setRightMargin(side)
         if on:
-            fmt.setBackground(QColor(theme.SELECT_BG))
+            fmt.setBackground(QColor(theme.SELECT_SOFT))
         elif fmt.hasProperty(fmt.Property.BackgroundBrush):
             fmt.clearBackground()
         elif not changed:
@@ -1474,7 +1474,7 @@ class ChatPanel(QWidget):
         for text, style, slot in specs:
             button = QPushButton(tt(text))
             button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
-            button.setStyleSheet(style)
+            button.setStyleSheet(style + (theme.CANCEL_COLORS if text == "Cancel" else ""))  # (user 2026-12-03)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(slot)
             row.addWidget(button)
@@ -1644,7 +1644,7 @@ class ChatPanel(QWidget):
         row.insertStretch(row.count(), 1)
         row.takeAt(0)  # the button sits on the left
         layout.addLayout(row)
-        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE, self._use_hidden)))
+        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE + theme.SAVE_COLORS, self._use_hidden)))
         return page
 
     def _words_page(self) -> QWidget:
@@ -1659,7 +1659,7 @@ class ChatPanel(QWidget):
         self.hide_links_box = QCheckBox(tt("Hide lines with links"))
         self.hide_links_box.setStyleSheet(f"color: {theme.TEXT}")
         layout.addWidget(self.hide_links_box)
-        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE, self._use_words)))
+        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE + theme.SAVE_COLORS, self._use_words)))
         return page
 
     def ask_words(self) -> None:

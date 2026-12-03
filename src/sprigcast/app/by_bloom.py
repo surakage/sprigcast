@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -42,24 +42,121 @@ IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
 
 
 def section(title: str) -> tuple[QFrame, QVBoxLayout]:
-    """A titled card like the video settings' sections."""
-    frame = QFrame()
-    frame.setObjectName("bloomSection")
-    frame.setStyleSheet(f"#bloomSection {{ background: {theme.CARD}; border-radius: 16px; }}")
-    box = QVBoxLayout(frame)
-    box.setContentsMargins(18, 14, 18, 16)
-    box.setSpacing(12)
-    heading = QLabel(tr(title))
-    heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-    box.addWidget(heading)
-    return frame, box
+    """(V1 mockup 45) A titled section card with its edge, the bold title as every pop-up's."""
+    from sprigcast.app.card import section as card_section
+
+    return card_section(tt(title), 12)
 
 
 def name_label(text: str) -> QLabel:
-    label = QLabel(tr(text))
-    label.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+    label = QLabel(tt(text))
+    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
     label.setFixedWidth(LABEL_WIDTH)
     return label
+
+
+TITLE_TINTS = {"image": ("picture", "ACCENT"), "media": ("film", "#e8873a"), "browser": ("globe", "#3aa0d8"),
+               "chat": ("chat", "#a77bf3"), "gradient": ("stripes", "#f0609e"),
+               "pngtuber": ("face", "#f2b83a")}  # (mockup 49)
+
+
+def title_icon(kind: str) -> tuple[str, str]:
+    """(mockup 48) the small coloured mark after an Image, Video File or Browser pop-up's title."""
+    name, tint = TITLE_TINTS[kind]
+    return name, getattr(theme, tint) if tint.isupper() else tint
+
+
+def file_detail(path: str) -> str:
+    """'PNG · 1920×1080' for a picture, 'MP4' for a video: what the tile says under the file's name."""
+    import os
+
+    from PySide6.QtGui import QImageReader
+
+    ext = os.path.splitext(path)[1].lstrip(".").upper()
+    if not path:
+        return tr("No file yet")
+    if not os.path.exists(path):
+        return f"{ext} · {tr('Not found')}" if ext else tr("Not found")
+    size = QImageReader(path).size()
+    return f"{ext} · {size.width()}×{size.height()}" if size.isValid() else ext
+
+
+class FileTile(QFrame):
+    """(V1 mockup 48) The Default card's file: a small picture of it, its name, what it is, and Change. The path
+    is kept in `edit`, a hidden field, as the pop-ups always read it."""
+
+    def __init__(self, edit: QLineEdit, kind: str, choose: Callable[[], None], parent: QWidget | None = None):
+        super().__init__(parent)
+        self.edit, self.kind = edit, kind
+        edit.hide()
+        self.setObjectName("fileTile")
+        self.setStyleSheet(f"#fileTile {{ background: {theme.RAISED}; border-radius: 12px; }}")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 10, 10, 10)
+        row.setSpacing(12)
+        self.thumb = QLabel()
+        self.thumb.setFixedSize(72, 46)
+        row.addWidget(self.thumb)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        self.name = QLabel()
+        self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        self.detail = QLabel()
+        self.detail.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
+        words.addStretch(1)
+        words.addWidget(self.name)
+        words.addWidget(self.detail)
+        words.addStretch(1)
+        row.addLayout(words, 1)
+        self.change = QPushButton()
+        self.change.setStyleSheet(theme.button_style(12, "5px 12px"))
+        self.change.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.change.setAutoDefault(False)
+        self.change.clicked.connect(choose)
+        row.addWidget(self.change)
+        edit.textChanged.connect(lambda _t: self.refresh())
+        self.refresh()
+
+    def refresh(self) -> None:
+        import os
+
+        from PySide6.QtGui import QPixmap
+
+        path = self.edit.text().strip()
+        self.name.setText(os.path.basename(path) or tt("Choose a file"))
+        self.name.setToolTip(path)
+        self.detail.setText(file_detail(path))
+        self.change.setText(tt("Change") if path else tt("Choose…"))
+        ratio = self.devicePixelRatioF() or 1.0
+        w, h = self.thumb.width(), self.thumb.height()
+        pix = QPixmap(round(w * ratio), round(h * ratio))
+        pix.setDevicePixelRatio(ratio)
+        pix.fill(Qt.GlobalColor.transparent)
+        from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath
+
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        clip = QPainterPath()
+        clip.addRoundedRect(0, 0, w, h, 8, 8)
+        p.setClipPath(clip)
+        picture = QPixmap(path) if path and self.kind == "image" and os.path.exists(path) else QPixmap()
+        if not picture.isNull():
+            scaled = picture.scaled(round(w * ratio), round(h * ratio), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                    Qt.TransformationMode.SmoothTransformation)
+            scaled.setDevicePixelRatio(ratio)
+            p.drawPixmap(round((w - scaled.width() / ratio) / 2), round((h - scaled.height() / ratio) / 2), scaled)
+        else:  # no picture to show: the mockup's soft colour, the kind's mark on it
+            grad = QLinearGradient(0, 0, w, h)
+            start, end = (("#3e8a63", "#7fd3a4") if self.kind == "image" else ("#5b3f8f", "#f08a4b"))
+            grad.setColorAt(0, QColor(start))
+            grad.setColorAt(1, QColor(end))
+            p.fillRect(0, 0, w, h, grad)
+            from sprigcast.app import icons
+
+            icons.paint_icon(p, QRectF(w / 2 - 9, h / 2 - 9, 18, 18), "picture" if self.kind == "image" else "film",
+                             "#ffffff")
+        p.end()
+        self.thumb.setPixmap(pix)
 
 
 def swatch_style(colour: str) -> str:
@@ -87,32 +184,57 @@ class ByBloom(QFrame):
         self.blooms = dict(blooms)  # id -> name, in the garden's order
         self.order = [b for b, _ in blooms]
         self.file_filter = file_filter
-        self.setObjectName("bloomSection")
-        self.setStyleSheet(f"#bloomSection {{ background: {theme.CARD}; border-radius: 16px; }}")
+        from PySide6.QtCore import QSize
+
+        from sprigcast.app import icons
+        from sprigcast.app.card import SECTION_NAME, SECTION_STYLE, section_title
+
+        self.setObjectName(SECTION_NAME)  # (V1 mockup 45) a titled card with its edge, like the one above it
+        self.setStyleSheet(SECTION_STYLE)
         box = QVBoxLayout(self)
         box.setContentsMargins(18, 14, 18, 16)
         box.setSpacing(12)
-        heading = QLabel((tr("Color per bloom") if kind == "color" else tr("File per bloom")))
-        heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-        box.addWidget(heading)
-        line = QHBoxLayout()
-        line.setSpacing(14)
-        line.addWidget(name_label("Change by bloom"))
+        top = QHBoxLayout()
+        self.files = kind != "color"  # (mockup 48) a file's card: Per Bloom with its switch, + under the rows
+        top.addWidget(section_title(tt("Per bloom") if self.files else tt("Color per bloom")))
+        top.addStretch(1)
+        # The green Add tile in the title picks a bloom to change (it was a "+ Add bloom" button under the rows)
+        self.add = QPushButton()
+        self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        self.add.setIconSize(QSize(26, 26))
+        self.add.setFixedSize(30, 30)
+        self.add.setStyleSheet(theme.BARE_ICON_STYLE)
+        self.add.setToolTip(tt("Add bloom"))
+        self.add.setAccessibleName(tt("Add bloom"))
+        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add.clicked.connect(self._add_menu)
         self.on = Switch()
         self.on.setChecked(bool(settings.get(PER_BLOOM_ON)))
         self.on.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.on.setAccessibleName(tt("Change by bloom"))
         self.on.toggled.connect(self._show)
-        line.addWidget(self.on)
-        line.addStretch(1)
-        box.addLayout(line)
+        if self.files:
+            top.addWidget(self.on)
+            # the green Add tile under the rows adds the next bloom, its file still to choose (user 2026-12-03:
+            # the app's own Add, not a plain round +)
+            pass
+        else:
+            top.addWidget(self.add)
+        box.addLayout(top)
+        if not self.files:
+            line = QHBoxLayout()
+            line.setSpacing(14)
+            changes = name_label("Change by bloom")
+            changes.setFixedWidth(QLabel().fontMetrics().horizontalAdvance(changes.text()) + 24)
+            line.addWidget(changes)
+            line.addStretch(1)
+            line.addWidget(self.on)
+            box.addLayout(line)
         self.list = QVBoxLayout()
         self.list.setSpacing(8)
         box.addLayout(self.list)
-        self.add = QPushButton(tt("+ Add bloom"))
-        self.add.setStyleSheet(CHIP)
-        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add.clicked.connect(self._add_menu)
-        box.addWidget(self.add)
+        if self.files:
+            box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
         self.rows: dict[str, tuple[QWidget, Callable[[], str]]] = {}
         per = settings.get(PER_BLOOM) or {}
         for bloom in self.order:  # the garden's order, blooms since deleted left out
@@ -125,9 +247,17 @@ class ByBloom(QFrame):
         on = self.on.isChecked()
         for row, _ in self.rows.values():
             row.setVisible(on)
-        self.add.setVisible(on and len(self.rows) < len(self.order))
+        self.add.setEnabled(len(self.rows) < len(self.order))  # every bloom has its own already: nothing to add
+        if self.files:
+            self.add.setVisible(on)
 
     def _add_menu(self) -> None:
+        self.on.setChecked(True)  # adding a bloom turns Change by bloom on
+        if self.files:  # (mockup 48) the next bloom without its own file; its drop-down picks another
+            free = [b for b in self.order if b not in self.rows]
+            if free:
+                self._add_row(free[0], "")
+            return
         menu = QMenu(self)
         for bloom in self.order:
             if bloom not in self.rows:
@@ -140,6 +270,9 @@ class ByBloom(QFrame):
         line = QHBoxLayout(row)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(8)
+        if self.files:
+            self._file_row(row, line, bloom, value)
+            return
         line.addWidget(name_label(self.blooms.get(bloom, bloom)))
         line.addSpacing(6)  # lines up with the rows below (14 between a name and its setting)
         if self.kind == "color":
@@ -179,7 +312,7 @@ class ByBloom(QFrame):
             line.addWidget(button)
             read = lambda: path.text().strip()  # noqa: E731
             choose = choose_file
-        remove = theme.make_cross(QPushButton(), 30)
+        remove = theme.make_cross(QPushButton(), 26)
         remove.setCursor(Qt.CursorShape.PointingHandCursor)
         remove.setToolTip(tr("Use the main one here"))
         remove.clicked.connect(lambda: self._remove(bloom))
@@ -189,6 +322,71 @@ class ByBloom(QFrame):
         self._show()
         if pick:
             choose()
+
+    def _file_row(self, row: QWidget, line: QHBoxLayout, bloom: str, value: str) -> None:
+        """(mockup 48) [Bloom ▾] [📁 file.png] ×: the bloom's drop-down, its file as a chip, and × to drop it."""
+        from PySide6.QtCore import QSize
+
+        from sprigcast.app import icons
+        from sprigcast.app.card import combo
+
+        held = {"bloom": bloom, "path": value}
+        which = combo(8)
+        for b in self.order:
+            which.addItem(self.blooms[b], b)
+        which.setCurrentIndex(max(0, which.findData(bloom)))
+        which.setAccessibleName(tr("Bloom"))
+
+        def moved(_i: int) -> None:
+            new = which.currentData()
+            if new == held["bloom"]:
+                return
+            if new in self.rows:  # that bloom has its own row already: stay
+                which.blockSignals(True)
+                which.setCurrentIndex(which.findData(held["bloom"]))
+                which.blockSignals(False)
+                return
+            self.rows[new] = self.rows.pop(held["bloom"])
+            held["bloom"] = new
+
+        which.currentIndexChanged.connect(moved)
+        chip = QPushButton()
+        chip.setIconSize(QSize(14, 14))
+        chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        chip.setAutoDefault(False)
+
+        def show() -> None:
+            import os
+
+            path = held["path"]
+            chip.setText(os.path.basename(path) if path else tt("Choose a file…"))
+            chip.setToolTip(path)
+            ink = theme.WARN if path else theme.ACCENT
+            chip.setIcon(icons.icon("folder", ink, 14))
+            edge = f"1px solid {theme.EDGE}" if path else f"1px dashed {theme.ACCENT}"
+            chip.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; color: "
+                               f"{theme.TEXT_BRIGHT if path else theme.ACCENT}; border: {edge}; border-radius: 12px;"
+                               " padding: 6px 12px; font-weight: 700; text-align: left; }"
+                               f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}")
+
+        def choose_file() -> None:
+            picked, _ = QFileDialog.getOpenFileName(self, tr("Choose a file"), held["path"], tr(self.file_filter))
+            if picked:
+                held["path"] = picked
+                show()
+
+        chip.clicked.connect(choose_file)
+        show()
+        line.addWidget(which, 1)
+        line.addWidget(chip, 1)
+        remove = theme.make_cross(QPushButton(), 26)
+        remove.setCursor(Qt.CursorShape.PointingHandCursor)
+        remove.setToolTip(tr("Use the main one here"))
+        remove.clicked.connect(lambda: self._remove(held["bloom"]))
+        line.addWidget(remove)
+        self.list.addWidget(row)
+        self.rows[bloom] = (row, lambda: held["path"].strip())
+        self._show()
 
     def _remove(self, bloom: str) -> None:
         row, _ = self.rows.pop(bloom)
@@ -211,8 +409,10 @@ class PictureCard:
 
     def __new__(cls, kind: str, title: str, settings: dict[str, Any], blooms: list[tuple[str, str]],
                 parent: QWidget | None = None):
-        dialog = CardDialog(tr(title), parent, width=540)
-        main, box = section((tr("Color") if kind == "color" else tr("File")))
+        dialog = CardDialog(tr(title), parent, width=460)
+        # (V1 mockups 45, 48) the red × at the top right; an image's title has its little picture mark
+        dialog.add_close(*(title_icon("image") if kind == "image" else ()))
+        main, box = section((tr("Color") if kind == "color" else tr("Default")))
         row = QHBoxLayout()
         row.setSpacing(8)
         if kind == "color":
@@ -245,8 +445,9 @@ class PictureCard:
                     path.setCursorPosition(0)
 
             button.clicked.connect(choose)
+            button.hide()
             row.addWidget(path, 1)
-            row.addWidget(button)
+            row.addWidget(FileTile(path, "image", choose), 1)  # (mockup 48) the file as a tile with Change
             read = lambda: {"path": path.text().strip()}  # noqa: E731
         box.addLayout(row)
         dialog.body.addWidget(main)

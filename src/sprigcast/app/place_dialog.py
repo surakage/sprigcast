@@ -7,7 +7,7 @@ Connection (and Twitch's Enhanced Broadcasting) on the left, Picture on the righ
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
@@ -80,18 +80,10 @@ class PlaceDialog(CardDialog):
         page.enabled_label.setText(tt("Active"))  # (v1-plan: the pop-up's Go live here is "Active")
         page.enabled_label.setWordWrap(False)
         hero.addStretch(1)
-        close = theme.make_cross(QPushButton(), 32)
+        close = theme.make_cross(QPushButton(), 32, red=True)
         close.setToolTip(tt("Close"))
         close.setAccessibleName(tt("Close"))
         close.clicked.connect(self.reject)
-        # Same icon scheme in both modes (mockup): the round × keeps Dark's raised disc and white cross in Light.
-        close.setStyleSheet(
-            "QPushButton { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #43554b, stop:0.5 #334139,"
-            " stop:1 #2a3530); border: 1px solid #1b2420; border-radius: 15px; padding: 0;"
-            " min-height: 30px; max-height: 30px; min-width: 30px; max-width: 30px; }"
-            "QPushButton:hover { background: #43554b; }")
-        close.setIcon(icons.icon("close", "#eef5f0", 14))
-        close.setIconSize(QSize(13, 13))
         hero.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
 
         # Two columns: Connection and Enhanced Broadcasting | Picture
@@ -117,7 +109,7 @@ class PlaceDialog(CardDialog):
         page.remove_button.clicked.connect(self._remove)
         self.save_button = QPushButton(tt("Save"))
         self.save_button.setStyleSheet(PRIMARY_PILL + "QPushButton { font-size: 15px; font-weight: 800;"
-                                       " padding: 9px 30px; border-radius: 19px; }")  # the mockup's big Save
+                                       " padding: 9px 30px; border-radius: 19px; }" + theme.SAVE_COLORS)  # the mockup's big Save
         self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_button.setDefault(True)
         self.save_button.clicked.connect(self._save)
@@ -145,7 +137,8 @@ class PlaceDialog(CardDialog):
             layout.setHorizontalSpacing(12)
             layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for label in form.findChildren(QLabel, "streamLabel"):
-            label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 500; background: transparent;")  # (mockup)
+            # (user 2026-12-02: darker in Light) the full text colour, a little bolder
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
             label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             label.setFixedWidth(LABEL_W)
             label.setWordWrap(label.sizeHint().width() > LABEL_W)
@@ -172,6 +165,23 @@ class PlaceDialog(CardDialog):
                 box.setStretch(i, 0)
             box.addStretch(1)
         page.extra_canvas.setFixedWidth(EXTRA_W)  # as long as the mockup's, not across the card
+        # Size, frame rate and bitrate just as wide as what they hold, a small gap before the chevron (user
+        # 2026-12-02: "60 fps is taking up too much space").
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        heavy = QFont(page.size.font())
+        heavy.setWeight(QFont.Weight.Bold)  # (measured a little heavy: the field's own weight never clips)
+        bold = QFontMetrics(heavy)
+        for combo in (page.size, page.fps):
+            texts = [combo.itemText(i) for i in range(combo.count())] + [combo.currentText(), "1920×1080"
+                     if combo is page.size else "60 fps"]
+            widest = max(bold.horizontalAdvance(t) for t in texts)
+            combo.setMinimumWidth(0)
+            combo.setFixedWidth(widest + 70)  # its padding, the chevron and a small gap
+        for spin in (page.bitrate, page.enhanced_kbps):
+            spin.setFixedWidth(bold.horizontalAdvance("50,000 kbps") + 34)
+        # The words in the fields and the canvas switch: the full text colour too
+        self.setStyleSheet(self.styleSheet() + f"QLineEdit, QComboBox, QAbstractSpinBox {{ color: {theme.TEXT_BRIGHT}; }}")
         for card in (page._connection, page.enhanced_box, page.video_box):  # titles as the mockup: 17 px, heavy
             head = card.layout().itemAt(0).layout()
             for i in range(head.count() if head is not None else 0):
@@ -181,10 +191,7 @@ class PlaceDialog(CardDialog):
                     font.setPixelSize(17)
                     font.setWeight(font.Weight.ExtraBold)
                     title.setFont(font)
-        # Remove as the mockup draws it: red words in a red edge, no fill.
-        page.remove_button.setStyleSheet(theme.button_style(12, "4px 12px") + (
-            f"QPushButton {{ background: transparent; color: {theme.BAD}; border-color: {theme.BAD}; }}"
-            f"QPushButton:hover {{ background: {theme.RAISED}; }}"))
+        page.remove_button.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove pops, a red pill)
         # The heading's words, as the mockup: bright and bold, the name a little smaller.
         for label in (page.enabled_label, page.bandwidth_label):
             label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; font-size: 14px; background: transparent;")

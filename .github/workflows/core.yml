@@ -19,7 +19,8 @@ on:
             "tests/test_native_drawn.py", "src/sprigcast/store/now_playing.py", "tests/test_native_now_playing.py",
             "src/sprigcast/store/pngtuber.py", "tests/test_native_pngtuber.py",
             "src/sprigcast/sources/capture.py", "tests/test_native_screen_capture.py",
-            "src/sprigcast/sources/camera.py", "tests/test_native_camera.py",
+            "src/sprigcast/sources/camera.py", "tests/test_native_camera.py", "tests/test_native_camera_reader.py",
+            "native/camera/**",
             "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py",
             "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**"]
   pull_request:
@@ -36,7 +37,8 @@ on:
             "tests/test_native_drawn.py", "src/sprigcast/store/now_playing.py", "tests/test_native_now_playing.py",
             "src/sprigcast/store/pngtuber.py", "tests/test_native_pngtuber.py",
             "src/sprigcast/sources/capture.py", "tests/test_native_screen_capture.py",
-            "src/sprigcast/sources/camera.py", "tests/test_native_camera.py",
+            "src/sprigcast/sources/camera.py", "tests/test_native_camera.py", "tests/test_native_camera_reader.py",
+            "native/camera/**",
             "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py",
             "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**"]
 
@@ -88,6 +90,21 @@ jobs:
           uv run --frozen pytest -q tests/test_native_media.py tests/test_native_writer.py tests/test_native_mixer.py tests/test_native_mixer_parity.py tests/test_native_filters.py tests/test_native_capture.py tests/test_native_playback.py tests/test_native_visualizer.py tests/test_native_camera.py -rs 2>&1 | Tee-Object -FilePath media.txt
           if ($LASTEXITCODE -ne 0) { throw "media checks failed" }
           if (Select-String -Path media.txt -Pattern "isn't built|no g\+\+" -Quiet) { throw "media checks were skipped though the DLL is built" }
+      - name: Cameras read by SprigCast's own reader (SprigCast Camera registered as a DirectShow camera)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          cmake -S native/camera -B build/camera -A x64
+          cmake --build build/camera --config Release
+          $dll = (Resolve-Path "build/camera/Release/sprigcast_camera.dll").Path
+          $p = Start-Process regsvr32 -ArgumentList "/s", "`"$dll`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "regsvr32 failed: $($p.ExitCode)" }
+          $env:SPRIGCAST_CORE_DLL = (Resolve-Path "build/core/Release/sprigcore.dll").Path
+          $env:PYTHONPATH = "src"
+          $env:SPRIGCAST_DSHOW_CAMERA = "1"
+          uv run --frozen pytest -q -s tests/test_native_camera_reader.py -rs 2>&1 | Tee-Object -FilePath camreader.txt
+          if ($LASTEXITCODE -ne 0) { throw "camera reader checks failed" }
+          if (Select-String -Path camreader.txt -Pattern "skipped" -Quiet) { throw "camera reader checks were skipped" }
       - name: Engine checks under AddressSanitizer
         shell: pwsh
         run: |

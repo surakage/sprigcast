@@ -250,7 +250,8 @@ class Swatch(QPushButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         area = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         path = QPainterPath()
-        path.addRoundedRect(area, area.height() / 2, area.height() / 2)
+        corner = 8 if self.was is not None else area.height() / 2  # (mockup 45) the before | now block is squarer
+        path.addRoundedRect(area, corner, corner)
         p.setClipPath(path)
         halves = [(self.was, QRectF(area.left(), area.top(), area.width() / 2, area.height())),
                   (self.color, QRectF(area.center().x(), area.top(), area.width() / 2, area.height()))] \
@@ -287,25 +288,28 @@ class ColorPicker(CardDialog):
         self.s, self.v, self.a = start.hsvSaturationF(), start.valueF(), start.alphaF()
         self._typing = False
 
-        box = self.section(spacing=12)
+        self.add_close()  # (V1 mockup 45) the red ×; the picker sits on the card itself, the bars without names
+        box = QVBoxLayout()
+        box.setSpacing(14)
+        self.body.addLayout(box)
         self.square = Square()
         self.square.moved.connect(self._square_moved)
         box.addWidget(self.square)
         self.hue_bar = Bar("Hue", True)
         self.hue_bar.moved.connect(self._hue_moved)
-        box.addLayout(self._named("Hue", self.hue_bar))
+        box.addWidget(self.hue_bar)
         self.opacity_bar = Bar("Opacity", False)
         self.opacity_bar.moved.connect(self._opacity_moved)
         self.opacity_note = QLabel()
         self.opacity_note.setFixedWidth(44)
         self.opacity_note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.opacity_note.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.opacity_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         if alpha:
-            box.addLayout(self._named("Opacity", self.opacity_bar, self.opacity_note))
+            box.addWidget(self.opacity_bar)
 
         row = QHBoxLayout()
         row.setSpacing(12)
-        self.now = Swatch(start, 34, was=start)
+        self.now = Swatch(start, 34, was=start, width=92)
         self.now.setToolTip(tr("Before and now. Click to go back to the color before."))
         self.now.clicked.connect(lambda: self._show(self._was))
         row.addWidget(self.now)
@@ -316,9 +320,13 @@ class ColorPicker(CardDialog):
         self.hex.setAccessibleName(tr("Color code"))
         self.hex.textEdited.connect(self._typed)
         row.addWidget(self.hex, 1)
+        if alpha:
+            row.addWidget(self.opacity_note)  # how see-through, after the code (mockup 45)
         box.addLayout(row)
 
-        picks = self.section(spacing=10)
+        picks = QVBoxLayout()
+        picks.setSpacing(12)
+        self.body.addLayout(picks)
         picks.addLayout(self._swatch_row("Brand", BRAND))
         self.recent_row = self._swatch_row("Recent", recent())
         picks.addLayout(self.recent_row)

@@ -17,6 +17,8 @@ The header's Garden check pill opens it. The main window hands it a snapshot (a 
 
 from __future__ import annotations
 
+import html
+
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -81,7 +83,7 @@ def _tile(label: str, parent: QWidget | None = None) -> tuple[QFrame, QLabel]:
     box.setContentsMargins(14, 10, 14, 12)
     box.setSpacing(2)
     tile.setMinimumHeight(62)  # never squashed to a bar when the pop-up is short
-    small = QLabel(tr(label), tile)
+    small = QLabel(tt(label), tile)
     small.setObjectName("tileName")
     big = QLabel("–", tile)
     big.setObjectName("tileValue")
@@ -92,7 +94,7 @@ def _tile(label: str, parent: QWidget | None = None) -> tuple[QFrame, QLabel]:
 
 
 def _section(text: str, parent: QWidget | None = None) -> QLabel:
-    label = QLabel(tr(text), parent)
+    label = QLabel(tt(text), parent)
     label.setObjectName("gardenSection")  # styled by the page (ROW_STYLE)
     return label
 
@@ -116,12 +118,11 @@ def _restyle(widget: QWidget, name: str, value: str) -> None:
     style.polish(widget)
 
 
-CHIP_OK = (f"color: {theme.ACCENT}; background: {theme.SELECT_BG}; border-radius: 13px; padding: 0 12px;"
-           " font-weight: 600;")
-CHIP_QUIET = (f"color: {theme.MUTED}; background: {theme.RAISED}; border-radius: 13px; padding: 0 12px;"
-              " font-weight: 600;")
-CHIP_WARN = (f"color: {theme.WARN}; background: {theme.RAISED}; border-radius: 13px; padding: 0 12px;"
-             " font-weight: 600;")
+# (V1) Every check is the same quiet pill; the dot before its words says how it went.
+CHIP_OK = CHIP_QUIET = CHIP_WARN = (
+    f"color: {theme.TEXT}; background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
+    " border-radius: 14px; padding: 0 12px; font-weight: 600;")
+CHIP_DOTS = {"ok": theme.ACCENT, "warn": theme.WARN, "quiet": theme.MUTED}
 
 
 class GardenCheckPage(QWidget):
@@ -151,7 +152,7 @@ class GardenCheckPage(QWidget):
         head = QHBoxLayout()
         head.setSpacing(14)
         self.sloth = ArtPicture("happy", 64, height=64, parent=self)
-        head.addWidget(self.sloth)
+        self.sloth.hide()  # (V1 mockup: the title alone; the picture is kept for the level it shows elsewhere)
         words = QVBoxLayout()
         words.setSpacing(2)
         title = QLabel(tt("Garden check"), self)
@@ -165,7 +166,7 @@ class GardenCheckPage(QWidget):
         head.addLayout(words, 1)
 
         # The same × as every other pop-up (transitions_panel.cross_button), made as the page's child (see _tile).
-        self.close_button = theme.make_cross(QPushButton(self), 30)
+        self.close_button = theme.make_cross(QPushButton(self), 30, red=True)
         self.close_button.setToolTip(tr("Close"))
         self.close_button.setAccessibleName(tr("Close"))
         head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
@@ -213,17 +214,17 @@ class GardenCheckPage(QWidget):
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
         self.history = QPushButton(tt("Last streams"), self)
-        self.history.setStyleSheet(theme.LINK_STYLE)
+        self.history.setStyleSheet(theme.PILL_STYLE)
         self.history.setCursor(Qt.CursorShape.PointingHandCursor)
         self.history.setToolTip(tr("Dropped frames, reconnects, peak memory and hitches from your last few streams"))
         self.history.clicked.connect(lambda: self.show_view("health" if self.stack.currentIndex() == 0 else "now"))
         buttons.addWidget(self.history)
-        buttons.addStretch(1)
         self.again = QPushButton(tt("Check again"), self)
         self.again.setStyleSheet(theme.PILL_STYLE)
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.again.clicked.connect(self.refresh)
         buttons.addWidget(self.again)
+        buttons.addStretch(1)
         self.done = QPushButton(tt("Done"), self)
         self.done.setStyleSheet(theme.PRIMARY_STYLE)
         self.done.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -249,7 +250,7 @@ class GardenCheckPage(QWidget):
         self.stack.setCurrentWidget(self.page if view == "health" else self.stack.widget(0))
         if view != "health" and not self._filled and fill:
             self.refresh()
-        self.history.setText((tr("Back to now") if view == "health" else tr("Last streams")))
+        self.history.setText((tt("Back to now") if view == "health" else tt("Last streams")))
         if view == "health":
             self._fit_health()
 
@@ -270,6 +271,7 @@ class GardenCheckPage(QWidget):
         if getattr(self, "_level", None) != level:  # once a second: restyle only when the mood changes
             self._level = level
             self.mood.setText(tr(line))
+            self.mood.setVisible(level != "good")  # (V1: all well says nothing; a bump or trouble still says so)
             _restyle(self.mood, "level", level)  # coloured by the page's style (ROW_STYLE)
             self.sloth.set_art(picture)
 
@@ -345,9 +347,13 @@ class GardenCheckPage(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
         for label, ok, tip in s.checks:
-            chip = QLabel(("✓  " if ok else "!  " if ok is False else "–  ") + label, self._checked)
+            state = "ok" if ok else "warn" if ok is False else "quiet"
+            chip = QLabel(self._checked)
+            chip.setTextFormat(Qt.TextFormat.RichText)
+            chip.setText(f'<span style="color:{CHIP_DOTS[state]}">●</span>&nbsp;&nbsp;{html.escape(tr(label))}')
+            chip.setAccessibleName(tr(label))
             chip.setObjectName("checkChip")  # styled by the page (ROW_STYLE), not a style sheet of its own
-            chip.setProperty("state", "ok" if ok else "warn" if ok is False else "quiet")
+            chip.setProperty("state", state)
             chip.setToolTip(tr(tip))
             self.checks.addWidget(chip)
         self._make_copies()
@@ -503,9 +509,16 @@ class GardenCheckPage(QWidget):
         dot = QLabel("●", row)
         dot.setObjectName("healthDot")
         dot.setProperty("level", level)
+        from sprigcast.app import platform_logos
+
+        service = name.strip().lower()
+        if platform_logos.has_logo(service):  # (V1) a place wears its official logo; its state is the word at the end
+            dot.setText("")
+            dot.setPixmap(platform_logos.mark(service, 18))
         title = Elided(name, row)
         title.setObjectName("healthTitle")
-        title.setFixedWidth(110)
+        # (V1) as wide as its words, so its canvas follows right after; a long name ends in "…"
+        title.setFixedWidth(min(170, max(60, title.fontMetrics().horizontalAdvance(name) + 14)))
         # Fixed, not Elided's usual Ignored: a layout gives an Ignored label no room at all, which drew the
         # name over its detail.
         title.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
@@ -541,11 +554,12 @@ class GardenCheckPage(QWidget):
             _restyle(state, "level", level)
 
 
-TONES = {"bright": theme.TEXT_BRIGHT, "warn": theme.WARN, "muted": theme.MUTED, "live": theme.LIVE_TEXT}
+# (V1: "Off" and "Not live" read as plainly as the numbers; nothing on a tile looks faded)
+TONES = {"bright": theme.TEXT_BRIGHT, "warn": theme.WARN, "muted": theme.TEXT_BRIGHT, "live": theme.LIVE_TEXT}
 ROW_STYLE = (
-    f"#gardenTile {{ background: {theme.RAISED}; border-radius: 14px; }}"
-    f"#tileName {{ color: {theme.MUTED}; font-size: 12px; background: transparent; }}"
-    "#tileValue { font-size: 18px; font-weight: 700; background: transparent; }"
+    f"#gardenTile {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 14px; }}"
+    f"#tileName {{ color: {theme.MUTED}; font-size: 12px; font-weight: 600; background: transparent; }}"
+    "#tileValue { font-size: 20px; font-weight: 800; background: transparent; }"
     + "".join(f'#tileValue[tone="{tone}"] {{ color: {colour}; }}' for tone, colour in TONES.items())
     + f"#gardenCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 16px; }}"
     + f"#gardenSection {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 700; background: transparent; }}"
@@ -557,10 +571,10 @@ ROW_STYLE = (
     "#healthDot { background: transparent; font-size: 10px; }"
     f"#healthTitle {{ color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent; }}"
     f"#healthInfo {{ color: {theme.MUTED}; background: transparent; }}"
-    "#healthState { font-weight: 600; background: transparent; }"
+    "#healthState { font-weight: 800; background: transparent; }"
     + "".join(f'#healthDot[level="{lv}"], #healthState[level="{lv}"] {{ color: {colour}; }}'
               for lv, colour in LEVEL_COLOURS.items())
-    + "#checkChip { min-height: 26px; max-height: 26px; }"
+    + "#checkChip { min-height: 28px; max-height: 28px; }"
     + "".join(f'#checkChip[state="{state}"] {{ {style} }}'
               for state, style in (("ok", CHIP_OK), ("warn", CHIP_WARN), ("quiet", CHIP_QUIET)))
 )

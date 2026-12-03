@@ -249,12 +249,18 @@ def test_a_press_waits_for_the_release_so_a_drag_never_opens_the_row(tmp_path, m
                 stack += [item.child(i) for i in range(item.childCount())]
             raise AssertionError(scene_id)
 
+        from sprigcast.app.library import PART_ROOT
+
+        w.library.set_tab(PART_ROOT)  # (V1: sprigs show on their own tab)
+        QApplication.processEvents()
         QTest.mousePress(tree.viewport(), Qt.MouseButton.LeftButton, pos=row("p1"))
         assert w.selected_scene_id == "h2"  # held: could still be a drag
         QTest.mouseRelease(tree.viewport(), Qt.MouseButton.LeftButton, pos=row("p1"))
         assert w.selected_scene_id == "p1"  # a click: open it
 
         w._pick_bloom("h2")
+        w.library.set_tab(PART_ROOT)
+        QApplication.processEvents()
         QTest.mousePress(tree.viewport(), Qt.MouseButton.LeftButton, pos=row("p2"))
         assert w.selected_scene_id == "h2"
         tree.holding = False  # what startDrag does once the drop is over

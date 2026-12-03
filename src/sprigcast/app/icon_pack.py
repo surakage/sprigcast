@@ -50,6 +50,16 @@ PATHS = {
     'clock': '<circle T_ cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
     'ban': '<circle T_ cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>',
     'block': '<circle T_ cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6 1.4 0 2.6.4 3.6 1.2M15.5 15.5l5 5M20.5 15.5l-5 5"/>',
+    # Menus (mockups/v1.html, screen "Menu"): the line icons beside each entry
+    'wrench': '<path T_ d="M14.8 3.6a4.6 4.6 0 0 0-4.1 6.3l-6.3 6.3a1.9 1.9 0 0 0 2.7 2.7l6.3-6.3a4.6 4.6 0 0 0 6.3-4.1l-2.9 2.9-2.7-.8-.8-2.7z"/>',
+    'info': '<circle T_ cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle S_ cx="12" cy="7.9" r="1.1"/>',
+    'out': '<path d="M12 14.5V4M7.5 8.5L12 4l4.5 4.5"/><path T_ d="M4 13.5v5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-5"/>',
+    'in': '<path d="M12 4v10.5M7.5 10L12 14.5l4.5-4.5"/><path T_ d="M4 13.5v5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-5"/>',
+    'power': '<path d="M12 3.5v8"/><path d="M7 6.5a7.2 7.2 0 1 0 10 0"/>',
+    'undo': '<path d="M8.5 5.5L4 10l4.5 4.5"/><path d="M4.5 10H15a5 5 0 0 1 0 10h-3"/>',
+    'redo': '<path d="M15.5 5.5L20 10l-4.5 4.5"/><path d="M19.5 10H9a5 5 0 0 0 0 10h3"/>',
+    'refresh': '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 4.2v4.6h-4.6"/>',
+    'flag': '<path T_ d="M5.5 4.5h12l-2.2 4.2 2.2 4.3h-12z"/><path d="M5.5 4.5V21"/>',
 }
 
 # The tile colours (top, bottom, edge and lines), as in the mockups.
@@ -71,7 +81,9 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "chat": "violet", "hotkey": "slate", "palette": "violet", "mixer": "orange", "monitor": "blue",
         "plug": "teal", "home": "green", "filters": "violet", "shapes": "blue", "eye": "teal", "fade": "blue",
         "health": "green", "lock": "amber", "folder": "amber", "trash": "slate", "pin": "orange",
-        "grip": "slate", "reply": "blue", "hide": "slate", "copy": "slate", "clock": "amber", "ban": "rose", "block": "rose"}
+        "grip": "slate", "reply": "blue", "hide": "slate", "copy": "slate", "clock": "amber", "ban": "rose", "block": "rose",
+        "wrench": "violet", "info": "blue", "out": "slate", "in": "slate", "power": "slate", "undo": "slate",
+        "redo": "slate", "refresh": "slate", "flag": "rose"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",

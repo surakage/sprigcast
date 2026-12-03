@@ -64,6 +64,9 @@ class Preview:
         self.before = np.zeros(KEEP, np.float32)  # mono, newest last
         self.after = np.zeros(KEEP, np.float32)
         self.levels = (FLOOR_DB, FLOOR_DB, FLOOR_DB, FLOOR_DB)  # newest block: before peak, after peak, before rms, after rms
+        # {filter id: the peak (dB) going into that filter}: a filter further down the list hears what the ones
+        # above it made, not the sound as it comes in (user 2026-12-03: the curve's dot must be accurate)
+        self.into: dict[str, float] = {}
         self.blocks = 0
 
     # The window's side -------------------------------------------------------------------------------
@@ -98,6 +101,12 @@ class Preview:
         with self._lock:
             return self.before.copy(), self.after.copy(), self.levels
 
+    def level_into(self, filter_id: str) -> float:
+        """How loud the sound is as it reaches this filter (peak dB): the sound as it comes in when the filter is
+        first, or off."""
+        with self._lock:
+            return self.into.get(str(filter_id), self.levels[0])
+
     # The worker --------------------------------------------------------------------------------------
 
     def _block(self, block: np.ndarray) -> None:  # the mixer's thread: copy and go
@@ -125,8 +134,12 @@ class Preview:
                 break
             with self._lock:
                 chain = self._chain
+            into: dict[str, float] = {}
             try:
-                after = chain.process(block) if chain.processors else block
+                after = block
+                for proc in chain.processors:  # as chain.process does, noting what reaches each filter
+                    into[str(getattr(proc, "filter_id", ""))] = peak_db(after)
+                    after = proc.process(after)
             except Exception:  # noqa: BLE001 - a draft that fails is heard as it comes in
                 log.exception("filter preview: the draft filters failed")
                 after = block
@@ -136,6 +149,7 @@ class Preview:
                 self.before = np.concatenate((self.before[len(block):], block.mean(axis=1)))
                 self.after = np.concatenate((self.after[len(after):], after.mean(axis=1)))
                 self.levels = levels
+                self.into = into
                 self.blocks += 1
             monitor = self._monitor
             if monitor is not None:

@@ -22,13 +22,9 @@ HOW_TO_MAC = ("iPhone or iPad: plug it in, unlock it and tap Trust. Android: tur
 
 
 def _row(label: str, widget: QWidget) -> QHBoxLayout:
-    row = QHBoxLayout()
-    row.setContentsMargins(2, 0, 2, 0)
-    text = QLabel(tr(label))
-    text.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
-    row.addWidget(text, 1)
-    row.addWidget(widget)
-    return row
+    from sprigcast.app.game_dialog import _row as row  # one look for every leaf pop-up's rows
+
+    return row(label, widget)
 
 
 class AdbDownloadCard(CardDialog):
@@ -124,6 +120,11 @@ def download_adb(progress=None, cancelled=lambda: False) -> str:
 class AndroidScreenDialog(CardDialog):
     def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, lister=None, grab=None):
         super().__init__(tr("Phone Screen"), parent, width=460)
+        self.add_close()
+        from sprigcast.app.icons import icon
+        from sprigcast.app.pick_rows import ComboRows, ComboSegments
+
+        self._phone_icon = icon("phone", theme.TEXT, 16)
         self.settings_in = {**android_screen.DEFAULTS, **settings}
         self._lister = lister or android_screen.list_phones
         self._found: list | None = None
@@ -131,8 +132,14 @@ class AndroidScreenDialog(CardDialog):
 
         phone = self.section(tt("Phone"))
         self.phone = combo(14)
-        self.phone.setFixedWidth(230)
-        phone.addLayout(_row(tr("Phone"), self.phone))
+        self.phone.setAccessibleName(tr("Phone"))
+        phone.addWidget(self.phone)
+        # (mockup 47) each phone as a tile (its name, and USB under it), Look Again beside them
+        tiles = QHBoxLayout()
+        tiles.setSpacing(10)
+        self.phone_rows = ComboRows(self.phone, lambda i: (self.phone.itemText(i), tr("USB")))
+        self.phone_rows.setMinimumWidth(210)  # a phone's whole name ("Galaxy S25 Ultra")
+        tiles.addWidget(self.phone_rows, 3)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 4px;")
@@ -144,21 +151,27 @@ class AndroidScreenDialog(CardDialog):
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.again.setAutoDefault(False)
         self.again.clicked.connect(self.look)
-        phone.addWidget(self.again, 0, Qt.AlignmentFlag.AlignLeft)
+        self.again.setStyleSheet(theme.button_style(12, "5px 12px"))
+        tiles.addWidget(self.again, 0, Qt.AlignmentFlag.AlignVCenter)
+        tiles.addStretch(1)
+        phone.addLayout(tiles)
 
         picture = self.section(tt("Picture"))
         self.size = combo(8)
         for name, longest in android_screen.SIZES:
             self.size.addItem(name, longest)
         self.size.setCurrentIndex(max(0, self.size.findData(int(self.settings_in.get("longest") or 1280))))
-        self.size.setFixedWidth(150)
-        picture.addLayout(_row(tr("Size"), tr(self.size)))
+        self.size.hide()
+        picture.addLayout(_row(tr("Size"), ComboSegments(self.size, lambda i: self.size.itemText(i).upper())))
         self.bitrate = combo(8)
         for kbps, name in BITRATES:
             self.bitrate.addItem(name, kbps)
         self.bitrate.setCurrentIndex(max(0, self.bitrate.findData(int(self.settings_in.get("bitrate_kbps") or 8000))))
-        self.bitrate.setFixedWidth(150)
-        picture.addLayout(_row(tr("Quality"), tr(self.bitrate)))
+        self.bitrate.hide()
+        # (mockup 47) 4 | 8 | 12 | 16 Mbps: the unit once, on the last
+        picture.addLayout(_row(tr("Quality"), ComboSegments(
+            self.bitrate, lambda i: self.bitrate.itemText(i) if i == self.bitrate.count() - 1
+            else self.bitrate.itemText(i).split()[0])))
 
         from sprigcast.app.live_stage import Switch
 
@@ -192,6 +205,7 @@ class AndroidScreenDialog(CardDialog):
     def look(self) -> None:
         """Ask adb which phones are plugged in, off the window's thread."""
         self.status.setText(tr("Looking for phones…"))
+        self.status.setVisible(True)
         self.again.setEnabled(False)
         self._found = None
         ours = self._lister is android_screen.list_phones
@@ -221,10 +235,13 @@ class AndroidScreenDialog(CardDialog):
             return
         ready = [p for p in found if p["state"] == "device"]
         for p in ready:
-            self.phone.addItem(p["model"] or p["serial"], p["serial"])
+            self.phone.addItem(self._phone_icon, p["model"] or p["serial"], p["serial"])
         want = str(self.settings_in.get("serial") or "")
         if want and self.phone.findData(want) >= 0:
             self.phone.setCurrentIndex(self.phone.findData(want))
+        # the how-to and the status line only while there's no phone to pick (mockup 47 shows neither)
+        self.status.setVisible(not ready)
+        self.note.setVisible(not ready)
         if ready:
             self.status.setText(tr("{value} phone{value2} ready", value=len(ready), value2='s' if len(ready) > 1 else ''))
         elif any(p["state"] == "unauthorized" for p in found):

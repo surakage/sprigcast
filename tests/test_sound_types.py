@@ -73,71 +73,98 @@ def test_use_types_and_a_missing_type():
     assert not use_types([])  # a garden with none keeps what's shown
 
 
-def _dialog(editing=None):
+def _dialog(editing=None, add=False):
     from PySide6.QtWidgets import QApplication
 
     from sprigcast.app.sound_type_dialog import SoundTypeDialog
 
     QApplication.instance() or QApplication([])
     sounds = [("desk", "Desktop", "Game"), ("game", "Game", "Game"), ("mic", "Mic", "Voice")]
-    return SoundTypeDialog([dict(t) for t in SOUND_TYPES], sounds, editing)
+    return SoundTypeDialog([dict(t) for t in SOUND_TYPES], sounds, editing, add=add)
 
 
-def test_new_type_takes_the_ticked_sounds():
-    d = _dialog()
-    assert not d.ok.isEnabled()  # no name yet
-    d.name.setText("game")
-    assert not d.ok.isEnabled()  # a type has that name
-    d.name.setText("  Background  ")
-    assert d.ok.isEnabled()
-    d.ticks["desk"].setChecked(True)
+def test_types_add_a_type_and_pick_its_sounds():
+    d = _dialog(add=True)
+    assert d.editing == "" and not d.editor.save.isEnabled()  # no name yet
+    d.editor.name.setText("game")
+    assert not d.editor.save.isEnabled()  # a type has that name
+    d.editor.name.setText("  Background  ")
+    assert d.editor.save.isEnabled()
+    d.save_edit()
+    assert d.current == "Background" and d.editing is None
+    d.ticks["desk"].click()
+    assert d.picked.text() == "1 picked"
     types, moves = d.result_types()
     assert types[-1] == {"name": "Background", "color": "brown"}  # the one color no type has yet
     assert moves == {"desk": "Background"}
 
 
-def test_edit_renames_and_unticked_sounds_leave():
+def test_types_rename_in_place_and_take_a_sound_out():
     d = _dialog("Game")
     assert d.ticks["desk"].isChecked() and d.ticks["game"].isChecked() and not d.ticks["mic"].isChecked()
-    d.name.setText("Games")
-    d.ticks["desk"].setChecked(False)
+    assert d.rows["Game"].pencil.isVisibleTo(d) and not d.rows["Voice"].pencil.isVisibleTo(d)
+    d.start_edit("Game")
+    assert "Game" not in d.rows  # the row turned into the name and color box
+    d.editor.name.setText("Games")
+    d.save_edit()
+    d.ticks["desk"].click()
     types, moves = d.result_types()
     assert [t["name"] for t in types] == ["Browser", "Games", "Music", "Other", "SFX", "TTS", "Voice"]
     assert moves == {"game": "Games", "desk": "Other"}
+    assert d.renamed == {"Game": "Games"}
 
 
-def test_remove_type_moves_its_sounds_to_the_last():
+def test_types_remove_moves_its_sounds_back():
     d = _dialog("Game")
-    d._remove()
+    assert d.remove.text() == "Remove Game"
+    d.remove.click()
     types, moves = d.result_types()
     assert "Game" not in [t["name"] for t in types]
     assert moves == {"desk": "Other", "game": "Other"}
+    assert d.current == "Browser"
 
 
-def test_type_pill_lists_types_and_new_type(window):
+def test_type_pill_lists_types_and_types(window):
+    from PySide6.QtWidgets import QApplication
+
     w = window
     strips = w.sound_strips
     texts = [a.text() for a in strips.kind_menu.actions() if not a.isSeparator()]
-    assert texts == ["All Types", "Browser (0)", "Game (2)", "Music (0)", "Other (0)", "SFX (0)",
-                     "TTS (0)", "Voice (1)", "New Type…"]
+    # (V1 mockup 40) each type's count sits at the right of its row
+    assert texts == ["All Types", "Browser\t0", "Game\t2", "Music\t0", "Other\t0", "SFX\t0",
+                     "TTS\t0", "Voice\t1", "Types…"]
     strips.kind_actions["Game"].trigger()
     assert sorted(sid for sid, s in strips.strips.items() if s.isVisibleTo(strips)) == ["desk", "game"]
-    assert "Edit Game…" in [a.text() for a in strips.kind_menu.actions()]
+    opened = []
+    strips.on_types = opened.append
+    next(a for a in strips.kind_menu.actions() if a.text() == "Types…").trigger()
+    QApplication.processEvents()
+    assert opened == ["Game"]  # Types opens on the type shown
 
 
-def test_new_type_from_a_sound_menu_and_rename(window, monkeypatch):
+def test_types_from_a_sound_menu_and_rename(window, monkeypatch):
     from PySide6.QtWidgets import QMenu
 
     from sprigcast.app import main_window as mw
 
     w = window
+    seen = []
 
     def answer(dialog):
-        dialog.name.setText("Background")
+        seen.append(dialog.current)
+        dialog.start_add()
+        dialog.editor.name.setText("Background")
+        dialog.save_edit()
+        dialog.ticks["game"].click()
         return True
 
     monkeypatch.setattr(mw, "modal", answer)
-    w._edit_sound_type(None, "game")  # New type… from the Game sound's right-click menu ticks it
+    menu = QMenu(w)
+    w._fill_sound_menu(menu, "game")
+    kinds = next(a.menu() for a in menu.actions() if a.text() == "Type")
+    assert "Types…" in [a.text() for a in kinds.actions()]
+    w._edit_sound_type("Game")
+    assert seen == ["Game"]
     assert w.collection.audio.sound_types[-1]["name"] == "Background"
     assert w.collection.source("game").settings["group"] == "Background"
     assert w.collection.source("desk").settings["group"] == "Game"  # every sound's type is kept by name
@@ -149,7 +176,9 @@ def test_new_type_from_a_sound_menu_and_rename(window, monkeypatch):
     w.sound_strips.kind_actions["Background"].trigger()
 
     def rename(dialog):
-        dialog.name.setText("Music bed")
+        dialog.start_edit("Background")
+        dialog.editor.name.setText("Music bed")
+        dialog.save_edit()
         return True
 
     monkeypatch.setattr(mw, "modal", rename)
@@ -279,7 +308,7 @@ def test_color_swatches_say_their_color():
     d = _dialog()
     from sprigcast.app import theme
 
-    tips = [b.toolTip() for b in d.colors.buttons()]
+    tips = [b.toolTip() for b in d.editor.colors.buttons()]
     assert tips == list(theme.type_color_names().values())
 
 
@@ -318,9 +347,8 @@ def test_volume_and_sound_is_left_out_while_that_sound_is_open(window):
         return [a.text() for a in menu.actions()]
 
     assert "Settings…" in texts()
-    w._select_sound("game")
-    assert w.build_stage.right_stack.currentIndex() == 1
-    assert "Settings…" not in texts()
+    w._open_build_sound("game")  # picked: Settings… still opens its pop-up (mockup 41)
+    assert "Settings…" in texts()
 
 
 def test_a_sound_leaving_a_type_goes_back_to_its_own():
@@ -333,10 +361,10 @@ def test_a_sound_leaving_a_type_goes_back_to_its_own():
     types = [dict(t) for t in SOUND_TYPES] + [{"name": "Mic", "color": "brown"}]
     sounds = [("mic", "Mic", "Mic"), ("pal", "Pal", "Mic")]
     d = SoundTypeDialog(types, sounds, "Mic", homes={"mic": "Voice", "pal": "Friends"})
-    d._remove()
+    d.remove_current()
     assert d.result_types()[1] == {"mic": "Voice", "pal": "Other"}  # Friends isn't a type: Other
     d = SoundTypeDialog(types, sounds, "Mic", homes={"mic": "Voice"})
-    d.ticks["mic"].setChecked(False)
+    d.ticks["mic"].click()
     assert d.result_types()[1] == {"mic": "Voice"}
 
 

@@ -399,7 +399,8 @@ class BloomTile(QPushButton):
         if self._roomy():  # Version 1: its number, then a little picture of it (its folder colour until it has one)
             if self.key:
                 p.save()
-                p.setPen(QColor(theme.MUTED))
+                light_pick = on_air and not BloomTile.streaming and theme.mode_in_use == "light"
+                p.setPen(QColor(theme.SELECT_TEXT if light_pick else theme.MUTED))
                 p.setFont(self._small_font())
                 p.drawText(QRectF(10, 0, self._number_w(), self.height()), Qt.AlignmentFlag.AlignCenter,
                            QFontMetrics(self._small_font()).elidedText(self.key, Qt.TextElideMode.ElideRight, self._number_w()))
@@ -425,7 +426,9 @@ class BloomTile(QPushButton):
                 p.setPen(Qt.PenStyle.NoPen)
         else:
             p.drawEllipse(QRectF(16, outer.center().y() - 4, 8, 8))
-        p.setPen(QColor(theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
+        # On Light's deep green pick the words go white (user 2026-12-02: the pick matches Light's greens)
+        picked_ink = on_air and not BloomTile.streaming and theme.mode_in_use == "light"
+        p.setPen(QColor(theme.SELECT_TEXT if picked_ink else theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
         p.setFont(self.font())
         key_w = self._key_width()
         if key_w:

@@ -92,7 +92,9 @@ def test_global_devices_switched_off_are_not_opened_and_your_own_stay():
 
 def test_track_names_fill_in_blanks():
     col = _collection(track_names=["All", " "])
-    assert [col.audio.track_name(n) for n in range(1, 6)] == ["All", "VOD-safe", "Voice", "Track 4", "Track 5"]
+    assert [col.audio.track_name(n) for n in range(1, 6)] == ["All", "Track 2", "Track 3", "Track 4", "Track 5"]
+    old = _collection(track_names=["Everything", "VOD-safe", "Voice", "Track 4", "Track 5"])  # never renamed
+    assert [old.audio.track_name(n) for n in range(1, 6)] == [f"Track {n}" for n in range(1, 6)]
 
 
 def test_recording_keeps_the_chosen_tracks_with_their_names(tmp_path):
@@ -306,22 +308,24 @@ def test_ducking_picks_under_the_sounds_change_only_what_was_picked():
     QApplication.instance() or QApplication([])
     col = _collection()
     page = AudioPage(col, {})
-    assert page.duck_when.currentData() is False and not page.duck_by.isEnabled()
+    assert not page.duck_on.isChecked() and not page.duck_by.isEnabled()
     assert page.duck_by.value() is None  # -14 dB (set under More…) is none of the three
     page.apply_to(col)
     assert not col.audio.ducking and col.audio.duck_amount_db == -14.0  # nothing picked: nothing changed
-    page.duck_when.setCurrentIndex(1)
+    page.duck_on.setChecked(True)
     assert page.duck_by.isEnabled()
     page.duck_by.buttons[-18.0].click()
+    page.duck_picks["duck_hold_ms"].buttons[800.0].click()  # the fine tuning on the card (user 2026-12-02)
     page.apply_to(col)
-    assert col.audio.ducking and col.audio.duck_amount_db == -18.0
+    assert col.audio.ducking and col.audio.duck_amount_db == -18.0 and col.audio.duck_hold_ms == 800.0
+    assert col.audio.duck_release_ms == 900.0  # untouched: left as it was
 
     def more(_page):  # the Ducking window saves its own changes straight away
         col.audio.ducking, col.audio.duck_amount_db = False, -9.0
 
     page.on_ducking = more
-    page.ducking_button.click()
-    assert page.duck_when.currentData() is False and page.duck_by.value() is None  # shown as it now is
+    page._more_ducking()
+    assert not page.duck_on.isChecked() and page.duck_by.value() is None  # shown as it now is
     page.apply_to(col)
     assert not col.audio.ducking and col.audio.duck_amount_db == -9.0  # and not put back
 
@@ -340,7 +344,7 @@ def test_tracks_name_the_sounds_on_each_as_ticked_in_sounds():
     def chips(n):
         row = page.track_chips[n - 1]
         labels = [row.itemAt(i).widget() for i in range(row.count()) if isinstance(row.itemAt(i).widget(), QLabel)]
-        names = [w.text() for w in labels if not w.text().endswith(" more")]
+        names = [w.accessibleName() or w.text() for w in labels if not w.text().endswith(" more")]
         more = [w.toolTip() for w in labels if w.text().endswith(" more")]  # the rest are in "+2 more"'s tip
         return names + [n for tip in more for n in tip.split(", ")]
 
@@ -356,7 +360,9 @@ def test_tracks_name_the_sounds_on_each_as_ticked_in_sounds():
     col.sources += [SourceConfig(id=f"m{i}", kind="audio_input", name=f"Mic {i}") for i in range(6)]
     many = AudioPage(col, {})
     row = many.track_chips[0]
-    assert row.itemAt(3).widget().text().endswith("more")  # three named, the rest counted
+    from sprigcast.app.audio_page import CHIPS_SHOWN
+
+    assert row.itemAt(CHIPS_SHOWN).widget().text().endswith("more")  # the first few named, the rest counted
 
 
 def test_devices_set_listen_through_windows_ducking_and_push_to_talk():
@@ -414,12 +420,11 @@ def test_a_tabs_further_cards_can_be_made_a_tick_apart_in_their_places():
     assert not hasattr(page, "listen_through")  # Hearing it yourself: not made yet
     waiting[1]()  # the last card first
     waiting[0]()
-    box = page.tabs.widget(page.TABS.index("Devices")).layout()
-    titles = [box.itemAt(i).widget().title() for i in range(box.count()) if box.itemAt(i).widget() is not None]
-    assert titles[0] == "Devices" and len(titles) == 3 and titles[1] != titles[2]
+    titles = [card.title() for card in page.device_cards.cards]  # two columns: Devices | Monitoring, ...
+    assert titles[0] == "Devices" and titles[1] == "Monitoring" and titles[-1] == "Hotkey"
     assert hasattr(page, "listen_through") and not page._parts_waiting
     waiting[0]()  # once only
-    assert box.count() == 4  # three cards and the stretch
+    assert len(page.device_cards.cards) == len(titles)
     again = AudioPage(col, {}, first="Sounds")
     again.build_tab("Devices", later=lambda call: None)
     again.finish()  # makes what was still waiting
@@ -685,3 +690,65 @@ def test_a_macs_desktop_sound_is_the_whole_mac_and_picked_by_default(monkeypatch
     assert combo.isEnabled() and combo.currentData() == "default"
     assert combo.currentText() == "Mac sound (all apps)"
     assert "follows" in page.device_combos["mic"].currentText()
+
+
+def test_tracks_chips_put_a_sound_on_a_track_and_take_it_off():
+    """Tracks: a chip's × takes the sound off, + puts one on (user 2026-12-02), the same tick as in Sounds."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    page = AudioPage(col, {}, first="Tracks")
+    page.set_on_track("mic", 4, True)
+    assert col.source("mic").name in page.sounds_on_track(4) and page.track_ticks["mic"][3].isChecked()
+    page.set_on_track("mic", 4, False)
+    assert col.source("mic").name not in page.sounds_on_track(4)
+    page.set_on_track("mic", 1, False)
+    page.set_on_track("mic", 2, True)  # VOD-safe needs track 1: it comes back on with it
+    assert page.track_ticks["mic"][0].isChecked() and page.track_ticks["mic"][1].isChecked()
+    page.apply_to(col)
+    assert col.audio.track_name(1) == "Track 1"
+
+
+def test_ducking_priority_and_background_are_on_the_card():
+    """No Voices window (user 2026-12-02): × moves a sound across, Save keeps it."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    page = AudioPage(col, {})
+    page.finish()
+    assert page.duck_voice["mic"] is True and page.duck_voice["desktop"] is False
+    page.set_duck_voice("mic", False)
+    page.set_duck_voice("desktop", True)
+    page.apply_to(col)
+    assert col.source("mic").settings["duck_voice"] is False and col.source("desktop").settings["duck_voice"] is True
+
+
+def test_push_key_is_set_by_pressing_it_then_enter():
+    """No Set key button (user 2026-12-03): click the box, press the key, Enter keeps it, Escape keeps the old."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    col.audio.push_key, col.audio.push_mode = "F13", "talk"
+    page = AudioPage(col, {})
+    assert not hasattr(page, "set_key")
+    box = page.push_key
+    seen = []
+    box.keySequenceChanged.connect(seen.append)
+    QTest.keyClick(box, Qt.Key.Key_F8)
+    assert page.push_key_text() == "F13" and seen == []  # waiting for Enter
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert page.push_key_text() == "F8" and len(seen) == 1
+    QTest.keyClick(box, Qt.Key.Key_F7)
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    assert page.push_key_text() == "F8"

@@ -214,6 +214,7 @@ class Share:
             waited = 0.0
             while True:
                 if stop is not None and stop.is_set():
+                    self._close_request(path)
                     raise Cancelled("stopped")
                 try:
                     answer = self._conn.recv_until_filtered(queue, timeout=1.0)
@@ -226,6 +227,17 @@ class Share:
         if code != 0:
             raise Cancelled("canceled" if code == 1 else "refused")
         return {key: value[1] for key, value in results.items()}
+
+    def _close_request(self, path: str) -> None:
+        """Takes back a question still open (the share dialog), so the portal isn't left answering a SprigCast that
+        quit: GNOME's portal crashed (SIGSEGV) after SprigCast restarted with its share dialog up and then forgot the
+        remembered choice (Ubuntu test PC, build 33, row 202)."""
+        try:
+            from jeepney import DBusAddress, new_method_call
+
+            self._conn.send(new_method_call(DBusAddress(path, bus_name=PORTAL, interface=REQUEST), "Close"))
+        except Exception:  # noqa: BLE001 (already answered or gone)
+            pass
 
     def open(self, stop: threading.Event | None = None) -> tuple[int, int]:
         if self._connect is not None:

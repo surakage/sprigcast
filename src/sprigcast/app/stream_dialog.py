@@ -82,6 +82,13 @@ def _heading(text: str, size: int) -> QLabel:
     return label
 
 
+
+# A place's account (user 2026-12-02): connected is a green chip with the name, not connected the red button.
+CONNECTED_CHIP = ("QLabel { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7cebaa, stop:1 #43cf84);"
+                  " color: #0c2b1a; border: 1px solid #2a9a5c; border-radius: 15px; padding: 5px 14px; }")
+_GO_PILL = ("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 800; }"
+            + theme.SAVE_COLORS)
+
 class Segment(QFrame):
     """A row of choices in one dark rounded strip (V1): Horizontal | Vertical, or Qualities 1 to 5.
 
@@ -219,7 +226,7 @@ PAGE_STYLE = (
     f"#streamDivider {{ background: {theme.EDGE}; }}"
     + PLACE_CARDS_STYLE
     + theme.button_style(13, "6px 13px", "QPushButton#streamSmall, QPushButton#streamRemove")
-    + f"QPushButton#streamRemove {{ color: {theme.BAD}; }}"
+    + theme.REMOVE_PILL.replace("QPushButton", "QPushButton#streamRemove")  # (user 2026-12-02: Remove is red)
     + f"#streamCard QLineEdit, #streamCard QComboBox, #streamCard QSpinBox {{ background: {theme.FIELD};"
     f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 13px; min-height: 20px; }}"
     + f"#streamCard QLineEdit:focus, #streamCard QComboBox:focus, #streamCard QSpinBox:focus"
@@ -434,10 +441,11 @@ class StreamPage(QWidget):
         self.twitch_row = WrapRow()
         twitch = self.twitch_row.box
         self.twitch_label = QLabel()
-        self.twitch_label.setWordWrap(True)  # "Not connected" goes onto two lines before the page outgrows a small window
+        self.twitch_label.setTextFormat(Qt.TextFormat.RichText)  # (a green chip with the account when connected)
         self.twitch_button = QPushButton()
         self.twitch_button.clicked.connect(self._twitch_clicked)
         self.twitch_sign_out = QPushButton(tt("Sign out"))
+        self.twitch_sign_out.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Sign out has colour: red, as Remove)
         self.twitch_sign_out.clicked.connect(lambda: self._sign_out("twitch"))
         twitch.addWidget(self.twitch_button, 0, Qt.AlignmentFlag.AlignLeft)
         twitch.addWidget(self.twitch_label, 0, Qt.AlignmentFlag.AlignLeft)
@@ -486,7 +494,9 @@ class StreamPage(QWidget):
         self.sign_in_button.setToolTip(tr("Sign in to fill in the stream key"))
         self.sign_in_button.clicked.connect(self._sign_in_clicked)
         self.signin_state = QLabel()
+        self.signin_state.setTextFormat(Qt.TextFormat.RichText)
         self.sign_out_button = QPushButton(tt("Sign out"))
+        self.sign_out_button.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Sign out has colour: red, as Remove)
         self.sign_out_button.clicked.connect(lambda: self._sign_out(self._current_service()))
         signin.setSpacing(12)
         signin.addWidget(self.sign_in_button)
@@ -506,7 +516,8 @@ class StreamPage(QWidget):
         yield
         # Server and key: where the stream goes, in the same Connection card (V1), under the account.
         self._key_section = QWidget()
-        self._key_section.setStyleSheet("background: transparent;")
+        self._key_section.setObjectName("keySection")  # (by name: a bare rule also cleared the fields' white)
+        self._key_section.setStyleSheet("#keySection { background: transparent; }")
         form = QFormLayout(self._key_section)
         form.setContentsMargins(26, 0, 26, 0)
         form.setHorizontalSpacing(14)
@@ -983,7 +994,11 @@ class StreamPage(QWidget):
             gives_key = (output.service or "") in service_signin.GIVES_KEY
             # A key's account outlives a sign-out (the key still works); TikTok's sign-in is the whole story.
             name = central or (output.account if gives_key else "")
-            self.signin_state.setText((tr("Signed in as {name}", name=name) if name else tr("Not signed in")))
+            self.signin_state.setText(f"✓&nbsp; <b>{html.escape(name)}</b>" if name else "")
+            self.signin_state.setToolTip(tr("Signed in as {name}", name=name) if name else "")
+            self.signin_state.setStyleSheet(CONNECTED_CHIP if name else "")
+            self.signin_state.setVisible(bool(name))  # (user 2026-12-02: no "Not signed in" words; the red button says it)
+            self.sign_in_button.setStyleSheet(theme.REMOVE_PILL if not central else _GO_PILL)
             self.sign_out_button.setVisible(bool(central))
             # TikTok shares no key with apps: its sign-in only shows which account is connected.
             self.sign_in_button.setVisible(gives_key or not central)
@@ -993,10 +1008,15 @@ class StreamPage(QWidget):
             self.signin_error.hide()
         if is_twitch:
             # V1: a green dot and the account, or "Not connected"
-            self.twitch_label.setText(f'<span style="color:{theme.ACCENT}">●</span>&nbsp; <b>{html.escape(account)}</b>'
-                                      if account else tr("Not connected"))
+            # (user 2026-12-02: "red for not connected and green when connected ... so it's a visual": the red
+            # Connect button alone when not connected; a green chip with the account when it is.)
+            self.twitch_label.setText(f"✓&nbsp; <b>{html.escape(account)}</b>" if account else "")
             self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
+            self.twitch_label.setStyleSheet(CONNECTED_CHIP if account else "")
+            self.twitch_label.setVisible(bool(account))
             self.twitch_button.setText(tr("Connect Account (recommended)"))
+            self.twitch_button.setToolTip(tr("Not connected"))
+            self.twitch_button.setStyleSheet(theme.REMOVE_PILL)
             self.twitch_button.setVisible(not account)
             self.twitch_sign_out.setVisible(bool(account))
 

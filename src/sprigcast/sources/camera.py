@@ -224,11 +224,17 @@ def real_camera(cameras: list[CameraDevice], virtual_name: str) -> CameraDevice 
 
 def find_camera(name: str, path: str) -> CameraDevice | None:
     cameras = list_cameras()
-    for match in (lambda c: path and c.path == path, lambda c: c.name == name):
+    # Last, the name as Elgato spells it either way ("EƖgato" or "Elgato"): a garden saved or imported with one
+    # still finds the camera listed with the other.
+    for match in (lambda c: path and c.path == path, lambda c: c.name == name,
+                  lambda c: bool(name) and _plain(c.name) == _plain(name)):
         found = next((c for c in cameras if match(c)), None)
         if found is not None:
             return found
     return None
+
+
+MINUTE_LINE_S = 60.0  # how often a camera read by Python logs the rate it gives
 
 
 _MODE_LINE = re.compile(r"(vcodec|pixel_format)=(\S+)\s+min s=(\d+)x(\d+) fps=([\d.]+)\s+max s=(\d+)x(\d+) fps=([\d.]+)")
@@ -811,6 +817,9 @@ class _Feed:
                     given = (getattr(info, "given_width", 0), getattr(info, "given_height", 0))
                     self.given = given if min(given) > 0 else self.picture
                     self.hdr = int(getattr(info, "hdr", 0))  # core/hdr_follow.py
+                    # Which reads it: SprigCast's own reader (Windows, raw pictures) or FFmpeg's input (MJPEG, and
+                    # whatever the own one can't open). Shown in reports and memcheck.
+                    self.backend = "Engine (SprigCast reader)" if getattr(info, "reader", 0) == 2 else "Engine (FFmpeg)"
                     _note_capture(self, device.name)
                     if getattr(self, "asked_first", None):
                         if not_given(device.name, (w, h), self.given):
@@ -1000,14 +1009,23 @@ class _Feed:
             stopped = lambda: self._stop.is_set() or self._restart.is_set()  # noqa: E731
             # "Nothing yet" (EAGAIN) between frames isn't an unplugged camera: a Mac's built-in one said so
             # every 3 s (row 121).
+            # A line a minute with the rate the camera really gave, as the engine's own camera reader logs: the
+            # Mac's built-in camera, read here, had none (Mac build 36, row 214).
+            minute_at, came, shown = time.monotonic(), 0, 0
             for packet in avfoundation.packets(container, stream, stopped):
                 if stopped():
                     break
+                now = time.monotonic()
+                came += 1
+                if now - minute_at >= MINUTE_LINE_S:
+                    log.info("%s: the camera's last %.0f s, read by Python: %.1f pictures a second came, %.1f used",
+                             self.id, now - minute_at, came / (now - minute_at), shown / (now - minute_at))
+                    minute_at, came, shown = now, 0, 0
                 if skippable and packet.size:
-                    now = time.monotonic()
                     if now - last < gap:
                         continue
                     last = now
+                shown += 1
                 for frame in packet.decode():
                     self.hdr = hdr_of_trc(frame.color_trc)  # core/hdr_follow.py
                     base = target or (frame.width, frame.height)
@@ -1346,6 +1364,11 @@ class CameraSource(Source):
         self.start()
 
     def update(self, settings: dict[str, Any]) -> None:
+        was, now = self.settings.get("name"), settings.get("name")
+        if (was, self.settings.get("path")) != (now, settings.get("path")):
+            # Row 213 (build 35): camera-2 went from Camera Hub's virtual camera to the Facecam itself and back with
+            # nothing saying why. A pick by hand logs its own line just before this one (main window).
+            log.info("%s: camera changed from %r to %r", self.id, was, now)
         reopen = _feed_key(settings) != _feed_key(self.settings)
         new_mode = _mode_of(settings) != _mode_of(self.settings)
         super().update(settings)

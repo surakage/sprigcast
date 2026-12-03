@@ -23,8 +23,10 @@ NAMES = {"top_left": "Top left", "top": "Top", "top_right": "Top right", "left":
 class PinGrid(QWidget):
     STEP, DOT, PAD = 12, 3.6, 4
 
-    def __init__(self, on_pick: Callable[[str], None], parent: QWidget | None = None):
+    def __init__(self, on_pick: Callable[[str], None], parent: QWidget | None = None, compact: bool = False):
         super().__init__(parent)
+        if compact:  # (V1) inside a field's box, the height of the number boxes beside it
+            self.STEP, self.DOT, self.PAD = 9, 2.6, 2
         self.current = "center"
         self.hover: int | None = None
         self.on_pick = on_pick

@@ -37,6 +37,7 @@ ACCENT_HOVER = "#6be3a3"
 ACCENT_TEXT = "#07130d"  # text on an ACCENT fill
 SELECT_BG = "#214030"  # ACCENT at 13% over PANEL
 SELECT_TEXT = "#bff3d6"
+SELECT_SOFT = "#214030"  # a tint behind ordinary text (chat mentions); in Light the pale pick, not the deep one
 SELECT_EDGE = "#4fd88f"  # the edge a picked choice wears (the accent in dark; a deeper green in light)
 LIVE = "#f0477f"  # on air and recording only
 LIVE_HOVER = "#f4699a"
@@ -71,8 +72,8 @@ INFO = "#7fb8ff"
 TEXT_SIZE_KEY = "appearance/text_size"
 COLORS_KEY = "appearance/colors"
 TEXT_SIZES = {"small": ("Small", 0.9), "normal": ("Normal", 1.0), "large": ("Large", 1.15)}
-COLOR_PRESETS = {"default": "Default", "colorblind": "Color-blind friendly", "contrast": "High contrast"}
-# What each preset changes. Color-blind friendly: blue, yellow and orange-red in place of green, yellow and red
+COLOR_PRESETS = {"default": "Default", "colorblind": "Color-Blind friendly", "contrast": "High contrast"}
+# What each preset changes. Color-Blind friendly: blue, yellow and orange-red in place of green, yellow and red
 # (told apart with the common kinds of color blindness). High contrast: brighter text and stronger edges.
 PRESET_COLORS: dict[str, dict[str, str]] = {
     "default": {},
@@ -118,8 +119,11 @@ def type_colors(preset: str | None = None, theme_name: str | None = None) -> dic
     if key not in _TYPE_COLORS:
         colors = dict(TYPE_COLOR_SETS.get(preset, TYPE_COLOR_SETS["default"]))
         if mode_of(theme_name) == "light":
-            on = palette(theme_name, preset)["RAISED_HOVER"]  # the deepest surface they are drawn on
-            colors = {name: deepened(color, on, 3.2) for name, color in colors.items()}
+            surfaces = palette(theme_name, preset)
+            # Deep enough on every surface they're drawn on (Light's cream cards and chrome are deeper than
+            # its raised buttons now, so no one surface is the deepest for every theme).
+            for surface in ("RAISED_HOVER", "PANEL", "CARD", "SECTION", "RAISED", "CHROME"):
+                colors = {name: deepened(color, surfaces[surface], 3.2) for name, color in colors.items()}
         _TYPE_COLORS[key] = colors
     return dict(_TYPE_COLORS[key])
 
@@ -250,7 +254,8 @@ def tint(color: str, look: dict[str, tuple[float, float] | None]) -> str:
 
 
 MODES = {"dark": "Dark", "light": "Light"}  # Appearance's switch: each mode has its own themes, never shared
-LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE")  # Live's pink is the same in every theme and mode
+LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE",  # Live's pink is the same in every theme and mode
+               "V1_KNOB")  # and the slider knob stays pale, as the mockups draw it in Light too
 
 
 def mode_of(theme_name: str) -> str:
@@ -262,8 +267,15 @@ def mode_of(theme_name: str) -> str:
 # it, and edges dark enough to see, so no two neighbours blend into one (user 2026-11-28).
 # (user 2026-12-02: "you cannot tell the background from the card": the window a clear step darker than its cards,
 # the sunken strips and edges deeper too.)
-LIGHT_SURFACES = {"BG": 0.80, "CHROME": 0.895, "PANEL": 0.975, "CARD": 0.945, "RAISED": 0.905, "RAISED_HOVER": 0.87,
-                  "PRESSED": 0.885, "SECTION": 0.96, "FIELD": 0.99, "EDGE": 0.79, "EDGE_STRONG": 0.68,
+# (user 2026-12-02, again: "the card and the background blends too well ... darken the background and give the
+# card a nicer light shade instead of straight white": panels and pop-ups a soft sage, the cards on them a pale
+# mint a clear step lighter, the window darker still; nothing is plain white but a text field.)
+# (later: "the white on cream looks weird": the cards a richer cream, not near white, a clear step off the
+# background; fields cream too.)
+# (later still: "these cards ... are too white" and "the selection should be a shade darker white instead of a shade
+# darker cream so it can stand out": cards a deeper cream, and the pills and chips on them a soft off-white.)
+LIGHT_SURFACES = {"BG": 0.70, "CHROME": 0.775, "PANEL": 0.835, "CARD": 0.87, "RAISED": 0.955, "RAISED_HOVER": 0.935,
+                  "PRESSED": 0.92, "SECTION": 0.885, "FIELD": 0.99, "EDGE": 0.79, "EDGE_STRONG": 0.68,
                   "CARD_EDGE": 0.62, "SECTION_EDGE": 0.68, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
 
 
@@ -272,10 +284,20 @@ LIGHT_SURFACES = {"BG": 0.80, "CHROME": 0.895, "PANEL": 0.975, "CARD": 0.945, "R
 # Canopy: fill #aedcc2, text #0a3d22, edge #4f9e74). Dark is unchanged.
 # (user 2026-12-02, later: "the highlights are too bright so you cant see what is selected": deepened again, to
 # Night Canopy's fill #8fcfab, edge #3b8660.)
-LIGHT_PICKED = {"SELECT_BG": (0.686, 0.40), "SELECT_TEXT": (0.125, 0.75), "SELECT_EDGE": (0.38, 0.39)}
+# (user 2026-12-02, place pop-up: "change the background to white and the highlight to a different color that matches
+# the light mode and make the text darker and richer to pop with the off white": fields white; a picked segment,
+# tab or row the deep green of Light's switches and Go Live, white words; text a deep ink in the theme's own hue.)
+LIGHT_PICKED = {"SELECT_BG": (0.27, 0.52), "SELECT_TEXT": (0.975, 0.40), "SELECT_EDGE": (0.20, 0.55),
+                "SELECT_SOFT": (0.80, 0.40), "TEXT": (0.11, 0.42), "TEXT_BRIGHT": (0.085, 0.50), "LABEL": (0.14, 0.32)}
 
 
-def in_light(name: str, color: str) -> str:
+# A light theme's surfaces in a colorway of their own rather than its accent's hue, as Dark is a deep green rather
+# than black (user 2026-12-02: "does not have to be white but a lighter colorway maybe cream"): (hue, saturation).
+LIGHT_SURFACE_HUES = {"morning": (0.118, 0.55)}
+LIGHT_OFF_WHITE = ("RAISED", "RAISED_HOVER", "PRESSED", "FIELD")  # a whisper of the colour only: they stand out  # Morning Canopy: warm cream, its greens kept for accents
+
+
+def in_light(name: str, color: str, theme_name: str | None = None) -> str:
     """A dark theme's color, by name, as the light mode draws it."""
     import colorsys
 
@@ -287,8 +309,12 @@ def in_light(name: str, color: str) -> str:
         return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
     if name in LIGHT_SURFACES and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
         hue, _light, sat = colorsys.rgb_to_hls(*_rgb(color))
-        return "#%02x%02x%02x" % tuple(round(c * 255) for c in
-                                       colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], min(1.0, sat * 1.6)))
+        sat = min(1.0, max(sat * 1.6, 0.30))  # tinted enough to read as the theme's colour, never plain white
+        if (theme_name or theme_in_use) in LIGHT_SURFACE_HUES:
+            hue, sat = LIGHT_SURFACE_HUES[theme_name or theme_in_use]
+        if name in LIGHT_OFF_WHITE:
+            sat = min(sat, 0.35)
+        return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], sat))
     return daylight(color)
 
 
@@ -329,7 +355,7 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     colors = {**_NIGHT_CANOPY, **PRESET_COLORS.get(preset, {})}
     out = {name: tint(value, look) for name, value in colors.items()}
     if mode_of(theme_name) == "light":
-        out = readable_in_light({name: in_light(name, value) for name, value in out.items()})
+        out = readable_in_light({name: in_light(name, value, theme_name) for name, value in out.items()})
     return out
 
 
@@ -340,9 +366,10 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
 # line, so secondary words never wash into a pale card or window.)
 LIGHT_READS = (("MUTED", "RAISED", 6.5), ("MUTED", "BG", 6.5), ("LABEL", "BG", 9.0), ("WARN", "RAISED", 4.5),
                ("BAD", "RAISED", 4.5), ("INFO", "RAISED", 4.5), ("ACCENT", "RAISED", 4.5), ("ACCENT_HOVER", "RAISED", 5.0),
-               ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 7.0), ("FIELD_EDGE", "SECTION", 3.0),
+               ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 5.5), ("FIELD_EDGE", "SECTION", 3.0),
                ("FIELD_EDGE", "FIELD", 3.0), ("BUTTON_EDGE", "PANEL", 2.2), ("CARD_EDGE", "PANEL", 1.9),
-               ("CARD_EDGE", "BG", 1.5))
+               ("CARD_EDGE", "BG", 1.5), ("ACCENT", "PANEL", 4.5), ("WARN", "PANEL", 4.5), ("BAD", "PANEL", 4.5),
+               ("INFO", "PANEL", 4.5), ("MUTED", "PANEL", 6.5))  # (the panels a deeper cream since 2026-12-02)
 LIGHT_ACCENT = 0.48  # the accent's lightness in light mode before LIGHT_READS deepens it: a color, never near black
 
 
@@ -536,6 +563,38 @@ def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", r
     )
 
 
+CLOSE_RED = "#ec3b48"  # every × (Close, Cancel, Remove, Clear): a red disc with a white cross (user 2026-12-02)
+ON_GREEN = "#1fc469"  # a round on/off button while on (a sound's Mute while it plays); off is CLOSE_RED
+
+
+def color_disc(size: int, base: str, selector: str = "QPushButton", extra: str = "", checked: str | None = None) -> str:
+    """A round icon button on a bright color (white icon), raised like disc_style; `checked`: its color when on."""
+    inner = size - 2
+    on = checked or base
+
+    def lit(c: str) -> str:  # crisp: a clean lit top into the full color, no muddy foot (user 2026-12-02)
+        return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(c, 0.16)}, stop:0.45 {c},"
+                f" stop:1 {shade(c, -0.07)})")
+
+    def raised(c: str) -> str:
+        return lit(c)
+
+    def rim(c: str) -> str:
+        return shade(c, -0.24)
+
+    return (
+        f"{selector} {{ background: {raised(base)}; color: #ffffff; border: 1px solid {rim(base)};"
+        f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
+        f" min-width: {inner}px; max-width: {inner}px; {extra} }}"
+        f"{selector}:hover {{ background: {raised(shade(base, 0.06))}; }}"
+        f"{selector}:pressed {{ background: {shade(base, -0.06)}; }}"
+        f"{selector}:checked {{ background: {raised(on)}; border-color: {rim(on)}; }}"
+        f"{selector}:checked:hover {{ background: {raised(shade(on, 0.06))}; }}"
+        f"{selector}:disabled {{ background: {shade(base, -0.2)}; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
+
+
 PRIMARY_STYLE = (  # the one big "do it" button on a panel, such as Go
     f"QPushButton {{ font-weight: bold; padding: 6px 28px; }}"
     # V1 (mockup "Option B"): the go button is lit from above, a bright top fading to the accent, with a deeper edge.
@@ -601,13 +660,13 @@ def round_button_style(size: int = 28) -> str:
 _CROSS_ICONS: dict = {}  # (colour, size): one drawn × for every button that shows it
 
 
-def cross_icon(colour: str | None = None, size: int = 10):
+def cross_icon(colour: str | None = None, size: int = 10, width: float = 1.6):
     """A drawn ×: two even strokes with round ends, centred and sharp at any scale. The letter × sat small
     and off centre, and its button took the letter's shape (user 2026-11-19: "fix the shape of the x that
     closes, across the app")."""
     from PySide6.QtGui import QIcon, QPixmap
 
-    key = (colour or TEXT, size)
+    key = (colour or TEXT, size, width)
     if key not in _CROSS_ICONS:
         ratio = 3.0
         pixmap = QPixmap(round(size * ratio), round(size * ratio))
@@ -615,7 +674,7 @@ def cross_icon(colour: str | None = None, size: int = 10):
         pixmap.fill(Qt.GlobalColor.transparent)
         p = QPainter(pixmap)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor(key[0]), 1.6)
+        pen = QPen(QColor(key[0]), width)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.drawLine(QPointF(1.5, 1.5), QPointF(size - 1.5, size - 1.5))
@@ -625,20 +684,80 @@ def cross_icon(colour: str | None = None, size: int = 10):
     return _CROSS_ICONS[key]
 
 
-def make_cross(button, size: int = 30, styled: bool = True, extra: str = ""):
+# (user 2026-12-02) Remove pops in both modes: a raised red pill with white words. Between Blooms, places...
+REMOVE_PILL = (
+    "QPushButton { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e65157, stop:1 #c4323a);"
+    " color: #ffffff; border: 1px solid #9c2229; border-radius: 15px; padding: 5px 16px;"
+    " min-height: 20px; font-weight: 800; }"
+    "QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ee6268, stop:1 #d03b43); }"
+    "QPushButton:pressed { background: #b02a31; }"
+    "QPushButton:disabled { background: rgba(214, 64, 72, 0.35); color: rgba(255, 255, 255, 0.7);"
+    " border-color: rgba(156, 34, 41, 0.45); }")
+
+# (user 2026-12-02: "all save buttons are green, remove buttons are red, apply I will let you decide")
+# Save: the mockup's light green in both modes, dark words; a Save with nothing to save stays green, just faded.
+# Apply: a soft sky blue, so "use it now" reads apart from "keep it" (green) and "take it away" (red).
+# Colours only: add them after a button's own size and shape.
+SAVE_COLORS = (
+    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7cebaa, stop:1 #43cf84);"
+    " color: #0c2b1a; border: 1px solid #2a9a5c; }"
+    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #8ff2b8, stop:1 #52d891);"
+    " border-color: #2a9a5c; }"
+    "QPushButton:enabled:pressed { background: #3cbf78; }"
+    "QPushButton:disabled { background: rgba(80, 214, 140, 0.38); color: rgba(12, 43, 26, 0.6);"
+    " border: 1px solid rgba(42, 154, 92, 0.5); }")
+APPLY_COLORS = (
+    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #8fd0f5, stop:1 #57a9e0);"
+    " color: #0b2236; border: 1px solid #3a80b5; }"
+    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #a2daf8, stop:1 #66b4e6);"
+    " border-color: #3a80b5; }"
+    "QPushButton:enabled:pressed { background: #4c9bd1; }"
+    "QPushButton:disabled { background: rgba(98, 174, 226, 0.35); color: rgba(11, 34, 54, 0.6);"
+    " border: 1px solid rgba(58, 128, 181, 0.5); }")
+
+# Defaults (user 2026-12-03: "give default a color as well"): warm amber, "put it back", apart from Save's green,
+# Apply's blue and Remove's red.
+RESET_COLORS = (
+    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffd27a, stop:1 #e8a83a);"
+    " color: #3a2504; border: 1px solid #b07a1e; }"
+    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffdb90, stop:1 #efb34a);"
+    " border-color: #b07a1e; }"
+    "QPushButton:enabled:pressed { background: #d9982c; }"
+    "QPushButton:disabled { background: rgba(232, 168, 58, 0.35); color: rgba(58, 37, 4, 0.6);"
+    " border: 1px solid rgba(176, 122, 30, 0.5); }")
+
+# Cancel (user 2026-12-03: "Cancel buttons need a color"): a cool slate, "leave it as it was", calmer than the
+# four above so it never reads as the main button.
+CANCEL_COLORS = (
+    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #b3c2d3, stop:1 #8597ad);"
+    " color: #101b27; border: 1px solid #5d6f86; }"
+    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #c1cedd, stop:1 #92a4b9);"
+    " border-color: #5d6f86; }"
+    "QPushButton:enabled:pressed { background: #7a8ca2; }"
+    "QPushButton:disabled { background: rgba(133, 151, 173, 0.35); color: rgba(16, 27, 39, 0.6);"
+    " border: 1px solid rgba(93, 111, 134, 0.5); }")
+
+
+def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):
     """Turn `button` into the app's one × button: a true circle of `size` with the drawn cross in its
-    middle. styled=False leaves the look to a style sheet further up (set its radius to size // 2 - 1)."""
+    middle. styled=False leaves the look to a style sheet further up (set its radius to size // 2 - 1).
+    red=True is a pop-up's Close: the red disc with a white cross (user 2026-12-02: the red × is only for
+    closing pop-ups; a Remove or Clear × keeps the plain disc)."""
     from PySide6.QtCore import QSize
 
     button.setText("")
-    button.setIcon(cross_icon(DISC_ICON if styled else None))
-    button.setIconSize(QSize(10, 10))
+    if styled and red:
+        button.setIcon(cross_icon("#ffffff", 11, 2.2))  # (bold, crisp on red)
+        button.setIconSize(QSize(11, 11))
+    else:
+        button.setIcon(cross_icon(DISC_ICON if styled else None))
+        button.setIconSize(QSize(10, 10))
     button.setFixedSize(size, size)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if styled:
         # The size is pinned in the style too: the app's QPushButton min-height (18 px) otherwise won over
         # setFixedSize and squeezed every × to 20 px tall, a flat rectangle instead of a circle (user 2026-11-22).
-        button.setStyleSheet(disc_style(size, extra=extra))
+        button.setStyleSheet(color_disc(size, CLOSE_RED, extra=extra) if red else disc_style(size, extra=extra))
     return button
 
 
@@ -745,6 +864,7 @@ QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
     border-color: {ACCENT};
 }}
+QLineEdit, QPlainTextEdit, QTextEdit {{ placeholder-text-color: {LABEL}; }}
 QComboBox QAbstractItemView {{ background: {PANEL}; border: 1px solid {EDGE_STRONG}; border-radius: 12px; outline: none;
     padding: 4px; }}
 QComboBox QAbstractItemView::item {{ padding: 6px 10px; min-height: 18px; border-radius: 9px; border: none; }}
@@ -783,11 +903,11 @@ QMenu::right-arrow {{ width: 8px; height: 8px; margin-right: 6px; }}
 QMenu::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
 QMenu::item:disabled {{ color: {MUTED}; }}
 QMenu::separator {{ height: 1px; background: {EDGE}; margin: 4px 8px; }}
-QSlider::groove:horizontal {{ height: 4px; background: {EDGE_STRONG}; border-radius: 2px; }}
+QSlider::groove:horizontal {{ height: 6px; background: {FIELD}; border-radius: 3px; }}
 QSlider::handle:horizontal {{
     background: {TEXT_BRIGHT}; border: 2px solid {ACCENT}; width: 10px; margin: -6px 0; border-radius: 7px;
 }}
-QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 3px; }}
 QProgressBar {{ background: {CHROME}; border: 1px solid {EDGE}; border-radius: 7px; text-align: center; color: {TEXT}; }}
 QProgressBar::chunk {{ background: {ACCENT}; border-radius: 6px; }}
 {SCROLL_BARS}
@@ -1105,7 +1225,7 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
         QPalette.ColorRole.Highlight: SELECT_BG,
         QPalette.ColorRole.HighlightedText: SELECT_TEXT,
         QPalette.ColorRole.Link: ACCENT,
-        QPalette.ColorRole.PlaceholderText: MUTED,
+        QPalette.ColorRole.PlaceholderText: LABEL,  # (user 2026-12-03) hints that read, not fade
     }
     for role, color in roles.items():
         palette.setColor(role, QColor(color))
@@ -1175,6 +1295,7 @@ def paint_leaf(p: QPainter, rect: QRectF, filled: bool, colour: str | QColor = A
 
 
 ACCENT_DARK = _themed("ACCENT_DARK", "#2a9c5e")  # a deeper leaf green, for a sprout drawn on a light knob
+V1_KNOB = _themed("V1_KNOB", "#e6f8ec")  # Version 1's slider knob: a pale mint inside the green ring
 
 
 def paint_sprout(p: QPainter, rect: QRectF, colour: str | QColor = ACCENT_DARK) -> None:
@@ -1199,13 +1320,33 @@ def paint_sprout(p: QPainter, rect: QRectF, colour: str | QColor = ACCENT_DARK) 
     p.restore()
 
 
-def _seed_handle_svg() -> str:
-    """The slider handle: a light seed with a green ring and a sprout, round so nothing clips it."""
+def _v1_box_svg(fill: str, edge: str, tick: str | None) -> str:
+    """Version 1's tick box: a plain rounded square with a clear edge; ticked, green with a dark tick."""
+    mark = (f'<path d="{TICK_D}" fill="none" stroke="{tick}" stroke-width="2.4" stroke-linecap="round"'
+            ' stroke-linejoin="round"/>') if tick else ""
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
-            f'<circle cx="12" cy="12" r="10" fill="{TEXT_BRIGHT}" stroke="{ACCENT}" stroke-width="2.5"/>'
-            f'<path d="M12,18 L12,11" stroke="{ACCENT_DARK}" stroke-width="1.8" stroke-linecap="round"/>'
-            f'<path d="M12,12 C12,8 15,6 18,6 C18,9.5 15.5,11.5 12,12 Z" fill="{ACCENT_DARK}"/>'
-            f'<path d="M12,13.5 C12,10.5 9.5,9 6.5,9 C6.5,12 9,13.5 12,13.5 Z" fill="{ACCENT_DARK}"/></svg>')
+            f'<rect x="2" y="2" width="20" height="20" rx="5.5" fill="{fill}" stroke="{edge}" stroke-width="1.6"/>'
+            f'{mark}</svg>')
+
+
+def v1_controls(selector: str = "") -> str:
+    """Version 1's sliders and tick boxes, for a pop-up's style sheet (the rest of the app keeps its own)."""
+    pic = nature_pictures()
+    clear = "border: none; background: transparent;"
+    s = f"{selector} " if selector else ""
+    rules = [
+        f"{s}QCheckBox::indicator {{ width: 20px; height: 20px; {clear} border-radius: 0; image: url({pic['v1_box_off']}); }}",
+        f"{s}QCheckBox::indicator:hover {{ {clear} image: url({pic['v1_box_hover']}); }}",
+        f"{s}QCheckBox::indicator:checked {{ {clear} image: url({pic['v1_box_on']}); }}",
+        f"{s}QCheckBox::indicator:disabled {{ {clear} image: url({pic['v1_box_off_disabled']}); }}",
+        f"{s}QCheckBox::indicator:checked:disabled {{ {clear} image: url({pic['v1_box_on_disabled']}); }}",
+        f"{s}QCheckBox {{ spacing: 9px; color: {TEXT_BRIGHT}; font-weight: 600; }}",  # (reads in Light too)
+        f"{s}QSlider::handle:horizontal {{ {clear} width: 18px; height: 18px; margin: -7px 0; border-radius: 9px;"
+        f" image: url({pic['v1_knob']}); }}",
+        f"{s}QSlider::handle:vertical {{ {clear} width: 18px; height: 18px; margin: 0 -7px; border-radius: 9px;"
+        f" image: url({pic['v1_knob']}); }}",
+    ]
+    return "\n".join(rules) + "\n"
 
 
 # The tick box: a rounded square cut like a leaf, two opposite corners fully round (top-left, bottom-right)
@@ -1289,7 +1430,23 @@ NATURE_PICTURES = {
     "seed_on": lambda: _seed_svg(ACCENT, ACCENT, ACCENT_TEXT),
     "seed_off_disabled": lambda: _seed_svg(EDGE_STRONG, PANEL, None),
     "seed_on_disabled": lambda: _seed_svg(MUTED, MUTED, PANEL),
-    "seed_handle": _seed_handle_svg,
+    # (user 2026-12-03: "remove the sprig looking sliders") every slider wears V1's plain knob, as the mockups
+    "seed_handle": lambda: NATURE_PICTURES["v1_knob"](),
+    # Version 1 pop-ups (mockups 21, 41): a plain light knob with a green ring, and a rounded tick box.
+    "v1_knob": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+                        f'<circle cx="12" cy="12" r="10" fill="{V1_KNOB}" stroke="{ACCENT}" stroke-width="3"/></svg>'),
+    "v1_box_off": lambda: _v1_box_svg("none", LEAF_OFF, None),
+    "v1_box_hover": lambda: _v1_box_svg("none", ACCENT, None),
+    "v1_box_on": lambda: _v1_box_svg(ACCENT, ACCENT, ACCENT_TEXT),
+    "v1_box_off_disabled": lambda: _v1_box_svg("none", EDGE, None),
+    "v1_box_on_disabled": lambda: _v1_box_svg(MUTED, MUTED, PANEL),
+    # On/off switches drawn for plain tick boxes too (user 2026-12-03: "toggles instead of the tick boxes
+    # everywhere"): live_stage.Switch's green pill and white knob, 40 x 22.
+    "v1_switch_on": lambda: _switch_svg(ACCENT, "#ffffff", True),
+    "v1_switch_off": lambda: _switch_svg(EDGE_STRONG, MUTED, False),
+    "v1_switch_hover": lambda: _switch_svg(LEAF_OFF, TEXT, False),
+    "v1_switch_on_disabled": lambda: _switch_svg(ACCENT, "#ffffff", True, 0.45),
+    "v1_switch_off_disabled": lambda: _switch_svg(EDGE_STRONG, MUTED, False, 0.45),
     # A section title's mark: a small filled leaf before the title.
     "section_leaf": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16">'
                              f'<path d="M2 14C2 6 7 2 14 2c0 7-4 12-12 12z" fill="{ACCENT}"/>'
@@ -1299,6 +1456,44 @@ NATURE_PICTURES = {
                         f'<path d="M3,4.5 L6,7.5 L9,4.5" fill="none" stroke="{MUTED}" stroke-width="1.6"'
                         ' stroke-linecap="round" stroke-linejoin="round"/></svg>'),
 }
+
+
+def _switch_svg(track: str, knob: str, on: bool, alpha: float = 1.0) -> str:
+    x = 29 if on else 11
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="22" viewBox="0 0 40 22" opacity="{alpha}">'
+            f'<rect x="0" y="0" width="40" height="22" rx="11" fill="{track}"/>'
+            f'<circle cx="{x}" cy="11" r="8" fill="{knob}"/></svg>')
+
+
+def menu_arrow_style(selector: str = "QPushButton", pad: int = 12) -> str:
+    """A button that opens a menu: its words, then the chevron at its right end (V1 "All Types ⌄")."""
+    pic = nature_pictures()
+    return (f"{selector} {{ padding-right: {pad + 18}px; }}"
+            f"{selector}::menu-indicator {{ image: url({pic['chevron']}); subcontrol-origin: padding;"
+            f" subcontrol-position: right center; right: {pad - 2}px; width: 12px; height: 12px; }}")
+
+
+def v1_switches(selector: str = "") -> str:
+    """Every plain tick box under `selector` drawn as the V1 switch (its words stay beside it)."""
+    pic = nature_pictures()
+    clear = "border: none; background: transparent; border-radius: 0;"
+    s = f"{selector} " if selector else ""
+    return "\n".join((
+        f"{s}QCheckBox::indicator {{ width: 40px; height: 22px; {clear} image: url({pic['v1_switch_off']}); }}",
+        f"{s}QCheckBox::indicator:hover {{ {clear} image: url({pic['v1_switch_hover']}); }}",
+        f"{s}QCheckBox::indicator:checked {{ {clear} image: url({pic['v1_switch_on']}); }}",
+        f"{s}QCheckBox::indicator:disabled {{ {clear} image: url({pic['v1_switch_off_disabled']}); }}",
+        f"{s}QCheckBox::indicator:checked:disabled {{ {clear} image: url({pic['v1_switch_on_disabled']}); }}",
+        f"{s}QCheckBox {{ spacing: 12px; }}",
+        # A few picks of one thing in a row (Snap to: Edges, Parts, Center) read better as tick boxes (user
+        # 2026-12-03: "only add tick boxes if it makes it better"): tick.setProperty("tick", True).
+        f"{s}QCheckBox[tick=\"true\"]::indicator {{ width: 20px; height: 20px; {clear} image: url({pic['v1_box_off']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:hover {{ {clear} image: url({pic['v1_box_hover']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:checked {{ {clear} image: url({pic['v1_box_on']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:disabled {{ {clear} image: url({pic['v1_box_off_disabled']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:checked:disabled {{ {clear} image: url({pic['v1_box_on_disabled']}); }}",
+        f"{s}QCheckBox[tick=\"true\"] {{ spacing: 9px; }}",
+    )) + "\n"
 
 
 def nature_pictures(folder: str | None = None) -> dict[str, str]:
@@ -1466,7 +1661,10 @@ def shadow_pieces(w: int, h: int, left: int, top: int, right: int, bottom: int) 
     ys = ((-top, top + corner, 0, top + corner),
           (corner, h - 2 * corner, top + corner, side - 2 * corner),
           (h - corner, corner + bottom, top + side - corner, corner + bottom))
-    return [((tx, ty, tw, th), (sx, sy, sw, sh)) for ty, th, sy, sh in ys for tx, tw, sx, sw in xs if tw > 0 and th > 0]
+    return [((tx, ty, tw, th), (sx, sy, sw, sh)) for i, (ty, th, sy, sh) in enumerate(ys)
+            for j, (tx, tw, sx, sw) in enumerate(xs) if tw > 0 and th > 0 and not (i == 1 and j == 1)]
+    # (the middle piece is left out: the card covers it. Stretched over a big window's whole card, it was most of
+    # the 380-647 ms Filters took to paint its shadow on the 2018 MacBook Pro, Dew row 216, build 36)
 
 
 _shadows_put_together: dict[tuple, tuple] = {}
@@ -1500,13 +1698,29 @@ def card_shadow(w: int, h: int, ratio: float, colour: str) -> tuple:
     return found
 
 
+BIG_CARD = 700 * 450  # a card this big (Filters, Hotkeys, Plugin store) paints its shadow's edges straight on
+
+
 def paint_card_shadow(window, card) -> None:
-    """From a pop-up's paintEvent: the soft shadow under its card (see CARD_SHADOW)."""
+    """From a pop-up's paintEvent: the soft shadow under its card (see CARD_SHADOW). A big window's card paints the
+    shadow's eight edge pieces from the small picture: putting a whole picture together for each size it took as it
+    opened was 2400x1600 pixels a time at 2x, 380-647 ms on the 2018 MacBook Pro (Dew row 216, build 36). Its paints
+    are few (it isn't redrawn with the canvases), so the handful of calls into Qt costs nothing that matters."""
     rect = card.geometry().getRect()
     x, y, w, h = rect
     if w <= 0 or h <= 0 or _no_shadows():
         return
-    picture, left, top = card_shadow(w, h, window.devicePixelRatioF(), PANEL)
+    ratio = window.devicePixelRatioF()
+    if w * h >= BIG_CARD:
+        picture, left, top, right, bottom = _shadow_picture(ratio, PANEL)
+        painter = QPainter(window)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        for (tx, ty, tw, th), (sx, sy, sw, sh) in shadow_pieces(w, h, left, top, right, bottom):
+            painter.drawPixmap(QRectF(x + tx, y + ty, tw, th), picture,
+                               QRectF(sx * ratio, sy * ratio, sw * ratio, sh * ratio))
+        painter.end()
+        return
+    picture, left, top = card_shadow(w, h, ratio, PANEL)
     painter = QPainter(window)
     painter.drawPixmap(x + left, y + top, picture)
     painter.end()

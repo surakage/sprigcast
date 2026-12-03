@@ -25,7 +25,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 50  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 51  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -172,7 +172,7 @@ class TransitionSpec(ctypes.Structure):
     """include/sprigcore.h sc_transition."""
 
     _fields_ = [("mode", ctypes.c_int), ("seconds", ctypes.c_float), ("direction", ctypes.c_float * 2),
-                ("softness", ctypes.c_float), ("reserved", ctypes.c_int), ("wipe_map", ctypes.c_uint64),
+                ("softness", ctypes.c_float), ("easing", ctypes.c_int), ("wipe_map", ctypes.c_uint64),
                 ("overlay", ctypes.c_uint64), ("cut_seconds", ctypes.c_float), ("matte", ctypes.c_int),
                 ("matte_only", ctypes.c_int), ("reserved2", ctypes.c_int)]
 
@@ -276,7 +276,14 @@ def transition_spec(transition, wipe_map: str | None = None, overlay: str | None
     spec.direction[:] = DIRECTIONS.get(transition.direction, (-1.0, 0.0))
     spec.softness = max(0.0, min(1.0, float(transition.softness)))
     spec.wipe_map = key(wipe_map) if wipe_map else 0
+    spec.easing = eased(transition)
     return spec
+
+
+def eased(transition) -> int:
+    """sc_transition.easing for a Transition: 1 + its easing's place in MOVE_EASINGS, 0 for a straight run."""
+    name = getattr(transition, "easing", "linear")
+    return MOVE_EASINGS.index(name) + 1 if name in MOVE_EASINGS else 0
 
 
 class EngineStats(ctypes.Structure):
@@ -1311,7 +1318,7 @@ class MediaInfo(ctypes.Structure):
                 ("duration", ctypes.c_double), ("speed", ctypes.c_double), ("decoded", ctypes.c_uint64),
                 ("passes", ctypes.c_uint64), ("picture_bytes", ctypes.c_uint64), ("status", ctypes.c_char * 96),
                 ("hardware", ctypes.c_int), ("given_width", ctypes.c_int), ("given_height", ctypes.c_int),
-                ("hdr", ctypes.c_int)]
+                ("hdr", ctypes.c_int), ("reader", ctypes.c_int)]
 
     @property
     def state_name(self) -> str:

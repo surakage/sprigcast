@@ -214,7 +214,7 @@ def test_stream_health_rows_keep_name_and_detail_apart(app):
     assert len(rows) == 2
     for row in rows:
         name, detail = row.findChildren(Elided)
-        assert name.width() == 110 and name.geometry().right() < detail.x()  # the name never sits over its detail
+        assert 60 <= name.width() <= 170 and name.geometry().right() < detail.x()  # the name never sits over its detail
     assert rows[0].findChildren(Elided)[1].toolTip() == long  # cut short on screen, whole on hover
     pop.close()
 

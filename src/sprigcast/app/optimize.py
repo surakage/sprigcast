@@ -33,7 +33,10 @@ UPLOAD_SHARE = 0.75  # use at most this share of the measured upload for video, 
 CPU_BUDGET = 0.45  # x264 may use this share of the whole CPU (games need the rest) ...
 CPU_BUDGET_WEAK = 0.35  # ... less on a PC with little to spare
 STRONG_PRESET = "p5"
-RECORDING_KBPS = {1080: 12000, 720: 8000, 480: 4000}
+RECORDING_KBPS = {1080: 12000, 720: 8000, 480: 4000, 360: 2500}
+# The rungs a recording steps down through when it can't keep up; 360p is a recording-only last rung below
+# Seed (Ubuntu test PC, build 33: 480p ultrafast still lost 74%, row 175).
+RECORDING_RUNGS = (720, 480, 360)
 DONE = "general/optimized"  # QSettings: the wizard was offered at first start
 
 
@@ -412,6 +415,106 @@ def remember_measured(kbps: int | None) -> None:
         QSettings().setValue(MEASURED, int(kbps))  # QSettings is safe on any thread with its own instance
 
 
+BUSY = "cpu_busy"  # PcProfile.extra: how much of the CPU everything on this PC is using right now, in percent
+GPU_BUSY = "gpu_busy"  # PcProfile.extra: the same for the graphics card
+DRAW_MS = "draw_ms"  # PcProfile.extra: how long SprigCast takes to draw one frame of the open garden, in ms
+DRAWN = "drawn"  # PcProfile.extra: the share of its frames the open garden is drawing on time (1.0 = all of them)
+SAMPLES = "samples"  # PcProfile.extra: readings the window adds while the checks run, one a second:
+#   {"draw_ms": ..., "fps": ..., "target": ..., "gpu": ...}, each optional
+# How busy the PC already is, before SprigCast sends anything. Half the CPU in use is already a busy PC: the user's
+# Ryzen 7 at 66% with Camera Hub, a virtual PC and the rest open was still given 1080p60 (build 35, row 212).
+SOME_BUSY_PC = 50   # CPU at or above this: one rung down, nothing above 720p
+BUSY_PC = 85        # CPU at or above this: the PC is already full, 720p at 30 fps
+SOME_BUSY_GPU = 60  # the graphics card (it draws the picture and encodes it): the same two steps
+BUSY_GPU = 90
+HELD = "held_raises"  # PcProfile.extra: places Optimize could raise but leaves as set (a note says what)
+DRAW_SHARE = 0.7  # a frame may take this share of its time slot to draw (Stream doctor warns at the same point)
+DRAWN_ENOUGH = 0.92  # drawing fewer of its frames than this, before anything is sent: it can't hold that rate
+
+
+def cpu_busy(seconds: float = 3.0, samples: int = 6) -> float | None:
+    """The CPU in use across the whole PC, in percent: the middle of a few readings, so one spike doesn't count."""
+    try:
+        import psutil
+
+        seen = sorted(psutil.cpu_percent(interval=seconds / samples) for _ in range(samples))
+    except Exception:  # noqa: BLE001
+        return None
+    return seen[len(seen) // 2]
+
+
+def _middle(values: list[float]) -> float | None:
+    values = sorted(values)
+    return values[len(values) // 2] if values else None
+
+
+def _check_load(p: PcProfile) -> str:
+    """The PC as it is right now, with everything else that's open. The other checks say what the parts can do;
+    a Ryzen 7 with a graphics-card encoder was given 1080p60 on four encoders "with room left for your game"
+    while Camera Hub, a virtual PC and the rest had its CPU above 90% (user's PC, 2026-12-03)."""
+    busy = cpu_busy()  # three seconds, while the window keeps adding its readings
+    said = []
+    if busy is not None:
+        p.extra[BUSY] = busy
+        said.append(f"CPU {busy:.0f}% in use")
+    seen = [s for s in list(p.extra.get(SAMPLES) or ()) if isinstance(s, dict)]
+    gpu = _middle([float(s["gpu"]) for s in seen if s.get("gpu") is not None])
+    if gpu is not None:
+        p.extra[GPU_BUSY] = gpu
+        said.append(f"graphics card {gpu:.0f}%")
+    draw = _middle([float(s["draw_ms"]) for s in seen if s.get("draw_ms")])
+    if draw:
+        p.extra[DRAW_MS] = draw
+        said.append(f"a frame takes {draw:.1f} ms to draw")
+    kept = _middle([float(s["fps"]) / float(s["target"]) for s in seen if s.get("fps") and s.get("target")])
+    if kept is not None:
+        p.extra[DRAWN] = min(1.0, kept)
+        p.extra["drawn_target"] = _middle([float(s["target"]) for s in seen if s.get("fps") and s.get("target")])
+        if kept < DRAWN_ENOUGH:
+            said.append(f"{kept * 100:.0f}% of frames drawn on time")
+    return ", ".join(said) or "Couldn't tell"
+
+
+def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
+    """What the PC's load right now allows at most: (short side, fps, why). (1080, 60, []) when it has room."""
+    short, fps, why = 1080, 60, []
+    busy = p.extra.get(BUSY)
+    if busy is not None and busy >= SOME_BUSY_PC:
+        short = 720
+        if busy >= BUSY_PC:
+            fps = 30
+        why.append(f"this PC is already {busy:.0f}% busy")
+    gpu = p.extra.get(GPU_BUSY)
+    if gpu is not None and gpu >= SOME_BUSY_GPU:
+        short = 720
+        if gpu >= BUSY_GPU:
+            fps = 30
+        why.append(f"the graphics card is already {gpu:.0f}% busy")
+    draw = p.extra.get(DRAW_MS)
+    slow = bool(draw and draw > DRAW_SHARE * 1000 / 60)
+    kept = p.extra.get(DRAWN)
+    behind = kept is not None and kept < DRAWN_ENOUGH
+    if slow or behind:
+        fps = 30
+        # most of a 30 fps slot too, or already behind at 30: smaller as well
+        if (draw and draw > DRAW_SHARE * 1000 / 30) or (behind and (p.extra.get("drawn_target") or 60) <= 30):
+            short = 720
+        why.append(f"drawing a frame takes {draw:.0f} ms" if slow else
+                   f"only {kept * 100:.0f}% of frames are drawn on time")
+    return short, fps, why
+
+
+def _within_load(p: PcProfile, t: "Target") -> "Target":
+    """`t`, stepped down to what the measured load allows."""
+    short, fps, why = measured_limits(p)
+    if not why:
+        return t
+    for step in LADDER[LADDER.index(t.step):]:
+        if step[0] <= short and step[1] <= fps:
+            return Target(step, t.preset, t.light)
+    return Target(LADDER[-1], t.preset, t.light)
+
+
 def _check_upload(p: PcProfile) -> str:
     """Twitch's bandwidth test when a Twitch key is set (a real stream, never shown), else Cloudflare's."""
     text = _measure_upload(p)
@@ -447,6 +550,7 @@ for _check in (
     Check("graphics", tr("Graphics"), tr(_check_graphics)),
     Check("encoder", tr("Video encoder"), tr(_check_encoder), background=False),
     Check("x264", tr("CPU encoding speed"), tr(_check_x264), when=lambda p: not p.hardware),
+    Check("load", tr("How busy this PC is"), tr(_check_load)),
     Check("upload", tr("Upload speed"), tr(_check_upload), when=lambda p: p.wants_stream and p.extra.get("test_upload", True)),
 ):
     register_check(_check)
@@ -572,13 +676,25 @@ def software_drawn(p: PcProfile) -> bool:
 
 
 def pc_target(p: PcProfile, encodes: int = 1) -> Target:
-    """What one PC can carry for `encodes` encodes at once (streams plus recordings)."""
+    """What one PC can carry for `encodes` encodes at once (streams plus recordings), as busy as it is now."""
+    return _within_load(p, _parts_target(p, encodes))
+
+
+def _parts_target(p: PcProfile, encodes: int = 1) -> Target:
+    """What the PC's parts can carry, before how busy it is."""
     from sprigcast.app.lowend import BARE_PRESET, CPU_PRESET, LIGHT_PRESET
 
     weak = bool(p.weak_reasons)
     encodes = max(1, encodes)
     if p.hardware:
-        return Target((720, 30), LIGHT_PRESET, True) if weak else Target(LADDER[0], STRONG_PRESET, False)
+        if weak:
+            return Target((720, 30), LIGHT_PRESET, True)
+        # An Intel Mac: Apple's encoder is fine, but a small built-in graphics chip draws every picture in a laptop
+        # that slows down when it runs hot. Optimize put the user's 2018 MacBook Pro (Intel UHD 630) at 1080p60
+        # (build 34, report SC-SEPVHW); it streams cleanly at 720p60.
+        if p.intel_mac:
+            return Target((720, 60), STRONG_PRESET, True)
+        return Target(LADDER[0], STRONG_PRESET, False)
     if p.x264_ms_720 is None:
         return Target((720, 30), CPU_PRESET, True)
     budget = CPU_BUDGET_WEAK if weak else CPU_BUDGET
@@ -725,6 +841,16 @@ def stream_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
         now_size = o.size or (canvas.width, canvas.height)
         new_size = size or (canvas.width, canvas.height)
         now_fps = o.fps or p.extra.get("waiting_fps", {}).get(canvas.id, canvas.fps)
+        name = service.label if o.service in SERVICES else (o.service or "Stream")
+        # Never sharper or more bitrate than the place is set to, unless a stage was picked by hand: Optimize's own
+        # pick only lowers those. The user runs every place at 720p60 4500 kbps beside TikTok LIVE Studio, and
+        # Optimize raised YouTube's vertical to 1080x1920 9000 kbps (build 35, row 212). A note says what it could
+        # carry instead.
+        if not p.extra.get(QUALITY) and (min(new_size) > min(now_size) or kbps > o.bitrate_kbps):
+            p.extra.setdefault(HELD, []).append(f"{name} could go up to {_size_text(new_size)}, {fps} fps, {kbps} kbps")
+            if min(new_size) > min(now_size):
+                size, new_size = o.size, now_size
+            kbps = min(kbps, o.bitrate_kbps)
         if (now_size, now_fps, o.bitrate_kbps) == (new_size, fps, kbps) and o.auto_bitrate:
             continue
 
@@ -734,7 +860,6 @@ def stream_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
             # lost or another garden opened, 720p at 60 fps on 2600 kbps (PC, 2026-11-19). Never above the canvas.
             o.fps = fps
 
-        name = service.label if o.service in SERVICES else (o.service or "Stream")
         changes.append(Change("Stream", f"{name}: {_size_text(new_size)}, {fps} fps, {kbps} kbps",
                               f"{_size_text(now_size)}, {now_fps} fps, {o.bitrate_kbps} kbps", apply))
     return changes
@@ -818,7 +943,9 @@ def recording_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
     canvas_short = max(min(cv.width, cv.height) for cv in recorded)
     short = None if t.step[0] >= canvas_short else t.step[0]
     shown_short = short or canvas_short
-    kbps = LIGHT_RECORDING_KBPS if t.light else RECORDING_KBPS.get(min(shown_short, 1080), 12000)
+    sized = RECORDING_KBPS.get(min(shown_short, 1080), 12000)
+    # A light PC's bitrate, but never more than its size needs: 480p was set to 8000 kbps (row 175, build 33).
+    kbps = min(LIGHT_RECORDING_KBPS, sized) if t.light else sized
     if short == r.short_side and kbps == r.bitrate_kbps:
         return []
 
@@ -926,11 +1053,15 @@ def headline(p: PcProfile, c: SceneCollection) -> str:
     what = f"{short}p at {fps} fps on {codec_short(p.used_codec)}"
     if p.weak_reasons:
         return f"This PC is on the light side ({', '.join(p.weak_reasons)}). Best fit: {what}."
+    busy = measured_limits(p)[2]
+    if busy:
+        return f"Right now {' and '.join(busy)}. Best fit: {what}."
     return f"This PC can handle {what}."
 
 
 def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = None) -> Plan:
     p.extra["waiting_fps"] = waiting_fps or {}  # canvas frame rates already queued for the next start
+    p.extra[HELD] = []
     changes: list[Change] = []
     for rule in RULES:
         try:
@@ -945,6 +1076,10 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
         notes.append("Upload not tested: stream bitrates use each site's usual value. Auto bitrate lowers it if needed.")
     if p.wants_stream and not _stream_outputs(c):
         notes.append("No stream set up yet. Add one in Settings → Stream, then run this again.")
+    held = p.extra.get(HELD) or []
+    if held:
+        notes.append("Kept as you set them (Optimize only lowers): " + "; ".join(held) + ". Raise them in Settings → "
+                     "Stream, or pick a bigger stage here.")
     if any(o.enhanced for o in c.outputs if o.type == "stream"):
         notes.append("Enhanced Broadcasting streams are left alone: Twitch picks their settings.")
     recommended = recommended_step(p, c)
@@ -1059,6 +1194,9 @@ def room(p: PcProfile, c: SceneCollection, step: tuple[int, int]) -> tuple[int, 
         ms = (p.x264_ms_720 or 12.0) * (0.7 if weak else 1.0)
         share = SOFTWARE_DRAWING_SHARE if software_drawn(p) else 1.0
         pc = sum(_cpu_cost(ms, s) for s in steps) / ((CPU_BUDGET_WEAK if weak else CPU_BUDGET) * share)
+    # Never less than what is in use right now: "26% used" on a PC at 93% said there was room that isn't there.
+    in_use = max(float(p.extra.get(BUSY) or 0), float(p.extra.get(GPU_BUSY) or 0)) / 100
+    pc = max(pc, in_use)
     upload = None
     usable = usable_upload(p)
     if usable and p.wants_stream:
@@ -1069,7 +1207,7 @@ def room(p: PcProfile, c: SceneCollection, step: tuple[int, int]) -> tuple[int, 
 
 def step_down_recording(c: SceneCollection, codec: str = "") -> list[str]:
     """After a recording that lost most of its frames: the next one a whole step lighter. One rung smaller (1080p
-    to 720p to 480p) with that size's bitrate, and the encoder one preset faster. A preset alone took a 1080p
+    to 720p to 480p to 360p) with that size's bitrate, and the encoder one preset faster. A preset alone took a 1080p
     recording from 99% missing to 98% (Ubuntu VM, build 32, row 175). Returns what changed, in words."""
     from sprigcast.output.encoder_load import make_lighter
 
@@ -1078,7 +1216,7 @@ def step_down_recording(c: SceneCollection, codec: str = "") -> list[str]:
     canvas_short = max((min(cv.width, cv.height) for cv in recorded), default=1080)
     now = min(r.short_side or canvas_short, canvas_short)
     done = []
-    smaller = next((rung for rung in (720, 480) if rung < now), None)
+    smaller = next((rung for rung in RECORDING_RUNGS if rung < now), None)
     if smaller is not None:
         r.short_side = smaller
         r.bitrate_kbps = min(r.bitrate_kbps, RECORDING_KBPS[smaller])

@@ -310,9 +310,16 @@ def test_panel_fits_narrow_cards_and_live_chip_picks_a_transition(tmp_path):
     try:
         chip = w.live_panel.transition_chip
         assert chip.text() == "Fade · 300 ms" and w.live_panel.chip_words.text() == chip.text()
-        bloom = next(a for a in chip.menu().actions() if a.text() == "Bloom")
-        bloom.trigger()
+        # (V1) The chip opens the transition's pop-up: the nine choices, Duration and Between Blooms.
+        assert chip.menu() is None
+        w.show()
+        chip.click()
+        card = w.live_stage.transitions_card
+        assert card.isVisible() and card.isWindow() and w.live_transitions.pop
+        assert w.live_transitions.picture.isVisibleTo(card) and w.live_transitions.rules_button.isVisibleTo(card)
+        w.live_transitions.kind_buttons["bloom"].click()
         assert col.transition.kind == "bloom" and chip.text().startswith("Bloom")
+        card.hide()
         assert w.transitions_panel.kind_buttons["bloom"].isChecked()
     finally:
         w.close()
@@ -363,26 +370,35 @@ def test_rules_table_adds_edits_and_removes():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from sprigcast.app.transitions_panel import RuleRow, TransitionsPanel
+    from sprigcast.app.transitions_panel import TransitionsPanel
 
     col = collection("a")
     edits = []
     panel = TransitionsPanel(col.transition, lambda: edits.append(1), collection=col)
     assert panel.rules_count.text() == "None"
-    dialog = panel.rules_dialog()  # the table opens in a pop-up
-    table = dialog.table
-    assert table.hint.isVisibleTo(dialog)
-    table.add()
+    dialog = panel.rules_dialog()  # Between Blooms opens in its own pop-up (V1 mockups 20 and 21)
+    assert not dialog.empty.isHidden()
+    dialog.add()  # a new switch opens its page
     rule = col.transition_rules[0]
     assert rule.to_scene == "a" and rule.transition == col.transition and edits  # starts as the card's own
     assert rule.transition is not col.transition
-    row = table._rule_rows()[0]
-    assert isinstance(row, RuleRow) and row.to_pick.text().startswith("A")
+    assert dialog.stack.currentIndex() == 1 and dialog.rule is rule
+    assert dialog.to_pick._full.startswith("A") and dialog.page_title.text().startswith("Into A")
     assert panel.rules_count.text() == "1 rule"
-    row._set_end("from_scene", "b")
-    assert rule.from_scene == "b" and row.from_pick.text().startswith("B")
-    table.remove(rule)
-    assert col.transition_rules == [] and table.rows.count() == 0
+    dialog._set_end("from_scene", "b")
+    assert rule.from_scene == "b" and dialog.from_pick._full.startswith("B")
+    dialog._set_kind("stinger")
+    assert rule.transition.kind == "stinger" and dialog.settings_card.isVisibleTo(dialog)
+    assert dialog.panel.clip.isVisibleTo(dialog.panel) and not dialog.panel.choices.isVisibleTo(dialog.panel)
+    dialog._set_kind("cut")
+    assert not dialog.settings_card.isVisibleTo(dialog)  # a cut has nothing of its own to set
+    dialog.back()
+    assert dialog.stack.currentIndex() == 0 and len(dialog.row_widgets()) == 1
+    dialog.open_rule(rule)
+    dialog.remove_button.click()
+    assert col.transition_rules == [rule]  # Remove asks once
+    dialog.remove_button.click()
+    assert col.transition_rules == [] and dialog.row_widgets() == [] and dialog.stack.currentIndex() == 0
 
 
 def test_a_long_sound_list_scrolls_instead_of_pushing_panels_away():
@@ -475,13 +491,10 @@ def test_live_card_keeps_deeper_settings_in_a_pop_up():
     assert not panel.direction_buttons["left"].isVisibleTo(panel)  # direction lives in the pop-up
     assert not panel.softness.isVisibleTo(panel) and not panel.clip.isVisibleTo(panel)
     dialog = panel.settings_dialog()
-    assert set(dialog.tabs) == {"transition", "rules"} and dialog.tabs["transition"].isChecked()
-    assert not hasattr(dialog, "table")  # the other tab is made when it's first shown (190 ms on the PC)
-    rules = panel.rules_dialog()
-    assert rules.tabs["rules"].isChecked() and hasattr(rules, "table")  # Between blooms' Edit opens on the table
-    assert not hasattr(rules, "panel")
-    rules.tabs["transition"].click()
-    assert rules.panel.picture.wide and rules.stack.currentWidget().layout().count() == 1
+    assert set(dialog.tabs) == {"transition"} and dialog.tabs["transition"].isChecked()
+    from sprigcast.app.between_blooms import BetweenBloomsDialog
+
+    assert isinstance(panel.rules_dialog(), BetweenBloomsDialog)  # Between Blooms has its own pop-up (V1)
     assert dialog.panel.picture.wide
     dialog.panel.direction_buttons["up"].click()
     assert t.direction == "up" and seen
@@ -558,51 +571,46 @@ def test_pop_up_screen_height_never_follows_its_width():
     panel.close()
 
 
-def test_a_stinger_rule_shows_its_whole_file_name_and_its_vertical_clip(monkeypatch):
-    """User 2026-11-19: the stinger's name was cut ("hidden-slo…inger.webm") in a pop-up with room for it, the
-    pop-up couldn't be resized, and the clip for vertical canvases was only inside the rule's own pop-up."""
+def test_a_stinger_switch_shows_its_clips_and_a_long_name_never_widens_the_pop_up(monkeypatch):
+    """User 2026-11-19: the clip for vertical canvases must be in plain sight. V1 (mockup 21): a switch's page shows
+    the stinger's Horizontal and Vertical clips on its card; a long file name is cut short, never past the card."""
     from PySide6.QtWidgets import QApplication, QFileDialog
 
     QApplication.instance() or QApplication([])
-    from sprigcast.app.transitions_panel import PopUpGrip, RuleRow, TransitionsPanel
+    from sprigcast.app.between_blooms import BetweenBloomsDialog
     from sprigcast.core.scene import ANY, Canvas, Scene, SceneCollection, Stinger, Transition, TransitionRule
 
     col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
                           scenes=[Scene(id="a", name="Starting Soon", canvas="horizontal")])
+    long_name = "C:/clips/hidden-slothbloom-stinger-with-a-very-long-name-indeed.webm"
     col.transition_rules = [
-        TransitionRule(from_scene=ANY, to_scene="a", transition=Transition(
-            kind="stinger", stinger=Stinger(path="C:/clips/hidden-slothbloom-stinger.webm"))),
+        TransitionRule(from_scene=ANY, to_scene="a", transition=Transition(kind="stinger", stinger=Stinger(path=long_name))),
         TransitionRule(from_scene="a", to_scene=ANY, transition=Transition(kind="fade")),
     ]
     changed = []
-    panel = TransitionsPanel(col.transition, lambda: changed.append(1), collection=col, compact=True)
-    dialog = panel.popup("rules")
+    dialog = BetweenBloomsDialog(col, lambda: changed.append(1))
     dialog.show()
     QApplication.processEvents()
     try:
-        rows = {id(row.rule): row for row in dialog.table._rule_rows()}
-        stinger, fade = (rows[id(rule)] for rule in col.transition_rules)
-        assert isinstance(stinger, RuleRow)
-        assert stinger.how.text() == "Stinger · hidden-slothbloom-stinger.webm"  # whole, at the size it opens
-        assert stinger.tall.isVisibleTo(dialog) and stinger.tall.text() == "Same clip"
-        assert not stinger.tall_clear.isVisibleTo(dialog)
-        assert not fade.tall.isVisibleTo(dialog)  # only a stinger has a clip
-        monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: ("C:/clips/tall.webm", ""))
-        stinger.tall.click()
-        assert col.transition_rules[0].transition.stinger.vertical_path == "C:/clips/tall.webm" and changed
-        assert stinger.tall.text() == "tall.webm" and stinger.tall_clear.isVisibleTo(dialog)
-        stinger.tall_clear.click()
-        assert col.transition_rules[0].transition.stinger.vertical_path == "" and stinger.tall.text() == "Same clip"
-        # Resizable by its corner; pulled as small as it goes, the name shortens in the middle and nothing is cut off.
-        grip = dialog.findChild(PopUpGrip)
-        assert grip is not None and grip.isVisibleTo(dialog)
-        assert dialog.minimumWidth() < dialog.width() < dialog.maximumWidth()
-        dialog.resize(dialog.minimumSize())
+        rows = dialog.row_widgets()
+        assert [r.rule.to_scene for r in rows] == ["a", ANY]  # by the bloom they go to, Any Bloom last
+        assert rows[0].how.text() == "Stinger" and rows[1].how.text() == "Fade · 300 ms"
+        width = dialog.width()
+        rows[0].click()
         QApplication.processEvents()
-        assert "…" in stinger.how.text() and stinger.how.full.endswith("hidden-slothbloom-stinger.webm")
-        assert stinger.how.toolTip().endswith("C:/clips/hidden-slothbloom-stinger.webm")
-        right = stinger.mapTo(dialog.table, stinger.rect().topRight()).x()
-        assert right <= dialog.table.width()
+        panel = dialog.panel
+        assert panel.clip.isVisibleTo(dialog) and panel.tall_clip.isVisibleTo(dialog)
+        assert panel.tall_clip.pick.text() == "Same clip" and not panel.tall_clip.clear.isVisibleTo(dialog)
+        monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: ("C:/clips/tall.webm", ""))
+        panel.tall_clip.pick.click()
+        assert col.transition_rules[0].transition.stinger.vertical_path == "C:/clips/tall.webm" and changed
+        assert panel.tall_clip.clear.isVisibleTo(dialog)
+        panel.tall_clip.clear.click()
+        assert col.transition_rules[0].transition.stinger.vertical_path == ""
+        QApplication.processEvents()
+        assert dialog.width() <= max(width, 560) + 1  # the long name is cut short, the card keeps its width
+        pick = panel.clip.pick
+        assert pick.full.endswith("indeed.webm") and pick.mapTo(dialog, pick.rect().topRight()).x() < dialog.width()
     finally:
         dialog.close()
 
@@ -643,9 +651,9 @@ def test_a_bloom_pointed_at_wakes_its_sources_without_drawing_them():
     assert "green" in engine._shown_sources() and "green" not in engine._visible_sources()
 
 
-def test_between_blooms_groups_rules_by_bloom_and_searches_a_long_list():
-    """User 2026-11-25: with a lot of blooms one long list "will look crazy long". Rules are grouped by the bloom
-    they go to (A-Z, "Into any bloom" first), and a long list gets a search."""
+def test_between_blooms_lists_switches_by_bloom_and_searches_a_long_list():
+    """User 2026-11-25: with a lot of blooms one long list "will look crazy long". V1 (mockup 20): one row per switch,
+    ordered by the bloom it goes to (A-Z, Any Bloom last); the search disc narrows them, and a long list shows it."""
     import os
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -653,7 +661,7 @@ def test_between_blooms_groups_rules_by_bloom_and_searches_a_long_list():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from sprigcast.app.transitions_panel import RulesTable
+    from sprigcast.app.between_blooms import BetweenBloomsDialog
     from sprigcast.core.scene import ANY, Canvas, Scene, SceneCollection, Transition, TransitionRule
 
     names = ["Starting Soon", "Be Right Back", "Gameplay", "Just Chatting", "Ending Soon"]
@@ -663,25 +671,47 @@ def test_between_blooms_groups_rules_by_bloom_and_searches_a_long_list():
                             for i in range(5)]
     col.transition_rules += [TransitionRule(from_scene="s2", to_scene="s1", transition=Transition(kind="cut")),
                              TransitionRule(from_scene="s0", to_scene=ANY, transition=Transition(kind="fade"))]
-    table = RulesTable(col, lambda: None)
-    groups = [(title, [r.from_scene for r in rules]) for title, rules in table.groups()]
-    assert groups == [("Into any bloom", ["s0"]), ("Into Be Right Back", [ANY, "s2"]), ("Into Ending Soon", [ANY]),
-                      ("Into Gameplay", [ANY]), ("Into Just Chatting", [ANY]), ("Into Starting Soon", [ANY])]
-    assert table.rows.count() == 6  # one section card per bloom
-    assert not table.search.isHidden()  # 7 rules: a search
-    assert table._rule_rows() == []  # and every group starts folded to its title
-    table.toggle(ANY)
-    assert [row.rule.to_scene for row in table._rule_rows()] == [ANY]
-    table.toggle(ANY)
-    table.search.setText("gameplay")
-    assert [title for title, _rules in table.groups()] == ["Into Be Right Back", "Into Gameplay"]
-    assert len(table._rule_rows()) == 2
-    table.search.setText("nothing like it")
-    assert table.rows.count() == 0 and not table.none_found.isHidden()
-    table.search.clear()
+    dialog = BetweenBloomsDialog(col, lambda: None)
+    order = [(r.from_scene, r.to_scene) for r in dialog.shown_rules()]
+    assert order == [(ANY, "s1"), ("s2", "s1"), (ANY, "s4"), (ANY, "s2"), (ANY, "s3"), (ANY, "s0"), ("s0", ANY)]
+    assert len(dialog.row_widgets()) == 7
+    assert not dialog.search.isHidden()  # 7 switches: the search shows open
+    dialog.search.setText("gameplay")
+    assert [(r.from_scene, r.to_scene) for r in dialog.shown_rules()] == [("s2", "s1"), (ANY, "s2")]
+    assert len(dialog.row_widgets()) == 2
+    dialog.search.setText("nothing like it")
+    assert dialog.row_widgets() == [] and not dialog.empty.isHidden()
+    dialog.search.clear()
     col.transition_rules = col.transition_rules[:2]
-    table = RulesTable(col, lambda: None)
-    assert table.search.isHidden() and len(table._rule_rows()) == 2  # a short list needs none, and shows open
-    # A new rule copies the card's transition into the first bloom (A-Z) that has no rule yet.
-    table.add()
+    dialog = BetweenBloomsDialog(col, lambda: None)
+    assert dialog.search.isHidden() and len(dialog.row_widgets()) == 2  # a short list: the disc opens it
+    dialog._toggle_search()
+    assert not dialog.search.isHidden()
+    # A new switch copies the card's transition into the first bloom (A-Z) that has no switch yet.
+    dialog.add()
     assert col.transition_rules[-1].to_scene == "s4" and col.transition_rules[-1].transition.kind == "fade"
+
+
+@pytest.mark.parametrize("easing,at_quarter", [("linear", 0.25), ("smooth", 0.0625), ("ease_in", 0.015625),
+                                               ("ease_out", 0.578125)])
+def test_fade_and_slide_follow_their_easing(easing, at_quarter):
+    """Easing isn't only the Move's: Fade, Slide and the rest speed up and settle the same way (sc_transition.easing
+    where the engine times it)."""
+    from sprigcast import sprigcore
+
+    for kind in ("fade", "slide"):
+        t = Transition(kind=kind, duration_ms=1000, easing=easing)
+        engine = Engine(collection("a"))
+        engine._start_transitions(collection("a"), collection("b", t))
+        running = engine._transitions["h"]
+        step = engine._transition_step(None, "h", running.began + 0.25)
+        assert step["progress"] == pytest.approx(at_quarter)
+        assert sprigcore.transition_spec(t).easing == sprigcore.MOVE_EASINGS.index(easing) + 1
+
+
+def test_a_springs_overshoot_is_held_at_the_end():
+    t = Transition(kind="fade", duration_ms=1000, easing="spring")
+    engine = Engine(collection("a"))
+    engine._start_transitions(collection("a"), collection("b", t))
+    running = engine._transitions["h"]
+    assert engine._transition_step(None, "h", running.began + 0.8)["progress"] == 1.0

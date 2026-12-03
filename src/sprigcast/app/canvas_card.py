@@ -62,7 +62,7 @@ def _label_row(icon: str, text: str) -> tuple[QWidget, QHBoxLayout]:
     glyph.setPixmap(icons.icon(icon, theme.MUTED).pixmap(18, 18))
     line.addWidget(glyph)
     name = QLabel(tr(text))
-    name.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
     line.addWidget(name)
     line.addStretch(1)
     return row, line

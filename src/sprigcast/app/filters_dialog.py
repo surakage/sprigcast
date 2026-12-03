@@ -24,7 +24,6 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
-    QIcon,
     QImage,
     QPainter,
     QPainterPath,
@@ -155,6 +154,27 @@ def file_problem(path: str) -> str:
     return ""
 
 
+
+_CHECKER: tuple | None = None  # (the theme's two colours, the brush) so a theme change makes a new one
+
+
+def _checker_brush():
+    """A soft 12 px checkerboard as one brush tile."""
+    global _CHECKER
+    from PySide6.QtGui import QBrush, QPixmap
+
+    colors = (theme.CARD, theme.PANEL)
+    if _CHECKER is None or _CHECKER[0] != colors:
+        cell = 12
+        tile = QPixmap(cell * 2, cell * 2)
+        tile.fill(QColor(theme.PANEL))
+        painter = QPainter(tile)
+        painter.fillRect(cell, 0, cell, cell, QColor(theme.CARD))
+        painter.fillRect(0, cell, cell, cell, QColor(theme.CARD))
+        painter.end()
+        _CHECKER = (colors, QBrush(tile))
+    return _CHECKER[1]
+
 class FilterForm(QWidget):
     """Sliders, checkboxes and color buttons for one filter's fields. Emits `changed` on every edit."""
 
@@ -180,7 +200,7 @@ class FilterForm(QWidget):
                 continue
             self.rows[f.key] = self._widget(f, values.get(f.key, f.default))
             label = QLabel(tr(f.label))
-            label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")  # the theme's text, not Qt's dark
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")  # the theme's text, not Qt's dark
             form.addRow(tr(label), self.rows[f.key])
         self.changed.connect(self._show_rows)
         self._show_rows()
@@ -263,7 +283,7 @@ class FilterForm(QWidget):
         row = QHBoxLayout()
         row.setSpacing(8)
         name = QLabel()
-        name.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         choose = QPushButton(tt("Choose…"))
         choose.setStyleSheet(RAISED_PILL)
         choose.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -345,13 +365,20 @@ class FilterForm(QWidget):
 
 # On a PANEL pop-up, pills use the shared button look and number boxes are one step lighter.
 RAISED_PILL = theme.SMALL_PILL_STYLE
+# (V1 mockup 15) the settings card's small buttons: Save as Look…, Defaults, and Remove in red
+SMALL_BUTTON = theme.button_style(11, "4px 11px", extra="font-size: 13px; font-weight: 700; min-height: 18px;")
+# (user 2026-12-03) Remove is the app's red pill and Defaults gets its own amber, at the small buttons' size
+_SMALL_SHAPE = "QPushButton { border-radius: 11px; padding: 4px 11px; font-size: 13px; font-weight: 800; min-height: 18px; }"
+REMOVE_SMALL = theme.REMOVE_PILL + _SMALL_SHAPE
+RESET_SMALL = SMALL_BUTTON + theme.RESET_COLORS
 # A part of the Filters window (the list, a filter's settings): a soft card on the window, so the parts read apart.
 SECTION_STYLE = "#{name} {{ background: %s; border: 1px solid %s; border-radius: 18px; }}" % (theme.SECTION,
                                                                                          theme.SECTION_EDGE)
 NUMBER_STYLE = (
-    f"QSpinBox, QDoubleSpinBox, QLineEdit, QComboBox {{ background: {theme.RAISED}; color: {theme.TEXT};"
-    f" border: none; border-radius: 12px; padding: 5px 10px; }}"
-    f"QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {{ background: {theme.RAISED_HOVER}; }}"
+    # (V1 mockup 15) the value boxes are fields: the field fill with its edge, green while typing in one
+    f"QSpinBox, QDoubleSpinBox, QLineEdit, QComboBox {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT};"
+    f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; padding: 5px 10px; }}"
+    f"QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
     "QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button"
     " { subcontrol-origin: margin; width: 0px; height: 0px; border: none; }")
 
@@ -367,6 +394,26 @@ KIND_ICONS = {
 
 def icon_name(kind: str) -> str:
     return KIND_ICONS.get(kind, "sliders")
+
+
+# (V1 mockup 15) each filter's tile color, by its group: Color amber, Cut out green, Look violet, Motion blue
+GROUP_TILES = {"Color": "amber", "Cut out": "green", "Look": "violet", "Motion": "blue", "More": "slate"}
+
+
+def paint_filter_tile(p: QPainter, tile: QRectF, kind: str) -> None:
+    """The filter's tile: its group's pack gradient, a soft edge, and the filter's glyph in white."""
+    from PySide6.QtGui import QLinearGradient
+
+    from sprigcast.app import icon_pack, icons
+
+    top, mid, edge = icon_pack.TILE[GROUP_TILES.get(KIND_GROUPS.get(kind, "More"), "slate")]
+    fill = QLinearGradient(tile.topLeft(), tile.bottomLeft())
+    fill.setColorAt(0, QColor(top))
+    fill.setColorAt(1, QColor(mid))
+    p.setBrush(fill)
+    p.setPen(QColor(edge))
+    p.drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+    icons.paint_icon(p, tile.adjusted(6, 6, -6, -6), icon_name(kind), "#ffffff", 1.6)
 
 
 class FilterRow(QStyledItemDelegate):
@@ -397,27 +444,45 @@ class FilterRow(QStyledItemDelegate):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.SELECT_BG if picked else theme.RAISED_HOVER))
             p.drawRoundedRect(QRectF(r), 12, 12)
-        tile = QRectF(r.left() + 8, r.center().y() - 14, 28, 28)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.SELECT_BG if on and not picked else theme.RAISED))
-        p.drawRoundedRect(tile, 8, 8)
         kind = index.data(Qt.ItemDataRole.UserRole + 1) or ""
-        icons.paint_icon(p, tile.adjusted(6, 6, -6, -6), icon_name(kind), theme.ACCENT if on else theme.MUTED, 1.6)
+        info = filter_kind(kind)
+        if info is not None and info.media == "audio":
+            # (V1 mockup 42) a sound filter's place in the chain: a grip to drag it by, then its number
+            tile = QRectF(r.left() + 8, r.top(), 40, r.height())
+            p.setPen(QColor(theme.MUTED))
+            p.setFont(option.font)
+            p.drawText(QRectF(tile.left(), tile.top(), 14, tile.height()), Qt.AlignmentFlag.AlignCenter, "⠿")
+            number = QFont(option.font)
+            number.setWeight(QFont.Weight.Bold)
+            p.setFont(number)
+            p.setPen(QColor(theme.SELECT_TEXT if picked else theme.TEXT))
+            p.drawText(QRectF(tile.left() + 16, tile.top(), 24, tile.height()), Qt.AlignmentFlag.AlignCenter,
+                       str(index.row() + 1))
+        else:
+            # (V1 mockup 15) the filter's own colored tile, a white glyph on it; dimmed while the filter is off
+            tile = QRectF(r.left() + 8, r.center().y() - 13, 26, 26)
+            p.setPen(Qt.PenStyle.NoPen)
+            if not on:
+                p.setOpacity(0.55)
+            paint_filter_tile(p, tile, kind)
+            p.setOpacity(1.0)
         sw = self._switch_rect(r)
         text = QRect(int(tile.right()) + 10, r.top(), sw.left() - int(tile.right()) - 18, r.height())
         font = QFont(option.font)
-        font.setWeight(QFont.Weight.DemiBold if picked else QFont.Weight.Medium)
+        font.setWeight(QFont.Weight.Bold)
         p.setFont(font)
-        p.setPen(QColor(theme.SELECT_TEXT if picked else (theme.TEXT if on else theme.MUTED)))
+        p.setPen(QColor(theme.SELECT_TEXT if picked else (theme.TEXT_BRIGHT if on else theme.LABEL)))
         name = QFontMetrics(font).elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "", Qt.TextElideMode.ElideRight,
                                              text.width())
         p.drawText(text, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
-        p.setPen(Qt.PenStyle.NoPen)
+        # on the picked row's green (Light) the switch kept its shape only by a thin edge in the row's ink
+        p.setPen(QPen(QColor(theme.SELECT_TEXT), 1.5) if picked else Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.ACCENT if on else theme.BUTTON_EDGE))
         p.drawRoundedRect(QRectF(sw), sw.height() / 2, sw.height() / 2)
+        p.setPen(Qt.PenStyle.NoPen)
         knob = sw.height() - 6
         x = sw.right() - 2 - knob if on else sw.left() + 3
-        p.setBrush(QColor(theme.ACCENT_TEXT if on else theme.TEXT))
+        p.setBrush(QColor("#ffffff" if on else theme.TEXT))  # (mockups 15, 42) a white knob on the green
         p.drawEllipse(QRectF(x, sw.top() + 3, knob, knob))
         p.restore()
 
@@ -518,10 +583,8 @@ class AddPicker(QFrame):
             for n, info in enumerate(sorted(grouped[group], key=lambda k: k.label.lower())):
                 tile = QToolButton()
                 tile.setText(self.fit_name(info.label))
-                picture = QIcon(icons.icon(icon_name(info.kind), theme.ACCENT, 22))
-                for ratio in (1.0, 1.25, 1.5, 2.0, 3.0):  # greyed when already added, sharp at every scale
-                    picture.addPixmap(icons.pixmap(icon_name(info.kind), theme.MUTED, 22, ratio), QIcon.Mode.Disabled)
-                tile.setIcon(picture)
+                # greyed when already added; drawn once per run, not each time the window fills (row 201)
+                tile.setIcon(icons.icon(icon_name(info.kind), theme.ACCENT, 22, greyed=theme.MUTED))
                 tile.setIconSize(QSize(22, 22))
                 tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
                 tile.setFixedSize(self.TILE)
@@ -824,15 +887,10 @@ class BeforeAfter(QWidget):
         p.fillRect(box, QColor(theme.CHROME))
         split_x = box.left() + box.width() * self.split
         # the After side on a soft checkerboard, so a key or cut-out shows what's see-through
-        cell = 12
-        light, dark = QColor(theme.CARD), QColor(theme.PANEL)
         right = QRectF(split_x, box.top(), box.right() - split_x, box.height())
-        p.save()
-        p.setClipRect(right, Qt.ClipOperation.IntersectClip)
-        for y in range(0, int(box.height()) + cell, cell):
-            for x in range(int(split_x) // cell * cell, int(box.right()) + cell, cell):
-                p.fillRect(QRectF(x, y, cell, cell), light if (x // cell + y // cell) % 2 else dark)
-        p.restore()
+        # One tiled brush, not a fillRect per 12 px cell: thousands of Python calls a paint froze the window for
+        # 2.4 s on a slow PC (Ubuntu build 36).
+        p.fillRect(right, _checker_brush())
         picture = self._picture_rect(box.adjusted(10, 10, -10, -10))
         for image, side in ((self.before, QRectF(box.left(), box.top(), split_x - box.left(), box.height())),
                             (self.after, right)):
@@ -916,7 +974,8 @@ def curve_out(kind: str, settings: dict, level_db: float) -> float:
         return min(level_db, float(s["threshold_db"]))
     if kind == "expander":
         t, r = float(s["threshold_db"]), max(1.0, float(s["ratio"]))
-        return level_db if level_db >= t else max(-120.0, t + (level_db - t) * r)
+        # FFmpeg's gate turns a sound down by 60 dB at most (range=0.001, core/filters.py Expander)
+        return level_db if level_db >= t else max(level_db - 60.0, t + (level_db - t) * r)
     if kind == "upward_compressor":
         t, r = float(s["threshold_db"]), max(1.0, float(s["ratio"]))
         return level_db if level_db >= t else t + (level_db - t) / r
@@ -963,8 +1022,8 @@ class SoundView(QWidget):
     filter), twin Before/After meters, and the Listen switch. Draws from preview.snapshot() 15 times a second,
     only while showing. Fixed height, as BeforeAfter."""
 
-    HEIGHT = 286
-    PANEL_HEIGHT = 196
+    HEIGHT = 262
+    PANEL_HEIGHT = 178
     EVERY_MS = 66
     SLOWEST_MS = 500  # a slow PC: the view still moves, twice a second
     PAINT_BUDGET_MS = 12  # a paint that takes longer than this slows the view down
@@ -976,57 +1035,66 @@ class SoundView(QWidget):
         self.setFixedHeight(self.HEIGHT)
         self.setAccessibleName(tr("Sound before and after"))
         self._held = [DB_LOW, DB_LOW]  # meter peaks, falling slowly
-        self.panel = QWidget(self)
-        self.panel.setFixedHeight(self.PANEL_HEIGHT)
-        self.panel.paintEvent = self._paint_panel  # type: ignore[method-assign]
-        self.meters = QWidget(self)
-        self.meters.setFixedHeight(40)
-        self.meters.paintEvent = self._paint_meters  # type: ignore[method-assign]
-        listen = QLabel(tr("Listen"))
-        listen.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 600;")
+        # (V1 mockup 42) One titled card: "Before and After" with Listen Off | Before | After at the right of its
+        # title, the view under it, and the two meters standing beside the view.
+        self.bottom = QFrame(self)
+        self.bottom.setObjectName("soundMeters")
+        self.bottom.setStyleSheet(SECTION_STYLE.format(name="soundMeters"))
+        card = QVBoxLayout(self.bottom)
+        card.setContentsMargins(18, 12, 14, 14)
+        card.setSpacing(10)
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        title = QLabel(tt("Before and after"))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+                            " background: transparent;")
+        head.addWidget(title)
+        head.addStretch(1)
+        listen = QLabel(tt("Listen"))
+        listen.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700;")
+        head.addWidget(listen)
+        seg = QFrame()
+        seg.setObjectName("listenSeg")
+        seg.setStyleSheet(
+            f"#listenSeg {{ background: {theme.CHROME}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 17px; }}"
+            f"#listenSeg QPushButton {{ background: transparent; color: {theme.TEXT}; border: 1px solid transparent;"
+            " border-radius: 13px; padding: 3px 14px; min-height: 20px; font-weight: 700; }"
+            f"#listenSeg QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}"
+            f"#listenSeg QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
+            f" border-color: {theme.SELECT_EDGE}; }}")
+        switch_row = QHBoxLayout(seg)
+        switch_row.setContentsMargins(3, 3, 3, 3)
+        switch_row.setSpacing(2)
         self.listen_buttons: dict[str, QPushButton] = {}
-        switch_row = QHBoxLayout()
-        switch_row.setSpacing(0)
         for mode, text in (("off", "Off"), ("before", "Before"), ("after", "After")):
             b = QPushButton(tt(text))
             b.setCheckable(True)
+            b.setAutoDefault(False)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setAccessibleName((tr("Listen {value}", value=text.lower()) if mode != "off" else tr("Listen off")))
-            first, last = mode == "off", mode == "after"
-            radius = f"border-top-left-radius: {15 if first else 0}px; border-bottom-left-radius: {15 if first else 0}px;" \
-                     f" border-top-right-radius: {15 if last else 0}px; border-bottom-right-radius: {15 if last else 0}px;"
-            b.setStyleSheet(
-                f"QPushButton {{ background: {theme.RAISED}; color: {theme.TEXT}; border: 1px solid {theme.BUTTON_EDGE};"
-                f" {radius} padding: 5px 16px; min-height: 20px; }}"
-                f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
-                f"QPushButton:checked {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border-color: {theme.ACCENT};"
-                " font-weight: 650; }")
             b.clicked.connect(lambda _=False, m=mode: self.set_listen(m))
-            b.ensurePolished()
-            # Never squeezed until its word is cut ("Afte", PC 2026-11-26), measured in the bolder type it has
-            # when picked: the plain word's width still cut "After" once it was picked (26r).
+            # Never squeezed until its word is cut ("Afte", PC 2026-11-26), measured in its bold type.
             bold = QFont(b.font())
-            bold.setWeight(QFont.Weight(650))
-            b.setMinimumWidth(max(b.sizeHint().width(), QFontMetrics(bold).horizontalAdvance(text) + 2 * 16 + 2 + 8))
+            bold.setWeight(QFont.Weight.Bold)
+            b.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(tt(text)) + 2 * 14 + 2 + 8)
             self.listen_buttons[mode] = b
             switch_row.addWidget(b)
         self.listen_buttons["off"].setChecked(True)
-        # The meters and the switch in a card of their own, held off its edges (PC 2026-11-26: "Before" sat on the
-        # window's edge and the switch's "After" was cut off).
-        self.bottom = QFrame(self)
-        self.bottom.setObjectName("soundMeters")
-        self.bottom.setStyleSheet(f"#soundMeters {{ background: {theme.CHROME}; border-radius: 14px; }}")
-        bottom = QHBoxLayout(self.bottom)
-        bottom.setContentsMargins(16, 10, 12, 10)
-        bottom.setSpacing(14)
-        self.meters.setMinimumWidth(160)
-        bottom.addWidget(self.meters, 1)
-        bottom.addWidget(listen)
-        bottom.addLayout(switch_row)
+        head.addWidget(seg)
+        card.addLayout(head)
+        body = QHBoxLayout()
+        body.setSpacing(16)
+        self.panel = QWidget()
+        self.panel.setFixedHeight(self.PANEL_HEIGHT)
+        self.panel.paintEvent = self._paint_panel  # type: ignore[method-assign]
+        body.addWidget(self.panel, 1)
+        self.meters = QWidget()
+        self.meters.setFixedSize(92, self.PANEL_HEIGHT)
+        self.meters.paintEvent = self._paint_meters  # type: ignore[method-assign]
+        body.addWidget(self.meters)
+        card.addLayout(body)
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(12)
-        col.addWidget(self.panel)
         col.addWidget(self.bottom)
         self.timer = QTimer(self)
         self.timer.setInterval(self.EVERY_MS)
@@ -1107,13 +1175,18 @@ class SoundView(QWidget):
         clip.addRoundedRect(box, 14, 14)
         p.setClipPath(clip)
         p.fillRect(box, QColor(theme.CHROME))
+        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        for i in range(1, 4):  # the mockup's grid behind every view
+            x = box.left() + box.width() * i / 4
+            y = box.top() + box.height() * i / 4
+            p.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
+            p.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
         inner = box.adjusted(16, 48, -16, -14)
         view = self.view()
         flt = self.selected()
+        key: tuple = ()
         if view == "curve" and flt is not None:
-            self._paint_curve(p, inner, flt, levels)
-            self._chip(p, box, "Live curve")
-            key = (("Now", theme.TEXT_BRIGHT), ("Your settings", theme.ACCENT))
+            self._paint_curve(p, box.adjusted(4, 4, -4, -4), flt, levels)  # (mockup 42) the whole view, no chips
         elif view == "spectrum":
             self._paint_spectrum(p, inner, before, after)
             self._chip(p, box, "Spectrum")
@@ -1170,21 +1243,13 @@ class SoundView(QWidget):
                        Qt.AlignmentFlag.AlignCenter, tr(label))
 
     def _paint_curve(self, p: QPainter, box: QRectF, flt: Filter, levels) -> None:
-        side = min(box.width(), box.height())
-        area = QRectF(box.center().x() - side / 2 * 1.6, box.top(), side * 1.6, side)
-        area = area.intersected(box)
+        area = box
 
         def at(level_in: float, level_out: float) -> QPointF:
             fx = (level_in - DB_LOW) / -DB_LOW
             fy = (min(0.0, max(DB_LOW, level_out)) - DB_LOW) / -DB_LOW
             return QPointF(area.left() + fx * area.width(), area.bottom() - fy * area.height())
 
-        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
-        for db in (-48, -36, -24, -12):
-            x = at(db, db).x()
-            y = at(db, db).y()
-            p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
-            p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
         p.setPen(QPen(QColor(theme.MUTED), 1.2, Qt.PenStyle.DashLine))
         p.drawLine(at(DB_LOW, DB_LOW), at(0, 0))  # as it comes in
         settings = settings_for(flt.kind, flt.settings)
@@ -1194,7 +1259,9 @@ class SoundView(QWidget):
             level = DB_LOW + (-DB_LOW) * i / steps
             point = at(level, curve_out(flt.kind, settings, level))
             path.moveTo(point) if i == 0 else path.lineTo(point)
-        p.setPen(QPen(QColor(theme.ACCENT), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+        # off: the sound goes through untouched, so its curve is only shown faded (what it would do once on)
+        p.setPen(QPen(QColor(theme.ACCENT if flt.enabled else theme.MUTED), 2.6,
+                      Qt.PenStyle.SolidLine if flt.enabled else Qt.PenStyle.DashLine, Qt.PenCapStyle.RoundCap,
                       Qt.PenJoinStyle.RoundJoin))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
@@ -1203,9 +1270,22 @@ class SoundView(QWidget):
             x = at(float(threshold), 0).x()
             p.setPen(QPen(QColor(theme.WARN), 1.2, Qt.PenStyle.DashLine))
             p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
-        level_in = levels[0]
+            tag = QFont(self.font())
+            tag.setWeight(QFont.Weight.Bold)
+            p.setFont(tag)
+            p.setPen(QColor(theme.WARN))
+            text = f"{float(threshold):g} dB".replace("-", "−")  # −18.5 stays −18.5, not rounded to −18
+            room = QFontMetrics(tag).horizontalAdvance(text) + 6
+            left = x + 6 if x + 6 + room <= area.right() else x - 6 - room  # near 0 dB: on the line's left
+            p.drawText(QRectF(left, area.top() + 4, room, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       text)
+        # The sound as it reaches this filter: one lower in the list hears what the ones above it made
+        into = getattr(self.preview, "level_into", None)
+        level_in = into(flt.id) if into is not None and flt.enabled else levels[0]
         if level_in > DB_LOW:  # the sound now: how loud it comes in, and where this filter's curve takes it
-            dot = at(min(0.0, level_in), curve_out(flt.kind, settings, min(0.0, level_in)))
+            level_in = min(0.0, level_in)
+            # off, the filter lets the sound through as it is: the dot rides the straight line
+            dot = at(level_in, curve_out(flt.kind, settings, level_in) if flt.enabled else level_in)
             glow = QColor(theme.ACCENT)
             glow.setAlpha(70)
             p.setPen(Qt.PenStyle.NoPen)
@@ -1213,48 +1293,44 @@ class SoundView(QWidget):
             p.drawEllipse(dot, 11, 11)
             p.setBrush(QColor(theme.TEXT_BRIGHT))
             p.drawEllipse(dot, 5, 5)
-        p.setPen(QColor(theme.MUTED))
-        small = QFont(self.font())
-        small.setPointSizeF(max(7.0, small.pointSizeF() - 1.5))
-        p.setFont(small)
-        p.drawText(QRectF(area.left(), area.bottom() - 16, area.width() - 4, 16),
-                   Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, tr("In"))
-        p.drawText(QRectF(area.left() + 4, area.top(), 40, 16), Qt.AlignmentFlag.AlignLeft, tr("Out"))
 
     def _paint_meters(self, _event) -> None:
+        """(mockup 42) Two standing meters, Before and After, their names under them; a thin mark holds the
+        peak and falls back gently."""
+        from PySide6.QtGui import QLinearGradient
+
         _before, _after, levels = self.preview.snapshot()
         p = QPainter(self.meters)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         box = QRectF(self.meters.rect())
         font = QFont(self.font())
-        font.setWeight(QFont.Weight.DemiBold)
+        font.setWeight(QFont.Weight.Bold)
         p.setFont(font)
-        label_w = QFontMetrics(font).horizontalAdvance("Before") + 10
-        number_w = QFontMetrics(font).horizontalAdvance("−60 dB") + 6
-        for row, (name, color) in enumerate((("Before", theme.MUTED), ("After", theme.ACCENT))):
+        label_h = 22
+        for row, name in enumerate(("Before", "After")):
             level = levels[row]
-            self._held[row] = max(level, self._held[row] - 1.5)  # the peak falls back gently
-            y = box.top() + row * box.height() / 2
-            line = QRectF(box.left(), y, box.width(), box.height() / 2)
-            p.setPen(QColor(theme.LABEL))
-            p.drawText(QRectF(line.left(), line.top(), label_w, line.height()),
-                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tr(name))
-            track = QRectF(line.left() + label_w, line.center().y() - 3, line.width() - label_w - number_w - 8, 6)
+            self._held[row] = max(level, self._held[row] - 1.5)
+            column = QRectF(box.left() + row * box.width() / 2, box.top(), box.width() / 2, box.height())
+            track = QRectF(column.center().x() - 6, column.top() + 2, 12, column.height() - label_h - 8)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.TRACK))
-            p.drawRoundedRect(track, 3, 3)
+            p.setBrush(QColor(theme.CHROME))
+            p.drawRoundedRect(track, 6, 6)
             frac = max(0.0, min(1.0, (level - DB_LOW) / -DB_LOW))
             if frac > 0:
-                p.setBrush(QColor(color))
-                p.drawRoundedRect(QRectF(track.left(), track.top(), track.width() * frac, track.height()), 3, 3)
+                grad = QLinearGradient(track.bottomLeft(), track.topLeft())
+                grad.setColorAt(0.0, QColor(theme.ACCENT))
+                grad.setColorAt(0.7, QColor(theme.ACCENT))
+                grad.setColorAt(1.0, QColor(theme.WARN))
+                p.setBrush(grad)
+                h = track.height() * frac
+                p.drawRoundedRect(QRectF(track.left(), track.bottom() - h, track.width(), h), 6, 6)
             held = max(0.0, min(1.0, (self._held[row] - DB_LOW) / -DB_LOW))
             if held > 0:
                 p.setBrush(QColor(theme.TEXT_BRIGHT))
-                p.drawRect(QRectF(track.left() + track.width() * held - 1, track.top() - 2, 2, track.height() + 4))
-            p.setPen(QColor(theme.TEXT))
-            shown = "−∞ dB" if level <= DB_LOW else f"{level:.0f} dB".replace("-", "−")
-            p.drawText(QRectF(track.right() + 8, line.top(), number_w, line.height()),
-                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, tr(shown))
+                p.drawRect(QRectF(track.left() - 1, track.bottom() - track.height() * held - 1, track.width() + 2, 2))
+            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.drawText(QRectF(column.left() - 4, column.bottom() - label_h, column.width() + 8, label_h),
+                       Qt.AlignmentFlag.AlignCenter, tt(name))
         p.end()
 
 
@@ -1308,7 +1384,7 @@ class FiltersDialog(CardWindow):
         sound = self.media == "audio"
         live_sound = sound and hear is not None
         super().__init__(tr("Filters for “{name}”", name=source.name), parent,
-                         (920, 640) if picture else (920, 690) if live_sound else (820, 540))
+                         (920, 640) if picture else (920, 760) if live_sound else (820, 540))  # (mockup 42) every setting shows
         edge = QColor(theme.ACCENT)
         edge.setAlpha(80)  # a soft green edge, so the window stands off whatever is behind it
         self.card.setStyleSheet(f"#windowCard {{ background: {theme.PANEL}; border: 1px solid {edge.name(QColor.NameFormat.HexArgb)};"
@@ -1354,26 +1430,33 @@ class FiltersDialog(CardWindow):
         from sprigcast.app.audio_page import _pick_style
 
         # Header: what this is, whose filters, and a close button (a frameless window has no title bar ×).
-        heading = QLabel(tr("Filters"))
-        heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 17px; font-weight: 650; background: transparent;")
+        # (V1 mockup 15) the heavy title, whose filters, the green Add tile, and the red × far right
+        heading = QLabel(tt("Filters"))
+        font = heading.font()
+        font.setPixelSize(22)
+        font.setWeight(font.Weight.Black)
+        heading.setFont(font)
+        heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         whose = QLabel(source.name)
-        whose.setStyleSheet(f"color: {theme.MUTED}; font-size: 15px; background: transparent;")
+        whose.setStyleSheet(f"color: {theme.LABEL}; font-size: 17px; font-weight: 600; background: transparent;")
         close = QPushButton()
-        close.setIcon(icons.icon("close", theme.MUTED, 18))
         close.setToolTip(tr("Close"))
         close.setAccessibleName(tr("Close"))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.setStyleSheet(
-            f"QPushButton {{ background: transparent; border: none; border-radius: 15px; min-width: 30px;"
-            f" max-width: 30px; min-height: 30px; max-height: 30px; padding: 0; }}"
-            f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}")
+        theme.make_cross(close, 30, red=True)
         close.clicked.connect(self.reject)
         header = QHBoxLayout()
-        header.setSpacing(10)
+        header.setSpacing(12)
         header.addWidget(heading)
+        if self.media == "audio":  # (V1 mockup 42) the sound's own icon before its name, as on its strip
+            from sprigcast.app.sound_strips import _kind_icon
+
+            mark = QLabel()
+            mark.setPixmap(icons.icon(_kind_icon(source.kind), theme.ACCENT, 18).pixmap(18, 18))
+            mark.setStyleSheet("background: transparent;")
+            header.addWidget(mark)
+            header.addSpacing(-6)
         header.addWidget(whose)
-        header.addStretch(1)
-        header.addWidget(close)
 
         self.list = QListWidget()
         self.list.setFixedWidth(236)
@@ -1400,18 +1483,27 @@ class FiltersDialog(CardWindow):
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._list_menu)
         self._picker: AddPicker | None = None  # made on first use: one less pop-up to build as the window opens
-        self.add_button = add = QPushButton(tt("Add filter"))
-        add.setIcon(icons.icon("plus", theme.TEXT, 16))
-        add.setStyleSheet(RAISED_PILL)
+        self.add_button = add = QPushButton()  # (mockup 15) the green Add tile after the title
+        add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        add.setIconSize(QSize(26, 26))
+        add.setFixedSize(30, 30)
+        add.setStyleSheet(theme.BARE_ICON_STYLE)
+        add.setToolTip(tt("Add filter"))
+        add.setAccessibleName(tt("Add filter"))
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.clicked.connect(self._open_picker)
+        header.addWidget(add)
+        header.addStretch(1)
+        header.addWidget(close)
         self.empty = QLabel(tr("No filters yet"))
         self.empty.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)  # Paste into an empty list too
         self.empty.customContextMenuRequested.connect(
             lambda pos: self._list_menu(self.list.viewport().mapFromGlobal(self.empty.mapToGlobal(pos))))
-        self.same = QCheckBox(tt("Same on both canvases"))
+        from sprigcast.app.live_stage import LabeledSwitch
+
+        self.same = LabeledSwitch(tt("Same on both canvases"))  # a switch, not a tick box (user 2026-12-03)
         self.same.setCursor(Qt.CursorShape.PointingHandCursor)
         self.same.setVisible(self.collection is not None or self.canvas_col is not None)
         if self.canvas_col is not None:
@@ -1432,12 +1524,11 @@ class FiltersDialog(CardWindow):
         left.addWidget(self.canvas_switch)
         left.addWidget(self.list, 1)
         left.addWidget(self.empty, 1)
-        left.addWidget(add)
         left.addWidget(self.same)
 
         # The picked filter's name (and a plugin's note), over its settings.
         self.title = QLabel("")
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 650; background: transparent;")
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 17px; font-weight: 800; background: transparent;")
         # A long note wraps under the name rather than widening the window (Dew row 162).
         self.title.setWordWrap(True)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -1451,20 +1542,21 @@ class FiltersDialog(CardWindow):
         self.form_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.form_area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         self.reset_button = QPushButton(tt("Defaults"))
-        self.reset_button.setStyleSheet(RAISED_PILL)
+        self.reset_button.setStyleSheet(RESET_SMALL)
         self.reset_button.setToolTip(tr("Put this filter's settings back to their defaults"))
         self.reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_button.clicked.connect(self._reset)
         self.remove_button = QPushButton(tt("Remove"))
-        self.remove_button.setIcon(icons.icon("trash", theme.TEXT, 15))
-        self.remove_button.setStyleSheet(RAISED_PILL)
+        # (user 2026-12-02: Remove buttons are red, the same red pill as the rest of the app)
+        self.remove_button.setStyleSheet(REMOVE_SMALL)
         self.remove_button.setToolTip(tr("Remove this filter"))
         self.remove_button.setAccessibleName(tr("Remove the selected filter"))
         self.remove_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove_button.clicked.connect(self._remove)
-        self.save_look_button = QPushButton(tt("Save as look…"))
-        self.save_look_button.setStyleSheet(RAISED_PILL)
-        self.save_look_button.setToolTip(tr("Save these color settings as a .cube LUT you can use anywhere"))
+        # (user 2026-12-03: named for the Mood filter that loads it)
+        self.save_look_button = QPushButton(tt("Save as mood…"))
+        self.save_look_button.setStyleSheet(SMALL_BUTTON)
+        self.save_look_button.setToolTip(tr("Save these colors as a mood (a .cube LUT): the Mood filter, or any app that opens LUTs, can use it"))
         self.save_look_button.clicked.connect(self._save_look)
         self.save_look_button.hide()
         self.settings_box = card = QWidget()  # the right side: picture, name, settings, buttons
@@ -1514,13 +1606,13 @@ class FiltersDialog(CardWindow):
         root.addLayout(header)
         root.addLayout(body, 1)
         self.apply_button = QPushButton(tt("Apply"))
-        self.apply_button.setStyleSheet(theme.PRIMARY_STYLE)
+        self.apply_button.setStyleSheet(theme.PRIMARY_STYLE + theme.APPLY_COLORS)
         self.apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self.apply)
         if self.preview_first:
             cancel = QPushButton(tt("Cancel"))
-            cancel.setStyleSheet(RAISED_PILL)
+            cancel.setStyleSheet(RAISED_PILL + theme.CANCEL_COLORS)
             cancel.setCursor(Qt.CursorShape.PointingHandCursor)
             cancel.clicked.connect(self.reject)
             footer = QHBoxLayout()
@@ -1529,6 +1621,7 @@ class FiltersDialog(CardWindow):
             footer.addWidget(self.apply_button)
             root.addLayout(footer)
         self._refresh(0)
+        self.list.setFocus()  # (not the Add tile, which drew its focus ring as the window opened)
 
     def _draft(self) -> list[Filter]:
         return [f.model_copy(deep=True) for f in self.source.filters]
@@ -1853,7 +1946,7 @@ class FiltersDialog(CardWindow):
 
             folder = looks_folder()
             folder.mkdir(parents=True, exist_ok=True)
-            path, _ = QFileDialog.getSaveFileName(self, tr("Save as look"), str(folder / f"{self.source.name} look.cube"),
+            path, _ = QFileDialog.getSaveFileName(self, tr("Save as mood"), str(folder / f"{self.source.name} mood.cube"),
                                                   tr("LUT (*.cube)"))
             if not path:
                 return None

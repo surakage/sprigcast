@@ -241,7 +241,7 @@ def test_settings_look_titles_pills_and_pages(app):
     assert TABS == ["General", "Appearance", "Stream", "Audio", "Video", "Recording", "Connections"]
     w = _window(_collection(), tab="Stream/Quality")
     assert set(ABOUT) == set(TABS) and w.objectName() == "settingsWindow"
-    assert [b.text() for b in (w.cancel_button, w.apply_button, w.save_button)] == ["Cancel", "Apply", "Save"]
+    assert [b.text() for b in (w.cancel_button, w.apply_button, w.save_button)] == ["Close", "Apply", "Save"]
     w.expert.setChecked(True)
     form = w.stream_quality.stream_form
     w.show()
@@ -256,9 +256,9 @@ def test_settings_look_titles_pills_and_pages(app):
     assert form.values().encoder == "libx264" and form.values().x264_preset == "faster"
     assert form.quality.currentData() == "better"
     tabs = lambda t: [t.tabText(i) for i in range(t.count())]  # noqa: E731
-    assert tabs(w.stream_tabs) == ["Places", "Quality"]
+    assert tabs(w.stream_tabs) == ["Destinations", "Quality"]
     assert tabs(w.recording_tabs.tabs) == ["Recording", "Clips"]
-    assert tabs(w.video_tabs) == ["Canvases", "Virtual camera"]
+    assert tabs(w.video_tabs) == ["Canvases", "Virtual Camera"]
     assert tabs(w.audio_page.tabs) == ["Devices", "Sounds", "Tracks"]
     assert not w.findChildren(type(w.tabs), "settingsColour")
     w.close()
@@ -482,8 +482,9 @@ def test_virtual_camera_tab(app, monkeypatch):
     monkeypatch.setattr(virtualcam, "supported", lambda: (False, "The SprigCast camera needs Windows 11."))
     w = _window(_collection(), tab="Camera")
     tab = w.camera_tab
-    assert w.current_tab() == "Video" and w.video_tabs.tabText(w.video_tabs.currentIndex()) == "Virtual camera"
-    assert "Windows 11" in tab.status.text() and not tab.setup.isVisible() and not tab.on.isEnabled()
+    assert w.current_tab() == "Video" and w.video_tabs.tabText(w.video_tabs.currentIndex()) == "Virtual Camera"
+    assert "Windows 11" in tab.needs.text() and "See Setup" in tab.status.text()  # the why moved into Setup
+    assert not tab.setup.isVisible() and not tab.on.isEnabled()
     tab.on.setEnabled(True)
     tab.on.setChecked(True)
     assert w.apply() and camera_wanted()
@@ -503,7 +504,7 @@ def test_only_the_shown_page_is_made_before_the_window_opens(app, monkeypatch):
     assert made == ["Audio"] and w.current_tab() == "Audio"
     ducked = []
     w.on_ducking = ducked.append  # set after the page was made: still reaches it
-    w.audio_page.ducking_button.click()
+    w.audio_page._more_ducking()
     assert ducked == [w.audio_page]
     for _ in range(len(TABS) * 3):  # the others wait for their tab: making them all held SprigCast up while live
         app.processEvents()
@@ -548,7 +549,7 @@ def test_general_ends_with_clear_all_my_data(app):
     asked = []
     w.on_clear_data = asked.append
     w.clear_data_button.click()
-    assert asked == [w] and w.clear_data_button.text() == "Clear All My Data…"
+    assert asked == [w] and w.clear_data_button.text() == "Clear My Data…"
 
 
 def test_save_leaves_pages_never_opened_as_they_were(app):
@@ -733,14 +734,14 @@ def test_the_recording_page_shows_its_boxes(app):
     w.close()
 
 
-def test_sections_are_titled_cards_with_a_leaf_and_fields_with_an_edge(app):
+def test_sections_are_titled_cards_with_bold_titles_and_fields_with_an_edge(app):
     from sprigcast.app import theme
-    from sprigcast.app.settings_window import window_style
+    from sprigcast.app.settings_window import SECTION_TITLE_PX, window_style
 
     style = window_style()
     assert theme.SECTION in style and theme.SECTION_EDGE in style and theme.FIELD_EDGE in style
-    assert theme.LABEL in style and f"font-size: {theme.SECTION_TITLE_PX}px" in style
-    assert theme.nature_pictures()["section_leaf"] in style
+    assert theme.LABEL in style and f"font-size: {SECTION_TITLE_PX}px" in style
+    assert theme.nature_pictures()["section_leaf"] not in style  # V1: bold titles, no leaf
 
 
 def test_form_labels_sit_level_with_their_boxes(app):
@@ -776,9 +777,10 @@ def test_recording_ticks_line_up_with_the_boxes(app):
     app.processEvents()
     from PySide6.QtWidgets import QCheckBox, QComboBox
 
-    tick = next(t for t in w.findChildren(QCheckBox) if t.text() == "Same as Stream While Live")
-    split = next(c for c in w.findChildren(QComboBox) if c.toolTip().startswith("A new file starts"))
-    assert abs(tick.mapTo(w, tick.rect().topLeft()).x() - split.mapTo(w, split.rect().topLeft()).x()) <= 2
+    tick = next(t for t in w.findChildren(QCheckBox) if t.accessibleName() == "Same as Stream While Live")
+    size = w.recording_page.size  # the box above it in the Picture card (V1: Files and Picture are cards of their own)
+    assert isinstance(size, QComboBox)
+    assert abs(tick.mapTo(w, tick.rect().topLeft()).x() - size.mapTo(w, size.rect().topLeft()).x()) <= 2
     w.close()
 
 
@@ -788,7 +790,7 @@ def test_accounts_is_gone_and_old_links_land_on_stream_places(app):
     w.ensure_all()
     app.processEvents()
     assert "Accounts" not in TABS and w.current_tab() == "Stream"
-    assert w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Places"
+    assert w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Destinations"
     w.close()
 
 
@@ -1047,7 +1049,7 @@ def test_light_themes_are_their_own_list_and_read_well():
             ("ACCENT", "PANEL"), ("WARN", "PANEL"), ("BAD", "PANEL"), ("INFO", "PANEL"), ("SELECT_TEXT", "SELECT_BG")]
     for name in light:
         colors = theme.palette(name)
-        assert theme.luminance(colors["PANEL"]) > 0.8 > 0.2 > theme.luminance(colors["TEXT"]), name
+        assert theme.luminance(colors["PANEL"]) > 0.6 > 0.2 > theme.luminance(colors["TEXT"]), name  # (a soft panel, not white: user 2026-12-02)
         for a, b in text:
             assert theme.contrast(colors[a], colors[b]) >= 4.5, (name, a, b, theme.contrast(colors[a], colors[b]))
         assert theme.contrast(colors["FIELD_EDGE"], colors["FIELD"]) >= 3.0, name
@@ -1275,3 +1277,17 @@ def test_search_scrolls_to_the_row_it_found(app):
     finally:
         w.close()
 
+
+
+def test_record_when_i_go_live_is_in_going_live_only(app):
+    """User 2026-12-02: going live and recording start and stop together, set in General's Going Live (the
+    Recording page doesn't have it any more)."""
+    col = _collection()
+    w = _window(col, tab="General")
+    w.ensure_all()
+    assert not w.record_with_live.isChecked() and not hasattr(w.recording_tabs, "record_when_live")
+    w.record_with_live.setChecked(True)
+    assert w.apply() and col.recording.record_when_live
+    w.record_with_live.setChecked(False)
+    assert w.apply() and not col.recording.record_when_live
+    w.close()

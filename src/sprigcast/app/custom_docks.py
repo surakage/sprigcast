@@ -323,6 +323,7 @@ class CustomDocksDialog(CardDialog):
             button.setStyleSheet(theme.button_style(15, "7px 14px"))
             button.setAutoDefault(False)
             row.addWidget(button)
+        self.remove.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
         row.addStretch(1)
         panels_box.addLayout(row)
         self.ok = self.add_buttons(tr("Save"))

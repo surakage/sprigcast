@@ -337,6 +337,7 @@ def test_panel_offers_move_with_its_easing_and_what_the_rest_does():
     panel.resize(400, 600)
     panel.show()
     app.processEvents()
+    panel.kind_buttons["cut"].click()  # a cut has no easing; fades, slides and wipes ease too
     assert not panel.easing.isVisibleTo(panel)
     panel.kind_buttons["move"].click()
     assert t.kind == "move" and panel.easing.isVisibleTo(panel) and panel.unmatched.isVisibleTo(panel)

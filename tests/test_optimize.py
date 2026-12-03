@@ -26,6 +26,7 @@ STRONG = dict(threads=16, memory_gb=32.0, codec="h264_nvenc")
 
 def test_strong_nvenc_pc_with_good_upload_gets_1080p60_and_tiktok_stays_720p30():
     c = _collection()
+    c.outputs[0].size, c.outputs[0].bitrate_kbps = None, 6000
     p = optimize.PcProfile(**STRONG, upload_kbps=20000)
     plan = optimize.plan(p, c)
     assert "1080p at 60 fps on NVENC" in plan.headline
@@ -544,11 +545,11 @@ def test_apply_writes_the_path_file_at_once(tmp_path, monkeypatch):
 
     c = _three_places()
     for o in c.outputs:
-        o.bitrate_kbps, o.size = 3000, (1280, 720)
+        o.bitrate_kbps, o.size = 9000, None
     w = MainWindow(c, tmp_path / "scenes.json")
     try:
         shelf = w.gardens.shelf
-        assert {o.bitrate_kbps for o in PathSettings.load(shelf.path_file()).outputs} == {3000}
+        assert {o.bitrate_kbps for o in PathSettings.load(shelf.path_file()).outputs} == {9000}
 
         def modal(wizard):
             wizard.profile = optimize.PcProfile(**STRONG, upload_kbps=40000)
@@ -711,13 +712,138 @@ def test_a_light_pc_fits_its_recordings_even_when_set_up_for_streaming():
     optimize.plan(p, c).apply()
     assert c.recording.short_side is not None and c.recording.short_side <= 720
     assert c.recording.bitrate_kbps <= 8000 and c.recording.encoder.x264_preset != "veryfast"
+    # Never more than its size needs: 480p was given 8000 kbps (Ubuntu test PC, build 33, row 175).
+    assert c.recording.bitrate_kbps <= optimize.RECORDING_KBPS[c.recording.short_side]
 
 
 def test_a_720p_canvas_streams_twitch_at_4500_not_6000():
     """Row 191 (Mac build 32): on a 1280x720 canvas Twitch got 720p60 at 6000 kbps, its 1080p number."""
     c = _collection()
     c.canvases[0].width, c.canvases[0].height = 1280, 720
+    c.outputs[0].bitrate_kbps = 6000
     p = optimize.PcProfile(**STRONG, upload_kbps=40000)
     optimize.plan(p, c).apply()
     tw = c.outputs[0]
     assert (tw.fps, tw.bitrate_kbps) == (60, 4500)
+
+
+def _strong():
+    return optimize.PcProfile(threads=16, memory_gb=32.0, codec="h264_nvenc", upload_kbps=40000,
+                              cpu_name="AMD Ryzen 7 8700F")
+
+
+def test_a_pc_that_is_already_full_is_not_given_1080p60():
+    """User's PC, 2026-12-03: 1080p60 on four encoders "with room left" while the CPU sat above 90%."""
+    c = _collection()
+    p = _strong()
+    assert optimize.recommended_step(p, c) == (1080, 60)
+    p.extra[optimize.BUSY] = 93.0
+    assert optimize.recommended_step(p, c) == (720, 30)
+    assert "93% busy" in optimize.plan(p, c).headline
+    p.extra[optimize.BUSY] = 65.5  # row 212 (build 35): Camera Hub, Stream Deck, Streamer.bot and SprigCast open
+    assert optimize.recommended_step(p, c) == (720, 60)
+    p.extra[optimize.BUSY] = 40.0
+    assert optimize.recommended_step(p, c) == (1080, 60) and optimize.measured_limits(p)[2] == []
+
+
+def test_slow_drawing_holds_the_frame_rate_then_the_size():
+    c = _collection()
+    p = _strong()
+    p.extra[optimize.DRAW_MS] = 9.0  # fits a 60 fps slot (16.7 ms) with room
+    assert optimize.recommended_step(p, c) == (1080, 60)
+    p.extra[optimize.DRAW_MS] = 14.0  # most of a 60 fps slot
+    assert optimize.recommended_step(p, c) == (1080, 30)
+    p.extra[optimize.DRAW_MS] = 26.0  # most of a 30 fps slot too
+    assert optimize.recommended_step(p, c) == (720, 30)
+
+
+def test_the_load_check_reads_the_cpu_the_card_and_the_drawing(monkeypatch):
+    monkeypatch.setattr(optimize, "cpu_busy", lambda *a, **k: 91.4)
+    p = _strong()
+    p.extra[optimize.SAMPLES] = [{"draw_ms": 6.0, "fps": 60.0, "target": 60, "gpu": 40.0},
+                                 {"draw_ms": 6.5, "fps": 59.8, "target": 60, "gpu": 44.0},
+                                 {"draw_ms": 30.0, "fps": 60.0, "target": 60, "gpu": 97.0}]  # one spike doesn't count
+    said = optimize._check_load(p)
+    assert said == "CPU 91% in use, graphics card 44%, a frame takes 6.5 ms to draw"
+    assert p.extra[optimize.BUSY] == 91.4 and p.extra[optimize.DRAW_MS] == 6.5 and p.extra[optimize.GPU_BUSY] == 44.0
+    assert "load" in [ch.key for ch in optimize.CHECKS]
+    monkeypatch.undo()
+    busy = optimize.cpu_busy(seconds=0.06, samples=3)
+    assert busy is None or 0 <= busy <= 100
+    assert optimize._check_load(optimize.PcProfile()) != ""  # nothing from the window: still answers
+
+
+def test_a_busy_graphics_card_or_frames_already_late_lower_the_pick():
+    c = _collection()
+    p = _strong()
+    p.extra[optimize.GPU_BUSY] = 96.0  # a game has the card
+    assert optimize.recommended_step(p, c) == (720, 30)
+    p.extra[optimize.GPU_BUSY] = 70.0
+    assert optimize.recommended_step(p, c) == (720, 60)
+    p.extra[optimize.GPU_BUSY] = 96.0
+    assert "graphics card is already 96% busy" in optimize.plan(p, c).headline
+    p = _strong()
+    p.extra[optimize.DRAWN], p.extra["drawn_target"] = 0.8, 60  # 48 of 60 before anything is sent
+    assert optimize.recommended_step(p, c) == (1080, 30)
+    p.extra["drawn_target"] = 30  # behind at 30 too
+    assert optimize.recommended_step(p, c) == (720, 30)
+
+
+def test_the_gauge_never_reads_below_what_is_in_use_now():
+    c = _collection()
+    p = _strong()
+    quiet = optimize.room(p, c, (720, 60))[0]
+    p.extra[optimize.BUSY] = 93.0
+    assert quiet < 93 and optimize.room(p, c, (720, 60))[0] == 93
+
+
+def test_the_wizard_collects_readings_from_the_window(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.wizard import OptimizeWizard
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(optimize, "cpu_busy", lambda *a, **k: 30.0)
+
+    def parts(p):
+        p.threads, p.memory_gb, p.codec, p.upload_kbps = 16, 32.0, "h264_nvenc", 40000
+        return "fake"
+
+    monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("all", "Everything", parts),
+                                             optimize.Check("load", "Load", optimize._check_load)])
+    w = OptimizeWizard(_collection(), run_in_thread=False)
+    w.loads = lambda: {"draw_ms": 15.0, "fps": 60.0, "target": 60, "gpu": 20.0}
+    w.test_upload.setChecked(False)
+    w.start_checks()
+    assert w.profile.extra[optimize.DRAW_MS] == 15.0 and w.plan.recommended == (1080, 30)
+
+
+def test_an_intel_mac_on_apples_encoder_is_held_to_720p60(monkeypatch):
+    """The user's 2018 MacBook Pro (Intel UHD 630) streaming on VideoToolbox was offered 1080p60 (build 34)."""
+    from sprigcast.output import recorder
+
+    monkeypatch.setattr(recorder, "apple_silicon", lambda: False)
+    mac = optimize.PcProfile(threads=12, memory_gb=16, codec="h264_videotoolbox", upload_kbps=30_000)
+    if not mac.hardware:
+        pytest.skip("VideoToolbox doesn't count as a hardware encoder here")
+    assert optimize._parts_target(mac).step == (720, 60)
+    monkeypatch.setattr(recorder, "apple_silicon", lambda: True)
+    assert optimize._parts_target(mac).step == (1080, 60)
+
+
+def test_optimize_never_raises_a_place_above_what_it_is_set_to():
+    """Row 212 (build 35): every place set to 720p60 at 4500 kbps; Optimize raised YouTube's vertical to
+    1080x1920 at 9000 kbps on a PC with room. Its own pick only lowers; a stage picked by hand still raises."""
+    c = _collection()
+    tw, tt = c.outputs
+    tt.size, tt.bitrate_kbps, tt.service = (720, 1280), 4500, "youtube"
+    tw.size, tw.bitrate_kbps = (1280, 720), 4500
+    p = _strong()
+    plan = optimize.plan(p, c)
+    plan.apply()
+    assert min(tw.size) == 720 and tw.bitrate_kbps <= 4500
+    assert min(tt.size) == 720 and tt.bitrate_kbps <= 4500
+    assert any(n.startswith("Kept as you set them") and "YouTube could go up to" in n for n in plan.notes)
+    p.extra[optimize.QUALITY] = (1080, 60)
+    labels = [ch.label for ch in optimize.plan(p, c).changes]
+    assert "Twitch: 1920×1080, 60 fps, 6000 kbps" in labels

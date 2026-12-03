@@ -112,6 +112,66 @@ def _draw(p: QPainter, name: str) -> None:
         p.drawRoundedRect(QRectF(3.5, 4.5, 17, 11.5), 2, 2)
         p.drawLine(P(12, 16), P(12, 19.5))
         p.drawLine(P(8, 19.5), P(16, 19.5))
+    elif name == "picture":  # a framed picture, hill and sun (the Image pop-up's title, mockup 48)
+        p.drawRoundedRect(QRectF(3.5, 5, 17, 14), 2.5, 2.5)
+        hill = QPainterPath(P(4.5, 17.5))
+        hill.lineTo(P(9.5, 12))
+        hill.lineTo(P(13, 15.5))
+        hill.lineTo(P(15.5, 13))
+        hill.lineTo(P(19.5, 17.5))
+        p.drawPath(hill)
+        p.drawEllipse(QRectF(14, 7.5, 3, 3))
+    elif name == "film":  # a screen with a play mark (the Video File pop-up's title, mockup 48)
+        p.drawRoundedRect(QRectF(3.5, 5, 17, 14), 2.5, 2.5)
+        tri = QPainterPath(P(10.5, 9))
+        tri.lineTo(P(15, 12))
+        tri.lineTo(P(10.5, 15))
+        tri.closeSubpath()
+        p.drawPath(tri)
+    elif name == "face":  # a round face (the PNGtuber pop-up's title, mockup 51)
+        p.drawEllipse(QRectF(4, 4, 16, 16))
+        p.drawEllipse(P(9.3, 10.5), 0.6, 0.6)
+        p.drawEllipse(P(14.7, 10.5), 0.6, 0.6)
+        p.drawArc(QRectF(8.5, 11, 7, 5), 200 * 16, 140 * 16)
+    elif name == "upload-arrow":  # an arrow up onto a line: drop or pick a picture (mockup 51)
+        p.drawLine(P(12, 16), P(12, 5))
+        head = QPainterPath(P(7.5, 9.5))
+        head.lineTo(P(12, 5))
+        head.lineTo(P(16.5, 9.5))
+        p.drawPath(head)
+        p.drawLine(P(6, 19.5), P(18, 19.5))
+    elif name == "stripes":  # a framed picture in bands (the Gradient pop-up's title, mockup 49)
+        p.drawRoundedRect(QRectF(3.5, 5, 17, 14), 2.5, 2.5)
+        p.drawLine(P(3.5, 9.7), P(20.5, 9.7))
+        p.drawLine(P(3.5, 14.3), P(20.5, 14.3))
+    elif name == "globe":  # the Browser pop-up's title (mockup 48)
+        p.drawEllipse(QRectF(4, 4, 16, 16))
+        p.drawEllipse(QRectF(8.5, 4, 7, 16))
+        p.drawLine(P(4, 12), P(20, 12))
+    elif name == "reload":  # a round arrow: load the page again (Browser's Source card, mockup 48)
+        p.drawArc(QRectF(5, 5, 14, 14), 60 * 16, 290 * 16)
+        head = QPainterPath(P(15.5, 3.5))
+        head.lineTo(P(19, 6.5))
+        head.lineTo(P(15, 8.5))
+        p.drawPath(head)
+    elif name == "hand":  # a pointing finger: click and type in the page (Browser's Interact, mockup 48)
+        hand = QPainterPath(P(10, 13))
+        hand.lineTo(P(10, 5.5))
+        hand.arcTo(QRectF(10, 4, 3, 3), 180, -180)
+        hand.lineTo(P(13, 11))
+        hand.lineTo(P(17, 12))
+        hand.quadTo(P(18.5, 12.5), P(18, 14.5))
+        hand.lineTo(P(17, 18))
+        hand.quadTo(P(16.5, 20), P(14.5, 20))
+        hand.lineTo(P(11.5, 20))
+        hand.quadTo(P(10, 20), P(9, 18.5))
+        hand.lineTo(P(6.5, 15))
+        hand.quadTo(P(6, 13.5), P(7.5, 13.2))
+        hand.lineTo(P(10, 15))
+        p.drawPath(hand)
+    elif name == "phone":  # a phone upright, its speaker slot at the top (Phone Screen's tiles, mockup 47)
+        p.drawRoundedRect(QRectF(7, 3, 10, 18), 2.5, 2.5)
+        p.drawLine(P(10.5, 5.8), P(13.5, 5.8))
     elif name == "mic":
         p.drawRoundedRect(QRectF(9, 3, 6, 11), 3, 3)
         p.drawArc(QRectF(5.5, 6, 13, 11), 180 * 16, 180 * 16)
@@ -305,6 +365,16 @@ def _draw(p: QPainter, name: str) -> None:
         path.lineTo(P(9, 12))
         path.lineTo(P(14, 17))
         p.drawPath(path)
+    elif name == "safe-zone":  # a tall phone with the clear middle marked: where the app's buttons stay off
+        p.drawRoundedRect(QRectF(6.5, 3, 11, 18), 2.5, 2.5)
+        p.drawLine(P(9, 7.5), P(15, 7.5))
+        p.drawLine(P(9, 16.5), P(13, 16.5))
+    elif name == "pop-out":  # an arrow leaving up and right: open in its own window (V1 mockup 10)
+        p.drawLine(P(7, 17), P(17, 7))
+        path = QPainterPath(P(9.5, 7))
+        path.lineTo(P(17, 7))
+        path.lineTo(P(17, 14.5))
+        p.drawPath(path)
     elif name == "chevron-up":
         path = QPainterPath(P(7, 14))
         path.lineTo(P(12, 9))
@@ -356,6 +426,11 @@ def _draw(p: QPainter, name: str) -> None:
             p.setBrush(p.pen().color())
             p.drawEllipse(P(x, knob), 2, 2)
             p.restore()
+    elif name == "tune":  # two sliders lying down, their knobs apart: a sound's filters (V1 mockup 10)
+        for y, knob in ((8.5, 15), (15.5, 9)):
+            p.drawLine(P(4.5, y), P(knob - 2.6, y))
+            p.drawLine(P(knob + 2.6, y), P(19.5, y))
+            p.drawEllipse(P(knob, y), 2.6, 2.6)
     elif name == "menu":  # three lines: the menus (Version 1's menu button)
         for y in (7, 12, 17):
             p.drawLine(P(5, y), P(19, y))
@@ -518,7 +593,7 @@ FILTER_ICONS = ("spin", "curtain", "mist", "greenscreen", "backdrop", "tone", "c
 NAMES = ("sprig", "bloom", "leaf", "gear", "search", "lock", "unlock", "link", "key", "upload", "monitor", "mic",
          "camera", "disk", "bolt", "panel", "plus", "pencil", "compass", "folder", "trash", "speaker", "speaker-off",
          "gamepad", "keyboard", "shutter", "chat", "note", "trophy", "ball", "broadcast", "record", "landscape",
-         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "close", "menu") + FILTER_ICONS
+         "portrait", "dual", "clip", "heart", "tree", "paw", "chevron-down", "chevron-up", "chevron-left", "minus", "swap", "warning", "clock", "moon", "plug", "eye", "eye-off", "sliders", "tune", "close", "menu", "pop-out", "safe-zone", "phone", "picture", "film", "globe", "reload", "hand", "stripes", "face", "upload-arrow") + FILTER_ICONS
 
 
 def paint_icon(p: QPainter, r: QRectF, name: str, colour: str | QColor | None = None, width: float = 1.9) -> None:
@@ -572,7 +647,9 @@ def pixmap(name: str, colour: str | QColor | None = None, size: int = 18, ratio:
     pix.setDevicePixelRatio(ratio)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
-    if name in icon_pack.APP_NAMES:  # Version 1: the icon pack's drawing
+    if name.startswith("pack:"):  # any of the pack's own names, drawn as a line icon
+        paint_pack(p, QRectF(0, 0, size, size), name[5:], "line", QColor(colour or theme.TEXT).name())
+    elif name in icon_pack.APP_NAMES:  # Version 1: the icon pack's drawing
         paint_pack(p, QRectF(0, 0, size, size), icon_pack.APP_NAMES[name], "line", QColor(colour or theme.TEXT).name())
     else:
         paint_icon(p, QRectF(0, 0, size, size), name, colour)
@@ -583,15 +660,22 @@ def pixmap(name: str, colour: str | QColor | None = None, size: int = 18, ratio:
 _cache: dict[tuple, QIcon] = {}
 
 
-def icon(name: str, colour: str | QColor | None = None, size: int = 18) -> QIcon:
-    """A QIcon of `name`, drawn once per colour."""
-    key = (name, QColor(colour or theme.TEXT).name(QColor.NameFormat.HexArgb), size)
+RATIOS = (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)  # one picture per common scale (100-300%), so Qt never stretches
+# one: a 2x picture shrunk to 150% is what made the top bar's icons look soft (PC, 2026-11-20)
+
+
+def icon(name: str, colour: str | QColor | None = None, size: int = 18, greyed: str | QColor | None = None) -> QIcon:
+    """A QIcon of `name`, drawn once per colour (and `greyed`: its look while switched off)."""
+    grey = QColor(greyed).name(QColor.NameFormat.HexArgb) if greyed is not None else None
+    key = (name, QColor(colour or theme.TEXT).name(QColor.NameFormat.HexArgb), size, grey)
+    # The greyed one is kept too: drawn afresh for every tile each time the Filters window filled, it froze the
+    # window for 6 s on a slow PC (Ubuntu test PC, build 33, row 201).
     if key not in _cache:
         made = QIcon()
-        # One picture per common Windows scale (100-300%), so Qt never stretches or shrinks one: a 2x
-        # picture shrunk to 150% is what made the top bar's icons look soft (PC, 2026-11-20).
-        for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
+        for ratio in RATIOS:
             made.addPixmap(pixmap(name, colour, size, ratio))
+            if greyed is not None:
+                made.addPixmap(pixmap(name, greyed, size, ratio), QIcon.Mode.Disabled)
         _cache[key] = made
     return _cache[key]
 
@@ -599,7 +683,18 @@ def icon(name: str, colour: str | QColor | None = None, size: int = 18) -> QIcon
 TILE_RADIUS = 0.31  # of the tile's side, as the mockups' 8 px on 26
 
 
+_tiles: dict = {}
+
+
 def tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
+    """tile_pixmap, kept: the lists draw one per row on every paint."""
+    key = (name, kind, size, ratio)
+    if key not in _tiles:
+        _tiles[key] = _tile_pixmap(name, kind, size, ratio)
+    return _tiles[key]
+
+
+def _tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
     """Icon style B (the Version 1 icon pack): the icon in white with dark lines on a rounded tile of its own colour
     (`kind`: an icon_pack.TILE name), shaded top to bottom with a lit top edge. The same in Dark and Light."""
     top, bottom, edge = icon_pack.TILE[kind]
