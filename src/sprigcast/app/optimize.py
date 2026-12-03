@@ -421,8 +421,13 @@ DRAW_MS = "draw_ms"  # PcProfile.extra: how long SprigCast takes to draw one fra
 DRAWN = "drawn"  # PcProfile.extra: the share of its frames the open garden is drawing on time (1.0 = all of them)
 SAMPLES = "samples"  # PcProfile.extra: readings the window adds while the checks run, one a second:
 #   {"draw_ms": ..., "fps": ..., "target": ..., "gpu": ...}, each optional
-BUSY_PC = 85  # CPU at or above this: the PC is already full, nothing above 720p is added to it
-BUSY_GPU = 90  # the graphics card at or above this: the same (it draws the picture and encodes it)
+# How busy the PC already is, before SprigCast sends anything. Half the CPU in use is already a busy PC: the user's
+# Ryzen 7 at 66% with Camera Hub, a virtual PC and the rest open was still given 1080p60 (build 35, row 212).
+SOME_BUSY_PC = 50   # CPU at or above this: one rung down, nothing above 720p
+BUSY_PC = 85        # CPU at or above this: the PC is already full, 720p at 30 fps
+SOME_BUSY_GPU = 60  # the graphics card (it draws the picture and encodes it): the same two steps
+BUSY_GPU = 90
+HELD = "held_raises"  # PcProfile.extra: places Optimize could raise but leaves as set (a note says what)
 DRAW_SHARE = 0.7  # a frame may take this share of its time slot to draw (Stream doctor warns at the same point)
 DRAWN_ENOUGH = 0.92  # drawing fewer of its frames than this, before anything is sent: it can't hold that rate
 
@@ -474,12 +479,16 @@ def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
     """What the PC's load right now allows at most: (short side, fps, why). (1080, 60, []) when it has room."""
     short, fps, why = 1080, 60, []
     busy = p.extra.get(BUSY)
-    if busy is not None and busy >= BUSY_PC:
+    if busy is not None and busy >= SOME_BUSY_PC:
         short = 720
+        if busy >= BUSY_PC:
+            fps = 30
         why.append(f"this PC is already {busy:.0f}% busy")
     gpu = p.extra.get(GPU_BUSY)
-    if gpu is not None and gpu >= BUSY_GPU:
+    if gpu is not None and gpu >= SOME_BUSY_GPU:
         short = 720
+        if gpu >= BUSY_GPU:
+            fps = 30
         why.append(f"the graphics card is already {gpu:.0f}% busy")
     draw = p.extra.get(DRAW_MS)
     slow = bool(draw and draw > DRAW_SHARE * 1000 / 60)
@@ -832,6 +841,16 @@ def stream_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
         now_size = o.size or (canvas.width, canvas.height)
         new_size = size or (canvas.width, canvas.height)
         now_fps = o.fps or p.extra.get("waiting_fps", {}).get(canvas.id, canvas.fps)
+        name = service.label if o.service in SERVICES else (o.service or "Stream")
+        # Never sharper or more bitrate than the place is set to, unless a stage was picked by hand: Optimize's own
+        # pick only lowers those. The user runs every place at 720p60 4500 kbps beside TikTok LIVE Studio, and
+        # Optimize raised YouTube's vertical to 1080x1920 9000 kbps (build 35, row 212). A note says what it could
+        # carry instead.
+        if not p.extra.get(QUALITY) and (min(new_size) > min(now_size) or kbps > o.bitrate_kbps):
+            p.extra.setdefault(HELD, []).append(f"{name} could go up to {_size_text(new_size)}, {fps} fps, {kbps} kbps")
+            if min(new_size) > min(now_size):
+                size, new_size = o.size, now_size
+            kbps = min(kbps, o.bitrate_kbps)
         if (now_size, now_fps, o.bitrate_kbps) == (new_size, fps, kbps) and o.auto_bitrate:
             continue
 
@@ -841,7 +860,6 @@ def stream_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
             # lost or another garden opened, 720p at 60 fps on 2600 kbps (PC, 2026-11-19). Never above the canvas.
             o.fps = fps
 
-        name = service.label if o.service in SERVICES else (o.service or "Stream")
         changes.append(Change("Stream", f"{name}: {_size_text(new_size)}, {fps} fps, {kbps} kbps",
                               f"{_size_text(now_size)}, {now_fps} fps, {o.bitrate_kbps} kbps", apply))
     return changes
@@ -1043,6 +1061,7 @@ def headline(p: PcProfile, c: SceneCollection) -> str:
 
 def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = None) -> Plan:
     p.extra["waiting_fps"] = waiting_fps or {}  # canvas frame rates already queued for the next start
+    p.extra[HELD] = []
     changes: list[Change] = []
     for rule in RULES:
         try:
@@ -1057,6 +1076,10 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
         notes.append("Upload not tested: stream bitrates use each site's usual value. Auto bitrate lowers it if needed.")
     if p.wants_stream and not _stream_outputs(c):
         notes.append("No stream set up yet. Add one in Settings → Stream, then run this again.")
+    held = p.extra.get(HELD) or []
+    if held:
+        notes.append("Kept as you set them (Optimize only lowers): " + "; ".join(held) + ". Raise them in Settings → "
+                     "Stream, or pick a bigger stage here.")
     if any(o.enhanced for o in c.outputs if o.type == "stream"):
         notes.append("Enhanced Broadcasting streams are left alone: Twitch picks their settings.")
     recommended = recommended_step(p, c)
