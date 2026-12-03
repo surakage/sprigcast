@@ -290,6 +290,7 @@ class OptimizeWizard(CardWindow):
         self.waiting_fps = waiting_fps or {}
         self.run_in_thread = run_in_thread
         self.profile = optimize.PcProfile()
+        self.drawing = None  # callable: ms to draw one frame right now (the main window gives it)
         self.plan: optimize.Plan | None = None
         self.chosen: list[optimize.Change] = []
         self._results: queue.Queue = queue.Queue()
@@ -584,6 +585,11 @@ class OptimizeWizard(CardWindow):
         self.profile = optimize.PcProfile(wants_stream=self.wants_stream.isChecked(),
                                           wants_record=self.wants_record.isChecked())
         self.profile.extra["test_upload"] = self.test_upload.isChecked()
+        try:  # read here, on the UI thread: the worker that runs the checks never holds a window
+            draw = self.drawing() if self.drawing else None
+        except Exception:  # noqa: BLE001
+            draw = None
+        self.profile.extra[optimize.DRAWING] = lambda: draw
         self.profile.extra["collection"] = self.collection  # the upload check streams to Twitch when a key is set
         from PySide6.QtCore import QSettings
 
@@ -637,6 +643,8 @@ class OptimizeWizard(CardWindow):
         log.info("optimize: %s, %d threads, %.0f GB, %s, %s, upload %s kbps (%s)",
                  p.cpu_name or "CPU", p.threads, p.memory_gb, p.codec, x264, p.upload_kbps,
                  p.extra.get("upload_source") or "not tested")
+        log.info("optimize: load now: CPU %s%% in use, a frame takes %s ms to draw; held to %s",
+                 p.extra.get(optimize.BUSY), p.extra.get(optimize.DRAW_MS), optimize.measured_limits(p))
         if p.extra.get("proven_kbps"):
             log.info("optimize: your last clean stream carried %s kbps", p.extra["proven_kbps"])
         self.upload_row.setVisible(self.profile.wants_stream)
@@ -839,6 +847,10 @@ class OptimizeWizard(CardWindow):
         else:
             why = tr("The sharpest this PC runs smoothly, with room left for your game.")
         light = self.profile.weak_reasons
+        busy = optimize.measured_limits(self.profile)[2]
+        if busy and not optimize.upload_is_the_limit(self.profile, self.collection):
+            # measured, so no promise of room that isn't there
+            why = tr("The sharpest this PC runs smoothly right now: {value}.", value=tr(" and ").join(busy))
         if light:
             why += " " + tr("Kept light: {value}.", value=", ".join(light))
         self.done_why.setText(why)
@@ -849,6 +861,8 @@ class OptimizeWizard(CardWindow):
         p = self.profile
         facts = [p.cpu_name or tr("Processor"), f"{p.memory_gb:.0f} GB" if p.memory_gb else "",
                  tr("Graphics-card encoder") if p.hardware else tr("CPU encoder")]
+        if p.extra.get(optimize.BUSY) is not None:
+            facts.append(tr("CPU {value}% In Use Now", value=format(p.extra[optimize.BUSY], ".0f")))
         usable = optimize.usable_upload(p)
         if p.wants_stream and usable:
             facts.append(tr("Upload {value} Mbps", value=f"{usable / 1000:.1f}"))

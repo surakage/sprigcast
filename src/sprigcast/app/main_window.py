@@ -9424,6 +9424,7 @@ class MainWindow(QMainWindow):
             return False
         wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self,
                                 one_click=one_click)
+        wizard.drawing = lambda: getattr(self._last_stats, "render_ms", None)  # the open garden, as it draws now
         if wants is not None:  # Get started already asked: live, record
             wizard.wants_stream.setChecked(wants[0])
             wizard.wants_record.setChecked(wants[1])

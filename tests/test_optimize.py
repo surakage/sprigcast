@@ -723,3 +723,43 @@ def test_a_720p_canvas_streams_twitch_at_4500_not_6000():
     optimize.plan(p, c).apply()
     tw = c.outputs[0]
     assert (tw.fps, tw.bitrate_kbps) == (60, 4500)
+
+
+def _strong():
+    return optimize.PcProfile(threads=16, memory_gb=32.0, codec="h264_nvenc", upload_kbps=40000,
+                              cpu_name="AMD Ryzen 7 8700F")
+
+
+def test_a_pc_that_is_already_full_is_not_given_1080p60():
+    """User's PC, 2026-12-03: 1080p60 on four encoders "with room left" while the CPU sat above 90%."""
+    c = _collection()
+    p = _strong()
+    assert optimize.recommended_step(p, c) == (1080, 60)
+    p.extra[optimize.BUSY] = 93.0
+    assert optimize.recommended_step(p, c) == (720, 60)
+    assert "93% busy" in optimize.plan(p, c).headline
+    p.extra[optimize.BUSY] = 40.0
+    assert optimize.recommended_step(p, c) == (1080, 60) and optimize.measured_limits(p)[2] == []
+
+
+def test_slow_drawing_holds_the_frame_rate_then_the_size():
+    c = _collection()
+    p = _strong()
+    p.extra[optimize.DRAW_MS] = 9.0  # fits a 60 fps slot (16.7 ms) with room
+    assert optimize.recommended_step(p, c) == (1080, 60)
+    p.extra[optimize.DRAW_MS] = 14.0  # most of a 60 fps slot
+    assert optimize.recommended_step(p, c) == (1080, 30)
+    p.extra[optimize.DRAW_MS] = 26.0  # most of a 30 fps slot too
+    assert optimize.recommended_step(p, c) == (720, 30)
+
+
+def test_the_load_check_reads_the_cpu_and_the_drawing_time(monkeypatch):
+    monkeypatch.setattr(optimize, "cpu_busy", lambda *a, **k: 91.4)
+    p = _strong()
+    p.extra[optimize.DRAWING] = lambda: 6.25
+    said = optimize._check_load(p)
+    assert said == "CPU 91% in use, a frame takes 6.2 ms to draw" or "6.3 ms" in said
+    assert p.extra[optimize.BUSY] == 91.4 and p.extra[optimize.DRAW_MS] == 6.25
+    assert "load" in [ch.key for ch in optimize.CHECKS]
+    busy = optimize.cpu_busy(seconds=0.06, samples=3)
+    assert busy is None or 0 <= busy <= 100

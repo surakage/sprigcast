@@ -415,6 +415,70 @@ def remember_measured(kbps: int | None) -> None:
         QSettings().setValue(MEASURED, int(kbps))  # QSettings is safe on any thread with its own instance
 
 
+BUSY = "cpu_busy"  # PcProfile.extra: how much of the CPU everything on this PC is using right now, in percent
+DRAW_MS = "draw_ms"  # PcProfile.extra: how long SprigCast takes to draw one frame of the open garden, in ms
+DRAWING = "drawing"  # PcProfile.extra: a callable giving that time (the window sets it; None while nothing draws)
+BUSY_PC = 85  # at or above this the PC is already full: nothing above 720p is added to it
+DRAW_SHARE = 0.7  # a frame may take this share of its time slot to draw (Stream doctor warns at the same point)
+
+
+def cpu_busy(seconds: float = 3.0, samples: int = 6) -> float | None:
+    """The CPU in use across the whole PC, in percent: the middle of a few readings, so one spike doesn't count."""
+    try:
+        import psutil
+
+        seen = sorted(psutil.cpu_percent(interval=seconds / samples) for _ in range(samples))
+    except Exception:  # noqa: BLE001
+        return None
+    return seen[len(seen) // 2]
+
+
+def _check_load(p: PcProfile) -> str:
+    """The PC as it is right now, with everything else that's open. The other checks say what the parts can do;
+    a Ryzen 7 with a graphics-card encoder was given 1080p60 on four encoders "with room left for your game"
+    while Camera Hub, a virtual PC and the rest had its CPU above 90% (user's PC, 2026-12-03)."""
+    busy = cpu_busy()
+    if busy is not None:
+        p.extra[BUSY] = busy
+    said = [f"CPU {busy:.0f}% in use"] if busy is not None else []
+    read = p.extra.get(DRAWING)
+    try:
+        draw = read() if read else None
+    except Exception:  # noqa: BLE001
+        draw = None
+    if draw:
+        p.extra[DRAW_MS] = float(draw)
+        said.append(f"a frame takes {draw:.1f} ms to draw")
+    return ", ".join(said) or "Couldn't tell"
+
+
+def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
+    """What the PC's load right now allows at most: (short side, fps, why). (1080, 60, []) when it has room."""
+    short, fps, why = 1080, 60, []
+    busy = p.extra.get(BUSY)
+    if busy is not None and busy >= BUSY_PC:
+        short = 720
+        why.append(f"this PC is already {busy:.0f}% busy")
+    draw = p.extra.get(DRAW_MS)
+    if draw and draw > DRAW_SHARE * 1000 / 60:
+        fps = 30
+        if draw > DRAW_SHARE * 1000 / 30:
+            short = 720
+        why.append(f"drawing a frame takes {draw:.0f} ms")
+    return short, fps, why
+
+
+def _within_load(p: PcProfile, t: "Target") -> "Target":
+    """`t`, stepped down to what the measured load allows."""
+    short, fps, why = measured_limits(p)
+    if not why:
+        return t
+    for step in LADDER[LADDER.index(t.step):]:
+        if step[0] <= short and step[1] <= fps:
+            return Target(step, t.preset, t.light)
+    return Target(LADDER[-1], t.preset, t.light)
+
+
 def _check_upload(p: PcProfile) -> str:
     """Twitch's bandwidth test when a Twitch key is set (a real stream, never shown), else Cloudflare's."""
     text = _measure_upload(p)
@@ -450,6 +514,7 @@ for _check in (
     Check("graphics", tr("Graphics"), tr(_check_graphics)),
     Check("encoder", tr("Video encoder"), tr(_check_encoder), background=False),
     Check("x264", tr("CPU encoding speed"), tr(_check_x264), when=lambda p: not p.hardware),
+    Check("load", tr("How busy this PC is"), tr(_check_load)),
     Check("upload", tr("Upload speed"), tr(_check_upload), when=lambda p: p.wants_stream and p.extra.get("test_upload", True)),
 ):
     register_check(_check)
@@ -575,7 +640,12 @@ def software_drawn(p: PcProfile) -> bool:
 
 
 def pc_target(p: PcProfile, encodes: int = 1) -> Target:
-    """What one PC can carry for `encodes` encodes at once (streams plus recordings)."""
+    """What one PC can carry for `encodes` encodes at once (streams plus recordings), as busy as it is now."""
+    return _within_load(p, _parts_target(p, encodes))
+
+
+def _parts_target(p: PcProfile, encodes: int = 1) -> Target:
+    """What the PC's parts can carry, before how busy it is."""
     from sprigcast.app.lowend import BARE_PRESET, CPU_PRESET, LIGHT_PRESET
 
     weak = bool(p.weak_reasons)
@@ -931,6 +1001,9 @@ def headline(p: PcProfile, c: SceneCollection) -> str:
     what = f"{short}p at {fps} fps on {codec_short(p.used_codec)}"
     if p.weak_reasons:
         return f"This PC is on the light side ({', '.join(p.weak_reasons)}). Best fit: {what}."
+    busy = measured_limits(p)[2]
+    if busy:
+        return f"Right now {' and '.join(busy)}. Best fit: {what}."
     return f"This PC can handle {what}."
 
 
