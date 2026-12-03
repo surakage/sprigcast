@@ -961,7 +961,8 @@ def curve_out(kind: str, settings: dict, level_db: float) -> float:
         return min(level_db, float(s["threshold_db"]))
     if kind == "expander":
         t, r = float(s["threshold_db"]), max(1.0, float(s["ratio"]))
-        return level_db if level_db >= t else max(-120.0, t + (level_db - t) * r)
+        # FFmpeg's gate turns a sound down by 60 dB at most (range=0.001, core/filters.py Expander)
+        return level_db if level_db >= t else max(level_db - 60.0, t + (level_db - t) * r)
     if kind == "upward_compressor":
         t, r = float(s["threshold_db"]), max(1.0, float(s["ratio"]))
         return level_db if level_db >= t else t + (level_db - t) / r
@@ -1245,7 +1246,9 @@ class SoundView(QWidget):
             level = DB_LOW + (-DB_LOW) * i / steps
             point = at(level, curve_out(flt.kind, settings, level))
             path.moveTo(point) if i == 0 else path.lineTo(point)
-        p.setPen(QPen(QColor(theme.ACCENT), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+        # off: the sound goes through untouched, so its curve is only shown faded (what it would do once on)
+        p.setPen(QPen(QColor(theme.ACCENT if flt.enabled else theme.MUTED), 2.6,
+                      Qt.PenStyle.SolidLine if flt.enabled else Qt.PenStyle.DashLine, Qt.PenCapStyle.RoundCap,
                       Qt.PenJoinStyle.RoundJoin))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
@@ -1258,11 +1261,18 @@ class SoundView(QWidget):
             tag.setWeight(QFont.Weight.Bold)
             p.setFont(tag)
             p.setPen(QColor(theme.WARN))
-            p.drawText(QRectF(x + 6, area.top() + 4, 80, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       f"{float(threshold):.0f} dB".replace("-", "−"))
-        level_in = levels[0]
+            text = f"{float(threshold):g} dB".replace("-", "−")  # −18.5 stays −18.5, not rounded to −18
+            room = QFontMetrics(tag).horizontalAdvance(text) + 6
+            left = x + 6 if x + 6 + room <= area.right() else x - 6 - room  # near 0 dB: on the line's left
+            p.drawText(QRectF(left, area.top() + 4, room, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       text)
+        # The sound as it reaches this filter: one lower in the list hears what the ones above it made
+        into = getattr(self.preview, "level_into", None)
+        level_in = into(flt.id) if into is not None and flt.enabled else levels[0]
         if level_in > DB_LOW:  # the sound now: how loud it comes in, and where this filter's curve takes it
-            dot = at(min(0.0, level_in), curve_out(flt.kind, settings, min(0.0, level_in)))
+            level_in = min(0.0, level_in)
+            # off, the filter lets the sound through as it is: the dot rides the straight line
+            dot = at(level_in, curve_out(flt.kind, settings, level_in) if flt.enabled else level_in)
             glow = QColor(theme.ACCENT)
             glow.setAlpha(70)
             p.setPen(Qt.PenStyle.NoPen)
