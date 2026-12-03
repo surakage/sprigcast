@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from sprigcast.control import native
 from sprigcast.control.native import EVENT_GROUPS, ApiError, NativeApi, NativeSession
 from test_control_api import FakeHost, _collection
 
@@ -14,7 +15,9 @@ PLUGIN_ACTIONS = {"deaths.add", "deaths.remove", "deaths.reset", "deaths.show", 
                   "timer.toggle", "timer.reset", "timer.add", "timer.get",  # Stream timer plugin
                   "replay.play",  # Instant replay plugin
                   "freeze.start", "freeze.stop", "freeze.toggle",  # Freeze plugin
-                  "pngtuber.expression", "pngtuber.expressions", "pngtuber.next", "pngtuber.reset"}  # PNGtuber
+                  "pngtuber.expression", "pngtuber.expressions", "pngtuber.next", "pngtuber.reset",  # PNGtuber
+                  "countdown.toggle", "countdown.start", "countdown.pause", "countdown.reset", "countdown.add",
+                  "countdown.get"}  # Countdown plugin
 
 
 def _api(wrapped=False):
@@ -41,7 +44,9 @@ def test_every_action_the_plugin_sends_exists():
     code = "".join(p.read_text(encoding="utf-8") for p in DECK.glob("*.js"))
     events = set(re.findall(r'event === "([a-z]+\.[a-zA-Z]+)"', code))
     files = {"api.json"}  # file names in the code, not actions
-    sent = set(re.findall(r'"([a-z]+\.[a-zA-Z]+)"', code)) - events - files
+    features = set(re.findall(r'\.has\("([a-z]+\.[a-zA-Z0-9]+)"\)', code))  # app.info features, not actions
+    assert features <= set(native.FEATURES), sorted(features - set(native.FEATURES))
+    sent = set(re.findall(r'"([a-z]+\.[a-zA-Z]+)"', code)) - events - files - features
     assert len(sent) > 30 and sent <= known, sorted(sent - known)
 
 

@@ -5,7 +5,10 @@
 
 const FIELDS = {
 	bloom: [["bloom", "Bloom", "getBlooms"], ["shape", "Shape", ["both", "horizontal", "vertical"]]],
-	mute: [["sound", "Sound", "getSounds"], ["mode", "Press", ["toggle", "mute", "unmute"]]],
+	mute: [["mode", "Press", [["toggle", "Mute or unmute"], ["mute", "Mute"], ["unmute", "Unmute"],
+		["monitor", "Monitor: next (Off, On, Only)"], ["monitor-off", "Monitor Off"], ["monitor-on", "Monitor On"],
+		["monitor-only", "Monitor Only"], ["ducking", "Ducking on or off"], ["ducking-on", "Ducking on"],
+		["ducking-off", "Ducking off"]]], ["sound", "Sound", "getSounds"]],
 	item: [["bloom", "Bloom", "getBlooms"], ["item", "Item", "getItems"], ["mode", "Press", ["toggle", "show", "hide"]],
 		["shape", "Shape", ["both", "horizontal", "vertical"]]],
 	screenshot: [["shape", "Shape", ["both", "horizontal", "vertical"]]],
@@ -13,9 +16,16 @@ const FIELDS = {
 	volume: [["sound", "Sound", "getSounds"], ["mode", "Press", ["change", "set"]], ["step", "Change (dB)", null],
 		["db", "Set to (dB)", null]],
 	media: [["media", "Media", "getMedia"], ["mode", "Press", ["toggle", "play", "pause", "restart", "stop"]]],
-	filter: [["source", "Source", "getSources"], ["filter", "Filter", "getFilters"], ["mode", "Press", ["toggle", "on", "off"]]],
-	transition: [["kind", "Transition", "getTransitions"], ["ms", "Length (ms)", null]],
-	place: [["place", "Place", "getPlaces"], ["mode", "Press", ["toggle", "start", "stop"]]],
+	filter: [["source", "Source", "getSources"], ["filter", "Filter", "getFilters"], ["mode", "Press", ["toggle", "on", "off"]],
+		["shape", "Canvas", [["both", "Both"], ["horizontal", "Horizontal"], ["vertical", "Vertical"]]]],
+	transition: [["kind", "Transition", "getTransitions"], ["ms", "Length (ms)", null],
+		["easing", "Easing", [["", "As it is"], ["smooth", "Smooth"], ["ease_out", "Ease out"], ["ease_in", "Ease in"],
+			["linear", "Linear"], ["spring", "Spring"]]]],
+	place: [["place", "Destination", "getPlaces"], ["mode", "Press", ["toggle", "start", "stop"]]],
+	live: [["warned", "On a warning", [["stop", "Show Check SprigCast"], ["go", "Go live anyway"]]]],
+	countdown: [["mode", "Press", [["toggle", "Start or pause"], ["start", "Start"], ["pause", "Pause"], ["reset", "Reset"],
+		["add", "Add time"]]], ["seconds", "Add seconds", null]],
+	app: [["mode", "Press", [["optimize", "Optimize"], ["updates", "Check for updates"]]]],
 	garden: [["garden", "Garden", "getGardens"]],
 	path: [["path", "Path", "getPaths"]],
 	deaths: [["mode", "Press", ["add", "remove", "reset", "show"]]],
@@ -80,14 +90,30 @@ function build(kind) {
 			send("setSettings", settings);
 			if (key === "source") askLists("getFilters"); // a source's own filters
 			if (key === "bloom") askLists("getItems"); // what's in that bloom and its sprigs
+			if (key === "mode") showFor(kind);
 		};
 		input.addEventListener("change", save);
 		if (input.tagName !== "SELECT") input.addEventListener("input", save); // saved as you type: a press works at once
 		row.appendChild(input);
+		row.dataset.key = key;
 		form.appendChild(row);
 	}
+	showFor(kind);
 	if (OWN_APP.has(kind)) document.getElementById("connection").hidden = true;
 	else if (!(FIELDS[kind] ?? []).length) document.getElementById("connection").open = true;
+}
+
+// Rows that only matter for some Press choices (hidden otherwise, so the panel stays short).
+const ONLY_WHEN = {
+	mute: { sound: (mode) => !String(mode ?? "toggle").startsWith("ducking") },
+	countdown: { seconds: (mode) => mode === "add" },
+};
+
+function showFor(kind) {
+	for (const [key, wanted] of Object.entries(ONLY_WHEN[kind] ?? {})) {
+		const row = document.querySelector(`.row[data-key="${key}"]`);
+		if (row) row.hidden = !wanted(settings.mode);
+	}
 }
 
 /** Every name SprigCast has, plus the one picked now (even if SprigCast doesn't have it right now). */
@@ -134,7 +160,7 @@ function askLists(only) {
 function showGlobals() {
 	document.getElementById("port").value = globals.port ?? "";
 	document.getElementById("password").value = globals.password ?? "";
-	document.getElementById("style").value = globals.style ?? "canopy";
+	document.getElementById("style").value = globals.style ?? "app";
 	document.getElementById("pair").value = globals.pair ?? "";
 }
 
