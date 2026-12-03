@@ -7877,10 +7877,15 @@ class MainWindow(QMainWindow):
         bar = getattr(self, "mode_bar", None)
         if bar is None or getattr(self, "_fitting", False):
             return
+        if not hasattr(self, "_header_parts"):  # innermost first
+            self._header_parts = list(reversed(bar.findChildren(QWidget)))
+        # Nothing to do when the window is as wide and the header says the same as after the last fit: a filter
+        # change or a layout notice from a panel asked for a refit every time (build 34 stress: about 15 of 25
+        # freezes were this measuring eleven levels over again).
+        if self._header_said() == getattr(self, "_header_fitted", None):
+            return
         self._fitting = True
         try:
-            if not hasattr(self, "_header_parts"):  # innermost first
-                self._header_parts = list(reversed(bar.findChildren(QWidget)))
             for level in range(10):
                 self._header_level = level
                 self.live_side.garden.set_compact(min(level, 6) - 1)
@@ -7908,6 +7913,19 @@ class MainWindow(QMainWindow):
             bar.layout().activate()  # lay it out now, so nothing stays tucked away from a narrower moment
         finally:
             self._fitting = False
+        self._header_fitted = self._header_said()
+
+    def _header_said(self) -> tuple:
+        """What the header fit depends on: the window's width, and which header parts show and their words and
+        pictures (the parts the fit itself hides or rewords come out the same each time, so they can be counted)."""
+        said = [self.width(), self.font().key(), theme.mode_in_use]
+        for widget in self._header_parts:
+            said.append(widget.isHidden())
+            text = getattr(widget, "text", None)
+            said.append(text() if callable(text) else None)
+            icon = getattr(widget, "icon", None)
+            said.append(icon().cacheKey() if callable(icon) and not isinstance(widget, QLabel) else None)
+        return tuple(said)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
