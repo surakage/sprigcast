@@ -603,7 +603,7 @@ bool inside(vec2 uv) {
 }
 
 float ease(float p) {
-    return p * p * (3.0 - 2.0 * p);
+    return p;  // already eased by the engine with the transition's own Easing (engine.EASED_KINDS)
 }
 
 // Leaf: (u along the midrib, v across) is inside a leaf of size r when r > |v| + length(u, v).

@@ -54,6 +54,7 @@ KINDS = [  # (kind, label, tooltip)
 TIMED = {"fade", "move", "slide", "swipe", "wipe", "leaf", "bloom"}
 MOVES = {"slide", "swipe", "wipe"}
 SOFT = {"wipe", "leaf", "bloom"}
+EASED = {"fade", "move", "slide", "swipe", "wipe", "leaf", "bloom"}  # Easing: how it speeds up and settles (not cut, stinger)
 ARROWS = [("left", "←"), ("right", "→"), ("up", "↑"), ("down", "↓")]
 VIDEO_FILTER = "Videos (*.webm *.mov *.mp4 *.mkv *.avi *.gif);;All files (*)"
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp)"
@@ -771,7 +772,7 @@ class TransitionsPanel(QWidget):
         row.addStretch(1)
         form.addRow(tr("Way"), arrows)
 
-        # Move: how it speeds up and settles, and what happens to what only one of the blooms shows.
+        # How it speeds up and settles (every timed transition but a stinger); Move: what only one bloom shows.
         self.easing = self._pick_pill(EASINGS, "How it speeds up and settles", self._set_easing)
         form.addRow(tr("Easing"), self.easing)
         self.unmatched = self._pick_pill(UNMATCHED, "What only one of the two blooms shows", self._set_unmatched)
@@ -1025,7 +1026,7 @@ class TransitionsPanel(QWidget):
             self.length: kind in TIMED,
             self.direction_buttons["left"].parentWidget(): kind in MOVES and not (kind == "wipe" and self.transition.wipe_image),
             self.softness: kind in SOFT,
-            self.easing: kind == "move", self.unmatched: kind == "move",
+            self.easing: kind in EASED, self.unmatched: kind == "move",
             self.wipe_image: kind == "wipe",
             self.clip: stinger, self.tall_clip: stinger, self.cut_at.parentWidget(): stinger,
             self.matte: stinger, self.volume.parentWidget(): stinger,
