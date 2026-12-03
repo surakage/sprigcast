@@ -60,8 +60,8 @@ def test_build_shows_sound_strips_under_the_canvas(tmp_path, monkeypatch):
         w._refresh_audio()
         assert w.sound_strips.strips["mic"].full_name == "Voice"
         strips = w.sound_strips.strips
-        strips["desk"].name.click()
-        assert w.selected_sound_id == "desk" and w.build_stage.right_stack.currentIndex() == 1
+        strips["desk"].name.click()  # a click on the name only picks it; the gear opens its pop-up (mockup 41)
+        assert w.selected_sound_id == "desk" and w.build_stage.right_stack.currentIndex() == 0
         w.sound_strips.set_open(False)
         assert not w.sound_strips.scroll.isVisibleTo(w) and not QSettings().value("build/sound_strips_open", type=bool)
     finally:

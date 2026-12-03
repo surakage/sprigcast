@@ -187,10 +187,9 @@ def test_rename_keeps_a_to_z_and_remove_drops_a_sound(window, monkeypatch):
 def test_build_sound_note_says_where_it_plays(window):
     w = window
     w._set_sound_blooms("mic", ["gaming", "chat"])
-    w._open_build_sound("mic")
-    assert w.build_tune.blooms.text() == "Gaming and Just Chatting"
+    assert w._sound_plays_in("mic") == "Gaming and Just Chatting"  # (the settings pop-up's Plays in)
     w._set_sound_blooms("mic", [])
-    assert w.build_tune.blooms.text() == "Every bloom"
+    assert w._sound_plays_in("mic") == "Every bloom"
 
 
 def test_a_sound_placed_in_other_blooms_waits_off_air():

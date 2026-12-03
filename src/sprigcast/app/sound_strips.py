@@ -179,9 +179,13 @@ class Strip(QFrame):
     def __init__(self, sound, kind: str, on_change: Callable[[str, dict], None], on_open: Callable[[str], None],
                  on_menu: Callable[[str | None, object], None] | None = None,
                  on_rename: Callable[[str, str], None] | None = None,
-                 on_filters: Callable[[str], None] | None = None):
+                 on_filters: Callable[[str], None] | None = None,
+                 on_select: Callable[[str], None] | None = None):
         super().__init__()
         self.sound_id = sound.id
+        # A click on the name only picks the sound (its green ring); the gear opens its settings pop-up
+        # (Petal + user 2026-12-02, mockup 41). Without on_select, the name opens them as before.
+        self.on_select = on_select
         self.on_filters = on_filters
         self.on_rename = on_rename
         self.editor: _NameEdit | None = None
@@ -203,7 +207,7 @@ class Strip(QFrame):
         self.name.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT};"
                                 " font-weight: 600; font-size: 12px; padding: 0; text-align: center; }"
                                 f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
-        self.name.clicked.connect(lambda: self.on_open(self.sound_id))
+        self.name.clicked.connect(lambda: (self.on_select or self.on_open)(self.sound_id))
         col.addWidget(self.name)
         self.tag = QLabel()
         self.tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -406,8 +410,10 @@ class SoundStrips(QFrame):
                  on_menu: Callable[[str | None, object], None] | None = None,
                  on_types: Callable[[str | None], None] | None = None,
                  on_rename: Callable[[str, str], None] | None = None,
-                 on_filters: Callable[[str], None] | None = None):
+                 on_filters: Callable[[str], None] | None = None,
+                 on_select: Callable[[str], None] | None = None):
         super().__init__()
+        self.on_select = on_select  # a click on a strip's name: pick it (the gear opens its settings)
         self.on_rename = on_rename  # (sound id, new name): double-clicking a strip's name
         self.on_filters = on_filters  # a strip's Filters button
         self.on_types = on_types or (lambda _name: None)  # None: New type; a name: Edit that type
@@ -695,7 +701,7 @@ class SoundStrips(QFrame):
                         continue
                     made += 1
                     strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
-                                  self.on_rename, self.on_filters)
+                                  self.on_rename, self.on_filters, self.on_select)
                 else:
                     self.row.removeWidget(strip)
                 self.row.insertWidget(len(self.strips), strip)

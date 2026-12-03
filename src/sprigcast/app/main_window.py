@@ -665,9 +665,10 @@ class MainWindow(QMainWindow):
         self.build_stage.card_slot.addWidget(self.canvas_away)
         from sprigcast.app.sound_strips import SoundStrips
 
-        self.sound_strips = SoundStrips(self._on_sound_changed, self._open_build_sound, self._sound_strip_menu,
+        # (mockup 41) the gear opens a sound's settings pop-up; a click on its name only picks it
+        self.sound_strips = SoundStrips(self._on_sound_changed, self._open_sound_pop, self._sound_strip_menu,
                                         self._edit_sound_type, self._set_sound_name,
-                                        lambda sid: self._open_filters(sid, "audio"))
+                                        lambda sid: self._open_filters(sid, "audio"), self._open_build_sound)
         self.build_stage.below_card.addWidget(self.sound_strips)
         self.modes = QStackedWidget()
         self.modes.addWidget(self.build_stage)
@@ -1821,9 +1822,9 @@ class MainWindow(QMainWindow):
         # Version 1 (Build sound, cleared 2026-12-02): Settings… and Filters… first, then Rename…, Mute, Blooms, Type,
         # Playback (files) and Remove. Tracks and sync are inside Settings. Settings… is left out while the sound's
         # page is already open (user 2026-11-20: picked then, it seemed to do nothing).
-        if not (self.selected_sound_id == source_id and self.build_stage.right_stack.currentIndex() == 1):
-            menu.addAction(line_icon("gear"), tt("Settings…")).triggered.connect(
-                lambda _=False: self._select_sound(source_id))
+        # (opened after the menu has closed, as every window from a menu is)
+        menu.addAction(line_icon("gear"), tt("Settings…")).triggered.connect(
+            lambda _=False: later(lambda: self._select_sound(source_id)))
         menu.addAction(line_icon("tune"), tt("Filters…")).triggered.connect(
             lambda _=False: later(lambda: self._open_filters(source_id, "audio")))
         menu.addSeparator()
@@ -1930,7 +1931,8 @@ class MainWindow(QMainWindow):
         return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
     def _select_sound(self, source_id: str) -> None:
-        self._open_build_sound(source_id)
+        """Right-click → Settings…: the sound's settings pop-up."""
+        self._open_sound_pop(source_id)
 
     def _rename_sound(self, source_id: str) -> None:
         config = self.collection.source(source_id)
@@ -5627,21 +5629,40 @@ class MainWindow(QMainWindow):
         self._pick_bloom(scene_id)
 
     def _open_build_sound(self, source_id: str) -> None:
-        """A sound picked in the library: its controls take the right column (Inside comes back with a bloom)."""
+        """A sound picked (a click on its strip's name, or one just added): its strip gets the green ring. Its
+        settings are a pop-up now (Petal + user 2026-12-02, mockup 41): the gear or Settings… opens it, and
+        the inspector keeps showing the leaf."""
         config = next((c for c in self.collection.sources if c.id == source_id), None)
         if config is None:
             return
-        if self.selected_sound_id != source_id and hasattr(self, "build_tune_scroll"):
-            self.build_tune_scroll.verticalScrollBar().setValue(0)  # another sound: from its top
         self.selected_sound_id = source_id
         self.sound_strips.set_selected(source_id)
-        blooms = self.collection.sound_blooms(config)
-        self.build_tune.show_plays_in(self._names([self.collection.scene(b) for b in blooms]) if blooms
-                                      else f"Every {SHOW}")
-        self.build_tune.show_sound(self._sound_item(config))
-        self.build_stage.right_stack.setCurrentIndex(1)
         if config.kind in ("audio_input", "audio_output") and systems.is_mac():
             self._warm_mac_sound_list()
+
+    def _sound_plays_in(self, source_id: str) -> str:
+        config = self.collection.source(source_id)
+        blooms = self.collection.sound_blooms(config) if config is not None else []
+        return self._names([self.collection.scene(b) for b in blooms]) if blooms else tr(f"Every {SHOW}")
+
+    def _open_sound_pop(self, source_id: str) -> None:
+        """A sound's settings in their own pop-up (V1 mockup 41), the same one Live's Sound card opens, with
+        Plays in under its source (Build)."""
+        from sprigcast.app.sound_pop import SoundPop
+
+        config = next((c for c in self.collection.sources if c.id == source_id), None)
+        if config is None or getattr(self, "_sound_pop", None) is not None:
+            return
+        self._open_build_sound(source_id)
+        self._sound_pop = SoundPop(self._sound_item(config), self._build_tune_changed,
+                                   lambda sid: self._open_filters(sid, "audio"), self._rename_sound, self,
+                                   self._change_sound_source, on_blooms=self._plays_in_popup,
+                                   plays_in=lambda: self._sound_plays_in(source_id))
+        try:
+            modal(self._sound_pop)
+        finally:
+            self._sound_pop = None
+        self._refresh_audio_soon()
 
     def _warm_mac_sound_list(self) -> None:
         """A Mac's mic listing, made on a worker while a sound's controls show, for Change to pick from at once."""

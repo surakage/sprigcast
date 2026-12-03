@@ -87,7 +87,10 @@ class SoundPop(CardDialog):
 
     def __init__(self, sound: Sound, on_change: Callable[[str, dict], None], on_filters: Callable[[str], None],
                  on_rename: Callable[[str], None] | None = None, parent: QWidget | None = None,
-                 on_apps: Callable[[str], None] | None = None):
+                 on_apps: Callable[[str], None] | None = None,
+                 on_blooms: Callable[[str], None] | None = None, plays_in: Callable[[], str] | None = None):
+        """on_blooms and plays_in (Build): the blooms the sound plays in, shown under its source with Change
+        (mockup 41); on_blooms opens the Blooms picker, then plays_in() gives the words to show again."""
         from sprigcast.app.between_blooms import _room
 
         super().__init__(sound.name, parent, width=min(WIDTH, _room(parent)))
@@ -157,6 +160,27 @@ class SoundPop(CardDialog):
             change.clicked.connect(lambda: on_apps(self.sound.id))
             source.addWidget(change)
         box.addLayout(source)
+        self.plays_in = None
+        if on_blooms is not None and plays_in is not None:
+            box.addWidget(_label("Plays in", None))
+            plays = QHBoxLayout()
+            plays.setSpacing(10)
+            self.plays_in = QLabel(plays_in())
+            self.plays_in.setWordWrap(True)
+            self.plays_in.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+            plays.addWidget(self.plays_in, 1)
+            change = QPushButton(tt("Change"))
+            change.setStyleSheet(theme.button_style(12, "4px 12px") + "QPushButton { font-weight: 700; }")
+            change.setCursor(Qt.CursorShape.PointingHandCursor)
+            change.setToolTip(tr("Pick the blooms this sound plays in"))
+
+            def pick() -> None:
+                on_blooms(self.sound.id)
+                self.plays_in.setText(plays_in())
+
+            change.clicked.connect(pick)
+            plays.addWidget(change)
+            box.addLayout(plays)
 
         # Volume: Volume and Left and Right as slider + value box; Delay box and Mono switch
         _volume, box = self._box(left, "Volume")

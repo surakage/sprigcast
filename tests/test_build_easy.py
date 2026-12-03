@@ -128,14 +128,13 @@ def test_build_tabs_sound_sections_add_undo(tmp_path, monkeypatch):
         assert w.scene_tree.topLevelItemCount() == 2
         w.canvas_tabs.setCurrentIndex(0)
         assert list(w.sound_strips.strips) == ["mic"]
-        # Adding the same mic again doesn't double it; it opens its controls instead.
+        # Adding the same mic again doesn't double it; it picks its strip instead. Its settings are a pop-up
+        # now (mockup 41): the inspector keeps the leaf.
         w._add_audio("audio_input", "default")
         assert [c.kind for c in col.sources].count("audio_input") == 1
-        assert w.build_stage.right_stack.currentIndex() == 1 and w.build_tune.sound_id == "mic"
-        w.build_tune.mute.click()
-        assert col.source("mic").settings["muted"] is True
+        assert w.selected_sound_id == "mic" and w.build_stage.right_stack.currentIndex() == 0
         w._close_build_sound()
-        assert w.build_stage.right_stack.currentIndex() == 0
+        assert w.selected_sound_id is None
         # (V1 mockups 10-12) Place | Crop | Look; Shapes went (user 2026-11-20).
         assert w.inspector_tabs.names == ("Place", "Crop", "Look")
         assert {"Place", "Bounds", "Crop", "Look", "Device"} == set(w.prop_section_toggles)

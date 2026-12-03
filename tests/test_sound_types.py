@@ -319,9 +319,8 @@ def test_volume_and_sound_is_left_out_while_that_sound_is_open(window):
         return [a.text() for a in menu.actions()]
 
     assert "Settings…" in texts()
-    w._select_sound("game")
-    assert w.build_stage.right_stack.currentIndex() == 1
-    assert "Settings…" not in texts()
+    w._open_build_sound("game")  # picked: Settings… still opens its pop-up (mockup 41)
+    assert "Settings…" in texts()
 
 
 def test_a_sound_leaving_a_type_goes_back_to_its_own():
