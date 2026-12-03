@@ -56,7 +56,8 @@ def name_label(text: str) -> QLabel:
 
 
 TITLE_TINTS = {"image": ("picture", "ACCENT"), "media": ("film", "#e8873a"), "browser": ("globe", "#3aa0d8"),
-               "chat": ("chat", "#a77bf3"), "gradient": ("stripes", "#f0609e")}  # (mockup 49)
+               "chat": ("chat", "#a77bf3"), "gradient": ("stripes", "#f0609e"),
+               "pngtuber": ("face", "#f2b83a")}  # (mockup 49)
 
 
 def title_icon(kind: str) -> tuple[str, str]:

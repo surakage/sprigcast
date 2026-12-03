@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.app.card import CardDialog, combo, field_label, section_title
+from sprigcast.app.card import CardDialog, combo, section_title
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
@@ -55,11 +55,41 @@ NUMBER_STYLE = (  # (mockup 48, user 2026-12-03) the number big, bold and in the
 TILE_RADIUS = 12
 
 
+def field_label(text: str) -> QLabel:
+    """(user 2026-12-03 "clean up the text") a name above its box, crisp: the brightest ink in Dark, the deepest
+    in Light, never a faded grey."""
+    label = QLabel(tt(text))
+    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+    return label
+
+
+def crisp_pill(choice: QWidget) -> QWidget:
+    """A Choice pill's words in bold, so the one not picked reads as clearly as the lit one."""
+    choice.setStyleSheet(choice.styleSheet() + " #segmented QPushButton, #segmented QPushButton:checked"
+                         " { font-weight: 700; }")
+    for chip in choice.findChildren(QPushButton):
+        from sprigcast.app.segmented import room_for_bold
+
+        room_for_bold(chip)
+    return choice
+
+
+def lit_fill() -> QColor:
+    """A picked tile's fill: the pick colour in Dark; in Light a soft green, so dark words stay readable on it."""
+    if theme.mode_in_use == "light":
+        soft = QColor(theme.ACCENT)
+        soft.setAlphaF(0.18)
+        return soft
+    return QColor(theme.SELECT_BG)
+
+
 def _card(title: str = "") -> tuple[QFrame, QVBoxLayout]:
     return card_section(tt(title) if title else "", 10)
 
 
-def _number(value: Any, low: int, high: int, suffix: str = "", width: int = 84) -> QSpinBox:
+def _number(value: Any, low: int, high: int, suffix: str = "", width: int | None = None) -> QSpinBox:
+    """A number in its own box: (user 2026-12-03 "sized and center properly") as wide as its widest value and
+    no wider, the number in the middle."""
     box = QSpinBox()
     box.setRange(low, high)
     box.setSuffix(suffix)
@@ -68,6 +98,14 @@ def _number(value: Any, low: int, high: int, suffix: str = "", width: int = 84) 
     except (TypeError, ValueError):
         box.setValue(low)
     box.setStyleSheet(NUMBER_STYLE)
+    if width is None:
+        from PySide6.QtGui import QFontMetrics
+
+        bold = QFont(box.font())
+        bold.setPixelSize(15)
+        bold.setWeight(QFont.Weight.Bold)
+        widest = max(QFontMetrics(bold).horizontalAdvance(f"{n}{suffix}") for n in (low, high))
+        width = max(64, widest + 4 * 2 + 2 + 18)  # its padding, its edge, a little air each side
     box.setFixedSize(width, 36)
     box.setAlignment(Qt.AlignmentFlag.AlignCenter)
     return box
@@ -77,7 +115,7 @@ def _size_row(width: Any, height: Any) -> tuple[QHBoxLayout, QSpinBox, QSpinBox]
     """W x H, two snug boxes and a quiet ×."""
     row = QHBoxLayout()
     row.setSpacing(10)
-    w, h = _number(width, 1, 7680), _number(height, 1, 7680)
+    w, h = _number(width, 1, 7680, width=84), _number(height, 1, 7680, width=84)
     w.setAccessibleName(tr("Width"))
     h.setAccessibleName(tr("Height"))
     times = QLabel("×")
@@ -92,7 +130,7 @@ def _switch_row(box: QVBoxLayout, text: str, on: bool, tip: str = "") -> Switch:
     row = QHBoxLayout()
     row.setSpacing(12)
     name = QLabel(tt(text))
-    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
     switch = Switch()
     switch.setChecked(bool(on))
     switch.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -258,7 +296,7 @@ class LookTile(_Tile):
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         on = self.isChecked()
         p.setPen(QPen(QColor(theme.ACCENT if on else theme.EDGE), 1.5 if on else 1))
-        p.setBrush(QColor(theme.SELECT_BG if on else theme.RAISED))
+        p.setBrush(lit_fill() if on else QColor(theme.RAISED))
         p.drawRoundedRect(r, TILE_RADIUS, TILE_RADIUS)
         well = QRectF(r.left() + 9, r.top() + 9, r.width() - 18, self.picture_height)
         p.setPen(Qt.PenStyle.NoPen)
@@ -412,6 +450,7 @@ class ChatBoxDialog(CardDialog):
         self.looks = LOOKS
 
         self.page_picker = Choice(tuple((i, name) for i, name in enumerate(self.PAGES)), 0, pill=True)
+        crisp_pill(self.page_picker)
         for chip in self.page_picker.group.buttons():
             chip.setMinimumHeight(30)
         self.page_picker.group.idClicked.connect(self._show_page)
@@ -455,7 +494,7 @@ class ChatBoxDialog(CardDialog):
         row.setSpacing(18)
         size, self.width_box, self.height_box = _size_row(s["width"], s["height"])
         row.addLayout(_labelled("Size", layout=size))
-        self.hide_after = _number(s["hide_after"], 0, 3600, " s")
+        self.hide_after = _number(s["hide_after"], 0, 3600, " s", width=84)
         self.hide_after.setToolTip(tr("Seconds before a message fades away. 0 keeps them up."))
         self.hide_after.setAccessibleName(tr("Hide After"))
         row.addLayout(_labelled("Hide After", self.hide_after))
@@ -501,12 +540,11 @@ class ChatBoxDialog(CardDialog):
         box.addLayout(_labelled("Font", self.font_box))
         row = QHBoxLayout()
         row.setSpacing(12)
-        self.size_box = _number(s["size"], 8, 200, width=72)
-        self.size_box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.size_box.setStyleSheet(NUMBER_STYLE.replace("padding: 6px 4px", "padding: 6px 12px"))
+        self.size_box = _number(s["size"], 8, 200)  # (user 2026-12-03) snug, the number in the middle
         self.size_box.setAccessibleName(tt("Text Size"))
         row.addLayout(_labelled("Text Size", self.size_box))
         self.corners = Choice(style.CORNERS, s["corners"] if s["corners"] in style.CORNER_NAMES else "round", pill=True)
+        crisp_pill(self.corners)
         for chip in self.corners.group.buttons():
             chip.setMinimumHeight(28)
         row.addLayout(_labelled("Corners", self.corners), 1)
@@ -682,6 +720,7 @@ class GradientDialog(CardDialog):
         from sprigcast.store.gradient import SHAPES
 
         self.shape = Choice(SHAPES, s["shape"] if s["shape"] in dict(SHAPES) else "straight", pill=True)
+        crisp_pill(self.shape)
         for chip in self.shape.group.buttons():
             chip.setMinimumHeight(30)
         self.shape.group.idClicked.connect(lambda _i: self._changed())
@@ -698,7 +737,7 @@ class GradientDialog(CardDialog):
         self.angle_slider.setRange(0, 360)
         self.angle_slider.setCursor(Qt.CursorShape.PointingHandCursor)
         self.angle_slider.setAccessibleName(tt("Angle"))
-        self.angle = _number(s["angle"], 0, 360, "°", width=76)
+        self.angle = _number(s["angle"], 0, 360, "°")
         self.angle.setAccessibleName(tt("Angle"))
         self.angle_slider.setValue(self.angle.value())
         self.angle_slider.valueChanged.connect(self.angle.setValue)
