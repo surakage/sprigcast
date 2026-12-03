@@ -634,6 +634,9 @@ class AudioPage(QWidget):
             grid.addWidget(name, 1 + at, 0)
             grid.addWidget(pick, 1 + at, 1, Qt.AlignmentFlag.AlignLeft)
             self.duck_picks[field] = pick
+        wide = max(p.sizeHint().width() for p in self.duck_picks.values())
+        for pick in self.duck_picks.values():  # every bar one width, so the column reads even (user 2026-12-03)
+            pick.setFixedWidth(wide)
         # Which sounds: the right half shows who counts as talking and what goes down (mockup 44's Priority and
         # Background), so the card holds the whole of ducking (user 2026-12-02). Each list sits on the row of a
         # pick at its left, behind a thin divider, so both halves line up (user 2026-12-03: "organize them better").
@@ -1285,7 +1288,9 @@ class AudioPage(QWidget):
             hear.addItem(tr(text), value)
         hear.setCurrentIndex(2 if current == "only" else 1 if current else 0)
         hear.setEnabled(source.kind != "audio_output")  # desktop sound already plays on your speakers
-        hear.setFixedWidth(140)
+        hear.setMinimumWidth(104)
+        hear.setMaximumWidth(150)
+        hear.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         grid.addWidget(hear, 2 * row, 5)
         ticks = []
         have = planned_tracks(source)  # (Just me shows where it goes once it's back) once a row, not once a tick (on_track asks for all of them each time)
@@ -1302,9 +1307,11 @@ class AudioPage(QWidget):
             pill.setAutoDefault(False)
             pill.setChecked(key in have)
             pill.setToolTip(tr("{name} on {tip}", name=source.name, tip=tr(tip)))
+            if pills.count():
+                pills.addStretch(1)
             pills.addWidget(pill)
             mixes[key] = pill
-        pills.addSpacing(36)  # the mixes, then the tracks: two groups, not one long run (user 2026-12-03)
+        pills.addStretch(2)  # the mixes, then the tracks: two groups across the column (user 2026-12-03)
         for n in range(1, tracks + 1):
             tick = QPushButton(str(n))
             tick.setObjectName("trackPill")
@@ -1312,11 +1319,13 @@ class AudioPage(QWidget):
             tick.setAutoDefault(False)
             tick.setChecked(AUDIO_TRACKS[n - 1] in have)
             tick.setToolTip(tr("{name} on {value} (track {n})", name=source.name, value=names[n - 1], n=n))
+            if n > 1:
+                pills.addStretch(1)  # spread over the room, never one cramped run (user 2026-12-03)
             pills.addWidget(tick)
             ticks.append(tick)
-        pills.addStretch(1)
+        pills.addStretch(4)  # and a clear margin before Mute
         grid.addLayout(pills, 2 * row, 6)
-        pills.setSpacing(14)  # room between pills: never one cramped run (user 2026-12-03)
+        pills.setSpacing(6)  # the least room; the stretches spread them on a wide window (user 2026-12-03)
         mute = QCheckBox()
         mute.setChecked(bool(st.get("muted", False)))
         mute.setToolTip(tr("Mute {name}", name=source.name))
@@ -1506,7 +1515,7 @@ class AudioPage(QWidget):
 
     # How each view shares the card's width (mockup 31-32): the room goes to the sound's name and the controls, so
     # no empty band opens between the last two columns (user 2026-12-02).
-    SPREAD = {"levels": {0: 2, 1: 5, 2: 3, 3: 1, 4: 1}, "routing": {0: 2, 5: 1, 6: 4}}
+    SPREAD = {"levels": {0: 2, 1: 5, 2: 3, 3: 1, 4: 1}, "routing": {0: 2, 5: 1, 6: 5}}
 
     def _spread_columns(self) -> None:
         grid = getattr(self, "_sound_grid", None)
