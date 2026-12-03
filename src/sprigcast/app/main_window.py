@@ -5266,11 +5266,12 @@ class MainWindow(QMainWindow):
         if device is None:
             self._edit_source_settings()  # nothing obvious: let them pick
             return
-        self._swap_camera(config.id, device)
+        self._swap_camera(config.id, device, "the Use the real camera button")
 
-    def _swap_camera(self, source_id: str, device) -> None:
+    def _swap_camera(self, source_id: str, device, why: str = "the Swap camera menu") -> None:
         """Point a camera source at another device, keeping its size and frame rate where that device can."""
         config = self.collection.source(source_id)
+        log.info("%s: camera picked by hand from %s: %r", source_id, why, device.name)
         wanted = {k: config.settings[k] for k in ("width", "height", "fps", "mirror", "pause_off_screen", "delay_ms")
                   if k in config.settings}
         dialog = CameraDialog([device], {"name": device.name, "path": device.path, **wanted}, self,

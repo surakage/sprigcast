@@ -914,3 +914,17 @@ def test_a_big_capture_mode_gets_a_bigger_buffer():
     assert rtbuf_size({"video_size": "2560x1440"}) == str(2560 * 1440 * 2 * 6)
     assert rtbuf_size({"video_size": "3840x2160"}) == "64000000"  # never more
     assert rtbuf_size({}) == "16000000"
+
+
+def test_a_camera_saved_as_elgato_finds_the_one_listed_with_the_other_l(monkeypatch):
+    """Row 213 (build 35): Elgato spells its virtual camera with U+0196; a garden saved with a plain "l" (or the
+    other way) must still find it, never another camera in its place."""
+    from sprigcast.sources import camera
+
+    listed = [camera.CameraDevice(name="Elgato Facecam MK.2", path="", index=0),
+              camera.CameraDevice(name="EƖgato Virtual Camera", path="", index=1)]
+    monkeypatch.setattr(camera, "list_cameras", lambda: listed)
+    assert camera.find_camera("Elgato Virtual Camera", "").name == "EƖgato Virtual Camera"
+    assert camera.find_camera("EƖgato Virtual Camera", "").name == "EƖgato Virtual Camera"
+    assert camera.find_camera("Elgato Facecam MK.2", "").name == "Elgato Facecam MK.2"
+    assert camera.find_camera("No Such Camera", "") is None

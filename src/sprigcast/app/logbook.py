@@ -102,6 +102,10 @@ def setup(now: datetime | None = None) -> Path | None:
         remember_personal()
         path = folder / f"sprigcast {now:%Y-%m-%d}.log"
         _sweep(folder, path)
+        if not path.exists() or path.stat().st_size == 0:
+            # A UTF-8 mark first, so Notepad and PowerShell 5.1 read "EƖgato" and "×" as written, not as "EÆ–gato"
+            # and "Ã—" (row 213, build 35). Python reading the file with utf-8 skips nothing it needs.
+            path.write_bytes(b"\xef\xbb\xbf")
         handler = logging.FileHandler(path, encoding="utf-8")
     except OSError as exc:
         log.warning("no log file (%s)", exc)

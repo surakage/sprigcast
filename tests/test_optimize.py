@@ -26,6 +26,7 @@ STRONG = dict(threads=16, memory_gb=32.0, codec="h264_nvenc")
 
 def test_strong_nvenc_pc_with_good_upload_gets_1080p60_and_tiktok_stays_720p30():
     c = _collection()
+    c.outputs[0].size, c.outputs[0].bitrate_kbps = None, 6000
     p = optimize.PcProfile(**STRONG, upload_kbps=20000)
     plan = optimize.plan(p, c)
     assert "1080p at 60 fps on NVENC" in plan.headline
@@ -544,11 +545,11 @@ def test_apply_writes_the_path_file_at_once(tmp_path, monkeypatch):
 
     c = _three_places()
     for o in c.outputs:
-        o.bitrate_kbps, o.size = 3000, (1280, 720)
+        o.bitrate_kbps, o.size = 9000, None
     w = MainWindow(c, tmp_path / "scenes.json")
     try:
         shelf = w.gardens.shelf
-        assert {o.bitrate_kbps for o in PathSettings.load(shelf.path_file()).outputs} == {3000}
+        assert {o.bitrate_kbps for o in PathSettings.load(shelf.path_file()).outputs} == {9000}
 
         def modal(wizard):
             wizard.profile = optimize.PcProfile(**STRONG, upload_kbps=40000)
@@ -719,6 +720,7 @@ def test_a_720p_canvas_streams_twitch_at_4500_not_6000():
     """Row 191 (Mac build 32): on a 1280x720 canvas Twitch got 720p60 at 6000 kbps, its 1080p number."""
     c = _collection()
     c.canvases[0].width, c.canvases[0].height = 1280, 720
+    c.outputs[0].bitrate_kbps = 6000
     p = optimize.PcProfile(**STRONG, upload_kbps=40000)
     optimize.plan(p, c).apply()
     tw = c.outputs[0]
@@ -736,8 +738,10 @@ def test_a_pc_that_is_already_full_is_not_given_1080p60():
     p = _strong()
     assert optimize.recommended_step(p, c) == (1080, 60)
     p.extra[optimize.BUSY] = 93.0
-    assert optimize.recommended_step(p, c) == (720, 60)
+    assert optimize.recommended_step(p, c) == (720, 30)
     assert "93% busy" in optimize.plan(p, c).headline
+    p.extra[optimize.BUSY] = 65.5  # row 212 (build 35): Camera Hub, Stream Deck, Streamer.bot and SprigCast open
+    assert optimize.recommended_step(p, c) == (720, 60)
     p.extra[optimize.BUSY] = 40.0
     assert optimize.recommended_step(p, c) == (1080, 60) and optimize.measured_limits(p)[2] == []
 
@@ -773,7 +777,10 @@ def test_a_busy_graphics_card_or_frames_already_late_lower_the_pick():
     c = _collection()
     p = _strong()
     p.extra[optimize.GPU_BUSY] = 96.0  # a game has the card
+    assert optimize.recommended_step(p, c) == (720, 30)
+    p.extra[optimize.GPU_BUSY] = 70.0
     assert optimize.recommended_step(p, c) == (720, 60)
+    p.extra[optimize.GPU_BUSY] = 96.0
     assert "graphics card is already 96% busy" in optimize.plan(p, c).headline
     p = _strong()
     p.extra[optimize.DRAWN], p.extra["drawn_target"] = 0.8, 60  # 48 of 60 before anything is sent
@@ -822,3 +829,21 @@ def test_an_intel_mac_on_apples_encoder_is_held_to_720p60(monkeypatch):
     assert optimize._parts_target(mac).step == (720, 60)
     monkeypatch.setattr(recorder, "apple_silicon", lambda: True)
     assert optimize._parts_target(mac).step == (1080, 60)
+
+
+def test_optimize_never_raises_a_place_above_what_it_is_set_to():
+    """Row 212 (build 35): every place set to 720p60 at 4500 kbps; Optimize raised YouTube's vertical to
+    1080x1920 at 9000 kbps on a PC with room. Its own pick only lowers; a stage picked by hand still raises."""
+    c = _collection()
+    tw, tt = c.outputs
+    tt.size, tt.bitrate_kbps, tt.service = (720, 1280), 4500, "youtube"
+    tw.size, tw.bitrate_kbps = (1280, 720), 4500
+    p = _strong()
+    plan = optimize.plan(p, c)
+    plan.apply()
+    assert min(tw.size) == 720 and tw.bitrate_kbps <= 4500
+    assert min(tt.size) == 720 and tt.bitrate_kbps <= 4500
+    assert any(n.startswith("Kept as you set them") and "YouTube could go up to" in n for n in plan.notes)
+    p.extra[optimize.QUALITY] = (1080, 60)
+    labels = [ch.label for ch in optimize.plan(p, c).changes]
+    assert "Twitch: 1920×1080, 60 fps, 6000 kbps" in labels

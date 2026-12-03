@@ -274,6 +274,11 @@ SET_UP = "Optimize"  # the Paths menu's name for it (user 2026-12-01: one word; 
 GROUP_ICONS = {"Video": "monitor", "Stream": "broadcast", "Recording": "record", "Encoder": "gear"}
 
 
+def _rounded(value, places: int):
+    """A reading for the log, rounded (the graphics card showed as 12.857142857142858%); None stays None."""
+    return None if value is None else round(float(value), places)
+
+
 class OptimizeWizard(CardWindow):
     """Three pages: Start, Checking, Suggestions. ``chosen`` holds the ticked changes after Apply."""
 
@@ -659,8 +664,8 @@ class OptimizeWizard(CardWindow):
                  p.cpu_name or "CPU", p.threads, p.memory_gb, p.codec, x264, p.upload_kbps,
                  p.extra.get("upload_source") or "not tested")
         log.info("optimize: load now: CPU %s%% in use, graphics card %s%%, a frame takes %s ms to draw, %s of frames "
-                 "on time (%d readings); held to %s", p.extra.get(optimize.BUSY), p.extra.get(optimize.GPU_BUSY),
-                 p.extra.get(optimize.DRAW_MS), p.extra.get(optimize.DRAWN),
+                 "on time (%d readings); held to %s", *(_rounded(p.extra.get(k), n) for k, n in (
+                     (optimize.BUSY, 1), (optimize.GPU_BUSY, 1), (optimize.DRAW_MS, 1), (optimize.DRAWN, 2))),
                  len(p.extra.get(optimize.SAMPLES) or ()), optimize.measured_limits(p))
         if p.extra.get("proven_kbps"):
             log.info("optimize: your last clean stream carried %s kbps", p.extra["proven_kbps"])

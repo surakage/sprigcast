@@ -35,6 +35,23 @@ OWN_DEVICE = ("camera", "game_capture")  # one leaf at a time can have the devic
 EVERY_MS = 300  # how often the pop-up's choices are looked at
 
 
+def behind_a_virtual_camera(collection, settings: dict) -> str | None:
+    """The virtual camera a leaf uses that this physical camera feeds (Camera Hub's "EƖgato Virtual Camera" for a
+    Facecam), else None. Row 213 (build 35): the pop-up's preview opened the Facecam itself, took it from Camera
+    Hub, and Hub came back without its blur and LUT, for the rest of the stream."""
+    from sprigcast.sources.camera import _plain, is_virtual
+
+    name = str(settings.get("name") or "")
+    if not name or is_virtual(name):
+        return None
+    brand = _plain(name).split()[0]
+    for src in collection.sources:
+        other = str(src.settings.get("name") or "") if src.kind == "camera" else ""
+        if other and is_virtual(other) and _plain(other).split()[0] == brand:
+            return other
+    return None
+
+
 def same_camera(a: dict, b: dict) -> bool:
     if a.get("path") and b.get("path"):
         return a["path"] == b["path"]
@@ -67,6 +84,8 @@ class DraftGrab:
 
         collection = self.window.collection
         if self.kind in OWN_DEVICE:
+            if self.kind == "camera" and behind_a_virtual_camera(collection, settings) is not None:
+                return None, None  # no preview: opening it would take it from the app making the virtual camera
             if self.kind == "camera":
                 other = next((s for s in collection.sources if s.kind == "camera" and s.id != self.source_id
                               and same_camera(s.settings, settings)), None)
@@ -87,6 +106,16 @@ class DraftGrab:
             if shown == self._shown:
                 return
             self._shown, self.target = shown, target
+            if target is None and self.kind == "camera":
+                log.info("pop-up preview: %r not opened, %r is made from it by another app",
+                         settings.get("name"), behind_a_virtual_camera(self.window.collection, settings))
+            if self.kind == "camera" and draft is not None and target == self.source_id:
+                saved = next((src.settings for src in self.window.collection.sources if src.id == target), {})
+                if not same_camera(saved, draft.settings):
+                    # Row 213 (build 35): camera-2 read the Facecam itself for 4 s, then Camera Hub's camera again,
+                    # with nothing in the log saying it was this pop-up's preview of a camera not yet saved.
+                    log.info("%s: its pop-up previews %r (not saved; the leaf goes back to %r when it closes)",
+                             target, draft.settings.get("name"), saved.get("name"))
             self.window._draft_leaf = draft
             self.window._send_whole()
             if self._woke != target and not self.grab.native:  # the native engine's own small views wake it

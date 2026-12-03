@@ -224,7 +224,10 @@ def real_camera(cameras: list[CameraDevice], virtual_name: str) -> CameraDevice 
 
 def find_camera(name: str, path: str) -> CameraDevice | None:
     cameras = list_cameras()
-    for match in (lambda c: path and c.path == path, lambda c: c.name == name):
+    # Last, the name as Elgato spells it either way ("EƖgato" or "Elgato"): a garden saved or imported with one
+    # still finds the camera listed with the other.
+    for match in (lambda c: path and c.path == path, lambda c: c.name == name,
+                  lambda c: bool(name) and _plain(c.name) == _plain(name)):
         found = next((c for c in cameras if match(c)), None)
         if found is not None:
             return found
@@ -1349,6 +1352,11 @@ class CameraSource(Source):
         self.start()
 
     def update(self, settings: dict[str, Any]) -> None:
+        was, now = self.settings.get("name"), settings.get("name")
+        if (was, self.settings.get("path")) != (now, settings.get("path")):
+            # Row 213 (build 35): camera-2 went from Camera Hub's virtual camera to the Facecam itself and back with
+            # nothing saying why. A pick by hand logs its own line just before this one (main window).
+            log.info("%s: camera changed from %r to %r", self.id, was, now)
         reopen = _feed_key(settings) != _feed_key(self.settings)
         new_mode = _mode_of(settings) != _mode_of(self.settings)
         super().update(settings)
