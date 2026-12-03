@@ -52,6 +52,60 @@ from sprigcast.core.filters import SOUND_LEVELS
 log = logging.getLogger(__name__)
 
 CAPTURE_GIVE_UP_S = 4.0  # a capture that never found its device by then goes back to Python's
+# A device delivering less than SLOW_SHARE of its rate for SLOW_FOR_S is opened again. A capture card's sound gave
+# about 25,000 of 48,000 samples a second for 16 minutes of choppy game sound, with only "ran dry" lines in the log,
+# and came right when something happened to reopen it (Mikedog151, build 38, 2026-12-03).
+SLOW_SHARE = 0.9
+SLOW_FOR_S = 10.0
+SLOW_REOPEN_EVERY_S = 60.0  # at most this often for one device
+SLOW_REOPENS = 3  # reopened this many times in a row without it helping: left as it is (said once)
+
+
+class SlowDevice:
+    """Watches one captured device's delivery: feed(now, frames, rate) the counts as they come; it answers "reopen"
+    once the device has delivered under SLOW_SHARE of its rate for SLOW_FOR_S, "started" the first time it's seen
+    slow, "recovered" when it's back, else None. A device that delivers nothing at all (a capture card with no
+    signal) isn't slow: it is quiet, and has no gaps to hear."""
+
+    def __init__(self) -> None:
+        self.samples: list[tuple[float, int]] = []
+        self.slow_since: float | None = None
+        self.reopened_at = float("-inf")
+        self.reopens = 0
+        self.gave_up = False
+        self.share = 1.0
+
+    def feed(self, now: float, frames: int, rate: int) -> str | None:
+        if self.samples and frames < self.samples[-1][1]:
+            self.samples.clear()  # a new capture counts from 0
+        self.samples.append((now, frames))
+        while len(self.samples) > 2 and now - self.samples[1][0] >= SLOW_FOR_S:
+            self.samples.pop(0)
+        (t0, f0) = self.samples[0]
+        if now - t0 < SLOW_FOR_S * 0.9 or rate <= 0:
+            return None
+        self.share = (frames - f0) / (now - t0) / rate
+        slow = 0 < self.share < SLOW_SHARE
+        if not slow:
+            if self.slow_since is not None and self.share >= SLOW_SHARE:
+                self.slow_since = None
+                self.reopens = 0
+                self.gave_up = False
+                return "recovered"
+            return None
+        said = None
+        if self.slow_since is None:
+            self.slow_since = now
+            said = "started"
+        if self.gave_up or now - self.reopened_at < SLOW_REOPEN_EVERY_S:
+            return said
+        if self.reopens >= SLOW_REOPENS:
+            self.gave_up = True
+            return "gave up"
+        self.reopened_at = now
+        self.reopens += 1
+        self.samples.clear()  # judged afresh once it's open again
+        return "reopen"
 PY_CUSHION = BLOCK * 2  # a sound Python pushes keeps about 43 ms queued ahead in the engine
 # A web page's sound keeps more: switching to a bloom full of pages holds Python up for 50 to 100 ms a few times,
 # and with two blocks a clips page ran dry 5 to 7 times in its first 30 s on air, every time (the user's stream,
@@ -806,6 +860,8 @@ class NativeMixer:
                 name = getattr(source, "name", None) or getattr(source, "id", "?")
                 self.__dict__.setdefault("_capture_now", {})[name] = (now, st["frames"], st["gaps"], st["rate"],
                                                                      st["channels"])
+                if self._watch_speed(source, sound, now, st):
+                    continue
                 source.status = f"capturing {st['device']}"
                 if st["channels"] > 2:
                     source.status += f" ({st['channels']} channels mixed to stereo)"
@@ -818,6 +874,33 @@ class NativeMixer:
                 sound.capture_said = "Python captures it: the engine couldn't capture its device"
             elif st["error"]:
                 source.status = st["error"]
+
+    def _watch_speed(self, source, sound: _Sound, now: float, st: dict) -> bool:
+        """A device delivering too few samples a second (SlowDevice): logged when it starts, opened again; True when
+        it was closed here to be opened again on the next pass."""
+        watches = self.__dict__.setdefault("_slow_devices", {})
+        watch = watches.get(sound.id)
+        if watch is None:
+            watch = watches[sound.id] = SlowDevice()
+        rate = int(st.get("rate") or 0)
+        said = watch.feed(now, int(st.get("frames") or 0), rate)
+        if said is None:
+            return False
+        sid, device = getattr(source, "id", "?"), st.get("device") or "its device"
+        delivered = f"{watch.share * rate:,.0f} of {rate:,} samples a second"
+        if said == "started":
+            log.warning("sound %s: %s delivers only %s for %.0f s (choppy sound)", sid, device, delivered, SLOW_FOR_S)
+        elif said == "recovered":
+            log.info("sound %s: %s delivers its full rate again", sid, device)
+        elif said == "gave up":
+            log.warning("sound %s: %s still delivers only %s after opening it again %d times; left as it is",
+                        sid, device, delivered, SLOW_REOPENS)
+        elif said == "reopen":
+            log.warning("sound %s: %s delivers only %s: opening it again (try %d of %d)", sid, device, delivered,
+                        watch.reopens, SLOW_REOPENS)
+            self._end_capture(sound, hand_back=False)  # the next pass opens it again (_capture)
+            return True
+        return False
 
     def _push_ahead(self, source, sound: _Sound, heard: dict) -> None:
         """A sound kept well ahead in the engine (a phone's: ahead_of) hands on every whole block it has and
