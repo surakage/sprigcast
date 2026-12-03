@@ -125,6 +125,8 @@ def page_style() -> str:
         f"QFrame#soundTable {{ background: transparent; border: none; }}"
         f"QLabel#audioTag {{ color: {head}; font-size: 12px; font-weight: 600; }}"
         f"QLabel#audioSide {{ color: {t.TEXT_BRIGHT}; font-weight: 600; }}"
+        f"QFrame#audioSplit {{ background: {t.SECTION_EDGE}; border: none; }}"
+        f"QLabel#duckNote {{ color: {t.LABEL if light else t.MUTED}; font-weight: 500; }}"
         f"QFrame#audioLine {{ background: {t.SECTION_EDGE}; border: none; max-height: 1px; min-height: 1px; }}"
         f"QLabel#audioHead {{ color: {head}; font-size: 11px; font-weight: {700 if light else 600}; letter-spacing: 1px; }}"
         f"QLabel#audioName {{ color: {t.TEXT_BRIGHT}; font-weight: 600; }}"
@@ -148,6 +150,7 @@ def page_style() -> str:
         f"QPushButton#mixPill:checked {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; border: 1px solid {t.ACCENT}; }}"
         f"QPushButton#mixPill:disabled {{ color: {t.LABEL}; }}"
         + _pick_style()
+        + _pick_style("audioHear", field=True)
         + f"QSlider#balance::sub-page:horizontal {{ background: {t.EDGE_STRONG}; }}"
         f"QSpinBox#audioDelay {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE}; border-radius: 9px;"
         f" padding: 4px 10px; min-height: 22px; color: {t.TEXT_BRIGHT}; font-weight: 600; }}"
@@ -159,7 +162,7 @@ def page_style() -> str:
     )
 
 
-def _pick_style(name: str = "audioPick") -> str:
+def _pick_style(name: str = "audioPick", field: bool = False) -> str:
     """Drop-downs on this page (Hear it, Music drops when) as the same rounded pill as the Type button beside
     Find, with the soft chevron: the plain boxes looked like an older app (user 2026-11-20). name: the combo
     boxes' object name (the Filters window uses the same look)."""
@@ -169,14 +172,21 @@ def _pick_style(name: str = "audioPick") -> str:
                  " width: 10px; height: 10px; }")
     except OSError:
         arrow = ""
+    if field:  # a field, as Delay beside it: black in Dark, white in Light (user 2026-12-03, mockup 32)
+        face = (f"QComboBox#{name} {{ background: {t.FIELD}; color: {t.TEXT_BRIGHT}; border: 1px solid {t.FIELD_EDGE};"
+                " border-radius: 9px; padding: 4px 12px; min-height: 22px; font-weight: 600; }"
+                f"QComboBox#{name}:hover, QComboBox#{name}:focus {{ border-color: {t.ACCENT}; }}")
+    else:
+        face = (f"QComboBox#{name} {{ background: {t.BUTTON}; color: {t.TEXT_BRIGHT}; font-weight: 600;"
+                f" border: 1px solid {t.BUTTON_EDGE}; border-top-color: {t.BUTTON_TOP}; border-radius: 14px;"
+                " padding: 3px 12px; min-height: 22px; }"
+                f"QComboBox#{name}:hover, QComboBox#{name}:focus {{ background: {t.BUTTON_HOVER};"
+                f" border-color: {t.ACCENT}; }}")
     return (
-        f"QComboBox#{name} {{ background: {t.BUTTON}; color: {t.TEXT_BRIGHT}; font-weight: 600; border: 1px solid {t.BUTTON_EDGE};"
-        f" border-top-color: {t.BUTTON_TOP}; border-radius: 14px; padding: 3px 12px; min-height: 22px;"
-        " font-weight: 600; }"
-        f"QComboBox#{name}:hover, QComboBox#{name}:focus {{ background: {t.BUTTON_HOVER};"
-        f" border-color: {t.ACCENT}; }}"
-        f"QComboBox#{name}:disabled {{ color: {t.LABEL}; background: transparent; border-color: {t.EDGE}; }}"
-        f"QComboBox#{name}::drop-down {{ border: none; background: transparent; width: 24px; }}" + arrow
+        face
+        + (f"QComboBox#{name}:disabled {{ color: {t.LABEL}; background: {t.FIELD}; border-color: {t.EDGE}; }}" if field
+         else f"QComboBox#{name}:disabled {{ color: {t.LABEL}; background: transparent; border-color: {t.EDGE}; }}")
+        + f"QComboBox#{name}::drop-down {{ border: none; background: transparent; width: 24px; }}" + arrow
     )
 
 
@@ -196,6 +206,100 @@ NO_DEVICE = "__none__"  # a device list's "None": remove that sound
 
 DEVICE_BOX_W = 250  # a device list's width (Devices, Added by You, Listen Through)
 
+
+
+class KeyBox(QLineEdit):
+    """One key, set without a button (user 2026-12-03): click the box, press the key, then Enter.
+
+    The key pressed is shown at once; Enter keeps it, Escape (or clicking away) puts the old one back.
+    keySequence / setKeySequence / keySequenceChanged / clear match QKeySequenceEdit so callers don't care.
+    """
+
+    from PySide6.QtCore import Signal as _Signal
+
+    keySequenceChanged = _Signal(object)
+
+    _MODIFIERS = (Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Meta,
+                  Qt.Key.Key_AltGr, Qt.Key.Key_CapsLock, Qt.Key.Key_unknown)
+
+    def __init__(self, sequence=None, parent=None) -> None:
+        from PySide6.QtGui import QKeySequence
+
+        super().__init__(parent)
+        self.setReadOnly(True)  # typing never edits the words; keys are caught below
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._kept = QKeySequence(sequence) if sequence is not None else QKeySequence()
+        self._waiting: object | None = None
+        self.setPlaceholderText(tr("Click to set"))
+        if theme.mode_in_use == "light":  # never faded on the cream (user 2026-12-02)
+            from PySide6.QtGui import QPalette
+
+            pal = self.palette()
+            pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(theme.LABEL))
+            self.setPalette(pal)
+        self._show()
+
+    def keySequence(self):
+        return self._kept
+
+    def setKeySequence(self, sequence) -> None:
+        from PySide6.QtGui import QKeySequence
+
+        sequence = QKeySequence(sequence)
+        changed = sequence != self._kept
+        self._kept, self._waiting = sequence, None
+        self._show()
+        if changed:
+            self.keySequenceChanged.emit(sequence)
+
+    def clear(self) -> None:  # noqa: D102 - QKeySequenceEdit's name
+        from PySide6.QtGui import QKeySequence
+
+        self.setKeySequence(QKeySequence())
+
+    def _show(self) -> None:
+        from PySide6.QtGui import QKeySequence
+
+        seq = self._waiting if self._waiting is not None else self._kept
+        self.setText(seq.toString(QKeySequence.SequenceFormat.NativeText))
+        if self.hasFocus():
+            self.setPlaceholderText(tr("Press a key"))
+        else:
+            self.setPlaceholderText(tr("Click to set"))
+
+    def focusInEvent(self, event) -> None:  # noqa: N802 - Qt
+        super().focusInEvent(event)
+        self._waiting = None
+        self.setText("")
+        self.setPlaceholderText(tr("Press a key"))
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt
+        super().focusOutEvent(event)
+        self._waiting = None  # never pressed Enter: the old key stays
+        self._show()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt
+        from PySide6.QtGui import QKeySequence
+
+        key = event.key()
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+            if self._waiting is not None:
+                self.setKeySequence(self._waiting)
+            self.clearFocus()
+            event.accept()
+            return
+        if key == Qt.Key.Key_Escape:
+            self.clearFocus()
+            event.accept()
+            return
+        if key in self._MODIFIERS:
+            event.accept()
+            return
+        self._waiting = QKeySequence(event.keyCombination())
+        self.setText(self._waiting.toString(QKeySequence.SequenceFormat.NativeText) + "  ⏎")
+        self.setPlaceholderText(tr("Press a key"))
+        event.accept()
 
 class ChipRow(QWidget):
     """A track's sound chips (Tracks → What's on it): as many as fit the room, the rest in "+N more", so a small
@@ -320,13 +424,14 @@ class DbSlider(QWidget):
         self.slider.setRange(-120, 24)  # half dBs
         self.slider.setPageStep(6)
         self.slider.setMinimumWidth(120)
-        self.slider.setMaximumWidth(190)  # takes the room its column has (mockup 31), within reason
+        self.slider.setMaximumWidth(300)  # takes the room its column has (mockup 31), within reason
         self.text = QLabel()
         self.text.setObjectName("audioDb")
         self.text.setFixedWidth(56)
-        self.text.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(self.slider)
+        self.text.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(self.slider, 1)
         row.addWidget(self.text)
+        row.addStretch(0)  # the number stays beside its slider, never across a gap
         self._db = None
         self.setValue(db)
         self.slider.valueChanged.connect(self._moved)
@@ -530,7 +635,12 @@ class AudioPage(QWidget):
             grid.addWidget(pick, 1 + at, 1, Qt.AlignmentFlag.AlignLeft)
             self.duck_picks[field] = pick
         # Which sounds: the right half shows who counts as talking and what goes down (mockup 44's Priority and
-        # Background), so the card holds the whole of ducking and no empty middle (user 2026-12-02).
+        # Background), so the card holds the whole of ducking (user 2026-12-02). Each list sits on the row of a
+        # pick at its left, behind a thin divider, so both halves line up (user 2026-12-03: "organize them better").
+        split = QFrame()
+        split.setObjectName("audioSplit")
+        split.setFixedWidth(1)
+        grid.addWidget(split, 0, 2, 1 + len(self.DUCK_TUNING), 1)
         self.duck_lists: dict[bool, ChipRow] = {}
         for at, (voice, label, tip) in enumerate(((True, "Priority", "These count as you talking"),
                                                   (False, "Background", "These go down while you talk"))):
@@ -538,9 +648,15 @@ class AudioPage(QWidget):
             name.setToolTip(tr(tip))
             chips = ChipRow()
             self.duck_lists[voice] = chips
-            grid.addWidget(name, 1 + 2 * at, 3, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-            grid.addWidget(chips, 2 + 2 * at, 3, 1, 2, Qt.AlignmentFlag.AlignTop)
-        grid.setColumnMinimumWidth(2, 40)
+            grid.addWidget(name, 1 + at, 3)
+            grid.addWidget(chips, 1 + at, 4)
+        said = QLabel(tr("Priority sounds count as you talking. Background sounds go down while you do. "
+                         "Click a sound to move it, or + to add one."))
+        said.setObjectName("duckNote")
+        said.setWordWrap(True)
+        said.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        grid.addWidget(said, 3, 3, 2, 2, Qt.AlignmentFlag.AlignTop)
+        grid.setHorizontalSpacing(28)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(4, 1)
         self.duck_by = self.duck_picks["duck_amount_db"]
@@ -751,7 +867,6 @@ class AudioPage(QWidget):
     def _push(self) -> QWidget:
         """Push to talk: the mic is heard only while a key is held (or silent while it is)."""
         from PySide6.QtGui import QKeySequence
-        from PySide6.QtWidgets import QKeySequenceEdit
 
         audio = self.collection.audio
         group = QGroupBox(tt("Hotkey"))
@@ -765,35 +880,20 @@ class AudioPage(QWidget):
         mic = self.collection.source(audio.push_mic(self.collection)) if audio.push_mic(self.collection) else None
         form.addRow(tt("Mic"), self.push_mode)
         self.push_mode.setToolTip((tr("Holds {name}", name=mic.name) if mic is not None else tr("Add a mic first")))
-        self.push_key = QKeySequenceEdit(QKeySequence(audio.push_key))
-        self.push_key.setMaximumSequenceLength(1)
-        self.push_key.setFixedWidth(150)
-        line = self.push_key.findChild(QLineEdit)
-        if line is not None:
-            line.setPlaceholderText(tr("No key"))
-            if theme.mode_in_use == "light":  # never faded on the cream (user 2026-12-02)
-                from PySide6.QtGui import QPalette
-
-                pal = line.palette()
-                pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(theme.LABEL))
-                line.setPalette(pal)
-            line.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.set_key = QPushButton(tt("Set key"))
-        self.set_key.setAutoDefault(False)
-        self.set_key.setToolTip(tr("Then press the key to hold"))
-        self.set_key.clicked.connect(self._set_push_key)
+        self.push_key = KeyBox(QKeySequence(audio.push_key))
+        self.push_key.setFixedWidth(170)
+        self.push_key.setToolTip(tr("Click, press the key to hold, then Enter"))
         self.push_note = QLabel()
         self.push_note.setStyleSheet(f"color: {theme.WARN}")
         key_row = QHBoxLayout()
         key_row.setSpacing(10)
         key_row.addWidget(self.push_key)
-        key_row.addWidget(self.set_key)
         key_row.addWidget(self.push_note, 1)
         form.addRow(tt("Key"), key_row)
         self.push_release = Segmented([(ms, f"{ms} ms") for ms in PUSH_RELEASE_MS], int(audio.push_release_ms))
         self.push_release.setToolTip(tr("Letting go counts this much later, so the end of a word isn't cut off"))
         form.addRow(tt("Let go after"), self.push_release)
-        self._push_rows = (self.push_key, self.set_key, self.push_release)
+        self._push_rows = (self.push_key, self.push_release)
         self.push_mode.picked.connect(self._push_changed)
         self.push_key.keySequenceChanged.connect(self._push_changed)
         self._push_changed()
@@ -805,10 +905,6 @@ class AudioPage(QWidget):
         from PySide6.QtGui import QKeySequence
 
         return self.push_key.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
-
-    def _set_push_key(self) -> None:
-        self.push_key.clear()
-        self.push_key.setFocus()
 
     def _push_changed(self, *_args) -> None:
         """The key and Let go after are for when it's on; say so when it's on with no key, or a key that's taken."""
@@ -1140,7 +1236,7 @@ class AudioPage(QWidget):
         balance.setRange(-100, 100)
         balance.setValue(round(float(st.get("balance", 0.0) or 0.0) * 100))
         balance.setMinimumWidth(64)
-        balance.setMaximumWidth(110)
+        balance.setMaximumWidth(150)
         balance.setToolTip(tr("Left / right"))
         side = QWidget()  # the slider and where it sits in words ("Center"), as mockup 31
         side_row = QHBoxLayout(side)
@@ -1182,16 +1278,14 @@ class AudioPage(QWidget):
 
     def _row_rest(self, grid, row, source, tracks, st, volume, mono, balance, sync) -> None:
         hear = QComboBox()
-        hear.setObjectName("audioPick")
+        hear.setObjectName("audioHear")  # a field like Delay: black in Dark, white in Light (user 2026-12-03)
         hear.setCursor(Qt.CursorShape.PointingHandCursor)
         current = st.get("monitor", False)
         for text, value in self.HEAR:
             hear.addItem(tr(text), value)
         hear.setCurrentIndex(2 if current == "only" else 1 if current else 0)
         hear.setEnabled(source.kind != "audio_output")  # desktop sound already plays on your speakers
-        hear.setMinimumWidth(112)
-        hear.setMaximumWidth(170)
-        hear.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        hear.setFixedWidth(140)
         grid.addWidget(hear, 2 * row, 5)
         ticks = []
         have = planned_tracks(source)  # (Just me shows where it goes once it's back) once a row, not once a tick (on_track asks for all of them each time)
@@ -1210,6 +1304,7 @@ class AudioPage(QWidget):
             pill.setToolTip(tr("{name} on {tip}", name=source.name, tip=tr(tip)))
             pills.addWidget(pill)
             mixes[key] = pill
+        pills.addSpacing(36)  # the mixes, then the tracks: two groups, not one long run (user 2026-12-03)
         for n in range(1, tracks + 1):
             tick = QPushButton(str(n))
             tick.setObjectName("trackPill")
@@ -1221,7 +1316,7 @@ class AudioPage(QWidget):
             ticks.append(tick)
         pills.addStretch(1)
         grid.addLayout(pills, 2 * row, 6)
-        pills.setSpacing(8)
+        pills.setSpacing(14)  # room between pills: never one cramped run (user 2026-12-03)
         mute = QCheckBox()
         mute.setChecked(bool(st.get("muted", False)))
         mute.setToolTip(tr("Mute {name}", name=source.name))
@@ -1411,7 +1506,7 @@ class AudioPage(QWidget):
 
     # How each view shares the card's width (mockup 31-32): the room goes to the sound's name and the controls, so
     # no empty band opens between the last two columns (user 2026-12-02).
-    SPREAD = {"levels": {0: 5, 1: 4, 2: 3, 3: 1, 4: 2}, "routing": {0: 2, 5: 2, 6: 3}}
+    SPREAD = {"levels": {0: 2, 1: 5, 2: 3, 3: 1, 4: 1}, "routing": {0: 2, 5: 1, 6: 4}}
 
     def _spread_columns(self) -> None:
         grid = getattr(self, "_sound_grid", None)

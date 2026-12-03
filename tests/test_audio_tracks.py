@@ -727,3 +727,28 @@ def test_ducking_priority_and_background_are_on_the_card():
     page.set_duck_voice("desktop", True)
     page.apply_to(col)
     assert col.source("mic").settings["duck_voice"] is False and col.source("desktop").settings["duck_voice"] is True
+
+
+def test_push_key_is_set_by_pressing_it_then_enter():
+    """No Set key button (user 2026-12-03): click the box, press the key, Enter keeps it, Escape keeps the old."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    col.audio.push_key, col.audio.push_mode = "F13", "talk"
+    page = AudioPage(col, {})
+    assert not hasattr(page, "set_key")
+    box = page.push_key
+    seen = []
+    box.keySequenceChanged.connect(seen.append)
+    QTest.keyClick(box, Qt.Key.Key_F8)
+    assert page.push_key_text() == "F13" and seen == []  # waiting for Enter
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert page.push_key_text() == "F8" and len(seen) == 1
+    QTest.keyClick(box, Qt.Key.Key_F7)
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    assert page.push_key_text() == "F8"
