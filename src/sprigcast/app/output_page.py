@@ -1090,6 +1090,15 @@ def camera_wanted() -> bool:
 CAMERA_BOX_W = 330  # Shows and Sound to (V1 mockup 35)
 
 
+def needed_command(why: str) -> str:
+    """The terminal line inside a "needs" note ("… (Ubuntu: sudo apt install v4l2loopback-dkms) …"), for its own
+    box with Copy; "" when there's none."""
+    import re
+
+    found = re.search(r"(sudo [^()\n]+?)(?:\)|,|\.(?:\s|$)|$)", why or "")
+    return found.group(1).strip() if found else ""
+
+
 class CameraTab(QWidget):
     """Virtual camera: set it up once (administrator prompt), then switch it on or off."""
 
@@ -1191,9 +1200,39 @@ class CameraTab(QWidget):
             self.works_with.append(chip)
         works.addStretch(1)
         setup_form.addRow(tt("Works with"), works)
+        # How to use it, on every system (user 2026-12-03: Setup shouldn't sit half empty).
+        self.how_to = QLabel(tr("In the app, pick \u201cSprigCast Camera\u201d as the camera."))
+        self.how_to.setObjectName("setupNote")
+        self.how_to.setWordWrap(True)
+        setup_form.addRow(tt("How to"), self.how_to)
+        # What this computer still needs before the camera works (Linux: v4l2loopback; a Mac: the app in
+        # Applications), here rather than as a long line under Status.
+        self.needs = QLabel()
+        self.needs.setObjectName("setupNote")
+        self.needs.setWordWrap(True)
+        setup_form.addRow(tt("Needs"), self.needs)
+        command_row = QHBoxLayout()
+        command_row.setSpacing(10)
+        self.command = QLabel()
+        self.command.setObjectName("setupCommand")
+        self.command.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        command_row.addWidget(self.command)
+        self.copy_command = QPushButton(tt("Copy"))
+        self.copy_command.setStyleSheet(theme.PILL_STYLE)
+        self.copy_command.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.copy_command.clicked.connect(self._copy_command)
+        command_row.addWidget(self.copy_command)
+        command_row.addStretch(1)
+        self.command_row = QWidget()
+        self.command_row.setLayout(command_row)
+        setup_form.addRow(tt("Command"), self.command_row)
         setup_card.setStyleSheet(f"QLabel#worksWith {{ color: {theme.TEXT_BRIGHT}; background: {theme.RAISED};"
                                  f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; padding: 4px 11px;"
-                                 " font-weight: 600; }")
+                                 " font-weight: 600; }"
+                                 f"QLabel#setupNote {{ color: {theme.TEXT}; }}"
+                                 f"QLabel#setupCommand {{ color: {theme.TEXT_BRIGHT}; background: {theme.FIELD};"
+                                 f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 9px; padding: 6px 12px;"
+                                 f" {theme.MONO_CSS} }}")
         row = QHBoxLayout()
         row.setSpacing(10)
         self.setup = QPushButton(tt("Set up the camera"))
@@ -1257,8 +1296,13 @@ class CameraTab(QWidget):
     def refresh(self) -> None:
         ok, why = self.vc.supported()
         installed = self.vc.installed()
+        command = needed_command(why) if not ok else ""
+        self.needs.setText(tr(why) if not ok else "")
+        self.command.setText(command)
+        self.setup_form.setRowVisible(self.needs, not ok)
+        self.setup_form.setRowVisible(self.command_row, bool(command))
         if not ok:
-            text = why
+            text = "Not ready yet. See Setup."
         elif not installed:
             text = "Not set up yet"
         elif self.vc.needs_update():
@@ -1277,11 +1321,19 @@ class CameraTab(QWidget):
         colour = theme.ACCENT if ready else theme.MUTED if installed or not ok else theme.TEXT
         self.status.setStyleSheet(f"color: {colour}; font-weight: {600 if ready else 400}")
         self.setup.setVisible(ok and (not installed or self.vc.needs_update()))
-        self.setup.setText((tr("Update the camera") if installed else tr("Set up the camera")))
+        self.setup.setText((tt("Update the camera") if installed else tt("Set up the camera")))
         self.remove.setVisible(ok and installed)
         self.setup_form.setRowVisible(self.setup_row, self.setup.isVisibleTo(self) or self.remove.isVisibleTo(self))
         self.setup_form.setRowVisible(self.privacy_row, self.privacy.isVisibleTo(self))
         self.on.setEnabled(ok)
+
+    def _copy_command(self) -> None:
+        from PySide6.QtCore import QTimer
+        from PySide6.QtGui import QGuiApplication
+
+        QGuiApplication.clipboard().setText(self.command.text())
+        self.copy_command.setText(tr("Copied"))
+        QTimer.singleShot(1500, self.copy_command, lambda: self.copy_command.setText(tt("Copy")))
 
     def _set_up(self) -> None:
         if self.vc.set_up():

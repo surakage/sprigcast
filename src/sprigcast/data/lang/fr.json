@@ -2833,5 +2833,11 @@
  "✓ Opened": "✓ Ouvert",
  "Type it in the app": "Saisissez-le dans l'appli",
  "Code works for {value}:{value2}": "Code valable {value}:{value2}",
- "Let apps control SprigCast: stream tools, control decks and bots can switch blooms, mute sounds and go live": "Laissez les applis contrôler SprigCast : outils de stream, consoles et bots peuvent changer de bloom, couper des sons et passer en direct"
+ "Let apps control SprigCast: stream tools, control decks and bots can switch blooms, mute sounds and go live": "Laissez les applis contrôler SprigCast : outils de stream, consoles et bots peuvent changer de bloom, couper des sons et passer en direct",
+ "In the app, pick “SprigCast Camera” as the camera.": "Dans l'appli, choisissez « SprigCast Camera » comme caméra.",
+ "How to": "Mode d'emploi",
+ "Needs": "Requis",
+ "Command": "Commande",
+ "Not ready yet. See Setup.": "Pas encore prête. Voir Installation.",
+ "Setup": "Installation"
 }
