@@ -175,9 +175,9 @@ class V1Menu(QMenu):
             x += w + 2 + CAP_GAP
 
 
-def top_list(parent: QWidget) -> V1Menu:
-    """The menu button's first list: tiles at 24 px."""
-    menu = V1Menu("", parent)
+def top_list(parent: QWidget | None, kind: type | None = None) -> V1Menu:
+    """The menu button's first list (and + Add's, mockup 13): tiles at 24 px."""
+    menu = (kind or V1Menu)("", parent)
     style = _BigIcons(24)
     style.setParent(menu)
     menu.setStyle(style)
@@ -187,3 +187,25 @@ def top_list(parent: QWidget) -> V1Menu:
 
 def sized(size: int) -> QSize:
     return QSize(size, size)
+
+
+
+class V1ClickMenu(V1Menu):
+    """A V1Menu whose submenus open on a click as well as on hover (as ClickMenu; one base class only:
+    a class on both crashed on its first paint)."""
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        action = self.actionAt(event.position().toPoint())
+        sub = action.menu() if action is not None else None
+        if sub is not None and action.isEnabled():
+            if not sub.isVisible():
+                self.setActiveAction(action)
+                sub.popup(self.mapToGlobal(self.actionGeometry(action).topRight()))
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
+def click_list(parent: QWidget | None) -> V1Menu:
+    """top_list whose submenus also open on a click (+ Add, mockup 13)."""
+    return top_list(parent, V1ClickMenu)

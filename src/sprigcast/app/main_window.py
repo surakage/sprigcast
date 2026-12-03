@@ -1120,9 +1120,10 @@ class MainWindow(QMainWindow):
         self.source_list.itemDoubleClicked.connect(lambda *_: self._edit_source_settings())
         self.source_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.source_list.customContextMenuRequested.connect(self._source_context_menu)
-        from sprigcast.app.click_menu import ClickMenu
+        from sprigcast.app.menu_look import click_list
 
-        self.add_source_menu = ClickMenu(self)  # Plugins and the other submenus open on a click too
+        # (V1 mockup 13) bold rows with 24 px tiles; Plugins and the other submenus open on a click too
+        self.add_source_menu = click_list(self)
         self.add_source_menu.aboutToShow.connect(self._fill_add_source_menu)
         # Build's left column: "Inside" with + Add, the list, then a quiet row of tools.
         self.source_list.setObjectName("insideList")
@@ -1197,7 +1198,17 @@ class MainWindow(QMainWindow):
         if scene is not None and scene.kind == "show":  # blooms hold sprigs only
             self._fill_bloom_add_menu(menu, parts)
             return
-        parts_menu = menu.addMenu(icons.icon("sprig", theme.ACCENT), cap(PART))
+        from sprigcast.app.menu_look import top_list
+
+        def submenu(icon, title: str) -> QMenu:
+            """A submenu drawn as the list (mockup 13: bold words, 24 px tiles)."""
+            made = top_list(menu)
+            made.setTitle(title)
+            made.setIcon(icon)
+            menu.addMenu(made)
+            return made
+
+        parts_menu = submenu(icons.tile_icon("sprig", "green", 24), cap(PART))
         self._fill_sprig_picks(parts_menu, parts)
         if not parts_menu.actions():
             parts_menu.addAction(tr("No {PARTS} yet: + beside {value} on the left", PARTS=PARTS, value=cap(PARTS))).setEnabled(False)
@@ -1224,18 +1235,18 @@ class MainWindow(QMainWindow):
         entries = [(label, kind) for label, kind in BLANK_KINDS.items()
                    if kind not in self.AUDIO_KINDS and kind != "media:sound" and kind_here(kind)] + [("Mirror", None)]
         for label, kind in sorted(entries, key=lambda e: e[0].lower()):
-            sub = menu.addMenu(tt(label))
+            sub = submenu(QIcon(), tt(label))
             sub.setToolTipsVisible(True)
             sub.menuAction().setToolTip(BLANK_TIPS.get(label, ""))
             if kind is None:
-                sub.setIcon(icons.icon("link", theme.TEXT, 16))
+                sub.setIcon(icons.tile_icon("copy", "slate", 24))
                 sub.aboutToShow.connect(lambda s=sub: (s.clear(), mirrors(s)))
             else:
-                sub.setIcon(kind_icon(ADD_ICON_KINDS.get(kind, kind)))
+                sub.setIcon(kind_icon(ADD_ICON_KINDS.get(kind, kind), 24))
                 sub.aboutToShow.connect(lambda s=sub, k=kind, n=label: (s.clear(), self._fill_add_kind_menu(s, k, n)))
         menu.setToolTipsVisible(True)
         menu.addSeparator()
-        plugins = menu.addMenu(icons.icon("plug", theme.TEXT, 16), tr("Plugins"))
+        plugins = submenu(icons.tile_icon("plug", "slate", 24), tr("Plugins"))
         self.more_menu = plugins
         plugins.aboutToShow.connect(self._fill_more_menu)  # store plugins can arrive while SprigCast runs
         self._fill_more_menu()
@@ -6054,7 +6065,7 @@ class MainWindow(QMainWindow):
     def _fill_add_kind_menu(self, sub: QMenu, kind: str, label: str) -> None:
         """One kind in + Add: New…, then what you already have of it (a leaf goes in as a mirror: the same
         leaf again, nothing new running; a sound opens its controls in Sound)."""
-        sub.addAction(icons.icon("plus", theme.TEXT, 16), tr("New…")).triggered.connect(
+        sub.addAction(icons.tile_icon("add", "green", 24), tr("New…")).triggered.connect(
             lambda _=False: self._add_new(kind, label))
         found = self._existing_of_kind(kind)
         if not found:
