@@ -79,7 +79,7 @@ class SignInDialog(CardDialog):
         row = QHBoxLayout()
         row.addStretch(1)
         self.cancel_button = QPushButton(tt("Cancel"))
-        self.cancel_button.setStyleSheet(theme.button_style(17, "9px 18px"))
+        self.cancel_button.setStyleSheet(theme.button_style(17, "9px 18px") + theme.CANCEL_COLORS)
         self.cancel_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cancel_button.clicked.connect(self.reject)
         row.addWidget(self.cancel_button)

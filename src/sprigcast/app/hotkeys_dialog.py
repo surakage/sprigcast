@@ -226,7 +226,7 @@ class HotkeysWindow(CardWindow):
         row.addStretch(1)
         self.cancel_button = QPushButton(tt("Cancel"))
         self.save_button = QPushButton(tt("Save"))
-        for button, style, slot in ((self.cancel_button, theme.PILL_STYLE, self.reject),
+        for button, style, slot in ((self.cancel_button, theme.PILL_STYLE + theme.CANCEL_COLORS, self.reject),
                                     (self.save_button, SAVE_STYLE, self._save)):
             button.setStyleSheet(style)
             button.setMinimumWidth(96)

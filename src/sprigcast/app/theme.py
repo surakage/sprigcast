@@ -726,6 +726,17 @@ RESET_COLORS = (
     "QPushButton:disabled { background: rgba(232, 168, 58, 0.35); color: rgba(58, 37, 4, 0.6);"
     " border: 1px solid rgba(176, 122, 30, 0.5); }")
 
+# Cancel (user 2026-12-03: "Cancel buttons need a color"): a cool slate, "leave it as it was", calmer than the
+# four above so it never reads as the main button.
+CANCEL_COLORS = (
+    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #b3c2d3, stop:1 #8597ad);"
+    " color: #101b27; border: 1px solid #5d6f86; }"
+    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #c1cedd, stop:1 #92a4b9);"
+    " border-color: #5d6f86; }"
+    "QPushButton:enabled:pressed { background: #7a8ca2; }"
+    "QPushButton:disabled { background: rgba(133, 151, 173, 0.35); color: rgba(16, 27, 39, 0.6);"
+    " border: 1px solid rgba(93, 111, 134, 0.5); }")
+
 
 def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):
     """Turn `button` into the app's one × button: a true circle of `size` with the drawn cross in its

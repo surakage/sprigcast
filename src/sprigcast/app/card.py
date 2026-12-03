@@ -307,7 +307,7 @@ class CardDialog(QDialog):
         row.setSpacing(8)
         row.addStretch(1)
         no = QPushButton(tt(cancel))
-        no.setStyleSheet(theme.button_style(17, "9px 18px"))
+        no.setStyleSheet(theme.button_style(17, "9px 18px") + theme.CANCEL_COLORS)  # (user 2026-12-03) slate
         no.clicked.connect(self.reject)
         yes = QPushButton(tt(primary))
         yes.setStyleSheet(SAVE_PILL if primary in ("Save", tr("Save")) else PRIMARY_PILL)

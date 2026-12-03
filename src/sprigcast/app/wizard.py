@@ -306,6 +306,7 @@ class OptimizeWizard(CardWindow):
         self.back.clicked.connect(self._back)
         self.cancel = QPushButton((tr("Not now") if first_run else tr("Cancel")))
         self.cancel.clicked.connect(self.reject)
+        self.cancel.setStyleSheet(theme.CANCEL_COLORS)  # (user 2026-12-03) Cancel is slate
         for quiet in (self.back, self.cancel):
             quiet.setAutoDefault(False)  # only Apply is the green one: Cancel turned green once it had the focus
         self.go = QPushButton(tt("Check my PC"))

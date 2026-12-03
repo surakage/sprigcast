@@ -1474,7 +1474,7 @@ class ChatPanel(QWidget):
         for text, style, slot in specs:
             button = QPushButton(tt(text))
             button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
-            button.setStyleSheet(style)
+            button.setStyleSheet(style + (theme.CANCEL_COLORS if text == "Cancel" else ""))  # (user 2026-12-03)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(slot)
             row.addWidget(button)

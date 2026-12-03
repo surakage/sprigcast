@@ -10,7 +10,7 @@ from sprigcast.app.modal import modal
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
 from sprigcast.app.labels import literal
-from sprigcast.app.terms import PART, SHOW
+from sprigcast.app.terms import SHOW
 from sprigcast.core.scene import Scene, SceneCollection
 from sprigcast.core.lang import tr, tt
 
@@ -110,7 +110,11 @@ class NewPartDialog(CardDialog):
         row.addWidget(self.add_to_show)
         self.add_row.setVisible(show is not None)
         self.body.addWidget(self.add_row)
-        self.ok = self.add_buttons(tr("Create {PART}", PART=PART))
+        # (user 2026-12-03) just "Create", in Save's green (faded until it has a name)
+        self.ok = self.add_buttons(tt("Create"))
+        from sprigcast.app.card import SAVE_PILL
+
+        self.ok.setStyleSheet(SAVE_PILL)
         self.name.textChanged.connect(lambda text: self.ok.setEnabled(bool(text.strip())))
         self.ok.setEnabled(False)
         self.name.setFocus()

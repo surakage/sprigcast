@@ -67,7 +67,7 @@ class TwitchConnectDialog(CardDialog):
         self.status.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         layout.addWidget(self.status)
         cancel = QPushButton(tt("Cancel"))
-        cancel.setStyleSheet(theme.button_style(17, "9px 18px"))
+        cancel.setStyleSheet(theme.button_style(17, "9px 18px") + theme.CANCEL_COLORS)
         cancel.setCursor(Qt.CursorShape.PointingHandCursor)
         cancel.clicked.connect(self.reject)
         layout.addWidget(cancel, 0, Qt.AlignmentFlag.AlignRight)

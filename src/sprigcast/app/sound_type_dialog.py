@@ -197,7 +197,7 @@ class _Editor(QFrame):
         buttons.setSpacing(8)
         buttons.addStretch(1)
         self.cancel = QPushButton(tt("Cancel"))
-        self.cancel.setStyleSheet(theme.button_style(14, "5px 12px", extra="font-size: 13px; font-weight: 700;"))
+        self.cancel.setStyleSheet(theme.button_style(14, "5px 12px", extra="font-size: 13px; font-weight: 700;") + theme.CANCEL_COLORS)
         self.cancel.clicked.connect(dialog.end_edit)
         self.save = QPushButton(tt("Save"))
         from sprigcast.app.card import SAVE_PILL

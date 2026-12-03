@@ -72,7 +72,8 @@ class MessageCard(CardDialog):
         """Buttons sit left to right in the order added. primary is the green one (and Enter's, unless another
         is default); danger is outlined red and never Enter's."""
         button = QPushButton(tt(text))
-        button.setStyleSheet(PRIMARY_PILL if primary else DANGER_PILL if danger else PLAIN_PILL)
+        button.setStyleSheet(PRIMARY_PILL if primary else DANGER_PILL if danger else PLAIN_PILL
+                             + (theme.CANCEL_COLORS if text in ("Cancel", tr("Cancel")) else ""))  # (user 2026-12-03)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAutoDefault(False)
         button.clicked.connect(lambda: self._press(button))

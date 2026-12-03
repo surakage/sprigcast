@@ -1589,7 +1589,7 @@ class FiltersDialog(CardWindow):
         self.apply_button.clicked.connect(self.apply)
         if self.preview_first:
             cancel = QPushButton(tt("Cancel"))
-            cancel.setStyleSheet(RAISED_PILL)
+            cancel.setStyleSheet(RAISED_PILL + theme.CANCEL_COLORS)
             cancel.setCursor(Qt.CursorShape.PointingHandCursor)
             cancel.clicked.connect(self.reject)
             footer = QHBoxLayout()
