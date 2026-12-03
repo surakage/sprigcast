@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo, section_title
 from sprigcast.app.card import section as card_section
-from sprigcast.app.leaf_pops import NUMBER_STYLE, _labelled, _number, crisp_pill, field_label
+from sprigcast.app.leaf_pops import NUMBER_STYLE, _number, crisp_pill
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
 from sprigcast.core import style
@@ -147,7 +147,8 @@ FORM_STYLE = (  # (mockup 54) dark fields with a clear edge and crisp words
     "#formTabs::pane { border: none; top: 0px; }"
 )
 FIELD_STYLE = (  # on each box itself: the card's own style would win over the dialog's
-    f"QLineEdit, QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
+    f"QLineEdit, QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-size: 14px;"
+    " font-weight: 700;"
     f" border: 1px solid {theme.FIELD_EDGE}; border-radius: {FIELD_RADIUS}px; }}"
     "QLineEdit { padding: 6px 12px; min-height: 22px; } QPlainTextEdit { padding: 6px 8px; }"
     f"QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}"
@@ -161,6 +162,8 @@ COLOR_PILL_STYLE = (
     "#colorPill QLineEdit { background: transparent; border: none; padding: 0; min-height: 0;"
     f" color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 700; }}"
 )
+PLATFORM_KEYS = ("youtube", "twitch", "kick", "tiktok", "other_apps")  # on/offs per place: their own card, 2 across
+PLATFORM_CARD = ("each_platform", *PLATFORM_KEYS)
 COUNTDOWN_KINDS = ("countdown", "countdown_timer")  # Snap's "seconds" is a short wait, not a time to count down
 CLOCK_KINDS = ("countdown", "countdown_timer", "local_time", "stream_timer", "ad_break")
 
@@ -205,7 +208,7 @@ class TimeBoxes(QWidget):
             self.boxes.append(box)
             grid.addWidget(box, 0, i * 2)
             caption = QLabel(tt(name))
-            caption.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 700; background: transparent;")
+            caption.setStyleSheet(NAME_CSS.replace("14px", "13px"))
             grid.addWidget(caption, 1, i * 2, Qt.AlignmentFlag.AlignHCenter)
             if i < len(self.PARTS) - 1:
                 colon = QLabel(":")
@@ -268,7 +271,7 @@ def _switch_line(box: QVBoxLayout, text: str, switch: QWidget) -> None:
     row = QHBoxLayout()
     row.setSpacing(12)
     name = QLabel(text)
-    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+    name.setStyleSheet(NAME_CSS)
     name.setToolTip(switch.toolTip())
     switch.setAccessibleName(text)
     row.addWidget(name, 1)
@@ -276,11 +279,30 @@ def _switch_line(box: QVBoxLayout, text: str, switch: QWidget) -> None:
     box.addLayout(row)
 
 
+BOLD_COMBO = " QComboBox { font-size: 14px; font-weight: 700; }"
+NAME_CSS = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
+
+
+def _name(text: str) -> QLabel:
+    """(user 2026-12-03 "crisp and bolder") a name: the brightest ink in Dark, the deepest in Light, big and bold."""
+    label = QLabel(text)
+    label.setStyleSheet(NAME_CSS)
+    return label
+
+
+def _above(text: str, widget: QWidget) -> QVBoxLayout:
+    col = QVBoxLayout()
+    col.setSpacing(6)
+    col.addWidget(_name(text))
+    col.addWidget(widget)
+    return col
+
+
 def _centred(text: str, box: QWidget) -> QVBoxLayout:
     """(user 2026-12-03) a number's name centred over its box; the box centred under a longer name."""
     col = QVBoxLayout()
     col.setSpacing(6)
-    name = field_label(text)
+    name = _name(text)
     name.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     col.addWidget(name, 0, Qt.AlignmentFlag.AlignHCenter)
     col.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -317,6 +339,7 @@ class SettingsDialog(CardDialog):
         self.setStyleSheet(FORM_STYLE)
         self.collection = collection
         self.kind = str(getattr(cls, "kind", "") or "")
+        self._cls = cls
         self.ranges: dict[str, tuple] = dict(getattr(cls, "ranges", None) or {})
         self.looks: dict[str, dict] = dict(getattr(cls, "looks", None) or {})
         self._kept = {k: v for k, v in settings.items() if k not in defaults}  # what the form doesn't show
@@ -337,8 +360,8 @@ class SettingsDialog(CardDialog):
             styled = []
         self.styled = styled
 
-        groups: dict[str, list[tuple[str, QWidget]]] = {g: [] for g in ("timer", "main", "options", "colors",
-                                                                        "shape", "rules")}
+        groups: dict[str, list[tuple[str, QWidget]]] = {g: [] for g in ("timer", "main", "platforms", "options",
+                                                                        "colors", "shape", "rules")}
         for key, default in defaults.items():
             value = settings.get(key, default)
             if key == "seconds" and isinstance(default, float) and "seconds" not in settings and "minutes" in settings:
@@ -372,6 +395,7 @@ class SettingsDialog(CardDialog):
         else:
             self._settings_box = style_box = self.body
         self._build_main(self._settings_box, groups["timer"], groups["main"])
+        self._build_platforms(self._settings_box, groups["platforms"])
         if styled:
             self._build_options(self._settings_box, groups["options"])
         self._build_colors(style_box, groups["colors"])
@@ -385,6 +409,8 @@ class SettingsDialog(CardDialog):
             self._show_page(0, fit=False)
         if self.looks:
             self._add_looks()
+        for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
+            box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
         self.ok = self.add_buttons(tr("Save"))
         if grab is not None and getattr(cls, "preview", False):
             from sprigcast.app.source_preview import add_preview
@@ -403,7 +429,9 @@ class SettingsDialog(CardDialog):
         if isinstance(self.fields.get(key), TimeBoxes):
             return "timer"
         if isinstance(default, bool):
-            return "shape" if key in self.styled else "options"
+            if key in self.styled:
+                return "shape"
+            return "platforms" if key in PLATFORM_CARD and any(k in self.defaults for k in PLATFORM_KEYS) else "options"
         if key.endswith("color") and key not in self.choices:
             return "colors"
         return "shape" if key in self.styled else "main"
@@ -431,8 +459,48 @@ class SettingsDialog(CardDialog):
                 line.addStretch(1)
                 box.addLayout(line)
                 continue
-            box.addLayout(_labelled(_title_label(key), widget))
+            box.addLayout(_above(_title_label(key), widget))
             i += 1
+
+    def _build_platforms(self, home: QVBoxLayout, rows: list) -> None:
+        """(user 2026-12-03 "not just one long list") the places on a card of their own, two across, each with its
+        official logo; a switch about all of them (Each Platform) on top."""
+        if not rows:
+            return
+        from sprigcast.app import platform_logos
+
+        frame, box = card_section(tt("Platforms"), 10)
+        places = [(k, w) for k, w in rows if k in PLATFORM_KEYS]
+        for key, switch in rows:
+            if key not in PLATFORM_KEYS:
+                _switch_line(box, _title_label(key), switch)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(22)
+        grid.setVerticalSpacing(10)
+        for i, (key, switch) in enumerate(places):
+            cell = QHBoxLayout()
+            cell.setSpacing(8)
+            logo = QLabel()
+            if platform_logos.has_logo(key):
+                logo.setPixmap(platform_logos.tile(key, 20))
+            else:  # other apps: a plug, so the names line up
+                from sprigcast.app import icons
+
+                logo.setPixmap(icons.icon("plug", theme.TEXT_BRIGHT, 18).pixmap(18, 18))
+                logo.setFixedWidth(20)
+                logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            logo.setStyleSheet("background: transparent;")
+            cell.addWidget(logo)
+            name = QLabel(_title_label(key))
+            name.setStyleSheet(NAME_CSS)
+            switch.setAccessibleName(name.text())
+            cell.addWidget(name, 1)
+            cell.addWidget(switch)
+            grid.addLayout(cell, i // 2, i % 2)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        box.addLayout(grid)
+        home.addWidget(frame)
 
     def _build_options(self, home: QVBoxLayout, rows: list) -> None:
         if not rows:
@@ -451,7 +519,7 @@ class SettingsDialog(CardDialog):
         grid.setVerticalSpacing(6)
         for i, (key, widget) in enumerate(rows):
             line, col = divmod(i, 3)
-            grid.addWidget(field_label(_color_name(key)), line * 2, col)
+            grid.addWidget(_name(_color_name(key)), line * 2, col)
             grid.addWidget(widget, line * 2 + 1, col)
         for col in range(3):
             grid.setColumnStretch(col, 1)
@@ -464,13 +532,13 @@ class SettingsDialog(CardDialog):
         frame, box = card_section(tt("Text and Shape"), 10)
         by_key = dict(rows)
         if "font" in by_key:
-            box.addLayout(_labelled(_title_label("font"), by_key["font"]))
+            box.addLayout(_above(_title_label("font"), by_key["font"]))
         pair = [k for k in ("text_scale", "corners") if k in by_key]
         if pair:
             line = QHBoxLayout()
             line.setSpacing(14)
             for k in pair:
-                column = _labelled(_title_label(k), by_key[k])
+                column = _above(_title_label(k), by_key[k])
                 column.addStretch(1)  # the names level with each other, whatever the box's height
                 line.addLayout(column, 1 if k == "corners" else 0)
             if "corners" not in pair:
@@ -626,6 +694,14 @@ class SettingsDialog(CardDialog):
             box = TimeBoxes(value)
             self.fields[key] = box
             return box
+        if key == "socials" and self.kind == "socials" and isinstance(default, str):  # (user 2026-12-03) rows
+            import sys
+
+            from sprigcast.app.socials_editor import SocialsEditor
+
+            editor = SocialsEditor(str(value), sys.modules[self._cls.__module__], field_style=FIELD_STYLE)
+            self.fields[key] = editor
+            return editor
         if key == "corners" and key not in self.choices:  # (mockup 54) Round | Leaf | Square as one pill
             picker = crisp_pill(Choice(style.CORNERS, value if value in style.CORNER_NAMES else default, pill=True))
             for chip in picker.group.buttons():
