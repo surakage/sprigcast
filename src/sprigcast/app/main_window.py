@@ -7891,7 +7891,10 @@ class MainWindow(QMainWindow):
         # Nothing to do when the window is as wide and the header says the same as after the last fit: a filter
         # change or a layout notice from a panel asked for a refit every time (build 34 stress: about 15 of 25
         # freezes were this measuring eleven levels over again).
-        if self._header_said() == getattr(self, "_header_fitted", None):
+        # Words alone (the clock ticks every second, the Garden check's numbers change) count only when the header no
+        # longer fits: comparing them too still refit on every tick (build 36 cloud bed: 73 freezes in Filters, most
+        # of them here). One size check is cheap; the eleven-level fit is not.
+        if self._header_key() == getattr(self, "_header_fitted", None) and bar.sizeHint().width() <= self.width():
             return
         self._fitting = True
         try:
@@ -7922,18 +7925,13 @@ class MainWindow(QMainWindow):
             bar.layout().activate()  # lay it out now, so nothing stays tucked away from a narrower moment
         finally:
             self._fitting = False
-        self._header_fitted = self._header_said()
+        self._header_fitted = self._header_key()
 
-    def _header_said(self) -> tuple:
-        """What the header fit depends on: the window's width, and which header parts show and their words and
-        pictures (the parts the fit itself hides or rewords come out the same each time, so they can be counted)."""
+    def _header_key(self) -> tuple:
+        """What a header refit is needed for whatever the words say: the window's width, the font, the theme and
+        which header parts show (not their changing words)."""
         said = [self.width(), self.font().key(), theme.mode_in_use]
-        for widget in self._header_parts:
-            said.append(widget.isHidden())
-            text = getattr(widget, "text", None)
-            said.append(text() if callable(text) else None)
-            icon = getattr(widget, "icon", None)
-            said.append(icon().cacheKey() if callable(icon) and not isinstance(widget, QLabel) else None)
+        said += [widget.isHidden() for widget in self._header_parts]
         return tuple(said)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
