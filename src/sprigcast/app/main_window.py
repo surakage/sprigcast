@@ -8,23 +8,13 @@ import logging
 import os
 import queue
 import re
+import time
 import sys
 import threading
-import time
 import types
 from pathlib import Path
 
-from PySide6.QtCore import (
-    QEvent,
-    QObject,
-    QPoint,
-    QSettings,
-    QSize,
-    QStandardPaths,
-    Qt,
-    QTimer,
-    Signal,
-)
+from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, QSize, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -44,10 +34,13 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMenu,
@@ -55,6 +48,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpinBox,
     QSplitter,
     QStackedWidget,
     QTabBar,
@@ -65,45 +59,47 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast import plugin_hooks
+from sprigcast.core import systems
+from sprigcast.app import message as msgbox
+from sprigcast.app.modal import modal
+from sprigcast.app.open_folder import open_folder
+from sprigcast.app.labels import literal
 from sprigcast.app import card as popups
 from sprigcast.app import custom_docks, doctor, icons, safe_zones, theme
-from sprigcast.app import message as msgbox
+from sprigcast.app.camera_dialog import CameraDialog
+from sprigcast.app.destinations import live_line
+from sprigcast.app.ducking_dialog import DuckingDialog, is_voice
+from sprigcast.app.filters_dialog import FiltersDialog
+from sprigcast.app.fit import FitButton
+from sprigcast.app.hotkeys import (
+    SAVE_REPLAY,
+    SCENE_PREFIX,
+    GAME_PREFIX,
+    MEDIA_PREFIX,
+    SCREENSHOT,
+    STATE_PREFIX,
+    TOGGLE_RECORD,
+    TOGGLE_STREAM,
+    PAUSE_RECORD,
+    CHAPTER_MARK,
+    Hotkeys,
+)
 from sprigcast.app.build_stage import (
     KIND_NAMES,
     ROLE_CHILDREN,
     ROLE_KIND,
-    ROLE_LOCKED,
     ROLE_NAME,
     ROLE_SPRIG,
+    ROLE_LOCKED,
     ROLE_SWATCH,
     ROLE_TAG,
     BuildBar,
     BuildStage,
     InsideList,
 )
-from sprigcast.app.camera_dialog import CameraDialog
-from sprigcast.app.card import colour_row
-from sprigcast.app.destinations import live_line
-from sprigcast.app.ducking_dialog import DuckingDialog, is_voice
-from sprigcast.app.filters_dialog import FiltersDialog
-from sprigcast.app.fit import FitButton
-from sprigcast.app.hotkeys import (
-    CHAPTER_MARK,
-    GAME_PREFIX,
-    MEDIA_PREFIX,
-    PAUSE_RECORD,
-    SAVE_REPLAY,
-    SCENE_PREFIX,
-    SCREENSHOT,
-    STATE_PREFIX,
-    TOGGLE_RECORD,
-    TOGGLE_STREAM,
-    Hotkeys,
-)
-from sprigcast.app.labels import literal
 from sprigcast.app.library import (
     PART_ROOT,
+    SOUND_ROOT,
     ROLE_COLOUR,
     ROLE_FOLDER,
     ROLE_ID,
@@ -111,20 +107,17 @@ from sprigcast.app.library import (
     ROLE_ROW,
     ROLE_SOURCE_KIND,
     ROLE_THUMB,
-    ROLE_UNUSED,
-    SOUND_ROOT,
     Library,
     LibraryTree,
     heading_item,
 )
+from sprigcast.app.card import colour_row
 from sprigcast.app.library import ROLE_NAME as LIB_NAME
 from sprigcast.app.library import ROLE_TAG as LIB_TAG
+from sprigcast.app.library import ROLE_UNUSED
 from sprigcast.app.live_panel import LivePanel
 from sprigcast.app.live_stage import Destination, LiveSide, LiveStage
-from sprigcast.app.modal import modal
-from sprigcast.app.open_folder import open_folder
 from sprigcast.app.palette import Command, CommandPalette
-from sprigcast.app.panels import Panel, Panels
 from sprigcast.app.part_dialog import NewPartDialog
 from sprigcast.app.preview import Preview
 from sprigcast.app.resources import ResourceMeter, describe, ram_warning
@@ -136,17 +129,11 @@ from sprigcast.app.settings_window import (
     confirm_enabled,
 )
 from sprigcast.app.states_dialog import StatesDialog
+from sprigcast.app.panels import Panel, Panels
 from sprigcast.app.stats_panel import StatsPanel, StatsStrip
-from sprigcast.app.terms import PART, PARTS, SHOW, SHOWS, a, cap
+from sprigcast.app.terms import COLLECTION, PART, PARTS, SHOW, SHOWS, a, cap
+from sprigcast import plugin_hooks
 from sprigcast.audio.mixer import planned_tracks
-from sprigcast.core import awake, systems
-
-# Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
-# update that load held the window for 4 s (PC, 2026-11-28).
-from sprigcast.core import workers as _workers_now  # noqa: F401
-from sprigcast.core.capture_sound import CAPTURE_KINDS
-from sprigcast.core.device_makers import label as camera_label
-from sprigcast.core.edit import cover
 from sprigcast.core.events import (
     AudioLevels,
     EngineError,
@@ -155,36 +142,37 @@ from sprigcast.core.events import (
     Stats,
     SwitchBlooms,
 )
-from sprigcast.core.lang import tr, tt
+from sprigcast.core import awake
+# Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
+# update that load held the window for 4 s (PC, 2026-11-28).
+from sprigcast.core import workers as _workers_now  # noqa: F401
+from sprigcast.output import preflight as _preflight_now  # noqa: F401
+from sprigcast.core.capture_sound import CAPTURE_KINDS
+from sprigcast.core.edit import cover
 from sprigcast.core.scene import (
+    FOLDER_COLOURS,
+    Output,
     PART_KIND,
     PORTRAIT_TOP,
-    Output,
     Scene,
     SceneCollection,
     SceneItem,
     SourceConfig,
 )
 from sprigcast.core.source import known_kinds, source_class
-from sprigcast.output import preflight as _preflight_now  # noqa: F401
 from sprigcast.output.keys import get_key, set_key
-from sprigcast.output.recorder import (
-    FLOW_STALL_S,
-    codec_label,
-    codec_short,
-    pick_codec,
-    resolve_codec,
-)
+from sprigcast.output.recorder import FLOW_STALL_S, codec_label, codec_short, pick_codec, resolve_codec
 from sprigcast.output.shared import EncoderPool, SharedRecording, SharedReplay
 from sprigcast.output.stream import SERVICES, StreamSession, StreamTarget
 from sprigcast.render.engine import Engine
+from sprigcast.core.device_makers import label as camera_label
+from sprigcast.sources.browser import DESKTOP_SOUND
 from sprigcast.sources.audio import device_label as sound_label
 from sprigcast.sources.audio import list_audio_devices
-from sprigcast.sources.browser import DESKTOP_SOUND
 from sprigcast.sources.camera import is_capture_card, list_cameras
-from sprigcast.sources.media import file_filter as media_file_filter
-from sprigcast.sources.media import is_sound_file
+from sprigcast.sources.media import file_filter as media_file_filter, is_sound_file
 from sprigcast.sources.win32_enum import list_monitors, list_windows
+from sprigcast.core.lang import tr, tt
 
 REACH_EVERY_MS = 300_000  # offline on Live: how often each place's server is tried (output/preflight.py)
 LEARNED_AFTER = 5  # sessions before Build's hints stop showing
@@ -207,24 +195,9 @@ def _dot(colour: str, size: int = 12) -> QIcon:
     p.drawEllipse(1, 1, size - 2, size - 2)
     p.end()
     return QIcon(pix)
-from sprigcast.app.names import (
-    ask_name,
-    plain_problem,
-    short_name,
-    short_status,
-    sound_name,
-    sound_name_is_ours,
-    status_summary,
-    window_name,
-)
-from sprigcast.app.sound_card import (
-    GROUP_COLOURS,
-    GROUPS,
-    Sound,
-    auto_group,
-    type_of,
-    use_types,
-)
+from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS, Sound, auto_group, type_of, use_types
+from sprigcast.app.names import (ask_name, plain_problem, short_name, short_status, sound_name, sound_name_is_ours,
+                                 status_summary, window_name)
 
 log = logging.getLogger(__name__)
 HYBRID_PREVIEW = (1280, 720)  # a hybrid laptop's previews: at most this many pixels each, 15 a second
@@ -981,6 +954,7 @@ class MainWindow(QMainWindow):
 
     def _build_live_transitions(self) -> None:
         """Live's Transitions card: the choices and their settings; the bloom-to-bloom table is a pop-up."""
+        from sprigcast.app.live_stage import heading
         from sprigcast.app.transitions_panel import TransitionsPanel
         from sprigcast.render.stinger import probe
 
@@ -1023,6 +997,7 @@ class MainWindow(QMainWindow):
 
     def _build_transition_menu(self) -> None:
         """The Live chip's menu: pick a transition in one click, or open the panel for its settings."""
+        from sprigcast.app.transitions_panel import KINDS
 
         if not hasattr(self, "transitions_panel") or not hasattr(self, "live_panel"):
             return  # called again once both exist
@@ -2216,11 +2191,9 @@ class MainWindow(QMainWindow):
         self.prop_sections: list[QWidget] = []  # hidden while nothing is selected
         self.prop_section_toggles: dict[str, tuple[QPushButton, QWidget]] = {}
 
-        from sprigcast.app.inspector_fields import (
-            InspectorTabs,
-            NumberField,
-            link_button,
-        )
+        from sprigcast.app.inspector_fields import Card, NumberField, link_button
+
+        from sprigcast.app.inspector_fields import InspectorTabs
 
         # One page now: Transform (position, size, turn, bounds, crop). Look, Shapes and Device went (user,
         # 2026-11-20): Filters… holds the looks and shapes, Properties… the device.
@@ -5391,8 +5364,9 @@ class MainWindow(QMainWindow):
         self._refresh_all()
 
     def _vcam_tip_due(self, config: SourceConfig) -> bool:
-        from sprigcast.core.device_makers import is_effects
         from sprigcast.sources.camera import is_virtual
+
+        from sprigcast.core.device_makers import is_effects
 
         name = str(config.settings.get("name", ""))
         return (config.kind == "camera" and is_virtual(name) and not is_effects(name)  # effects are the point
@@ -7112,12 +7086,7 @@ class MainWindow(QMainWindow):
                 config.name = short_name(settings["name"], "Camera")
         elif config.kind == "game_capture":
             from sprigcast.app.game_dialog import GameCaptureDialog
-            from sprigcast.core.capture_sound import (
-                APP,
-                capture_sound,
-                follow_capture,
-                set_capture_sound,
-            )
+            from sprigcast.core.capture_sound import APP, capture_sound, follow_capture, set_capture_sound
 
             grab = self._draft_grab("game_capture", config.id)
             dialog = GameCaptureDialog(config.settings, list_windows(), capture_sound(self.collection, config.id)
@@ -7145,12 +7114,7 @@ class MainWindow(QMainWindow):
             config.settings = {**config.settings, "device": device}
             self._refresh_audio()
         elif config.kind == "window_capture":
-            from sprigcast.core.capture_sound import (
-                APP,
-                capture_sound,
-                follow_capture,
-                set_capture_sound,
-            )
+            from sprigcast.core.capture_sound import APP, capture_sound, follow_capture, set_capture_sound
 
             had_sound = capture_sound(self.collection, config.id) is not None
             picked = self._window_dialog(config.settings, had_sound)
@@ -7200,8 +7164,9 @@ class MainWindow(QMainWindow):
                                        on_reload=(lambda: host.reload(config.id)) if host else None,
                                        on_interact=(lambda card: self._interact(config.id, card)) if host else None)
             elif config.kind == "media":
-                from sprigcast.app.by_bloom import bloom_list
                 from sprigcast.app.media_dialog import MediaDialog
+
+                from sprigcast.app.by_bloom import bloom_list
 
                 dialog = MediaDialog(config.name, config.settings, self, only=config.settings.get("only"),
                                      blooms=bloom_list(self.collection))
@@ -7308,6 +7273,7 @@ class MainWindow(QMainWindow):
                            as_data: bool = False) -> dict | None:
         """A PNG of one source or sprig drawn on its own (apps: screenshot.take with source or bloom)."""
         from sprigcast.app import screenshot
+
         from sprigcast.core import workers
 
         folder = self._recordings_folder() / "Screenshots" if save else None
@@ -7825,8 +7791,9 @@ class MainWindow(QMainWindow):
         self._rest_soon()
         if missing >= RECORD_STEP_DOWN and not errors:
             self._step_down_recording(session, missing)
-        from sprigcast.app.recording_dialog import repot_choice
         from sprigcast.output.naming import finish_later
+
+        from sprigcast.app.recording_dialog import repot_choice
 
         repot, delete = repot_choice()
         repot = repot and not errors and not low_disk  # a repotted copy needs room the drive hasn't got
@@ -8666,6 +8633,7 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QApplication
 
         from sprigcast.app import share_reports
+
         from sprigcast.core import workers
 
         if self.streaming is not None or share_reports.asked():
@@ -8969,9 +8937,10 @@ class MainWindow(QMainWindow):
 
     def _sync_camera(self) -> None:
         """Turn SprigCast Camera on or off to match Settings (it's only added while SprigCast runs)."""
-        from sprigcast.app import features
         from sprigcast.app.output_page import camera_choice, camera_wanted
         from sprigcast.output import virtualcam
+
+        from sprigcast.app import features
 
         virtualcam.look_ahead()  # the camera window then opens without reading the camera's files
         if features.on("camera") and camera_wanted() and not virtualcam.installed_known():
@@ -9007,9 +8976,10 @@ class MainWindow(QMainWindow):
         """Live's Virtual camera button: the same switch as Settings → Video → Virtual camera."""
         from PySide6.QtCore import QSettings
 
-        from sprigcast.app import features
         from sprigcast.app.output_page import CAMERA_ON
         from sprigcast.output import virtualcam
+
+        from sprigcast.app import features
 
         turn_on = self.camera is None
         if turn_on and not features.on("camera"):
@@ -9206,7 +9176,7 @@ class MainWindow(QMainWindow):
         until SprigCast is minimized (see changeEvent)."""
         if self._busy_with_outputs():
             return
-        from sprigcast.core import pacing, painted
+        from sprigcast.core import painted, pacing
 
         painted.forget_art()
         pacing.tidy()
@@ -9336,9 +9306,7 @@ class MainWindow(QMainWindow):
                 privacy.apply_to(self, True)
             QTimer.singleShot(1500, self, self.reopen_projectors)  # once the window is up and drawn
             if systems.is_linux() and QApplication.platformName() == "xcb":  # (XWayland: the portal's question
-                from sprigcast.sources import (
-                    wayland_screen,  # opens over this window, row 185)
-                )
+                from sprigcast.sources import wayland_screen  # opens over this window, row 185)
 
                 wayland_screen.PARENT_WINDOW = f"x11:{int(self.winId()):x}"
 
@@ -9622,9 +9590,9 @@ class MainWindow(QMainWindow):
         """Optimize for this PC: check the PC, set what fits and say why (Fine-tune for the hands-on choices).
         Only the first start asks what SprigCast is for first. True if any settings were applied."""
         one_click = not first_run
+        from sprigcast.app import lowend
         from PySide6.QtWidgets import QDialog
 
-        from sprigcast.app import lowend
         from sprigcast.app.wizard import OptimizeWizard
 
         if self.streaming is not None or self.recording is not None or self.replay is not None:
@@ -10021,7 +9989,7 @@ class MainWindow(QMainWindow):
     def first_run_optimizer(self) -> None:
         """Once on a fresh install: Get started (which makes the blooms too), then Optimize for this PC
         (it also covers the old light-settings suggestion), each offered only once; then Pip offers the tour."""
-        from sprigcast.app import tour
+        from sprigcast.app import getting_started, tour
 
         if QApplication.activeModalWidget() is not None:
             # A message is waiting for an answer (no graphics driver, a garden that couldn't be read): Get
@@ -10302,12 +10270,7 @@ class MainWindow(QMainWindow):
 
     def _run_hotkey(self, action: str) -> bool:
         """Does a hotkey's action; False when there's nothing for it to act on."""
-        from sprigcast.app.hotkeys import (
-            MUTE_ALL,
-            SOUND_PREFIX,
-            TOGGLE_CLIPS,
-            TOGGLE_MODE,
-        )
+        from sprigcast.app.hotkeys import MUTE_ALL, SOUND_PREFIX, TOGGLE_CLIPS, TOGGLE_MODE
 
         self._last_hotkey_note = None
         if action.startswith(("garden:", "path:")):
