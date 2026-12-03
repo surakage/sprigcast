@@ -514,9 +514,11 @@ class SoundStrips(QFrame):
         self.kind.setMenu(self.kind_menu)
         find.addWidget(self.kind)
         head.insertWidget(head.indexOf(self.add), self.finder)
-        self.showing = str(QSettings().value(SHOW_KEY, "all"))
+        # (user 2026-12-02, Petal's board v9) This Bloom first: a sound not in the bloom you're on stays hidden
+        # until you pick All
+        self.showing = str(QSettings().value(SHOW_KEY, "here"))
         if self.showing not in self.chips:
-            self.showing = "all"
+            self.showing = "here"
         self.chips[self.showing].setChecked(True)
         self.type_shown = str(QSettings().value(TYPE_KEY, ""))
         self._types_shown: tuple = ()
