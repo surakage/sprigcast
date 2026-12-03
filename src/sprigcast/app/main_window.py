@@ -1023,9 +1023,22 @@ class MainWindow(QMainWindow):
         chip = self.live_panel.transition_chip
         card.setParent(self, Qt.WindowType.Popup)
         panel = self.live_transitions
+        panel.on_shape = self._fit_live_transitions
+        self._fit_live_transitions(move=True)
+        card.show()
+
+    def _fit_live_transitions(self, move: bool = False) -> None:
+        """The transition pop-up's size: one column (340), or two for a stinger's clips (mockup 19, 820), never
+        wider or taller than the screen. move: place it under the chip (or above it, low on the screen)."""
+        card = self.live_stage.transitions_card
+        chip = self.live_panel.transition_chip
+        panel = self.live_transitions
+        if not move and not card.isVisible():
+            return
         screen = (chip.screen() or self.screen()).availableGeometry()
         margins = card.layout().contentsMargins()
-        width = 340
+        width = min(820 if panel.wants_wide else 340, screen.width() - 16)
+        panel.layout().activate()
         # As tall as what it shows, up to the screen: a short screen scrolls inside the card.
         tall = panel.sizeHint().height() + margins.top() + margins.bottom() + 2
         card.setMinimumSize(300, 0)
@@ -1036,8 +1049,10 @@ class MainWindow(QMainWindow):
         y = corner.y() + 6
         if y + card.height() > screen.bottom() - 8:  # no room under it (the chip is low on the screen): above
             y = chip.mapToGlobal(chip.rect().topLeft()).y() - card.height() - 6
-        card.move(x, max(screen.top() + 8, y))
-        card.show()
+        if move:
+            card.move(x, max(screen.top() + 8, y))
+        elif card.geometry().right() > screen.right() - 8:  # grown past the screen's edge: back inside
+            card.move(max(screen.left() + 8, screen.right() - width - 8), card.y())
 
     # Window layout ---------------------------------------------------------------
 
