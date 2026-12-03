@@ -19,8 +19,8 @@ import html
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -667,24 +667,156 @@ def short_note(note: str) -> str:
     return note if len(parts) <= 2 else " ".join(parts[:2])
 
 
+class _Bubble(QWidget):
+    """A small rounded speech bubble under what the pointer rests on, with a tail up to it: why a place's ⚠ or ⛔ is
+    there (user 2026-12-02: "when you hover over it a small cloud popup of sort shows and states why")."""
+
+    PAD, TAIL, WIDTH = 12, 7, 260
+    _one: _Bubble | None = None
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.label = QLabel(self)
+        self.label.setWordWrap(True)
+        self.label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-size: 12px;"
+                                 " font-weight: 600;")
+        self._tail_x = 20
+
+    @classmethod
+    def show_for(cls, anchor: QWidget, text: str) -> None:
+        if cls._one is None:
+            cls._one = _Bubble()
+        bubble = cls._one
+        bubble.label.setText(text)
+        width = min(cls.WIDTH, bubble.label.fontMetrics().horizontalAdvance(text) + 4)
+        bubble.label.setFixedWidth(max(80, width))
+        bubble.label.adjustSize()
+        inner = bubble.label.size()
+        bubble.resize(inner.width() + 2 * cls.PAD, inner.height() + 2 * cls.PAD - 4 + cls.TAIL)
+        bubble.label.move(cls.PAD, cls.TAIL + cls.PAD - 2)
+        point = anchor.mapToGlobal(QPoint(anchor.width() // 2, anchor.height() + 2))
+        x = point.x() - bubble.width() + 22  # its tail near its right end, under the icon (the card's right side)
+        screen = anchor.screen().availableGeometry() if anchor.screen() else None
+        if screen is not None:
+            x = max(screen.left() + 4, min(x, screen.right() - bubble.width() - 4))
+        bubble._tail_x = max(14, min(bubble.width() - 14, point.x() - x))
+        bubble.move(x, point.y())
+        bubble.show()
+        bubble.raise_()
+        bubble.update()
+
+    @classmethod
+    def hide_now(cls) -> None:
+        if cls._one is not None:
+            cls._one.hide()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        body = QRectF(0.5, self.TAIL + 0.5, self.width() - 1, self.height() - self.TAIL - 1)
+        path = QPainterPath()
+        path.addRoundedRect(body, 12, 12)
+        tail = QPainterPath()
+        tail.moveTo(self._tail_x - self.TAIL, self.TAIL + 1)
+        tail.lineTo(self._tail_x, 0.5)
+        tail.lineTo(self._tail_x + self.TAIL, self.TAIL + 1)
+        tail.closeSubpath()
+        path = path.united(tail)
+        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        p.setBrush(QColor(theme.RAISED if theme.mode_in_use == "light" else theme.PANEL))
+        p.drawPath(path)
+
+
+class _ProblemIcon(QWidget):
+    """A crisp ⚠ (warning, amber) or ⛔ (error, red) drawn as shapes at the screen's own sharpness, never a scaled
+    picture (user 2026-12-02: "make the warning and error icons more crisp at that shrunken size"). Hover: _Bubble."""
+
+    SIZE = 18
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(self.SIZE + 4, self.SIZE + 4)
+        self.kind, self.why = "", ""
+        self.hide()
+
+    def set_problem(self, kind: str, why: str) -> None:
+        """kind: "warning", "error" or "" (none)."""
+        if (kind, why) == (self.kind, self.why):
+            return
+        self.kind, self.why = kind, why
+        self.setVisible(bool(kind))
+        self.setAccessibleName(tr("Warning") if kind == "warning" else tr("Error") if kind else "")
+        self.setAccessibleDescription(why)
+        self.update()
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        if self.why:
+            _Bubble.show_for(self, self.why)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        _Bubble.hide_now()
+        super().leaveEvent(event)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        _Bubble.hide_now()
+        super().hideEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if not self.kind:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        s = float(self.SIZE)
+        ox = oy = 2.0
+        if self.kind == "error":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.CLOSE_RED))
+            p.drawEllipse(QRectF(ox, oy, s, s))
+            ink = QColor("#ffffff")
+        else:
+            tri = QPainterPath()
+            r = 2.2  # soft corners
+            top, left, right, bottom = QPointF(ox + s / 2, oy + 0.8), ox + 0.6, ox + s - 0.6, oy + s - 1.2
+            tri.moveTo(top.x() - r * 0.6, top.y() + r)
+            tri.quadTo(top.x(), top.y() - 0.4, top.x() + r * 0.6, top.y() + r)
+            tri.lineTo(right - r * 0.3, bottom - r)
+            tri.quadTo(right + 0.3, bottom, right - r, bottom)
+            tri.lineTo(left + r, bottom)
+            tri.quadTo(left - 0.3, bottom, left + r * 0.3, bottom - r)
+            tri.closeSubpath()
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#f5b82e"))  # amber in both modes, dark mark: reads on cream and on deep green
+            p.drawPath(tri)
+            ink = QColor("#2a1e00")
+        pen = QPen(ink, 2.0)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        cx = ox + s / 2
+        if self.kind == "error":
+            p.drawLine(QPointF(cx, oy + s * 0.27), QPointF(cx, oy + s * 0.58))
+            p.drawPoint(QPointF(cx, oy + s * 0.75))
+        else:
+            p.drawLine(QPointF(cx, oy + s * 0.36), QPointF(cx, oy + s * 0.62))
+            p.drawPoint(QPointF(cx, oy + s * 0.80))
+
+
 class _PlaceNote(QWidget):
-    """A place's second line: only when something needs a look (or, live, its bitrate). Its shape and on/off show
-    in the switch and the shape buttons, so "Horizontal · Ready" is gone (user 2026-12-02): a warning icon and a
-    word or two in the state's colour, the details on hover."""
+    """A place's second line, only while live: its bitrate in its health colour. Problems are a _ProblemIcon by the
+    switch, and its shape and on/off show in the switch and shape buttons (user 2026-12-02)."""
 
     def __init__(self):
         super().__init__()
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(5)
-        self.icon, self.words = QLabel(), QLabel()
-        self.icon.setStyleSheet("background: transparent;")
+        self.words = QLabel()
         self.words.setTextFormat(Qt.TextFormat.RichText)  # its colour inline: a new state re-polishes nothing
         self.words.setStyleSheet("background: transparent; font-size: 12px; font-weight: 700;")
         self.words.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        row.addWidget(self.icon)
         row.addWidget(self.words, 1)
-        self._parts = ("", "", "", False)
+        self._parts = ("", "", "")
         self.hide()
 
     def full_text(self) -> str:
@@ -695,15 +827,11 @@ class _PlaceNote(QWidget):
         """What the row shows."""
         return self._parts[0]
 
-    def set_parts(self, short: str, full: str, colour: str, warn: bool) -> None:
-        if self._parts == (short, full, colour, warn):
+    def set_parts(self, short: str, full: str, colour: str) -> None:
+        if self._parts == (short, full, colour):
             return
-        restyle = (colour, warn) != self._parts[2:]  # (a new bitrate is new words, not a new style: no re-polish)
-        self._parts = (short, full, colour, warn)
+        self._parts = (short, full, colour)
         self.setVisible(bool(short))
-        self.icon.setVisible(warn)
-        if warn and restyle:
-            self.icon.setPixmap(icons.pixmap("warning", colour, 14, max(2.0, self.devicePixelRatioF())))
         self.words.setText(f'<span style="color:{colour}">{html.escape(short)}</span>')
         self.setToolTip(full if full != short else "")
 
@@ -971,6 +1099,7 @@ class LiveSide(QWidget):
         self.where_card = where_card  # LiveStage puts it at the end of the row under the canvas
         self.place_rows: dict[str, tuple[QLabel, QLabel, QLabel, QCheckBox]] = {}
         self.place_tools: dict[str, dict[str, QPushButton]] = {}
+        self.place_problems: dict[str, _ProblemIcon] = {}
         self._shape_key: tuple | None = None
 
         from sprigcast.app.sound_card import SoundCard
@@ -1141,7 +1270,7 @@ class LiveSide(QWidget):
                 if widget is not None:
                     widget.setParent(None)
                     widget.deleteLater()
-            self.place_rows, self.place_tools = {}, {}
+            self.place_rows, self.place_tools, self.place_problems = {}, {}, {}
             self._row_shown: dict[str, tuple] = {}
             if not places:
                 empty = QPushButton(tt("+ Add a place to stream"))
@@ -1164,16 +1293,16 @@ class LiveSide(QWidget):
             tile, name, note, switch = self.place_rows[place.id]
             level = levels.get(place.id, "idle" if place.on else "off")
             colour = HEALTH_COLORS.get(level, HEALTH_COLORS['idle'])
-            # The second line only for a problem (a warning icon, a word or two, the rest on hover) or, live, the
-            # bitrate in its health colour; Ready, Off and the shape show in the switch and shape buttons.
-            quiet = place.note in ("Ready", "Off") or level in ("idle", "off") and place.note not in (
-                "Won't connect",) and not place.note.startswith(("Needs", "The "))
-            warn = not quiet and (level in ("warning", "bad") or place.note.startswith(("Needs", "The ", "Won't")))
-            state = colour if level in ("good", "warning", "bad") else theme.WARN
-            full = tr(_sentence(place.note))
+            # No words for Ready, Off or the shape (the switch and shape buttons say them); a problem is an icon by
+            # the switch with the why on hover; live, the second line is the bitrate in its health colour.
+            blocked = place.note.startswith(("Needs", "The "))  # can't go live at all: an error
+            problem = ("error" if blocked or level == "bad" else
+                       "warning" if place.note == "Won't connect" or level == "warning" else "")
+            why = tr(_sentence(place.note))
             if place.detail:
-                full += f"\n{tr(place.detail)}"
-            text = ("" if quiet else tr(short_note(place.note)), full, state, warn)
+                why += f"\n{tr(place.detail)}"
+            live_words = tr(short_note(place.note)) if "kbps" in place.note else ""
+            text = (live_words, why, colour, problem)
             key = (place.on, self.is_live, place.name, text, place.canvas, place.test)
             if switch.isChecked() != place.on:  # (also a switch flipped by hand that didn't take: it goes back)
                 switch.blockSignals(True)
@@ -1189,7 +1318,8 @@ class LiveSide(QWidget):
             if before is None or before[0] != place.on:
                 name.setStyleSheet(f"color: {theme.TEXT_BRIGHT if place.on else theme.TEXT}; font-weight: 600;"
                                    " background: transparent;")
-            note.set_parts(*text)
+            note.set_parts(text[0], text[1], text[2])
+            self.place_problems[place.id].set_problem(text[3], text[1] if text[3] else "")
             tools = self.place_tools.get(place.id)
             if tools:
                 for shape in ("horizontal", "vertical"):
@@ -1245,8 +1375,11 @@ class LiveSide(QWidget):
         switch.setCursor(Qt.CursorShape.PointingHandCursor)
         switch.setToolTip((tr(SWITCH_TIP_LIVE) if self.is_live else tr(SWITCH_TIP)))
         switch.toggled.connect(lambda on, pid=place.id: self.on_toggle(pid, on))
+        problem = _ProblemIcon()
+        self.place_problems[place.id] = problem
         line.addWidget(tile)
         line.addLayout(words, 1)
+        line.addWidget(problem)
         line.addWidget(switch)
         outer.addLayout(line)
         if not self.editing:
