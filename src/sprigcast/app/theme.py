@@ -891,11 +891,11 @@ QMenu::right-arrow {{ width: 8px; height: 8px; margin-right: 6px; }}
 QMenu::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
 QMenu::item:disabled {{ color: {MUTED}; }}
 QMenu::separator {{ height: 1px; background: {EDGE}; margin: 4px 8px; }}
-QSlider::groove:horizontal {{ height: 4px; background: {EDGE_STRONG}; border-radius: 2px; }}
+QSlider::groove:horizontal {{ height: 6px; background: {FIELD}; border-radius: 3px; }}
 QSlider::handle:horizontal {{
     background: {TEXT_BRIGHT}; border: 2px solid {ACCENT}; width: 10px; margin: -6px 0; border-radius: 7px;
 }}
-QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 3px; }}
 QProgressBar {{ background: {CHROME}; border: 1px solid {EDGE}; border-radius: 7px; text-align: center; color: {TEXT}; }}
 QProgressBar::chunk {{ background: {ACCENT}; border-radius: 6px; }}
 {SCROLL_BARS}
@@ -1308,15 +1308,6 @@ def paint_sprout(p: QPainter, rect: QRectF, colour: str | QColor = ACCENT_DARK) 
     p.restore()
 
 
-def _seed_handle_svg() -> str:
-    """The slider handle: a light seed with a green ring and a sprout, round so nothing clips it."""
-    return ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
-            f'<circle cx="12" cy="12" r="10" fill="{TEXT_BRIGHT}" stroke="{ACCENT}" stroke-width="2.5"/>'
-            f'<path d="M12,18 L12,11" stroke="{ACCENT_DARK}" stroke-width="1.8" stroke-linecap="round"/>'
-            f'<path d="M12,12 C12,8 15,6 18,6 C18,9.5 15.5,11.5 12,12 Z" fill="{ACCENT_DARK}"/>'
-            f'<path d="M12,13.5 C12,10.5 9.5,9 6.5,9 C6.5,12 9,13.5 12,13.5 Z" fill="{ACCENT_DARK}"/></svg>')
-
-
 def _v1_box_svg(fill: str, edge: str, tick: str | None) -> str:
     """Version 1's tick box: a plain rounded square with a clear edge; ticked, green with a dark tick."""
     mark = (f'<path d="{TICK_D}" fill="none" stroke="{tick}" stroke-width="2.4" stroke-linecap="round"'
@@ -1427,7 +1418,8 @@ NATURE_PICTURES = {
     "seed_on": lambda: _seed_svg(ACCENT, ACCENT, ACCENT_TEXT),
     "seed_off_disabled": lambda: _seed_svg(EDGE_STRONG, PANEL, None),
     "seed_on_disabled": lambda: _seed_svg(MUTED, MUTED, PANEL),
-    "seed_handle": _seed_handle_svg,
+    # (user 2026-12-03: "remove the sprig looking sliders") every slider wears V1's plain knob, as the mockups
+    "seed_handle": lambda: NATURE_PICTURES["v1_knob"](),
     # Version 1 pop-ups (mockups 21, 41): a plain light knob with a green ring, and a rounded tick box.
     "v1_knob": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
                         f'<circle cx="12" cy="12" r="10" fill="{V1_KNOB}" stroke="{ACCENT}" stroke-width="3"/></svg>'),
