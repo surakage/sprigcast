@@ -213,14 +213,9 @@ class ByBloom(QFrame):
         self.on.toggled.connect(self._show)
         if self.files:
             top.addWidget(self.on)
-            # a small round + under the rows adds the next bloom, its file still to choose
-            self.add.setIcon(icons.icon("plus", theme.TEXT_BRIGHT, 14))
-            self.add.setIconSize(QSize(14, 14))
-            self.add.setFixedSize(28, 28)
-            self.add.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE};"
-                                   " border-radius: 14px; }"
-                                   f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
-                                   "QPushButton:disabled { background: transparent; }")
+            # the green Add tile under the rows adds the next bloom, its file still to choose (user 2026-12-03:
+            # the app's own Add, not a plain round +)
+            pass
         else:
             top.addWidget(self.add)
         box.addLayout(top)
