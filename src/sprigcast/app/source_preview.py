@@ -87,6 +87,13 @@ class DraftGrab:
             if shown == self._shown:
                 return
             self._shown, self.target = shown, target
+            if self.kind == "camera" and draft is not None and target == self.source_id:
+                saved = next((src.settings for src in self.window.collection.sources if src.id == target), {})
+                if not same_camera(saved, draft.settings):
+                    # Row 213 (build 35): camera-2 read the Facecam itself for 4 s, then Camera Hub's camera again,
+                    # with nothing in the log saying it was this pop-up's preview of a camera not yet saved.
+                    log.info("%s: its pop-up previews %r (not saved; the leaf goes back to %r when it closes)",
+                             target, draft.settings.get("name"), saved.get("name"))
             self.window._draft_leaf = draft
             self.window._send_whole()
             if self._woke != target and not self.grab.native:  # the native engine's own small views wake it
