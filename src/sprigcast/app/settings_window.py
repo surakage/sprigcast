@@ -612,6 +612,7 @@ PLACE_ROW_HEIGHT = 66  # Stream → Places: the row of place cards along the top
 THEME_TILES_ACROSS = 3  # theme tiles a row: the Theme card is half the page (two columns)
 SECTION_TITLE_PX = 17  # card titles: bold, no leaf (V1 mockup 26)
 SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
+SIDE_COMPACT = 76  # folded to its icon tiles on a narrow window
 NAV_ICON = 28
 NAV_ICONS = {"General": "home", "Appearance": "palette", "Stream": "live", "Audio": "mixer", "Video": "monitor",
              "Recording": "record", "Connections": "plug"}
@@ -662,6 +663,7 @@ class SettingsWindow(QDialog):
         self.tabs.setCursor(Qt.CursorShape.PointingHandCursor)
         self.tabs.setIconSize(QSize(NAV_ICON, NAV_ICON))
         self.tabs.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.tabs.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         font = self.tabs.font()
         font.setPointSizeF(font.pointSizeF() * 1.05)
         font.setWeight(font.Weight.DemiBold)
@@ -732,7 +734,8 @@ class SettingsWindow(QDialog):
         side = QVBoxLayout(side_panel)
         side.setContentsMargins(16, 22, 16, 18)
         side.setSpacing(14)
-        side.addWidget(heading(tr("Settings"), 20))
+        self._side_title = heading(tr("Settings"), 20)
+        side.addWidget(self._side_title)
         side.addWidget(self.search)
         side.addSpacing(2)
         side.addWidget(self.tabs, 1)
@@ -750,6 +753,7 @@ class SettingsWindow(QDialog):
         expert_row.setSpacing(10)
         expert_row.addWidget(self.expert)
         expert_row.addWidget(expert_label)
+        self._expert_label = expert_label
         expert_row.addStretch(1)
         side.addLayout(expert_row)
 
@@ -792,7 +796,31 @@ class SettingsWindow(QDialog):
         root.setSpacing(0)
         root.addWidget(side_panel)
         root.addLayout(main, 1)
+        self._side_panel, self._side_layout = side_panel, side
+        self._compact: bool | None = None
         self._show_restart_note()
+
+    # A narrow window (snapped to half a screen, a small laptop) folds the side panel to its icon tiles, so the page
+    # keeps its own look instead of squeezing, bleeding or cutting off (user 2026-12-03).
+    COMPACT_BELOW = 1180
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt
+        super().resizeEvent(event)
+        self._set_compact(event.size().width() < self.COMPACT_BELOW)
+
+    def _set_compact(self, compact: bool) -> None:
+        if compact == self._compact or not hasattr(self, "_side_panel"):
+            return
+        self._compact = compact
+        self._side_panel.setFixedWidth(SIDE_COMPACT if compact else SIDE_WIDTH)
+        self._side_layout.setContentsMargins(*((10, 22, 10, 18) if compact else (16, 22, 16, 18)))
+        for widget in (self._side_title, self.search, self._expert_label):
+            widget.setVisible(not compact)
+        for row, name in enumerate(TABS):
+            item = self.tabs.item(row)
+            if item is not None:
+                item.setText("" if compact else tr(name))
+                item.setToolTip(tr(name) if compact else "")
 
     def _size_to_screen(self, parent) -> None:
         """Wide enough for the cards side by side (V1 mockup 26), never past the screen it opens on."""
