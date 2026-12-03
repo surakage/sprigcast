@@ -274,9 +274,10 @@ SET_UP = "Optimize"  # the Paths menu's name for it (user 2026-12-01: one word; 
 GROUP_ICONS = {"Video": "monitor", "Stream": "broadcast", "Recording": "record", "Encoder": "gear"}
 
 
-def _rounded(value, places: int):
-    """A reading for the log, rounded (the graphics card showed as 12.857142857142858%); "not read" when there was none."""
-    return "not read" if value is None else round(float(value), places)
+def _rounded(value, places: int, unit: str = "") -> str:
+    """A reading for the log, rounded with its unit (the graphics card showed as 12.857142857142858%); "not read"
+    when there was none (not "not read%", Ubuntu build 37)."""
+    return "not read" if value is None else f"{round(float(value), places)}{unit}"
 
 
 class OptimizeWizard(CardWindow):
@@ -663,9 +664,10 @@ class OptimizeWizard(CardWindow):
         log.info("optimize: %s, %d threads, %.0f GB, %s, %s, upload %s kbps (%s)",
                  p.cpu_name or "CPU", p.threads, p.memory_gb, p.codec, x264, p.upload_kbps,
                  p.extra.get("upload_source") or "not tested")
-        log.info("optimize: load now: CPU %s%% in use, graphics card %s%%, a frame takes %s ms to draw, %s of frames "
-                 "on time (%d readings); held to %s", *(_rounded(p.extra.get(k), n) for k, n in (
-                     (optimize.BUSY, 1), (optimize.GPU_BUSY, 1), (optimize.DRAW_MS, 1), (optimize.DRAWN, 2))),
+        log.info("optimize: load now: CPU %s in use, graphics card %s, a frame takes %s to draw, %s of frames "
+                 "on time (%d readings); held to %s", *(_rounded(p.extra.get(k), n, unit) for k, n, unit in (
+                     (optimize.BUSY, 1, "%"), (optimize.GPU_BUSY, 1, "%"), (optimize.DRAW_MS, 1, " ms"),
+                     (optimize.DRAWN, 2, ""))),
                  len(p.extra.get(optimize.SAMPLES) or ()), optimize.measured_limits(p))
         if p.intel_mac:
             # Row 217 (Mac build 36): "held to (1080, 60, [])" above is the load alone; the pick said 720p60
