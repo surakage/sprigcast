@@ -268,8 +268,10 @@ def mode_of(theme_name: str) -> str:
 # mint a clear step lighter, the window darker still; nothing is plain white but a text field.)
 # (later: "the white on cream looks weird": the cards a richer cream, not near white, a clear step off the
 # background; fields cream too.)
-LIGHT_SURFACES = {"BG": 0.71, "CHROME": 0.785, "PANEL": 0.855, "CARD": 0.885, "RAISED": 0.825, "RAISED_HOVER": 0.795,
-                  "PRESSED": 0.805, "SECTION": 0.925, "FIELD": 0.95, "EDGE": 0.79, "EDGE_STRONG": 0.68,
+# (later still: "these cards ... are too white" and "the selection should be a shade darker white instead of a shade
+# darker cream so it can stand out": cards a deeper cream, and the pills and chips on them a soft off-white.)
+LIGHT_SURFACES = {"BG": 0.70, "CHROME": 0.775, "PANEL": 0.835, "CARD": 0.87, "RAISED": 0.955, "RAISED_HOVER": 0.935,
+                  "PRESSED": 0.92, "SECTION": 0.885, "FIELD": 0.95, "EDGE": 0.79, "EDGE_STRONG": 0.68,
                   "CARD_EDGE": 0.62, "SECTION_EDGE": 0.68, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
 
 
@@ -283,7 +285,8 @@ LIGHT_PICKED = {"SELECT_BG": (0.686, 0.40), "SELECT_TEXT": (0.125, 0.75), "SELEC
 
 # A light theme's surfaces in a colorway of their own rather than its accent's hue, as Dark is a deep green rather
 # than black (user 2026-12-02: "does not have to be white but a lighter colorway maybe cream"): (hue, saturation).
-LIGHT_SURFACE_HUES = {"morning": (0.118, 0.55)}  # Morning Canopy: warm cream, its greens kept for accents
+LIGHT_SURFACE_HUES = {"morning": (0.118, 0.55)}
+LIGHT_OFF_WHITE = ("RAISED", "RAISED_HOVER", "PRESSED", "FIELD")  # a whisper of the colour only: they stand out  # Morning Canopy: warm cream, its greens kept for accents
 
 
 def in_light(name: str, color: str, theme_name: str | None = None) -> str:
@@ -301,6 +304,8 @@ def in_light(name: str, color: str, theme_name: str | None = None) -> str:
         sat = min(1.0, max(sat * 1.6, 0.30))  # tinted enough to read as the theme's colour, never plain white
         if (theme_name or theme_in_use) in LIGHT_SURFACE_HUES:
             hue, sat = LIGHT_SURFACE_HUES[theme_name or theme_in_use]
+        if name in LIGHT_OFF_WHITE:
+            sat = min(sat, 0.35)
         return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], sat))
     return daylight(color)
 
@@ -355,7 +360,8 @@ LIGHT_READS = (("MUTED", "RAISED", 6.5), ("MUTED", "BG", 6.5), ("LABEL", "BG", 9
                ("BAD", "RAISED", 4.5), ("INFO", "RAISED", 4.5), ("ACCENT", "RAISED", 4.5), ("ACCENT_HOVER", "RAISED", 5.0),
                ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 7.0), ("FIELD_EDGE", "SECTION", 3.0),
                ("FIELD_EDGE", "FIELD", 3.0), ("BUTTON_EDGE", "PANEL", 2.2), ("CARD_EDGE", "PANEL", 1.9),
-               ("CARD_EDGE", "BG", 1.5))
+               ("CARD_EDGE", "BG", 1.5), ("ACCENT", "PANEL", 4.5), ("WARN", "PANEL", 4.5), ("BAD", "PANEL", 4.5),
+               ("INFO", "PANEL", 4.5), ("MUTED", "PANEL", 6.5))  # (the panels a deeper cream since 2026-12-02)
 LIGHT_ACCENT = 0.48  # the accent's lightness in light mode before LIGHT_READS deepens it: a color, never near black
 
 

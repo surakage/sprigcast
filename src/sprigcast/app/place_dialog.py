@@ -137,7 +137,8 @@ class PlaceDialog(CardDialog):
             layout.setHorizontalSpacing(12)
             layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for label in form.findChildren(QLabel, "streamLabel"):
-            label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 500; background: transparent;")  # (mockup)
+            # (user 2026-12-02: darker in Light) the full text colour, a little bolder
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
             label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             label.setFixedWidth(LABEL_W)
             label.setWordWrap(label.sizeHint().width() > LABEL_W)
@@ -164,6 +165,23 @@ class PlaceDialog(CardDialog):
                 box.setStretch(i, 0)
             box.addStretch(1)
         page.extra_canvas.setFixedWidth(EXTRA_W)  # as long as the mockup's, not across the card
+        # Size, frame rate and bitrate just as wide as what they hold, a small gap before the chevron (user
+        # 2026-12-02: "60 fps is taking up too much space").
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        heavy = QFont(page.size.font())
+        heavy.setWeight(QFont.Weight.Bold)  # (measured a little heavy: the field's own weight never clips)
+        bold = QFontMetrics(heavy)
+        for combo in (page.size, page.fps):
+            texts = [combo.itemText(i) for i in range(combo.count())] + [combo.currentText(), "1920×1080"
+                     if combo is page.size else "60 fps"]
+            widest = max(bold.horizontalAdvance(t) for t in texts)
+            combo.setMinimumWidth(0)
+            combo.setFixedWidth(widest + 70)  # its padding, the chevron and a small gap
+        for spin in (page.bitrate, page.enhanced_kbps):
+            spin.setFixedWidth(bold.horizontalAdvance("50,000 kbps") + 34)
+        # The words in the fields and the canvas switch: the full text colour too
+        self.setStyleSheet(self.styleSheet() + f"QLineEdit, QComboBox, QAbstractSpinBox {{ color: {theme.TEXT_BRIGHT}; }}")
         for card in (page._connection, page.enhanced_box, page.video_box):  # titles as the mockup: 17 px, heavy
             head = card.layout().itemAt(0).layout()
             for i in range(head.count() if head is not None else 0):
