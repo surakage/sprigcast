@@ -1113,7 +1113,7 @@ class Expander(FFmpegAudioFilter):
     def graph_spec(self):
         s = self.settings
         return [("agate", f"mode=downward:threshold={_lin(s['threshold_db']):.6f}:ratio={float(s['ratio']):.2f}"
-                          f":attack={float(s['attack_ms']):.1f}:release={float(s['release_ms']):.1f}:range=0.001")]
+                          f":attack={float(s['attack_ms']):.1f}:release={float(s['release_ms']):.1f}:range=0.001:detection=peak:knee=1")]
 
 
 @_audio("upward_compressor", "Upward Compressor", [
@@ -1128,7 +1128,8 @@ class UpwardCompressor(FFmpegAudioFilter):
     def graph_spec(self):
         s = self.settings
         return [("acompressor", f"mode=upward:threshold={_lin(s['threshold_db']):.6f}:ratio={float(s['ratio']):.2f}"
-                                f":attack={float(s['attack_ms']):.1f}:release={float(s['release_ms']):.1f}")]
+                                f":attack={float(s['attack_ms']):.1f}:release={float(s['release_ms']):.1f}"
+                                ":detection=peak:knee=1")]
 
 
 NOISE_METHODS = (("standard", "Standard"), ("rnnoise", "RNNoise"))
