@@ -416,7 +416,7 @@ class SoundStrips(QFrame):
         self.on_select = on_select  # a click on a strip's name: pick it (the gear opens its settings)
         self.on_rename = on_rename  # (sound id, new name): double-clicking a strip's name
         self.on_filters = on_filters  # a strip's Filters button
-        self.on_types = on_types or (lambda _name: None)  # None: New type; a name: Edit that type
+        self.on_types = on_types or (lambda _name: None)  # opens Types on that type (None: the first)
         self.setObjectName("soundCard")
         self.setStyleSheet(f"#soundCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 24px; }}")
         # As wide as the canvas above, never wider: its heading fits itself to that (_fit_head).
@@ -614,7 +614,7 @@ class SoundStrips(QFrame):
         self._filter()
 
     def _fill_types(self) -> None:
-        """The Type pill's list: every type (with how many sounds it has), then New type and Edit."""
+        """The Type pill's list: every type (with how many sounds it has), then Types…."""
         counts = {g: sum(s.group == g for s in self.strips.values()) for g in GROUPS}
         if self.type_shown and self.type_shown not in GROUPS:
             self.type_shown = ""  # it was removed or renamed
@@ -634,10 +634,8 @@ class SoundStrips(QFrame):
         menu.addSeparator()
         # Opened after the menu has closed, as right-click → Type does: a window opened from inside the button's
         # menu was missing for Windows' UI Automation (PC 2026-11-20) and could swallow the click.
-        later = lambda name: QTimer.singleShot(0, self, lambda: self.on_types(name))  # noqa: E731
-        menu.addAction(tt("New type…"), lambda: later(None))
-        if self.type_shown:
-            menu.addAction(tt("Edit {type_shown}…", type_shown=self.type_shown), lambda g=self.type_shown: later(g))
+        # (Petal's sound types v1) one Types pop-up, opened on the type shown, in place of New type and Edit
+        menu.addAction(tt("Types…"), lambda: QTimer.singleShot(0, self, lambda: self.on_types(self.type_shown or None)))
         self.kind.setText(tr(self.type_shown) if self.type_shown else tt("All Types"))
 
 

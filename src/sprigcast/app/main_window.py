@@ -1867,12 +1867,13 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda _=False, g=group: self._build_tune_changed(source_id, {"group": g}))
         menu.addSeparator()
         # After the menu has closed: a window opened from inside a closing menu could swallow the click.
-        menu.addAction(tt("New type…")).triggered.connect(
-            lambda _=False: QTimer.singleShot(0, self, lambda: self._edit_sound_type(None, source_id)))
+        menu.addAction(tt("Types…")).triggered.connect(
+            lambda _=False: QTimer.singleShot(0, self, lambda: self._edit_sound_type(now)))
 
-    def _edit_sound_type(self, name: str | None, ticked: str | None = None) -> None:
-        """New type (name None) or Edit <name>: its name, color and the sounds in it. Every sound's type is
-        saved by name afterwards, so a renamed or removed type takes its sounds along."""
+    def _edit_sound_type(self, name: str | None = None, add: bool = False) -> None:
+        """The Types pop-up (Petal's sound types v1, user OK 2026-12-02), opened on `name` (or the first type), with
+        a new type's box ready when `add`. Every sound's type is saved by name afterwards, so a renamed or removed
+        type takes its sounds along."""
         from sprigcast.app.sound_type_dialog import SoundTypeDialog
 
         audio = self.collection.audio
@@ -1880,10 +1881,8 @@ class MainWindow(QMainWindow):
         sounds = sorted((s for s in self.collection.sources if self._has_sound(s)), key=lambda s: s.name.lower())
         now = {s.id: self._sound_item(s).group for s in sounds}
         homes = {s.id: "Browser" if s.kind == "browser" else auto_group(s.name, s.kind) for s in sounds}
-        dialog = SoundTypeDialog(audio.sound_types, [(s.id, s.name, now[s.id]) for s in sounds], name, self,
-                                 homes=homes)
-        if ticked in dialog.ticks:
-            dialog.ticks[ticked].setChecked(True)
+        dialog = SoundTypeDialog(audio.sound_types, [(s.id, s.name, now[s.id], s.kind) for s in sounds], name,
+                                 self, homes=homes, add=add)
         if not modal(dialog):
             return
         types, moves = dialog.result_types()
@@ -1892,12 +1891,11 @@ class MainWindow(QMainWindow):
         for source in sounds:
             source.settings = {**source.settings, "group": moves.get(source.id, now[source.id])}
         strips = getattr(self, "sound_strips", None)
-        if strips is not None and name and strips.type_shown == name:
-            strips._pick_type("" if dialog.removed else dialog.chosen_name())  # follow the rename
+        if strips is not None and strips.type_shown:
+            shown = dialog.renamed.get(strips.type_shown, strips.type_shown)
+            strips._pick_type(shown if shown in [t["name"] for t in types] else "")  # follow a rename
         self._changed()
         self._refresh_audio()
-        if self.selected_sound_id and self.build_stage.right_stack.currentIndex() == 1:
-            self._open_build_sound(self.selected_sound_id)  # its Type pill lists the new types
 
     def _set_sound_blooms(self, source_id: str, blooms: list[str]) -> None:
         config = self.collection.source(source_id)

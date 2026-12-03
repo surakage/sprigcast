@@ -2880,5 +2880,11 @@
  "Time 12-Hour": "Heure 12 h",
  "Save as mood": "Enregistrer comme Humeur",
  "Save as mood…": "Enregistrer comme Humeur…",
- "Save these colors as a mood (a .cube LUT): the Mood filter, or any app that opens LUTs, can use it": "Enregistrer ces couleurs comme Humeur (un LUT .cube) : le filtre Humeur ou toute app qui ouvre les LUT peut l'utiliser"
+ "Save these colors as a mood (a .cube LUT): the Mood filter, or any app that opens LUTs, can use it": "Enregistrer ces couleurs comme Humeur (un LUT .cube) : le filtre Humeur ou toute app qui ouvre les LUT peut l'utiliser",
+ "Types…": "Types…",
+ "Types": "Types",
+ "Add type": "Ajouter un type",
+ "Sounds in": "Sons dans",
+ "Remove {name}": "Retirer {name}",
+ "Rename or recolor": "Renommer ou changer la couleur"
 }

@@ -2886,5 +2886,11 @@
  "Time 12-Hour": "Hora 12 horas",
  "Save as mood": "Guardar como Ambiente",
  "Save as mood…": "Guardar como Ambiente…",
- "Save these colors as a mood (a .cube LUT): the Mood filter, or any app that opens LUTs, can use it": "Guarda estos colores como Ambiente (un LUT .cube): el filtro Ambiente o cualquier app que abra LUT puede usarlo"
+ "Save these colors as a mood (a .cube LUT): the Mood filter, or any app that opens LUTs, can use it": "Guarda estos colores como Ambiente (un LUT .cube): el filtro Ambiente o cualquier app que abra LUT puede usarlo",
+ "Types…": "Tipos…",
+ "Types": "Tipos",
+ "Add type": "Añadir tipo",
+ "Sounds in": "Sonidos en",
+ "Remove {name}": "Quitar {name}",
+ "Rename or recolor": "Renombrar o cambiar color"
 }
