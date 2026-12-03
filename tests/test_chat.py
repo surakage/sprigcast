@@ -195,7 +195,7 @@ def test_mentions_stand_out_and_scrolling_up_shows_a_jump_pill(app):
     view.jump.click()
     assert not view.jump.isVisible() and view.at_bottom()
 
-    view.names = frozenset({"surakage"})  # a line that mentions you is washed green, the next one isn't
+    view.names = frozenset({"surakage"})  # a line that mentions you is washed gray (user 2026-12-03), the next one isn't
     view.add(ChatMessage("twitch", "a", "@surakage hi"))
     view.add(ChatMessage("twitch", "a", "plain"))
     view.flush()

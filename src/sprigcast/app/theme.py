@@ -372,6 +372,8 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     out["SELECT_BG"] = _gray_off(out["PANEL"], 0.11, 0.09)
     out["SELECT_EDGE"] = _gray_off(out["PANEL"], 0.30, 0.42)
     out["SELECT_TEXT"] = out["TEXT_BRIGHT"]
+    # the tint behind a chat line that mentions you: the same gray in Dark, a paler one in Light
+    out["SELECT_SOFT"] = out["SELECT_BG"] if mode_of(theme_name) != "light" else _gray_off(out["PANEL"], 0.11, 0.05)
     return out
 
 
