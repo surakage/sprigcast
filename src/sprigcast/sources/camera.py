@@ -234,6 +234,9 @@ def find_camera(name: str, path: str) -> CameraDevice | None:
     return None
 
 
+MINUTE_LINE_S = 60.0  # how often a camera read by Python logs the rate it gives
+
+
 _MODE_LINE = re.compile(r"(vcodec|pixel_format)=(\S+)\s+min s=(\d+)x(\d+) fps=([\d.]+)\s+max s=(\d+)x(\d+) fps=([\d.]+)")
 
 
@@ -1006,14 +1009,23 @@ class _Feed:
             stopped = lambda: self._stop.is_set() or self._restart.is_set()  # noqa: E731
             # "Nothing yet" (EAGAIN) between frames isn't an unplugged camera: a Mac's built-in one said so
             # every 3 s (row 121).
+            # A line a minute with the rate the camera really gave, as the engine's own camera reader logs: the
+            # Mac's built-in camera, read here, had none (Mac build 36, row 214).
+            minute_at, came, shown = time.monotonic(), 0, 0
             for packet in avfoundation.packets(container, stream, stopped):
                 if stopped():
                     break
+                now = time.monotonic()
+                came += 1
+                if now - minute_at >= MINUTE_LINE_S:
+                    log.info("%s: the camera's last %.0f s, read by Python: %.1f pictures a second came, %.1f used",
+                             self.id, now - minute_at, came / (now - minute_at), shown / (now - minute_at))
+                    minute_at, came, shown = now, 0, 0
                 if skippable and packet.size:
-                    now = time.monotonic()
                     if now - last < gap:
                         continue
                     last = now
+                shown += 1
                 for frame in packet.decode():
                     self.hdr = hdr_of_trc(frame.color_trc)  # core/hdr_follow.py
                     base = target or (frame.width, frame.height)
