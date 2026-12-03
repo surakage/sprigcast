@@ -996,7 +996,7 @@ Set a sound's volume in dB, or change it by some dB. *(can be in one_step)*
 
 #### `sounds.list`
 
-Every sound in the mixer with its volume and mute. *(looks only)*
+Every sound in the mixer with its volume, mute and monitor, and whether ducking is on. *(looks only)*
 
 ```json
 {"id": "1", "do": "sounds.list"}
@@ -1281,6 +1281,7 @@ Fields that name exactly one thing by its id, never by a name:
 | `replay.started` | plugin | `source`, `sourceId`, `seconds`, `speed` | A replay started playing. (Instant replay plugin) |
 | `snap.taken` | plugin | none | A screenshot became a polaroid on stream. (Snap plugin) |
 | `sound.changed` | sound | `id`, `name`, `muted`, `volumeDb`, `balance`, `monitor` | A sound's mute, volume, balance or monitor (off, on, only) changed. |
+| `sound.ducking` | sound | `on` | Ducking (lower everything else while your mic talks) was turned on or off. |
 | `source.changed` | source | `source`, `sourceId`, `settings` | A source's settings changed. |
 | `sources.changed` | source | `sources`, `added`, `removed`, `renamed` | Sources were added, removed or renamed. |
 | `sprig.state` | sprig | `sprig`, `sprigId`, `state` | A sprig switched Live state. |

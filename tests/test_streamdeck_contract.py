@@ -247,3 +247,16 @@ def test_an_update_key_answers_later_off_the_window_thread():
     done = Future()
     done.set_result(later.job())
     assert later.then(done) == {"available": True, "version": "1.0", "current": "Beta 0.5"}
+
+
+def test_a_ducking_key_reads_and_hears_ducking():
+    api, host = _api()
+    api.changes()  # the first look
+    assert _ok(api, "sounds.list")["ducking"] is False
+    assert _ok(api, "sound.micFirst", on=True) == {"on": True}
+    assert _ok(api, "sounds.list")["ducking"] is True
+    assert ("sound.ducking", {"on": True}) in api.changes()
+    assert not [e for e in api.changes() if e[0] == "sound.ducking"]  # said once
+    from sprigcast.control.native import event_group
+
+    assert event_group("sound.ducking") == "sound"

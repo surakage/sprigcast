@@ -119,6 +119,8 @@ EVENTS: dict[str, dict[str, Any]] = {
     "sprig.state": {"group": "sprig", "about": "A sprig switched Live state.", "fields": ["sprig", "sprigId", "state"]},
     "sound.changed": {"group": "sound", "about": "A sound's mute, volume, balance or monitor (off, on, only) changed.",
                       "fields": ["id", "name", "muted", "volumeDb", "balance", "monitor"]},
+    "sound.ducking": {"group": "sound", "about": "Ducking (lower everything else while your mic talks) was turned "
+                      "on or off.", "fields": ["on"]},
     "filter.changed": {"group": "filter", "about": "A filter was added, switched or changed.",
                        "fields": ["source", "id", "name", "kind", "on", "settings", "added"]},
     "filter.removed": {"group": "filter", "about": "A filter was removed.", "fields": ["source", "id", "name"]},

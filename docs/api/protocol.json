@@ -434,6 +434,14 @@
       ]
     },
     {
+      "name": "sound.ducking",
+      "group": "sound",
+      "about": "Ducking (lower everything else while your mic talks) was turned on or off.",
+      "fields": [
+        "on"
+      ]
+    },
+    {
       "name": "source.changed",
       "group": "source",
       "about": "A source's settings changed.",
@@ -659,6 +667,7 @@
     "sound.monitor",
     "app.optimize",
     "app.checkUpdates",
+    "sound.ducking",
     "filters.shape"
   ],
   "limits": {
@@ -2737,7 +2746,7 @@
     {
       "name": "sounds.list",
       "group": "sound",
-      "about": "Every sound in the mixer with its volume and mute.",
+      "about": "Every sound in the mixer with its volume, mute and monitor, and whether ducking is on.",
       "fields": [],
       "looksOnly": true,
       "oneStep": false

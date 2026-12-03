@@ -142,6 +142,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `sound.monitor` | sound.monitor (off, on, only); sounds.list and sound.changed carry monitor |
 | `app.optimize` | app.optimize opens Optimize without holding the answer; optimize.finished when it closes |
 | `app.checkUpdates` | app.checkUpdates: available, version, current; the update pop-up shows when one is out |
+| `sound.ducking` | sounds.list says ducking (true or false); sound.micFirst answers on; the sound.ducking event {on} when it changes |
 | `filters.shape` | filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements on one canvas |
 | `layout.get` | layout.get: every item's place, crop, bounds, source size and canvas box; flat, overlaps |
 | `source.state` | source.get loaded, state ("capturing 1920x1080", "camera not found, retrying"), size, cameraSize, asleep |
@@ -403,7 +404,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `sound.balance` | Left/right: -1 left, 0 middle, 1 right. | `sound`: name or id, `balance`: -1 to 1 |
-| `sound.micFirst` | Lower everything else while your mic talks (ducking). | `on`: true or false |
+| `sound.micFirst` | Lower everything else while your mic talks (ducking). Answers `on`; `sounds.list` says `ducking` and the `sound.ducking` event says when it changes. | `on`: true or false |
 | `sound.monitor` | Who hears a sound: `off` (the stream only), `on` (the stream and your headphones) or `only` (your headphones, never the stream): Monitor Off / On / Only in SprigCast. `sounds.list` and `sound.changed` say each sound's `monitor`. Desktop audio can only be off. | `sound`: name or id, `mode`: off, on or only |
 | `sound.mute` | Mute or unmute a sound (no muted: toggle). | `sound`: name or id, `muted` (optional): true or false |
 | `sound.volume` | Set a sound's volume in dB, or change it by some dB. | `sound`: name or id, `db` (optional): new volume, -100 to 26, `change` (optional): dB to add (negative to lower) |

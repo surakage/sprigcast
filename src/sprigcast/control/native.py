@@ -100,6 +100,7 @@ FEATURES = (
     "sound.monitor",       # sound.monitor (off, on, only); sounds.list and sound.changed carry monitor
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
+    "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
     "filters.shape",       # filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements
 )
 
@@ -1187,9 +1188,10 @@ class NativeApi:
 
     # Sounds ------------------------------------------------------------------------------------
 
-    @action("sounds.list", "Every sound in the mixer with its volume and mute.")
+    @action("sounds.list", "Every sound in the mixer with its volume, mute and monitor, and whether ducking is on.")
     def sounds_list(self, data):
-        return {"sounds": [self._sound_info(s) for s in self.col.sources if self._has_sound(s)]}
+        return {"sounds": [self._sound_info(s) for s in self.col.sources if self._has_sound(s)],
+                "ducking": bool(self.col.audio.ducking)}
 
     def _set_sound(self, source: SourceConfig, changes: dict[str, Any]):
         before = source.settings
@@ -1249,6 +1251,7 @@ class NativeApi:
     def sound_mic_first(self, data):
         self.col.audio.ducking = _get(data, "on", bool)
         self.host.commit("sound")
+        return {"on": bool(self.col.audio.ducking)}
 
     # Filters -------------------------------------------------------------------------------------
 
@@ -2213,6 +2216,7 @@ class NativeApi:
             "blooms": [(b.id, b.name) for b in self._blooms()],
             "items": items,
             "places": places,
+            "ducking": bool(col.audio.ducking),
             "sounds": {s.id: (bool(s.settings.get("muted", False)), float(s.settings.get("volume_db", 0.0)),
                               float(s.settings.get("balance", 0.0) or 0.0), monitor_word(s.settings.get("monitor")))
                        for s in col.sources if self._has_sound(s)},
@@ -2332,6 +2336,8 @@ class NativeApi:
                     "crop": dict(zip(("left", "top", "right", "bottom"), crop)),
                     "bounds": {"mode": bounds, "width": bounds_size[0], "height": bounds_size[1],
                                "align": bounds_align}}))
+        if "ducking" in last and last["ducking"] != now["ducking"]:
+            out.append(("sound.ducking", {"on": now["ducking"]}))
         for sid, sound in now["sounds"].items():
             old = last["sounds"].get(sid)
             if old is not None and old != sound:
