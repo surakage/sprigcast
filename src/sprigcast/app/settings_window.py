@@ -171,6 +171,12 @@ def window_style() -> str:
     except OSError:  # can't write the pictures
         arrow = ticks = ""
     ink = t.TEXT_BRIGHT if t.mode_in_use == "light" else t.LABEL  # Light: crisp dark words on the cream (user)
+    light = t.mode_in_use == "light"
+    tab_ink, tab_weight = (t.TEXT_BRIGHT, 600) if light else (t.MUTED, 500)  # Light: tab words crisp (user 2026-12-02)
+    # Light: the words in fields and lists are full ink too, and a switched-off one still reads (user 2026-12-02)
+    crisp = (f"#settingsWindow QLineEdit, #settingsWindow QSpinBox, #settingsWindow QComboBox {{ color: {t.TEXT_BRIGHT}; }}"
+             f"#settingsWindow QLineEdit:disabled, #settingsWindow QComboBox:disabled {{ color: {t.LABEL}; }}"
+             if t.mode_in_use == "light" else "")
     return f"""
 #settingsWindow {{ background: {t.BG}; border: none; }}
 #settingsSide {{ background: {t.SECTION}; border: 1px solid {t.SECTION_EDGE}; border-radius: 20px; }}
@@ -191,6 +197,7 @@ def window_style() -> str:
 #settingsWindow QComboBox, #settingsWindow QPlainTextEdit {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE};
     border-radius: 10px; padding: 6px 13px; min-height: 20px; }}
 #settingsWindow QSpinBox, #settingsWindow QDoubleSpinBox {{ padding-right: 24px; }}
+{crisp}
 #settingsWindow QLabel#valueChip {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE}; border-radius: 10px;
     padding: 6px 13px; }}
 #settingsWindow QLineEdit:focus, #settingsWindow QSpinBox:focus, #settingsWindow QDoubleSpinBox:focus,
@@ -202,7 +209,7 @@ def window_style() -> str:
 #settingsWindow QDoubleSpinBox::up-button, #settingsWindow QDoubleSpinBox::down-button {{
     border: none; background: transparent; width: 18px; }}
 #settingsWindow QTabWidget::pane {{ border: none; background: transparent; top: 8px; }}
-#settingsWindow QTabBar::tab {{ background: transparent; color: {t.MUTED}; border: none; border-radius: 15px;
+#settingsWindow QTabBar::tab {{ background: transparent; color: {tab_ink}; font-weight: {tab_weight}; border: none; border-radius: 15px;
     padding: 7px 18px; margin-right: 6px; min-height: 18px; }}
 #settingsWindow QTabBar::tab:hover {{ background: {t.PANEL}; color: {t.TEXT}; }}
 #settingsWindow QTabBar::tab:selected {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; font-weight: 600;

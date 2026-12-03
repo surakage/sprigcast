@@ -92,7 +92,9 @@ def test_global_devices_switched_off_are_not_opened_and_your_own_stay():
 
 def test_track_names_fill_in_blanks():
     col = _collection(track_names=["All", " "])
-    assert [col.audio.track_name(n) for n in range(1, 6)] == ["All", "VOD-safe", "Voice", "Track 4", "Track 5"]
+    assert [col.audio.track_name(n) for n in range(1, 6)] == ["All", "Track 2", "Track 3", "Track 4", "Track 5"]
+    old = _collection(track_names=["Everything", "VOD-safe", "Voice", "Track 4", "Track 5"])  # never renamed
+    assert [old.audio.track_name(n) for n in range(1, 6)] == [f"Track {n}" for n in range(1, 6)]
 
 
 def test_recording_keeps_the_chosen_tracks_with_their_names(tmp_path):
@@ -306,22 +308,24 @@ def test_ducking_picks_under_the_sounds_change_only_what_was_picked():
     QApplication.instance() or QApplication([])
     col = _collection()
     page = AudioPage(col, {})
-    assert page.duck_when.currentData() is False and not page.duck_by.isEnabled()
+    assert not page.duck_on.isChecked() and not page.duck_by.isEnabled()
     assert page.duck_by.value() is None  # -14 dB (set under More…) is none of the three
     page.apply_to(col)
     assert not col.audio.ducking and col.audio.duck_amount_db == -14.0  # nothing picked: nothing changed
-    page.duck_when.setCurrentIndex(1)
+    page.duck_on.setChecked(True)
     assert page.duck_by.isEnabled()
     page.duck_by.buttons[-18.0].click()
+    page.duck_picks["duck_hold_ms"].buttons[800.0].click()  # the fine tuning on the card (user 2026-12-02)
     page.apply_to(col)
-    assert col.audio.ducking and col.audio.duck_amount_db == -18.0
+    assert col.audio.ducking and col.audio.duck_amount_db == -18.0 and col.audio.duck_hold_ms == 800.0
+    assert col.audio.duck_release_ms == 900.0  # untouched: left as it was
 
     def more(_page):  # the Ducking window saves its own changes straight away
         col.audio.ducking, col.audio.duck_amount_db = False, -9.0
 
     page.on_ducking = more
     page.ducking_button.click()
-    assert page.duck_when.currentData() is False and page.duck_by.value() is None  # shown as it now is
+    assert not page.duck_on.isChecked() and page.duck_by.value() is None  # shown as it now is
     page.apply_to(col)
     assert not col.audio.ducking and col.audio.duck_amount_db == -9.0  # and not put back
 
@@ -686,3 +690,23 @@ def test_a_macs_desktop_sound_is_the_whole_mac_and_picked_by_default(monkeypatch
     assert combo.isEnabled() and combo.currentData() == "default"
     assert combo.currentText() == "Mac sound (all apps)"
     assert "follows" in page.device_combos["mic"].currentText()
+
+
+def test_tracks_chips_put_a_sound_on_a_track_and_take_it_off():
+    """Tracks: a chip's × takes the sound off, + puts one on (user 2026-12-02), the same tick as in Sounds."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    page = AudioPage(col, {}, first="Tracks")
+    page.set_on_track("mic", 4, True)
+    assert col.source("mic").name in page.sounds_on_track(4) and page.track_ticks["mic"][3].isChecked()
+    page.set_on_track("mic", 4, False)
+    assert col.source("mic").name not in page.sounds_on_track(4)
+    page.set_on_track("mic", 1, False)
+    page.set_on_track("mic", 2, True)  # VOD-safe needs track 1: it comes back on with it
+    assert page.track_ticks["mic"][0].isChecked() and page.track_ticks["mic"][1].isChecked()
+    page.apply_to(col)
+    assert col.audio.track_name(1) == "Track 1"
