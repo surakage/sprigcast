@@ -59,8 +59,11 @@ def test_live_panel_scene_buttons(app):
     picked = []
     panel = LivePanel(picked.append)
     panel.show_scenes(col)
-    assert set(panel.buttons) == {"h1", "h2", "v1"}  # a list per canvas: v1 (linked to h1) switches both
-    assert panel.buttons["v1"].key == ""  # a linked twin has no number of its own
+    assert set(panel.buttons) == {"h1", "h2"}  # one list (Version 1): v1, linked to h1, has no row of its own
+    assert panel._twins == {"h1": ["v1"]}
+    col.active_scenes.update(horizontal="h1", vertical="v1")
+    panel.show_scenes(col)
+    assert panel.buttons["h1"].badge == "Both" and panel.buttons["h1"].isChecked()  # the tag says where it shows
     panel.set_view("horizontal")
     assert set(panel.buttons) == {"h1", "h2"}  # only the canvas on the stage
     panel.set_view("both")
@@ -410,6 +413,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
     w = MainWindow(col, tmp_path / "scenes.json")
     opened = []
     monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
+    monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
     try:
         w._set_mode("live")
         side = w.live_side
@@ -417,10 +421,10 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         switch = side.place_rows["tt"][3]
         assert side.place_rows["tw"][3].isChecked() and not switch.isChecked()
         switch.click()  # turn TikTok on from Live
-        assert col.outputs[1].enabled and not side.place_rows["tt"][2].text().endswith(">Off</span>")
+        assert col.outputs[1].enabled and side.place_rows["tt"][2].text() != "Off"
         side.place_rows["tw"][3].click()
-        note = side.place_rows["tw"][2].text()  # the shape, then how it's doing
-        assert not col.outputs[0].enabled and note.startswith("Horizontal") and note.endswith(">Off</span>")
+        note = side.place_rows["tw"][2].text()  # off: no words (the switch says it; user 2026-12-02)
+        assert not col.outputs[0].enabled and note == ""
         tile = side.place_rows["tw"][0]  # the platform's little tile: its logo, named for screen readers
         assert tile.pixmap() is not None and not tile.pixmap().isNull() and tile.accessibleName() == "Twitch"
         # Edit opens the list on the first one; only + Add makes a new one.
@@ -442,6 +446,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         # but switched off; saved with its server and key, it stays on.
         answers = iter([False, True, True])
         monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: next(answers))
+        monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
         monkeypatch.setattr(w, "_has_key", lambda ref: False)
         w._edit_destination("new:facebook")
         assert len(col.outputs) == 4 and "facebook" not in [o.service for o in col.outputs]
@@ -459,6 +464,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         monkeypatch.setattr(w, "_new_destination", real_new)
         monkeypatch.setattr(w, "_has_key", real_has_key)
         monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
+        monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
         w._live_destinations()
         # The menu: the five everyday places, Custom RTMP, then Show all… with every other place behind it.
         assert [a.text() for a in side.add_menu.actions() if not a.isSeparator()] == [
@@ -707,7 +713,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         def texts(i):
             menu = w.menuBar().actions()[i].menu()
             menu.aboutToShow.emit()
-            return [a.text() for a in menu.actions() if not a.isSeparator()]
+            return [a.text() for a in menu.actions() if not a.isSeparator() and not a.property("menuGroup")]
 
         # Only what has no other home on screen (each removed item is still reachable elsewhere).
         assert texts(0) == ["Open Recordings Folder", "Repot as MP4…", "Export Settings…", "Import Settings…", "Quit"]
@@ -1136,3 +1142,53 @@ def test_a_tall_canvas_card_has_safe_zones(app, tmp_path, monkeypatch):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_gear_opens_the_place_pop_up_and_saves_or_removes(app, monkeypatch):
+    """V1 (mockup placePop): the gear opens that place's own pop-up: logo, name and ▾, Active, Test only and ×;
+    Connection (and Enhanced Broadcasting) beside Picture; Remove asks once; Save writes the place back."""
+    import keyring
+    from PySide6.QtGui import QGuiApplication
+
+    from sprigcast.app import place_dialog
+    from sprigcast.app.place_dialog import PlaceDialog
+
+    monkeypatch.setattr(place_dialog, "_room", lambda: 1600)  # a 1920-wide screen (offscreen's is 800)
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    monkeypatch.setattr(keyring, "set_password", lambda *a: None)
+    monkeypatch.setattr(keyring, "delete_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PlacePopTest")
+    QSettings().clear()
+    col = _collection()
+    dialog = PlaceDialog(col, "tt")
+    page = dialog.page
+    assert page._current().id == "tt" and page.enabled_label.text() == "Active"
+    assert not page.isVisible() and page.form_widget.parent() is not page  # only the form, in the card
+    dialog.show()
+    QApplication.processEvents()
+    assert page.video_box.isVisible() and page._connection.isVisible()
+    left, right = page._connection.mapTo(dialog, page._connection.rect().topLeft()), page.video_box.mapTo(
+        dialog, page.video_box.rect().topLeft())
+    assert left.y() == right.y() and left.x() < right.x()  # side by side
+    screen = QGuiApplication.primaryScreen().availableGeometry()
+    assert dialog.width() <= 1600 and dialog.height() <= screen.height()
+    # A half-screen window: one column, Picture under Connection, and nothing past the card's edge.
+    monkeypatch.setattr(place_dialog, "_room", lambda: 760)
+    narrow = PlaceDialog(col, "tw")
+    narrow.show()
+    QApplication.processEvents()
+    QApplication.processEvents()
+    top = narrow.page._connection.mapTo(narrow, narrow.page._connection.rect().topLeft())
+    under = narrow.page.video_box.mapTo(narrow, narrow.page.video_box.rect().topLeft())
+    assert under.x() == top.x() and under.y() > top.y() and narrow.width() <= 760
+    narrow.reject()
+    page.enabled.setChecked(True)
+    dialog.save_button.click()
+    assert dialog.result() == dialog.DialogCode.Accepted and col.outputs[1].enabled
+    # Remove: the first click asks, the second takes it away and saves.
+    dialog = PlaceDialog(col, "tt")
+    dialog.page.remove_button.click()
+    assert [o.id for o in col.outputs] == ["tw", "tt"] and dialog.page.remove_button.text() == "Remove?"
+    dialog.page.remove_button.click()
+    assert dialog.removed and [o.id for o in col.outputs] == ["tw"]

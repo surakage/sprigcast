@@ -30,7 +30,7 @@ import sys
 from typing import Any, Callable
 
 from PySide6.QtCore import QFileInfo, QSize, Qt
-from PySide6.QtWidgets import QComboBox, QFileIconProvider, QSizePolicy, QWidget
+from PySide6.QtWidgets import QComboBox, QFileIconProvider, QHBoxLayout, QSizePolicy, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, field_label
@@ -63,19 +63,30 @@ class DisplayCaptureDialog(CardDialog):
     def __init__(self, settings: dict[str, Any], monitors: list, parent: QWidget | None = None, grab=None):
         """grab: the Preview card's pictures (app/source_preview.py DraftGrab), None for no preview."""
         super().__init__("Screen capture", parent, width=480)
+        self.add_close()  # (V1 mockup 46) the red ×
+        from sprigcast.app.icons import icon
         from sprigcast.app.live_stage import Switch
+        from sprigcast.app.pick_rows import ComboRows
 
         self.monitors = list(monitors)
         pick = self.section(tt("Screen"))
         self.screen = _combo(QComboBox())
         current = int(settings.get("monitor", 1))
+        screen_icon = icon("monitor", theme.TEXT, 16)
+        sizes: dict[int, str] = {}
         for m in self.monitors:
-            self.screen.addItem(tr(m.label), m.index)
+            self.screen.addItem(screen_icon, tr(m.label), m.index)
+            sizes[m.index] = f"{m.width}×{m.height}"
         if current not in [m.index for m in self.monitors]:
-            self.screen.addItem(tr("Monitor {current}", current=current), current)  # unplugged right now: keep it
+            self.screen.addItem(screen_icon, tr("Monitor {current}", current=current), current)  # unplugged now: kept
+            sizes[current] = tr("Not plugged in")
         self.screen.setCurrentIndex(max(0, self.screen.findData(current)))
         self.screen.setAccessibleName(tr("Screen"))
         pick.addWidget(self.screen)
+        # (mockup 46) each screen as a tile, two side by side: its number, and its size under it
+        self.screen_tiles = ComboRows(self.screen, lambda i: (tr("Monitor {current}", current=self.screen.itemData(i)),
+                                                              sizes.get(self.screen.itemData(i), "")), columns=2)
+        pick.addWidget(self.screen_tiles)
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", True)))
         self.cursor.setAccessibleName(tr("Mouse pointer"))
@@ -127,7 +138,10 @@ class WindowCaptureDialog(CardDialog):
                  list_windows: Callable[[], list] | None = None, list_own: Callable[[], list] | None = None,
                  grab=None):
         super().__init__("Window capture", parent, width=480)
+        self.add_close()  # (V1 mockup 46) the red ×
         from sprigcast.app.live_stage import Switch
+        from sprigcast.app.pick_rows import ComboRows, ComboSegments
+        from sprigcast.app.window_list import APP_ROLE, DETAIL_ROLE, label
 
         self._list_windows = list_windows
         self._list_own = list_own
@@ -141,14 +155,26 @@ class WindowCaptureDialog(CardDialog):
         if self.show_own.isChecked() and list_own is not None:
             windows = list_own()  # SprigCast's own windows too
         self._fill(list(windows), (str(settings.get("title", "")), str(settings.get("process", ""))))
+        # (mockup 46) the windows as rows under Find a window, the app and its title, the program under them;
+        # clicking into Find reads the open windows again, as opening the drop-down did
+        box = self.window
+        self.window_rows = ComboRows(
+            box, lambda i: (label(box.itemData(i, APP_ROLE) or "", box.itemData(i, DETAIL_ROLE) or ""),
+                            str((box.itemData(i) or ("", ""))[1])),
+            find="Find a window", visible=3, on_look=self._reload)
+        pick.addWidget(self.window_rows)
 
-        pick.addWidget(field_label(tr("Find it again")))
         self.match = _combo(QComboBox())
-        for label, key in MATCHES:
-            self.match.addItem(tr(label), key)
+        for name, key in MATCHES:
+            self.match.addItem(tr(name), key)
         self.match.setCurrentIndex(max(0, self.match.findData(str(settings.get("match", "app")))))
         self.match.setAccessibleName(tr("Find it again"))
         pick.addWidget(self.match)
+        again = QHBoxLayout()  # (mockup 46) Find it again: Exact Title | Same App on its row
+        again.addWidget(field_label(tr("Find it again")))
+        again.addStretch(1)
+        again.addWidget(ComboSegments(self.match))
+        pick.addLayout(again)
 
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", True)))

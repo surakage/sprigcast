@@ -1,6 +1,6 @@
 """Screens and windows on a Mac, for Display Capture and Window Capture, through ScreenCaptureKit.
 
-SprigCast's small helper (packaging/unix/mac_screen.m, Contents/MacOS/SprigCastScreen in the app) lists what can be
+SprigCast's small helper (packaging/unix/mac_screen.m, Contents/Helpers/SprigCastScreen.app in the app) lists what can be
 captured and captures one screen or one window. Its pictures go into a shared file it makes (three slots of 32-bit
 BGRA), so a 1080p60 screen never crosses a pipe; its stdout says which slot holds each new picture. The helper
 stops when its stdin closes, so it never outlives SprigCast.
@@ -46,7 +46,7 @@ def here() -> bool:
 
 
 def helper_path() -> Path | None:
-    """The helper inside SprigCast.app (Contents/MacOS, next to the launcher), or ENV's."""
+    """The helper inside SprigCast.app (Contents/Helpers/SprigCastScreen.app), or ENV's."""
     given = os.environ.get(ENV)
     if given:
         return Path(given) if Path(given).exists() else None
@@ -54,8 +54,11 @@ def helper_path() -> Path | None:
         contents = Path(sys.executable).resolve().parents[3]  # Contents/Resources/python/bin/python3.12
     except IndexError:
         return None
-    found = contents / "MacOS" / HELPER
-    return found if found.exists() else None
+    # Its own background-only app in Contents/Helpers (no Dock icon, row 196); builds before 34 had it in MacOS.
+    for found in (contents / "Helpers" / f"{HELPER}.app" / "Contents" / "MacOS" / HELPER, contents / "MacOS" / HELPER):
+        if found.exists():
+            return found
+    return None
 
 
 def supported() -> bool:
@@ -116,17 +119,19 @@ def warm() -> None:
     _refresh_later(False)
 
 
-def listing(include_own: bool = False, fresh: bool = False) -> dict:
+def listing(include_own: bool = False, fresh: bool = False, windows: bool = False) -> dict:
     """{"displays": [...], "windows": [...]} from the helper, kept LIST_TTL_S. Empty lists when it can't list.
 
     On the UI thread a held listing comes back at once, however old, and a new one is made on a worker: the
-    helper's listing held the Display capture card 0.5-1.1 s on the Mac (build 32, row 189)."""
+    helper's listing held the Display capture card 0.5-1.1 s on the Mac (build 32, row 189). windows: the caller
+    needs the windows, so a held listing without any isn't reused (Window capture said "no windows" on the Mac
+    from one, build 34, row 210)."""
     helper = helper_path()
     if helper is None:
         return {"displays": [], "windows": []}
     if not fresh and _on_ui_thread():
         kept = _listed.get(include_own)
-        if kept is not None and kept[1].get("displays"):
+        if kept is not None and kept[1].get("displays") and (kept[1].get("windows") or not windows):
             if time.monotonic() - kept[0] >= LIST_TTL_S:
                 _refresh_later(include_own)
             return kept[1]
@@ -147,6 +152,9 @@ def listing(include_own: bool = False, fresh: bool = False) -> dict:
                           f"listing failed ({done.returncode}): {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             _say_once(f"listing failed: {exc}")
+        if not got["windows"]:  # what was looked for and found, so a picker that says "none" can be traced
+            _say_once(f"the helper listed {len(got['displays'])} screen(s) and no windows "
+                      f"({'with' if include_own else 'without'} SprigCast's own; screen recording allowed: {_allowed()})")
         _listed[include_own] = (time.monotonic(), got)
         return got
 
@@ -163,7 +171,7 @@ def list_windows(include_own: bool = False) -> list[WindowInfo]:
     """Windows on screen with a title; process is the app's bundle id (stays the same when its title changes)."""
     return [WindowInfo(hwnd=int(w["id"]), title=str(w.get("title") or ""), process=str(w.get("bundle") or w.get("app") or ""),
                        app=str(w.get("app") or ""), pid=int(w.get("pid") or 0))
-            for w in listing(include_own)["windows"]]
+            for w in listing(include_own, windows=True)["windows"]]
 
 
 def display_id(index: int) -> int | None:
@@ -203,8 +211,15 @@ class Capture:
     def _read(self) -> None:
         try:
             for raw in self.proc.stdout:
-                parts = raw.decode("utf-8", "replace").split()
-                if len(parts) == 4 and parts[0] == "shm":
+                line = raw.decode("utf-8", "replace")
+                parts = line.split()
+                if parts[:1] == ["hello"] and len(parts) >= 4:  # row 196: who owns a Dock icon, if one shows
+                    said = line.split(None, 4)
+                    policy = {"0": "regular", "1": "accessory", "2": "prohibited"}.get(said[2], said[2])
+                    log.info("Mac screens: helper started, pid %s, activation policy %s, LSUIElement %s, in %s",
+                             said[1], policy, "yes" if said[3] == "1" else "no",
+                             said[4].strip().rsplit("/", 1)[-1] if len(said) > 4 else "?")
+                elif len(parts) == 4 and parts[0] == "shm":
                     path, self._slot_bytes = parts[1], int(parts[2])
                     with open(path, "r+b") as f:
                         self._map = mmap.mmap(f.fileno(), self._slot_bytes * int(parts[3]))

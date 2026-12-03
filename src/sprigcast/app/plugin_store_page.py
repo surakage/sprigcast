@@ -64,6 +64,9 @@ PAGE_STYLE = (
     + f'QPushButton#storePill[primary="true"]:enabled {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT};'
     " font-weight: 600; }"
     f'QPushButton#storePill[primary="true"]:enabled:hover {{ background: {theme.ACCENT_HOVER}; }}'
+    # (user 2026-12-02: Remove buttons are red)
+    + theme.REMOVE_PILL.replace("border-radius: 15px; padding: 5px 16px;", "")
+    .replace("QPushButton", 'QPushButton#storePill[remove="true"]')
 )
 
 
@@ -140,7 +143,8 @@ class StoreRow(QFrame):
         """known: (the installed version,) when it has just been read elsewhere (off the window's thread)."""
         version = known[0] if known else self.installed
         self.button.setText((tr("Remove") if version is not None else tr("Add")))
-        _restyle(self.button, "primary", version is None)  # Add stands out, Remove doesn't
+        _restyle(self.button, "primary", version is None)  # Add stands out
+        _restyle(self.button, "remove", version is not None)  # Remove is red
         self.button.setEnabled(self.page.plugins_dir is not None)
         self.update_button.setVisible(version is not None and version < self.plugin.version
                                       and self.plugin.id not in plugin_store.waiting)

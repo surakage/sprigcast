@@ -33,16 +33,18 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.app.card import FIELD_STYLE, CardDialog
+from sprigcast.app.card import FIELD_STYLE, CardDialog, combo, field_label
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
 from sprigcast.sources.browser import DEFAULT_CSS, DEFAULTS, STANDARD_FPS, page_fps
 from sprigcast.core.lang import tr, tt
 
 SPIN_STYLE = (
-    f"QSpinBox {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 15px;"
-    f" padding: 5px 10px; color: {theme.TEXT}; }} QSpinBox:focus {{ border-color: {theme.ACCENT}; }}"
-    "QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }"
+    # (user 2026-12-03) the number big and in the middle of its box: no room kept for the hidden arrows
+    f"QSpinBox {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
+    f" padding: 6px 4px; color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 700; }}"
+    f"QSpinBox:focus {{ border-color: {theme.ACCENT}; }}"
+    "QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: margin; width: 0px; height: 0px; border: none; }"
 )
 CHIP = theme.button_style(15, "7px 14px")
 
@@ -72,33 +74,69 @@ class WebPageDialog(CardDialog):
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None,
                  on_reload: Callable[[], None] | None = None, primary: str = "Save",
                  on_interact: Callable[[QWidget], Any] | None = None):
-        super().__init__(title, parent, width=560)
+        super().__init__(title, parent, width=460)
+        from sprigcast.app import icons
+        from sprigcast.app.by_bloom import title_icon
+        from sprigcast.app.card import section_title
+        from sprigcast.app.segmented import room_for_bold, segmented_style
+
+        self.add_close(*title_icon("browser"))
         s = {**DEFAULTS, **settings}
         self.switches: dict[str, Switch] = {}
 
-        # Where the page comes from: a link, or an .html file on this PC.
-        where, box = _section(tt("Page"))
-        tabs = QHBoxLayout()
-        tabs.setSpacing(6)
+        # (V1 mockup 48) Source: Interact and Reload as round icons by the title, Link | File on This PC as one pill.
+        where, box = _section()
+        top = QHBoxLayout()
+        top.setSpacing(6)
+        top.addWidget(section_title(tt("Source")))
+        top.addStretch(1)
+
+        def round_button(icon: str, tip: str) -> QPushButton:
+            from PySide6.QtCore import QSize
+
+            button = QPushButton()
+            button.setIcon(icons.icon(icon, theme.TEXT_BRIGHT, 16))
+            button.setIconSize(QSize(16, 16))
+            button.setFixedSize(30, 30)
+            button.setToolTip(tt(tip))
+            button.setAccessibleName(tt(tip))
+            button.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE};"
+                                 " border-radius: 15px; }"
+                                 f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; border-color: {theme.ACCENT}; }}")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setAutoDefault(False)
+            top.addWidget(button)
+            return button
+
+        self._interact_window: Any = None
+        if on_interact is not None:  # the page itself, to sign in, close a banner or press a button
+            interact = round_button("hand", "Interact")
+            interact.setToolTip(tr("Interact: open the page to click, type and scroll in it"))
+            interact.clicked.connect(lambda: self._interact(on_interact))
+            self.interact_button = interact
+        if on_reload is not None:  # load the page again now, like pressing F5
+            reload = round_button("reload", "Reload page")
+            reload.setToolTip(tr("Reload page: load it again now, like pressing F5"))
+            reload.clicked.connect(on_reload)
+            self.reload_button = reload
+        box.addLayout(top)
+        pill = QFrame()
+        pill.setObjectName("segmented")
+        pill.setStyleSheet(segmented_style())
+        tabs = QHBoxLayout(pill)
+        tabs.setContentsMargins(3, 3, 3, 3)
+        tabs.setSpacing(2)
         self.link_tab, self.file_tab = QPushButton(tt("Link")), QPushButton(tt("File on this PC"))
         for tab in (self.link_tab, self.file_tab):
             tab.setCheckable(True)
             tab.setAutoExclusive(True)
-            tab.setStyleSheet(CHIP)
+            tab.setAutoDefault(False)
             tab.setCursor(Qt.CursorShape.PointingHandCursor)
-            tabs.addWidget(tab)
-        tabs.addStretch(1)
-        self._interact_window: Any = None
-        if on_interact is not None:  # the page itself, to sign in, close a banner or press a button
-            interact = QPushButton(tt("Interact"))
-            interact.setStyleSheet(CHIP)
-            interact.setCursor(Qt.CursorShape.PointingHandCursor)
-            interact.setToolTip(tr("Open the page to click, type and scroll in it"))
-            interact.clicked.connect(lambda: self._interact(on_interact))
-            self.interact_button = interact
-            tabs.addWidget(interact)
-        box.addLayout(tabs)
+            room_for_bold(tab)
+            tabs.addWidget(tab, 1)
+        box.addWidget(pill)
         self.url = self.line_edit("Paste the page's link, like an alert box or chat widget")
+        self.url.addAction(icons.icon("globe", theme.LABEL, 14), self.url.ActionPosition.LeadingPosition)
         url = str(s.get("url", "") or "")
         self.url.setText("" if url in ("https://", "http://") else url)
         box.addWidget(self.url)
@@ -106,7 +144,7 @@ class WebPageDialog(CardDialog):
         self.file = self.line_edit("Pick an .html file")
         self.file.setText(str(s.get("file", "") or ""))
         browse = QPushButton(tt("Choose…"))
-        browse.setStyleSheet(CHIP)
+        browse.setStyleSheet(theme.button_style(12, "6px 12px"))
         browse.setCursor(Qt.CursorShape.PointingHandCursor)
         browse.clicked.connect(self._pick_file)
         file_row.addWidget(self.file, 1)
@@ -120,21 +158,21 @@ class WebPageDialog(CardDialog):
         self._show_where()
         self.body.addWidget(where)
 
-        # Size and frame rate, side by side.
-        look, box = _section(tt("Picture"))
+        # Size and frame rate, side by side (V1 mockup 48: Display, the rate as one drop-down).
+        look, box = _section(tt("Display"))
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(8)
-        grid.addWidget(_title("Size"), 0, 0)
+        grid.setVerticalSpacing(6)
+        grid.addWidget(field_label("Size"), 0, 0)
         self.width_box, self.height_box = self._spin(int(s["width"]), 1, 7680), self._spin(int(s["height"]), 1, 7680)
         size = QHBoxLayout()
-        size.setSpacing(6)
+        size.setSpacing(10)
         size.addWidget(self.width_box)
         size.addWidget(_muted("×"))
         size.addWidget(self.height_box)
         size.addStretch(1)
         grid.addLayout(size, 1, 0)
-        grid.addWidget(_title("Frame rate"), 0, 1)
+        grid.addWidget(field_label("Frame rate"), 0, 1)
         rate = QHBoxLayout()
         rate.setSpacing(8)
         fps = page_fps(settings)  # the page's own settings: an older page at 60 counts as custom
@@ -144,17 +182,38 @@ class WebPageDialog(CardDialog):
         self.fps_note = _muted(f"Standard ({STANDARD_FPS})")
         rate.addWidget(self.fps_note)
         rate.addWidget(self.fps_box)
+        # The switch and number stay as what's saved; the drop-down sets them: the standard rate, or your own.
+        for widget in (self.custom_fps, self.fps_note, self.fps_box):
+            widget.hide()
+        self.rate = combo(6)
+        own = self.fps_box.value() if self.custom_fps.isChecked() else None
+        for value in sorted({15, 24, 48, 60, *([own] if own else [])}):
+            if value < STANDARD_FPS:
+                self.rate.addItem(str(value), value)
+        self.rate.addItem(str(STANDARD_FPS), None)  # the standard rate: lighter, and right for most alerts
+        for value in sorted({48, 60, *([own] if own and own > STANDARD_FPS else [])}):
+            self.rate.addItem(str(value), value)
+        self.rate.setCurrentIndex(max(0, self.rate.findData(own)))
+        self.rate.setToolTip(tr("Most alerts and widgets look right at the standard rate ({value}), and it's lighter. "
+                                "Pick more for smooth animations.", value=STANDARD_FPS))
+        self.rate.setAccessibleName(tr("Frame rate"))
+        self.rate.currentIndexChanged.connect(self._pick_rate)
+        font = self.rate.font()
+        font.setPixelSize(15)
+        self.rate.setFont(font)
+        from sprigcast.app.card import snug_combo
+
+        snug_combo(self.rate, 64)  # (user 2026-12-03 "still too wide") as wide as its longest rate, no wider
+        rate.addWidget(self.rate)
         rate.addStretch(1)
         grid.addLayout(rate, 1, 1)
+        grid.setColumnStretch(1, 1)
         self.custom_fps.toggled.connect(self._show_fps)
-        self._show_fps()
         box.addLayout(grid)
-        box.addWidget(_muted("Most alerts and widgets look right at the standard rate, and it's lighter. "
-                             "Turn on your own rate for smooth animations."))
         self.body.addWidget(look)
 
         # Its sound, and how it rests.
-        how, box = _section(tt("Sound and sleep"))
+        how, box = _section(tt("Behavior"))
         self._switch_row(box, "audio_to_mixer", bool(s["audio_to_mixer"]), "Sound in SprigCast",
                          "Its own strip under the canvas. Off: your speakers only.")
         self._switch_row(box, "mute", bool(s["mute"]), "Silent", "No sound from this page at all.")
@@ -165,29 +224,27 @@ class WebPageDialog(CardDialog):
         self.body.addWidget(how)
 
         # Custom CSS, folded away until you want it.
+        # (mockup 48) its own card, the title and a chevron that opens it
+        css_card, css_box = _section()
         self.css_toggle = QPushButton()
-        self.css_toggle.setStyleSheet(theme.LINK_STYLE + "QPushButton { text-align: left; }")
+        self.css_toggle.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT_BRIGHT};"
+                                      f" font-size: {theme.SECTION_TITLE_PX}px; font-weight: 800; text-align: left;"
+                                      " padding: 0px; }")
         self.css_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.css_toggle.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the chevron at the far right
         self.css_toggle.clicked.connect(lambda: self._show_css(not self.css.isVisible()))
         self.css = QPlainTextEdit(str(s.get("css", DEFAULT_CSS)))
         self.css.setFixedHeight(96)
         self.css.setStyleSheet(f"QPlainTextEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG};"
                                f" border-radius: 14px; padding: 8px; color: {theme.TEXT};"
                                f" {theme.MONO_CSS} }}")
-        self.body.addWidget(self.css_toggle)
-        self.body.addWidget(self.css)
+        css_box.addWidget(self.css_toggle)
+        css_box.addWidget(self.css)
+        self.body.addWidget(css_card)
         self._show_css(self.css.toPlainText().strip() not in ("", DEFAULT_CSS))
 
         yes = self.add_buttons(tr(primary))
         self.yes = yes
-        if on_reload is not None:  # a Reload button, bottom left beside Cancel
-            reload = QPushButton(tt("Reload page"))
-            reload.setStyleSheet(CHIP)
-            reload.setCursor(Qt.CursorShape.PointingHandCursor)
-            reload.setToolTip(tr("Load the page again now, like pressing F5"))
-            reload.clicked.connect(on_reload)
-            self.reload_button = reload
-            self.body.itemAt(self.body.count() - 1).layout().insertWidget(0, reload)
 
     # Pieces -----------------------------------------------------------------------
 
@@ -196,7 +253,7 @@ class WebPageDialog(CardDialog):
         box.setRange(low, high)
         box.setValue(value)
         box.setStyleSheet(SPIN_STYLE)
-        box.setMinimumWidth(78)
+        box.setFixedSize(84, 36)
         box.setAlignment(Qt.AlignmentFlag.AlignCenter)
         return box
 
@@ -208,15 +265,16 @@ class WebPageDialog(CardDialog):
         return switch
 
     def _switch_row(self, box: QVBoxLayout, key: str, on: bool, title: str, note: str) -> None:
+        """(mockup 48) the name left, the switch right; what it does on hover."""
         row = QHBoxLayout()
         row.setSpacing(12)
         switch = self._switch(key, on)
-        row.addWidget(switch, 0, Qt.AlignmentFlag.AlignTop)
-        words = QVBoxLayout()
-        words.setSpacing(2)
-        words.addWidget(_title(title))
-        words.addWidget(_muted(note))
-        row.addLayout(words, 1)
+        name = _title(tt(title))
+        for widget in (name, switch):
+            widget.setToolTip(tr(note))
+        switch.setAccessibleName(tr(title))
+        row.addWidget(name, 1)
+        row.addWidget(switch)
         box.addLayout(row)
 
     def _interact(self, on_interact: Callable[[QWidget], Any]) -> None:
@@ -238,13 +296,30 @@ class WebPageDialog(CardDialog):
         self.file_box.setVisible(not link)
 
     def _show_fps(self) -> None:
-        custom = self.custom_fps.isChecked()
-        self.fps_box.setVisible(custom)
-        self.fps_note.setVisible(not custom)
+        """The switch turned by hand (or a test): the drop-down follows."""
+        want = self.fps_box.value() if self.custom_fps.isChecked() else None
+        at = self.rate.findData(want)
+        if at < 0:
+            self.rate.addItem(str(want), want)
+            at = self.rate.count() - 1
+        self.rate.blockSignals(True)
+        self.rate.setCurrentIndex(at)
+        self.rate.blockSignals(False)
+
+    def _pick_rate(self, _index: int) -> None:
+        value = self.rate.currentData()
+        self.custom_fps.blockSignals(True)
+        self.custom_fps.setChecked(value is not None)
+        self.custom_fps.blockSignals(False)
+        if value is not None:
+            self.fps_box.setValue(int(value))
 
     def _show_css(self, shown: bool) -> None:
         self.css.setVisible(shown)
-        self.css_toggle.setText(("▾  " if shown else "▸  ") + "Custom CSS")
+        from sprigcast.app import icons
+
+        self.css_toggle.setText(tt("Custom CSS"))
+        self.css_toggle.setIcon(icons.icon("chevron-up" if shown else "chevron-down", theme.TEXT_BRIGHT, 16))
 
     def _pick_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("Choose a page"), self.file.text(), tr("Web page (*.html *.htm)"))

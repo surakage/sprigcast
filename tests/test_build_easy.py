@@ -128,17 +128,16 @@ def test_build_tabs_sound_sections_add_undo(tmp_path, monkeypatch):
         assert w.scene_tree.topLevelItemCount() == 2
         w.canvas_tabs.setCurrentIndex(0)
         assert list(w.sound_strips.strips) == ["mic"]
-        # Adding the same mic again doesn't double it; it opens its controls instead.
+        # Adding the same mic again doesn't double it; it picks its strip instead. Its settings are a pop-up
+        # now (mockup 41): the inspector keeps the leaf.
         w._add_audio("audio_input", "default")
         assert [c.kind for c in col.sources].count("audio_input") == 1
-        assert w.build_stage.right_stack.currentIndex() == 1 and w.build_tune.sound_id == "mic"
-        w.build_tune.mute.click()
-        assert col.source("mic").settings["muted"] is True
+        assert w.selected_sound_id == "mic" and w.build_stage.right_stack.currentIndex() == 0
         w._close_build_sound()
-        assert w.build_stage.right_stack.currentIndex() == 0
-        # The inspector is one page, Transform, with no tabs (Look, Shapes and Device went, user 2026-11-20).
-        assert w.inspector_tabs.names == ("Transform",) and not w.inspector_tabs.buttons["Transform"].isVisibleTo(w)
-        assert not {"Look", "Shapes", "Device"} & set(w.prop_section_toggles)
+        assert w.selected_sound_id is None
+        # (V1 mockups 10-12) Place | Crop | Look; Shapes went (user 2026-11-20).
+        assert w.inspector_tabs.names == ("Place", "Crop", "Look")
+        assert {"Place", "Bounds", "Crop", "Look", "Device"} == set(w.prop_section_toggles)
         # + Add lists real devices (here: none found, so it says so).
         monkeypatch.setattr(mw, "list_cameras", lambda: [])
         w._fill_add_source_menu()
@@ -247,5 +246,28 @@ def test_the_canvas_tabs_and_an_open_sprig_show_the_same_canvas(tmp_path, monkey
         QApplication.processEvents()
         assert w.build_canvas == "horizontal" and w.canvas_tabs.currentIndex() == 0
         assert w.selected_scene_id == "p1" and w.center.currentIndex() == 1
+    finally:
+        w.close()
+
+
+def test_also_in_vertical_puts_the_leaf_in_the_linked_bloom_and_takes_it_out(tmp_path, monkeypatch):
+    """V1 mockup 10: Also in Vertical beside the leaf's name. The linked vertical bloom gets the same leaf, scaled
+    to its shape; Only Here takes it out again."""
+    col, w = _window(tmp_path, monkeypatch, "also-in")
+    try:
+        w._set_mode("build")
+        w.selected_scene_id = "h1"
+        w._refresh_sources()
+        w.source_list.setCurrentRow(0)
+        item = w._item()
+        item.x, item.y, item.scale = 960.0, 540.0, 1.0
+        w._refresh_properties()
+        assert not w.prop_also.isHidden() and w.prop_also.text() == "Only Here"
+        w._set_also(True)
+        copy = next(i for i in col.scene("v1").items if i.source == "bg")
+        assert (round(copy.x), round(copy.y), round(copy.scale, 4)) == (540, 960, round(1080 / 1920, 4))
+        assert w.prop_also.text() == "Also in Vertical"
+        w._set_also(False)
+        assert not any(i.source == "bg" for i in col.scene("v1").items) and w.prop_also.text() == "Only Here"
     finally:
         w.close()

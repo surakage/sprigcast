@@ -433,7 +433,8 @@ class EncoderSettings(BaseModel):
 # Sound tracks 1-5 a recording can keep, by the mixer track each one is (audio/mixer.py):
 # 1 everything, 2 everything except sounds kept out of VODs (music), 3 voice, 4 and 5 your own picks.
 AUDIO_TRACKS = ("recording", "vod", "voice", "track4", "track5")
-TRACK_NAMES = ("Everything", "VOD-safe", "Voice", "Track 4", "Track 5")
+TRACK_NAMES = ("Track 1", "Track 2", "Track 3", "Track 4", "Track 5")  # plain to start; renamed by you (user 2026-12-02)
+OLD_TRACK_NAMES = ("Everything", "VOD-safe", "Voice")  # the names tracks 1-3 started with before: read as unnamed
 AUDIO_DEVICE_KINDS = ("audio_input", "audio_output")
 
 
@@ -550,7 +551,10 @@ class AudioSettings(BaseModel):
 
     def track_name(self, number: int) -> str:
         names = [*self.track_names, *TRACK_NAMES[len(self.track_names):]]
-        return names[number - 1].strip() or TRACK_NAMES[number - 1]
+        name = names[number - 1].strip()
+        if number <= len(OLD_TRACK_NAMES) and name == OLD_TRACK_NAMES[number - 1]:
+            return TRACK_NAMES[number - 1]  # never renamed: the plain name it starts with now
+        return name or TRACK_NAMES[number - 1]
 
 
 TRANSITION_KINDS = ("cut", "fade", "move", "slide", "swipe", "wipe", "leaf", "bloom", "stinger")

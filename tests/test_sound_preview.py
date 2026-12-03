@@ -72,6 +72,29 @@ def test_preview_runs_the_draft_filters_not_the_real_ones():
     assert sid not in peek.WATCHERS
 
 
+def test_each_filter_knows_how_loud_the_sound_reaches_it():
+    """User 2026-12-03 ("make sure it is accurate"): the curve's dot for a filter lower in the list sits where
+    the sound reaches that filter, after the ones above it, not where it comes in."""
+    from sprigcast.app.filters_dialog import curve_out
+
+    sid = "preview-test-into"
+    preview = Preview(sid, [Filter(id="g", kind="gain", name="Gain", settings={"db": -12}),
+                            Filter(id="c", kind="compressor", name="Compressor", settings={})], threaded=False)
+    preview.start()
+    try:
+        peek.hand(peek.WATCHERS[sid], _tone())
+        preview.work()
+        come_in = 20 * np.log10(0.5)
+        assert preview.level_into("g") == pytest.approx(come_in, abs=0.1)
+        assert preview.level_into("c") == pytest.approx(come_in - 12, abs=0.1)
+        assert preview.level_into("gone") == preview.snapshot()[2][0]  # not in the chain: as it comes in
+    finally:
+        preview.stop()
+    # the drawn curves are the engine's: a compressor above its threshold, an expander's 60 dB floor
+    assert curve_out("compressor", {"threshold_db": -18, "ratio": 4, "output_db": 2}, -6) == pytest.approx(-13)
+    assert curve_out("expander", {"threshold_db": -40, "ratio": 20}, -50) == pytest.approx(-110)
+
+
 def test_the_mixer_hands_the_sound_before_its_filters_and_keeps_its_own():
     # Its own sound id, as above: another test's mixer still running with a "mic" would hand blocks here too.
     class Mic:

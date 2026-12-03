@@ -38,7 +38,7 @@ MODES = ("live", "build")
 WHERE = {"live": "Live: right column", "build": "Build: left rail"}
 
 TAB_STYLE = (
-    f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: none; border-radius: 12px;"
+    f"QPushButton {{ background: transparent; color: {theme.SEG_TEXT}; border: none; border-radius: 12px;"
     f" padding: 5px 12px; font-weight: 600; }}"
     f"QPushButton:hover {{ color: {theme.TEXT}; background: {theme.RAISED}; }}"
     f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
@@ -113,7 +113,7 @@ class PanelCard(QFrame):
         top.addWidget(pill, 1)
         self.pop = QPushButton("↗")
         self.pop.setToolTip(tr("Pop out to its own window"))
-        self.pop.setStyleSheet(theme.button_style(15, "0px", extra="font-size: 14px; min-height: 28px; max-height: 28px;"))
+        self.pop.setStyleSheet(theme.disc_style(30, extra="font-size: 14px;"))
         self.pop.setFixedSize(30, 30)  # round, the same size as the × beside it
         self.pop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_button = theme.make_cross(QPushButton(), 30)

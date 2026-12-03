@@ -3,9 +3,9 @@
 Add Countdown (+ → Plugins → Countdown): it gets a sprig of its own with the card in the top left corner of
 your bloom, in every shape. Move or resize it like anything else.
 
-It counts down Minutes, or to a time of day (Until, e.g. "8:30 PM" or "20:30"). With Restart when shown on
-(the default) it starts over each time it comes on screen, so a "Starting soon" bloom always shows the whole
-countdown. A vine along the bottom of the card shrinks as the time runs out (a countdown of Minutes).
+It counts down a Time (hours, minutes and seconds: 5 minutes is 00:05:00). With Restart when shown on (the
+default) it starts over each time it comes on screen, so a "Starting soon" bloom always shows the whole
+countdown. A vine along the bottom of the card shrinks as the time runs out.
 
 Start, pause, reset and add time with hotkeys (Tools → Hotkeys → Plugins), a right-click on it, the Stream Deck
 (Run action) or from an app:
@@ -19,7 +19,7 @@ With more than one Countdown, those (and the hotkeys) are for the ones on air no
 air; "source": "name" picks one. Each answer says which: "source" (the one the numbers are about) and "sources".
 Apps hear "countdown.changed" after each of those, and "countdown.done" when it reaches 0 on screen.
 
-Settings: Minutes, Until, Label (small words above the time), Done text (shown when it ends), Restart when shown,
+Settings: Time (kept as "seconds"), Label (small words above the time), Done text (shown when it ends), Restart when shown,
 Vine, Hide when stopped, Text colour and Card colour (a colour ending in 00 is see-through).
 
 It's light: off screen it does nothing at all, and on screen the card is drawn again only when the time on it
@@ -35,22 +35,21 @@ from __future__ import annotations
 import logging
 import math
 import time
-from datetime import datetime
 from typing import Any
 
 import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
 from sprigcast.core import cards, painted
-from sprigcast.core.cards import clock_text, until_time
+from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 4, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 5, "adds": "Source",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "The Done text is never cut off, and hotkeys and apps work on the countdown that's on air."}
+          "new": "One Time in hours, minutes and seconds (5 minutes is 00:05:00); Until is gone."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -60,6 +59,7 @@ KINDS = (KIND, OLD_KIND)
 H = cards.H
 W = 396  # how wide the card starts (its box follows the length: card_width)
 MOST_MINUTES = 24 * 60
+MOST_SECONDS = MOST_MINUTES * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
 
 
@@ -74,13 +74,18 @@ def _float(settings: dict[str, Any], key: str, default: float = 0.0) -> float:
     return value if math.isfinite(value) else default
 
 
+def seconds_of(settings: dict[str, Any]) -> float:
+    """The countdown's Time in seconds (user 2026-12-02: one H:M:S time, 5 minutes is 00:05:00). A countdown saved
+    before kept "minutes": that, in seconds, until the pop-up saves "seconds"."""
+    if settings.get("seconds") is not None:
+        value = _float(settings, "seconds", 300.0)
+    else:
+        value = _float(settings, "minutes", 5.0) * 60
+    return max(0.0, min(MOST_SECONDS, value))
+
+
 def minutes_of(settings: dict[str, Any]) -> float:
-    return max(0.0, min(MOST_MINUTES, _float(settings, "minutes", 5.0)))
-
-
-def to_a_time(settings: dict[str, Any]) -> bool:
-    """Counting to a time of day (Until set): it runs by itself, so start and pause don't apply."""
-    return bool(str(settings.get("until", "") or "").strip())
+    return seconds_of(settings) / 60
 
 
 def running(settings: dict[str, Any]) -> bool:
@@ -94,31 +99,19 @@ def counted(settings: dict[str, Any], now: float) -> float:
 
 
 def length(settings: dict[str, Any]) -> float:
-    """The whole countdown in seconds (Minutes, and time added or taken off)."""
-    return max(0.0, minutes_of(settings) * 60 - min(0.0, _float(settings, "banked")))
+    """The whole countdown in seconds (its Time, and time added or taken off)."""
+    return max(0.0, seconds_of(settings) - min(0.0, _float(settings, "banked")))
 
 
-def reading(settings: dict[str, Any], now: float | None = None, now_dt: datetime | None = None) -> dict[str, Any]:
+def reading(settings: dict[str, Any], now: float | None = None) -> dict[str, Any]:
     """Where it is: seconds (shown), counting (moving now), done (at 0), text, vine (share left) and problem."""
     now = time.time() if now is None else now
     out = {"seconds": 0.0, "counting": False, "done": False, "problem": "", "vine": None}
-    until = str(settings.get("until", "") or "").strip()
-    if until:
-        at = now_dt or datetime.fromtimestamp(now)
-        target = until_time(until, at)
-        if target is None:
-            out["problem"] = f'Until "{until}" isn\'t a time (try 8:30 PM or 20:30).'
-            left = minutes_of(settings) * 60
-        else:
-            left = (target - at).total_seconds()
-            out["counting"] = left > 0
-            out["done"] = left <= 0
-    else:
-        left = minutes_of(settings) * 60 - counted(settings, now)
-        out["done"] = left <= 0 and (running(settings) or _float(settings, "banked") > 0)
-        out["counting"] = running(settings) and left > 0
-        whole = length(settings)
-        out["vine"] = max(0.0, min(1.0, math.ceil(left - 1e-6) / whole)) if whole > 0 else 0.0
+    left = seconds_of(settings) - counted(settings, now)
+    out["done"] = left <= 0 and (running(settings) or _float(settings, "banked") > 0)
+    out["counting"] = running(settings) and left > 0
+    whole = length(settings)
+    out["vine"] = max(0.0, min(1.0, math.ceil(left - 1e-6) / whole)) if whole > 0 else 0.0
     out["seconds"] = max(0.0, float(math.ceil(left - 1e-6)))  # 0:01 stays up until it's really 0
     done_text = str(settings.get("done_text", "") or "").strip()
     out["text"] = done_text if out["done"] and done_text else clock_text(out["seconds"])
@@ -140,7 +133,7 @@ def hidden(settings: dict[str, Any], read: dict[str, Any]) -> bool:
 
 
 def started(settings: dict[str, Any], now: float) -> dict[str, Any]:
-    if minutes_of(settings) * 60 - counted(settings, now) <= 0:
+    if seconds_of(settings) - counted(settings, now) <= 0:
         return {**settings, "banked": 0.0, "run_since": now}  # a finished countdown starts over
     if running(settings):
         return dict(settings)
@@ -177,8 +170,6 @@ def added(settings: dict[str, Any], seconds: float, now: float) -> dict[str, Any
 
 def longest(settings: dict[str, Any]) -> str:
     """The longest time the card shows, digits as 0: its box is this wide, so it stays put as it counts."""
-    if to_a_time(settings):
-        return "00:00"
     return cards.even(clock_text(length(settings)))
 
 
@@ -288,11 +279,10 @@ except Exception:  # pragma: no cover - no Qt: it still draws, it just can't res
 @register(KIND)
 class CountdownSource(Source):
     label = "Countdown"
-    defaults = {"minutes": 5.0, "until": "", "label": "Starting in", "done_text": "Starting now",
+    defaults = {"seconds": 300.0, "label": "Starting in", "done_text": "Starting now",
                 "restart_on_show": True, "vine": True, "hide_when_stopped": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "show_badge": True, "custom_look": ""}
-    placeholders = {"until": "8:30 PM"}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
     keeps_picture = True  # (only if the time changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown
@@ -324,7 +314,7 @@ class CountdownSource(Source):
 
     def _came_on(self) -> None:
         self._was_done = None
-        if self.settings.get("restart_on_show", True) and not to_a_time(self.settings) and _UI is not None:
+        if self.settings.get("restart_on_show", True) and _UI is not None:
             self._asked_at = time.monotonic()
             _UI.restart.emit(self.id)  # the UI thread starts it over and saves that
 
@@ -405,15 +395,13 @@ def on_air_ids(col) -> set[str]:
 
 def _countdowns(api, data: dict | None = None, *, control: bool = True) -> list:
     """The countdowns this is for: the one named (source); else the ones on air now; else, with none on air, every
-    one. With control, only those start and pause work on. The ones on air come first, so the answer (the first)
+    one. The ones on air come first, so the answer (the first)
     is about the card viewers see: with one off air and one on air, the answers were all about the one off air
     (PC check 2026-11-19)."""
     if data and data.get("source") is not None:
         source = api._source(data, "source")
         if source.kind not in KINDS:
             raise ApiError("bad_request", f"{source.name} isn't a countdown.")
-        if control and to_a_time(source.settings):
-            raise ApiError("bad_request", _why_not(source))
         return [source]
     found = [s for s in api.col.sources if s.kind in KINDS]
     if not found:
@@ -425,16 +413,7 @@ def _countdowns(api, data: dict | None = None, *, control: bool = True) -> list:
         showing = set()
     on_air = [s for s in found if s.id in showing]
     found = on_air or found
-    if not control:
-        return found
-    usable = [s for s in found if not to_a_time(s.settings)]
-    if not usable:
-        raise ApiError("bad_request", _why_not(found[0]))
-    return usable
-
-
-def _why_not(source) -> str:
-    return f"{source.name} counts down to {source.settings.get('until')} by itself; clear Until to start and pause it."
+    return found
 
 
 def _answer(source) -> dict[str, Any]:
@@ -476,11 +455,16 @@ def _seconds(data, key: str) -> float:
 
 def _start(api, data):
     found = _countdowns(api, data)
+    if data.get("seconds") is not None:
+        seconds = _seconds(data, "seconds")
+        if not 0 < seconds <= MOST_SECONDS:
+            raise ApiError("bad_request", f"seconds must be above 0 and at most {MOST_SECONDS}.")
+        return change(api, found, lambda s, now: {**restarted(s, now), "seconds": seconds})
     if data.get("minutes") is not None:
         minutes = _seconds(data, "minutes")
         if not 0 < minutes <= MOST_MINUTES:
             raise ApiError("bad_request", f"minutes must be above 0 and at most {MOST_MINUTES}.")
-        return change(api, found, lambda s, now: {**restarted(s, now), "minutes": minutes})
+        return change(api, found, lambda s, now: {**restarted(s, now), "seconds": minutes * 60})
     return change(api, found, started)
 
 
@@ -506,8 +490,9 @@ def _get(api, data):
 
 
 _WHICH = {"source": "?which Countdown (default: the ones on air; with none on air, every one)"}
-register_action("countdown.start", "Start the countdown, or carry on after a pause. minutes starts a fresh one.",
-                {"minutes": "?a countdown of this many minutes, from the start", **_WHICH}, _start)
+register_action("countdown.start", "Start the countdown, or carry on after a pause. seconds or minutes starts a "
+                "fresh one.", {"seconds": "?a countdown of this many seconds, from the start",
+                               "minutes": "?the same in minutes", **_WHICH}, _start)
 register_action("countdown.pause", "Pause the countdown.", dict(_WHICH), _pause)
 register_action("countdown.toggle", "Start the countdown, or pause it if it's going.", dict(_WHICH), _toggle)
 register_action("countdown.reset", "The countdown back to the start, stopped.", dict(_WHICH), _reset)
@@ -546,7 +531,7 @@ register_hotkeys(_hotkeys, _run_hotkey)
 
 
 def _menu(api, source, add):
-    if source is None or source.kind not in KINDS or to_a_time(source.settings):
+    if source is None or source.kind not in KINDS:
         return
     going = reading(source.settings)["counting"]
     add("Pause" if going else "Start", lambda: change(api, [source], toggled))

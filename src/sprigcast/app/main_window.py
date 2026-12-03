@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QActionGroup,
     QColor,
     QCursor,
+    QFontMetrics,
     QGuiApplication,
     QIcon,
     QImage,
@@ -360,15 +361,15 @@ def canvas_tab_text(canvas, short: bool = False, bare: bool = False) -> str:
     the name alone when bare."""
     if bare:
         return canvas.id.capitalize()
-    mark = "▯" if canvas.height > canvas.width else "▭"
-    return f"{mark}  {canvas.id.capitalize()}" + ("" if short else f"   {canvas.width} × {canvas.height}")
+    # (V1 mockup 10: the name and its size, no shape mark)
+    return canvas.id.capitalize() + ("" if short else f"   {canvas.width}×{canvas.height}")
 
 
 def shape_tabs_style(padding: int = 16) -> str:
     """The look of Build's shape tabs; the padding beside the words is the first thing a tight header gives up."""
     return ("#shapeTabs { background: transparent; }"
             f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 4px 2px; height: 30px; border: none;"
-            f" border-radius: 15px; background: transparent; color: {theme.MUTED}; font-weight: 600; }}"
+            f" border-radius: 15px; background: transparent; color: {theme.TEXT}; font-weight: 700; }}"
             f"#shapeTabs::tab:hover {{ color: {theme.TEXT}; }}"
             f"#shapeTabs::tab:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border: none; }}")
 
@@ -487,6 +488,19 @@ def watched_with_preview_off(watched, previews, projectors) -> frozenset:
     so a projector froze as soon as the stream started with Preview while live: Off (user 2026-11-28)."""
     projected = {p.canvas_id for p in projectors if p.view is None}
     return frozenset(k for k in watched if k in projected or (k not in previews and not k.startswith("next:")))
+
+
+# The menu button while its menu is open (mockup ".btn.icon.menuon"): the picked green with the accent edge.
+MENU_OPEN_STYLE = (f"QToolButton:checked {{ background: {theme.SELECT_BG}; border-color: {theme.ACCENT}; }}"
+                   if theme.mode_in_use != "light" else
+                   f"QToolButton:checked {{ background: {theme.raised(theme.ACCENT, 0.10, -0.05)}; border-color: {theme.shade(theme.ACCENT, -0.12)}; }}")
+
+def _lighter_hint(collection) -> str:
+    """What's left to try when a recording is as light as it goes. Not "30 fps" when the canvas is already there
+    (Ubuntu build 36: the note said try 30 fps on a 30 fps canvas)."""
+    if all(int(c.fps or 30) <= 30 for c in collection.canvases):
+        return "Try a smaller canvas in Settings → Video, or close other apps while recording"
+    return "Try a smaller canvas or 30 fps in Settings → Video"
 
 
 class MainWindow(QMainWindow):
@@ -613,6 +627,8 @@ class MainWindow(QMainWindow):
         self.safe_zone_button.setToolTip(tr("Show where TikTok, YouTube Shorts and Reels put their buttons and captions, "
                                          "so faces and text stay clear of them. Approximate; not on the stream."))
         self.safe_zone_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.safe_zone_button.setIcon(icons.icon("safe-zone", theme.LABEL, 16))
+        self.safe_zone_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         zone_menu = QMenu(self)
         zone_group = QActionGroup(self)
         self.zone_actions: dict[str, QAction] = {}
@@ -646,6 +662,7 @@ class MainWindow(QMainWindow):
         self.new_menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
         self.new_menu.addAction(tt("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
         self.scene_tree = LibraryTree()  # every bloom and sprig, on Build's left (app/library.py)
+        self.scene_tree.itemDoubleClicked.connect(self._library_double_click)  # (user 2026-12-03) rename in place
         self.library = Library(self.scene_tree)
         self.build_bar = BuildBar()
         self.build_stage = BuildStage(self.library, self.build_bar)
@@ -657,8 +674,10 @@ class MainWindow(QMainWindow):
         self.build_stage.card_slot.addWidget(self.canvas_away)
         from sprigcast.app.sound_strips import SoundStrips
 
-        self.sound_strips = SoundStrips(self._on_sound_changed, self._open_build_sound, self._sound_strip_menu,
-                                        self._edit_sound_type, self._set_sound_name)
+        # (mockup 41) the gear opens a sound's settings pop-up; a click on its name only picks it
+        self.sound_strips = SoundStrips(self._on_sound_changed, self._open_sound_pop, self._sound_strip_menu,
+                                        self._edit_sound_type, self._set_sound_name,
+                                        lambda sid: self._open_filters(sid, "audio"), self._open_build_sound)
         self.build_stage.below_card.addWidget(self.sound_strips)
         self.modes = QStackedWidget()
         self.modes.addWidget(self.build_stage)
@@ -838,14 +857,23 @@ class MainWindow(QMainWindow):
 
     def _fill_add_sound_menu(self, menu: QMenu) -> None:
         """+ beside Sound (under the canvas): A to Z."""
-        self._fill_app_sound_menu(menu.addMenu(tt("Application Audio")))  # the names + Add uses (user, 2026-11-20)
-        menu.addAction(tt("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
-        menu.addAction(tt("Audio Input…")).triggered.connect(lambda: self._add_audio("audio_input"))
-        menu.addAction(tt("Audio Output…")).triggered.connect(lambda: self._add_audio("audio_output"))
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
+        # (V1 mockup 40) a line icon before each, bold words
+        apps = V1Menu(tt("Application Audio"), menu)
+        apps.setIcon(line_icon("monitor"))
+        menu.addMenu(apps)
+        self._fill_app_sound_menu(apps)  # the names + Add uses (user, 2026-11-20)
+        menu.addAction(line_icon("note"), tt("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
+        menu.addAction(line_icon("mic"), tt("Audio Input…")).triggered.connect(lambda: self._add_audio("audio_input"))
+        menu.addAction(line_icon("speaker"), tt("Audio Output…")).triggered.connect(
+            lambda: self._add_audio("audio_output"))
 
     def _sound_strip_menu(self, source_id: str | None, at) -> None:
         """Right-click a sound strip (or the + beside Sound)."""
-        menu = QMenu(self)
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu("", self)  # (V1 mockup 40)
         if source_id is None:
             self._fill_add_sound_menu(menu)
         else:
@@ -954,30 +982,18 @@ class MainWindow(QMainWindow):
         from sprigcast.render.stinger import probe
 
         card = self.live_stage.transitions_card
-        title = QHBoxLayout()
-        title.addWidget(heading(tr("Transitions")), 1)
-        gear = QPushButton()
-        gear.setIcon(icons.icon("gear", theme.MUTED, 16))
-        gear.setStyleSheet(theme.LINK_STYLE)
-        gear.setCursor(Qt.CursorShape.PointingHandCursor)
-        gear.setToolTip(tr("Direction, edge, wipe image, stinger clips and sound"))
-        gear.clicked.connect(lambda: self.live_transitions.open_settings())
-        title.addWidget(gear)
-        card.layout().addLayout(title)
+        # (V1 mockup) No title and no gear: the A-to-B picture, the nine choices, Duration and the picked
+        # transition's own settings, then Between Blooms. It opens from the Blooms card's chip.
         self.live_transitions = TransitionsPanel(self.collection.transition,
                                                  lambda: self._transition_edited(self.live_transitions), probe,
-                                                 collection=self.collection, compact=True)
-        self.live_transitions.layout().setContentsMargins(0, 0, 0, 0)
+                                                 collection=self.collection, pop=True)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         scroll.setWidget(self.live_transitions)
-        # As wide as the panel needs (it scrolls only up and down): with Linux's wider fonts the card squeezed it
-        # and Fade and the Duration box ran past the card's edge (Ubuntu test PC, build 23, row 96).
-        scroll.setMinimumWidth(self.live_transitions.minimumSizeHint().width()
-                               + scroll.verticalScrollBar().sizeHint().width())
+        self._live_transitions_scroll = scroll
         card.layout().addWidget(scroll, 1)
 
     def _show_transition_chip(self) -> None:
@@ -985,7 +1001,9 @@ class MainWindow(QMainWindow):
 
         chip = getattr(getattr(self, "live_panel", None), "transition_chip", None)
         if chip is not None:
-            chip.setText(tr("{value}  ▾", value=summary(self.collection.transition)))
+            chip.setText(summary(self.collection.transition))  # (its chevron is the chip's icon, on the right)
+            self.live_panel.chip_words.setText(chip.text())
+            chip.setFixedWidth(chip.layout().sizeHint().width())
             self._hold_blooms_width()
 
     def _hold_blooms_width(self) -> None:
@@ -1007,17 +1025,11 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "transitions_panel") or not hasattr(self, "live_panel"):
             return  # called again once both exist
         chip = self.live_panel.transition_chip
-        menu = QMenu(chip)
-        picks = {}
-        for kind, label, tip in KINDS:
-            action = menu.addAction(tt(label), lambda k=kind: self.transitions_panel.set_kind(k))
-            action.setToolTip(tr(tip))
-            action.setCheckable(True)
-            picks[kind] = action
-        menu.addSeparator()
-        menu.addAction(tt("Settings…"), self._show_transitions_panel)
-        menu.aboutToShow.connect(lambda: [a.setChecked(k == self.collection.transition.kind) for k, a in picks.items()])
-        chip.setMenu(menu)
+        # (V1 mockup) The chip opens the transition's pop-up: every choice and its settings in one place, where
+        # a list of names and "Settings…" used to be.
+        if not getattr(self, "_chip_opens_pop", False):
+            self._chip_opens_pop = True
+            chip.clicked.connect(self._open_live_transitions)
         self._show_transition_chip()
 
     def _show_transitions_panel(self) -> None:
@@ -1033,18 +1045,37 @@ class MainWindow(QMainWindow):
         card = self.live_stage.transitions_card
         chip = self.live_panel.transition_chip
         card.setParent(self, Qt.WindowType.Popup)
+        panel = self.live_transitions
+        panel.on_shape = self._fit_live_transitions
+        self._fit_live_transitions(move=True)
+        card.show()
+
+    def _fit_live_transitions(self, move: bool = False) -> None:
+        """The transition pop-up's size: one column (340), or two for a stinger's clips (mockup 19, 820), never
+        wider or taller than the screen. move: place it under the chip (or above it, low on the screen)."""
+        card = self.live_stage.transitions_card
+        chip = self.live_panel.transition_chip
+        panel = self.live_transitions
+        if not move and not card.isVisible():
+            return
+        screen = (chip.screen() or self.screen()).availableGeometry()
+        margins = card.layout().contentsMargins()
+        width = min(820 if panel.wants_wide else 340, screen.width() - 16)
+        panel.layout().activate()
+        # As tall as what it shows, up to the screen: a short screen scrolls inside the card.
+        tall = panel.sizeHint().height() + margins.top() + margins.bottom() + 2
         card.setMinimumSize(300, 0)
-        card.adjustSize()
-        width = max(card.sizeHint().width(), 320)
-        card.resize(width, max(card.sizeHint().height(), 220))
+        card.resize(width, min(tall, screen.height() - 16))
         corner = chip.mapToGlobal(chip.rect().bottomLeft())
         screen = (chip.screen() or self.screen()).availableGeometry()
         x = max(screen.left() + 8, min(corner.x(), screen.right() - width - 8))
         y = corner.y() + 6
         if y + card.height() > screen.bottom() - 8:  # no room under it (the chip is low on the screen): above
             y = chip.mapToGlobal(chip.rect().topLeft()).y() - card.height() - 6
-        card.move(x, y)
-        card.show()
+        if move:
+            card.move(x, max(screen.top() + 8, y))
+        elif card.geometry().right() > screen.right() - 8:  # grown past the screen's edge: back inside
+            card.move(max(screen.left() + 8, screen.right() - width - 8), card.y())
 
     # Window layout ---------------------------------------------------------------
 
@@ -1108,17 +1139,23 @@ class MainWindow(QMainWindow):
         self.source_list.itemDoubleClicked.connect(lambda *_: self._edit_source_settings())
         self.source_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.source_list.customContextMenuRequested.connect(self._source_context_menu)
-        from sprigcast.app.click_menu import ClickMenu
+        from sprigcast.app.menu_look import click_list
 
-        self.add_source_menu = ClickMenu(self)  # Plugins and the other submenus open on a click too
+        # (V1 mockup 13) bold rows with 24 px tiles; Plugins and the other submenus open on a click too
+        self.add_source_menu = click_list(self)
         self.add_source_menu.aboutToShow.connect(self._fill_add_source_menu)
         # Build's left column: "Inside" with + Add, the list, then a quiet row of tools.
         self.source_list.setObjectName("insideList")
         self.source_list.setStyleSheet(
             "#insideList { background: transparent; border: none; }"
             "#insideList::item, #insideList::item:hover, #insideList::item:selected { background: transparent; }")
-        add = self.add_button = QPushButton(tt("+ Add"))  # (the tour points at it)
-        add.setStyleSheet(theme.SMALL_PILL_STYLE)
+        add = self.add_button = QPushButton()  # (the tour points at it)
+        # (V1 mockup 10) the green Add tile, like the one beside Blooms | Sprigs
+        add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        add.setIconSize(QSize(26, 26))
+        add.setFixedSize(30, 30)
+        add.setAccessibleName(tr("Add"))
+        add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton::menu-indicator { image: none; width: 0px; }")
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setToolTip(tr("Add a camera, screen, window, image, text, sound or sprig"))
         add.setMenu(self.add_source_menu)
@@ -1180,7 +1217,17 @@ class MainWindow(QMainWindow):
         if scene is not None and scene.kind == "show":  # blooms hold sprigs only
             self._fill_bloom_add_menu(menu, parts)
             return
-        parts_menu = menu.addMenu(icons.icon("sprig", theme.ACCENT), cap(PART))
+        from sprigcast.app.menu_look import top_list
+
+        def submenu(icon, title: str) -> QMenu:
+            """A submenu drawn as the list (mockup 13: bold words, 24 px tiles)."""
+            made = top_list(menu)
+            made.setTitle(title)
+            made.setIcon(icon)
+            menu.addMenu(made)
+            return made
+
+        parts_menu = submenu(icons.tile_icon("sprig", "green", 24), cap(PART))
         self._fill_sprig_picks(parts_menu, parts)
         if not parts_menu.actions():
             parts_menu.addAction(tr("No {PARTS} yet: + beside {value} on the left", PARTS=PARTS, value=cap(PARTS))).setEnabled(False)
@@ -1207,18 +1254,18 @@ class MainWindow(QMainWindow):
         entries = [(label, kind) for label, kind in BLANK_KINDS.items()
                    if kind not in self.AUDIO_KINDS and kind != "media:sound" and kind_here(kind)] + [("Mirror", None)]
         for label, kind in sorted(entries, key=lambda e: e[0].lower()):
-            sub = menu.addMenu(tt(label))
+            sub = submenu(QIcon(), tt(label))
             sub.setToolTipsVisible(True)
             sub.menuAction().setToolTip(BLANK_TIPS.get(label, ""))
             if kind is None:
-                sub.setIcon(icons.icon("link", theme.TEXT, 16))
+                sub.setIcon(icons.tile_icon("copy", "slate", 24))
                 sub.aboutToShow.connect(lambda s=sub: (s.clear(), mirrors(s)))
             else:
-                sub.setIcon(kind_icon(ADD_ICON_KINDS.get(kind, kind)))
+                sub.setIcon(kind_icon(ADD_ICON_KINDS.get(kind, kind), 24))
                 sub.aboutToShow.connect(lambda s=sub, k=kind, n=label: (s.clear(), self._fill_add_kind_menu(s, k, n)))
         menu.setToolTipsVisible(True)
         menu.addSeparator()
-        plugins = menu.addMenu(icons.icon("plug", theme.TEXT, 16), tr("Plugins"))
+        plugins = submenu(icons.tile_icon("plug", "slate", 24), tr("Plugins"))
         self.more_menu = plugins
         plugins.aboutToShow.connect(self._fill_more_menu)  # store plugins can arrive while SprigCast runs
         self._fill_more_menu()
@@ -1473,12 +1520,64 @@ class MainWindow(QMainWindow):
         scene = next((sc for sc in self.collection.scenes if sc.id == scene_id), None)
         if scene is None:
             return
+
+        def keep(name: str) -> None:
+            if name.strip() and name.strip() != scene.name:
+                scene.name = name.strip()
+                self._changed()
+                self._refresh_all()
+
+        if self._rename_row(ROLE_ID, scene_id, scene.name, keep):  # (user 2026-12-03) on its own row
+            return
+        if self._rename_tile(scene_id, scene.name, keep):  # (user 2026-12-03) or on its Live tile
+            return
         what = cap(SHOW) if scene.kind == "show" else cap(PART)
         name, ok = popups.ask_text(self, tr("Rename"), tr("{what} name", what=what), scene.name, "Rename")
-        if ok and name.strip() and name.strip() != scene.name:
-            scene.name = name.strip()
-            self._changed()
-            self._refresh_all()
+        if ok:
+            keep(name)
+
+    def _rename_tile(self, scene_id: str, text: str, keep) -> bool:
+        """A bloom's Live tile turns into a text box, when Live is showing it."""
+        panel = getattr(self, "live_panel", None)
+        return panel is not None and panel.isVisible() and panel.rename_tile(scene_id, text, keep)
+
+    def _library_double_click(self, item, _column: int = 0) -> None:
+        """A double-click on a bloom's, sprig's or folder's name renames it right there, as on a sound's strip."""
+        if item is None:
+            return
+        row = item.data(0, ROLE_ROW)
+        if row in ("bloom", "sprig"):
+            self._rename_bloom(item.data(0, ROLE_ID))
+        elif row == "folder":
+            item.setExpanded(not item.isExpanded())  # the two clicks folded it and back: leave it as it was
+            self._rename_folder(item.data(0, ROLE_FOLDER))
+
+    def _rename_row(self, role, value: str, text: str, keep) -> bool:
+        """Rename a bloom, sprig or folder right on its row in Build's library, when it's showing there."""
+        from PySide6.QtWidgets import QTreeWidgetItemIterator
+
+        from sprigcast.app.inline_rename import rename_in_place
+        from sprigcast.app.library import name_left
+
+        tree = self.scene_tree
+        if not tree.isVisible():
+            return False
+        it = QTreeWidgetItemIterator(tree)
+        while it.value() is not None:
+            item = it.value()
+            if item.data(0, role) == value and item.data(0, ROLE_ROW) in ("bloom", "sprig", "folder"):
+                parent = item.parent()
+                while parent is not None:  # open the folders it's in, so the row can be seen
+                    parent.setExpanded(True)
+                    parent = parent.parent()
+                tree.scrollToItem(item)
+                rect = tree.visualItemRect(item)
+                if rect.isEmpty():
+                    return False
+                rename_in_place(tree, rect, name_left(tree, item), text, keep)
+                return True
+            it += 1
+        return False
 
     def _pop_out_menu(self, menu: QMenu) -> QMenu:
         """ "Projector" (user, 2026-11-20: one professional word, not "Pop out"): show it big on another screen,
@@ -1729,7 +1828,7 @@ class MainWindow(QMainWindow):
                     keeps.setToolTip(tr("Draw the Overlay on top of this {SHOW}", SHOW=SHOW))
                     keeps.triggered.connect(lambda on, sid=scene.id: self._keep_overlay(sid, on))
                 if scene.canvas != self.collection.canvases[0].id:
-                    link = menu.addMenu(icons.icon("link"), tr("Switch together with"))
+                    link = menu.addMenu(icons.icon("link"), tr("Link With"))
                     self._fill_link_menu(link)
             else:
                 part = self.collection.main_part(scene)
@@ -1770,7 +1869,10 @@ class MainWindow(QMainWindow):
     # Sounds in Build's library --------------------------------------------------------
 
     def _fill_sound_menu(self, menu: QMenu, source_id: str) -> None:
-        """A sound's right-click menu: its own short list, not the bloom one."""
+        """A sound's right-click menu: its own short list, not the bloom one. (V1 mockup 40: a line icon before
+        each, Type and Playback open to the side, Remove in red.)"""
+        from sprigcast.app.menu_look import V1Menu, danger, line_icon
+
         config = next((c for c in self.collection.sources if c.id == source_id), None)
         if config is None:
             return
@@ -1778,25 +1880,35 @@ class MainWindow(QMainWindow):
         # Windows open once the menu has closed: one opened inside the menu's own loop showed Windows' UI Automation
         # an empty pane (PC 2026-11-21: the Filters window had no parts, and + Add filter listed nothing).
         later = lambda f: QTimer.singleShot(0, self, f)  # noqa: E731
-        menu.addAction(tt("Rename…")).triggered.connect(lambda _=False: later(lambda: self._rename_sound(source_id)))
-        muted = bool(config.settings.get("muted", False))
-        menu.addAction((tr("Unmute") if muted else tr("Mute"))).triggered.connect(
-            lambda _=False: self._build_tune_changed(source_id, {"muted": not muted}))
-        self._fill_plays_in_menu(menu.addMenu(tt("Plays in")), source_id)
-        self._fill_type_menu(menu.addMenu(tt("Type")), source_id)
-        menu.addSeparator()
-        # Opens the sound's page on the right. Left out while that page is already open (user 2026-11-20: picked
-        # then, it seemed to do nothing).
-        if not (self.selected_sound_id == source_id and self.build_stage.right_stack.currentIndex() == 1):
-            menu.addAction(tt("Volume and sound…")).triggered.connect(lambda _=False: self._select_sound(source_id))
-        menu.addAction(tt("Filters…")).triggered.connect(
+        # Version 1 (Build sound, cleared 2026-12-02): Settings… and Filters… first, then Rename…, Mute, Blooms, Type,
+        # Playback (files) and Remove. Tracks and sync are inside Settings. Settings… is left out while the sound's
+        # page is already open (user 2026-11-20: picked then, it seemed to do nothing).
+        # (opened after the menu has closed, as every window from a menu is)
+        menu.addAction(line_icon("gear"), tt("Settings…")).triggered.connect(
+            lambda _=False: later(lambda: self._select_sound(source_id)))
+        menu.addAction(line_icon("tune"), tt("Filters…")).triggered.connect(
             lambda _=False: later(lambda: self._open_filters(source_id, "audio")))
-        menu.addAction(tt("Tracks and sync…")).triggered.connect(
-            lambda _=False: later(lambda: self._open_settings("Audio/Sounds")))
-        if config.kind == "media":
-            self._fill_media_menu(menu.addMenu(tt("Playback")), source_id)
         menu.addSeparator()
-        remove = menu.addAction(tt("Remove"))
+        menu.addAction(line_icon("pencil"), tt("Rename…")).triggered.connect(
+            lambda _=False: later(lambda: self._rename_sound(source_id)))
+        muted = bool(config.settings.get("muted", False))
+        menu.addAction(line_icon("speaker-off" if muted else "speaker"),
+                       (tr("Unmute") if muted else tr("Mute"))).triggered.connect(
+            lambda _=False: self._build_tune_changed(source_id, {"muted": not muted}))
+        menu.addAction(line_icon("bloom"), tt("Blooms…")).triggered.connect(
+            lambda _=False: later(lambda: self._plays_in_popup(source_id)))
+
+        def submenu(icon: str, title: str) -> QMenu:
+            made = V1Menu(tt(title), menu)
+            made.setIcon(line_icon(icon))
+            menu.addMenu(made)
+            return made
+
+        self._fill_type_menu(submenu("flag", "Type"), source_id)
+        if config.kind == "media":
+            self._fill_media_menu(submenu("clock", "Playback"), source_id)
+        menu.addSeparator()
+        remove = danger(menu.addAction(tt("Remove")))
         placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
         if placed:
             remove.setEnabled(False)
@@ -1807,19 +1919,22 @@ class MainWindow(QMainWindow):
     def _fill_type_menu(self, menu: QMenu, source_id: str) -> None:
         """Put a sound in one of your types (the Sound card's groups and Build's Type filter), or a new one."""
         now = self._sound_item(self.collection.source(source_id)).group
+        from sprigcast.app.sound_strips import group_colour
+
         for group in GROUPS:
-            action = menu.addAction(tt(group))
+            action = menu.addAction(_dot(group_colour(group), 12), tt(group))  # (mockup 40) its color dot
             action.setCheckable(True)
             action.setChecked(group == now)
             action.triggered.connect(lambda _=False, g=group: self._build_tune_changed(source_id, {"group": g}))
         menu.addSeparator()
         # After the menu has closed: a window opened from inside a closing menu could swallow the click.
-        menu.addAction(tt("New type…")).triggered.connect(
-            lambda _=False: QTimer.singleShot(0, self, lambda: self._edit_sound_type(None, source_id)))
+        menu.addAction(tt("Types…")).triggered.connect(
+            lambda _=False: QTimer.singleShot(0, self, lambda: self._edit_sound_type(now)))
 
-    def _edit_sound_type(self, name: str | None, ticked: str | None = None) -> None:
-        """New type (name None) or Edit <name>: its name, color and the sounds in it. Every sound's type is
-        saved by name afterwards, so a renamed or removed type takes its sounds along."""
+    def _edit_sound_type(self, name: str | None = None, add: bool = False) -> None:
+        """The Types pop-up (Petal's sound types v1, user OK 2026-12-02), opened on `name` (or the first type), with
+        a new type's box ready when `add`. Every sound's type is saved by name afterwards, so a renamed or removed
+        type takes its sounds along."""
         from sprigcast.app.sound_type_dialog import SoundTypeDialog
 
         audio = self.collection.audio
@@ -1827,10 +1942,8 @@ class MainWindow(QMainWindow):
         sounds = sorted((s for s in self.collection.sources if self._has_sound(s)), key=lambda s: s.name.lower())
         now = {s.id: self._sound_item(s).group for s in sounds}
         homes = {s.id: "Browser" if s.kind == "browser" else auto_group(s.name, s.kind) for s in sounds}
-        dialog = SoundTypeDialog(audio.sound_types, [(s.id, s.name, now[s.id]) for s in sounds], name, self,
-                                 homes=homes)
-        if ticked in dialog.ticks:
-            dialog.ticks[ticked].setChecked(True)
+        dialog = SoundTypeDialog(audio.sound_types, [(s.id, s.name, now[s.id], s.kind) for s in sounds], name,
+                                 self, homes=homes, add=add)
         if not modal(dialog):
             return
         types, moves = dialog.result_types()
@@ -1839,31 +1952,11 @@ class MainWindow(QMainWindow):
         for source in sounds:
             source.settings = {**source.settings, "group": moves.get(source.id, now[source.id])}
         strips = getattr(self, "sound_strips", None)
-        if strips is not None and name and strips.type_shown == name:
-            strips._pick_type("" if dialog.removed else dialog.chosen_name())  # follow the rename
+        if strips is not None and strips.type_shown:
+            shown = dialog.renamed.get(strips.type_shown, strips.type_shown)
+            strips._pick_type(shown if shown in [t["name"] for t in types] else "")  # follow a rename
         self._changed()
         self._refresh_audio()
-        if self.selected_sound_id and self.build_stage.right_stack.currentIndex() == 1:
-            self._open_build_sound(self.selected_sound_id)  # its Type pill lists the new types
-
-    def _fill_plays_in_menu(self, menu: QMenu, source_id: str) -> None:
-        """Tick the blooms a sound plays in. None ticked (or Every bloom) means it plays everywhere."""
-        config = self.collection.source(source_id)
-        picked = set(self.collection.sound_blooms(config))
-        every = menu.addAction(tt("Every {SHOW}", SHOW=SHOW))
-        every.setCheckable(True)
-        every.setChecked(not picked)
-        every.triggered.connect(lambda _=False: self._set_sound_blooms(source_id, []))
-        menu.addSeparator()
-        several = len(self.collection.canvases) > 1
-        first = self.collection.canvases[0].id
-        for bloom in self.collection.bloom_choices():
-            label = bloom.name if not several or bloom.canvas == first else f"{bloom.name}  ({bloom.canvas})"
-            action = menu.addAction(tr(label))
-            action.setCheckable(True)
-            action.setChecked(bloom.id in picked)
-            action.triggered.connect(lambda on, b=bloom.id: self._set_sound_blooms(
-                source_id, [x for x in picked if x != b] + ([b] if on else [])))
 
     def _set_sound_blooms(self, source_id: str, blooms: list[str]) -> None:
         config = self.collection.source(source_id)
@@ -1897,10 +1990,24 @@ class MainWindow(QMainWindow):
         return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
     def _select_sound(self, source_id: str) -> None:
-        self._open_build_sound(source_id)
+        """Right-click → Settings…: the sound's settings pop-up."""
+        self._open_sound_pop(source_id)
 
     def _rename_sound(self, source_id: str) -> None:
+        """(user 2026-12-03 "change all in place") the name turns into a text box where it is: at the top of the
+        sound's open pop-up, else on its strip; the small Rename window only when neither is showing."""
         config = self.collection.source(source_id)
+        if config is None:
+            return
+        side = getattr(getattr(self, "live_side", None), "sound", None)
+        for pop in (getattr(self, "_sound_pop", None), getattr(side, "pop", None)):
+            if pop is not None and pop.isVisible() and hasattr(pop, "rename_here"):
+                pop.rename_here(lambda name: self._set_sound_name(source_id, name))
+                return
+        strip = getattr(getattr(self, "sound_strips", None), "strips", {}).get(source_id)
+        if strip is not None and strip.isVisible() and strip.on_rename is not None:
+            strip.start_rename()
+            return
         name, ok = popups.ask_text(self, tr("Rename sound"), tr("Name"), config.name, "Rename")
         if ok:
             self._set_sound_name(source_id, name)
@@ -1991,11 +2098,18 @@ class MainWindow(QMainWindow):
 
     def _rename_folder(self, folder_id: str) -> None:
         folder = self.collection.folder(folder_id)
+
+        def keep(name: str) -> None:
+            if name.strip():
+                folder.name = name.strip()
+                self._changed()
+                self._refresh_scenes()
+
+        if self._rename_row(ROLE_FOLDER, folder_id, folder.name, keep):  # (user 2026-12-03) on its own row
+            return
         name, ok = popups.ask_text(self, tr("Rename folder"), tr("Folder name"), folder.name, "Rename")
-        if ok and name.strip():
-            folder.name = name.strip()
-            self._changed()
-            self._refresh_scenes()
+        if ok:
+            keep(name)
 
     def _set_folder_live(self, folder_id: str, on: bool) -> None:
         self.collection.folder(folder_id).live = on
@@ -2158,11 +2272,30 @@ class MainWindow(QMainWindow):
         if item is None:
             return
         config = self.collection.source(item.source)
+
+        def keep(name: str) -> None:
+            if name.strip():
+                config.name = name.strip()
+                self._changed()
+                self._refresh_sources(keep_row=self.source_list.currentRow())
+
+        rows = self.source_list
+        row = rows.currentItem()
+        if rows.isVisible() and row is not None:  # (user 2026-12-03) on its own row in Inside, no pop-up
+            from PySide6.QtCore import QRect
+
+            from sprigcast.app.build_stage import EYE_W, ICON, ROW_H
+            from sprigcast.app.inline_rename import rename_in_place
+
+            rows.scrollToItem(row)
+            rect = rows.visualItemRect(row)
+            if not rect.isEmpty():
+                rename_in_place(rows, QRect(rect.x(), rect.y(), rect.width(), ROW_H), EYE_W + ICON + 10, config.name,
+                                keep)
+                return
         name, ok = popups.ask_text(self, tr("Rename source"), tr("Name"), config.name, "Rename")
-        if ok and name.strip():
-            config.name = name.strip()
-            self._changed()
-            self._refresh_sources(keep_row=self.source_list.currentRow())
+        if ok:
+            keep(name)
 
     def _show_transform(self) -> None:
         """Position, scale and rotation live in Build's inspector now."""
@@ -2203,24 +2336,24 @@ class MainWindow(QMainWindow):
         self.prop_sections: list[QWidget] = []  # hidden while nothing is selected
         self.prop_section_toggles: dict[str, tuple[QPushButton, QWidget]] = {}
 
-        from sprigcast.app.inspector_fields import Card, NumberField, link_button
+        from sprigcast.app.inspector_fields import Card, NumberField, field_box, link_button
 
         from sprigcast.app.inspector_fields import InspectorTabs
 
-        # One page now: Transform (position, size, turn, bounds, crop). Look, Shapes and Device went (user,
-        # 2026-11-20): Filters… holds the looks and shapes, Properties… the device.
-        self.inspector_tabs = InspectorTabs(("Transform",))
+        # (V1 mockups 10-12) Place | Crop | Look: where it sits, its crop, then its look (Filters, Fit, Uncrop)
+        # and its device's own settings.
+        self.inspector_tabs = InspectorTabs(("Place", "Crop", "Look"))
         self.prop_sections.append(self.inspector_tabs)
-        tab_of = {"Place": "Transform", "Bounds": "Transform", "Crop": "Transform"}
-        self._prop_spare = QWidget(panel)  # the old tabs' buttons, kept for their shortcuts, never shown
+        tab_of = {"Place": "Place", "Bounds": "Place", "Crop": "Crop", "Look": "Look", "Device": "Look"}
+        self._prop_spare = QWidget(panel)  # kept for shortcuts, never shown
         self._prop_spare.hide()
 
         def section(title: str) -> QVBoxLayout:
-            """A group on the inspector's page: Transform holds the place, Bounds and Crop."""
+            """A group on its tab: Place and Crop's rows sit straight on the page, Look and Device are cards."""
             tab = tab_of.get(title)
             if tab is None:
                 return QVBoxLayout(QWidget(self._prop_spare))
-            body = self.inspector_tabs.group(tab, "Position and size" if title == "Place" else title)
+            body = self.inspector_tabs.group(tab, title, plain=title in ("Place", "Bounds", "Crop"))
             self.prop_section_toggles[title] = (self.inspector_tabs.buttons[tab], body)
             return body.layout()
 
@@ -2230,9 +2363,22 @@ class MainWindow(QMainWindow):
         self.prop_name.setPlaceholderText(tr("Pick something to change it"))
         self.prop_name.setStyleSheet(
             f"QLineEdit {{ background: transparent; border: none; padding: 2px 0; color: {theme.TEXT_BRIGHT};"
-            f" font-size: 17px; font-weight: 600; }} QLineEdit:focus {{ background: {theme.PANEL}; }}")
+            f" font-size: 18px; font-weight: 700; }} QLineEdit:focus {{ background: {theme.PANEL}; }}")
         self.prop_name.editingFinished.connect(self._on_name_edited)
-        top.addWidget(self.prop_name)
+        name_row = QHBoxLayout()
+        name_row.setSpacing(8)
+        name_row.addWidget(self.prop_name, 1)
+        # (V1 mockup 10) Also in Vertical: the same leaf in the other shape's twin (a linked bloom, or the sprig's
+        # layout for that shape).
+        self.prop_also = QPushButton("")
+        self.prop_also.setStyleSheet(theme.SMALL_PILL_STYLE + theme.menu_arrow_style())
+        self.prop_also.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.prop_also_menu = QMenu(self)
+        self.prop_also_menu.aboutToShow.connect(self._fill_also_menu)
+        self.prop_also.setMenu(self.prop_also_menu)
+        self.prop_also.hide()
+        name_row.addWidget(self.prop_also, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addLayout(name_row)
         self.prop_status = QLabel("")
         self.prop_status.setWordWrap(True)
         self.prop_status.setStyleSheet(theme.MUTED_STYLE)
@@ -2289,7 +2435,7 @@ class MainWindow(QMainWindow):
         sprig_box.setContentsMargins(0, 10, 0, 6)  # even room: buttons, 12 px, the pill, 18 px, the cards
         sprig_box.setSpacing(8)
         actions = QHBoxLayout()  # Open sprig (sprigs only) and Filters, side by side
-        actions.setContentsMargins(0, 12, 0, 0)
+        actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(8)
         self.prop_open_sprig = QPushButton(tt("Open {PART}", PART=PART))
         self.prop_open_sprig.setIcon(icons.icon("sprig", theme.ACCENT_TEXT, 16))
@@ -2322,14 +2468,13 @@ class MainWindow(QMainWindow):
 
         def field(key: str, label: str, low: float, high: float, decimals: int = 0, suffix: str = "") -> NumberField:
             made = NumberField(label, low, high, decimals, suffix,
-                               lambda value, k=key: self._on_transform_edited(k, value),
-                               label_width=34 if len(label) > 1 else 14)
+                               lambda value, k=key: self._on_transform_edited(k, value), label_width=0)
             self.spin[key] = made.box
             return made
 
         def pair(*widgets) -> QHBoxLayout:
             row = QHBoxLayout()
-            row.setSpacing(8)
+            row.setSpacing(12)
             for widget in widgets:
                 row.addWidget(widget, 0 if isinstance(widget, QPushButton) else 1)
             return row
@@ -2340,30 +2485,42 @@ class MainWindow(QMainWindow):
         for key in ("w", "h"):
             self.spin[key].setSpecialValueText("–")  # shown until the source's size is known
         place.addLayout(pair(width, self.keep_shape, height))
-        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align))
+        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True)
         self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
         turn = QHBoxLayout()
         turn.setSpacing(12)
         turn.addWidget(field("rotation", "Turn", -360, 360, 1, "°"), 1, Qt.AlignmentFlag.AlignVCenter)
-        turn.addWidget(self.pin_grid)
+        pin_label = QLabel(tr("Pin Point"))
+        pin_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        turn.addWidget(pin_label)
+        turn.addWidget(field_box(self.pin_grid))
         place.addLayout(turn)
 
         bounds = section(tt("Bounds"))
         self.bounds_mode = QComboBox()
-        self.bounds_mode.setStyleSheet(combo_style() + f"QComboBox {{ background: {theme.CARD};"
-                                       f" border-color: {theme.EDGE}; border-radius: 16px; padding-left: 14px; }}")
+        self.bounds_mode.setStyleSheet(combo_style() + f"QComboBox {{ background: {theme.FIELD};"
+                                       f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; padding-left: 12px;"
+                                       f" color: {theme.TEXT_BRIGHT}; font-weight: 600; }}")
         self.bounds_mode.setFixedHeight(36)
+        # As narrow as its longest choice needs, not its first-drawn width (a 960 window clipped the card)
+        self.bounds_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.bounds_mode.setMinimumContentsLength(8)
         self.bounds_mode.setCursor(Qt.CursorShape.PointingHandCursor)
         for key, text in (("off", "Off"), ("fit", "Fit inside"), ("fill", "Fill and crop"),
                           ("fill_same", "Fill, fit when turned"), ("stretch", "Stretch")):
             self.bounds_mode.addItem(tr(text), key)
         self.bounds_mode.currentIndexChanged.connect(lambda _i: self._on_bounds_mode())
-        self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align))
+        self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align), compact=True)
         self.bounds_grid.setToolTip(tr("Where it sits in its box"))
         brow = QHBoxLayout()
         brow.setSpacing(12)
+        bounds_label = QLabel(tr("Bounds"))
+        bounds_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        bounds_label.setMinimumWidth(QFontMetrics(bounds_label.font()).horizontalAdvance(tr("Bounds")) + 14)
+        brow.addWidget(bounds_label)
         brow.addWidget(self.bounds_mode, 1, Qt.AlignmentFlag.AlignVCenter)
-        brow.addWidget(self.bounds_grid)
+        self.bounds_box = field_box(self.bounds_grid)
+        brow.addWidget(self.bounds_box)
         bounds.addLayout(brow)
 
         crop = section(tt("Crop"))
@@ -2371,7 +2528,7 @@ class MainWindow(QMainWindow):
         crop_fields = []
         for i, label in enumerate(("Left", "Top", "Right", "Bottom")):
             made = NumberField(label, 0, 20000, 0, "", lambda value, side=i: self._on_crop_edited(side, int(value)),
-                               label_width=44)
+                               label_width=QFontMetrics(self.font()).horizontalAdvance(tr("Bottom")) + 12)
             made.setToolTip(tr("Or hold Alt and drag a side on the canvas"))
             self.crop_spin[i] = made.box
             crop_fields.append(made)
@@ -2384,7 +2541,7 @@ class MainWindow(QMainWindow):
         look = section(tt("Look"))
         chips = QHBoxLayout()
         chips.setSpacing(8)
-        chip_style = theme.button_style(16, "8px 14px")
+        chip_style = theme.button_style(16, "7px 14px")
         self.prop_extra = QPushButton("")
         self.prop_extra.clicked.connect(self._edit_source_settings)
         self.prop_filters = QPushButton(tt("Filters"))
@@ -2399,13 +2556,14 @@ class MainWindow(QMainWindow):
         for chip in (self.prop_extra, self.prop_filters, self.prop_fit, self.prop_uncrop):
             chip.setStyleSheet(chip_style)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        for chip in (self.prop_fit, self.prop_uncrop):
+        # Filters (looks, shapes, keys...) leads Look, on its own tile (V1 mockup 12).
+        self.prop_filters.setIcon(icons.tile_icon("filters", "green", 22))
+        self.prop_filters.setIconSize(QSize(22, 22))
+        for chip in (self.prop_filters, self.prop_fit, self.prop_uncrop):
             chips.addWidget(chip)
         chips.addStretch(1)
         look.addLayout(chips)
-        # Filters (looks, shapes, keys...) is one button under the name, the way in to every filter.
-        actions.addWidget(self.prop_filters, 0)
-        self._filters_stretch = QWidget()  # keeps Filters at the left while Open sprig is hidden
+        self._filters_stretch = QWidget()  # keeps Open sprig at the left
         self._filters_stretch.setStyleSheet("background: transparent;")
         actions.addWidget(self._filters_stretch, 1)
         device = section(tt("Device"))
@@ -2433,7 +2591,7 @@ class MainWindow(QMainWindow):
             self.build_bar.tools.addWidget(button)
 
     def _edit_destination(self, output_id: str | None) -> None:
-        """Open Settings → Stream on a destination. "new:<service>" (Live's + Add menu) adds one first."""
+        """Open a destination's pop-up (V1). "new:<service>" (Live's + Add menu) adds one first; "new" opens Settings → Stream."""
         if output_id == "details":  # Live's Destinations card: title, category and the rest
             self.open_stream_details()
             return
@@ -2445,9 +2603,29 @@ class MainWindow(QMainWindow):
         if output_id is None:
             first = next((o.id for o in self.collection.outputs if o.type == "stream"), None)
             output_id = first or "new"
-        saved = self._open_settings("Stream", output_id=output_id)
+        if output_id == "new":
+            saved = self._open_settings("Stream", output_id=output_id)
+        else:
+            saved = self._open_place(output_id)  # V1: the place's own pop-up over Live
         if added is not None and saved is not None:
             self._settle_new_place(added, saved)
+
+    def _open_place(self, output_id: str) -> bool:
+        """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved."""
+        from sprigcast.app.modal import modal
+        from sprigcast.app.place_dialog import PlaceDialog
+
+        gardens = getattr(self, "gardens", None)
+        dialog = PlaceDialog(self.collection, output_id, self, live_ids=self._sending_ids() if self.streaming else (),
+                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else ())
+        if not modal(dialog):
+            return False
+        log.info("places: %s %s in its pop-up", output_id, "removed" if dialog.removed else "saved")
+        self._keep_path_file()
+        self._sync_canvas_choice()
+        self._changed()
+        self._refresh_stream_boxes()
+        return True
 
     def _settle_new_place(self, output_id: str, saved: bool) -> None:
         """A place just made by + Add, once Settings has closed on it. Closed without saving: it was never
@@ -2560,6 +2738,8 @@ class MainWindow(QMainWindow):
                                     else (None, None)))
         self.live_side.on_pause = lambda: self.pause_recording(None)
         self.live_side.sound.on_settings = lambda: self._open_settings("Audio/Sounds")
+        self.live_side.sound.on_rename = self._rename_sound
+        self.live_side.sound.on_apps = self._change_sound_source
         self.live_side.on_health = lambda: self._open_health()
         self._show_last_stream()
         self.live_side.on_screenshot = lambda: self._screenshot(background=True)
@@ -2794,9 +2974,10 @@ class MainWindow(QMainWindow):
             if sum(1 for o in streams if o.service == output.service) > 1:  # two Twitch rows: say which shape
                 name += f" · {output.canvas.capitalize()}"
             on = output.enabled if sending is None else output.id in sending  # live: on means sending now
+            detail = getattr(self, "_unreachable", {}).get(output.id, "") if note == "Won't connect" else ""
             places.append(Destination(output.id, name, on, note, output.canvas,
                                       output.bandwidth_test if service.bandwidth_test else None,
-                                      output.service or "custom"))
+                                      output.service or "custom", detail))
         self.live_side.show_destinations(places, levels)
         key = tuple((o.id, o.enabled, o.service, o.server, o.canvas) for o in streams)
         if key != getattr(self, "_reach_key", key) and self.streaming is None:  # a place added, switched or moved: try it soon
@@ -2804,7 +2985,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(1500, self, self._check_reach)
         if self.streaming is None and hasattr(self, "mode_clock"):
             ready = sum(1 for p in places if p.on and p.note == "Ready")
-            self._set_header_clock(tt("Ready to go live") if ready else tr("Offline"), False)
+            self._set_header_clock(tr("Ready to go live") if ready else tr("Offline"), False)
 
     def _build_view(self) -> dict[str, str]:
         """Build mode: canvas id -> the bloom being edited there when it isn't the one on air.
@@ -2891,9 +3072,9 @@ class MainWindow(QMainWindow):
         brand_row.setContentsMargins(0, 0, 0, 0)
         brand_row.setSpacing(10)
         logo = QLabel()
-        from sprigcast.app.main import brand_mark
+        from sprigcast.app.main import header_mark
 
-        icon = brand_mark()
+        icon = header_mark()
         if icon.isNull():
             icon = QApplication.windowIcon()
         if not icon.isNull():
@@ -2901,8 +3082,8 @@ class MainWindow(QMainWindow):
         brand_row.addWidget(logo)
         name = QLabel(tr("SprigCast"))
         font = name.font()
-        font.setPixelSize(19)
-        font.setWeight(font.Weight.DemiBold)
+        font.setPixelSize(21)
+        font.setWeight(font.Weight.Black)  # (V1 mockup: the name is 21 px at the heaviest weight)
         name.setFont(font)
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT};")
         brand_row.addWidget(name)
@@ -2911,12 +3092,13 @@ class MainWindow(QMainWindow):
         pills = QFrame()
         pills.setObjectName("modePills")
         pills.setStyleSheet(
-            f"#modePills {{ background: {theme.PANEL}; border-radius: 18px; }}"
-            f"#modePills QToolButton {{ border: none; border-radius: 14px; padding: 6px 20px; color: {theme.MUTED};"
-            f" background: transparent; font-weight: 500; }}"
+            # (V1 mockup ".seg": a sunken strip with an edge; the picked one wears the picked green, so it is seen.)
+            f"#modePills {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+            f"#modePills QToolButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 17px;"
+            f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
             f"#modePills QToolButton:hover {{ color: {theme.TEXT}; }}"
-            f"#modePills QToolButton:checked {{ background: {theme.RAISED_HOVER}; color: {theme.TEXT_BRIGHT};"
-            f" font-weight: 600; }}"
+            f"#modePills QToolButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
+            f" border-color: {theme.SELECT_EDGE if theme.mode_in_use == 'light' else theme.SELECT_BG}; font-weight: 700; }}"
         )
         pill_row = QHBoxLayout(pills)
         pill_row.setContentsMargins(4, 4, 4, 4)
@@ -2945,12 +3127,20 @@ class MainWindow(QMainWindow):
         # Record and Go live (Build is for making things; the show runs in Live).
         shapes = QFrame()
         shapes.setObjectName("shapePill")
-        shapes.setStyleSheet(f"#shapePill {{ background: {theme.PANEL}; border-radius: 19px; }}")
+        shapes.setStyleSheet(f"#shapePill {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                             " border-radius: 19px; }")
         shapes.setFixedHeight(38)  # tabs 30 high + 4 each side: the highlight sits evenly inside the pill
         shapes_row = QHBoxLayout(shapes)
         shapes_row.setContentsMargins(2, 0, 2, 0)
         shapes_row.addWidget(self.canvas_tabs)
-        self._build_only = [bar.addWidget(shapes)]
+        # (V1) The shape tabs and the canvas tools sit over Build's canvas, not in the top bar; the top bar keeps
+        # the status pill in Build too.
+        over = self.build_stage.tools_row
+        shapes.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # every tab in full, never squeezed
+        over.addWidget(shapes)
+        over.addStretch(1)
+        self.build_stage.tools_bar.lead = shapes
+        self._build_only = []
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         bar.addWidget(spacer)
@@ -2959,10 +3149,11 @@ class MainWindow(QMainWindow):
         self.mode_clock = QLabel("")
         self.mode_clock.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.live_side.garden.set_state_label(self.mode_clock)
-        self._live_only = [bar.addWidget(self.live_side.garden)]
+        bar.addWidget(self.live_side.garden)
+        self._live_only = []
         spacer_live = QWidget()
         spacer_live.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self._live_only.append(bar.addWidget(spacer_live))
+        bar.addWidget(spacer_live)
         tools = QWidget()
         self._header_tools = tools
         tools_row = QHBoxLayout(tools)
@@ -2976,18 +3167,19 @@ class MainWindow(QMainWindow):
                                         lambda: [p for p in [self._build_preview(), *self.previews.values(),
                                                              self.part_preview] if p is not None])
         tools_row.addWidget(self.zoom_control)
-        self._build_only.append(bar.addWidget(tools))
+        over.addWidget(tools)
+        self.build_stage.tools_bar.resized.connect(self._fit_tools)
         self._live_only.append(bar.addWidget(self.live_side.header_box))
         self.screenshot_button = QToolButton()
-        self.screenshot_button.setIcon(icons.icon("shutter", theme.LABEL, 18))
+        self.screenshot_button.setIcon(icons.icon("shutter", theme.TEXT, 18))
         self.screenshot_button.setIconSize(QSize(18, 18))
         self.screenshot_button.setFixedSize(38, 38)
         self.screenshot_button.setToolTip(tr("Screenshot every canvas, to your Screenshots folder"))
         self.screenshot_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.screenshot_button.clicked.connect(lambda: self._screenshot(background=True))
-        self._build_only.append(bar.addWidget(self.screenshot_button))  # Live has Screenshot under its canvases
+        over.addWidget(self.screenshot_button)  # Live has Screenshot under its canvases
         self.pop_canvas_button = QToolButton()
-        self.pop_canvas_button.setIcon(icons.icon("monitor", theme.LABEL, 18))
+        self.pop_canvas_button.setIcon(icons.icon("pop-out", theme.TEXT, 18))
         self.pop_canvas_button.setIconSize(QSize(18, 18))
         self.pop_canvas_button.setFixedSize(38, 38)
         self.pop_canvas_button.setCheckable(True)
@@ -2996,37 +3188,36 @@ class MainWindow(QMainWindow):
         self.pop_canvas_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.pop_canvas_button.clicked.connect(
             lambda: self._dock_canvas() if self.canvas_window is not None else self._pop_out_canvas())
-        self._build_only.append(bar.addWidget(self.pop_canvas_button))
+        over.addWidget(self.pop_canvas_button)
         self.palette_button = QToolButton()
-        self.palette_button.setIcon(icons.icon("search", theme.LABEL, 18))
+        self.palette_button.setIcon(icons.icon("search", theme.DISC_ICON, 18))
         self.palette_button.setIconSize(QSize(18, 18))
         self.palette_button.setFixedSize(38, 38)
         self.palette_button.setToolTip(tr("Search commands, blooms and settings (Ctrl+K)"))
-        self.palette_button.setStyleSheet(
-            theme.button_style(19, "0", "QToolButton"))
+        self.palette_button.setStyleSheet(theme.disc_style(38, "QToolButton"))
         self.palette_button.setCursor(Qt.CursorShape.PointingHandCursor)
         # Opened once the click has finished, so the pop-up doesn't take the mouse in the middle of it
         self.palette_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_palette))
         # The first click after start-up opened nothing and logged nothing once (PC 2026-11-26): say when the button
         # itself first hears a press, so the next log tells a lost click from a pop-up that didn't show.
         self.palette_button.pressed.connect(self._palette_first_press)
-        self.screenshot_button.setStyleSheet(self.palette_button.styleSheet())
+        # Over the canvas (V1 mockup 10): raised like the zoom's buttons, not the header's discs.
+        self.screenshot_button.setStyleSheet(self.pop_canvas_button.styleSheet())
         bar.addWidget(self.palette_button)
         # Version 1: the menus live behind one round button beside search and settings (the menu bar is gone off
         # a Mac; a Mac keeps its own menu bar too).
         self.menu_button = QToolButton()
-        self.menu_button.setIcon(icons.icon("menu", theme.LABEL, 18))
+        self.menu_button.setIcon(icons.icon("menu", theme.DISC_ICON, 18))
         self.menu_button.setIconSize(QSize(18, 18))
         self.menu_button.setFixedSize(38, 38)
         self.menu_button.setCheckable(True)  # green while its menu is open
         self.menu_button.setToolTip(tr("Menu"))
-        self.menu_button.setStyleSheet(theme.button_style(19, "0", "QToolButton")
-                                       + f"QToolButton:checked {{ background: {theme.ACCENT}; border-color: {theme.ACCENT}; }}")
+        self.menu_button.setStyleSheet(theme.disc_style(38, "QToolButton") + MENU_OPEN_STYLE)
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_menus))
         bar.addWidget(self.menu_button)
         self.settings_button = QToolButton()
-        self.settings_button.setIcon(icons.icon("gear", theme.LABEL, 18))
+        self.settings_button.setIcon(icons.icon("gear", theme.DISC_ICON, 18))
         self.settings_button.setIconSize(QSize(18, 18))
         self.settings_button.setFixedSize(38, 38)
         self.settings_button.setToolTip(tr("Settings (Ctrl+,)"))
@@ -3054,6 +3245,10 @@ class MainWindow(QMainWindow):
             action.setVisible(mode == "build")
         for action in getattr(self, "_live_only", []):
             action.setVisible(mode == "live")
+        # The header has other parts now: fit it again (only a resize did, so Live's header kept Build's fit and
+        # ran past a 944 window's edge when no resize followed the switch). Again once the parts have their sizes.
+        self._fit_header()
+        QTimer.singleShot(0, self, self._fit_header)
 
     def _zoom_moved(self) -> None:
         control = getattr(self, "zoom_control", None)
@@ -3067,6 +3262,9 @@ class MainWindow(QMainWindow):
         return self.previews.get(self.build_canvas)
 
     def _set_header_clock(self, text: str, live: bool) -> None:
+        for panel in (getattr(self, "live_panel", None), getattr(self, "live_tiles", None)):
+            if hasattr(panel, "set_streaming"):
+                panel.set_streaming(live)
         if not live:
             self._offline_clock = text
             if getattr(self, "_side_parts", None):
@@ -3087,7 +3285,7 @@ class MainWindow(QMainWindow):
         font.setPixelSize(15 if live else 14)
         font.setWeight(font.Weight.Bold if live else font.Weight.DemiBold)
         self.mode_clock.setFont(font)
-        self.mode_clock.setStyleSheet(f"color: {theme.LIVE_TEXT if live else theme.TEXT_BRIGHT}; background: transparent;")
+        self.mode_clock.setStyleSheet(f"color: {theme.LIVE_TEXT if live else theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
         self.live_side.garden.set_on_air(live)  # the status pill's edge and dot turn pink only while live
         self._hold_clock_width()
         self._clock_said = (text, live, getattr(self, "_header_is_short", False), self.mode_clock.text())
@@ -3177,6 +3375,7 @@ class MainWindow(QMainWindow):
         self.link_button.setVisible(self.build_canvas != primary)
         canvas = self.collection.canvas(self.build_canvas)
         self.safe_zone_button.setVisible(canvas.height > canvas.width)  # only vertical canvases get zones
+        self._fit_tools()  # Link and Safe zones take room in the row over the canvas
         self._zoom_moved()
 
     # One canvas or both ----------------------------------------------------------------
@@ -3211,6 +3410,10 @@ class MainWindow(QMainWindow):
         """Bring tabs, previews, the record boxes and the menu in line with which canvases are on."""
         for i, canvas in enumerate(self.collection.canvases):
             self.canvas_tabs.setTabVisible(i, canvas.enabled)
+        self.canvas_tabs.updateGeometry()  # the pill around the tabs grows to hold a tab that just came back
+        if self.canvas_tabs.parentWidget() is not None:
+            self.canvas_tabs.parentWidget().adjustSize()
+        self._fit_tools()
         if not self.collection.canvas(self.build_canvas).enabled:
             first = next((i for i, c in enumerate(self.collection.canvases) if c.enabled), None)
             if first is not None:
@@ -3246,7 +3449,7 @@ class MainWindow(QMainWindow):
             preview.safe_zones = choice
             preview.update()
         self._safe_zones_choice = choice
-        self.safe_zone_button.setText((tr("Safe zones") if getattr(self, "_header_is_short", False) else tr("Safe zones: {choice}", choice=choice)))
+        self._set_safe_zones_text()
         if choice in self.zone_actions:
             self.zone_actions[choice].setChecked(True)
         QSettings().setValue("preview/safe_zones", choice)
@@ -3322,7 +3525,7 @@ class MainWindow(QMainWindow):
             menu.addAction(tt("Select a {build_canvas} {SHOW} first", build_canvas=self.build_canvas, SHOW=SHOW)).setEnabled(False)
             return
         others = [s for s in self.collection.scenes if s.kind == "show" and s.canvas != scene.canvas]
-        none = menu.addAction(tt("Not linked"))
+        none = menu.addAction(tt("Not Linked"))
         none.setCheckable(True)
         none.setChecked(scene.linked_to is None)
         none.triggered.connect(lambda: self._link_scene(scene.id, None))
@@ -3375,26 +3578,37 @@ class MainWindow(QMainWindow):
         selected thing's actions are its right-click menu, switching gardens and paths is the header chip,
         Stats is the line along the bottom, Optimize and Check for updates are in Settings → General and the
         Starter kit is on the + beside Blooms (their keys and the palette still reach them)."""
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
         bar = self.menuBar()
 
-        file_menu = bar.addMenu(tr("&File"))
-        file_menu.addAction(tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
-        file_menu.addAction(tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
+        def menu(title: str) -> V1Menu:  # (V1 mockups 22-25: line icons, group headings, key caps)
+            made = V1Menu(title, self)
+            bar.addMenu(made)
+            return made
+
+        def entry(into: QMenu, icon: str, text: str):
+            return into.addAction(line_icon(icon), text)
+
+        file_menu = menu(tr("&File"))
+        file_menu.heading(tt("Recordings"))
+        entry(file_menu, "folder", tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
+        entry(file_menu, "fade", tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
+        file_menu.heading(tt("Settings"))
+        entry(file_menu, "out", tt("Export settings…")).triggered.connect(lambda: self.export_settings())
+        entry(file_menu, "in", tt("Import settings…")).triggered.connect(lambda: self.import_settings())
         file_menu.addSeparator()
-        file_menu.addAction(tt("Export settings…")).triggered.connect(lambda: self.export_settings())
-        file_menu.addAction(tt("Import settings…")).triggered.connect(lambda: self.import_settings())
-        file_menu.addSeparator()
-        quit_action = QAction(tt("Quit"), self)
+        quit_action = QAction(line_icon("power"), tt("Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
-        file_menu.addAction(tt(quit_action))
+        file_menu.addAction(quit_action)
 
         # Edit: Undo and Redo. The selected thing's actions are its right-click menu (their keys work in Build).
-        edit_menu = bar.addMenu(tr("&Edit"))
-        undo = edit_menu.addAction(tt("Undo"))
+        edit_menu = menu(tr("&Edit"))
+        undo = entry(edit_menu, "undo", tt("Undo"))
         undo.setShortcut(QKeySequence.StandardKey.Undo)
         undo.triggered.connect(self.undo)
-        redo = edit_menu.addAction(tt("Redo"))
+        redo = entry(edit_menu, "redo", tt("Redo"))
         redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
         redo.triggered.connect(self.redo)
 
@@ -3408,7 +3622,7 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda _=False, f=slot: f())
             self.addAction(action)
 
-        self.docks_menu = bar.addMenu(tr("&Panels"))
+        self.docks_menu = menu(tr("&Panels"))
         self.stats_action = QAction(tt("Stats"), self)  # the line along the bottom; the key still opens it
         self.stats_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
         self.stats_action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -3424,40 +3638,45 @@ class MainWindow(QMainWindow):
 
         self.gardens.build_menus(bar)
 
-        tools_menu = bar.addMenu(tr("&Tools"))
-        tools_menu.addAction(tt("Get started…")).triggered.connect(lambda: self._get_started_from_menu())
-        doctor_action = tools_menu.addAction(tt("Stream doctor…"))
+        tools_menu = menu(tr("&Tools"))
+        entry(tools_menu, "sprig", tt("Get started…")).triggered.connect(lambda: self._get_started_from_menu())
+        doctor_action = entry(tools_menu, "health", tt("Stream doctor…"))
         doctor_action.setShortcut(QKeySequence("Ctrl+Shift+D"))
         doctor_action.triggered.connect(lambda: self._open_doctor())
+        entry(tools_menu, "hotkey", tt("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
+        entry(tools_menu, "plug", tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
+        entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
         tools_menu.addSeparator()
-        tools_menu.addAction(tt("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
-        tools_menu.addAction(tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
-        tools_menu.addAction(tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
-        tools_menu.addAction(tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
+        entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
         self._plugin_tool_actions: list = []
         tools_menu.aboutToShow.connect(self._fill_plugin_tools)
 
-        help_menu = bar.addMenu(tr("&Help"))
-        help_menu.addAction(tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
-        help_menu.addAction(tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
+        help_menu = menu(tr("&Help"))
+        help_menu.heading(tt("Learn"))
+        entry(help_menu, "eye", tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
+        entry(help_menu, "hotkey", tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
+        entry(help_menu, "chat", tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
+        help_menu.heading(tt("Problems"))
+        entry(help_menu, "flag", tt("Report a problem…")).triggered.connect(lambda: self.report_problem())
+        entry(help_menu, "out", tt("Export report")).triggered.connect(lambda: self.export_report())
+        entry(help_menu, "folder", tt("Open logs folder")).triggered.connect(lambda: self._open_logs())
         help_menu.addSeparator()
-        help_menu.addAction(tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
-        help_menu.addAction(tt("Report a problem…")).triggered.connect(lambda: self.report_problem())
-        help_menu.addAction(tt("Export report")).triggered.connect(lambda: self.export_report())
-        help_menu.addAction(tt("Open logs folder")).triggered.connect(lambda: self._open_logs())
-        help_menu.addSeparator()
-        help_menu.addAction(tt("About SprigCast")).triggered.connect(lambda: self._show_about())
-        help_menu.addAction(tt("Support SprigCast")).triggered.connect(lambda: self._open_tip_page())
+        entry(help_menu, "info", tt("About SprigCast")).triggered.connect(lambda: self._show_about())
+        entry(help_menu, "health", tt("Support SprigCast")).triggered.connect(lambda: self._open_tip_page())
         self._hide_menu_bar()
 
-    MENU_ICONS = {"File": "folder", "Edit": "note", "Panels": "panel", "Gardens": "tree", "Paths": "compass",
-                  "Tools": "plug", "Help": "chat"}
+    # (V1 mockup) each menu's tile: icon and its colour
+    MENU_ICONS = {"File": ("folder", "blue"), "Edit": ("edit", "slate"), "Panels": ("shapes", "teal"),
+                  "Gardens": ("garden", "green"), "Paths": ("dest", "amber"), "Tools": ("wrench", "violet"),
+                  "Help": ("info", "blue")}
 
     def menus_popup(self) -> QMenu:
         """The menu button's list: each menu of the menu bar, with its icon (File, Edit, Gardens, Paths, Tools,
         Help). The same menus, so everything in them, their keys and plugins' entries, is the same."""
-        popup = QMenu(self)
+        from sprigcast.app.menu_look import top_list
+
+        popup = top_list(self)
         theme.rounded_menus(popup)
         for action in self.menuBar().actions():
             menu = action.menu()
@@ -3466,7 +3685,8 @@ class MainWindow(QMainWindow):
             name = action.text().replace("&", "")
             entry = popup.addMenu(menu)
             entry.setText(name)
-            entry.setIcon(icons.icon(self.MENU_ICONS.get(name, "note"), theme.ACCENT, 18))
+            icon, colour = self.MENU_ICONS.get(name, ("shapes", "slate"))
+            entry.setIcon(icons.tile_icon(icon, colour, 24))
         return popup
 
     def _open_menus(self) -> None:
@@ -3998,9 +4218,13 @@ class MainWindow(QMainWindow):
                     # its state changed under the card: a picture picked after "no picture picked" kept saying
                     # so (Ubuntu VM, build 31, row 176)
                     self._refresh_properties()
-                if selected is not None and self.spin["w"].value() == 0 and selected.source in self.source_sizes:
+                if selected is not None and selected.source in self.source_sizes and \
+                        self._spin_key(selected) != getattr(self, "_spin_shown", None) and \
+                        not any(box.hasFocus() for box in self.spin.values()):  # (never under your typing)
+                    # its size became known, or changed (a 4K picture's first size, then its real one), or it was
+                    # placed again: X 20000, Y 12150, W 4000, H 2430 stayed for a picture drawn right (row 186)
                     self._updating = True
-                    self._show_spin_values(selected)  # its size just became known
+                    self._show_spin_values(selected)
                     self._updating = False
             elif isinstance(event, EngineError):
                 graphics = event.graphics or "compositor" in event.message
@@ -4471,10 +4695,10 @@ class MainWindow(QMainWindow):
             main = self.collection.main_part(selected)
             uses = len(self.collection.part_uses(main.id))
             self.build_bar.show_place(main.name, f"{PART}  ·  in {uses} {SHOW if uses == 1 else SHOWS}", sprig=True)
-            self.build_stage.inside_note.setText(main.name)
+            self.build_stage.inside_note.setText(tr("in {name}", name=main.name))
         else:
             self.build_bar.show_place(selected.name, tr("on air") if selected.id == active else tr("not on air"))
-            self.build_stage.inside_note.setText(selected.name)
+            self.build_stage.inside_note.setText(tr("in {name}", name=selected.name))
 
     def _pick_bloom(self, scene_id: str) -> None:
         """A bloom pill: edit that bloom. It never goes on air from here: Live picks what's on air."""
@@ -4684,6 +4908,82 @@ class MainWindow(QMainWindow):
         if item is not None:
             self.prop_status.setText(self._status_text(item.source))
 
+    # Also in the other shape (V1 mockup 10) ------------------------------------------------
+
+    def _also_twin(self):
+        """(the other shape's id, the scene there that matches the one open, or None)."""
+        scene = self._scene()
+        if scene is None:
+            return None, None
+        others = [c.id for c in self.collection.canvases if c.enabled and c.id != scene.canvas]
+        if not others:
+            return None, None
+        other = others[0]
+        if scene.kind == "part":
+            main = self.collection.main_part(scene)
+            twin = next((s for s in [main, *self.collection.shapes(main)] if s.canvas == other), None)
+        else:
+            twin = next((s for s in self.collection.linked_with(scene.id) if s.canvas == other), None)
+        return other, twin
+
+    def _show_also(self, item) -> None:
+        other, twin = self._also_twin()
+        self.prop_also.setVisible(other is not None)
+        if other is None:
+            return
+        there = twin is not None and any(i.source == item.source for i in twin.items)
+        name = other.capitalize()
+        self.prop_also.setText(tr("Also in {shape}", shape=name) if there else tr("Only Here"))
+        self.prop_also.setToolTip(tr("Whether this leaf shows in the {shape} shape too", shape=name) if twin is not None
+                                  else tr("Link this to a {shape} one first (Link, over the canvas)", shape=name))
+
+    def _fill_also_menu(self) -> None:
+        menu = self.prop_also_menu
+        menu.clear()
+        item = self._item()
+        other, twin = self._also_twin()
+        if item is None or other is None:
+            return
+        there = twin is not None and any(i.source == item.source for i in twin.items)
+        here = menu.addAction(tt("Only Here"))
+        here.setCheckable(True)
+        here.setChecked(not there)
+        also = menu.addAction(tt("Also in {shape}", shape=other.capitalize()))
+        also.setCheckable(True)
+        also.setChecked(there)
+        for action in (here, also):
+            action.setEnabled(twin is not None)
+        here.triggered.connect(lambda: self._set_also(False))
+        also.triggered.connect(lambda: self._set_also(True))
+
+    def _set_also(self, on: bool) -> None:
+        """Put the picked leaf in the other shape's twin too (scaled to that shape), or take it out of it."""
+        item = self._item()
+        scene = self._scene()
+        other, twin = self._also_twin()
+        if item is None or scene is None or twin is None:
+            return
+        there = next((i for i in twin.items if i.source == item.source), None)
+        if on and there is None:
+            here_canvas = self.collection.canvas(scene.canvas)
+            there_canvas = self.collection.canvas(twin.canvas)
+            fx, fy = there_canvas.width / here_canvas.width, there_canvas.height / here_canvas.height
+            copy = item.model_copy(deep=True)
+            copy.x, copy.y = item.x * fx, item.y * fy
+            copy.scale = item.scale * min(fx, fy)
+            if item.scale_y is not None:
+                copy.scale_y = item.scale_y * min(fx, fy)
+            copy.bounds_size = (item.bounds_size[0] * fx, item.bounds_size[1] * fy)
+            twin.items.append(copy)
+        elif not on and there is not None:
+            twin.items.remove(there)
+        else:
+            return
+        log.info("also in: %s %s %s", item.source, "added to" if on else "taken out of", twin.id)
+        self._changed()
+        self._refresh_previews()
+        self._show_also(item)
+
     def _status_text(self, source_id: str) -> str:
         """Short: '1080p120 → 720p30'. The full status is the label's tooltip."""
         status = self.source_statuses.get(source_id, "")
@@ -4716,7 +5016,7 @@ class MainWindow(QMainWindow):
             self.prop_name.setText(config.name)
             self._show_spin_values(item)
             self.prop_uncrop.setVisible(any(item.crop))
-            self.prop_extra.setText(
+            self.prop_extra.setText(tr(
                 {
                     "color": "Color",
                     "image": "Image",
@@ -4726,9 +5026,15 @@ class MainWindow(QMainWindow):
                     "camera": "Camera",
                     "text": "Text",
                     "browser": "Page",
-                    "chat": "Chat box",
-                }.get(config.kind, "Source") + " settings"
-            )
+                    "chat": "Chat Box",
+                }.get(config.kind, "Source") + " Settings"
+            ))
+            from sprigcast.app.build_stage import KIND_TILES
+
+            pack, shade = KIND_TILES.get(config.kind, (None, "slate"))
+            self.prop_extra.setIcon(icons.tile_icon(pack or "gear", shade, 22))
+            self.prop_extra.setIconSize(QSize(22, 22))
+            self._show_also(item)
             self.prop_status.setText(self._status_text(item.source))
             self.prop_status.setVisible(bool(self.prop_status.text()))  # no empty line's gap
             self._problem_for = (item.source, self.source_statuses.get(item.source, ""))
@@ -4756,6 +5062,7 @@ class MainWindow(QMainWindow):
             self.prop_vcam.hide()
             self.prop_name.clear()
             self.prop_extra.setText("")
+            self.prop_also.hide()
             self.prop_status.setText("")
             self.prop_locked.setChecked(False)
         self._updating = False
@@ -4965,50 +5272,29 @@ class MainWindow(QMainWindow):
             self._open_build_sound(config.id)
 
     def _pick_app_sound_apps(self, source_id: str) -> None:
-        """Tick the apps an app sound catches: its usual ones, the game in front, or apps open now."""
+        """Pick the apps an app sound catches (V1 mockup 44): its usual ones, the game in front, or apps open now;
+        or a whole output instead."""
+        from sprigcast.app.sound_pickers import AppSoundPicker
         from sprigcast.sources.app_audio import TYPES, follows_game, running_apps
+        from sprigcast.sources.audio import device_label
 
         config = self.collection.source(source_id)
         kind = TYPES.get(str(config.settings.get("preset", "")))
         picked = [str(a) for a in config.settings.get("apps") or []]
-        menu = QMenu(self)
-        from sprigcast.sources.audio import device_label
-
         outputs = [d.name for d in list_audio_devices(loopback=True, rescan=False)]
         device = str(config.settings.get("device") or "")
         if device and device not in outputs:
-            outputs.append(device)  # not plugged in right now: still shown, ticked
-        if outputs:
-            menu.addSection(tr("From an output"))
-            for name in outputs:
-                act = menu.addAction(device_label(name))
-                act.setCheckable(True)
-                act.setChecked(name == device)
-                act.triggered.connect(lambda _=False, d=name: self._set_app_sound(source_id, device=d))
-            menu.addSection(tr("From apps"))
-        usual = menu.addAction((tt("Usual apps ({hint})", hint=kind.hint) if kind and kind.apps else tt("Usual apps")))
-        usual.setCheckable(True)
-        usual.setChecked(not picked and not device)
-        usual.setEnabled(bool(kind and kind.apps))
-        usual.triggered.connect(lambda: self._set_app_sound(source_id, apps=[]))
-        game = menu.addAction(tt("The full-screen game in front"))
-        game.setCheckable(True)
-        game.setChecked(follows_game(config.settings))
-        game.triggered.connect(lambda on: self._set_app_sound(source_id, auto_game=on))
-        menu.addSection(tr("Apps open now"))
-        lower = {a.lower() for a in picked}
-        apps = running_apps() or []
-        for app in sorted(set(apps) | set(picked), key=str.lower):
-            action = menu.addAction((tr(app[:-4]) if app.lower().endswith(".exe") else tr(app)))
-            action.setCheckable(True)
-            action.setChecked(app.lower() in lower)
-            action.triggered.connect(lambda on, a=app: self._set_app_sound(
-                source_id, apps=[p for p in picked if p.lower() != a.lower()] + ([a] if on else [])))
-        if not apps and not picked:
-            menu.addAction(tt("Open the app, then come back here")).setEnabled(False)
-        theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
-        menu.exec(QCursor.pos())
-        menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
+            outputs.append(device)  # not plugged in right now: still shown, picked
+        apps = sorted(set(running_apps() or []) | set(picked), key=str.lower)
+        dialog = AppSoundPicker(
+            tt("Usual apps ({hint})", hint=kind.hint) if kind and kind.apps else tt("Usual apps"),
+            bool(kind and kind.apps), not picked and not device, follows_game(config.settings),
+            [(a, tr(a[:-4]) if a.lower().endswith(".exe") else tr(a)) for a in apps], picked,
+            [(name, device_label(name)) for name in outputs], device, self)
+        if modal(dialog):
+            changes = dialog.changes()
+            if changes:
+                self._set_app_sound(source_id, **changes)
 
     def _set_app_sound(self, source_id: str, **changes) -> None:
         config = self.collection.source(source_id)
@@ -5076,8 +5362,9 @@ class MainWindow(QMainWindow):
             names.append(current)
         labels = [systems.default_device_label(kind)] + [sound_label(n) for n in names[1:]]
         start = names.index(current) if current in names else 0
-        title = title or ("Desktop audio" if kind == "audio_output" else "Microphone")
-        at = popups.ask_choice(self, title, "Device", labels, start, primary)
+        from sprigcast.app.sound_pickers import ask_device
+
+        at = ask_device(self, kind, labels, start, primary)  # (V1 mockup 44: Audio Input / Audio Output)
         return None if at is None else names[at]
 
     def _add_audio(self, kind: str, device: str | None = None) -> None:
@@ -5276,7 +5563,7 @@ class MainWindow(QMainWindow):
             link_options = ["(not linked)"] + [s.name for s in shows]
             # Suggest the main-canvas bloom with the same name, if there is one.
             guess = next((i + 1 for i, s in enumerate(shows) if s.name.lower() == name.strip().lower()), 0)
-            at = popups.ask_choice(self, title, "Switch together with", link_options, guess, "Add")
+            at = popups.ask_choice(self, title, "Link With", link_options, guess, "Add")
             if at is None:
                 return
             linked = shows[at - 1].id if at else None
@@ -5393,11 +5680,12 @@ class MainWindow(QMainWindow):
         if device is None:
             self._edit_source_settings()  # nothing obvious: let them pick
             return
-        self._swap_camera(config.id, device)
+        self._swap_camera(config.id, device, "the Use the real camera button")
 
-    def _swap_camera(self, source_id: str, device) -> None:
+    def _swap_camera(self, source_id: str, device, why: str = "the Swap camera menu") -> None:
         """Point a camera source at another device, keeping its size and frame rate where that device can."""
         config = self.collection.source(source_id)
+        log.info("%s: camera picked by hand from %s: %r", source_id, why, device.name)
         wanted = {k: config.settings[k] for k in ("width", "height", "fps", "mirror", "pause_off_screen", "delay_ms")
                   if k in config.settings}
         dialog = CameraDialog([device], {"name": device.name, "path": device.path, **wanted}, self,
@@ -5444,21 +5732,40 @@ class MainWindow(QMainWindow):
         self._pick_bloom(scene_id)
 
     def _open_build_sound(self, source_id: str) -> None:
-        """A sound picked in the library: its controls take the right column (Inside comes back with a bloom)."""
+        """A sound picked (a click on its strip's name, or one just added): its strip gets the green ring. Its
+        settings are a pop-up now (Petal + user 2026-12-02, mockup 41): the gear or Settings… opens it, and
+        the inspector keeps showing the leaf."""
         config = next((c for c in self.collection.sources if c.id == source_id), None)
         if config is None:
             return
-        if self.selected_sound_id != source_id and hasattr(self, "build_tune_scroll"):
-            self.build_tune_scroll.verticalScrollBar().setValue(0)  # another sound: from its top
         self.selected_sound_id = source_id
         self.sound_strips.set_selected(source_id)
-        blooms = self.collection.sound_blooms(config)
-        self.build_tune.show_plays_in(self._names([self.collection.scene(b) for b in blooms]) if blooms
-                                      else f"Every {SHOW}")
-        self.build_tune.show_sound(self._sound_item(config))
-        self.build_stage.right_stack.setCurrentIndex(1)
         if config.kind in ("audio_input", "audio_output") and systems.is_mac():
             self._warm_mac_sound_list()
+
+    def _sound_plays_in(self, source_id: str) -> str:
+        config = self.collection.source(source_id)
+        blooms = self.collection.sound_blooms(config) if config is not None else []
+        return self._names([self.collection.scene(b) for b in blooms]) if blooms else tr(f"Every {SHOW}")
+
+    def _open_sound_pop(self, source_id: str) -> None:
+        """A sound's settings in their own pop-up (V1 mockup 41), the same one Live's Sound card opens, with
+        Plays in under its source (Build)."""
+        from sprigcast.app.sound_pop import SoundPop
+
+        config = next((c for c in self.collection.sources if c.id == source_id), None)
+        if config is None or getattr(self, "_sound_pop", None) is not None:
+            return
+        self._open_build_sound(source_id)
+        self._sound_pop = SoundPop(self._sound_item(config), self._build_tune_changed,
+                                   lambda sid: self._open_filters(sid, "audio"), self._rename_sound, self,
+                                   self._change_sound_source, on_blooms=self._plays_in_popup,
+                                   plays_in=lambda: self._sound_plays_in(source_id))
+        try:
+            modal(self._sound_pop)
+        finally:
+            self._sound_pop = None
+        self._refresh_audio_soon()
 
     def _warm_mac_sound_list(self) -> None:
         """A Mac's mic listing, made on a worker while a sound's controls show, for Change to pick from at once."""
@@ -5467,14 +5774,21 @@ class MainWindow(QMainWindow):
 
         workers.run(avfoundation.list_devices, True, name="mac-sound-list")
 
-    def _plays_in_popup(self) -> None:
-        if self.selected_sound_id is None:
+    def _plays_in_popup(self, source_id: str | None = None) -> None:
+        """Blooms (V1 mockup 44): the blooms a sound plays in, as a pop-up with Save (it was a menu)."""
+        from sprigcast.app.sound_pickers import BloomsPicker
+
+        source_id = source_id or self.selected_sound_id
+        if source_id is None:
             return
-        menu = QMenu(self)
-        self._fill_plays_in_menu(menu, self.selected_sound_id)
-        theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
-        menu.exec(QCursor.pos())
-        menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
+        config = self.collection.source(source_id)
+        several = len(self.collection.canvases) > 1
+        first = self.collection.canvases[0].id
+        blooms = [(b.id, tr(b.name if not several or b.canvas == first else f"{b.name}  ({b.canvas})"))
+                  for b in self.collection.bloom_choices()]
+        dialog = BloomsPicker(blooms, list(self.collection.sound_blooms(config)), f"Every {SHOW}", self)
+        if modal(dialog):
+            self._set_sound_blooms(source_id, dialog.picked())
 
     def _close_build_sound(self, refresh: bool = True) -> None:
         self.selected_sound_id = None
@@ -5748,8 +6062,19 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None:
             return
+
+        def keep(name: str) -> None:
+            self._name_scene(scene, name)
+
+        # (user 2026-12-03 "change all in place") on its library row or Live tile when one is showing
+        if self._rename_row(ROLE_ID, scene.id, scene.name, keep) or self._rename_tile(scene.id, scene.name, keep):
+            return
         name, ok = popups.ask_text(self, tr("Rename scene"), tr("Scene name"), scene.name, "Rename")
-        if ok and name.strip():
+        if ok:
+            keep(name)
+
+    def _name_scene(self, scene, name: str) -> None:
+        if name.strip() and name.strip() != scene.name:
             scene.name = name.strip()
             if scene.kind == "part":
                 main = self.collection.main_part(scene)
@@ -5900,7 +6225,7 @@ class MainWindow(QMainWindow):
     def _fill_add_kind_menu(self, sub: QMenu, kind: str, label: str) -> None:
         """One kind in + Add: New…, then what you already have of it (a leaf goes in as a mirror: the same
         leaf again, nothing new running; a sound opens its controls in Sound)."""
-        sub.addAction(icons.icon("plus", theme.TEXT, 16), tr("New…")).triggered.connect(
+        sub.addAction(icons.tile_icon("add", "green", 24), tr("New…")).triggered.connect(
             lambda _=False: self._add_new(kind, label))
         found = self._existing_of_kind(kind)
         if not found:
@@ -6366,7 +6691,7 @@ class MainWindow(QMainWindow):
 
         monitors = list_monitors()
         if not monitors:
-            msgbox.information(self, tr("SprigCast"), tr("Display capture is only available on Windows."))
+            msgbox.information(self, tr("SprigCast"), tr("SprigCast found no screens to capture."))
             return None
         grab = self._draft_grab("display_capture")
         dialog = DisplayCaptureDialog(settings, monitors, self, grab=grab)
@@ -6387,7 +6712,7 @@ class MainWindow(QMainWindow):
 
         windows = list_windows()
         if not windows and not settings.get("title"):
-            msgbox.information(self, tr("SprigCast"), tr("Window capture is only available on Windows."))
+            msgbox.information(self, tr("SprigCast"), tr("SprigCast found no windows to capture."))
             return None
         grab = self._draft_grab("window_capture")
         dialog = WindowCaptureDialog(settings, windows, has_sound, self, list_windows=list_windows,
@@ -6878,6 +7203,11 @@ class MainWindow(QMainWindow):
         self._set_item_visible(scene.items[index], row.checkState() == Qt.CheckState.Checked)
         self._changed()
 
+    def _spin_key(self, item: SceneItem) -> tuple:
+        """What Place's numbers were worked out from: the source's size and where and how big the leaf is."""
+        return (item.source, self.source_sizes.get(item.source), item.x, item.y, item.scale, item.scale_y,
+                item.crop, item.bounded and item.bounds_size)
+
     def _show_spin_values(self, item: SceneItem) -> None:
         """Fill Place (X and Y are the pin point), Bounds and Crop for the selected item."""
         size = self.source_sizes.get(item.source)
@@ -6885,6 +7215,7 @@ class MainWindow(QMainWindow):
         w, h = item.drawn_size(size) if known else (0.0, 0.0)
         x, y = item.pin(size) if known else (item.x, item.y)
         values = {"x": x, "y": y, "w": w, "h": h, "rotation": item.rotation}
+        self._spin_shown = self._spin_key(item)
         for key, box in self.spin.items():
             box.blockSignals(True)
             box.setValue(float(values[key]))
@@ -6896,7 +7227,7 @@ class MainWindow(QMainWindow):
         self.bounds_mode.blockSignals(True)
         self.bounds_mode.setCurrentIndex(max(0, self.bounds_mode.findData(item.bounds if item.bounded else "off")))
         self.bounds_mode.blockSignals(False)
-        self.bounds_grid.setVisible(item.bounded and item.bounds != "stretch")
+        self.bounds_box.setVisible(item.bounded and item.bounds != "stretch")
         for side, box in self.crop_spin.items():
             box.blockSignals(True)
             if known:
@@ -7160,6 +7491,14 @@ class MainWindow(QMainWindow):
                 dialog = TextLeafDialog(config.name, config.settings, self)
             elif config.kind == "pngtuber":
                 dialog = self._pngtuber_dialog(config.name, config.settings, config.id)
+            elif config.kind == "chat":  # (V1 mockups 49, 50) Settings | Style
+                from sprigcast.app.leaf_pops import ChatBoxDialog
+
+                dialog = ChatBoxDialog(config.name, config.settings, self)
+            elif config.kind == "gradient":  # (V1 mockups 49, 53) its strip on top, looks, colors, shape
+                from sprigcast.app.leaf_pops import GradientDialog
+
+                dialog = GradientDialog(config.name, config.settings, self)
             else:
                 if getattr(cls, "preview", False):
                     leaf_grab = self._draft_grab(config.kind)  # its live Preview card: a draft beside the leaf
@@ -7812,7 +8151,7 @@ class MainWindow(QMainWindow):
                     "the next one is lighter: " + ", ".join(done) if done else "already as light as it goes")
         self._step_down_note = (tr("About {value}% of this recording's frames are missing", value=format(missing * 100, ".0f")),
                                 ("Your next recording is lighter: " + ", ".join(done) if done else
-                                 "Try a smaller canvas or 30 fps in Settings → Video"))
+                                 _lighter_hint(self.collection)))
         self._say_step_down()
 
     def _say_step_down(self) -> None:
@@ -7938,7 +8277,7 @@ class MainWindow(QMainWindow):
                                    f"&nbsp;&nbsp;·&nbsp;&nbsp;{html.escape(live[1])}</span>")
         rec = parts.get("rec")
         self._rec_warning = rec[1] if rec and rec[2] else ""
-        self.mode_clock.setStyleSheet("background: transparent;")
+        self.mode_clock.setStyleSheet("font-weight: 800; background: transparent;")
         self.mode_clock.setTextFormat(Qt.TextFormat.RichText)
         self._show_clock()
 
@@ -7964,37 +8303,67 @@ class MainWindow(QMainWindow):
         label.setMinimumWidth(width)
 
     def _header_short(self, short: bool) -> None:
-        """The header's last saving on a narrow window (both are in tooltips and on the Destinations card)."""
+        """The header's last saving on a narrow window: "Offline" without its note, a narrower Go live."""
         if short == getattr(self, "_header_is_short", False):
             return
         self._header_is_short = short
-        for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
-            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, short, bare=getattr(self, "_header_is_tight", 0) >= 2))
         if self.streaming is None and not getattr(self, "_side_parts", None):
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
+        self.live_side.live.setMinimumWidth(120 if short else 150)
+
+    def _header_tight(self, tight: int) -> None:
+        """Past short: the garden chip gives up its path (2), then shows its leaf alone (3)."""
+        if tight == getattr(self, "_header_is_tight", 0):
+            return
+        self._header_is_tight = tight
+        self.gardens.chip_brief = max(0, tight - 1)
+        self.gardens.refresh_chip()
+
+    def _tools_step(self, step: int) -> None:
+        """Build's row over the canvas on a narrow canvas, a step at a time: the tabs without their sizes, the
+        zoom's − and + resting and Safe zones without its choice (1); the tabs on a line of their own over the
+        tools, sizes back (2); Link and Safe zones show their marks alone (3); the tabs without sizes and with less
+        padding, the tools closer (4); the tabs' names alone (5). Both tab names always stay whole."""
+        if step == getattr(self, "_tools_level", 0):
+            return
+        self._tools_level = step
+        short = step >= 1
+        tabs_short = step == 1 or step >= 4
+        self.build_stage.tools_bar.wrap(step >= 2)
+        self.build_stage.tools_row.setSpacing(5 if step >= 4 else 8)
+        self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if step >= 4 else 16))
+        for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
+            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, tabs_short, bare=step >= 5))
+        self.canvas_tabs.updateGeometry()
+        if self.canvas_tabs.parentWidget() is not None:
+            self.canvas_tabs.parentWidget().adjustSize()
         zoom = getattr(self, "zoom_control", None)
         if zoom is not None:  # − and + rest: the wheel, Ctrl+- and Ctrl+=, and the % menu still zoom
             zoom.out.setVisible(not short)
             zoom.inn.setVisible(not short)
-        self.live_side.live.setMinimumWidth(120 if short else 150)
-        # The Vertical tab's two extra buttons: the choice stays in the menu's tick.
-        self.safe_zone_button.setText((tr("Safe zones") if short else tr("Safe zones: {value}", value=getattr(self, '_safe_zones_choice', ''))))
+        for button in (self.link_button, self.safe_zone_button):  # their words stay in the tooltip and menu
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if step >= 3
+                                      else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._set_safe_zones_text()
 
-    def _header_tight(self, tight: int) -> None:
-        """Past short, where the words are wider than we planned for (another text engine, an odd scaling): the
-        shape tabs give up side padding and Link shows its mark alone (1), then the tabs give up their marks and
-        the garden chip its path (2), then the chip shows its leaf alone (3). Both tab names stay whole."""
-        if tight == getattr(self, "_header_is_tight", 0):
+    def _set_safe_zones_text(self) -> None:
+        choice = getattr(self, "_safe_zones_choice", "")
+        self.safe_zone_button.setText(tr("Safe zones") if getattr(self, "_tools_level", 0) >= 1 or not choice
+                                      else tr("Safe zones: {choice}", choice=choice))
+
+    def _fit_tools(self) -> None:
+        """Fit Build's row over the canvas to the canvas's width, a step at a time (see _tools_step)."""
+        bar = getattr(getattr(self, "build_stage", None), "tools_bar", None)
+        if bar is None or getattr(self, "_fitting_tools", False) or bar.width() <= 0:
             return
-        self._header_is_tight = tight
-        self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if tight else 16))
-        self.link_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if tight
-                                            else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.gardens.chip_brief = max(0, tight - 1)
-        self.gardens.refresh_chip()
-        short = getattr(self, "_header_is_short", False)
-        for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
-            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, short, bare=tight >= 2))
+        self._fitting_tools = True
+        try:
+            for step in range(6):
+                self._tools_step(step)
+                if bar.needs() <= bar.width():
+                    break
+        finally:
+            self._fitting_tools = False
 
     def _fit_header(self) -> None:
         """Keep Garden check, Record and Go live on screen: on a narrow window the header drops, in turn,
@@ -8002,10 +8371,18 @@ class MainWindow(QMainWindow):
         bar = getattr(self, "mode_bar", None)
         if bar is None or getattr(self, "_fitting", False):
             return
+        if not hasattr(self, "_header_parts"):  # innermost first
+            self._header_parts = list(reversed(bar.findChildren(QWidget)))
+        # Nothing to do when the window is as wide and the header says the same as after the last fit: a filter
+        # change or a layout notice from a panel asked for a refit every time (build 34 stress: about 15 of 25
+        # freezes were this measuring eleven levels over again).
+        # Words alone (the clock ticks every second, the Garden check's numbers change) count only when the header no
+        # longer fits: comparing them too still refit on every tick (build 36 cloud bed: 73 freezes in Filters, most
+        # of them here). One size check is cheap; the eleven-level fit is not.
+        if self._header_key() == getattr(self, "_header_fitted", None) and bar.sizeHint().width() <= self.width():
+            return
         self._fitting = True
         try:
-            if not hasattr(self, "_header_parts"):  # innermost first
-                self._header_parts = list(reversed(bar.findChildren(QWidget)))
             for level in range(11):
                 self._header_level = level
                 self.live_side.set_header_bare(level >= 10)  # a half-screen window: Record as its dot
@@ -8019,7 +8396,7 @@ class MainWindow(QMainWindow):
                     bar.ensurePolished()
                 self.brand_name.setVisible(level < 5)
                 self._round_buttons(32 if level >= 6 else 38)
-                # Last, for a 1024-wide screen: the shape tabs without their sizes, "Offline" without its note.
+                # Last, for a 1024-wide screen: "Offline" without its note.
                 self._header_short(level >= 6)
                 self._header_tight(level - 6 if level > 6 else 0)
                 if getattr(self, "_side_parts", None) and hasattr(self, "_clock_html"):
@@ -8035,19 +8412,38 @@ class MainWindow(QMainWindow):
             bar.layout().activate()  # lay it out now, so nothing stays tucked away from a narrower moment
         finally:
             self._fitting = False
+        self._header_fitted = self._header_key()
+
+    def _header_said(self) -> tuple:
+        """What the header fit depends on: the window's width, and which header parts show and their words and
+        pictures (the parts the fit itself hides or rewords come out the same each time, so they can be counted)."""
+        said = [self.width(), self.font().key(), theme.mode_in_use]
+        for widget in self._header_parts:
+            said.append(widget.isHidden())
+            text = getattr(widget, "text", None)
+            said.append(text() if callable(text) else None)
+            icon = getattr(widget, "icon", None)
+            said.append(icon().cacheKey() if callable(icon) and not isinstance(widget, QLabel) else None)
+        return tuple(said)
 
     def _round_buttons(self, size: int) -> None:
-        """The header's round buttons (screenshot, canvas window, search, menu, settings) a little smaller on the
+        """The header's round buttons (search, menu, settings) a little smaller on the
         tightest steps, so a 1024-wide screen keeps every one of them."""
         if getattr(self, "_round_size", 38) == size:
             return
         self._round_size = size
-        checked = f"QToolButton:checked {{ background: {theme.ACCENT}; border-color: {theme.ACCENT}; }}"
-        for button in (self.screenshot_button, self.pop_canvas_button, self.palette_button, self.menu_button,
-                       self.settings_button):
+        checked = MENU_OPEN_STYLE
+        for button in (self.palette_button, self.menu_button, self.settings_button):
             button.setFixedSize(size, size)
-            button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton")
+            button.setStyleSheet(theme.disc_style(size, "QToolButton")
                                  + (checked if button is self.menu_button else ""))
+
+    def _header_key(self) -> tuple:
+        """What a header refit is needed for whatever the words say: the window's width, the font, the theme and
+        which header parts show (not their changing words)."""
+        said = [self.width(), self.font().key(), theme.mode_in_use]
+        said += [widget.isHidden() for widget in self._header_parts]
+        return tuple(said)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -8243,7 +8639,7 @@ class MainWindow(QMainWindow):
             self._toggle_replay(True)
 
     def _record_with_stream(self) -> None:
-        """Settings → Recording → "Record when I go live": the stream's own recording starts with it
+        """Settings → General → Going Live → "Record when I go live": the stream's own recording starts with it
         (from the stream's encoder when "Same as stream" is on too) and ends with it."""
         self._recording_for_stream = False
         if not self.collection.recording.record_when_live or self.recording is not None:
@@ -9331,6 +9727,14 @@ class MainWindow(QMainWindow):
             timer.setInterval(wanted)
             log.info("window %s: checking for news every %d ms", "out of sight" if wanted > 33 else "shown", wanted)
 
+    def _load_now(self) -> dict:
+        """What Optimize reads once a second while it checks: how the open garden draws and how busy the card is."""
+        from sprigcast.core.scene import drawing_fps
+
+        stats = self._last_stats
+        return {"draw_ms": getattr(stats, "render_ms", None), "fps": getattr(stats, "fps", None),
+                "target": drawing_fps(self.collection.canvases), "gpu": getattr(self.meter, "gpu_pct", None)}
+
     def _show_render_health(self, event) -> None:
         """One plain word (Smooth / Busy / Struggling) that colors the status pill and is in its tooltip; the numbers are
         in the stats card (Ctrl+Shift+S)."""
@@ -9401,7 +9805,7 @@ class MainWindow(QMainWindow):
             commands.append(Command(tr("{value} projector", value=canvas.id.capitalize()), tr("Canvas"),
                                     lambda cid=canvas.id: self.open_projector(cid, None)))
         for tab, label in (("General", "General"), ("Appearance", "Appearance"),
-                           ("Stream/Places", "Places to stream"),
+                           ("Stream/Destinations", "Places to stream"),
                            ("Stream/Quality", "Stream quality"), ("Audio", "Audio devices"), ("Video", "Canvases"),
                            ("Video/Virtual camera", "Virtual camera"), ("Recording", "Recording"),
                            ("Recording/Clips", "Clips"), ("Hotkeys", "Hotkeys"),
@@ -9566,6 +9970,7 @@ class MainWindow(QMainWindow):
             return False
         wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self,
                                 one_click=one_click)
+        wizard.loads = self._load_now  # the open garden as it draws now, and the graphics card
         if wants is not None:  # Get started already asked: live, record
             wizard.wants_stream.setChecked(wants[0])
             wizard.wants_record.setChecked(wants[1])

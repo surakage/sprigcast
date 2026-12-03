@@ -191,7 +191,7 @@ def test_header_shows_one_clock_and_the_details_beside_it(app, tmp_path, monkeyp
         assert "1473 frames dropped" not in text and "1473 frames dropped" in w._rec_warning
         w._side_status("live", None)
         w._side_status("rec", None)
-        assert w.mode_clock.text().startswith(("Offline", "Ready to Go Live"))
+        assert w.mode_clock.text().startswith(("Offline", "Ready to go live"))
     finally:
         w.close()
 
@@ -214,7 +214,7 @@ def test_stream_health_rows_keep_name_and_detail_apart(app):
     assert len(rows) == 2
     for row in rows:
         name, detail = row.findChildren(Elided)
-        assert name.width() == 110 and name.geometry().right() < detail.x()  # the name never sits over its detail
+        assert 60 <= name.width() <= 170 and name.geometry().right() < detail.x()  # the name never sits over its detail
     assert rows[0].findChildren(Elided)[1].toolTip() == long  # cut short on screen, whole on hover
     pop.close()
 

@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, theme
 from sprigcast.app.card import field_label
 from sprigcast.app.live_stage import Elided, Switch, ThinMeter, heading
+from sprigcast.app.modal import modal
 from sprigcast.app.segmented import Segmented
 from sprigcast.core.lang import tr, tt
 
@@ -266,6 +267,8 @@ class SoundCard(QWidget):
         super().__init__()
         self.on_change, self.on_filters = on_change, on_filters
         self.on_settings: Callable[[], None] | None = None  # opens Settings → Audio → Sounds
+        self.on_rename: Callable[[str], None] | None = None  # renames a sound (the pop-up's pencil)
+        self.on_apps: Callable[[str], None] | None = None  # changes where a sound comes from (Source → Change)
         self.sounds: dict[str, Sound] = {}
         self.editing = False
         self.heard: dict[str, float] = {}
@@ -301,7 +304,7 @@ class SoundCard(QWidget):
         self.edit.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit)
         self.settings = QPushButton()
-        self.settings.setIcon(icons.icon("gear", theme.TEXT, 16))
+        self.settings.setIcon(icons.icon("gear", theme.DISC_ICON, 16))
         self.settings.setIconSize(QSize(16, 16))
         self.settings.setStyleSheet(theme.round_button_style(MUTE_SIZE))
         self.settings.setFixedSize(MUTE_SIZE, MUTE_SIZE)
@@ -312,8 +315,8 @@ class SoundCard(QWidget):
         col.addLayout(top)
         first = QHBoxLayout()
         first.setSpacing(10)
-        label = QLabel(tr("Mic first"))
-        label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        label = QLabel(tt("Ducking"))
+        label.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 800;")
         self.mic_first = Switch()
         self.mic_first.setToolTip(tr("Ducking: while your mic is talking, every other sound glides down, "
                                   "then back up when you stop"))
@@ -329,9 +332,7 @@ class SoundCard(QWidget):
         col.addStretch(1)  # spare height goes below the groups, never between them
         self.pages.addWidget(overview)
 
-        # Page 1: tune one sound.
-        self.tune = TunePage(self._tune_changed, lambda sid: self.on_filters(sid), self.close_tune)
-        self.pages.addWidget(self.tune)
+        self.pop = None  # one sound's settings pop-up while it is open (Version 1 mockup 41)
         self.pages.currentChanged.connect(self._fit_page)
         self._fit_page(0)
 
@@ -368,8 +369,8 @@ class SoundCard(QWidget):
             if isinstance(meter, VolumeMeter) and meter.db != sound.volume_db:
                 meter.db = sound.volume_db
                 meter.update()
-        if self.tuning in self.sounds:
-            self.tune.show_sound(self.sounds[self.tuning])
+        if self.tuning in self.sounds and self.pop is not None:
+            self.pop.show_sound(self.sounds[self.tuning])
         elif self.tuning is not None:
             self.close_tune()
         self._apply_visibility()
@@ -391,8 +392,6 @@ class SoundCard(QWidget):
                 loudest[sound.group] = (peak, sound.name)
         for group, meter in self.group_meters.items():
             meter.set_db(loudest.get(group, (-60.0, ""))[0])
-        if self.tuning in levels:
-            self.tune.meter.set_db(levels[self.tuning][0])
         self._apply_visibility(now, {g: name for g, (_, name) in loudest.items()})
 
     # Building -----------------------------------------------------------------------------
@@ -487,7 +486,7 @@ class SoundCard(QWidget):
         dot.setStyleSheet(f"color: {colour}; background: transparent;")
         name = QLabel(tr(group))
         font = name.font()
-        font.setWeight(font.Weight.DemiBold)
+        font.setWeight(font.Weight.Bold)
         name.setFont(font)
         sub = Elided("")
         sub.setMinimumWidth(0)
@@ -502,7 +501,7 @@ class SoundCard(QWidget):
         mute.setIconSize(QSize(16, 16))
         mute.setCheckable(True)  # checked: muted (its look and icon come from _show_muted)
         mute.setCursor(Qt.CursorShape.PointingHandCursor)
-        mute.setIcon(icons.icon("speaker", theme.TEXT, 16))
+        mute.setIcon(icons.icon("speaker", theme.DISC_ICON, 16))
         part: dict = {}
 
         def mute_all(_=False) -> None:
@@ -593,7 +592,7 @@ class SoundCard(QWidget):
             self._muted_shown[key] = all_muted
             chip = part["mute"]
             chip.setChecked(all_muted)
-            chip.setIcon(icons.icon("speaker-off" if all_muted else "speaker", theme.LIVE_TEXT if all_muted else theme.TEXT, 16))
+            chip.setIcon(icons.icon("speaker-off" if all_muted else "speaker", "#ffb3c9" if all_muted else theme.DISC_ICON, 16))
             chip.setToolTip((tr("Unmute every {group} sound", group=group) if all_muted else tr("Mute every {group} sound", group=group)))
             self.group_meters[group].muted = all_muted
             self.group_meters[group].update()
@@ -660,8 +659,9 @@ class SoundCard(QWidget):
             part["sub"].setText(tr(text))
             part["sub"].setStyleSheet(style)
             part["head"].setToolTip("\n".join(t for t in (tr("Show the {group} sounds", group=group), tr(text)) if t))
-            part["name"].setStyleSheet(
-                f"color: {theme.ink_on(GROUP_COLOURS[group], theme.CARD) if lit else theme.MUTED}; background: transparent;")
+            # (V1 mockup: the name is always the full text ink, heavy; the dot and the bar carry the type's color.
+            # Quiet ones were greyed and washed into a Light card: user 2026-12-02.)
+            part["name"].setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")
             part["dot"].setText("▾" if opened else "●")
 
     def toggle_group(self, group: str) -> None:
@@ -685,15 +685,23 @@ class SoundCard(QWidget):
     # Tune page ----------------------------------------------------------------------------
 
     def open_tune(self, sound_id: str) -> None:
-        if sound_id not in self.sounds:
+        """A sound's settings, in their own pop-up (Version 1 mockup 41; they were a page of this card)."""
+        from sprigcast.app.sound_pop import SoundPop
+
+        if sound_id not in self.sounds or self.pop is not None:
             return
         self.tuning = sound_id
-        self.tune.show_sound(self.sounds[sound_id])
-        self.pages.setCurrentIndex(1)
+        self.pop = SoundPop(self.sounds[sound_id], self._tune_changed, lambda sid: self.on_filters(sid),
+                            self.on_rename, self.window(), self.on_apps)
+        try:
+            modal(self.pop)
+        finally:
+            self.pop = None
+            self.tuning = None
 
     def close_tune(self) -> None:
-        self.tuning = None
-        self.pages.setCurrentIndex(0)
+        if self.pop is not None:
+            self.pop.accept()
 
     def _tune_changed(self, sound_id: str, changes: dict) -> None:
         sound = self.sounds.get(sound_id)
@@ -849,9 +857,9 @@ class TunePage(QWidget):
         pair.addWidget(self.delay)
         box.addLayout(pair)
 
-        _route, box = self._section(col, tt("Who hears it"))
-        self.hear_pick = Segmented([(False, "Stream"), (True, "Stream + me"), ("only", "Just me")])
-        self.hear_pick.setAccessibleName(tr("Who hears it"))
+        _route, box = self._section(col, tt("Monitor"))
+        self.hear_pick = Segmented([(False, "Off"), (True, "On"), ("only", "Only")])
+        self.hear_pick.setAccessibleName(tr("Monitor"))
         self.hear_pick.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.hear: dict[object, QPushButton] = self.hear_pick.buttons
         for value, tip in ((False, "On the stream and recordings, not your headphones"),

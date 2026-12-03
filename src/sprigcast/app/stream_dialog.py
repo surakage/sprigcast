@@ -82,6 +82,13 @@ def _heading(text: str, size: int) -> QLabel:
     return label
 
 
+
+# A place's account (user 2026-12-02): connected is a green chip with the name, not connected the red button.
+CONNECTED_CHIP = ("QLabel { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7cebaa, stop:1 #43cf84);"
+                  " color: #0c2b1a; border: 1px solid #2a9a5c; border-radius: 15px; padding: 5px 14px; }")
+_GO_PILL = ("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 800; }"
+            + theme.SAVE_COLORS)
+
 class Segment(QFrame):
     """A row of choices in one dark rounded strip (V1): Horizontal | Vertical, or Qualities 1 to 5.
 
@@ -212,18 +219,23 @@ PAGE_STYLE = (
     f"#streamCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 20px; }}"
     f"#streamCard QLabel {{ color: {theme.LABEL}; }}"
     f"#streamLabel {{ color: {theme.LABEL}; }}"
+    f"#streamCard QLabel#streamStrong {{ color: {theme.TEXT}; font-weight: 600; }}"
     f"#streamMuted {{ color: {theme.MUTED}; }}"
     "#streamScroll, #streamForm { background: transparent; }"
     f"#streamWarn {{ color: {theme.WARN}; }}"
     f"#streamDivider {{ background: {theme.EDGE}; }}"
     + PLACE_CARDS_STYLE
     + theme.button_style(13, "6px 13px", "QPushButton#streamSmall, QPushButton#streamRemove")
-    + f"QPushButton#streamRemove {{ color: {theme.BAD}; }}"
+    + theme.REMOVE_PILL.replace("QPushButton", "QPushButton#streamRemove")  # (user 2026-12-02: Remove is red)
     + f"#streamCard QLineEdit, #streamCard QComboBox, #streamCard QSpinBox {{ background: {theme.FIELD};"
     f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 13px; min-height: 20px; }}"
     + f"#streamCard QLineEdit:focus, #streamCard QComboBox:focus, #streamCard QSpinBox:focus"
     f" {{ border-color: {theme.ACCENT}; }}"
     + "#streamCard QComboBox::drop-down { border: none; width: 34px; background: transparent; }"
+    # No arrow buttons on number boxes (type, scroll or use the arrow keys), as in the V1 mockup: the drawn
+    # ones sat chopped off against the rounded edge (user 2026-12-02, "glitched and misshaped").
+    + "#streamCard QSpinBox::up-button, #streamCard QSpinBox::down-button {"
+    " subcontrol-origin: margin; width: 0px; height: 0px; border: none; }"
     + theme.combo_arrow_rule("#streamCard QComboBox")
     + _leaf_rule()
 )
@@ -385,7 +397,7 @@ class StreamPage(QWidget):
         self.enabled = Switch()
         self.enabled.setToolTip(tr("On: Go live sends here. Off: skipped."))
         self.enabled.toggled.connect(self._edited)
-        self.enabled_label = QLabel(tr("Go live here"))
+        self.enabled_label = QLabel(tt("Active"))
         self.enabled_label.setObjectName("streamMuted")
         # Two lines rather than a page wider than its window ("Salir en directo aquí" with Linux's fonts).
         for label in (self.bandwidth_label, self.enabled_label):
@@ -429,22 +441,34 @@ class StreamPage(QWidget):
         self.twitch_row = WrapRow()
         twitch = self.twitch_row.box
         self.twitch_label = QLabel()
-        self.twitch_label.setWordWrap(True)  # "Not connected" goes onto two lines before the page outgrows a small window
+        self.twitch_label.setTextFormat(Qt.TextFormat.RichText)  # (a green chip with the account when connected)
         self.twitch_button = QPushButton()
         self.twitch_button.clicked.connect(self._twitch_clicked)
         self.twitch_sign_out = QPushButton(tt("Sign out"))
+        self.twitch_sign_out.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Sign out has colour: red, as Remove)
         self.twitch_sign_out.clicked.connect(lambda: self._sign_out("twitch"))
         twitch.addWidget(self.twitch_button, 0, Qt.AlignmentFlag.AlignLeft)
         twitch.addWidget(self.twitch_label, 0, Qt.AlignmentFlag.AlignLeft)
-        twitch.addWidget(self.twitch_sign_out, 0, Qt.AlignmentFlag.AlignLeft)
         twitch.addStretch(1)
-        self.account_label = QLabel(tr("Account"))
-        form.addRow(tr(self.account_label), self.twitch_row)
+        twitch.addWidget(self.twitch_sign_out, 0, Qt.AlignmentFlag.AlignRight)
+        # V1 mockup: the account line spans the card (no "Account" label); the label is kept, never shown.
+        self._spare = QWidget()  # never shown: holds what the V1 layout leaves out
+        self.account_label = QLabel(tr("Account"), self._spare)
+        form.addRow(self.twitch_row)
         self.use_account = Switch()
         self.use_account.setToolTip(tr("Get the stream key from my Twitch account when I go live"))
         self.use_account.setAccessibleName(tr("Use my account's key"))
         self.use_account.toggled.connect(self._edited)
-        form.addRow(tt("Use my account's key"), self.use_account)
+        # V1 mockup: "Use my account's key" on the left, its switch at the card's right edge.
+        self.use_account_row = QWidget()
+        ua = QHBoxLayout(self.use_account_row)
+        ua.setContentsMargins(0, 0, 0, 0)
+        use_label = QLabel(tr("Use my account's key"))  # (a switch's words, as the mockup writes them)
+        use_label.setObjectName("streamStrong")
+        ua.addWidget(use_label)
+        ua.addStretch(1)
+        ua.addWidget(self.use_account)
+        form.addRow(self.use_account_row)
         self.key_row = QWidget()
         key_row = QHBoxLayout(self.key_row)
         key_row.setContentsMargins(0, 0, 0, 0)
@@ -470,15 +494,17 @@ class StreamPage(QWidget):
         self.sign_in_button.setToolTip(tr("Sign in to fill in the stream key"))
         self.sign_in_button.clicked.connect(self._sign_in_clicked)
         self.signin_state = QLabel()
+        self.signin_state.setTextFormat(Qt.TextFormat.RichText)
         self.sign_out_button = QPushButton(tt("Sign out"))
+        self.sign_out_button.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Sign out has colour: red, as Remove)
         self.sign_out_button.clicked.connect(lambda: self._sign_out(self._current_service()))
         signin.setSpacing(12)
         signin.addWidget(self.sign_in_button)
         signin.addWidget(self.signin_state)
-        signin.addWidget(self.sign_out_button)
         signin.addStretch(1)
-        self.signin_label = QLabel(tr("Account"))
-        form.addRow(tr(self.signin_label), self.signin_row)
+        signin.addWidget(self.sign_out_button)
+        self.signin_label = QLabel(tr("Account"), self._spare)  # (V1: the account line spans the card)
+        form.addRow(self.signin_row)
         self.signin_error = QLabel()
         self.signin_error.setWordWrap(True)
         self.signin_error.setObjectName("streamWarn")
@@ -490,7 +516,8 @@ class StreamPage(QWidget):
         yield
         # Server and key: where the stream goes, in the same Connection card (V1), under the account.
         self._key_section = QWidget()
-        self._key_section.setStyleSheet("background: transparent;")
+        self._key_section.setObjectName("keySection")  # (by name: a bare rule also cleared the fields' white)
+        self._key_section.setStyleSheet("#keySection { background: transparent; }")
         form = QFormLayout(self._key_section)
         form.setContentsMargins(26, 0, 26, 0)
         form.setHorizontalSpacing(14)
@@ -500,7 +527,7 @@ class StreamPage(QWidget):
         _FORMS.append(form)
         self._key_form = form
         form.addRow(tt("Server"), self.server)
-        self.key_label = QLabel(tr("Stream key"))
+        self.key_label = QLabel(tt("Stream key"))
         form.addRow(tr(self.key_label), self.key_row)
         self.help = QLabel()
         self.help.setWordWrap(True)
@@ -547,6 +574,7 @@ class StreamPage(QWidget):
         self.bitrate.setRange(500, 50000)
         self.bitrate.setSingleStep(500)
         self.bitrate.setSuffix(" kbps")
+        self.bitrate.setGroupSeparatorShown(True)  # 4,500 kbps (as the mockup)
         self.bitrate.valueChanged.connect(self._edited)
         self.video_note = QLabel(tr("Encoder and quality are on the Quality tab."))
         self.video_note.setWordWrap(True)
@@ -599,6 +627,7 @@ class StreamPage(QWidget):
         intro.setWordWrap(True)
         intro.setOpenExternalLinks(True)
         intro.setObjectName("streamMuted")
+        self.enhanced_intro = intro
         form.addRow(intro)
         self.enhanced = Switch()  # V1: the card's own switch, in its title row
         self.enhanced.setAccessibleName(tr("Enable Enhanced Broadcasting"))
@@ -610,7 +639,8 @@ class StreamPage(QWidget):
         self.enhanced_kbps_auto, self.enhanced_kbps = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_kbps.setRange(0, 100000)
         self.enhanced_kbps.setSingleStep(500)
-        self.enhanced_kbps.setSuffix(" Kbps")
+        self.enhanced_kbps.setSuffix(" kbps")
+        self.enhanced_kbps.setGroupSeparatorShown(True)  # 8,000 kbps (as the mockup)
         self.enhanced_tracks_auto, self.enhanced_tracks = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_tracks.setRange(0, 5)
         self.let_twitch = Switch()
@@ -621,8 +651,8 @@ class StreamPage(QWidget):
         ll = QHBoxLayout(let_row)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(10)
-        let_label = QLabel(tt("Let Twitch choose"))
-        let_label.setStyleSheet("font-weight: 600;")
+        let_label = QLabel(tr("Let Twitch choose"))  # (a switch's words, as the mockup writes them)
+        let_label.setObjectName("streamStrong")
         ll.addWidget(let_label)
         ll.addWidget(self.let_twitch)
         ll.addStretch(1)
@@ -907,12 +937,12 @@ class StreamPage(QWidget):
         self.size.clear()
         for w, h in sizes_for(canvas):
             native = (w, h) == (canvas.width, canvas.height)
-            self.size.addItem(f"{w}×{h}" + (tr("  (canvas)") if native else ""), "" if native else f"{w}x{h}")
+            self.size.addItem(f"{w}×{h}", "" if native else f"{w}x{h}")  # (no "(canvas)": user 2026-12-02)
         index = self.size.findData(f"{size[0]}x{size[1]}" if size else "")
         self.size.setCurrentIndex(max(0, index))
         self.fps.clear()
         for rate in sorted({canvas.fps, 30} if canvas.fps > 30 else {canvas.fps}, reverse=True):
-            self.fps.addItem(f"{rate} fps" + (tr("  (canvas)") if rate == canvas.fps else ""), (0 if rate == canvas.fps else rate))
+            self.fps.addItem(f"{rate} fps", (0 if rate == canvas.fps else rate))  # (no "(canvas)": user 2026-12-02)
         self.fps.setCurrentIndex(max(0, self.fps.findData(fps or 0)))
         self._loading = loading
 
@@ -949,7 +979,7 @@ class StreamPage(QWidget):
                                                      "RT" if (output.service or "custom") == "custom" else service.label[:2],
                                                      ratio=max(2.0, self.devicePixelRatioF())))
         account = self._twitch_account() if is_twitch else None
-        self._account_form.setRowVisible(self.use_account, is_twitch and account is not None)
+        self._account_form.setRowVisible(self.use_account_row, is_twitch and account is not None)
         # With the key fetched from the account there is nothing to paste, as in OBS.
         hide_key = is_twitch and account is not None and output.twitch_account
         self.key_row.setVisible(not hide_key)
@@ -964,7 +994,11 @@ class StreamPage(QWidget):
             gives_key = (output.service or "") in service_signin.GIVES_KEY
             # A key's account outlives a sign-out (the key still works); TikTok's sign-in is the whole story.
             name = central or (output.account if gives_key else "")
-            self.signin_state.setText((tr("Signed in as {name}", name=name) if name else tr("Not signed in")))
+            self.signin_state.setText(f"✓&nbsp; <b>{html.escape(name)}</b>" if name else "")
+            self.signin_state.setToolTip(tr("Signed in as {name}", name=name) if name else "")
+            self.signin_state.setStyleSheet(CONNECTED_CHIP if name else "")
+            self.signin_state.setVisible(bool(name))  # (user 2026-12-02: no "Not signed in" words; the red button says it)
+            self.sign_in_button.setStyleSheet(theme.REMOVE_PILL if not central else _GO_PILL)
             self.sign_out_button.setVisible(bool(central))
             # TikTok shares no key with apps: its sign-in only shows which account is connected.
             self.sign_in_button.setVisible(gives_key or not central)
@@ -974,10 +1008,15 @@ class StreamPage(QWidget):
             self.signin_error.hide()
         if is_twitch:
             # V1: a green dot and the account, or "Not connected"
-            self.twitch_label.setText(f'<span style="color:{theme.ACCENT}">●</span>&nbsp; <b>{html.escape(account)}</b>'
-                                      if account else tr("Not connected"))
+            # (user 2026-12-02: "red for not connected and green when connected ... so it's a visual": the red
+            # Connect button alone when not connected; a green chip with the account when it is.)
+            self.twitch_label.setText(f"✓&nbsp; <b>{html.escape(account)}</b>" if account else "")
             self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
+            self.twitch_label.setStyleSheet(CONNECTED_CHIP if account else "")
+            self.twitch_label.setVisible(bool(account))
             self.twitch_button.setText(tr("Connect Account (recommended)"))
+            self.twitch_button.setToolTip(tr("Not connected"))
+            self.twitch_button.setStyleSheet(theme.REMOVE_PILL)
             self.twitch_button.setVisible(not account)
             self.twitch_sign_out.setVisible(bool(account))
 
@@ -1004,7 +1043,7 @@ class StreamPage(QWidget):
 
     def _show_unpicked(self, unpicked: bool) -> None:
         """A new place shows only the service to pick; the rest appears once one is picked."""
-        for widget in (self.twitch_row, self.use_account, self.signin_row):
+        for widget in (self.twitch_row, self.use_account_row, self.signin_row):
             self._account_form.setRowVisible(widget, not unpicked)
         for widget in (self._picture_section, self._key_section, self.enabled, self.enabled_label):
             widget.setVisible(not unpicked)

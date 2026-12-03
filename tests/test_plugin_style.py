@@ -221,3 +221,23 @@ def test_enter_never_resets_the_style(app, caplog):  # noqa: F811
     assert "changed custom_look" in caplog.text
     look = style.resolve(dialog.values(), defaults)
     assert look.text == "#ffd36bff" and not look.shows("date", dialog.values())
+
+
+def test_socials_are_rows_not_one_box(app):  # noqa: F811
+    """(user 2026-12-03) Socials: a platform and a handle per row; the plugin still gets its one-line-each text."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.app.socials_editor import SocialsEditor
+    from sprigcast.store import socials
+
+    cls = socials.SocialsSource
+    text = "Twitch: @sloth\nDiscord: sloths.gg: Join us\nTwitter: @old"
+    dialog = SettingsDialog("Socials", dict(cls.defaults), {**cls.defaults, "socials": text}, cls=cls)
+    editor = dialog.fields["socials"]
+    assert isinstance(editor, SocialsEditor) and len(editor.rows) == 3
+    assert dialog.values()["socials"] == "Twitch: @sloth\nDiscord: sloths.gg: Join us\nX: @old"
+    editor.add.click()
+    editor.rows[-1].handle.setText("@me")
+    assert dialog.values()["socials"].endswith("\nFacebook: @me")  # the first place not on the list yet
+    editor._remove(editor.rows[0])
+    assert not dialog.values()["socials"].startswith("Twitch")
+    assert [e["handle"] for e in socials.entries(dialog.values()["socials"])] == ["sloths.gg", "@old", "@me"]

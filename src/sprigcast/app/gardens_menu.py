@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -82,6 +83,31 @@ def open_windows_holding_garden() -> list[str]:
 
 SHELF_HOTKEYS = ("garden:", "path:")  # hotkeys that switch gardens and paths
 WORDS = {"garden": (COLLECTION, COLLECTIONS), "path": (PROFILE, PROFILES)}
+
+
+def herb_icon(size: int = 16, box: int = 24) -> QIcon:
+    """The garden chip's leaf: the very one in the V1 mockup (data/herb.png, drawn from Noto Color Emoji's herb,
+    OFL), its own colours in every theme. Scaled once per screen scale, so it stays sharp; it sits in the middle of
+    a clear `box`, the size a toolbar gives its buttons' icons, so the toolbar never stretches it."""
+    from importlib import resources
+
+    from PySide6.QtGui import QPainter, QPixmap
+    made = QIcon()
+    with resources.as_file(resources.files("sprigcast.data").joinpath("herb.png")) as path:
+        full = QPixmap(str(path))
+    if full.isNull():
+        return icons.icon("leaf", theme.ACCENT, size)
+    for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
+        side = round(size * ratio)
+        leaf = full.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        pix = QPixmap(round(box * ratio), round(box * ratio))
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        p.drawPixmap((pix.width() - leaf.width()) // 2, (pix.height() - leaf.height()) // 2, leaf)
+        p.end()
+        pix.setDevicePixelRatio(ratio)
+        made.addPixmap(pix)
+    return made
 
 
 class GardenControl:
@@ -253,8 +279,11 @@ class GardenControl:
     # Menus --------------------------------------------------------------------------------------
 
     def build_menus(self, bar) -> None:
+        from sprigcast.app.menu_look import V1Menu
+
         for kind in ("garden", "path"):
-            menu = bar.addMenu(cap(WORDS[kind][1]))
+            menu = V1Menu(cap(WORDS[kind][1]), self.w)
+            bar.addMenu(menu)
             menu.aboutToShow.connect(lambda m=menu, k=kind: self.fill(m, k))
             self.fill(menu, kind)
 
@@ -276,23 +305,31 @@ class GardenControl:
 
             menu.addAction(icons.icon("bolt", theme.ACCENT), tr(SET_UP)).triggered.connect(lambda: self.w.open_optimizer())
             menu.addSeparator()
-        menu.addAction(tt("New…")).triggered.connect(lambda: self._ask_new(kind, copy=False))
-        menu.addAction(tt("Duplicate…")).triggered.connect(lambda: self._ask_new(kind, copy=True))
-        menu.addAction(tt("Rename…")).triggered.connect(lambda: self._ask_rename(kind))
-        remove = menu.addAction(tt("Remove"))
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
+        menu.addAction(line_icon("add"), tt("New…")).triggered.connect(lambda: self._ask_new(kind, copy=False))
+        menu.addAction(line_icon("copy"), tt("Duplicate…")).triggered.connect(lambda: self._ask_new(kind, copy=True))
+        menu.addAction(line_icon("edit"), tt("Rename…")).triggered.connect(lambda: self._ask_rename(kind))
+        remove = menu.addAction(line_icon("trash"), tt("Remove"))
         remove.setEnabled(len(entries) > 1)
         remove.triggered.connect(lambda: self._ask_remove(kind))
         menu.addSeparator()
         if kind == "path":
-            menu.addAction(tt("Import…")).triggered.connect(lambda: self._import(kind))
-            menu.addAction(tt("Export…")).triggered.connect(lambda: self._export(kind))
+            menu.addAction(line_icon("in"), tt("Import…")).triggered.connect(lambda: self._import(kind))
+            menu.addAction(line_icon("out"), tt("Export…")).triggered.connect(lambda: self._export(kind))
             return
-        self.fill_imports(menu.addMenu(tt("Import")))
-        exports = menu.addMenu(tt("Export"))
+        imports = V1Menu(tt("Import"), menu)
+        imports.setIcon(line_icon("in"))
+        menu.addMenu(imports)
+        self.fill_imports(imports)
+        exports = V1Menu(tt("Export"), menu)
+        exports.setIcon(line_icon("out"))
+        menu.addMenu(exports)
         exports.addAction(tt("Just the {COLLECTION}…", COLLECTION=COLLECTION)).triggered.connect(lambda: self._export(kind))
         exports.addAction(tt("With its files…")).triggered.connect(lambda: self._export_pack())
-        menu.addAction(tt("Missing files…")).triggered.connect(lambda: self.show_missing())
-        menu.addAction(tt("Show file")).triggered.connect(lambda: self.w._show_garden_file())
+        menu.addSeparator()
+        menu.addAction(line_icon("search"), tt("Missing files…")).triggered.connect(lambda: self.show_missing())
+        menu.addAction(line_icon("folder"), tt("Show file")).triggered.connect(lambda: self.w._show_garden_file())
 
     def fill_imports(self, imports: QMenu, kind: str = "garden") -> None:
         """From a file…, then the scene collections OBS and Streamlabs keep on this PC, by app."""
@@ -364,12 +401,17 @@ class GardenControl:
 
         chip = QToolButton()
         chip.setObjectName("shelfChip")
-        chip.setIcon(icons.icon("leaf", theme.ACCENT, 16))
+        chip.setIcon(herb_icon(16))  # the mockup's own leaf, the same in Dark and Light
         chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         chip.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        chip.setStyleSheet(
-            theme.button_style(18, "7px 16px", "QToolButton#shelfChip", extra="font-weight: 500;"))
+        roomy = (theme.button_style(18, "7px 30px 7px 14px", "QToolButton#shelfChip", extra="font-weight: 600;")
+                 + theme.combo_arrow_rule("QToolButton#shelfChip").replace(
+                     "::down-arrow {", "::menu-indicator { subcontrol-origin: padding;"
+                     " subcontrol-position: right center; right: 4px;"))
+        # The sprig alone on the tightest header: no chevron, the old padding, so nothing grows at 1024 wide.
+        self._chip_styles = (roomy, theme.button_style(18, "7px 11px", "QToolButton#shelfChip"))
+        chip.setStyleSheet(roomy)
         menu = QMenu(chip)
         menu.aboutToShow.connect(lambda: self._fill_chip(menu))
         chip.setMenu(menu)
@@ -383,6 +425,9 @@ class GardenControl:
             garden, path = self.shelf.garden().name, self.shelf.path().name
             brief = getattr(self, "chip_brief", 0)  # a tight header: the garden alone (1), then the leaf alone (2)
             chip.setText("" if brief >= 2 else (garden if brief else f"{garden}  ·  {path}").replace("&", "&&"))
+            style = self._chip_styles[1 if brief >= 2 else 0]
+            if chip.styleSheet() != style:
+                chip.setStyleSheet(style)
             chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if brief >= 2
                                     else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             chip.setToolTip(tr("{value}: {garden}\n{value2}: {path}", value=cap(COLLECTION), garden=garden, value2=cap(PROFILE), path=path))

@@ -33,12 +33,17 @@ from sprigcast.app import theme
 from sprigcast.core.lang import tr, tt
 
 FIELD_STYLE = (
-    f"QLineEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 17px;"
-    f" padding: 7px 14px; color: {theme.TEXT}; }}"
+    # (V1 mockup .field: a rounded box, not a pill, with the field's own fill and edge and medium-weight words)
+    f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
+    f" padding: 7px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700; placeholder-text-color: {theme.LABEL}; }}"
+    # (user 2026-12-03) crisp words, and a hint that reads instead of fading to half
     f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
 )
-PRIMARY_PILL = theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 9px 22px; }" \
+# (V1 mockup .btn.go: the pop-up's one big button, 16 px and heavy)
+PRIMARY_PILL = theme.PRIMARY_STYLE + ("QPushButton { border-radius: 20px; padding: 9px 30px; font-size: 16px;"
+                                      " font-weight: 800; }") + \
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
+SAVE_PILL = PRIMARY_PILL + theme.SAVE_COLORS  # every big Save: light green, faded (not grey) when nothing changed
 
 
 SECTION_NAME = "sectionCard"
@@ -61,16 +66,16 @@ def section(title: str = "", spacing: int = 12) -> tuple[QFrame, QVBoxLayout]:
 
 
 def section_title(text: str) -> QLabel:
-    heading = QLabel(tr(text))
+    heading = QLabel(tt(text))
     heading.setObjectName("sectionTitle")
-    heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 650; font-size: {theme.SECTION_TITLE_PX}px;"
+    heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
                           " background: transparent;")
     return heading
 
 
 def field_label(text: str) -> QLabel:
-    label = QLabel(tr(text))
-    label.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
+    label = QLabel(tt(text))
+    label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
     return label
 
 
@@ -217,7 +222,7 @@ class CardDialog(QDialog):
         card.setFixedWidth(width - 40)
         card.setObjectName("popCard")
         card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
-                           " border-radius: 24px; }")
+                           " border-radius: 24px; }" + theme.v1_controls())  # the mockups' knob and tick box
         # Its shadow is a picture made once per size and drawn under it (paintEvent), as the other pop-ups' is. A
         # drop-shadow effect blurred the whole card in software on its first paint and again on every repaint
         # inside it, the text field's blinking caret among them (Gardens > New, 61 ms on the PC, 2026-11-19).
@@ -234,14 +239,40 @@ class CardDialog(QDialog):
         self.body.setContentsMargins(24, 6, 20, 6)  # with the holder's: 24 / 20 / 24 / 20 as before
         self._scroll.setWidget(inner)
         self.body.setSpacing(14)
-        heading = self.heading = QLabel(tr(title))
+        heading = self.heading = QLabel(tt(title))
         heading.setWordWrap(True)
         font = heading.font()
-        font.setPixelSize(19)
-        font.setWeight(font.Weight.DemiBold)
+        font.setPixelSize(22)  # (V1 mockup .ttl: 22 px at the heaviest weight)
+        font.setWeight(font.Weight.Black)
         heading.setFont(font)
         heading.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         self.body.addWidget(heading)
+
+    def add_close(self, icon: str | None = None, icon_colour: str | None = None) -> QPushButton:
+        """The mockups' top line: the heading (with its own little icon after it, if given), then the red × at
+        the far right, which closes as Cancel does. Returns the ×."""
+        from sprigcast.app import icons
+
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        self.body.removeWidget(self.heading)
+        self.heading.setWordWrap(False)
+        top.addWidget(self.heading)
+        if icon:
+            mark = QLabel()
+            mark.setPixmap(icons.icon(icon, icon_colour or theme.ACCENT, 20).pixmap(20, 20))
+            mark.setStyleSheet("background: transparent;")
+            top.addWidget(mark)
+        top.addStretch(1)
+        close = QPushButton()
+        close.setToolTip(tt("Close"))
+        close.setAccessibleName(tt("Close"))
+        close.setCursor(Qt.CursorShape.PointingHandCursor)
+        theme.make_cross(close, 30, red=True)
+        close.clicked.connect(self.reject)
+        top.addWidget(close)
+        self.body.insertLayout(0, top)
+        return close
 
     def paintEvent(self, event) -> None:  # noqa: N802
         theme.paint_card_shadow(self, self._card)
@@ -277,10 +308,10 @@ class CardDialog(QDialog):
         row.setSpacing(8)
         row.addStretch(1)
         no = QPushButton(tt(cancel))
-        no.setStyleSheet(theme.button_style(17, "9px 18px"))
+        no.setStyleSheet(theme.button_style(17, "9px 18px") + theme.CANCEL_COLORS)  # (user 2026-12-03) slate
         no.clicked.connect(self.reject)
         yes = QPushButton(tt(primary))
-        yes.setStyleSheet(PRIMARY_PILL)
+        yes.setStyleSheet(SAVE_PILL if primary in ("Save", tr("Save")) else PRIMARY_PILL)
         yes.setDefault(True)
         yes.clicked.connect(self.accept)
         for button in (no, yes):
@@ -525,3 +556,47 @@ def colour_row(menu, current: str | None, on_pick):
     action = QWidgetAction(menu)
     action.setDefaultWidget(ColourRow(list(FOLDER_COLOURS), current, on_pick, menu))
     return action
+
+
+# Settings boxes as wide as what they hold (user 2026-12-03: "shrink the boxes to fit the max amount"): the
+# field's side padding (13 px each side), its edge, and a drop-down's arrow (34 px), with a little air.
+FIELD_SIDES = 13 * 2 + 2 + 10
+ARROW_W = 34
+FIELD_WEIGHT = 600  # Settings field words are semi-bold so they read crisp (user 2026-12-03)
+
+
+def _metrics(widget):
+    """The widget's font as its words are drawn in Settings (semi-bold), measured before the style sheet lands."""
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    font = QFont(widget.font())
+    font.setWeight(QFont.Weight(FIELD_WEIGHT))
+    return QFontMetrics(font)
+
+
+def snug_combo(box: QComboBox, least: int = 90) -> int:
+    """A drop-down as wide as its longest choice, no wider; the width it got."""
+    metrics = _metrics(box)
+    longest = max((metrics.horizontalAdvance(box.itemText(i)) for i in range(box.count())), default=0)
+    width = max(least, longest + FIELD_SIDES + ARROW_W)
+    box.setFixedWidth(width)
+    return width
+
+
+def snug_number(box, widest: str, least: int = 70) -> int:
+    """A number box as wide as its widest value ("99000 kbps"): its left padding, the room its little arrows keep
+    on the right (24 px) and its edge."""
+    width = max(least, _metrics(box).horizontalAdvance(widest) + 13 + 24 + 2 + 8)  # left pad, arrows' room
+    box.setFixedWidth(width)
+    return width
+
+
+def snug_text(field, least: int = 160, most: int = 380) -> None:
+    """A text field (a folder) as wide as what's in it, between least and most; it follows as the text changes."""
+
+    def fit(*_):
+        want = _metrics(field).horizontalAdvance(field.text()) + FIELD_SIDES + 6
+        field.setFixedWidth(max(least, min(most, want)))
+
+    field.textChanged.connect(fit)
+    fit()

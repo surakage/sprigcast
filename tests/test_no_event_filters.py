@@ -40,9 +40,9 @@ def test_number_field_lights_its_edge_without_a_filter(app):
     from sprigcast.app.inspector_fields import NumberField, _NumberBox
 
     field = NumberField("Size", 0, 100)
-    assert isinstance(field.box, _NumberBox) and field.box.frame is field
+    assert isinstance(field.box, _NumberBox) and field.box.frame is field.field  # (V1) the number's own box
     field.box._light(True)
-    assert field.property("focused") is True
+    assert field.field.property("focused") is True
 
 
 def test_cards_draw_their_shadow_from_a_picture(app):
@@ -73,7 +73,7 @@ def test_card_shadow_is_one_small_picture_for_every_size(app):
     assert picture.width() == theme._SHADOW_CARD + left + right < 260
     for w, h in ((600, 420), (700, 900), (100, 60)):
         pieces = theme.shadow_pieces(w, h, left, top, right, bottom)
-        assert len(pieces) == (9 if h > 2 * theme.SHADOW_CORNER else 6)  # a short card has no middle band
+        assert len(pieces) == (8 if h > 2 * theme.SHADOW_CORNER else 6)  # no middle (the card covers it); a short card has no middle band
         xs = sorted({(t[0], t[2]) for t, _ in pieces})
         assert xs[0][0] == -left and xs[-1][0] + xs[-1][1] == w + right  # covers the card and its shadow, side to side
         assert all(a[0] + a[1] == b[0] for a, b in zip(xs, xs[1:]))  # with no gap or overlap

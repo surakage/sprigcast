@@ -117,6 +117,12 @@ def test_a_small_screen_at_a_large_text_size_is_drawn_smaller_to_fit():
     assert systems.fit_scale((1366, 728), 1.0) == systems.fit_scale((1024, 728), 1.0) == 0.943
     assert systems.fit_scale((1920, 1040), 1.0) is None
     assert systems.fit_scale((683, 344), 2.0) == 0.45  # never under 0.9 of the screen's real pixels
+    # Big screens at 100% are drawn larger, never past twice; a scaling the person picked is left alone.
+    assert systems.fit_scale((2560, 1400), 1.0) == 1.3  # 1440p
+    assert systems.fit_scale((3840, 2120), 1.0) == 2.0  # 4K
+    assert systems.fit_scale((5120, 1400), 1.0) == 1.3  # ultrawide: held by its height
+    assert systems.fit_scale((1920, 1160), 1.0) is None  # 1920x1200: near enough
+    assert systems.fit_scale((2560, 1400), 1.5) is None  # 4K at 150%: the person's own choice
     env = {}
     assert systems.shrink_to_fit(env, ((1093, 574), 1.25), "win32") == env["QT_SCALE_FACTOR"]
     assert systems.shrink_to_fit({"QT_SCALE_FACTOR": "1"}, ((1093, 574), 1.25), "win32") is None  # the user's own

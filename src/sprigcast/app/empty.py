@@ -386,7 +386,7 @@ class SavedNote(QWidget):
         words.addWidget(self.title)
         self.detail = QLabel("")  # a line under the title (what's new in an updated plugin)
         self.detail.setWordWrap(True)
-        self.detail.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.detail.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         self.detail.hide()
         words.addWidget(self.detail)
         row.addLayout(words, 1)

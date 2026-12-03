@@ -24,6 +24,8 @@ from sprigcast.app.card import PRIMARY_PILL, CardDialog
 from sprigcast.core.lang import tr, tt
 
 Button = QMessageBox.StandardButton
+# The buttons that leave things as they were wear Cancel's slate (user 2026-12-03, "update cancel across the app")
+STEP_BACK = ("Cancel", "No", "Not now")
 NAMES = {Button.Ok: "OK", Button.Yes: "Yes", Button.No: "No", Button.Cancel: "Cancel", Button.Close: "Close"}
 ORDER = (Button.Cancel, Button.No, Button.Close, Button.Ok, Button.Yes)  # the way out on the left, the go on the right
 GO = (Button.Yes, Button.Ok)
@@ -34,8 +36,7 @@ DOT = {"warn": theme.WARN, "bad": theme.BAD}
 ARM_S = 0.5
 log = logging.getLogger(__name__)
 PLAIN_PILL = theme.button_style(17, "9px 18px")
-DANGER_PILL = PLAIN_PILL + (f"QPushButton {{ color: {theme.BAD}; border-color: {theme.BAD}; font-weight: 600; }}"
-                            f"QPushButton:hover {{ background: {theme.BAD}; color: {theme.ACCENT_TEXT}; }}")
+DANGER_PILL = PLAIN_PILL + theme.REMOVE_PILL.replace("border-radius: 15px; padding: 5px 16px;", "")  # red, as Remove
 
 
 class MessageCard(CardDialog):
@@ -73,7 +74,8 @@ class MessageCard(CardDialog):
         """Buttons sit left to right in the order added. primary is the green one (and Enter's, unless another
         is default); danger is outlined red and never Enter's."""
         button = QPushButton(tt(text))
-        button.setStyleSheet(PRIMARY_PILL if primary else DANGER_PILL if danger else PLAIN_PILL)
+        button.setStyleSheet(PRIMARY_PILL if primary else DANGER_PILL if danger else PLAIN_PILL
+                             + (theme.CANCEL_COLORS if text in STEP_BACK or text in [tr(b) for b in STEP_BACK] else ""))  # (user 2026-12-03)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAutoDefault(False)
         button.clicked.connect(lambda: self._press(button))

@@ -34,7 +34,7 @@ def test_build_shows_sound_strips_under_the_canvas(tmp_path, monkeypatch):
         assert col.source("mic").settings["volume_db"] == pytest.approx(-12.0, abs=1.5)
         strips["mic"].mute.click()
         assert col.source("mic").settings["muted"] is True
-        assert w.sound_strips.strips["mic"].db.text() == "muted"
+        assert w.sound_strips.strips["mic"].db.text() == "Muted"
         strips["mic"].mute.toggle()  # how Windows accessibility (UIA Toggle) presses it: no click
         assert col.source("mic").settings["muted"] is False and not strips["mic"].mute.isChecked()
         strips["mic"].mute.toggle()
@@ -60,8 +60,8 @@ def test_build_shows_sound_strips_under_the_canvas(tmp_path, monkeypatch):
         w._refresh_audio()
         assert w.sound_strips.strips["mic"].full_name == "Voice"
         strips = w.sound_strips.strips
-        strips["desk"].name.click()
-        assert w.selected_sound_id == "desk" and w.build_stage.right_stack.currentIndex() == 1
+        strips["desk"].name.click()  # a click on the name only picks it; the gear opens its pop-up (mockup 41)
+        assert w.selected_sound_id == "desk" and w.build_stage.right_stack.currentIndex() == 0
         w.sound_strips.set_open(False)
         assert not w.sound_strips.scroll.isVisibleTo(w) and not QSettings().value("build/sound_strips_open", type=bool)
     finally:
@@ -104,7 +104,7 @@ def test_a_sound_change_updates_in_place_and_refreshes_once(tmp_path, monkeypatc
         QTest.qWait(200)
         assert refreshes == [1]  # then once
         assert w.sound_strips.strips == strips and card.rows == rows  # the same widgets, updated in place
-        assert w.sound_strips.strips["mic"].db.text() == "muted"
+        assert w.sound_strips.strips["mic"].db.text() == "Muted"
         assert card.notes["mic"].text() == "muted" and card.meters["mic"].muted
     finally:
         w.close()

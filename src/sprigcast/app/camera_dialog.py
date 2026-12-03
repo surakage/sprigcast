@@ -39,6 +39,17 @@ def card_size(canvas_size: tuple[int, int] | None) -> tuple[int, int]:
 FORMAT_NAMES = {"nv12": "NV12", "yuyv422": "YUY2", "mjpeg": "MJPEG", "uyvy422": "UYVY", "bgr24": "RGB24"}
 
 
+def _roomy(parent: QWidget | None) -> bool:
+    """Room for the two-column pop-up: a screen at least 820 points wide (else one column, as before)."""
+    from sprigcast.app.card import screen_room
+
+    try:
+        room = screen_room(parent)
+        return room is None or room.width() >= 820
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _field(label: str, box: QWidget) -> QVBoxLayout:
     """A label over its drop-down."""
     col = QVBoxLayout()
@@ -54,25 +65,39 @@ class CameraDialog(CardDialog):
                  canvas_size: tuple[int, int] | None = None, grab=None):
         """max_fps: the canvas frame rate (a camera faster than that only costs more); modes: what the
         chosen camera said it offers, when it's already open (see CameraSource.modes_seen)."""
-        super().__init__("Camera", parent, width=480)
+        # (mockup 47) two columns, Picture and Device Mode left, Preview and Options right; one on a narrow screen
+        self.wide = _roomy(parent)
+        super().__init__("Video Capture", parent, width=760 if self.wide else 480)
+        self.add_close()
         from sprigcast.app.game_dialog import _row
+        from sprigcast.app.icons import icon
         from sprigcast.app.live_stage import Switch
+        from sprigcast.app.pick_rows import ComboRows, ComboSegments
 
         self.cameras = cameras
         self._modes = {}  # camera path or name -> its listed modes, once known
         current = current or {}
 
         self.device = combo()
-        for cam in cameras:
-            self.device.addItem(camera_label(cam.name))
+        cam_icon = icon("camera", theme.TEXT, 16)
+        for i, cam in enumerate(cameras):
+            self.device.addItem(cam_icon, camera_label(cam.name), i)
         index = next((i for i, c in enumerate(cameras) if c.path and c.path == current.get("path")), None)
         if index is None:
-            index = next((i for i, c in enumerate(cameras) if c.name == current.get("name")), 0)
+            index = next((i for i, c in enumerate(cameras) if c.name == current.get("name")), None)
+        if index is None:  # "EƖgato" saved as "Elgato" (or back): never the first camera listed in its place
+            from sprigcast.sources.camera import _plain
+
+            want = _plain(str(current.get("name") or ""))
+            index = next((i for i, c in enumerate(cameras) if want and _plain(c.name) == want), 0)
         self.device.setCurrentIndex(index)
         if modes and cameras:
             self._modes[self._key(cameras[index])] = list(modes)
         picture = self.section(tt("Picture"))
-        picture.addLayout(_field(tr("Device"), self.device))
+        self.device.setAccessibleName(tr("Device"))
+        picture.addWidget(self.device)
+        self.device_rows = ComboRows(self.device, find="Find a camera", visible=3)
+        picture.addWidget(self.device_rows)
 
         self.size = combo(8)
         for w, h in SIZES:
@@ -93,7 +118,10 @@ class CameraDialog(CardDialog):
         pair = QHBoxLayout()
         pair.setSpacing(12)
         pair.addLayout(_field(tr("Size"), self.size), 1)
-        pair.addLayout(_field(tr("Frame rate"), self.rate), 1)
+        self.rate_segments = ComboSegments(self.rate, lambda i: str(self.rate.itemData(i)))
+        rate_col = _field(tr("Frame rate"), self.rate)
+        rate_col.addWidget(self.rate_segments)
+        pair.addLayout(rate_col, 1)
         picture.addLayout(pair)
 
         # What the device itself is asked for, as it lists it (a capture card fed 1440p, a camera's MJPEG): off,
@@ -142,11 +170,11 @@ class CameraDialog(CardDialog):
         self.delay.setToolTip(tr("Holds the picture back to line it up with a voice that arrives late"))
         self.delay.setStyleSheet(
             f"QSpinBox#videoDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
-            f" border-radius: 12px; padding: 6px 14px; color: {theme.TEXT}; }}"
+            f" border-radius: 12px; padding: 6px 14px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
             f"QSpinBox#videoDelay:focus {{ border-color: {theme.ACCENT}; }}"
             "QSpinBox#videoDelay::up-button, QSpinBox#videoDelay::down-button { subcontrol-origin: margin;"
             " width: 0px; height: 0px; border: none; }")
-        self.delay.setFixedWidth(104)
+        self.delay.setFixedWidth(84)
         self.delay.setValue(round(delay_of(current) * 1000))
         options.addLayout(_row(tr("Video delay"), tr(self.delay)))
 
@@ -163,6 +191,7 @@ class CameraDialog(CardDialog):
         picture.addWidget(self.lighter, 0, Qt.AlignmentFlag.AlignLeft)
         self.lighter.setVisible(len(cameras) > 1)
         self.ok = self.add_buttons(tr("Save"))
+        self._frames = (picture.parentWidget(), mode.parentWidget(), options.parentWidget())
 
         for box in (self.device, self.size, self.rate):
             box.currentIndexChanged.connect(self._explain)
@@ -173,7 +202,25 @@ class CameraDialog(CardDialog):
         self._explain()
         from sprigcast.app.source_preview import add_preview
 
-        add_preview(self, grab, lambda: {**current, **self.settings()}, beside=True)
+        view = add_preview(self, grab, lambda: {**current, **self.settings()})
+        if self.wide:
+            self._two_columns(view.parentWidget() if view is not None else None)
+
+    def _two_columns(self, preview: QWidget | None) -> None:
+        picture, mode, options = self._frames
+        left, right = QVBoxLayout(), QVBoxLayout()
+        for col, frames in ((left, (picture, mode)), (right, (preview, options))):
+            col.setSpacing(self.body.spacing())
+            for frame in frames:
+                if frame is not None:
+                    self.body.removeWidget(frame)
+                    col.addWidget(frame)
+            col.addStretch(1)
+        row = QHBoxLayout()
+        row.setSpacing(self.body.spacing())
+        row.addLayout(left, 1)
+        row.addLayout(right, 1)
+        self.body.insertLayout(1, row)
 
     # The device's own mode (Custom device mode) -------------------------------------------------------------
     def _listed(self) -> list:
@@ -227,10 +274,7 @@ class CameraDialog(CardDialog):
         return bool(self.cameras) and is_capture_card(self.device_choice().name)
 
     def _retitle(self) -> None:
-        """A capture card (Elgato HD60 X...) is called what it is, not a camera."""
-        title = "Video capture" if self._is_card() else "Camera"
-        self.heading.setText(tr(title))
-        self.setWindowTitle(tt(title))
+        """(mockup 47) titled Video Capture, as + Add names it; Find a Lighter Camera is for cameras only."""
         self.lighter.setVisible(len(self.cameras) > 1 and not self._is_card())
 
     @staticmethod
