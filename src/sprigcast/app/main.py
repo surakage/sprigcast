@@ -588,6 +588,9 @@ def run() -> None:
     if safe:
         window.setWindowTitle(tr("{value} (safe mode)", value=window.windowTitle()))
     autostart.refresh()
+    from sprigcast.app import warm_files
+
+    warm_files.start()  # the parts loaded later, read ahead off the window's thread (virus scans, app/warm_files.py)
     # Said each start: the tester's PC took close to a minute and nothing told where (2026-11-22)
     logging.info("start-up: window up after %.1f s (app made at %.1f s, garden loaded at %.1f s, window made at "
                  "%.1f s)%s", time.perf_counter() - began, app_at, garden_at, window_at, since_launch())
