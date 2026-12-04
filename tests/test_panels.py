@@ -87,3 +87,21 @@ def test_menu_lists_panels_for_this_screen(app):
     panels.reset()
     assert not panels.is_shown("chat")
     window.close()
+
+
+def test_reset_puts_chat_back_where_it_starts(app):
+    """Reset panels hid Chat for good on Live (user, V1, 2026-12-04): it comes back where it starts."""
+    window, panels = _window()
+    panels.add(Panel("chat", "Chat", QLabel("chat")), shown_in=("live",))
+    panels.add(Panel("feed", "Activity", QLabel("feed")))
+    panels.set_mode("live")
+    panels.set_shown("chat", False)
+    panels.set_shown("feed", True)
+    panels.reset()
+    assert panels.state.shown["live"] == ["chat"] and panels.cards["live"].isVisible()
+    assert list(panels.cards["live"].buttons) == ["chat"]
+    assert Panels(QWidget()).state.shown["live"] == ["chat"]  # and it's remembered
+    panels.pop_out("chat")
+    panels.reset()  # a popped-out Chat comes home too
+    assert "chat" not in panels.windows and panels.is_shown("chat", "live")
+    window.close()
