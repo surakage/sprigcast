@@ -78,6 +78,31 @@ TILE = {
     "lime": ("#d8f08a", "#8cbf26", "#3d5a08"),  # Chat (the colour sheet's own job for it: bring Chat back)
 }
 
+# (user 2026-12-04 "the icons need a make over ... the actual icons for each leaf") Leaf kinds in the pack's own
+# style, so every leaf tile reads as one set: a white body with dark lines, the same weight as the camera and mic.
+LEAF_PATHS = {
+    'type': '<path T_ d="M5 4.5h14v4.2h-1.7l-.7-1.8h-3.2v11.2l1.9.7v1.7H8.7v-1.7l1.9-.7V6.9H7.4l-.7 1.8H5z"/>',
+    'picture': '<rect T_ x="3" y="4.5" width="18" height="15" rx="2.6"/><circle S_ cx="8.6" cy="9.4" r="1.7"/>'
+               '<path d="M3.6 17.2l5.2-5.2 3.6 3.6 2.6-2.6 5.4 5.4"/>',
+    'window': '<rect T_ x="3" y="4.5" width="18" height="15" rx="2.6"/><path d="M3 9h18"/>'
+              '<circle S_ cx="6.2" cy="6.8" r=".9"/><circle S_ cx="8.9" cy="6.8" r=".9"/>',
+    'gamepad': '<path T_ d="M7.2 7.5h9.6a4.2 4.2 0 0 1 4.1 4.8l-.6 4a2.7 2.7 0 0 1-4.8 1.2l-1.3-2H9.8l-1.3 2a2.7 2.7 0 0 1'
+               '-4.8-1.2l-.6-4a4.2 4.2 0 0 1 4.1-4.8z"/><path d="M8 10.3v3.4M6.3 12h3.4"/>'
+               '<circle S_ cx="15.6" cy="10.9" r="1.05"/><circle S_ cx="17.6" cy="13.1" r="1.05"/>',
+    'phone': '<rect T_ x="6.8" y="2.8" width="10.4" height="18.4" rx="2.6"/><path d="M10.6 5.7h2.8"/>'
+             '<circle S_ cx="12" cy="18.1" r=".95"/>',
+    'phonescreen': '<rect T_ x="6.8" y="2.8" width="10.4" height="18.4" rx="2.6"/><path S_ d="M10.4 8.8v6.4l5-3.2z"/>',
+    'capturecard': '<rect T_ x="2.8" y="7.5" width="14.4" height="10" rx="2.2"/><path T_ d="M17.2 10.5h3.8v4h-3.8z"/>'
+                   '<path d="M6 14.5h7.5"/><circle S_ cx="6.2" cy="10.6" r=".95"/>',
+    'slides': '<rect T_ x="6.5" y="3.5" width="14" height="11" rx="2.2"/><rect T_ x="3.5" y="7.5" width="14" height="12" rx="2.2"/>'
+              '<path d="M5.6 17.4l3.4-3.8 2.6 2.7 1.7-1.7 2.4 2.8"/>',
+    'globe': '<circle T_ cx="12" cy="12" r="8.6"/><path d="M3.6 12h16.8M12 3.4c-3.1 3-3.1 14.2 0 17.2M12 3.4c3.1 3 3.1 14.2 0 17.2"/>',
+    'appsound': '<rect T_ x="3" y="4.5" width="18" height="15" rx="2.6"/><path d="M3 8.7h18M8 12.6v3.6M11 11.3v6.2M14 12.6v3.6M17 13.5v1.8"/>',
+    'note': '<path d="M9.2 17.4V6.2l10-2.2v11"/><circle T_ cx="6.7" cy="17.4" r="2.6"/><circle T_ cx="16.7" cy="15" r="2.6"/>',
+    'film': '<rect T_ x="3" y="4.5" width="18" height="15" rx="2.6"/><path S_ d="M10 8.8v6.4l5.2-3.2z"/>',
+}
+PATHS.update(LEAF_PATHS)
+
 # Each icon's own tile colour.
 KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", "live": "green", "clip": "violet",
         "shot": "blue", "vcam": "teal", "sound": "orange", "mute": "slate", "mic": "green", "add": "green",
@@ -88,7 +113,10 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "grip": "slate", "reply": "blue", "hide": "slate", "copy": "slate", "clock": "amber", "ban": "rose", "block": "rose",
         "wrench": "violet", "info": "blue", "out": "slate", "in": "slate", "power": "slate", "undo": "slate",
         "redo": "slate", "refresh": "slate", "flag": "rose",
-        "pause": "amber", "play": "green"}
+        "pause": "amber", "play": "green",
+        "type": "blue", "picture": "blue", "window": "blue", "gamepad": "violet", "phone": "teal",
+        "phonescreen": "green", "capturecard": "violet", "slides": "blue", "globe": "teal", "appsound": "orange",
+        "note": "orange", "film": "orange"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",

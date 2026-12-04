@@ -709,6 +709,36 @@ def tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
     return _tiles[key]
 
 
+def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, ratio: float = 1.0) -> None:
+    """(user 2026-12-04 "the icons need a make over ... it does not feel clean and looks fuzzy") A leaf's tile in the
+    raised bubble look of the app's buttons: its colour shaded top to bottom, a crisp darker rim one screen pixel
+    wide on whole screen pixels (no soft half-pixel edge at 125% or 150%), a soft light glow over the top half and
+    a hair of shade along the bottom. The same in Dark and Light."""
+    hair = 1.0 / max(1.0, ratio)  # one screen pixel
+    box = QRectF(r.x() + hair / 2, r.y() + hair / 2, r.width() - hair, r.height() - hair)
+    radius = r.width() * TILE_RADIUS
+    shade = QLinearGradient(r.topLeft(), r.bottomLeft())
+    shade.setColorAt(0, QColor(top))
+    shade.setColorAt(1, QColor(bottom))
+    p.setBrush(shade)
+    p.setPen(QPen(QColor(edge), hair))
+    p.drawRoundedRect(box, radius, radius)
+    # the glow: a lighter cap over the top half, fading out by the middle (the pearl buttons' lit top)
+    cap = QRectF(box.x() + 1.5 * hair, box.y() + 1.5 * hair, box.width() - 3 * hair, box.height() * 0.52)
+    glow = QLinearGradient(cap.topLeft(), cap.bottomLeft())
+    glow.setColorAt(0, QColor(255, 255, 255, 110))
+    glow.setColorAt(1, QColor(255, 255, 255, 0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(glow)
+    p.drawRoundedRect(cap, radius * 0.8, radius * 0.8)
+    # a thin lit line just inside the top edge, and a hair of shade inside the bottom: the raised look
+    p.setPen(QPen(QColor(255, 255, 255, 120), hair))
+    p.drawLine(QPointF(box.x() + radius, box.y() + 1.5 * hair), QPointF(box.right() - radius, box.y() + 1.5 * hair))
+    p.setPen(QPen(QColor(0, 0, 0, 55), hair))
+    p.drawLine(QPointF(box.x() + radius, box.bottom() - 1.5 * hair), QPointF(box.right() - radius, box.bottom() - 1.5 * hair))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+
+
 def _tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
     """Icon style B (the Version 1 icon pack): the icon in white with dark lines on a rounded tile of its own colour
     (`kind`: an icon_pack.TILE name), shaded top to bottom with a lit top edge. The same in Dark and Light."""
@@ -718,17 +748,9 @@ def _tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    box = QRectF(0.5, 0.5, size - 1, size - 1)
-    shade = QLinearGradient(0, 0, 0, size)
-    shade.setColorAt(0, QColor(top))
-    shade.setColorAt(1, QColor(bottom))
-    p.setBrush(shade)
-    p.setPen(QPen(QColor(edge), 1))
-    p.drawRoundedRect(box, size * TILE_RADIUS, size * TILE_RADIUS)
-    p.setPen(QPen(QColor(255, 255, 255, 90), 1))  # the lit top edge
-    p.drawLine(QPointF(size * TILE_RADIUS, 1.5), QPointF(size - size * TILE_RADIUS, 1.5))
-    glyph = size * 0.62
-    at = (size - glyph) / 2
+    paint_bubble_tile(p, QRectF(0, 0, size, size), top, bottom, edge, ratio)
+    glyph = round(size * 0.62 * ratio) / ratio  # the glyph's box on whole screen pixels too, so its lines stay sharp
+    at = round((size - glyph) / 2 * ratio) / ratio
     paint_pack(p, QRectF(at, at, glyph, glyph), icon_pack.APP_NAMES.get(name, name), "tile", edge=edge)
     p.end()
     return pix
