@@ -1235,6 +1235,55 @@ def trim_working_set(keep_mb: float = TRIM_KEEP_MB, kernel32=None, ram_gb: float
         return False
 
 
+HOLD_MB = 200  # kept in memory while live or recording on a low-memory PC (hold_working_set)
+HARDWS_MIN_ENABLE, HARDWS_MIN_DISABLE, HARDWS_MAX_DISABLE = 0x1, 0x2, 0x8
+_held: bool = False
+_hold_refused = False  # Windows said no once: not asked again every meter tick
+
+
+def hold_working_set(on: bool, kernel32=None, hold_mb: float = HOLD_MB) -> bool:
+    """Windows, on a low-memory PC (low_memory): while live or recording, keep at least hold_mb of the app in
+    memory, so Windows can't page the window and the render loop out to the disk mid-show. On a 4 GB PC with a
+    hard drive Windows cut SprigCast from 265 to 91 MB while live; every click then waited on the disk (Settings
+    26 s, a menu 16 s, one frame 23 s) and the run ended in a crash (Mikedog151, build 38, 2026-12-03).
+    on=False lets go again. Only the least used pages above the floor can be paged out. True if Windows took it."""
+    global _held, _hold_refused
+    if on == _held:
+        return True
+    if on and _hold_refused:
+        return False
+    if kernel32 is None and (sys.platform != "win32" or not low_memory()):
+        return False
+    try:
+        import ctypes
+
+        if kernel32 is None:
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel32.SetProcessWorkingSetSizeEx.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
+                                                             ctypes.c_uint32]
+        mb = 1024 * 1024
+        if on:
+            ok = kernel32.SetProcessWorkingSetSizeEx(kernel32.GetCurrentProcess(), int(hold_mb * mb), int(1536 * mb),
+                                                     HARDWS_MIN_ENABLE | HARDWS_MAX_DISABLE)
+        else:
+            ok = kernel32.SetProcessWorkingSetSizeEx(kernel32.GetCurrentProcess(), 16 * mb, 512 * mb,
+                                                     HARDWS_MIN_DISABLE | HARDWS_MAX_DISABLE)
+        if ok:
+            _held = on
+            log.info("memory: %s", f"at least {hold_mb:.0f} MB kept in memory while live or recording (this PC has "
+                     "little memory: pages put out to the disk freeze the window when they come back)" if on else
+                     "the floor kept while live or recording let go")
+        else:
+            _hold_refused = on
+            log.info("memory: Windows refused to %s the floor (error %s)", "set" if on else "let go of",
+                     getattr(ctypes, "GetLastError", lambda: "?")())
+        return bool(ok)
+    except Exception as exc:  # noqa: BLE001 (a help, never in the way)
+        log.info("could not keep memory in place: %s", exc)
+        return False
+
+
 def trim_working_set_later(done=None, compact: bool = False) -> None:
     """trim_working_set on a thread of its own: Windows walking the app's pages took 60-66 ms (PC 2026-11-18),
     the window waiting all that time when it ran there. done(trimmed) is called on that thread. compact (at rest

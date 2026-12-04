@@ -3587,6 +3587,9 @@ class MainWindow(QMainWindow):
             self._warn_note(warning, 12000)
         self._warned_ram = bool(warning)
         self._check_busy_pc()
+        from sprigcast.core import pacing
+
+        pacing.hold_working_set(self.streaming is not None or self.recording is not None)  # low-memory PCs only
 
     def _undrawn_share(self) -> float:
         """The share of the stream's frames the engine left undrawn since the last look (0 to 1)."""
