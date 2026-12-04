@@ -99,7 +99,8 @@ export function allowed(request, env) {
 }
 
 function days(since, today = new Date()) {
-  const start = /^\d{4}-\d{2}-\d{2}$/.test(since || "") ? new Date(`${since}T00:00:00Z`) : today;
+  const midnight = new Date(today.toISOString().slice(0, 10) + "T00:00:00Z");
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(since || "") ? new Date(`${since}T00:00:00Z`) : midnight;
   const out = [];
   for (let d = new Date(today.toISOString().slice(0, 10) + "T00:00:00Z"); d >= start && out.length < LIST_DAYS;
        d.setUTCDate(d.getUTCDate() - 1)) {

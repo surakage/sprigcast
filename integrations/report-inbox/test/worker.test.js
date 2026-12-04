@@ -145,3 +145,11 @@ test("a report can be deleted only with the read token", async () => {
                                                                    headers: { authorization: `Bearer ${e.READ_TOKEN}` } });
   assert.equal((await worker.fetch(all, e, ctx)).status, 404);
 });
+
+test("a list without since shows today's reports", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const e = readable([{ key: `${today}/SC-ABCDEF.zip`, size: 9, customMetadata: {} }]);
+  const r = await worker.fetch(new Request("https://reports.example/v1/reports",
+                                           { headers: { authorization: `Bearer ${e.READ_TOKEN}` } }), e, ctx);
+  assert.equal((await r.json()).length, 1);
+});
