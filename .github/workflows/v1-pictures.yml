@@ -46,6 +46,7 @@ jobs:
       - name: Install SprigCast
         run: python -m pip install -e .
       - name: Pictures
+        timeout-minutes: 40  # what was taken is still uploaded below if a picture hangs
         shell: bash
         env:
           PYTHONPATH: src

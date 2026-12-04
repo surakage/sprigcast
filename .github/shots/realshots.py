@@ -35,16 +35,47 @@ THEMES = ("slothbloom", "morning")  # Dark, Light
 SCALES = ("1", "1.25")
 
 
+SHOT_TIMEOUT_S = 90  # one picture; a stuck one is skipped and named TIMEOUT
+
+
 def one(outdir, name, theme, scale):
     (width, height), code = SCREENS[name]
     env = dict(os.environ, QT_SCALE_FACTOR=scale, SHOT_W=str(width), SHOT_H=str(height))
     tag = f"{name}-{'dark' if theme == 'slothbloom' else 'light'}-{scale.replace('.', '_')}x"
+    # Output to a file, not a pipe: on a timeout subprocess.run kills the shot and then waits for its pipes, which
+    # the page helper it started still holds, so the Windows and macOS jobs waited until the job's limit (2026-12-04).
+    import tempfile
+
+    with tempfile.TemporaryFile("w+") as log:
+        proc = subprocess.Popen([sys.executable, __file__, "--one", outdir, theme, tag, code], env=env, stdout=log,
+                                stderr=subprocess.STDOUT, text=True)
+        try:
+            proc.wait(timeout=SHOT_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            print(tag, "TIMEOUT", flush=True)
+            return
+        log.seek(0)
+        print(tag, log.read().strip().splitlines()[-1:] or "", flush=True)
+
+
+def _kill_tree(proc):
+    """The shot and everything it started (the page helper and its renderers)."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+    else:
+        try:
+            import psutil
+
+            for child in psutil.Process(proc.pid).children(recursive=True):
+                child.kill()
+        except Exception:  # noqa: BLE001 (psutil missing or the shot already gone)
+            pass
+        proc.kill()
     try:
-        out = subprocess.run([sys.executable, __file__, "--one", outdir, theme, tag, code], env=env, timeout=120,
-                             capture_output=True, text=True)
-        print(tag, (out.stdout + out.stderr).strip().splitlines()[-1:] or "")
+        proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        print(tag, "TIMEOUT")
+        pass
 
 
 def shoot(outdir, theme, tag, code):
