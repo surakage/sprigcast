@@ -5379,6 +5379,13 @@ class MainWindow(QMainWindow):
         if systems.is_mac():  # the listing a sound's controls asked for on showing: a fresh one held the window
             # 710 ms at Change (Mac build 29, row 137)
             devices = list_audio_devices(loopback=(kind == "audio_output"), rescan=False, max_age=MAC_PICKER_AGE_S)
+        elif sys.platform == "win32":
+            # The last scan, at once: a fresh one restarts PortAudio and held this picker 0.6-0.8 s (Dew,
+            # 2026-12-03). A worker rescans after, and when SprigCast comes back to the front, for what's plugged in.
+            devices = list_audio_devices(loopback=(kind == "audio_output"), rescan=False)
+            from sprigcast.sources.audio import rescan_in_background
+
+            rescan_in_background()
         else:
             devices = list_audio_devices(loopback=(kind == "audio_output"))
         if not devices and systems.is_linux():
@@ -9674,6 +9681,12 @@ class MainWindow(QMainWindow):
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and sys.platform == "win32":
+            # Back to the front (often after plugging something in): the sound pickers' list is rescanned on a
+            # worker, so they open at once with it (sources/audio.py rescan_in_background).
+            from sprigcast.sources.audio import rescan_in_background
+
+            rescan_in_background()
         if event.type() == QEvent.Type.WindowStateChange:
             if not self.isMinimized() and (self.windowOpacity() < 1.0 or self.testAttribute(
                     Qt.WidgetAttribute.WA_ShowWithoutActivating)):
