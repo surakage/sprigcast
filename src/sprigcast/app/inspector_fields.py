@@ -70,6 +70,10 @@ class NumberField(QFrame):
         self.box.setRange(low, high)
         self.box.setMinimumWidth(40)  # the range's longest number made every pill wide enough for "-20000"
         self.box.setDecimals(decimals)
+        # (user 2026-12-04) the number only counts when you're done typing (Enter, Tab or clicking away; arrows and
+        # the wheel still step at once), so "1920" doesn't size the leaf to 1, 19 and 192 on the way and the box
+        # isn't refilled under the cursor while you type.
+        self.box.setKeyboardTracking(False)
         # The number right after its label (it sat at the far end, looking pushed off to the side).
         self.box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         if suffix:
