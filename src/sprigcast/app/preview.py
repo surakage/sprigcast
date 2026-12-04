@@ -295,8 +295,16 @@ class Preview(QWidget):
 
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor(theme.PANEL))
         rect = self.canvas_rect()
+        covered = self._image is not None and not self.paused and not self.transparent
+        if covered:
+            # The opaque canvas paints over its own area: only the margins around it are filled. Filling the whole
+            # widget too was a third of the idle Mac's preview time (Bramble, build 41, 2026-12-04).
+            region = QRegion(self.rect()).subtracted(QRegion(rect.toAlignedRect().adjusted(1, 1, -1, -1)))
+            for part in region:
+                p.fillRect(part, QColor(theme.PANEL))
+        else:
+            p.fillRect(self.rect(), QColor(theme.PANEL))
         p.save()
         band = 22 if self.show_title else 0  # zoomed in, the canvas stays under the title (when there is one)
         p.setClipRect(QRectF(0, band, self.width(), self.height() - band))
@@ -309,8 +317,7 @@ class Preview(QWidget):
         else:
             if self.transparent:
                 self._paint_checker(p, rect)
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            p.drawImage(rect, self._image)
+            self._draw_image(p, rect)
         p.restore()
         p.setPen(QColor(theme.MUTED))
         label = f"{self.title}  ·  {self.subtitle}" if self.subtitle else self.title
@@ -348,6 +355,20 @@ class Preview(QWidget):
         self._paint_selection(p)
         self._paint_zoom_bar(p)
         p.end()
+
+    def _draw_image(self, p: QPainter, rect: QRectF) -> None:
+        """The canvas picture into rect. When the picture already has the pixels rect covers on screen (the engine
+        copies it at that size), it's copied as it is: smoothing it to a size a pixel off made Qt filter every pixel
+        on every frame, half of an idle Mac's CPU (Bramble, build 41, 2026-12-04)."""
+        image = self._image
+        dpr = self.devicePixelRatioF() or 1.0
+        if abs(image.width() - rect.width() * dpr) <= 1.5 and abs(image.height() - rect.height() * dpr) <= 1.5:
+            image.setDevicePixelRatio(dpr)
+            p.drawImage(QPointF(round(rect.x() * dpr) / dpr, round(rect.y() * dpr) / dpr), image)
+            return
+        image.setDevicePixelRatio(1.0)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawImage(rect, image)
 
     def _zoom_bar_shown(self) -> bool:
         return self.show_zoom_bar and self.editable and not self.twin and not self.live_look and self.width() > 260
