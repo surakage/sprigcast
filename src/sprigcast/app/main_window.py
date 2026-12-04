@@ -8504,8 +8504,11 @@ class MainWindow(QMainWindow):
             self.canvas_tabs.parentWidget().adjustSize()
         zoom = getattr(self, "zoom_control", None)
         if zoom is not None:  # − and + rest: the wheel, Ctrl+- and Ctrl+=, and the % menu still zoom
-            zoom.out.setVisible(not short)
-            zoom.inn.setVisible(not short)
+            # Once the tools have a line of their own (step 2 on) there is room again: − and + come back, so a
+            # half-screen window keeps the full zoom bar (Mac test, 840 wide, 2026-12-04).
+            zoom_short = step == 1 or step >= 5
+            zoom.out.setVisible(not zoom_short)
+            zoom.inn.setVisible(not zoom_short)
         for button in (self.link_button, self.safe_zone_button):  # their words stay in the tooltip and menu
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if step >= 3
                                       else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)

@@ -232,3 +232,31 @@ def test_a_garden_switch_makes_new_strips_a_few_at_a_time(monkeypatch):
     strips.show_sound(sounds[:2], {})
     app.processEvents()
     assert list(strips.strips) == ["s0", "s1"]
+
+
+def test_a_half_screen_card_moves_the_type_up_and_never_squashes_the_pills(monkeypatch):
+    """Mac test 2026-12-04: at 840 wide "Find a s…", "All 4", "This Blo…" and "All Types" ran together."""
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="mic", name="Mic"), Sound(id="desk", name="Desktop")],
+                      {"mic": "audio_input", "desk": "audio_output"})
+    strips.set_where("Starting soon")
+    strips.setFixedSize(900, 320)
+    strips.show()
+    QApplication.processEvents()
+    assert not strips.wrapped and strips.finder.layout().indexOf(strips.kind) >= 0  # one row when it fits
+    strips.setFixedSize(352, 320)  # its share of a half-screen window
+    QApplication.processEvents()
+    assert strips.wrapped and strips.finder.layout().indexOf(strips.kind) < 0  # the type sits beside +
+    assert strips.head.indexOf(strips.kind) >= 0 and strips.kind.isVisible()
+    for chip in strips.chips.values():
+        assert chip.width() >= chip.sizeHint().width()  # "This Bloom" whole
+    assert strips.finder.width() <= strips.width() - 30
+    strips.setFixedSize(900, 320)
+    QApplication.processEvents()
+    assert not strips.wrapped and strips.finder.layout().indexOf(strips.kind) >= 0  # and back

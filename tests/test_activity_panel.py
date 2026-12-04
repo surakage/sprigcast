@@ -112,3 +112,21 @@ def test_only_your_own_signed_in_channel_is_watched(monkeypatch):
     assert follows.own_channels({"twitch": "someoneelse"}) == set()
     monkeypatch.setattr(stream_details, "account", lambda p: "")
     assert follows.own_channels({"twitch": "fern", "youtube": "@fern"}) == set()
+
+
+def test_follows_stop_asking_until_twitch_is_connected_again(monkeypatch):
+    """A sign-in without the follower permission logged "couldn't look: MissingScope" every 45 s (Mac, build 41)."""
+    from sprigcast.chat import follows
+
+    QApplication.instance() or QApplication([])
+    watch = follows.FollowWatch()
+    looked = []
+    monkeypatch.setattr(watch, "_look", looked.append)
+    watch.watch({"twitch"})
+    assert looked == ["twitch"] and watch._timers["twitch"].isActive()
+    watch._take("twitch", [], "Connect Twitch again once to see follows.")
+    assert not watch._timers["twitch"].isActive()
+    watch._account_changed("")  # signed out: still waiting
+    assert not watch._timers["twitch"].isActive()
+    watch._account_changed("someone")
+    assert watch._timers["twitch"].isActive() and looked == ["twitch", "twitch"]

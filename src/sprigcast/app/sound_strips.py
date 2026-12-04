@@ -470,7 +470,7 @@ class SoundStrips(QFrame):
         self.search.addAction(icons.icon("search", theme.TEXT, 14), QLineEdit.ActionPosition.LeadingPosition)
         # Up to 172 wide; down to 110 in a half-screen window (Version 1), so Title Case pills keep their room.
         self.search.setFixedHeight(30)
-        self.search.setMinimumWidth(110)
+        self.search.setMinimumWidth(96)
         self.search.setMaximumWidth(172)
         self.search.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.search.setStyleSheet(f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
@@ -562,17 +562,34 @@ class SoundStrips(QFrame):
 
     def _fit_head(self) -> None:
         """Everything on the title's row when it fits; then without "Plays in…" (This Bloom's tooltip says it);
-        then the search and its pills on a line of their own, "Plays in…" back beside the title."""
+        then the search and its pills on a line of their own, "Plays in…" back beside the title; and in a
+        half-screen window (Mac, 840 wide) the type pill moves up beside +, so nothing is squashed or cut."""
         room = self.width() - 32
-        if room <= 0:
+        if room <= 0 or getattr(self, "_fitting", False):
             return
+        self._fitting = True
+        try:
+            self._fit_head_now(room)
+        finally:
+            self._fitting = False
+
+    def _fit_head_now(self, room: int) -> None:
         words = self.where.text()
+        for button in (*self.chips.values(), self.kind):  # the pills keep their words whole (never "s Blo")
+            want = button.sizeHint().width()
+            if button.minimumWidth() != want:
+                button.setMinimumWidth(want)
 
         def needs() -> int:
             for box in (self.head, self.finder.layout()):
                 box.invalidate()
             return self.head.sizeHint().width()
 
+        def second() -> int:
+            self.finder.layout().invalidate()
+            return self.finder.layout().minimumSize().width()
+
+        self._kind_up(False)
         self._wrap(False)
         self.where.setVisible(bool(words))
         if needs() <= room:
@@ -581,7 +598,23 @@ class SoundStrips(QFrame):
         if needs() <= room:
             return
         self._wrap(True)
+        if second() > room:
+            self._kind_up(True)
         self.where.setVisible(bool(words))
+        if needs() > room:
+            self.where.hide()
+
+    def _kind_up(self, on: bool) -> None:
+        find = self.finder.layout()
+        if on == (find.indexOf(self.kind) < 0):
+            return
+        if on:
+            find.removeWidget(self.kind)
+            self.head.insertWidget(self.head.indexOf(self.add), self.kind)
+        else:
+            self.head.removeWidget(self.kind)
+            find.addWidget(self.kind)
+        self.kind.setVisible(self.is_open and bool(self.strips))
 
     def _wrap(self, on: bool) -> None:
         if on == self.wrapped:
@@ -608,6 +641,7 @@ class SoundStrips(QFrame):
         self.scroll.setVisible(on and bool(self.strips))
         self.empty.setVisible(on and not self.strips)
         self.finder.setVisible(on and bool(self.strips))
+        self.kind.setVisible(on and bool(self.strips))
         self._filter()
 
     def _pick(self, key: str) -> None:

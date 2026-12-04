@@ -77,10 +77,18 @@ class FollowWatch(QObject):
         self._busy: set[str] = set()
         self._timers: dict[str, QTimer] = {}
         self._found.connect(self._take)
+        self._waiting: set[str] = set()  # platforms paused until Twitch is connected again (the sign-in lacks a scope)
+        try:
+            from sprigcast.output import twitch_auth
+
+            twitch_auth.account_events().changed.connect(self._account_changed)
+        except Exception:  # noqa: BLE001 (no Twitch module: nothing to wait for)
+            log.debug("follows: couldn't listen for Twitch sign-ins", exc_info=True)
 
     def watch(self, platforms: set[str]) -> None:
         for platform in self.on - platforms:
             self._timers.pop(platform).stop()
+            self._waiting.discard(platform)
             self._seen.pop(platform, None)
         for platform in platforms - self.on:
             timer = self._timers[platform] = QTimer(self)
@@ -89,6 +97,17 @@ class FollowWatch(QObject):
             timer.start()
             self._look(platform)
         self.on = set(platforms)
+
+    def _account_changed(self, login: str) -> None:
+        """Twitch connected again: look again where a missing permission paused it."""
+        if not login:
+            return
+        for platform in list(self._waiting):
+            self._waiting.discard(platform)
+            timer = self._timers.get(platform)
+            if timer is not None and platform in self.on:
+                timer.start()
+                self._look(platform)
 
     def _look(self, platform: str) -> None:
         if platform in self._busy:
@@ -113,7 +132,15 @@ class FollowWatch(QObject):
         if platform not in self.on:
             return
         self.note.emit(platform, problem)
-        if problem or not rows:
+        if problem:
+            # Asking again can't help until Twitch is connected again: it was a log line every 45 s (Bramble's Mac,
+            # 2026-12-04). Paused; a new sign-in starts it again.
+            self._waiting.add(platform)
+            timer = self._timers.get(platform)
+            if timer is not None:
+                timer.stop()
+            return
+        if not rows:
             return
         seen = self._seen.get(platform)
         if seen is None:  # the first look: these already followed
