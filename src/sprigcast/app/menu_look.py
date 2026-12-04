@@ -19,6 +19,8 @@ from sprigcast.app import icon_pack, icons, theme
 
 GROUP = "menuGroup"  # an action with this property set is a group heading (disabled, drawn small)
 DANGER = "menuDanger"  # an action with this property set is drawn in red (Remove, V1 mockup 40)
+NOTE = "menuNote"  # a few small words at a row's right (a chat's channel name), before its ✓
+PILL = "menuPill"  # with NOTE: the words sit in a little rounded pill ("Soon") instead
 PAD_LEFT, PAD_RIGHT = 12, 12
 CAP_GAP, CAP_PAD, CAPS_LEFT = 3, 6, 18
 
@@ -113,8 +115,10 @@ class V1Menu(QMenu):
             caps = caps_of(action)
             if caps:
                 action.setShortcutVisibleInContextMenu(False)
+            note = action.property(NOTE)
             width = (PAD_LEFT + icon + 12 + metrics.horizontalAdvance(action.text().replace("&", ""))
-                     + (CAPS_LEFT + self._caps_width(caps) if caps else 0) + 30 + 12)
+                     + (CAPS_LEFT + self._caps_width(caps) if caps else 0) + 30 + 12
+                     + (CAPS_LEFT + self._note_width(note) if note else 0))
             need = max(need, width)
         self.setMinimumWidth(max(need, 200))
 
@@ -135,6 +139,8 @@ class V1Menu(QMenu):
             if action.property(DANGER):
                 self._paint_danger(p, r, action, picked)
                 continue
+            if action.property(NOTE):
+                self._paint_note(p, r, action, picked)
             if action.isCheckable() and action.isChecked() and action.menu() is None:
                 p.setPen(QPen(QColor(theme.SELECT_TEXT if picked else theme.ACCENT), 2))
                 x, y = r.right() - PAD_RIGHT - 12, r.center().y()
@@ -153,6 +159,33 @@ class V1Menu(QMenu):
             if caps and not action.isShortcutVisibleInContextMenu():
                 self._paint_caps(p, r, caps)
         p.end()
+
+    def _note_font(self) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.Bold)
+        return font
+
+    def _note_width(self, note: str) -> int:
+        return QFontMetrics(self._note_font()).horizontalAdvance(note) + 2 * CAP_PAD + 2
+
+    def _paint_note(self, p: QPainter, r: QRectF, action: QAction, picked: bool) -> None:
+        """The row's small words at its right, left of where the ✓ goes; as a pill when PILL is set."""
+        note = str(action.property(NOTE))
+        font = self._note_font()
+        metrics = QFontMetrics(font)
+        p.setFont(font)
+        w = self._note_width(note)
+        h = metrics.height() + 4
+        box = QRectF(r.right() - PAD_RIGHT - 12 - CAPS_LEFT + 6 - w, r.center().y() - h / 2, w, h)
+        if action.property(PILL):
+            p.setPen(QPen(QColor(theme.EDGE), 1))
+            p.setBrush(QColor(theme.CHROME))
+            p.drawRoundedRect(box, h / 2, h / 2)
+            p.setPen(QColor(theme.LABEL))
+        else:
+            p.setPen(QColor(theme.SELECT_TEXT if picked else theme.MUTED))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, note)
 
     def _paint_danger(self, p: QPainter, r: QRectF, action: QAction, picked: bool) -> None:
         """A Remove row: its words and icon in red (over what Qt drew)."""

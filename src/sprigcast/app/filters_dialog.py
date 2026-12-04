@@ -1541,7 +1541,7 @@ class FiltersDialog(CardWindow):
         self.form_area.setWidgetResizable(True)
         self.form_area.setFrameShape(QScrollArea.Shape.NoFrame)
         self.form_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.form_area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.form_area.setStyleSheet(theme.CLEAR_SCROLL)
         self.reset_button = QPushButton(tt("Defaults"))
         self.reset_button.setStyleSheet(RESET_SMALL)
         self.reset_button.setToolTip(tr("Put this filter's settings back to their defaults"))

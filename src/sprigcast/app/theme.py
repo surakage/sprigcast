@@ -873,6 +873,13 @@ QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """.strip()
 
+# A scroll area that lets its card show through. Only the area, its viewport and the page inside are cleared, and the
+# slim bars are restated with it: the old "QScrollArea > QWidget > QWidget" also caught the scroll bar (it sits in a
+# QWidget container), and Windows then drew its own bar there, with arrow boxes and a checkered track (user's PC,
+# V1 build 2, 2026-12-04: "scroll bar should be like the original not this misplaced one").
+CLEAR_SCROLL = ("QScrollArea { background: transparent; } QScrollArea > #qt_scrollarea_viewport,"
+                " QScrollArea > #qt_scrollarea_viewport > QWidget { background: transparent; }" + SCROLL_BARS)
+
 
 STYLESHEET = f"""
 QWidget {{ selection-background-color: {pick_gray()}; selection-color: {TEXT_BRIGHT}; }}

@@ -27,8 +27,8 @@ import re
 from collections import OrderedDict, deque
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPoint, QSettings, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QIcon, QTextDocument
+from PySide6.QtCore import QPoint, QPointF, QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -1307,28 +1307,41 @@ class ChatPanel(QWidget):
         return [target] if target else []
 
     def _open_say_menu(self) -> None:
-        """All, then each chat you read: the ones you can write in to pick, the others greyed with why."""
+        """All, then each chat you read: the ones you can write in to pick, the others greyed with why. Drawn as
+        the V1 + Add menu: each platform's logo on its own colour, roomy rows, your channel name at the right."""
+        from sprigcast.app import menu_look
         from sprigcast.chat import moderation
 
         menu = V1Menu("", self)
         theme.rounded_menus(menu)
+        big = menu_look._BigIcons(24)
+        big.setParent(menu)
+        menu.setStyle(big)
+        menu.setStyleSheet(menu_look.MENU_STYLE + "QMenu::item { padding: 8px 29px 8px 7px; }"
+                           " QMenu::icon { padding-left: 8px; }")
         menu.setToolTipsVisible(True)
         targets = self._say_targets()
         names = self.hub.names()
+        menu.heading(tt("Send To"))
         if len(targets) > 1:
-            act = menu.addAction(tt("All"))
+            act = menu.addAction(self._all_chats_icon(), tt("All Chats"))
+            act.setProperty(menu_look.NOTE, str(len(targets)))
             act.setCheckable(True)
             act.setChecked(self._say_on == "all")
             act.triggered.connect(lambda: self._pick_say("all"))
+            menu.addSeparator()
         for platform in ("twitch", "youtube", "kick"):
             if not names.get(platform):
                 continue  # a chat you don't read isn't offered
-            act = menu.addAction(tr(PLATFORMS[platform][0]))
+            act = menu.addAction(self._brand_icon(platform), tr(PLATFORMS[platform][0]))
             act.setCheckable(True)
             if platform not in moderation.CAN_SAY:
                 act.setEnabled(False)
+                act.setProperty(menu_look.NOTE, tt("Soon"))
+                act.setProperty(menu_look.PILL, True)
                 act.setToolTip(tr("SprigCast reads this chat; writing in it isn't ready yet"))
                 continue
+            act.setProperty(menu_look.NOTE, self._short(names[platform]))
             act.setChecked(self._say_on == platform or (self._say_on not in ("all",) and
                                                         (self._say_target() or ("",))[0] == platform))
             act.triggered.connect(lambda _=False, p=platform: self._pick_say(p))
@@ -1336,6 +1349,40 @@ class ChatPanel(QWidget):
             menu.exec(self.say_where.mapToGlobal(self.say_where.rect().topLeft()) - QPoint(0, menu.sizeHint().height() + 4))
         finally:
             menu.deleteLater()
+
+    @staticmethod
+    def _short(name: str, most: int = 14) -> str:
+        """A channel name for a menu row's right, cut with … when it's long so the menu stays narrow."""
+        return name if len(name) <= most else name[: most - 1] + "…"
+
+    @staticmethod
+    def _brand_icon(platform: str, size: int = 24) -> QIcon:
+        """The platform's logo on its own colour (the + Add menu's tiles), sharp at 1x to 3x."""
+        from sprigcast.app import platform_logos
+
+        out = QIcon()
+        for ratio in (1.0, 2.0, 3.0):
+            pix = platform_logos.tile(platform, size, ratio=ratio)
+            out.addPixmap(pix, QIcon.Mode.Normal)
+            out.addPixmap(pix, QIcon.Mode.Disabled)  # greyed rows keep their colour: the "Soon" pill says why
+        return out
+
+    @staticmethod
+    def _all_chats_icon(size: int = 24) -> QIcon:
+        """All Chats: the chat bubble on the app's green, the same tile shape as the logos."""
+        from sprigcast.app import icons, platform_logos
+
+        out = QIcon()
+        for ratio in (1.0, 2.0, 3.0):
+            pix = QPixmap(platform_logos.tile(None, size, "", theme.ACCENT, theme.ACCENT_TEXT, ratio))
+            pix.setDevicePixelRatio(ratio)
+            p = QPainter(pix)
+            inner = round(size * 0.62)
+            off = (size - inner) / 2
+            p.drawPixmap(QPointF(off, off), icons.pixmap("pack:chat", theme.ACCENT_TEXT, inner, ratio))
+            p.end()
+            out.addPixmap(pix)
+        return out
 
     def _pick_say(self, platform: str) -> None:
         self._say_on = platform
@@ -1358,6 +1405,7 @@ class ChatPanel(QWidget):
         self.say_where.setVisible(True)  # (user 2026-12-04) always there: it opens the menu of your chats
         every = self._say_on == "all" and len(self._say_targets()) > 1
         self.say_where.setText(tt("All") if every else tr(title))
+        self.say_where.setIcon(self._all_chats_icon(16) if every else self._brand_icon(platform, 16))
         # One short word in the box: "Chat on Twitch…" was cut in the narrow chat column (user 2026-12-04).
         self.say.setPlaceholderText(tt("Message"))
         if not self._mine(platform) and not every:

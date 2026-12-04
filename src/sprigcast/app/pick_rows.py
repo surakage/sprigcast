@@ -159,7 +159,7 @@ class ComboRows(QWidget):
             self.scroll.setWidgetResizable(True)
             self.scroll.setFrameShape(QFrame.Shape.NoFrame)
             self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            self.scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+            self.scroll.setStyleSheet(theme.CLEAR_SCROLL)
             self.scroll.setWidget(self.holder)
             col.addWidget(self.scroll)
         else:

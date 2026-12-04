@@ -528,7 +528,7 @@ class SoundStrips(QFrame):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setFixedHeight(STRIP_H + 12)
-        self.scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.scroll.setStyleSheet(theme.CLEAR_SCROLL)
         holder = QWidget()
         self.row = QHBoxLayout(holder)
         self.row.setContentsMargins(0, 0, 0, 0)

@@ -965,7 +965,7 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()  # a short card (Build's left column) scrolls instead of squashing the pills
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setWidget(self.transitions_panel)
         # On Live, transitions have their own card under the canvas (see _build_live_transitions).
         self.panels.add(Panel("transitions", "Transitions", self._dock("Scene Transitions", scroll), modes=("build",)))
@@ -995,7 +995,7 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setWidget(self.live_transitions)
         self._live_transitions_scroll = scroll
         card.layout().addWidget(scroll, 1)
@@ -2333,7 +2333,7 @@ class MainWindow(QMainWindow):
         tune_scroll.setWidgetResizable(True)
         tune_scroll.setFrameShape(QFrame.Shape.NoFrame)
         tune_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        tune_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        tune_scroll.setStyleSheet(theme.CLEAR_SCROLL)
         tune_holder = QWidget()
         tune_col = QVBoxLayout(tune_holder)
         tune_col.setContentsMargins(0, 0, 6, 0)  # room for the scroll bar
@@ -2597,7 +2597,7 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setWidget(panel)
         right.addWidget(scroll, 1)
 
@@ -2791,7 +2791,7 @@ class MainWindow(QMainWindow):
         self.live_tiles.setWidgetResizable(True)
         self.live_tiles.setFrameShape(QFrame.Shape.NoFrame)
         self.live_tiles.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.live_tiles.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.live_tiles.setStyleSheet(theme.CLEAR_SCROLL)
         self.live_tiles.setWidget(self.live_panel)
         self.live_stage.tiles_slot.addWidget(self.live_tiles, 1)
         # Version 1: the transition is the chip in Blooms' title; its settings open from the chip's menu.
