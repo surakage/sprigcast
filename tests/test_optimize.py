@@ -851,3 +851,55 @@ def test_optimize_never_raises_a_place_above_what_it_is_set_to():
     p.extra[optimize.QUALITY] = (1080, 60)
     labels = [ch.label for ch in optimize.plan(p, c).changes]
     assert "Twitch: 1920×1080, 60 fps, 6000 kbps" in labels
+
+
+@pytest.mark.parametrize("profile", [
+    dict(STRONG, upload_kbps=20000),
+    dict(STRONG, upload_kbps=6000),
+    dict(threads=8, memory_gb=16.0, codec="h264_nvenc", upload_kbps=12000),
+    dict(threads=4, memory_gb=8.0, codec="libx264", x264_ms_720=9.0, upload_kbps=8000),
+    dict(threads=2, memory_gb=4.0, codec="libx264", x264_ms_720=30.0, upload_kbps=3000),
+])
+@pytest.mark.parametrize("record", [False, True])
+def test_what_optimize_picks_keeps_every_gauge_green(profile, record):
+    """User 2026-12-03: "the whole point of optimize is to suggest the most accurate option to keep all checks in the
+    green". Two canvases streaming, with and without recording both: the pick reads at or under GREEN_PCT on both
+    gauges whenever the lightest step does."""
+    c = _collection()
+    c.recording.canvases = ["horizontal", "vertical"]
+    p = optimize.PcProfile(**profile, wants_record=record)
+    plan = optimize.plan(p, c)
+    pc, upload = optimize.room(p, c, plan.quality)
+    least_pc, least_upload = optimize.room(p, c, optimize.LADDER[-1])
+    assert pc <= max(optimize.GREEN_PCT, least_pc)
+    assert upload is None or upload <= max(optimize.GREEN_PCT, least_upload or 0)
+    # and the most it can: one step up would leave the green (or there is no step up)
+    at = optimize.LADDER.index(plan.quality)
+    if at > 0 and least_pc <= optimize.GREEN_PCT and plan.quality == optimize.pc_target(p, optimize._encodes(p, c), c).step:
+        up_pc, up_upload = optimize.room(p, c, optimize.LADDER[at - 1])
+        assert up_pc > optimize.GREEN_PCT or (up_upload or 0) > optimize.GREEN_PCT or \
+            optimize.LADDER[at - 1] > optimize._parts_target(p, optimize._encodes(p, c)).step
+
+
+def test_a_game_that_already_fills_the_card_is_said_not_room_left(monkeypatch):
+    """No setting can be green when the game alone uses 75% of the graphics card: the done page says why and what
+    helps, never "with room left for your game"."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.wizard import OptimizeWizard
+
+    app = QApplication.instance() or QApplication([])
+
+    def fake(p):
+        p.threads, p.memory_gb, p.codec, p.upload_kbps = 16, 32.0, "h264_nvenc", 20000
+        p.extra[optimize.GPU_BUSY] = 75.0
+        return "fake"
+
+    monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("all", "Everything", fake)])
+    w = OptimizeWizard(_collection(), run_in_thread=False, one_click=True)
+    w.test_upload.setChecked(False)
+    app.processEvents()
+    text = w.done_why.text()
+    assert "room left" not in text and "can't keep this PC in the green" in text and "75%" in text
+    assert "frame rate" in text
+    w.reject()
