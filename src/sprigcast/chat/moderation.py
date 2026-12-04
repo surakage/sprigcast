@@ -6,8 +6,8 @@ it (your own chat, or one you moderate). Everything here makes web calls: run it
 * Twitch: output/twitch_auth.py (Helix). Everything.
 * Kick: its public API, with the sign-in kept for Stream details. Sending chat, timeout and ban; Kick's API
   has no block, and deleting one message waits until its endpoint has been checked on a real channel.
-* YouTube: the Data API with the YouTube sign-in (its `youtube` permission, already asked for): timeout, ban
-  and delete, in a live chat that sign-in owns or moderates. Its chat is read without the API, so a line is
+* YouTube: the Data API with the YouTube sign-in (its `youtube` permission, already asked for, so no new
+  sign-in): sending chat, timeout, ban and delete, in a live chat that sign-in owns or moderates. Its chat is read without the API, so a line is
   found again in the API's list (same author and words) to delete it.
 
 A sign-in made before these were asked for can't do them: NeedsAllow says so, and the panel offers the sign-in.
@@ -27,11 +27,12 @@ POWERS = {  # platform -> what SprigCast can do there on a chat line
     "kick": ("timeout", "ban"),
     "youtube": ("timeout", "ban", "delete"),
 }
-CAN_SAY = ("twitch", "kick")
+CAN_SAY = ("twitch", "kick", "youtube")
 TIMEOUTS = ((60, "1 minute"), (600, "10 minutes"), (3600, "1 hour"), (86400, "1 day"))
 KICK_SAY_SCOPE = "chat:write"
 KICK_BAN_SCOPE = "moderation:ban"
 KICK_TEXT_MAX = 500
+YOUTUBE_TEXT_MAX = 200  # liveChatMessages.insert takes up to 200 characters
 KICK_LONGEST_MINUTES = 10080  # a week
 
 _kick_ids: dict[str, int] = {}  # channel name -> broadcaster user id (it never changes)
@@ -153,6 +154,21 @@ def _youtube_chat_id(token: str, video: str) -> str:
     return _yt_chats[video]
 
 
+def _youtube_say(video: str, text: str) -> None:
+    """Post `text` in the live video's chat as the YouTube sign-in (liveChatMessages.insert)."""
+    from sprigcast.output import stream_details as sd
+
+    if not video:
+        raise ModerationError("SprigCast hasn't found the YouTube stream's chat yet.")
+
+    def call(token: str) -> None:
+        snippet = {"liveChatId": _youtube_chat_id(token, video), "type": "textMessageEvent",
+                   "textMessageDetails": {"messageText": text[:YOUTUBE_TEXT_MAX]}}
+        sd._yt(token, "POST", "liveChat/messages?part=snippet", {"snippet": snippet})
+
+    _youtube(call)
+
+
 def _youtube_ban(video: str, user_id: str, seconds: int) -> None:
     from sprigcast.output import stream_details as sd
 
@@ -202,7 +218,12 @@ def _youtube_delete(video: str, message_id: str, user_id: str, text: str) -> Non
 
 
 def say(platform: str, channel: str, text: str) -> None:
-    """Say `text` in `channel`'s chat as the signed-in account. Raises ModerationError worded for the person."""
+    """Say `text` in `channel`'s chat as the signed-in account. Raises ModerationError worded for the person.
+    YouTube: `channel` is the live video's id, as for act()."""
+    if platform == "youtube":
+        _youtube_say(channel, text)
+        log.info("youtube chat: message sent")  # no words or names in the logbook
+        return
     if platform == "kick":
         _kick_say(channel, text)
         return

@@ -714,7 +714,7 @@ class FitScroll(QScrollArea):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        self.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.setStyleSheet(theme.CLEAR_SCROLL)
         # Told when the rows change by a layout around them (its invalidate), not an event filter: a filter on
         # the scroll area heard every event of its rows through Python (Qt's own scroll area filter too, once
         # overridden), 63 ms of a Garden check's open on the PC while live (2026-11-18).

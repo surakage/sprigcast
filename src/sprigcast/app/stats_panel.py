@@ -113,7 +113,7 @@ class StatsStrip(QWidget):
         scroll = panel.findChild(QScrollArea)
         if scroll is not None:  # the card is the background, no well inside it
             scroll.setFrameShape(QFrame.Shape.NoFrame)
-            scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+            scroll.setStyleSheet(theme.CLEAR_SCROLL)
             panel.label.setStyleSheet("background: transparent;")
         self.card.resize(420, 300)
         self.on_open = None  # set by the window: fill the numbers before the card shows

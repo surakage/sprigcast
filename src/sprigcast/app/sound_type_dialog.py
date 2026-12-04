@@ -369,7 +369,7 @@ class SoundTypeDialog(CardDialog):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # pills wrap instead
-        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setWidget(holder)
         pill_rows = max(1, -(-len(self.sounds) // 2))
         scroll.setFixedHeight(max(5, min(7, pill_rows)) * 46)  # about seven rows show; more scroll down
