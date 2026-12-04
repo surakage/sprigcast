@@ -91,8 +91,14 @@ class _RowDrag(QObject):
                     return False
                 left, right = cards[i], cards[i + 1]
                 move = x - start_x
-                move = max(move, left.minimumWidth() - start[i])  # the left card stops at its least
-                move = min(move, start[i + 1] - right.minimumWidth())  # and so does the right one
+                # Each card stops at a comfortable width, not just its least (user 2026-12-04: Sound's bars were
+                # "too small, prevent it from getting to that point"); one already under it can't be made smaller.
+                floor_l = min(self.stage.drag_least(left), start[i])
+                floor_r = min(self.stage.drag_least(right), start[i + 1])
+                move = max(move, floor_l - start[i])
+                move = min(move, start[i + 1] - floor_r)
+                move = min(move, left.maximumWidth() - start[i])  # and grows no wider than its most
+                move = max(move, start[i + 1] - right.maximumWidth())
                 widths = list(start)
                 widths[i] += move
                 widths[i + 1] -= move
@@ -1824,10 +1830,21 @@ class LiveStage(QWidget):
     def _named_cards(self) -> dict[str, QWidget]:
         return dict(zip(_CARD_NAMES, (self.blooms_card, self.side.sound_card, self.side.where_card)))
 
+    def _custom_fits(self) -> bool:
+        """Your dragged shares, at this window's width, leave every card at least its drag_least (a smaller window
+        than the one you dragged in goes back to the default shares until there's room again)."""
+        if not self._custom or self.bottom.width() <= 0:
+            return bool(self._custom)
+        cards = [c for c in self._named_cards().values() if self.bottom_row.indexOf(c) >= 0 and c.isVisible()]
+        names = {c: n for n, c in self._named_cards().items()}
+        room = self.bottom.width() - self.bottom_row.spacing() * max(0, len(cards) - 1)
+        total = sum(self._custom.get(names[c], 0) for c in cards) or 1
+        return all(self._custom.get(names[c], 0) / total * room >= self.drag_least(c) - 2 for c in cards)
+
     def _share(self, card: QWidget) -> int:
         """The card's stretch in the row: your dragged share when there is one, else the default."""
         name = next(n for n, c in self._named_cards().items() if c is card)
-        if self._custom.get(name):
+        if self._custom.get(name) and getattr(self, "_use_custom", True):
             return max(1, round(self._custom[name] * 1000))
         default = self.shares[card]
         if card is self.blooms_card:
@@ -1835,11 +1852,38 @@ class LiveStage(QWidget):
         return default * (1000 // 13)  # (the same scale as a dragged share, so the two never mix oddly)
 
     def _apply_shares(self) -> None:
+        self._use_custom = self._custom_fits() if not getattr(self._row_drag_or_none(), "_drag", None) else True
         row = self.bottom_row
         for i in range(row.count()):
             card = row.itemAt(i).widget()
             if card in self.shares:
                 row.setStretch(i, self._share(card))
+
+    DRAG_BARS = 140  # Sound's level bars at least this long after a drag
+
+    def drag_least(self, card: QWidget) -> int:
+        """How narrow a drag may make a card: its least plus room to read it at ease. Sound keeps bars of
+        DRAG_BARS px, Blooms its names and the Horizontal tag on one line, Destinations its Details word."""
+        least = card.minimumWidth()
+        if card is self.side.sound_card:
+            from sprigcast.app.sound_card import METER_LEAST
+
+            return least + max(0, self.DRAG_BARS - METER_LEAST)
+        if card is self.blooms_card:
+            from sprigcast.app.live_panel import BloomTile
+
+            tiles = card.findChildren(BloomTile)
+            names = max((t.comfortable_width() for t in tiles), default=0)
+            return max(least, min(360, names + 90 + 44))  # (+ the tag "Horizontal", + the card's edges and scroll bar)
+        if card is self.side.where_card:
+            details = self.side.details
+            words = details.fontMetrics().horizontalAdvance(self._details_fit_words())
+            return least + max(0, words + 44 - (theme.EDIT_TILE + 4))
+        return least
+
+    def _details_fit_words(self) -> str:
+        fit = getattr(self.side, "_details_fit", None)
+        return fit.words if fit is not None else tt("Details")
 
     def set_card_widths(self, widths: list[int]) -> None:
         """While dragging: the visible cards' widths in px, each already at or over its least."""
@@ -1849,6 +1893,9 @@ class LiveStage(QWidget):
         for card, width in zip(cards, widths):
             self._custom[names[card]] = width / total
         self._apply_shares()
+
+    def _row_drag_or_none(self):
+        return getattr(self, "_row_drag", None)
 
     def keep_card_widths(self) -> None:
         from PySide6.QtCore import QSettings
@@ -1920,6 +1967,11 @@ class LiveStage(QWidget):
         if tiles and not self.narrow:  # (a 1024 screen has no room to spare: its tiles wrap their names)
             column = min(300, max(t.comfortable_width() for t in tiles))
             least[self.blooms_card] = max(least[self.blooms_card], column + 44)  # (V1: one list for both canvases)
+        # Blooms and Destinations no wider than what they show needs, with some air: the row's spare width goes
+        # to Sound, which carries the most (user 2026-12-04: "set a min and max for destinations and blooms...
+        # sound is the only one that should be wider").
+        for card, air in ((self.blooms_card, 90), (self.side.where_card, 70)):
+            card.setMaximumWidth(max(self.drag_least(card), least.get(card, 0)) + air)
         for card, width in least.items():
             # Never under what its contents need: with Linux's wider fonts the Transitions card's Fade box and
             # Duration ran past its edge at a fixed 190 (Ubuntu test PC, build 23, row 96).
@@ -1999,3 +2051,5 @@ class LiveStage(QWidget):
         if self.minimumSizeHint().width() > self.width():  # perhaps an old measure (see _measure_again)
             self._measure_again()
         self.bottom.setFixedHeight(self._bottom_height())
+        if self._custom:
+            QTimer.singleShot(0, self, self._apply_shares)  # your shares, or the defaults while they'd squeeze a card
