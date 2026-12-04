@@ -583,6 +583,19 @@ def _client_label(socket) -> str:
     return ", ".join(parts) or NAMELESS
 
 
+
+def _is_sprigcast(pid: int) -> bool:
+    """Is pid a SprigCast still running (its own exe, or Python when run from the code)? A pid left in the file
+    by a copy that has gone, or reused by another app, isn't."""
+    try:
+        import psutil
+
+        name = psutil.Process(pid).name().lower()
+    except Exception:  # noqa: BLE001 (gone, not allowed to look, or psutil missing)
+        return False
+    return "sprigcast" in name or "python" in name
+
+
 class ControlServer(QObject):
     """Owns the listening socket and one session per connected app.
 
@@ -622,6 +635,7 @@ class ControlServer(QObject):
         self._running: tuple | None = None  # (port, password, lan, obs door) it listens with
         self.info_path: Path | None = None  # where apps on this PC find the port and password (api.json)
         self.connection_path: Path | None = None  # %APPDATA%\SprigCast\connection.json: port and doors, no secrets
+        self._owner_logged = 0  # the other copy's pid already logged as owning the files (_other_copy_owns)
         self.on_clients_changed = lambda count: None
         self.pairing = Pairing(load_devices(), on_change=self._devices_changed)
         self._devices_raw = str(_own_settings().value(DEVICES, "") or "")  # the saved value this copy last matched
@@ -746,14 +760,34 @@ class ControlServer(QObject):
         """api.json next to SprigCast's settings (this Windows user's own folder): the port and a key, so an app on
         this PC (the Stream Deck plugin) connects without anyone typing them, like Wave Link's ws-info.json. The key
         is this PC's own, not the password, and changes with the password. Gone again when the API stops."""
+        if self._other_copy_owns():
+            return
         info = {"app": "SprigCast", "port": self.port, "path": NATIVE_PATH, "password": key}
         self._write(self.info_path, info)
         self.write_connection()
 
+    def _other_copy_owns(self) -> int | None:
+        """The pid of another SprigCast still running that wrote connection.json (and with it api.json), or None.
+        A second copy (a test run, a second start) moved to the next port must leave them alone: on the PC
+        (2026-12-03) one overwrote them and StreamBridge followed it for 20 minutes."""
+        if self.connection_path is None:
+            return None
+        try:
+            pid = int(json.loads(self.connection_path.read_text(encoding="utf-8")).get("pid") or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+        if pid <= 0 or pid == os.getpid() or not _is_sprigcast(pid):
+            return None
+        if self._owner_logged != pid:
+            self._owner_logged = pid
+            log.warning("control: another SprigCast (pid %d) owns %s and api.json; leaving them alone "
+                        "(this copy listens on %d)", pid, self.connection_path.name, self.port)
+        return pid
+
     def write_connection(self) -> None:
         """connection.json: where SprigCast is listening and which doors are open, for apps like THSV StreamBridge
         that find it by themselves. Never the password or a key (apps ask the user for the password)."""
-        if self.connection_path is None or not self.listening:
+        if self.connection_path is None or not self.listening or self._other_copy_owns():
             return
         from sprigcast import __version__, build_label
 
@@ -772,6 +806,8 @@ class ControlServer(QObject):
             log.warning("control: couldn't write %s: %s", path, exc)
 
     def _remove_info(self) -> None:
+        if self._other_copy_owns():
+            return  # they're the other copy's
         for path in (self.info_path, self.connection_path):
             if path is not None:
                 try:
