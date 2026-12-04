@@ -1365,8 +1365,8 @@ class LiveSide(QWidget):
     def _record_icon(self, on: bool, lit: bool) -> None:
         """The icon pack's Record (Version 1): white on pink while recording, pink while paused."""
         # Petal's final record-icon mockups: the pack's plain Record icon, white on the pink button while recording.
-        # Waiting: the classic red record dot (user 2026-12-04: Record "its specific colors ... nothing over the top")
-        colour = "#ffffff" if lit else theme.LIVE_TEXT if on else theme.hue_ink(theme.CLOSE_RED)
+        # Waiting: plain ink (a red dot "look like its actively recording": user 2026-12-04)
+        colour = "#ffffff" if lit else theme.LIVE_TEXT if on else theme.TEXT
         self.record.setIcon(icons.icon("record", colour, 18))
         self.record.setIconSize(QSize(18, 18))
 

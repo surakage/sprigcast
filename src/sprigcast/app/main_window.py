@@ -3119,11 +3119,13 @@ class MainWindow(QMainWindow):
         pills.setStyleSheet(
             # (V1 mockup ".seg": a sunken strip with an edge; the picked one wears the picked green, so it is seen.)
             f"#modePills {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
-            f"#modePills QToolButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 17px;"
+            f"#modePills QToolButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 14px;"
             f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
             f"#modePills QToolButton:hover {{ color: {theme.TEXT}; }}"
-            f"#modePills QToolButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-            f" border-color: {theme.SELECT_EDGE if theme.mode_in_use == 'light' else theme.SELECT_BG}; font-weight: 700; }}"
+            # (user 2026-12-04, option A) the picked side fills with the app's green, lit from above as Go Live is,
+            # so which screen you're on reads at a glance; each side has its icon (broadcast, wrench)
+            f"#modePills QToolButton:checked {{ background: {theme.raised(theme.ACCENT, 0.12, -0.06)};"
+            f" color: {theme.ACCENT_TEXT}; border-color: {theme.shade(theme.ACCENT, -0.25)}; font-weight: 800; }}"
         )
         pill_row = QHBoxLayout(pills)
         pill_row.setContentsMargins(4, 4, 4, 4)
@@ -3140,8 +3142,18 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda _=False, m=mode: self._set_mode(m))
             group.addAction(action)
             self.addAction(action)  # keeps the shortcut working
+            # the icon in the words' ink: the soft one when not picked, the green's own ink when picked
+            mode_icon = QIcon()
+            shape = "broadcast" if mode == "live" else "pack:wrench"
+            for state, ink in ((QIcon.State.Off, theme.SEG_TEXT), (QIcon.State.On, theme.ACCENT_TEXT)):
+                for ratio in (1.0, 1.5, 2.0, 3.0):
+                    mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Normal, state)
+                    mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Active, state)
+            action.setIcon(mode_icon)
             button = QToolButton()
             button.setDefaultAction(action)
+            button.setIconSize(QSize(16, 16))
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             pill_row.addWidget(button)
             self.mode_actions[mode] = action
@@ -3215,7 +3227,7 @@ class MainWindow(QMainWindow):
             lambda: self._dock_canvas() if self.canvas_window is not None else self._pop_out_canvas())
         over.addWidget(self.pop_canvas_button)
         self.palette_button = QToolButton()
-        self.palette_button.setIcon(icons.icon("search", theme.hue_ink(theme.HEADER_HUES["search"]), 18))
+        self.palette_button.setIcon(icons.icon("search", "#ffffff", 18))
         self.palette_button.setIconSize(QSize(18, 18))
         self.palette_button.setFixedSize(38, 38)
         self.palette_button.setToolTip(tr("Search commands, blooms and settings (Ctrl+K)"))
@@ -3232,7 +3244,7 @@ class MainWindow(QMainWindow):
         # Version 1: the menus live behind one round button beside search and settings (the menu bar is gone off
         # a Mac; a Mac keeps its own menu bar too).
         self.menu_button = QToolButton()
-        self.menu_button.setIcon(icons.icon("menu", theme.hue_ink(theme.HEADER_HUES["menu"]), 18))
+        self.menu_button.setIcon(icons.icon("menu", "#ffffff", 18))
         self.menu_button.setIconSize(QSize(18, 18))
         self.menu_button.setFixedSize(38, 38)
         self.menu_button.setCheckable(True)  # green while its menu is open
@@ -3242,7 +3254,7 @@ class MainWindow(QMainWindow):
         self.menu_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_menus))
         bar.addWidget(self.menu_button)
         self.settings_button = QToolButton()
-        self.settings_button.setIcon(icons.icon("gear", theme.hue_ink(theme.HEADER_HUES["settings"]), 18))
+        self.settings_button.setIcon(icons.icon("gear", "#ffffff", 18))
         self.settings_button.setIconSize(QSize(18, 18))
         self.settings_button.setFixedSize(38, 38)
         self.settings_button.setToolTip(tr("Settings (Ctrl+,)"))

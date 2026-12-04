@@ -612,28 +612,18 @@ def mix(a: str, b: str, share: float) -> str:
 
 # The header's round buttons each in a soft colour of their own (user 2026-12-04: "its specific colors so that they
 # can be seen but nothing over the top"): a hint of it in the disc and its edge, the icon in it.
-HEADER_HUES = {"search": "#4ea3e8", "menu": "#9a86ee", "settings": "#2fbfa6"}
+HEADER_HUES = {"search": "#2f8fe0", "menu": "#7c62e6", "settings": "#16a88f"}
 
 
 def hue_ink(colour: str) -> str:
-    """A header button's icon: its colour, light on Dark's disc and deep on Light's."""
+    """A coloured icon on a plain surface: its colour, light on Dark and deep on Light."""
     return mix(colour, "#ffffff", 0.35) if mode_in_use != "light" else shade(colour, -0.18)
 
 
 def hue_disc_style(size: int, colour: str, selector: str = "QToolButton") -> str:
-    """disc_style with a hint of `colour`: the disc and its edge carry a little of it."""
-    base = mix(DISC, colour, 0.16 if mode_in_use != "light" else 0.10)
-    edge = mix(rim(DISC), colour, 0.45)
-    inner = size - 2
-    return (
-        f"{selector} {{ background: {raised(base)}; color: {DISC_ICON}; border: 1px solid {edge};"
-        f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
-        f" min-width: {inner}px; max-width: {inner}px; }}"
-        f"{selector}:hover {{ background: {raised(mix(DISC, colour, 0.26 if mode_in_use != 'light' else 0.18))}; }}"
-        f"{selector}:pressed {{ background: {shade(base, -0.03)}; }}"
-        f"{selector}:focus {{ border-color: {ACCENT}; }}"
-        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
-    )
+    """A header round button in its own colour, solid and lit from above with a white icon (color_disc). A hint of
+    the colour on a dark disc looked "washed ... they dont pop ... flat" (user 2026-12-04)."""
+    return color_disc(size, colour, selector)
 
 
 def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", ring: bool = False) -> str:
