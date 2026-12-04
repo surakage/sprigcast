@@ -21,7 +21,6 @@ from PySide6.QtGui import (
     QFont,
     QFontMetrics,
     QIcon,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
@@ -367,11 +366,11 @@ def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
         pack, shade = tile
         if pack is not None:
             ratio = max(1.0, p.device().devicePixelRatioF())
-            p.drawPixmap(r.topLeft(), icons.tile_pixmap(pack, shade, round(r.width()), ratio, bold=True))
+            p.drawPixmap(r.topLeft(), icons.tile_pixmap(pack, shade, round(r.width()), ratio, bold=True, glow=False))
             p.restore()
             return
         top, bottom, edge = icon_pack.TILE[shade]
-        icons.paint_bubble_tile(p, r, top, bottom, edge, max(1.0, p.device().devicePixelRatioF()))
+        icons.paint_bubble_tile(p, r, top, bottom, edge, max(1.0, p.device().devicePixelRatioF()), glow=False)
         side = r.width()
         chip = QColor(bottom)
         ink = QColor("#ffffff")
@@ -381,11 +380,8 @@ def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
         p.translate(-r.center())
     else:
         chip = _mix(tint, under, 0.17)
-        glow = QLinearGradient(r.topLeft(), r.bottomLeft())
-        glow.setColorAt(0.0, _mix(tint, under, 0.24))
-        glow.setColorAt(1.0, chip)
         p.setPen(QPen(_mix(tint, under, 0.42), 1))
-        p.setBrush(glow)
+        p.setBrush(chip)  # (user 2026-12-04: no glow) the chip's colour evenly
         p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
         ink = QColor(theme.ink_on(tint.name(), chip.name()))  # (a light theme: deep enough to read on its pale chip)
     pen = QPen(ink, 1.7 if tile is not None else 1.5)

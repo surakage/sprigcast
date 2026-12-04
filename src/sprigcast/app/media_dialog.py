@@ -212,9 +212,7 @@ class MediaDialog(CardDialog):
         self.mute.setFixedSize(30, 30)
         self.mute.setToolTip(tt("Mute"))
         self.mute.setAccessibleName(tt("Mute"))
-        self.mute.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE};"
-                                " border-radius: 15px; }"
-                                f"QPushButton:checked {{ background: {theme.LIVE}; border-color: {theme.LIVE}; }}")
+        self.mute.setStyleSheet(theme.pearl_mute_disc(30))  # (user 2026-12-04) every mute: the pearl, green or red
         self.mute.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mute.toggled.connect(self._show_volume)
         self.volume_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 700;"
@@ -259,7 +257,8 @@ class MediaDialog(CardDialog):
         value = self.volume.value()
         self.volume.setEnabled(not self.mute.isChecked())
         muted = self.mute.isChecked()
-        self.mute.setIcon(self._icons.icon("speaker-off" if muted else "speaker", "#ffffff" if muted else theme.TEXT_BRIGHT, 16))
+        self.mute.setIcon(self._icons.icon("volume-off", theme.MUTE_OFF_INK, 16) if muted
+                          else self._icons.icon("volume-on", theme.MUTE_ON_INK, 16))
         self.volume_note.setText((tr("Muted") if self.mute.isChecked() else (tr("{value} dB", value=format(value, '+d')) if value else tr("0 dB"))))
 
     def _fit_to_file(self) -> None:
