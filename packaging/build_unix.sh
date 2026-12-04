@@ -142,11 +142,15 @@ fi
 [ -f "$build/python/LICENSE.txt" ] || cp "$root/LICENSE" "$build/python/LICENSE.txt"
 
 # A test build says so, with its run number and commit, in the version SprigCast shows and logs
-# (sprigcast.build_label). A tester build (TESTER_TAG test-0.5-3) also carries its number and its tag.
+# (sprigcast.build_label). A tester build (TESTER_TAG test-0.5-3) also carries its number and its tag, and a private
+# build run by hand with BUILD_NAME ("V1 build 5") shows that name instead of the run number.
 if [ -n "${GITHUB_RUN_ID:-}" ] && [[ "${GITHUB_REF:-}" != refs/tags/v* ]]; then
-  TESTER_TAG="${TESTER_TAG:-}" "$python" - "$site/sprigcast/build.json" <<'PY'
+  TESTER_TAG="${TESTER_TAG:-}" BUILD_NAME="${BUILD_NAME:-}" "$python" - "$site/sprigcast/build.json" <<'PY'
 import importlib.metadata as m, json, os, re, sys
 stamp = {"kind": "test", "run": os.environ["GITHUB_RUN_ID"], "commit": os.environ.get("GITHUB_SHA", "")[:7]}
+name = " ".join(os.environ.get("BUILD_NAME", "").split())[:40]  # a private build's name: "V1 build 5"
+if name:
+    stamp["name"] = name
 tag = os.environ.get("TESTER_TAG", "").strip()
 match = re.fullmatch(r"test-(\d+)\.(\d+)-(\d+)", tag)
 if match:

@@ -11,7 +11,9 @@ format = "UDZO"  # compressed, opens on every macOS SprigCast runs on
 files = [application]
 icon = os.path.join(application, "Contents", "Resources", "SprigCast.icns")  # the mounted disk's icon
 symlinks = {"Applications": "/Applications"}
-hide_extensions = [os.path.basename(application)]  # the icon reads "SprigCast", not "SprigCast.app"
+# No hide_extensions: dmgbuild hides it by writing com.apple.FinderInfo onto SprigCast.app, which breaks
+# "codesign --verify --deep --strict" on the app (and on the copy dragged into Applications). Finder already
+# shows an app as "SprigCast" without it.
 icon_locations = {os.path.basename(application): (170, 190), "Applications": (470, 190)}
 
 window_rect = ((200, 120), (640, 400))
