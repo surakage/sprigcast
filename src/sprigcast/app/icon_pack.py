@@ -99,6 +99,8 @@ LEAF_PATHS = {
     'globe': '<circle T_ cx="12" cy="12" r="8.6"/><path d="M3.6 12h16.8M12 3.4c-3.1 3-3.1 14.2 0 17.2M12 3.4c3.1 3 3.1 14.2 0 17.2"/>',
     'appsound': '<rect T_ x="3" y="4.5" width="18" height="15" rx="2.6"/><path d="M3 8.7h18M8 12.6v3.6M11 11.3v6.2M14 12.6v3.6M17 13.5v1.8"/>',
     'note': '<path d="M9.2 17.4V6.2l10-2.2v11"/><circle T_ cx="6.7" cy="17.4" r="2.6"/><circle T_ cx="16.7" cy="15" r="2.6"/>',
+    'layers': '<path T_ d="M12 3.4l8.8 4.5L12 12.4 3.2 7.9z"/><path T_ d="M5.6 11.1L3.2 12.3l8.8 4.5 8.8-4.5-2.4-1.2"/>'
+              '<path d="M5.6 15.3l-2.4 1.2 8.8 4.5 8.8-4.5-2.4-1.2"/>',
     'film': '<rect T_ x="3" y="4.5" width="18" height="15" rx="2.6"/><path S_ d="M10 8.8v6.4l5.2-3.2z"/>',
 }
 PATHS.update(LEAF_PATHS)
@@ -116,7 +118,7 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "pause": "amber", "play": "green",
         "type": "blue", "picture": "blue", "window": "blue", "gamepad": "violet", "phone": "teal",
         "phonescreen": "green", "capturecard": "violet", "slides": "blue", "globe": "teal", "appsound": "orange",
-        "note": "orange", "film": "orange"}
+        "note": "orange", "film": "orange", "layers": "amber"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",
@@ -127,12 +129,12 @@ APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "reco
              "copy": "copy", "clock": "clock", "ban": "ban", "block": "block", "grip": "grip"}
 
 
-def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000") -> bytes:
+def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000", bold: bool = False) -> bytes:
     """The SVG of pack icon `name`: mode "line" in `colour`, or "tile" (white body, `edge` lines)."""
     body = PATHS[name]
     if mode == "tile":
-        stroke, width = edge, "1.7"
-        t = f'fill="#ffffff" stroke="{edge}" stroke-width="1.3"'
+        stroke, width = edge, ("2.0" if bold else "1.7")  # bold: the leaf tiles' darker, firmer outline
+        t = f'fill="#ffffff" stroke="{edge}" stroke-width="{"1.7" if bold else "1.3"}"'
         s = f'fill="{edge}" stroke="none"'
     else:
         stroke, width = colour, "1.8"

@@ -627,7 +627,8 @@ def _gear_path() -> QPainterPath:
     return gear.subtracted(hole)
 
 
-def paint_pack(p: QPainter, r: QRectF, name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000") -> None:
+def paint_pack(p: QPainter, r: QRectF, name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000",
+               bold: bool = False) -> None:
     """Draw the icon pack's `name` (icon_pack.PATHS) in `r`: mode "line" in `colour`, "tile" white with `edge` lines."""
     if name == "gear":  # solid: white on a tile, `colour` on a button
         p.save()
@@ -639,7 +640,7 @@ def paint_pack(p: QPainter, r: QRectF, name: str, mode: str, colour: str = "#fff
         p.drawPath(_gear_path())
         p.restore()
         return
-    QSvgRenderer(icon_pack.svg(name, mode, colour, edge)).render(p, r)
+    QSvgRenderer(icon_pack.svg(name, mode, colour, edge, bold)).render(p, r)
 
 
 def pixmap(name: str, colour: str | QColor | None = None, size: int = 18, ratio: float = 2.0) -> QPixmap:
@@ -701,30 +702,32 @@ TILE_RADIUS = 0.31  # of the tile's side, as the mockups' 8 px on 26
 _tiles: dict = {}
 
 
-def tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
+def tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False) -> QPixmap:
     """tile_pixmap, kept: the lists draw one per row on every paint."""
-    key = (name, kind, size, ratio)
+    key = (name, kind, size, ratio, bold)
     if key not in _tiles:
-        _tiles[key] = _tile_pixmap(name, kind, size, ratio)
+        _tiles[key] = _tile_pixmap(name, kind, size, ratio, bold)
     return _tiles[key]
 
 
-def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, ratio: float = 1.0) -> None:
+def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, ratio: float = 1.0,
+                      bold: bool = False) -> None:
     """(user 2026-12-04 "the icons need a make over ... it does not feel clean and looks fuzzy") A leaf's tile in the
     raised bubble look of the app's buttons: its colour shaded top to bottom, a crisp darker rim one screen pixel
     wide on whole screen pixels (no soft half-pixel edge at 125% or 150%), a soft light glow over the top half and
     a hair of shade along the bottom. The same in Dark and Light."""
     hair = 1.0 / max(1.0, ratio)  # one screen pixel
-    box = QRectF(r.x() + hair / 2, r.y() + hair / 2, r.width() - hair, r.height() - hair)
+    rim = max(1, round(1.5 * ratio)) / max(1.0, ratio) if bold else hair  # bold: a firmer edge, still on whole pixels
+    box = QRectF(r.x() + rim / 2, r.y() + rim / 2, r.width() - rim, r.height() - rim)
     radius = r.width() * TILE_RADIUS
     shade = QLinearGradient(r.topLeft(), r.bottomLeft())
     shade.setColorAt(0, QColor(top))
     shade.setColorAt(1, QColor(bottom))
     p.setBrush(shade)
-    p.setPen(QPen(QColor(edge), hair))
+    p.setPen(QPen(QColor(edge), rim))
     p.drawRoundedRect(box, radius, radius)
     # the glow: a lighter cap over the top half, fading out by the middle (the pearl buttons' lit top)
-    cap = QRectF(box.x() + 1.5 * hair, box.y() + 1.5 * hair, box.width() - 3 * hair, box.height() * 0.52)
+    cap = QRectF(box.x() + rim + hair / 2, box.y() + rim + hair / 2, box.width() - 2 * rim - hair, box.height() * 0.52)
     glow = QLinearGradient(cap.topLeft(), cap.bottomLeft())
     glow.setColorAt(0, QColor(255, 255, 255, 110))
     glow.setColorAt(1, QColor(255, 255, 255, 0))
@@ -739,7 +742,7 @@ def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, 
     p.setBrush(Qt.BrushStyle.NoBrush)
 
 
-def _tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
+def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False) -> QPixmap:
     """Icon style B (the Version 1 icon pack): the icon in white with dark lines on a rounded tile of its own colour
     (`kind`: an icon_pack.TILE name), shaded top to bottom with a lit top edge. The same in Dark and Light."""
     top, bottom, edge = icon_pack.TILE[kind]
@@ -748,10 +751,12 @@ def _tile_pixmap(name: str, kind: str, size: int, ratio: float) -> QPixmap:
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    paint_bubble_tile(p, QRectF(0, 0, size, size), top, bottom, edge, ratio)
+    if bold:  # (user 2026-12-04 "give them the darker outline so they pop") the leaf tiles: a deeper, firmer edge
+        edge = QColor(edge).darker(135).name()
+    paint_bubble_tile(p, QRectF(0, 0, size, size), top, bottom, edge, ratio, bold)
     glyph = round(size * 0.62 * ratio) / ratio  # the glyph's box on whole screen pixels too, so its lines stay sharp
     at = round((size - glyph) / 2 * ratio) / ratio
-    paint_pack(p, QRectF(at, at, glyph, glyph), icon_pack.APP_NAMES.get(name, name), "tile", edge=edge)
+    paint_pack(p, QRectF(at, at, glyph, glyph), icon_pack.APP_NAMES.get(name, name), "tile", edge=edge, bold=bold)
     p.end()
     return pix
 
