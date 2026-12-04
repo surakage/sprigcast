@@ -64,11 +64,22 @@ test("health answers and ids avoid look-alike letters", async () => {
 });
 
 function readable(objects) {
+  const bytes = new TextEncoder().encode("zipbytes");
   return {
     READ_TOKEN: "a-long-read-token-1234",
+    objects,
     REPORTS: {
       list: async ({ prefix }) => ({ objects: objects.filter((o) => o.key.startsWith(prefix)), truncated: false }),
-      get: async (key) => (objects.some((o) => o.key === key) ? { body: "zipbytes" } : null),
+      get: async (key) => {
+        const o = objects.find((x) => x.key === key);
+        return o ? { body: bytes, customMetadata: o.customMetadata, arrayBuffer: async () => bytes.buffer } : null;
+      },
+      put: async (key, body, options) => {
+        const o = objects.find((x) => x.key === key);
+        o.customMetadata = options.customMetadata;
+        o.rewrites = (o.rewrites || 0) + 1;
+      },
+      delete: async (key) => { objects.splice(objects.findIndex((x) => x.key === key), 1); },
     },
   };
 }
@@ -94,10 +105,43 @@ test("reports can be listed and fetched only with the read token", async () => {
   const listed = await worker.fetch(get(`/v1/reports?since=${today}`, e.READ_TOKEN), e, ctx);
   assert.equal(listed.status, 200);
   assert.deepEqual(await listed.json(), [{ id: "SC-ABCDEF", date: today, version: "0.4.0", kind: "crash", cause: "x",
-                                           install: "", size: 1234 }]);
+                                           install: "", size: 1234, opened: "" }]);
   const one = await worker.fetch(get("/v1/reports/SC-ABCDEF", e.READ_TOKEN), e, ctx);
   assert.equal(one.status, 200);
   assert.equal(await one.text(), "zipbytes");
   assert.equal((await worker.fetch(get("/v1/reports/SC-ZZZZZZ", e.READ_TOKEN), e, ctx)).status, 404);
   assert.equal((await worker.fetch(get("/v1/reports/../x", e.READ_TOKEN), e, ctx)).status, 404);
+});
+
+test("the first download stamps opened once, and the list shows it", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const e = readable([{ key: `${today}/SC-ABCDEF.zip`, size: 9,
+                        customMetadata: { version: "0.5.0", kind: "stream", cause: "y" } }]);
+  const get = (path) => new Request(`https://reports.example${path}`,
+                                    { headers: { authorization: `Bearer ${e.READ_TOKEN}` } });
+  assert.equal(await (await worker.fetch(get("/v1/reports/SC-ABCDEF"), e, ctx)).text(), "zipbytes");
+  const stamp = e.objects[0].customMetadata.opened;
+  assert.match(stamp, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+  assert.equal(e.objects[0].customMetadata.kind, "stream");
+  await worker.fetch(get("/v1/reports/SC-ABCDEF"), e, ctx);
+  assert.equal(e.objects[0].rewrites, 1);
+  const rows = await (await worker.fetch(get(`/v1/reports?since=${today}`), e, ctx)).json();
+  assert.equal(rows[0].opened, stamp);
+});
+
+test("a report can be deleted only with the read token", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const e = readable([{ key: `${today}/SC-ABCDEF.zip`, size: 9, customMetadata: {} }]);
+  const del = (id, token) => new Request(`https://reports.example/v1/reports/${id}`,
+                                         { method: "DELETE", headers: token ? { authorization: `Bearer ${token}` } : {} });
+  assert.equal((await worker.fetch(del("SC-ABCDEF"), e, ctx)).status, 404);
+  assert.equal(e.objects.length, 1);
+  assert.equal((await worker.fetch(del("SC-ZZZZZZ", e.READ_TOKEN), e, ctx)).status, 404);
+  const gone = await worker.fetch(del("SC-ABCDEF", e.READ_TOKEN), e, ctx);
+  assert.equal(gone.status, 200);
+  assert.deepEqual(await gone.json(), { deleted: "SC-ABCDEF" });
+  assert.equal(e.objects.length, 0);
+  const all = new Request("https://reports.example/v1/reports", { method: "DELETE",
+                                                                   headers: { authorization: `Bearer ${e.READ_TOKEN}` } });
+  assert.equal((await worker.fetch(all, e, ctx)).status, 404);
 });
