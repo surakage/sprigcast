@@ -3215,11 +3215,11 @@ class MainWindow(QMainWindow):
             lambda: self._dock_canvas() if self.canvas_window is not None else self._pop_out_canvas())
         over.addWidget(self.pop_canvas_button)
         self.palette_button = QToolButton()
-        self.palette_button.setIcon(icons.icon("search", theme.DISC_ICON, 18))
+        self.palette_button.setIcon(icons.icon("search", theme.hue_ink(theme.HEADER_HUES["search"]), 18))
         self.palette_button.setIconSize(QSize(18, 18))
         self.palette_button.setFixedSize(38, 38)
         self.palette_button.setToolTip(tr("Search commands, blooms and settings (Ctrl+K)"))
-        self.palette_button.setStyleSheet(theme.disc_style(38, "QToolButton"))
+        self.palette_button.setStyleSheet(theme.hue_disc_style(38, theme.HEADER_HUES["search"]))
         self.palette_button.setCursor(Qt.CursorShape.PointingHandCursor)
         # Opened once the click has finished, so the pop-up doesn't take the mouse in the middle of it
         self.palette_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_palette))
@@ -3232,21 +3232,21 @@ class MainWindow(QMainWindow):
         # Version 1: the menus live behind one round button beside search and settings (the menu bar is gone off
         # a Mac; a Mac keeps its own menu bar too).
         self.menu_button = QToolButton()
-        self.menu_button.setIcon(icons.icon("menu", theme.DISC_ICON, 18))
+        self.menu_button.setIcon(icons.icon("menu", theme.hue_ink(theme.HEADER_HUES["menu"]), 18))
         self.menu_button.setIconSize(QSize(18, 18))
         self.menu_button.setFixedSize(38, 38)
         self.menu_button.setCheckable(True)  # green while its menu is open
         self.menu_button.setToolTip(tr("Menu"))
-        self.menu_button.setStyleSheet(theme.disc_style(38, "QToolButton") + MENU_OPEN_STYLE)
+        self.menu_button.setStyleSheet(theme.hue_disc_style(38, theme.HEADER_HUES["menu"]) + MENU_OPEN_STYLE)
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_menus))
         bar.addWidget(self.menu_button)
         self.settings_button = QToolButton()
-        self.settings_button.setIcon(icons.icon("gear", theme.DISC_ICON, 18))
+        self.settings_button.setIcon(icons.icon("gear", theme.hue_ink(theme.HEADER_HUES["settings"]), 18))
         self.settings_button.setIconSize(QSize(18, 18))
         self.settings_button.setFixedSize(38, 38)
         self.settings_button.setToolTip(tr("Settings (Ctrl+,)"))
-        self.settings_button.setStyleSheet(self.palette_button.styleSheet())
+        self.settings_button.setStyleSheet(theme.hue_disc_style(38, theme.HEADER_HUES["settings"]))
         self.settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_button.clicked.connect(self._gear_clicked)
         self._gear_watch = GearWatch(self.settings_button, self._gear_clicked)  # logs presses that reach it (PC test: clicks did nothing)
@@ -8521,9 +8521,10 @@ class MainWindow(QMainWindow):
             return
         self._round_size = size
         checked = MENU_OPEN_STYLE
-        for button in (self.palette_button, self.menu_button, self.settings_button):
+        for button, hue in ((self.palette_button, "search"), (self.menu_button, "menu"),
+                            (self.settings_button, "settings")):
             button.setFixedSize(size, size)
-            button.setStyleSheet(theme.disc_style(size, "QToolButton")
+            button.setStyleSheet(theme.hue_disc_style(size, theme.HEADER_HUES[hue])
                                  + (checked if button is self.menu_button else ""))
 
     def _header_key(self) -> tuple:

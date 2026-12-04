@@ -1212,13 +1212,18 @@ class LiveSide(QWidget):
         self.show_all_places.triggered.connect(lambda _=False: show_all())
         self.add_place.clicked.connect(self._show_add_menu)
         QTimer.singleShot(ADD_MENU_READY_MS, self, self._ready_add_menu)  # (once the window has settled)
-        self.details = QPushButton(tt("Details"))
-        self.details.setStyleSheet(theme.LINK_STYLE)
+        # (user 2026-12-04: "a proper icon for details") its own tile beside Edit and +, as they are: an info mark
+        # on blue; the word is its tooltip and its name for screen readers.
+        self.details = QPushButton()
+        self.details.setIcon(icons.tile_icon("info", theme.TOOL_TILES["details"], theme.EDIT_TILE))
+        self.details.setIconSize(QSize(theme.EDIT_TILE, theme.EDIT_TILE))
+        self.details.setFixedSize(theme.EDIT_TILE + 4, theme.EDIT_TILE + 4)
+        self.details.setStyleSheet(theme.bare_icon_style(theme.EDIT_TILE))
+        self.details.setAccessibleName(tt("Details"))
         self.details.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.details.setToolTip(tr("Title, category and tags on Twitch, YouTube and Kick"))
+        self.details.setToolTip(tr("Details: title, category and tags on Twitch, YouTube and Kick"))
         self.details.clicked.connect(lambda: on_destination("details"))
         top.addWidget(self.details)
-        self._details_fit = _DetailsFit(title, self.details, top)  # a narrow card: Details as an icon, the title whole
         self.manage = QPushButton(tt("Edit"))
         self.manage.setStyleSheet(theme.LINK_STYLE)
         self.manage.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1360,7 +1365,8 @@ class LiveSide(QWidget):
     def _record_icon(self, on: bool, lit: bool) -> None:
         """The icon pack's Record (Version 1): white on pink while recording, pink while paused."""
         # Petal's final record-icon mockups: the pack's plain Record icon, white on the pink button while recording.
-        colour = "#ffffff" if lit else theme.LIVE_TEXT if on else theme.TEXT
+        # Waiting: the classic red record dot (user 2026-12-04: Record "its specific colors ... nothing over the top")
+        colour = "#ffffff" if lit else theme.LIVE_TEXT if on else theme.hue_ink(theme.CLOSE_RED)
         self.record.setIcon(icons.icon("record", colour, 18))
         self.record.setIconSize(QSize(18, 18))
 
@@ -1890,6 +1896,8 @@ class LiveStage(QWidget):
             return max(least, min(360, names + 90 + 44))  # (+ the tag "Horizontal", + the card's edges and scroll bar)
         if card is self.side.where_card:
             details = self.side.details
+            if not details.text():  # (V1: Details is its icon tile)
+                return least
             words = details.fontMetrics().horizontalAdvance(self._details_fit_words())
             return least + max(0, words + 44 - (theme.EDIT_TILE + 4))
         return least

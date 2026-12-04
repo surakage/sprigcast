@@ -455,7 +455,8 @@ def tile_for_white(color: str) -> str:
 
 # Icon style B (Version 1): the Live screen's tools carry the icon pack's colored tile (icons.tile_icon, icon_pack.TILE).
 # The same in every theme: icons never change between Dark and Light.
-TOOL_TILES = {"clip": "violet", "screenshot": "blue", "camera": "teal", "edit": "slate", "add": "green"}
+TOOL_TILES = {"clip": "violet", "screenshot": "blue", "camera": "teal", "edit": "slate", "add": "green",
+              "details": "blue"}
 
 
 # An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.
@@ -596,8 +597,43 @@ def rim(color: str) -> str:
 
 # Round icon buttons (search, menu, the gears, mute, chat's buttons, every x): the same dark raised disc with a
 # near-white icon in Dark and in Light (mockup: "body.light .btn.icon"), in the theme's own hue.
-DISC = tint("#2e3c35", THEME_LOOKS[theme_in_use])
-DISC_ICON = "#eef5f0"
+# (user 2026-12-04, V1 build 3: "the dark button in light looks misplaced along with the dark that blends") Dark: a
+# step lighter than the cards it sits on, so it stands off them; Light: a raised light disc like Light's other
+# buttons, the icon in deep ink.
+DISC = tint("#3a4a42", THEME_LOOKS[theme_in_use]) if mode_in_use != "light" else RAISED
+DISC_ICON = "#eef5f0" if mode_in_use != "light" else TEXT_BRIGHT
+
+
+def mix(a: str, b: str, share: float) -> str:
+    """`a` with `share` of `b` mixed in."""
+    ra, rb = _rgb(a), _rgb(b)
+    return "#%02x%02x%02x" % tuple(round((x + (y - x) * share) * 255) for x, y in zip(ra, rb))
+
+
+# The header's round buttons each in a soft colour of their own (user 2026-12-04: "its specific colors so that they
+# can be seen but nothing over the top"): a hint of it in the disc and its edge, the icon in it.
+HEADER_HUES = {"search": "#4ea3e8", "menu": "#9a86ee", "settings": "#2fbfa6"}
+
+
+def hue_ink(colour: str) -> str:
+    """A header button's icon: its colour, light on Dark's disc and deep on Light's."""
+    return mix(colour, "#ffffff", 0.35) if mode_in_use != "light" else shade(colour, -0.18)
+
+
+def hue_disc_style(size: int, colour: str, selector: str = "QToolButton") -> str:
+    """disc_style with a hint of `colour`: the disc and its edge carry a little of it."""
+    base = mix(DISC, colour, 0.16 if mode_in_use != "light" else 0.10)
+    edge = mix(rim(DISC), colour, 0.45)
+    inner = size - 2
+    return (
+        f"{selector} {{ background: {raised(base)}; color: {DISC_ICON}; border: 1px solid {edge};"
+        f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
+        f" min-width: {inner}px; max-width: {inner}px; }}"
+        f"{selector}:hover {{ background: {raised(mix(DISC, colour, 0.26 if mode_in_use != 'light' else 0.18))}; }}"
+        f"{selector}:pressed {{ background: {shade(base, -0.03)}; }}"
+        f"{selector}:focus {{ border-color: {ACCENT}; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
 
 
 def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", ring: bool = False) -> str:
