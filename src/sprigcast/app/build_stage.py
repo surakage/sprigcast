@@ -307,13 +307,13 @@ KIND_TINTS = {  # each kind its own colour, so a list reads at a glance (pink st
 
 # (V1 mockups 10 and 13) Each kind on the icon pack's coloured tile: (the pack's own glyph, or None to draw ours in
 # white; the tile's colour). Sprigs keep their own pictures (four tiles, stacked layers) and sit on no tile.
-KIND_TILES = {
-    "text": ("pencil", "blue"), "camera": ("camera", "teal"), "image": ("shutter", "blue"), "color": ("palette", "violet"),
+KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles read as one clean set
+    "text": ("type", "blue"), "camera": ("camera", "teal"), "image": ("picture", "blue"), "color": ("palette", "violet"),
     "display_capture": ("monitor", "blue"), "chat": ("chat", "violet"), "audio_input": ("mic", "green"),
-    "audio_output": ("speaker", "orange"), "window_capture": (None, "blue"), "game_capture": (None, "violet"),
-    "phone": (None, "teal"), "android_screen": (None, "green"), "capture_card": (None, "violet"),
-    "slideshow": (None, "blue"), "browser": (None, "teal"), "app_audio": (None, "orange"),
-    "sound_file": (None, "orange"), "media": (None, "orange"),
+    "audio_output": ("speaker", "orange"), "window_capture": ("window", "blue"), "game_capture": ("gamepad", "violet"),
+    "phone": ("phone", "teal"), "android_screen": ("phonescreen", "green"), "capture_card": ("capturecard", "violet"),
+    "slideshow": ("slides", "blue"), "browser": ("globe", "teal"), "app_audio": ("appsound", "orange"),
+    "sound_file": ("note", "orange"), "media": ("film", "orange"), "nested": ("sprig", "green"),  # a sprig: the app's own sprig icon
 }
 
 
