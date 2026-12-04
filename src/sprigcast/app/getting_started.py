@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QStackedWidget,
@@ -204,7 +205,7 @@ def plan_outputs(answers: Answers, collection: SceneCollection, taken: set[str])
         taken.add(output_id)
         kbps = min(service.kbps, service.max_kbps)
         outputs.append(Output(id=output_id, type="stream", service=key, canvas=canvas.id, bitrate_kbps=kbps,
-                              key_ref=f"sprigcast/{output_id}", enabled=True,
+                              key_ref=f"sprigcast/{output_id}", enabled=True, server=service.default_server,
                               size=preset_size(service, canvas), fps=min(service.fps, canvas.fps)))
     return outputs
 
@@ -404,17 +405,32 @@ def _tick(size: int, ratio: float = 2.0):
     return pix
 
 
-class ConnectRow(QFrame):
-    """One place on the Connect step: its logo, its name, who is signed in, and Connect (or a tick)."""
+def _field_style() -> str:
+    return (f"QLineEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; border: 1px solid {theme.FIELD_EDGE};"
+            " border-radius: 10px; padding: 6px 10px; min-height: 20px; }"
+            f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
 
-    def __init__(self, key: str):
+
+class ConnectRow(QFrame):
+    """One place on the Stream Keys step: its logo and name, Connect where it can sign in (a tick once it has),
+    and a box for its stream key, plus its server only where that differs per streamer.
+
+    (user 2026-12-04 "during getting started what about stream keys and stream url?") Keys go in here, so the first
+    stream needs no trip to Settings; a server that's the same for everyone is filled in already."""
+
+    def __init__(self, key: str, can_connect: bool = True):
         super().__init__()
+        from sprigcast.app.starter import BOX_HEIGHT
+
         self.key = key
+        service = SERVICES[key]
         self.setObjectName("connectRow")
         self.setStyleSheet(f"#connectRow {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG};"
                            " border-radius: 18px; }")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(18, 12, 14, 12)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(18, 12, 14, 14)
+        outer.setSpacing(10)
+        row = QHBoxLayout()
         row.setSpacing(14)
         logo = QLabel()
         logo.setFixedSize(28, 28)
@@ -423,7 +439,7 @@ class ConnectRow(QFrame):
         row.addWidget(logo)
         words = QVBoxLayout()
         words.setSpacing(2)
-        name = QLabel(tr(SERVICES[key].label))
+        name = QLabel(tr(service.label))
         name.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         words.addWidget(name)
         self.state = QLabel()
@@ -437,14 +453,81 @@ class ConnectRow(QFrame):
         self.connect_button = QPushButton(tt("Connect"))
         self.connect_button.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.connect_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.connect_button.setVisible(can_connect)
+        self.can_connect = can_connect
         row.addWidget(self.connect_button)
+        outer.addLayout(row)
+        # the key (and a server only where each streamer's differs), hidden once signed in fills them in
+        self.fields = QWidget()
+        self.fields.setStyleSheet("background: transparent;")
+        form = QVBoxLayout(self.fields)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(8)
+        self.server_box: QLineEdit | None = None
+        if not (service.server or service.default_server):
+            self.server_box = QLineEdit()
+            self.server_box.setPlaceholderText(tr("Server URL (rtmp://...)"))
+            self.server_box.setAccessibleName(tr("{place} server URL", place=tr(service.label)))
+            self.server_box.setStyleSheet(_field_style())
+            self.server_box.setFixedHeight(BOX_HEIGHT)
+            form.addWidget(self.server_box)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        self.key_box = QLineEdit()
+        self.key_box.setEchoMode(QLineEdit.EchoMode.Password)
+        self.key_box.setPlaceholderText(tr("Stream key"))
+        self.key_box.setAccessibleName(tr("{place} stream key", place=tr(service.label)))
+        self.key_box.setStyleSheet(_field_style())
+        self.key_box.setFixedHeight(BOX_HEIGHT)
+        line.addWidget(self.key_box, 1)
+        self.show_key = QPushButton()
+        self.show_key.setCheckable(True)
+        self.show_key.setFixedSize(BOX_HEIGHT, BOX_HEIGHT)
+        self.show_key.setIcon(QIcon(icons.pixmap("eye", theme.TEXT, 16)))
+        self.show_key.setToolTip(tr("Show the key"))
+        self.show_key.setAccessibleName(tr("Show the key"))
+        self.show_key.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.show_key.setStyleSheet(theme.button_style(BOX_HEIGHT // 2, "0px"))
+        self.show_key.toggled.connect(lambda on: self.key_box.setEchoMode(
+            QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password))
+        line.addWidget(self.show_key)
+        form.addLayout(line)
+        where = service.help
+        if service.default_server:
+            where += " " + tr("The server is filled in for you.")
+        self.help = QLabel(tr(where))
+        self.help.setWordWrap(True)
+        self.help.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+        form.addWidget(self.help)
+        outer.addWidget(self.fields)
+        self.key_box.textChanged.connect(lambda _t: self._show_state())
         self.show_account("")
 
     def show_account(self, account: str) -> None:
         self.account = account
-        self.tick.setVisible(bool(account))
-        self.connect_button.setVisible(not account)
-        self.state.setText(account or "Not connected")
+        self.connect_button.setVisible(self.can_connect and not account)
+        self.fields.setVisible(not account)
+        self._show_state()
+
+    def _show_state(self) -> None:
+        done = bool(self.account) or bool(self.key_box.text().strip())
+        self.tick.setVisible(done)
+        if self.account:
+            text = tr("Connected as {account}", account=self.account)
+        elif self.key_box.text().strip():
+            text = tr("Key added")
+        elif self.can_connect:
+            text = tr("Connect, or paste your key")
+        else:
+            text = tr("Paste your key")
+        self.state.setText(text)
+
+    def pasted(self) -> tuple[str, str]:
+        """(stream key, server) typed in; empty when signed in instead."""
+        if self.account:
+            return "", ""
+        server = self.server_box.text().strip() if self.server_box is not None else ""
+        return self.key_box.text().strip(), server
 
 
 def _heading(text: str) -> QLabel:
@@ -927,13 +1010,13 @@ class GettingStartedDialog(QDialog):
 
     TITLES = {"questions": ("Let's get you growing",
                             "A few taps and SprigCast sets itself up for you. Change anything later."),
-              "connect": ("Connect your places", "Sign in once and SprigCast fills in your stream keys."),
+              "connect": ("Stream Keys", "Connect, or paste each place's key. Change them any time in Settings."),
               "gear": ("Equipment", "Pick what SprigCast builds your blooms around.")}
 
     def _steps(self) -> list[QWidget]:
         steps = [self.questions_page]
-        if self.live.isChecked() and any(card.isChecked() and self._connectable(k) for k, card in self.places.items()):
-            steps.append(self.connect_page)
+        if self.live.isChecked() and any(card.isChecked() for card in self.places.values()):
+            steps.append(self.connect_page)  # every picked place: Connect where it can, its key where it can't
         return steps + [self.gear_page]
 
     def _go_to(self, page: QWidget) -> None:
@@ -980,16 +1063,25 @@ class GettingStartedDialog(QDialog):
 
     def _fill_connect_page(self) -> None:
         """A row per place picked, in the order they're listed. Made again when the picks change."""
-        picked = [k for k in PLACES if self.places[k].isChecked() and self._connectable(k)]
+        picked = [k for k in PLACES if self.places[k].isChecked()]
         if list(self.connect_rows) == picked:
             return
+        typed = {k: (r.key_box.text(), r.server_box.text() if r.server_box is not None else "")
+                 for k, r in self.connect_rows.items()}  # what was typed stays when a place is added or taken off
         while self._connect_list.count():
             item = self._connect_list.takeAt(0)
             if item.widget() is not None:
+                item.widget().hide()
+                item.widget().setParent(None)
                 item.widget().deleteLater()
         self.connect_rows = {}
         for key in picked:
-            row = self.connect_rows[key] = ConnectRow(key)
+            row = self.connect_rows[key] = ConnectRow(key, self._connectable(key))
+            row.key_box.textChanged.connect(lambda _t: self._changed())  # Skip becomes Next
+            if key in typed:
+                row.key_box.setText(typed[key][0])
+                if row.server_box is not None:
+                    row.server_box.setText(typed[key][1])
             row.show_account(self._account(key))
             row.connect_button.clicked.connect(lambda _=False, k=key: self._connect(k))
             self._connect_list.addWidget(row)
@@ -1007,7 +1099,6 @@ class GettingStartedDialog(QDialog):
                 self.fetched[key] = fetched
         account = self._account(key)
         self.connect_rows[key].show_account(account)
-        self.places[key].set_note(account or "Key next")
         self._changed()
 
     # Picks -----------------------------------------------------------------------------------------------
@@ -1035,7 +1126,8 @@ class GettingStartedDialog(QDialog):
         if here is self.gear_page:
             self.go.setText(tr("Get started  →"))
         elif here is self.connect_page:
-            self.go.setText((tr("Next  →") if any(r.account for r in self.connect_rows.values()) else tr("Skip  →")))
+            done = any(r.account or r.pasted()[0] for r in self.connect_rows.values())
+            self.go.setText((tr("Next  →") if done else tr("Skip  →")))
         else:
             self.go.setText(tr("Next  →"))
         self.go.setAccessibleName(self.go.text().replace("→", "").strip())  # a screen reader read the arrow as "?"
@@ -1089,6 +1181,16 @@ class GettingStartedDialog(QDialog):
         if on and SERVICES[key].canvas == "vertical" and self._picked(self.shapes) in (None, "horizontal"):
             self.shapes["both"].setChecked(True)
         self._changed()
+
+    def pasted_keys(self) -> dict[str, tuple[str, str]]:
+        """Stream keys (and servers) typed on the Stream Keys step: service -> (key, server), only those typed."""
+        if not self.live.isChecked():
+            return {}
+        out = {}
+        for key, row in self.connect_rows.items():
+            if self.places[key].isChecked() and row.pasted()[0]:
+                out[key] = row.pasted()
+        return out
 
     def answers(self) -> Answers:
         return Answers(content=self._picked(self.content) or "other", live=self.live.isChecked(),

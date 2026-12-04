@@ -8761,7 +8761,7 @@ class MainWindow(QMainWindow):
         user said no to Twitch's question. ask=False (an app starting a place): no questions, one quality.
         quiet (an app going live): Enhanced Broadcasting still, but no questions (single quality if Twitch can't)."""
         service = SERVICES.get(output.service or "custom", SERVICES["custom"])
-        server = service.server or output.server
+        server = service.server or output.server or service.default_server
         key = get_key(output.key_ref)
         if output.twitch_account and output.service == "twitch":
             key = self._fresh_twitch_key(output, key)
@@ -8917,7 +8917,7 @@ class MainWindow(QMainWindow):
         targets = []
         for output in streams:
             service = SERVICES.get(output.service or "custom", SERVICES["custom"])
-            server = service.server or output.server
+            server = service.server or output.server or service.default_server
             if not output.enabled or not server:
                 continue
             name = service.label
@@ -10736,6 +10736,18 @@ class MainWindow(QMainWindow):
             for output in places:
                 if output.service == "twitch":
                     output.twitch_account = True
+        pasted = dialog.pasted_keys() if hasattr(dialog, "pasted_keys") else {}
+        for output in places:  # keys (and servers) pasted on the Stream Keys step (user 2026-12-04)
+            key, server = pasted.get(output.service, ("", ""))
+            if server:
+                output.server = server
+            if key:
+                try:
+                    from sprigcast.output.keys import set_key
+
+                    set_key(output.key_ref, key)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("get started: couldn't save the %s key: %s", output.service, exc)
         for output in places:  # YouTube / Kick signed in: their key (and Kick's server) is already here
             fetched = dialog.fetched.get(output.service)
             if fetched is None:

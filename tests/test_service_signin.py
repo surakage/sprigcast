@@ -120,13 +120,15 @@ def test_get_started_signs_in_on_connect_only():
     assert asked == []  # picking never opens a sign-in
     d.go.click()
     d.connect_rows["youtube"].connect_button.click()
-    assert asked == ["youtube"] and list(d.connect_rows) == ["youtube"]  # Kick without its sign-in: not listed
+    # every picked place is listed: Kick (no sign-in here) gets a key box, its server already filled in
+    assert asked == ["youtube"] and list(d.connect_rows) == ["youtube", "kick"]
+    assert d.connect_rows["kick"].connect_button.isHidden() and d.connect_rows["kick"].server_box is None
     d.skip.click()
     d.places["youtube"].click()
     d.places["youtube"].click()  # off and on again: still signed in, no second sign-in
     assert asked == ["youtube"]
-    # (user 2026-12-04: no small text under the platforms; picked shows by colour and tick) the sign-in is kept
-    assert d._account("youtube") == "Sloth Bloom" and d.places["youtube"].note == d.places["kick"].note == ""
+    assert d._account("youtube") == "Sloth Bloom"  # the sign-in is kept
+    assert d.places["youtube"].note == "" and d.places["kick"].note == ""  # (user 2026-12-04) picked, no words
 
 
 def test_no_secret_ships_in_the_app():

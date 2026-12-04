@@ -114,6 +114,7 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     answers = gs.Answers(content="gaming", live=True, record=True, shape="both", places=["twitch", "tiktok"])
     monkeypatch.setattr(GettingStartedDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
     monkeypatch.setattr(GettingStartedDialog, "answers", lambda self: answers)
+    monkeypatch.setattr(GettingStartedDialog, "pasted_keys", lambda self: {"tiktok": ("", "rtmp://push.example/live")})
     settings = []
     monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: settings.append((tab, output_id)))
     assert w.open_getting_started(then_optimize=True) is answers
@@ -122,6 +123,8 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     assert [g.name for g in shelf.gardens()] == ["Gaming"]  # a fresh install's garden is renamed, not doubled
     assert [(o.service, o.canvas) for o in w.collection.outputs if o.type == "stream"] == [
         ("twitch", "horizontal"), ("tiktok", "vertical")]
+    # the server typed on the Stream Keys step is the place's
+    assert next(o for o in w.collection.outputs if o.service == "tiktok").server == "rtmp://push.example/live"
     assert all(c.enabled for c in w.collection.canvases)
     shows = {s.name for s in w.collection.scenes if s.kind == "show"}
     assert shows == set(gs.ALL_BLOOMS) | {f"{n} (vertical)" for n in gs.ALL_BLOOMS}  # the example ones replaced
@@ -204,7 +207,9 @@ def test_connect_step_signs_in_only_when_asked():
     assert opened == []  # picking a place never opens a sign-in
     d.go.click()
     assert d.pages.currentWidget() is d.connect_page and d.step.text() == "2 of 3" and d.go.text().startswith("Skip")
-    assert list(d.connect_rows) == ["twitch", "youtube"]  # TikTok has no sign-in yet: not listed
+    # every picked place: TikTok has no sign-in, so it gets boxes for its key and its server (new each stream)
+    assert list(d.connect_rows) == ["twitch", "youtube", "tiktok"]
+    assert d.connect_rows["tiktok"].connect_button.isHidden() and d.connect_rows["tiktok"].server_box is not None
     d.connect_rows["youtube"].connect_button.click()
     d.connect_rows["twitch"].connect_button.click()
     assert opened == ["youtube", "twitch"] and d.go.text().startswith("Next")
@@ -218,8 +223,13 @@ def test_connect_step_signs_in_only_when_asked():
     d.skip.click()
     for key in ("twitch", "youtube"):
         d.places[key].click()
-    d.go.click()  # only TikTok picked: nothing to connect, so no connect step
-    assert d.pages.currentWidget() is d.gear_page and d.step.text() == "2 of 2"
+    d.go.click()  # only TikTok picked: still its key and server to paste
+    assert d.pages.currentWidget() is d.connect_page and list(d.connect_rows) == ["tiktok"]
+    assert d.go.text().startswith("Skip")
+    d.connect_rows["tiktok"].server_box.setText(" rtmp://push.tiktok.example/live ")
+    d.connect_rows["tiktok"].key_box.setText("tt-key")
+    assert d.go.text().startswith("Next") and d.connect_rows["tiktok"].state.text() == "Key added"
+    assert d.pasted_keys() == {"tiktok": ("tt-key", "rtmp://push.tiktok.example/live")}
     d.skip.click()
     d.live.click()  # record only now: no connect step
     d.record.click()
