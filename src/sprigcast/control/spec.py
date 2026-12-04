@@ -160,6 +160,8 @@ EVENTS: dict[str, dict[str, Any]] = {
                     "fields": ["onBreak", "breakLeft", "nextBreakIn", "endIn"]},
     "stream.limit": {"group": "plugin", "plugin": "Break & End Guard", "about": "The stream limit is close.",
                      "fields": []},
+    "move.changed": {"group": "plugin", "plugin": "Move", "about": "Something's Move played: it's away (moved) or home.",
+                     "fields": ["source", "in", "at", "sprig"]},
     "countdown.changed": {"group": "plugin", "plugin": "Countdown", "about": "A countdown changed.",
                           "fields": ["source", "seconds", "running", "done", "text"]},
     "countdown.done": {"group": "plugin", "plugin": "Countdown", "about": "A countdown reached 0 on screen.",
