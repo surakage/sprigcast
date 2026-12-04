@@ -45,7 +45,7 @@ def _wait_open(pool, timeout=10.0):
         time.sleep(0.005)
 
 
-def _feed(engine, start, frames, first=0, pool=None):
+def _feed(engine, start, frames, first=0, pool=None, fed=None):
     if pool is not None:
         _wait_open(pool)
     for i in range(first, first + frames):
@@ -57,6 +57,8 @@ def _feed(engine, start, frames, first=0, pool=None):
                 cb(Frame(c.id, c.width, c.height, bytes(c.width * c.height * 4), start + 0.01 + i / 30))
         for cb in engine.audio:
             cb(np.zeros((1600, 2), dtype=np.float32))
+        if fed is not None:
+            fed.append(i)
         time.sleep(0.005)
     time.sleep(0.3)
 
@@ -77,14 +79,18 @@ def test_recording_and_replay_share_one_encoder_per_canvas(tmp_path):
     assert len(pool.encoders) == 2 and all(len(engine.taps[c.id]) == 1 for c in CANVASES) and len(engine.audio) == 2
     _feed(engine, t, 45, first=30, pool=pool)
     # The replay buffer keeps the encoder running, so frames keep coming while the file finishes
-    feeder = threading.Thread(target=_feed, args=(engine, t, 60, 75, pool))
+    fed = []
+    feeder = threading.Thread(target=_feed, args=(engine, t, 60, 75, pool), kwargs={"fed": fed})
     feeder.start()
     rec.stop()
+    during = len(fed)  # frames that reached the encoder while the file was finishing
     feeder.join()
     assert rec.errors == []
     for path in rec.paths:
         n = _frames(path)
-        assert 44 <= n <= 65, n  # keyframe asked for at the start to the one at the end (+ frames already queued)
+        # Keyframe asked for at the start to the one at the end: the 45 before stop, plus at most what arrived while
+        # it finished and the few already queued. A fixed 65 failed on a slow runner (68, twice, 2026-12-03).
+        assert 44 <= n <= 45 + during + 6, (n, during)
     clips = replay.save()
     assert all(_frames(p) >= 120 for p in clips)  # the replay spans before, during and after the recording
     replay.stop()

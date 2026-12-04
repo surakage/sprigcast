@@ -24,6 +24,18 @@ GPU_EVERY_S = 3.0
 HELPERS_EVERY_S = 10.0  # how often the list of SprigCast's helper processes is looked up again
 
 
+
+def _child_pids(process) -> set[int]:
+    """The processes SprigCast started, its children's children too. On Windows from one shared process snapshot
+    (sources/app_audio.running_processes, about a millisecond): psutil's children() asks Windows about every
+    process while holding Python's lock, and every HELPERS_EVERY_S that made the engine's frames about 30 ms late
+    (Dew, build 39, 2026-12-03)."""
+    if sys.platform == "win32":
+        from sprigcast.sources.app_audio import running_processes, tree
+
+        return tree(running_processes(), process.pid) - {process.pid}
+    return {child.pid for child in process.children(recursive=True)}
+
 class ResourceMeter:
     def __init__(self, gpu: bool = True):
         self._process = psutil.Process(os.getpid()) if psutil else None
@@ -67,10 +79,18 @@ class ResourceMeter:
 
         def look() -> None:
             try:
-                found = {child.pid: child for child in self._process.children(recursive=True)}
+                pids = _child_pids(self._process)
             except (psutil.Error, OSError):
                 return
-            kept = {pid: self._helpers.get(pid) or proc for pid, proc in found.items()}
+            kept = {}
+            for pid in pids:
+                proc = self._helpers.get(pid)
+                if proc is None:
+                    try:
+                        proc = psutil.Process(pid)
+                    except (psutil.Error, OSError):
+                        continue
+                kept[pid] = proc
             for pid, proc in kept.items():
                 if pid not in self._helpers:
                     try:

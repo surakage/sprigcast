@@ -497,6 +497,8 @@ def _lighter_hint(collection) -> str:
     return "Try a smaller canvas or 30 fps in Settings → Video"
 
 
+MIC_QUIET_S = 120.0  # Garden check: a mic quiet this long while live or recording is worth a look
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
@@ -9845,14 +9847,21 @@ class MainWindow(QMainWindow):
         heard = getattr(self, "_heard_at", {})
         checks = []
         for kind, label, ok_tip, bad_tip in (
-                ("audio_input", "Mic heard", "Your mic picked up sound in the last half minute",
-                 "No sound from your mic in the last half minute: is it muted or unplugged?"),
+                ("audio_input", "Mic heard", "Your mic picked up sound in the last two minutes",
+                 "No sound from your mic in the last two minutes: is it unplugged, or turned down?"),
                 ("audio_output", "Desktop sound", "Desktop sound is coming through",
-                 "No desktop sound in the last half minute (fine if nothing is playing)")):
-            ids = [s.id for s in self.collection.sources if s.kind == kind]
-            if ids:
-                ok = any(now - heard.get(i, -1e9) < 30 for i in ids)
-                # A quiet mic only matters on air; quiet desktop sound is fine when nothing plays.
+                 "No desktop sound in the last two minutes (fine if nothing is playing)")):
+            sources = [s for s in self.collection.sources if s.kind == kind]
+            if sources:
+                ok = any(now - heard.get(s.id, -1e9) < MIC_QUIET_S for s in sources)
+                if not ok and all(s.settings.get("muted") for s in sources):
+                    # Muted by the streamer on purpose: said as it is, never a bump (user 2026-12-03, "A few bumps"
+                    # on a recording going fine).
+                    checks.append((label, None, "Your mic is muted" if kind == "audio_input" else
+                                   "Desktop sound is muted"))
+                    continue
+                # A quiet mic only matters on air, and only once it has been quiet a while: half a minute without
+                # talking made a clean recording read "A few bumps" (user 2026-12-03). Desktop sound is fine quiet.
                 on_air = kind == "audio_input" and (self.streaming is not None or self.recording is not None)
                 checks.append((label, True if ok else False if on_air else None, ok_tip if ok else bad_tip))
         cameras = [s.id for s in self.collection.sources if s.kind == "camera"]

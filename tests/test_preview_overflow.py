@@ -110,3 +110,40 @@ def test_settings_apply_reaches_build_and_the_open_windows(app, tmp_path, monkey
         dialog.close()
         w.close()
         QSettings().clear()
+
+
+def test_a_new_frame_repaints_the_preview_not_the_cards_behind_it():
+    """Dew, build 38 (2026-12-03): each preview frame repainted every parent, about 165 MP/s with the window idle."""
+    import collections
+
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QApplication, QFrame, QVBoxLayout, QWidget
+
+    from sprigcast.app.preview import Preview
+
+    app = QApplication.instance() or QApplication([])
+    top = QWidget()
+    top.resize(800, 500)
+    card = QFrame(top)
+    QVBoxLayout(top).addWidget(card)
+    pv = Preview("horizontal", "Horizontal", (16, 9))
+    QVBoxLayout(card).addWidget(pv)
+    top.show()
+    app.processEvents()
+    counts = collections.Counter()
+
+    class Count(QObject):
+        def eventFilter(self, obj, event):  # noqa: N802 (Qt naming)
+            if event.type() == QEvent.Type.Paint and obj in (top, card, pv):
+                counts[obj] += 1
+            return False
+
+    watch = Count()
+    app.installEventFilter(watch)
+    data = bytes(64 * 36 * 4)
+    for _ in range(5):
+        pv.set_frame(data, 64, 36)
+        pv.repaint()
+    app.removeEventFilter(watch)
+    assert counts[pv] >= 5 and counts[card] == 0 and counts[top] == 0
+    top.close()

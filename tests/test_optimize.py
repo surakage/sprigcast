@@ -31,12 +31,13 @@ def test_strong_nvenc_pc_with_good_upload_gets_1080p60_and_tiktok_stays_720p30()
     plan = optimize.plan(p, c)
     assert "1080p at 60 fps on NVENC" in plan.headline
     labels = [ch.label for ch in plan.changes]
-    assert "Twitch: 1920×1080, 60 fps, 6000 kbps" in labels
+    # 6000 + TikTok's 4000 is 51% of 20 Mbps... with audio each, 5800 keeps the upload gauge in the green (60%)
+    assert "Twitch: 1920×1080, 60 fps, 5800 kbps" in labels
     assert "TikTok: 720×1280, 30 fps, 4000 kbps" in labels
     assert any(lab.startswith("Horizontal canvas: 60 fps") for lab in labels)
     fps = plan.apply()
     tw, tt = c.outputs
-    assert tw.size is None and tw.bitrate_kbps == 6000 and tw.fps == 60  # its own, never left to follow the canvas
+    assert tw.size is None and tw.bitrate_kbps == 5800 and tw.fps == 60  # its own, never left to follow the canvas
     assert tt.size == (720, 1280) and tt.bitrate_kbps == 4000
     assert fps["horizontal"] == 60 and fps["vertical"] == 60  # vertical records at 60 too
     assert tt.fps == 30
@@ -48,10 +49,10 @@ def test_strong_nvenc_pc_with_good_upload_gets_1080p60_and_tiktok_stays_720p30()
 
 def test_slow_upload_lowers_the_step_and_shares_upload_between_streams():
     c = _collection()
-    p = optimize.PcProfile(**STRONG, upload_kbps=6000)  # 4500 for video, 2250 each minus audio
+    p = optimize.PcProfile(**STRONG, upload_kbps=6000)  # 3600 for video (the gauge's green), 1800 each minus audio
     plan = optimize.plan(p, c)
     tw = next(ch for ch in plan.changes if ch.label.startswith("Twitch"))
-    assert tw.label == "Twitch: 1280×720, 30 fps, 2000 kbps"
+    assert tw.label == "Twitch: 854×480, 30 fps, 1500 kbps"
 
 
 def test_weak_pc_gets_light_settings():
@@ -60,7 +61,8 @@ def test_weak_pc_gets_light_settings():
     plan = optimize.plan(p, c)
     assert "light side" in plan.headline
     plan.apply()
-    assert c.outputs[0].size == (1280, 720) and c.recording.short_side == 720
+    # Two canvases recorded and streamed at 720p30 read 133% of a light PC's encoder: 480p30 keeps it green
+    assert c.outputs[0].size == (854, 480) and c.recording.short_side == 480
     assert c.stream_encoder.preset == "p3" and c.stream_encoder.multipass == "disabled"
 
 
@@ -160,11 +162,11 @@ def test_wizard_runs_checks_and_applies_ticked_changes(monkeypatch):
     assert "fake" in w.check_list.item(0).text()
     w.change_list.item(0).setCheckState(Qt.CheckState.Unchecked)
     w.upload.setValue(6.0)  # retyped: the suggestions follow
-    assert any("2000 kbps" in w.change_list.item(i).text() for i in range(w.change_list.count()))
+    assert any("1500 kbps" in w.change_list.item(i).text() for i in range(w.change_list.count()))
     w.change_list.item(0).setCheckState(Qt.CheckState.Unchecked)
-    assert w.plan.recommended == (720, 30)
-    assert [b.isChecked() for b in w.stages] == [False, True, False, False, False]  # Sprout
-    assert "Sprout" in w.stage_title.text() and w.upload_gauge.pct is not None
+    assert w.plan.recommended == (480, 30)  # 6 Mbps, kept in the gauge's green
+    assert [b.isChecked() for b in w.stages] == [True, False, False, False, False]  # Seed
+    assert w.upload_gauge.pct is not None and w.upload_gauge.pct <= optimize.GREEN_PCT
     w.stages[-1].click()  # Bloom picked by hand: every stream follows, TikTok keeps its limit
     assert w.plan.quality == (1080, 60) and any("dropped frames" in n for n in w.plan.notes)
     assert w.stages[-1].isChecked() and "YOU PICKED" in w.grow_label.text()
@@ -247,7 +249,7 @@ def test_a_clean_stream_proves_the_upload_and_the_gauge_matches_apply():
     c = _twitch_and_youtube()
     p = optimize.PcProfile(**STRONG, upload_kbps=11179)
     tested = optimize.plan(p, c)
-    assert "Twitch: 1920×1080, 60 fps, 4000 kbps" in [ch.label for ch in tested.changes]
+    assert "Twitch: 1280×720, 60 fps, 3100 kbps" in [ch.label for ch in tested.changes]
     assert optimize.room(p, c, (1080, 60))[1] <= 100  # the gauge shows the 4000s Apply would set
 
     p = optimize.PcProfile(**STRONG, upload_kbps=11179)
@@ -333,7 +335,7 @@ def test_three_places_on_a_fast_line_keep_full_quality():
                  for i in ("twitch", "youtube", "kick")]
     p = optimize.PcProfile(**STRONG, upload_kbps=30000)
     labels = [ch.label for ch in optimize.plan(p, c).changes]
-    assert sum("1920×1080, 60 fps, 6000 kbps" in lab for lab in labels) == 3
+    assert sum("1920×1080, 60 fps, 5800 kbps" in lab for lab in labels) == 3  # 60% of 30 Mbps, shared
 
 
 def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(monkeypatch):
@@ -366,7 +368,7 @@ def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(mon
         assert isinstance(w.upload_row, QGroupBox) and w.upload_row.title() == "Upload speed"
         assert "border-radius: 13px" in w.upload.styleSheet() and "width: 0px" in w.upload.styleSheet()
         assert w.plan.quality == (720, 30)
-        assert w.grow_label.text() == "YOUR UPLOAD CAN CARRY" and "2600 kbps" in w.stage_title.text()
+        assert w.grow_label.text() == "YOUR UPLOAD CAN CARRY" and "2100 kbps" in w.stage_title.text()
         w.test_again.click()  # by hand, without starting over
         assert w.upload.value() == 24.3 and w.profile.upload_kbps == 24300
         assert w.grow_label.text() == "YOUR PC CAN GROW TO"
@@ -420,7 +422,7 @@ def test_a_small_upload_is_named_as_the_limit_not_the_pc():
     plan = optimize.plan(p, c)
     assert plan.quality == (720, 30)
     note = next(n for n in plan.notes if n.startswith("Your upload"))
-    assert "10.6 Mbps" in note and "not your PC" in note and "7950 kbps, shared by 3 places" in note
+    assert "10.6 Mbps" in note and "not your PC" in note and "6360 kbps, shared by 3 places" in note
     assert "2 places would get 720p · 60 fps." in note and "One place alone would get 1080p · 60 fps." in note
 
     c.outputs = c.outputs[:1]  # one place: the same upload carries all the PC can do
@@ -843,7 +845,61 @@ def test_optimize_never_raises_a_place_above_what_it_is_set_to():
     plan.apply()
     assert min(tw.size) == 720 and tw.bitrate_kbps <= 4500
     assert min(tt.size) == 720 and tt.bitrate_kbps <= 4500
-    assert any(n.startswith("Kept as you set them") and "YouTube could go up to" in n for n in plan.notes)
+    # Four encodes at 1080p60 read 67% of the PC, yellow: Optimize stays at the 720p60 they're set to, in the green
+    # (user's PC, V1, 2026-12-03), so nothing is "kept" below what it suggests.
+    assert plan.quality == (720, 60) and optimize.room(p, c, plan.quality)[0] <= optimize.GREEN_PCT
     p.extra[optimize.QUALITY] = (1080, 60)
     labels = [ch.label for ch in optimize.plan(p, c).changes]
     assert "Twitch: 1920×1080, 60 fps, 6000 kbps" in labels
+
+
+@pytest.mark.parametrize("profile", [
+    dict(STRONG, upload_kbps=20000),
+    dict(STRONG, upload_kbps=6000),
+    dict(threads=8, memory_gb=16.0, codec="h264_nvenc", upload_kbps=12000),
+    dict(threads=4, memory_gb=8.0, codec="libx264", x264_ms_720=9.0, upload_kbps=8000),
+    dict(threads=2, memory_gb=4.0, codec="libx264", x264_ms_720=30.0, upload_kbps=3000),
+])
+@pytest.mark.parametrize("record", [False, True])
+def test_what_optimize_picks_keeps_every_gauge_green(profile, record):
+    """User 2026-12-03: "the whole point of optimize is to suggest the most accurate option to keep all checks in the
+    green". Two canvases streaming, with and without recording both: the pick reads at or under GREEN_PCT on both
+    gauges whenever the lightest step does."""
+    c = _collection()
+    c.recording.canvases = ["horizontal", "vertical"]
+    p = optimize.PcProfile(**profile, wants_record=record)
+    plan = optimize.plan(p, c)
+    pc, upload = optimize.room(p, c, plan.quality)
+    least_pc, least_upload = optimize.room(p, c, optimize.LADDER[-1])
+    assert pc <= max(optimize.GREEN_PCT, least_pc)
+    assert upload is None or upload <= max(optimize.GREEN_PCT, least_upload or 0)
+    # and the most it can: one step up would leave the green (or there is no step up)
+    at = optimize.LADDER.index(plan.quality)
+    if at > 0 and least_pc <= optimize.GREEN_PCT and plan.quality == optimize.pc_target(p, optimize._encodes(p, c), c).step:
+        up_pc, up_upload = optimize.room(p, c, optimize.LADDER[at - 1])
+        assert up_pc > optimize.GREEN_PCT or (up_upload or 0) > optimize.GREEN_PCT or \
+            optimize.LADDER[at - 1] > optimize._parts_target(p, optimize._encodes(p, c)).step
+
+
+def test_a_game_that_already_fills_the_card_is_said_not_room_left(monkeypatch):
+    """No setting can be green when the game alone uses 75% of the graphics card: the done page says why and what
+    helps, never "with room left for your game"."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.wizard import OptimizeWizard
+
+    app = QApplication.instance() or QApplication([])
+
+    def fake(p):
+        p.threads, p.memory_gb, p.codec, p.upload_kbps = 16, 32.0, "h264_nvenc", 20000
+        p.extra[optimize.GPU_BUSY] = 75.0
+        return "fake"
+
+    monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("all", "Everything", fake)])
+    w = OptimizeWizard(_collection(), run_in_thread=False, one_click=True)
+    w.test_upload.setChecked(False)
+    app.processEvents()
+    text = w.done_why.text()
+    assert "room left" not in text and "can't keep this PC in the green" in text and "75%" in text
+    assert "frame rate" in text
+    w.reject()
