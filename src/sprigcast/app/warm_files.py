@@ -1,0 +1,80 @@
+"""Read SprigCast's own code files once in the background, just after the window shows.
+
+Parts of the window are loaded the first time they're used (pop-outs, the status word...). Right after an install
+the first read of each file waited on the PC's virus scanner while the window stood still: 4.3 s at reopen_projectors
+on V1 build 5 and 4.1-4.3 s at _show_render_health on build 40, with the window's thread waiting, not working, and
+under 5% of the PC's CPU used (Dew, 2026-12-04). Reading each file that isn't loaded yet on a thread of its own has
+the scanner look at it there, so a later import finds it checked and in memory. Reading a file lets Python's lock
+go, so the window keeps answering meanwhile.
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+import threading
+import time
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+CHUNK = 1 << 20
+FIRST = ("app", "store", "output", "sources")  # where the parts loaded later live, read first
+# Loaded within seconds of the window showing, and seen waiting on the scanner there: read before anything else.
+SOONEST = ("app/projector", "app/health_word", "app/garden_check", "app/stats_panel")
+
+
+def files_to_warm(package: Path, loaded: set[str]) -> list[Path]:
+    """The package's code files whose module isn't loaded yet (compiled .pyc beside them too), app/ first."""
+    def module_of(path: Path) -> str:
+        rel = path.relative_to(package.parent).with_suffix("")
+        parts = [p for p in rel.parts if p != "__pycache__"]
+        if path.suffix == ".pyc":
+            parts[-1] = parts[-1].split(".")[0]  # name.cpython-312.pyc
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        return ".".join(parts)
+
+    found = [p for p in package.rglob("*") if p.suffix in (".py", ".pyc") and module_of(p) not in loaded]
+    rank = {name: i for i, name in enumerate(FIRST)}
+
+    def order(path: Path) -> tuple:
+        rel = path.relative_to(package).parts
+        stem = "/".join(p for p in rel[:-1] if p != "__pycache__") + "/" + rel[-1].split(".")[0]
+        return (0 if stem in SOONEST else 1), rank.get(rel[0], len(FIRST)), str(path)
+
+    return sorted(found, key=order)
+
+
+def warm(files: list[Path], stop: threading.Event | None = None) -> tuple[int, int]:
+    """Read each file through. Returns (files, bytes) read."""
+    count = total = 0
+    for path in files:
+        if stop is not None and stop.is_set():
+            break
+        try:
+            with open(path, "rb") as f:
+                while chunk := f.read(CHUNK):
+                    total += len(chunk)
+            count += 1
+        except OSError:
+            continue
+    return count, total
+
+
+def start() -> threading.Thread:
+    """Read the not-yet-loaded code files on a background thread (once, at start-up)."""
+    import sprigcast
+
+    package = Path(sprigcast.__file__).resolve().parent
+
+    def run() -> None:
+        began = time.monotonic()
+        files = files_to_warm(package, set(sys.modules))
+        count, total = warm(files)
+        log.info("start-up: read %d code files ahead (%.1f MB) in %.1f s", count, total / 2**20,
+                 time.monotonic() - began)
+
+    thread = threading.Thread(target=run, name="sprigcast-warm-files", daemon=True)
+    thread.start()
+    return thread
