@@ -106,6 +106,8 @@ LABELS = {
     "show_art": "Show cover",
     "show_album": "Show album",
     "show_time": "Show time",
+    "messages": "Messages",
+    "bar_height": "Bar Height",
 }
 
 
@@ -400,9 +402,11 @@ class SettingsDialog(CardDialog):
             box.setValue(float(value))
             self.fields[key] = box
             return box
-        if key in ("text", "css", "custom_look"):
+        if key in ("text", "css", "custom_look", "messages"):
             edit = QPlainTextEdit(str(value))
-            edit.setFixedHeight(110 if key == "custom_look" else 80)
+            edit.setFixedHeight(110 if key in ("custom_look", "messages") else 80)
+            if key in self.placeholders:
+                edit.setPlaceholderText(tr(self.placeholders[key]))
             if key == "custom_look":
                 edit.setTabChangesFocus(True)  # Tab goes on to the next box, as everywhere else in the form
                 edit.setPlaceholderText(tr("text: #fff8e7\ncard: #10201880\ncorners: leaf\nhide: date"))

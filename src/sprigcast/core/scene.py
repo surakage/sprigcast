@@ -1985,6 +1985,13 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
     def placed(scale: float, x: float, y: float) -> SceneItem:
         return SceneItem(source=source_id, scale=scale, x=x, y=y)
 
+    if corner == "bottom_edge":  # a thin bar right along the bottom (News ticker), the whole width
+        scale = canvas.width / size[0]
+        if part:
+            scale = min(scale, PART_CORNER_H * canvas.height / size[1])
+        under = canvas.height * PORTRAIT_BOTTOM if portrait else 0.0  # above a phone app's buttons
+        return placed(scale, (canvas.width - size[0] * scale) / 2, canvas.height - under - size[1] * scale)
+
     if "center" in corner:  # a wide band across the middle (captions): most of the width
         tall = canvas.height > canvas.width  # a phone canvas, or a tall part of one
         scale = canvas.width * (0.9 if tall else band_share or 0.72) / size[0]
