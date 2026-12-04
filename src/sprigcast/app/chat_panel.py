@@ -27,7 +27,7 @@ import re
 from collections import OrderedDict, deque
 from dataclasses import dataclass
 
-from PySide6.QtCore import QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPoint, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QIcon, QTextDocument
 from PySide6.QtWidgets import (
     QApplication,
@@ -1253,8 +1253,9 @@ class ChatPanel(QWidget):
         self.say_where = QPushButton("")  # shown only with a choice: click to change where you're chatting
         self.say_where.setStyleSheet(CHIP_STYLE.replace("padding: 7px 16px", "padding: 7px 12px"))
         self.say_where.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.say_where.setToolTip(tr("Change which chat you're writing in"))
-        self.say_where.clicked.connect(self._next_say_target)
+        self.say_where.setToolTip(tr("Choose which chat you're writing in"))
+        # (user 2026-12-04) a small menu of your chats, All first, rather than stepping through them per click
+        self.say_where.clicked.connect(self._open_say_menu)
         self.say_where.hide()
         layout.addWidget(self.say_where)
         self.say = QLineEdit()
@@ -1293,9 +1294,52 @@ class ChatPanel(QWidget):
         return [(p, names[p]) for p in moderation.CAN_SAY if names.get(p) and (p == "twitch" or self._mine(p))]
 
     def _say_target(self) -> tuple[str, str] | None:
-        """The (platform, channel) a message would go to, or None when there's nowhere to send."""
+        """The (platform, channel) a message would go to, or None when there's nowhere to send (with All: the
+        first of them, for the sign-in check)."""
         targets = self._say_targets()
         return next((t for t in targets if t[0] == self._say_on), targets[0] if targets else None)
+
+    def _send_to(self) -> list[tuple[str, str]]:
+        """Every (platform, channel) a message goes to: all your chats with All, else the one picked."""
+        if self._say_on == "all":
+            return [t for t in self._say_targets() if self._mine(t[0]) or t[0] == "twitch"]
+        target = self._say_target()
+        return [target] if target else []
+
+    def _open_say_menu(self) -> None:
+        """All, then each chat you read: the ones you can write in to pick, the others greyed with why."""
+        from sprigcast.chat import moderation
+
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        menu.setToolTipsVisible(True)
+        targets = self._say_targets()
+        names = self.hub.names()
+        if len(targets) > 1:
+            act = menu.addAction(tt("All"))
+            act.setCheckable(True)
+            act.setChecked(self._say_on == "all")
+            act.triggered.connect(lambda: self._pick_say("all"))
+        for platform in ("twitch", "youtube", "kick"):
+            if not names.get(platform):
+                continue  # a chat you don't read isn't offered
+            act = menu.addAction(tr(PLATFORMS[platform][0]))
+            act.setCheckable(True)
+            if platform not in moderation.CAN_SAY:
+                act.setEnabled(False)
+                act.setToolTip(tr("SprigCast reads this chat; writing in it isn't ready yet"))
+                continue
+            act.setChecked(self._say_on == platform or (self._say_on not in ("all",) and
+                                                        (self._say_target() or ("",))[0] == platform))
+            act.triggered.connect(lambda _=False, p=platform: self._pick_say(p))
+        try:
+            menu.exec(self.say_where.mapToGlobal(self.say_where.rect().topLeft()) - QPoint(0, menu.sizeHint().height() + 4))
+        finally:
+            menu.deleteLater()
+
+    def _pick_say(self, platform: str) -> None:
+        self._say_on = platform
+        self._show_say()
 
     def _next_say_target(self) -> None:
         targets = self._say_targets()
@@ -1311,15 +1355,18 @@ class ChatPanel(QWidget):
             return
         platform, channel = target
         title = PLATFORMS[platform][0]
-        self.say_where.setVisible(len(self._say_targets()) > 1)
-        self.say_where.setText(tr(title))
-        if not self._mine(platform):
-            self.say.setPlaceholderText(tr("Sign in to {title} to chat back", title=title))
-            self.say_button.setText(tr("Sign in"))
+        self.say_where.setVisible(True)  # (user 2026-12-04) always there: it opens the menu of your chats
+        every = self._say_on == "all" and len(self._say_targets()) > 1
+        self.say_where.setText(tt("All") if every else tr(title))
+        # One short word in the box: "Chat on Twitch…" was cut in the narrow chat column (user 2026-12-04).
+        self.say.setPlaceholderText(tt("Message"))
+        if not self._mine(platform) and not every:
+            self.say.setToolTip(tr("Sign in to {title} to chat back", title=title))
+            self.say_button.setText(tt("Sign In"))
         else:
-            self.say.setPlaceholderText(tr("Chat on {title}…", title=title))
-            self.say.setToolTip(tr("Sends to {channel}'s {title} chat as you", channel=channel, title=title))
-            self.say_button.setText(tr("Send"))
+            self.say.setToolTip("\n".join(tr("Sends to {channel}'s {title} chat as you", channel=name,
+                                                title=PLATFORMS[p][0]) for p, name in (self._send_to() or [target])))
+            self.say_button.setText(tt("Send"))
 
     def send(self) -> None:
         from sprigcast.chat import moderation
@@ -1328,8 +1375,9 @@ class ChatPanel(QWidget):
         target = self._say_target()
         if target is None or self._sending:
             return
+        sends = self._send_to() or [target]
         platform, channel = target
-        if platform == "twitch" and (not self._account() or not twitch_auth.can_send_chat()):
+        if any(p == "twitch" for p, _ in sends) and (not self._account() or not twitch_auth.can_send_chat()):
             self.say.setToolTip(tr("SprigCast needs your OK once to send chat: sign in to Twitch again."))
             self._connect()
             return
@@ -1341,7 +1389,8 @@ class ChatPanel(QWidget):
 
         def work():
             try:
-                moderation.say(platform, channel, text)
+                for where, name in sends:  # All: each chat in turn, stopping at the first that can't take it
+                    moderation.say(where, name, text)
                 self.sent.emit("")
             except moderation.NeedsAllow as exc:
                 self.sent.emit(str(exc))

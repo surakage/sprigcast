@@ -645,8 +645,17 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
     panel.send()
     settle(lambda: said and panel.say.isEnabled())
     assert said == [("kick", "moss", "@Oak")] and panel.say.text() == ""
-    panel.say_where.click()
-    assert panel._say_target() == ("twitch", "surakage")
+    panel._pick_say("twitch")  # (the chat button's menu: All, Twitch, YouTube, Kick)
+    assert panel._say_target() == ("twitch", "surakage") and panel.say.placeholderText() == "Message"
+    panel._pick_say("all")  # All: one message to each chat you can write in
+    assert panel.say_where.text() == "All"
+    said.clear()
+    monkeypatch.setattr(twitch_auth_mod(), "can_send_chat", lambda: True)
+    panel.say.setText("hi all")
+    panel.send()
+    settle(lambda: len(said) == 2 and panel.say.isEnabled())
+    assert said == [("twitch", "surakage", "hi all"), ("kick", "moss", "hi all")]
+    panel._pick_say("twitch")
     QSettings().setValue(sd.ACCOUNT_SETTING.format("kick"), "")
     chat_panel.save_names({})
     panel.sleep()
@@ -667,3 +676,9 @@ def test_a_saved_chat_link_has_its_browser_made_before_the_window(app, monkeypat
     assert panel.web.parent() is panel.web_holder
     monkeypatch.setenv("SPRIGCAST_CHAT_LINK_LATE", "1")
     assert chat_panel.ChatPanel().web is None
+
+
+def twitch_auth_mod():
+    from sprigcast.output import twitch_auth
+
+    return twitch_auth
