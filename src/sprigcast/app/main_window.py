@@ -8171,7 +8171,7 @@ class MainWindow(QMainWindow):
         user said no to Twitch's question. ask=False (an app starting a place): no questions, one quality.
         quiet (an app going live): Enhanced Broadcasting still, but no questions (single quality if Twitch can't)."""
         service = SERVICES.get(output.service or "custom", SERVICES["custom"])
-        server = service.server or output.server
+        server = service.server or output.server or service.default_server
         key = get_key(output.key_ref)
         if output.twitch_account and output.service == "twitch":
             key = self._fresh_twitch_key(output, key)
@@ -8327,7 +8327,7 @@ class MainWindow(QMainWindow):
         targets = []
         for output in streams:
             service = SERVICES.get(output.service or "custom", SERVICES["custom"])
-            server = service.server or output.server
+            server = service.server or output.server or service.default_server
             if not output.enabled or not server:
                 continue
             name = service.label

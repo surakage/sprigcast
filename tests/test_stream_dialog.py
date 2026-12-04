@@ -7,6 +7,7 @@ pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sprigcast.core.scene import Canvas, Output, SceneCollection  # noqa: E402
+from sprigcast.output.stream import SERVICES  # noqa: E402
 
 
 @pytest.fixture
@@ -153,14 +154,16 @@ def test_switching_service_clears_the_old_server(fake_keyring):
     )
     d = StreamPage(col)
     assert "youtube.com" in d.server.text()
+    kick = SERVICES["kick"].default_server  # the same for every streamer: filled in, still changeable
     d.service.setCurrentIndex(d.service.findData("kick"))
-    assert d.server.text() == "" and d.outputs[0].server == ""
+    assert d.server.text() == kick and d.outputs[0].server == kick
     d.service.setCurrentIndex(d.service.findData("custom"))
+    assert d.server.text() == ""
     d.server.setText("rtmp://mine.example/live")
     d.server.textEdited.emit("")
     assert d.outputs[0].server == "rtmp://mine.example/live"
     d.service.setCurrentIndex(d.service.findData("kick"))
-    assert d.outputs[0].server == ""
+    assert d.outputs[0].server == kick  # the old custom server never carries over
 
 
 def test_a_place_signs_in_once_then_gets_its_key_from_the_account(fake_keyring, monkeypatch):
