@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
@@ -1838,6 +1839,42 @@ class StageCard(QFrame):
         self.notice = QLabel("", self)
         self.notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.notice.hide()
+        # (user 2026-12-04 "center it under the horizontal canvas") the bar under the canvases sits centred under
+        # the horizontal canvas, not the whole card: `anchor` gives that canvas's preview (None: centred on the card)
+        self.anchor: Callable[[], QWidget | None] = lambda: None
+        self.bar_row = QHBoxLayout()
+        self.bar_row.setContentsMargins(0, 0, 0, 0)
+        self.bar_row.setSpacing(0)
+        self._lead = QSpacerItem(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.bar_row.addItem(self._lead)
+        self._bar: QWidget | None = None
+        self._lead_at: int | None = None
+
+    def set_bar(self, bar: QWidget) -> None:
+        self._bar = bar
+        self.bar_row.addWidget(bar)
+        self.bar_row.addStretch(1)
+        self.root.addLayout(self.bar_row)
+
+    def center_bar(self) -> None:
+        """Under the horizontal canvas's middle; kept inside the card when the bar is wider than the room."""
+        bar, preview = self._bar, self.anchor()
+        lead = None
+        if bar is not None and preview is not None and preview.isVisible() and hasattr(preview, "canvas_rect"):
+            rect = preview.canvas_rect()
+            middle = preview.mapTo(self, QPoint(round(rect.center().x()), 0)).x()
+            left, _t, right, _b = self.root.getContentsMargins()
+            room = self.width() - left - right
+            width = bar.sizeHint().width()
+            lead = max(0, min(room - width, middle - left - width // 2))
+        if lead == self._lead_at:
+            return
+        self._lead_at = lead
+        if lead is None:  # no horizontal canvas: centred on the card, as before
+            self._lead.changeSize(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        else:
+            self._lead.changeSize(lead, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+        self.bar_row.invalidate()
 
 
 
@@ -1879,6 +1916,7 @@ class StageCard(QFrame):
         super().resizeEvent(event)
         if self.notice.isVisible():
             self._place_notice()
+        QTimer.singleShot(0, self, self.center_bar)  # once the canvases have their new sizes
 
 class LiveStage(QWidget):
     """The whole Live screen. The main window fills `card.holder` and `tiles_slot` when Live starts.
@@ -1911,7 +1949,7 @@ class LiveStage(QWidget):
         top = self.top_row = QHBoxLayout()
         top.setSpacing(GAP)
         self.card = StageCard()
-        self.card.root.addWidget(side.stage_bar, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.card.set_bar(side.stage_bar)
         top.addWidget(self.card, 1)
         top.addWidget(side)  # Chat (and any other Live panels), as tall as the stage
         root.addLayout(top, 1)

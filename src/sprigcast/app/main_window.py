@@ -1001,6 +1001,7 @@ class MainWindow(QMainWindow):
             return
         side.setVisible(self.panels.has_panels("live"))
         side.chat_group.setVisible(KEY in self.panels.panels and not self.panels.on_screen(KEY, "live"))
+        self._center_stage_bar()  # the bar's width changed
 
     def _chat_sources_changed(self) -> None:
         """A chat source on any bloom keeps your chats read, even with the Chat panel closed."""
@@ -2847,6 +2848,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(4000, self, self._sync_phones)  # a garden with a Phone Camera: its page server starts
         self.live_side.garden.clicked.connect(lambda: self._open_garden_check())
         self.live_stage = LiveStage(self.live_side)
+        self.live_stage.card.anchor = self._stage_anchor
         def narrow_live(narrow: bool) -> None:
             self.live_panel.rows.setSpacing(6 if narrow else 10)  # four blooms whole on a small screen
             self.live_panel.layout().setSpacing(8 if narrow else 10)
@@ -2945,6 +2947,7 @@ class MainWindow(QMainWindow):
         if len(shown) < 2:
             for preview in self.previews.values():
                 preview.align = "center"  # one canvas: in the middle of the stage
+            self._center_stage_bar()
             return
         total = self.splitter.width()
         order = [self.splitter.widget(i) for i in range(self.splitter.count())]
@@ -2972,6 +2975,21 @@ class MainWindow(QMainWindow):
                 lean = "right" if c is visible[0] else "left" if c is visible[-1] else "center"
                 preview.align = lean if spare > 0 else "center"
                 preview.update()
+        self._center_stage_bar()
+
+    def _stage_anchor(self):
+        """The preview the bar under the canvases centres under on Live (user 2026-12-04): the horizontal canvas
+        when both show, else whichever one shows (Vertical alone: under the vertical). None: centred on the card."""
+        shown = [c for c in self.collection.canvases if c.enabled and c.id in self.previews
+                 and self.canvas_columns.get(c.id) is not None and self.canvas_columns[c.id].isVisibleTo(self.splitter)]
+        wide = [c for c in shown if c.width >= c.height]
+        pick = (wide or shown)[:1]
+        return self.previews[pick[0].id] if pick else None
+
+    def _center_stage_bar(self) -> None:
+        stage = getattr(self, "live_stage", None)
+        if stage is not None and getattr(self, "mode", "") == "live":
+            QTimer.singleShot(0, stage.card, stage.card.center_bar)
 
     def _on_clip_clicked(self) -> None:
         """Save clip, or first start keeping the last seconds in memory."""
