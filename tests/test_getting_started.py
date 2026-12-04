@@ -97,7 +97,7 @@ def test_dialog_needs_a_show_a_shape_and_live_or_record():
     assert d.go.isEnabled() and d.places_box.isEnabled()
     d.places["twitch"].click()
     d.places["kick"].click()
-    assert d.places["twitch"].note == "sloth" and d.places["kick"].note == "Key next"
+    assert d.places["twitch"].note == "" and d.places["kick"].note == ""  # (user 2026-12-04) picked, no words
     a = d.answers()
     assert (a.content, a.live, a.record, a.shape, a.places) == ("music", True, False, "both", ["twitch", "kick"])
     d.live.click()  # live off: places don't count
@@ -140,7 +140,8 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     assert not any(o.type == "stream" for o in w.collection.outputs)
     assert [c.id for c in w.collection.canvases if c.enabled] == ["vertical"]
     shows = {s.name for s in w.collection.scenes if s.kind == "show"}
-    assert {"Podcast", "Podcast (vertical)", "Starting soon (vertical)"} <= shows and "Gaming" not in shows
+    # recording only: no Starting Soon or Be Right Back, and the Ending screen is the Outro
+    assert {"Podcast", "Podcast (vertical)", "Outro (vertical)"} <= shows and "Gaming" not in shows
 
 
 def test_gear_step_lists_devices_once_and_finds_the_capture_card():

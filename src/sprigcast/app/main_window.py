@@ -10794,7 +10794,8 @@ class MainWindow(QMainWindow):
             monitor=monitor, mic=picks.mic, desktop=None, app_sounds=gs.plan_sound(answers), blooms=blooms,
             vertical=answers.shape != "horizontal", replace_example=is_fresh(self.collection), names=names,
             capture=self._device_source_settings(picks.capture) if picks.capture is not None else None,
-            capture_audio=gs.capture_audio(picks.capture.name, gear.mics) if picks.capture is not None else None)
+            capture_audio=gs.capture_audio(picks.capture.name, gear.mics) if picks.capture is not None else None,
+            show=answers.content, live=answers.live, places=list(answers.places))
         made = build_starter(self.collection, choice)
         self._after_starter(made)
         return made

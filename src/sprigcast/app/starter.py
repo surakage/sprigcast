@@ -62,6 +62,10 @@ class StarterChoice:
     names: dict[str, str] = field(default_factory=dict)  # a bloom's own name instead ("Gaming" -> "Screen")
     capture: dict | None = None  # a capture card (camera source settings): fills the Gaming bloom instead of the screen
     capture_audio: str | None = None  # the capture card's sound (an input device), added once like the mic
+    # Get started's show ("podcasts", "gaming"...): blooms laid out for it, with shared sprigs (app/starter_templates)
+    show: str | None = None
+    live: bool = True  # going live (chat and alerts spots); False: recording only
+    places: list[str] | None = None  # the places picked (the chat box needs one whose chat SprigCast shows)
 
 
 def is_fresh(collection: SceneCollection) -> bool:
@@ -90,7 +94,7 @@ def build_starter(collection: SceneCollection, choice: StarterChoice) -> list[st
                                   settings=dict(choice.camera))
         collection.sources.append(camera_src)
     webcam = None
-    if camera_src is not None:  # one Webcam sprig: move or restyle it once, every bloom follows
+    if camera_src is not None and choice.show is None:  # one Webcam sprig: move or restyle it once, every bloom follows
         cam_w, cam_h = int(choice.camera.get("width", 1280)), int(choice.camera.get("height", 720))
         scale = main.width * 0.3 / cam_w
         webcam = Scene(id=collection.new_id("part"), name="Webcam", canvas=main.id, kind="part", items=[
@@ -112,6 +116,9 @@ def build_starter(collection: SceneCollection, choice: StarterChoice) -> list[st
     made: list[str] = []
     first_ids: dict[str, str] = {}
     pictures: dict[str, SourceConfig] = {}  # one sloth source per bloom name, shared by both shapes
+    if choice.show is not None:
+        made = _build_show(collection, choice, canvases, main, camera_src, capture_src, screen_src, pictures)
+        canvases = []  # done: the plain starter below is for the Starter kit
     for canvas in canvases:
         folder = next((f for f in collection.folders_for(canvas.id) if f.name == "Main Scenes"), None) \
             or collection.add_folder(canvas.id, "Main Scenes")
@@ -168,6 +175,39 @@ def build_starter(collection: SceneCollection, choice: StarterChoice) -> list[st
         _add_sound(collection, "audio_output", desktop, "Desktop audio")
     collection.wrap_blooms()  # each bloom shows one sprig named after it, where its parts are edited
     return made
+
+
+def _build_show(collection, choice, canvases, main, camera_src, capture_src, screen_src, pictures) -> list[str]:
+    from sprigcast.app.starter_templates import build_show
+
+    def fills(name, canvas, box):
+        bx, by, bw, bh = box
+        if capture_src is not None:  # the console covers its box (cropped to its shape)
+            size = (int(choice.capture.get("width", 1920)), int(choice.capture.get("height", 1080)))
+            crop, scale = cover(size, (round(bw), round(bh)))
+            return SceneItem(source=capture_src.id, crop=crop, scale=scale, x=bx, y=by)
+        if screen_src is not None:
+            _i, w, h = choice.monitor
+            if canvas.height > canvas.width:  # a phone shape: the middle of the screen fills its box
+                crop, scale = cover((w, h), (round(bw), round(bh)))
+                return SceneItem(source=screen_src.id, crop=crop, scale=scale, x=bx, y=by)
+            fit = min(bw / max(1, w), bh / max(1, h))
+            return SceneItem(source=screen_src.id, scale=fit, x=bx + (bw - w * fit) / 2, y=by + (bh - h * fit) / 2)
+        return None
+
+    def title_items(name, canvas):
+        items = []
+        words = TITLES.get(name)
+        if words:
+            title = SourceConfig(id=collection.new_id("text"), kind="text", name=words,
+                                 settings={"text": words, "size": max(48, canvas.width // 18)})
+            collection.sources.append(title)
+            items.append(SceneItem(source=title.id, x=canvas.width * 0.08, y=canvas.height * 0.42))
+        if name in ART:
+            items.append(_sloth_item(collection, pictures, name, canvas))
+        return items
+
+    return build_show(collection, choice, canvases, main, camera_src, fills, title_items)
 
 
 def _sloth_item(collection: SceneCollection, pictures: dict[str, SourceConfig], name: str, canvas) -> SceneItem:

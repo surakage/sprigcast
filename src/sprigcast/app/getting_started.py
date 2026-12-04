@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -142,10 +142,20 @@ def content_label(key: str) -> str:
     return next((label for k, label, _ in CONTENT if k == key), "Other")
 
 
+LIVE_ONLY_BLOOMS = ("Starting soon", "Be right back")  # screens for viewers waiting: a recording skips them
+
+
 def plan_blooms(answers: Answers) -> tuple[list[str], dict[str, str]]:
-    """The starter blooms to pick and their names for this kind of show."""
+    """The starter blooms to pick and their names for this kind of show.
+
+    (user 2026-12-04 "set up for record, live or both ... if its there it should mean something") Recording only:
+    no Starting Soon or Be Right Back (nobody is waiting on a video) and the Ending screen is the video's Outro."""
     blooms, names = BLOOMS_FOR.get(answers.content, BLOOMS_FOR["other"])
-    return list(blooms), dict(names)
+    blooms, names = list(blooms), dict(names)
+    if not answers.live:
+        blooms = [b for b in blooms if b not in LIVE_ONLY_BLOOMS]
+        names["Ending"] = "Outro"
+    return blooms, names
 
 
 def plan_path_name(answers: Answers) -> str:
@@ -204,6 +214,9 @@ def apply_path(answers: Answers, collection: SceneCollection, taken: set[str]) -
     outputs = plan_outputs(answers, collection, taken)
     collection.outputs = [o for o in collection.outputs if o.type != "stream"] + outputs
     collection.recording.canvases = shown_canvases(answers)
+    # (user 2026-12-04 "set up for record, live or both ... it should mean something") both: going live records
+    # too, and ending the stream stops it; one pick only: the other never starts by itself
+    collection.recording.record_when_live = answers.live and answers.record
     return outputs
 
 
@@ -245,14 +258,42 @@ def plan_sound(answers: Answers | None = None) -> dict:
     return {t.key: None for t in sound_types() if wanted is None or t.key in wanted}
 
 
-def plan_summary(content: str) -> str:
-    """What a show's pick sets up, in one line: "Blooms: ... · Sounds: Mic, ...". Shown under the picks."""
+def plan_summary(content: str | Answers) -> str:
+    """What a show's pick sets up, in two lines: "Blooms: ...\nSounds: Mic, ...". Shown under the picks."""
     from sprigcast.sources.app_audio import sound_types
 
-    blooms, names = plan_blooms(Answers(content=content))
+    answers = content if isinstance(content, Answers) else Answers(content=content)
+    blooms, names = plan_blooms(answers)
     words = [tt(names.get(b, b)) for b in blooms]
-    sounds = [t.name for t in sound_types() if t.key in plan_sound(Answers(content=content))]
+    sounds = [t.name for t in sound_types() if t.key in plan_sound(answers)]
     return tr("Blooms: {blooms}\nSounds: Mic, {sounds}", blooms=", ".join(words), sounds=", ".join(sounds))
+
+
+def plan_details(answers: Answers) -> list[tuple[str, str]]:
+    """(icon, line) for each thing the answers set up besides the blooms: sounds, where it goes, recording."""
+    from sprigcast.app.starter_templates import CHAT_PLACES
+    from sprigcast.sources.app_audio import sound_types
+
+    sounds = [t.name for t in sound_types() if t.key in plan_sound(answers)]
+    lines = [("speaker", tr("Sound: Mic, {sounds}", sounds=", ".join(sounds)))]
+    if answers.live:
+        shapes = shown_canvases(answers)
+        named = []
+        for key in answers.places:
+            service = SERVICES.get(key)
+            if service is None:
+                continue
+            canvas = service.canvas if service.canvas in shapes else shapes[0]
+            named.append(tr(service.label) + (" " + tr("(portrait)") if canvas == "vertical" else ""))
+        lines.append(("broadcast", tr("Live on {places}", places=", ".join(named)) if named
+                      else tr("Live: add a place any time in Settings")))
+        chat = [SERVICES[k].label for k in answers.places if k in CHAT_PLACES]
+        if chat:
+            lines.append(("chat", tr("Chat Box shows {places} chat", places=", ".join(chat))))
+    if answers.record:
+        lines.append(("record", tr("Records every time you go live") if answers.live
+                      else tr("Recording only: no chat or alerts, an Outro instead of Ending")))
+    return lines
 
 
 # Window ----------------------------------------------------------------------------------------------------
@@ -410,6 +451,64 @@ def _heading(text: str) -> QLabel:
     label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")  # never faded
     return label
+
+
+class BloomTile(QWidget):
+    """A little picture of a bloom Get started makes: what fills it and where its sprigs sit, with its name."""
+
+    SHOT_H = 54
+    COLOURS = {"Webcam": "#2aa596", "Guest": "#5d7a70", "Chat Box": "#3d7fd6", "Alerts": "#e8702e",
+               "Socials Bar": "#8a55d6", "Lower Third": "#e09a2a", "Now Playing": "#c75b39",
+               "Scoreboard": "#5560e8", "Topic Bar": "#e09a2a"}
+
+    def __init__(self, bloom: str, shown: str, answers: Answers):
+        super().__init__()
+        from sprigcast.app.starter_templates import preview_boxes, layout_for
+
+        self.shown = shown
+        self.fill, self.boxes = preview_boxes(bloom, answers.content, answers.live, answers.places or None)
+        if layout_for(bloom, answers.content).fill == "duo":
+            self.fill = "duo"
+        self.setToolTip(tr("{bloom}: {parts}", bloom=shown,
+                           parts=", ".join(tr(p) for p, _b in self.boxes) or tr("title and sloth")))
+        self.setFixedSize(round(self.SHOT_H * 16 / 9) + 14, self.SHOT_H + 26)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = min(self.width(), self.SHOT_H * 16 / 9)
+        shot = QRectF((self.width() - w) / 2, 0.5, w, self.SHOT_H - 1)
+        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        p.setBrush(QColor("#16241d"))
+        p.drawRoundedRect(shot, 7, 7)
+        p.save()
+        p.setClipRect(shot.adjusted(1, 1, -1, -1))
+        if self.fill in ("camera", "game"):
+            p.fillRect(shot, QColor("#3a6b5f" if self.fill == "camera" else "#34497a"))
+            mark = icons.pixmap("camera" if self.fill == "camera" else "gamepad", "#ffffff", 16)
+            p.setOpacity(0.55)
+            p.drawPixmap(QPointF(shot.center().x() - 8, shot.center().y() - 8), mark)
+            p.setOpacity(1.0)
+        elif self.fill == "title":
+            p.fillRect(QRectF(shot.left() + w * 0.08, shot.top() + shot.height() * 0.44, w * 0.4, 4),
+                       QColor("#ffffff"))
+            p.setBrush(QColor("#9c7a5b"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QRectF(shot.left() + w * 0.72, shot.top() + shot.height() * 0.5, w * 0.16, w * 0.16))
+        for piece, (x, y, bw, bh) in self.boxes:
+            r = QRectF(shot.left() + x * w, shot.top() + y * shot.height(), bw * w, bh * shot.height())
+            colour = QColor(self.COLOURS.get(piece, theme.ACCENT))
+            p.setPen(QPen(colour.lighter(130), 1))
+            colour.setAlpha(215)
+            p.setBrush(colour)
+            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 2, 2)
+        p.restore()
+        p.setPen(QColor(theme.TEXT))
+        font = p.font()
+        font.setWeight(font.Weight.DemiBold)
+        p.setFont(font)
+        p.drawText(QRectF(0, self.SHOT_H + 4, self.width(), 20), Qt.AlignmentFlag.AlignHCenter,
+                   p.fontMetrics().elidedText(self.shown, Qt.TextElideMode.ElideRight, self.width()))
 
 
 def _section(title: str, icon_name: str = "", hue: str = "") -> tuple[QFrame, QVBoxLayout]:
@@ -646,64 +745,182 @@ class GettingStartedDialog(QDialog):
     # Step 2: your gear ----------------------------------------------------------------------------------
 
     def _fill_gear_page(self) -> None:
-        """Lists the devices once, the first time this step opens."""
+        """Lists the devices once, the first time this step opens (Look Again lists them afresh)."""
         from sprigcast.app.starter import BOX_HEIGHT, combo_style
-        from sprigcast.sources.audio import device_label
-        from sprigcast.sources.camera import is_capture_card
 
-        gear = self.found = self._list_gear()
+        self.found = self._list_gear()
         style = combo_style()
-        # (user 2026-12-04 "break up the sections") each device in its own card with its own badge, then a card
-        # that says what SprigCast makes from the answers, so the step is never one flat card with empty space
+        # (user 2026-12-04 "improve the Your Gear ... change the name to one word that is professional") Equipment:
+        # each device in its own card with how many were found and what it does in the blooms, side by side, then
+        # "Your Setup" with a little picture of every bloom it makes and what else is set up
         page = QVBoxLayout(self.gear_page)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(12)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(12)
         hues = {"camera": "#2aa596", "gamepad": "#8a55d6", "mic": "#2fae6b"}
+        self._device_rows: dict[str, tuple[QFrame, QComboBox, QLabel, QLabel]] = {}
 
-        def row(icon_name: str, text: str) -> QComboBox:
-            box, inner = _section(text, icon_name, hues.get(icon_name, theme.ACCENT))
+        def device(key: str, icon_name: str, text: str) -> QComboBox:
+            box, inner = _section(text, icon_name, hues[icon_name])
+            head = inner.itemAt(0).layout()
+            count = QLabel()
+            count.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-weight: 600;")
+            head.addWidget(count)
             pick = QComboBox()
             pick.setStyleSheet(style)
             pick.setFixedHeight(BOX_HEIGHT)
             pick.setCursor(Qt.CursorShape.PointingHandCursor)
+            pick.setAccessibleName(tr(text))
+            pick.currentIndexChanged.connect(lambda _i: self._refresh_setup())
             inner.addWidget(pick)
-            page.addWidget(box)
+            role = QLabel()
+            role.setWordWrap(True)
+            role.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+            inner.addWidget(role)
+            self._device_rows[key] = (box, pick, count, role)
             return pick
 
-        cards = [c for c in gear.cameras if is_capture_card(c.name)]
-        webcams = [c for c in gear.cameras if c not in cards]
-        self.camera_pick = row("camera", "Camera")
-        self.camera_pick.addItem(tr("No camera"), None)
-        for cam in webcams:
-            self.camera_pick.addItem(cam.name, cam)
-        if webcams:
-            self.camera_pick.setCurrentIndex(1)
-        self.capture_pick = None
-        if cards:  # only when one is plugged in
-            self.capture_pick = row("gamepad", "Capture card")
-            self.capture_pick.addItem(tr("Not now"), None)
-            for cam in cards:
-                self.capture_pick.addItem(cam.name, cam)
-            self.capture_pick.setCurrentIndex(1)
-        self.mic_pick = row("mic", "Mic")
-        self.mic_pick.addItem(tr("Default mic"), "default")
-        for name in gear.mics:
-            if not is_capture_card(name):
-                self.mic_pick.addItem(device_label(name), name)
-        self.mic_pick.addItem(tr("No mic"), None)
-        made, inner = _section("What you get", "heart", "#e8702e")
-        self.gear_plan = QLabel(plan_summary(self._picked(self.content) or "other"))
-        self.gear_plan.setWordWrap(True)
-        self.gear_plan.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-        inner.addWidget(self.gear_plan)
+        self.camera_pick = device("camera", "camera", "Camera")
+        self.mic_pick = device("mic", "mic", "Mic")
+        self.capture_pick = device("capture", "gamepad", "Capture Card")
+        grid.addWidget(self._device_rows["camera"][0], 0, 0)
+        grid.addWidget(self._device_rows["mic"][0], 0, 1)
+        grid.addWidget(self._device_rows["capture"][0], 1, 0, 1, 2)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        page.addLayout(grid)
+        again = QHBoxLayout()
+        again.addStretch(1)
+        self.look_again = QPushButton(tt("Look Again"))
+        self.look_again.setIcon(QIcon(icons.pixmap("reload", theme.TEXT, 16)))
+        self.look_again.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.look_again.setToolTip(tr("Plugged something in? List the devices again."))
+        self.look_again.setStyleSheet(theme.button_style(14, "5px 14px"))
+        self.look_again.clicked.connect(self._look_again)
+        again.addWidget(self.look_again)
+        page.addLayout(again)
+
+        made, inner = _section("Your Setup", "bloom", "#e8702e")
+        self.bloom_tiles = QHBoxLayout()
+        self.bloom_tiles.setSpacing(10)
+        inner.addLayout(self.bloom_tiles)
+        self.setup_lines = QVBoxLayout()
+        self.setup_lines.setSpacing(6)
+        inner.addLayout(self.setup_lines)
         page.addWidget(made)
         page.addStretch(1)
+        self._fill_devices()
+
+    def _fill_devices(self) -> None:
+        """The pickers from what was found, keeping what was picked where it's still there."""
+        from sprigcast.sources.audio import device_label
+        from sprigcast.sources.camera import is_capture_card
+
+        gear = self.found or Gear()
+        cards = [c for c in gear.cameras if is_capture_card(c.name)]
+        webcams = [c for c in gear.cameras if c not in cards]
+        mics = [m for m in gear.mics if not is_capture_card(m)]
+
+        def refill(pick: QComboBox, first: tuple[str, object], items: list[tuple[str, object]],
+                   last: tuple[str, object] | None = None, default: int = 0) -> None:
+            before = pick.currentText()
+            pick.blockSignals(True)
+            pick.clear()
+            pick.addItem(tr(first[0]), first[1])
+            for text, data in items:
+                pick.addItem(text, data)
+            if last is not None:
+                pick.addItem(tr(last[0]), last[1])
+            at = pick.findText(before) if before else -1
+            pick.setCurrentIndex(at if at >= 0 else min(default, pick.count() - 1))
+            pick.blockSignals(False)
+
+        refill(self.camera_pick, ("No camera", None), [(c.name, c) for c in webcams], default=1 if webcams else 0)
+        refill(self.capture_pick, ("Not now", None), [(c.name, c) for c in cards], default=1 if cards else 0)
+        refill(self.mic_pick, ("Default mic", "default"), [(device_label(m), m) for m in mics], ("No mic", None))
+
+        def found(n: int) -> str:
+            return tr("None found") if n == 0 else tr("1 found") if n == 1 else tr("{n} found", n=n)
+
+        self._device_rows["camera"][2].setText(found(len(webcams)))
+        self._device_rows["mic"][2].setText(found(len(mics)))
+        self._device_rows["capture"][2].setText(found(len(cards)))
+        self._refresh_setup()
+
+    def _look_again(self) -> None:
+        self.found = self._list_gear()
+        self._fill_devices()
+
+    def _refresh_setup(self) -> None:
+        """What each device does in the blooms, and Your Setup's pictures and lines, from the answers so far."""
+        if not hasattr(self, "bloom_tiles"):
+            return
+        from sprigcast.app.starter_templates import layout_for
+
+        answers = self.answers()
+        blooms, names = plan_blooms(answers)
+        shown = {b: tt(names.get(b, b)) for b in blooms}
+        has_camera = self.camera_pick.currentData() is not None
+        game = [shown[b] for b in blooms if layout_for(b, answers.content).fill == "game"]
+        # a capture card only when one is plugged in and the show has a game bloom for it (a podcast has none)
+        self._device_rows["capture"][0].setVisible(self.capture_pick.count() > 1 and bool(game))
+        card = self.capture_pick.currentData() is not None and not self._device_rows["capture"][0].isHidden()
+        full = [shown[b] for b in blooms if layout_for(b, answers.content).fill == "camera"]
+        side = [shown[b] for b in blooms if layout_for(b, answers.content).fill in ("game", "duo")]
+        if has_camera:
+            words = []
+            if full:
+                words.append(tr("Fills {blooms}", blooms=", ".join(full)))
+            if side:
+                words.append(tr("framed in {blooms}", blooms=", ".join(side)))
+            camera_role = "; ".join(words) or tr("Ready for any bloom")
+            camera_role = camera_role[:1].upper() + camera_role[1:]
+        else:
+            camera_role = tr("A \"Your Camera\" spot waits in the Webcam sprig")
+        self._device_rows["camera"][3].setText(camera_role)
+        mic = self.mic_pick.currentData()
+        self._device_rows["mic"][3].setText(tr("Your voice, in every bloom") if mic is not None
+                                            else tr("No voice: add a mic any time in Sound"))
+        self._device_rows["capture"][3].setText(
+            tr("Fills {blooms}, with its sound", blooms=", ".join(game)) if card and game
+            else tr("Your console, with its sound") if card else tr("Not used: the screen is shown instead"))
+        def drop(widget: QWidget | None) -> None:  # gone at once (deleteLater waits for the event loop)
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+
+        while self.bloom_tiles.count():
+            drop(self.bloom_tiles.takeAt(0).widget())  # (a stretch has no widget)
+        for bloom in blooms:
+            self.bloom_tiles.addWidget(BloomTile(bloom, shown[bloom], answers))
+        self.bloom_tiles.addStretch(1)
+        while self.setup_lines.count():
+            item = self.setup_lines.takeAt(0)
+            if item.layout() is not None:
+                while item.layout().count():
+                    drop(item.layout().takeAt(0).widget())
+        for icon_name, text in plan_details(answers):
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            mark = QLabel()
+            mark.setPixmap(icons.pixmap(icon_name, theme.LABEL, 16))
+            mark.setStyleSheet("background: transparent;")
+            row.addWidget(mark)
+            line = QLabel(text)
+            line.setWordWrap(True)
+            line.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+            row.addWidget(line, 1)
+            self.setup_lines.addLayout(row)
 
     def gear(self) -> GearPicks:
         if self.found is None:
             return GearPicks()
+        card_row = self._device_rows["capture"][0]
         return GearPicks(camera=self.camera_pick.currentData(),
-                         capture=self.capture_pick.currentData() if self.capture_pick is not None else None,
+                         capture=self.capture_pick.currentData() if not card_row.isHidden() else None,
                          mic=self.mic_pick.currentData())
 
     # Moving between steps -------------------------------------------------------------------------------
@@ -711,7 +928,7 @@ class GettingStartedDialog(QDialog):
     TITLES = {"questions": ("Let's get you growing",
                             "A few taps and SprigCast sets itself up for you. Change anything later."),
               "connect": ("Connect your places", "Sign in once and SprigCast fills in your stream keys."),
-              "gear": ("Your gear", "Pick what to use. SprigCast makes your blooms with it.")}
+              "gear": ("Equipment", "Pick what SprigCast builds your blooms around.")}
 
     def _steps(self) -> list[QWidget]:
         steps = [self.questions_page]
@@ -722,8 +939,8 @@ class GettingStartedDialog(QDialog):
     def _go_to(self, page: QWidget) -> None:
         if page is self.gear_page and self.found is None:
             self._fill_gear_page()
-        if page is self.gear_page and hasattr(self, "gear_plan"):  # the show may have changed since
-            self.gear_plan.setText(plan_summary(self._picked(self.content) or "other"))
+        if page is self.gear_page:  # the show may have changed since
+            self._refresh_setup()
         if page is self.connect_page:
             self._fill_connect_page()
         self.pages.setCurrentWidget(page)
@@ -864,8 +1081,13 @@ class GettingStartedDialog(QDialog):
 
     def _place_toggled(self, key: str, on: bool) -> None:
         """Picking a place only picks it: signing in waits for its Connect on the next step."""
-        account = self._account(key) if on else ""
-        self.places[key].set_note(account or ("Key next" if on else ""))
+        # (user 2026-12-04 "remove the small text below the platforms just have them selected") no note: picked
+        # shows by its colour and tick alone
+        self.places[key].set_note("")
+        # (user 2026-12-04 "the where do you go live selections, should actually mean something") a phone-shaped
+        # place (TikTok) gets its own portrait canvas: Landscape becomes Both, so the landscape places keep theirs
+        if on and SERVICES[key].canvas == "vertical" and self._picked(self.shapes) in (None, "horizontal"):
+            self.shapes["both"].setChecked(True)
         self._changed()
 
     def answers(self) -> Answers:

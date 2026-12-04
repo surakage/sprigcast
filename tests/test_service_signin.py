@@ -125,7 +125,8 @@ def test_get_started_signs_in_on_connect_only():
     d.places["youtube"].click()
     d.places["youtube"].click()  # off and on again: still signed in, no second sign-in
     assert asked == ["youtube"]
-    assert d.places["youtube"].note == "Sloth Bloom" and d.places["kick"].note == "Key next"
+    # (user 2026-12-04: no small text under the platforms; picked shows by colour and tick) the sign-in is kept
+    assert d._account("youtube") == "Sloth Bloom" and d.places["youtube"].note == d.places["kick"].note == ""
 
 
 def test_no_secret_ships_in_the_app():
