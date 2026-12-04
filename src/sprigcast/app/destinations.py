@@ -29,7 +29,7 @@ def what_goes(output: Output, collection: SceneCollection) -> str:
 def problem(output: Output, collection: SceneCollection, has_key: Callable[[str | None], bool]) -> str | None:
     """Why this destination can't go live, in a few words, or None when it's ready."""
     service = SERVICES.get(output.service or "custom", SERVICES["custom"])
-    if not (service.server or output.server):
+    if not (service.server or output.server or service.default_server):
         return "Needs a server URL"
     if not (has_key(output.key_ref) or (output.service == "twitch" and output.twitch_account)):
         return "Needs a stream key"
