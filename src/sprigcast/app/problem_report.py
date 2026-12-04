@@ -215,6 +215,8 @@ def contents(path: Path) -> list[tuple[str, str]]:
                 rows.append(("about.txt", "PC, GPU, settings"))
             elif name == "logs/crash.log":
                 rows.append(("crash.log", f"Last runs, {size}"))
+            elif name == "logs/crash dump.txt":
+                rows.append(("Crash dump", "Where it crashed (the dump itself stays on this PC)"))
             elif name.startswith("logs/sprigcast "):
                 rows.append(("Log", f"{name.removeprefix('logs/sprigcast ').removesuffix('.log')}, {size}"))
             elif name.startswith("logs/stream "):

@@ -56,7 +56,11 @@ class GardenSnapshot:
     ram_mb: float | None = None
     gpu: float | None = None
     disk_gb: float | None = None  # free space where recordings go
-    dropped: int = 0
+    dropped: int = 0  # frames the streams dropped and the recording is short of, so far
+    due: int = 0  # the frames they should have had, so far (0: nothing running)
+    word: str = "Smooth"  # the status word (app/health_word.py): how things are going over the last seconds
+    word_cause: str = ""
+    disk_hours: float | None = None  # hours of recording the free space holds at the recording's settings
     render_ms: float | None = None
     upload_kbps: int | None = None  # while live: what every place is sent, added up
     recording: str = ""  # "1:55:04" while recording
@@ -65,12 +69,62 @@ class GardenSnapshot:
     overload: str = ""  # "The encoder can't keep up with the stream." when it can't (output/encoder_load.py)
 
     def level(self) -> str:
+        """How things are going now. Not "a frame was ever dropped": one dropped frame an hour ago kept this at
+        "A few bumps" for the rest of the stream (user 2026-12-03: nothing told to streamers may mislead)."""
         levels = [r[2] for r in self.rows] + ["warning" for _label, ok, _tip in self.checks if ok is False]
-        if self.overload:
+        if self.overload or self.word == "Busy":
             levels.append("warning")
+        if self.word == "Struggling":
+            levels.append("bad")
         if "bad" in levels:
             return "bad"
-        return "warning" if "warning" in levels or self.dropped else "good"
+        return "warning" if "warning" in levels else "good"
+
+    def dropped_share(self) -> float:
+        return self.dropped / self.due if self.due else 0.0
+
+
+def share_text(share: float) -> str:
+    """0.0004 -> "<0.1%", 0.023 -> "2.3%"."""
+    return "0%" if share <= 0 else "<0.1%" if share < 0.001 else f"{share:.1%}"
+
+
+RECORD_SOME, RECORD_LOSS = 0.01, 0.05  # a recording short of this share of its frames: Busy, Trouble
+
+
+def recording_row(recording) -> tuple[str, str, str]:
+    """(level, word, detail) for the recording's row: by the share of its frames the file is short of (dropped
+    and left out), not "any frame dropped": 3 frames in an hour said Busy, and 264 left out said nothing."""
+    short = int(getattr(recording, "dropped", 0) or 0) + int(getattr(recording, "eased", 0) or 0)
+    try:
+        share = float(recording.short_share())
+    except Exception:  # noqa: BLE001 (an old session without it)
+        share = 0.0
+    detail = f"{short} dropped" + (f" ({share_text(share)})" if short else "")
+    if share >= RECORD_LOSS:
+        return "bad", "Trouble", detail
+    if share >= RECORD_SOME:
+        return "warning", "Busy", detail
+    return "good", "Good", detail
+
+
+LOW_DISK_GB = 10.0  # free space that is low when the recording's bitrate isn't known
+LOW_DISK_HOURS = 2.0  # free space that holds less recording than this is low
+
+
+def recording_hours(free_gb: float | None, kbps: float | None) -> float | None:
+    """Hours of recording `free_gb` holds at `kbps` (video and sound), or None when either isn't known."""
+    if free_gb is None or not kbps:
+        return None
+    return free_gb * 8e6 / kbps / 3600
+
+
+def disk_low(free_gb: float | None, hours: float | None) -> bool:
+    """Too little room to record: under LOW_DISK_HOURS at the recording's bitrate. 10 GB is 20 minutes at 70 Mbps
+    and 9 hours at 2.5 Mbps, so a fixed 10 GB said "room" or "no room" whatever the recording needed."""
+    if hours is not None:
+        return hours < LOW_DISK_HOURS
+    return free_gb is not None and free_gb < LOW_DISK_GB
 
 
 def _tile(label: str, parent: QWidget | None = None) -> tuple[QFrame, QLabel]:
@@ -129,7 +183,9 @@ CHIP_DOTS = {"ok": theme.ACCENT, "warn": theme.WARN, "quiet": theme.LABEL}
 class GardenCheckPage(QWidget):
     """The pop-up's page: a "now" view (tiles, stream health, checks) and the last streams' health."""
 
-    TILES = (("cpu", "CPU"), ("ram", "Memory"), ("gpu", "GPU"), ("disk", "Disk free"),
+    # Whose numbers each tile shows, named on it: "CPU" next to "GPU" read as the same kind of number, but one was
+    # SprigCast's and the other the whole graphics card's, games included.
+    TILES = (("cpu", "SprigCast CPU"), ("ram", "SprigCast memory"), ("gpu", "GPU, all apps"), ("disk", "Disk free"),
              ("dropped", "Frames dropped"), ("render", "Render time"), ("upload", "Upload"), ("recording", "Recording"))
 
     def __init__(self, snapshot: Callable[[], GardenSnapshot], records: list, open_logs: Callable[[], None] | None = None,
@@ -303,8 +359,10 @@ class GardenCheckPage(QWidget):
         put("ram", f"{s.ram_mb:.0f} MB" if s.ram_mb is not None else "–")
         put("gpu", f"{s.gpu:.0f}%" if s.gpu is not None else "–")
         put("disk", f"{s.disk_gb:.0f} GB" if s.disk_gb is not None else "–",
-            "warn" if s.disk_gb is not None and s.disk_gb < 10 else "bright")
-        put("dropped", f"{s.dropped}", "warn" if s.dropped else "bright")
+            "warn" if disk_low(s.disk_gb, s.disk_hours) else "bright")
+        share = s.dropped_share()
+        put("dropped", f"{s.dropped} ({share_text(share)})" if s.dropped else "0",
+            "warn" if share >= RECORD_SOME else "bright")
         put("render", f"{s.render_ms:.1f} ms" if s.render_ms is not None else "–")
         put("upload", f"{s.upload_kbps / 1000:.1f} Mbps" if s.upload_kbps else "Not live",
             "muted" if s.upload_kbps is None else "bright")

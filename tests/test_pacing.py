@@ -425,3 +425,40 @@ def test_only_the_window_thread_collects(monkeypatch):
     finally:
         if was:
             gc.enable()
+
+
+def test_a_long_freeze_gets_a_report_of_threads_and_where_the_window_was(monkeypatch):
+    """Mikedog151's 14 s freeze (build 39): only "SprigCast used 63.4 s of CPU in 19 s" was logged, not by whom."""
+    from sprigcast.core import pacing
+
+    class Cpu:
+        def busiest(self):
+            return 97.0, [("SprigCast writer", 180.0), ("MainThread", 95.0), ("sprigcast-render", 0.4)]
+
+    clock = [100.0]
+    monkeypatch.setitem(pacing._ui, "clock", lambda: clock[0])
+    monkeypatch.setattr(pacing, "memory_pressure", lambda: "; PC memory free 1,456 of 3,952 MB")
+    monkeypatch.setattr("sprigcast.tools.cpuwhere.CpuWatch", Cpu)
+    stacks = iter(["card.py:186 _refit <- modal.py:32 modal", "card.py:186 _refit <- modal.py:32 modal",
+                   "theme.py:40 polish <- card.py:186 _refit"])
+    monkeypatch.setattr(pacing, "thread_stacks", lambda: {7: "stack"})
+    monkeypatch.setattr(pacing, "_where", lambda stack, depth=12: next(stacks))
+    pacing.freeze_begins(99.0, "card.py:186 _refit <- modal.py:32 modal <- main_window.py:913 open_stream_details")
+    for step in (0.5, 1.2, 2.4, 3.6):  # looked at once a second, not at every check
+        clock[0] = 100.0 + step
+        pacing.freeze_look(clock[0], 7)
+    record = dict(pacing._freeze)
+    line = pacing.freeze_report(4200.0, record)
+    assert line.startswith("freeze report: the window didn't answer for 4.2 s; its thread was at card.py:186 _refit "
+                           "(3 of 4), theme.py:40 polish (1 of 4) (4 looks of the 4 due")
+    assert "SprigCast used 97% of the whole PC's CPU meanwhile" in line
+    assert "SprigCast writer 180, MainThread 95" in line and "sprigcast-render" not in line  # under 1% left out
+    assert line.endswith("; PC memory free 1,456 of 3,952 MB")
+    written = []
+    monkeypatch.setattr(pacing.threading, "Thread", lambda target, **kw: type("T", (), {"start": lambda self: target()})())
+    monkeypatch.setattr(pacing.log, "info", lambda text, *a: written.append(text))
+    pacing.freeze_ends(1500.0)  # short: no report, and the record is cleared
+    assert not written and not pacing._freeze
+    pacing._freeze.update(record)
+    pacing.freeze_ends(4200.0)
+    assert written and written[0].startswith("freeze report:")

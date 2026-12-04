@@ -61,8 +61,17 @@ class HealthRecord:
 
     def verdict(self) -> tuple[str, str]:
         """(level, one short line) for the top of the page."""
-        if self.reconnects or any(p.dropped_pct > 1 for p in self.places):
-            return "bad", "Rough: the connection struggled."
+        # What happened, not a guess at why: dropped frames are as often the encoder or the PC as the connection.
+        from sprigcast.core.lang import tr
+
+        if self.reconnects:
+            return "bad", (tr("Rough: a place lost its connection.") if self.reconnects == 1 else
+                           tr("Rough: places lost their connection {count} times.", count=self.reconnects))
+        lossy = [p for p in self.places if p.dropped_pct > 1]
+        if lossy:
+            worst = max(lossy, key=lambda p: p.dropped_pct)
+            return "bad", tr("Rough: {name} dropped {pct}% of its frames.", name=worst.name,
+                             pct=format(worst.dropped_pct, ".1f"))
         if self.dropped or self.hitches > max(3, self.seconds // 600) or any(p.steps_down for p in self.places):
             return "warning", "Mostly smooth, with a few bumps."
         return "good", "Smooth all the way."

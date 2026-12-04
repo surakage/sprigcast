@@ -592,7 +592,7 @@ class Transition(BaseModel):
     direction: Literal["left", "right", "up", "down"] = "left"  # slide, swipe and wipe: where it moves to
     softness: float = 0.15  # wipe, leaf and bloom: how soft the edge is, 0 sharp .. 1 very soft
     wipe_image: str = ""  # wipe: a black and white image, dark parts change first
-    easing: Literal["smooth", "ease_out", "ease_in", "linear", "spring"] = "smooth"  # move: how it speeds up and settles
+    easing: Literal["smooth", "ease_out", "ease_in", "linear", "spring"] = "smooth"  # how it speeds up and settles (all but cut, stinger)
     unmatched: Literal["fade", "scale", "slide"] = "fade"  # move: what only one bloom shows fades, scales or slides
     stinger: Stinger = Field(default_factory=Stinger)
 

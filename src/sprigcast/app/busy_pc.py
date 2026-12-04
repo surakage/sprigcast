@@ -200,8 +200,15 @@ WINDOWS_PARTS = {"audiodg", "dwm", "memory compression", "svchost", "backgroundt
                  "shellexperiencehost", "textinputhost", "wmiprvse", "system interrupts", "explorer"}
 
 
-def busy_message(apps: list[str], cpu: float | None, gpu: float | None) -> str:
+def busy_message(apps: list[str], cpu: float | None, gpu: float | None, own: float | None = None) -> str:
+    """`own`: SprigCast's share of the whole CPU with its helpers. When SprigCast itself is most of a busy CPU, that
+    is said, not "dropped frames come from other apps, not from SprigCast" (user 2026-12-03: nothing told to
+    streamers may mislead)."""
     apps = [a for a in apps if a in ADVICE or a.lower().removesuffix(".exe") not in WINDOWS_PARTS]
+    cpu_busy = cpu is not None and cpu >= BUSY_PCT
+    if cpu_busy and own is not None and own >= cpu / 2:
+        return (f"Your PC is busy (CPU {cpu:.0f}%), and SprigCast is {own:.0f}% of that. Optimize can pick "
+                "lighter settings for this PC.")
     parts = []
     if cpu is not None and cpu >= BUSY_PCT:
         parts.append(f"CPU {cpu:.0f}%")
@@ -217,14 +224,14 @@ def busy_message(apps: list[str], cpu: float | None, gpu: float | None) -> str:
             return (f"Your PC is busy ({load}). Turning Preview off (right-click a canvas) or using fewer canvases "
                     "gives it room.")
     if not apps:
-        return f"Your PC is busy ({load}). Dropped frames now are from the PC being busy, not from SprigCast."
+        return f"Your PC is busy ({load}) with other work, which can cost SprigCast frames."
     if apps[0] in ADVICE:  # Windows' own job (heavy_apps puts it first): what to do about that one
         advice = ADVICE[apps[0]]
         return f"Your PC is busy ({load}): {apps[0]} is using it. {advice[:1].upper()}{advice[1:]}."
     names = apps[0] if len(apps) == 1 else ", ".join(apps[:-1]) + " and " + apps[-1]
     verb = "is" if len(apps) == 1 else "are"
     return (f"Your PC is busy ({load}): {names} {verb} using it too. "
-            "Closing them helps; dropped frames now come from that, not from SprigCast.")
+            "Closing them helps if frames start dropping.")
 
 
 def spike_line(apps: list[tuple[str, float]], cpu: float | None) -> str:

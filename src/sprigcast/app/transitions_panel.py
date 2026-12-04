@@ -54,14 +54,13 @@ KINDS = [  # (kind, label, tooltip)
 TIMED = {"fade", "move", "slide", "swipe", "wipe", "leaf", "bloom"}
 MOVES = {"slide", "swipe", "wipe"}
 SOFT = {"wipe", "leaf", "bloom"}
+EASED = {"fade", "move", "slide", "swipe", "wipe", "leaf", "bloom"}  # Easing: how it speeds up and settles (not cut, stinger)
 ARROWS = [("left", "←"), ("right", "→"), ("up", "↑"), ("down", "↓")]
 VIDEO_FILTER = "Videos (*.webm *.mov *.mp4 *.mkv *.avi *.gif);;All files (*)"
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp)"
 MATTES = [("none", "No matte"), ("right", "Matte on the right"), ("below", "Matte below")]
 EASINGS = [("smooth", "Smooth"), ("ease_out", "Ease out"), ("ease_in", "Ease in"), ("linear", "Linear"),
            ("spring", "Spring")]
-# Besides Move, the kinds whose speed follows the Easing pick (render/engine.py EASED_KINDS: not cut or stinger)
-EASED = ("fade", "slide", "swipe", "wipe", "leaf", "bloom")
 UNMATCHED = [("fade", "Fade"), ("scale", "Scale"), ("slide", "Slide")]  # what only one bloom shows
 
 # The panel sits on a PANEL card (Live's side column, Build's left column, or its own window), so its
@@ -955,7 +954,7 @@ class TransitionsPanel(QWidget):
         self.way_row = arrows
         form.addRow(tt("Way"), arrows)
 
-        # Move: how it speeds up and settles, and what happens to what only one of the blooms shows.
+        # How it speeds up and settles (every timed transition but a stinger); Move: what only one bloom shows.
         self.easing = self._pick_pill(EASINGS, "How it speeds up and settles", self._set_easing)
         form.addRow(tt("Easing"), self.easing)
         self.unmatched = self._pick_pill(UNMATCHED, "What only one of the two blooms shows", self._set_unmatched)

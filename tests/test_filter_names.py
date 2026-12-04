@@ -357,5 +357,5 @@ def test_the_add_filter_tiles_icons_are_drawn_once_per_run(monkeypatch):
     monkeypatch.setattr(icons, "pixmap", lambda *a, **k: drawn.append(a) or real(*a, **k))
     first = icons.icon("prism", theme.ACCENT, 22, greyed=theme.MUTED)
     count = len(drawn)
-    assert count == 2 * len(icons.RATIOS)
+    assert count == 2 * len(icons._screen_ratios())  # one picture per attached screen's scale (and 100%)
     assert icons.icon("prism", theme.ACCENT, 22, greyed=theme.MUTED) is first and len(drawn) == count

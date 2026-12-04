@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -73,6 +74,7 @@ def _scanned_fonts() -> list[tuple[str, str]]:
         for path in sorted(folder.rglob("*")):
             if path.suffix.lower() not in FONT_FILES[:2]:
                 continue
+            time.sleep(0)  # read on a worker (warm): let the render thread in between files
             try:
                 family, style = ImageFont.truetype(str(path), 12).getname()
             except OSError:
@@ -99,6 +101,17 @@ def families() -> dict[str, dict[str, str]]:
         if "regular" not in styles:
             styles["regular"] = next(iter(styles.values()))
     return dict(sorted(found.items(), key=lambda kv: kv[0].lower()))
+
+
+def warm() -> None:
+    """Read the installed fonts on a worker now, so the Text pop-up's first open doesn't. On a Mac and Linux that's
+    opening every font file: 857 ms of the window on the user's Mac the first time the Text pop-up opened (build 38).
+    Windows reads its list from the registry, which is quick, so nothing is done there."""
+    if sys.platform == "win32" or families.cache_info().currsize:
+        return
+    import threading
+
+    threading.Thread(target=families, name="font list", daemon=True).start()
 
 
 def _same_file(a: str, b: str) -> bool:

@@ -46,7 +46,7 @@ float4 at(Texture2D t, float2 uv) {
 }
 
 float ease(float p) {
-    return p * p * (3.0 - 2.0 * p);
+    return p;  // already eased by the engine with the transition's own Easing (run.how.easing)
 }
 
 float leaf_level(float2 q, float angle) {

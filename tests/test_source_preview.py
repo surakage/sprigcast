@@ -221,3 +221,22 @@ def test_the_pop_up_never_previews_a_camera_another_app_makes_a_virtual_camera_f
     assert behind_a_virtual_camera(c, {"name": "EƖgato Virtual Camera"}) is None
     assert behind_a_virtual_camera(c, {"name": "Logitech C920"}) is None
     assert behind_a_virtual_camera(SceneCollection(canvases=[]), {"name": "Elgato Facecam MK.2"}) is None
+
+
+def test_a_screen_a_leaf_already_captures_is_shown_from_that_leaf():
+    """No second capture of the same screen or window: on the Mac each pop-up started a screen helper (10 in one
+    run, build 36) and on Wayland a second capture asks the share question again (Dew row 185)."""
+    from sprigcast.app.source_preview import DRAFT_ID, DraftGrab
+
+    screen = SourceConfig(id="screen", kind="display_capture", name="Screen", settings={"monitor": 1, "cursor": True})
+    window = FakeWindow([screen])
+    grab = DraftGrab(window, "display_capture", "screen")  # editing it
+    grab.show({"monitor": 1, "cursor": True})
+    assert grab.target == "screen" and _settings_sent(window, DRAFT_ID) is None
+    grab.show({"monitor": 2, "cursor": True})  # another screen picked: that one is previewed on its own
+    assert grab.target == DRAFT_ID and _settings_sent(window, DRAFT_ID)["monitor"] == 2
+    grab.stop()
+
+    grab = DraftGrab(window, "display_capture")  # adding one more of the screen already captured
+    grab.show({"monitor": 1, "cursor": True})
+    assert grab.target == "screen" and _settings_sent(window, DRAFT_ID) is None

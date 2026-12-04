@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from sprigcast.control import native
 from sprigcast.control.native import EVENT_GROUPS, ApiError, NativeApi, NativeSession
 from test_control_api import FakeHost, _collection
 
@@ -14,7 +15,9 @@ PLUGIN_ACTIONS = {"deaths.add", "deaths.remove", "deaths.reset", "deaths.show", 
                   "timer.toggle", "timer.reset", "timer.add", "timer.get",  # Stream timer plugin
                   "replay.play",  # Instant replay plugin
                   "freeze.start", "freeze.stop", "freeze.toggle",  # Freeze plugin
-                  "pngtuber.expression", "pngtuber.expressions", "pngtuber.next", "pngtuber.reset"}  # PNGtuber
+                  "pngtuber.expression", "pngtuber.expressions", "pngtuber.next", "pngtuber.reset",  # PNGtuber
+                  "countdown.toggle", "countdown.start", "countdown.pause", "countdown.reset", "countdown.add",
+                  "countdown.get"}  # Countdown plugin
 
 
 def _api(wrapped=False):
@@ -41,7 +44,9 @@ def test_every_action_the_plugin_sends_exists():
     code = "".join(p.read_text(encoding="utf-8") for p in DECK.glob("*.js"))
     events = set(re.findall(r'event === "([a-z]+\.[a-zA-Z]+)"', code))
     files = {"api.json"}  # file names in the code, not actions
-    sent = set(re.findall(r'"([a-z]+\.[a-zA-Z]+)"', code)) - events - files
+    features = set(re.findall(r'\.has\("([a-z]+\.[a-zA-Z0-9]+)"\)', code))  # app.info features, not actions
+    assert features <= set(native.FEATURES), sorted(features - set(native.FEATURES))
+    sent = set(re.findall(r'"([a-z]+\.[a-zA-Z]+)"', code)) - events - files - features
     assert len(sent) > 30 and sent <= known, sorted(sent - known)
 
 
@@ -190,3 +195,73 @@ def test_show_or_hide_lists_and_changes_leaves_inside_sprigs():
     assert _ok(api, "item.status", sprig="Frame", item="Cam", shape="vertical") == {"visible": False}
     # Frame has one layout for both canvases here, so the vertical pick changed it everywhere.
     assert _ok(api, "item.toggle", sprig="Frame", item="Cam") == {"visible": True}
+
+
+def test_a_monitor_key_sets_who_hears_a_sound_and_lights_up():
+    """sound.monitor off / on / only (V1: Monitor Off / On / Only); sounds.list and sound.changed say it."""
+    api, host = _api()
+    api.changes()  # the first look
+    assert next(s for s in _ok(api, "sounds.list")["sounds"] if s["name"] == "Mic")["monitor"] == "off"
+    assert _ok(api, "sound.monitor", sound="Mic", mode="only")["monitor"] == "only"
+    assert host.collection.source("mic").settings["monitor"] == "only"
+    changed = [data for name, data in api.changes() if name == "sound.changed"]
+    assert changed and changed[0]["name"] == "Mic" and changed[0]["monitor"] == "only"
+    assert _ok(api, "sound.monitor", sound="Mic", mode="on")["monitor"] == "on"
+    assert host.collection.source("mic").settings["monitor"] is True  # as SprigCast's own Sound card keeps it
+    assert _ok(api, "sound.monitor", sound="Mic", mode="off")["monitor"] == "off"
+    with pytest.raises(ApiError) as refused:
+        api.run("sound.monitor", {"sound": "Mic", "mode": "loud"})
+    assert refused.value.code == "bad_request"
+    with pytest.raises(ApiError) as refused:
+        api.run("sound.monitor", {"sound": "Desktop audio", "mode": "on"})  # it plays on your speakers already
+    assert refused.value.code == "not_allowed"
+    assert _ok(api, "sound.monitor", sound="Desktop audio", mode="off")["monitor"] == "off"
+
+
+def test_an_optimize_key_opens_it_without_waiting_for_it():
+    api, host = _api()
+    with pytest.raises(ApiError):
+        api.run("app.optimize", {})  # a SprigCast without it
+    opened = []
+    host.open_optimize = lambda: opened.append(1)
+    assert _ok(api, "app.optimize") == {"opened": True} and opened == [1]
+    host.open_optimize = lambda: "Stop streaming, recording and clips first."
+    assert _ok(api, "app.optimize") == {"opened": False, "note": "Stop streaming, recording and clips first."}
+    from sprigcast.control.native import event_group
+    from sprigcast.control.spec import EVENTS
+
+    assert event_group("optimize.finished") == "output" and "optimize.finished" in EVENTS
+
+
+def test_an_update_key_answers_later_off_the_window_thread():
+    from concurrent.futures import Future
+
+    from sprigcast.control.native import Later
+
+    api, host = _api()
+    with pytest.raises(ApiError):
+        api.run("app.checkUpdates", {})
+    host.check_updates_later = lambda: Later(lambda: "1.0", lambda f: {"available": True, "version": f.result(),
+                                                                       "current": "Beta 0.5"})
+    with pytest.raises(ApiError) as refused:
+        api.run("app.checkUpdates", {})  # as a step: it can't wait for the network there
+    assert refused.value.code == "not_allowed"
+    api.later_ok = True
+    later = api.run("app.checkUpdates", {})
+    assert isinstance(later, Later)
+    done = Future()
+    done.set_result(later.job())
+    assert later.then(done) == {"available": True, "version": "1.0", "current": "Beta 0.5"}
+
+
+def test_a_ducking_key_reads_and_hears_ducking():
+    api, host = _api()
+    api.changes()  # the first look
+    assert _ok(api, "sounds.list")["ducking"] is False
+    assert _ok(api, "sound.micFirst", on=True) == {"on": True}
+    assert _ok(api, "sounds.list")["ducking"] is True
+    assert ("sound.ducking", {"on": True}) in api.changes()
+    assert not [e for e in api.changes() if e[0] == "sound.ducking"]  # said once
+    from sprigcast.control.native import event_group
+
+    assert event_group("sound.ducking") == "sound"

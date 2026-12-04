@@ -707,8 +707,8 @@ class MainWindow(QMainWindow):
         self.meter = ResourceMeter(gpu=not os.environ.get("SPRIGCAST_NO_GPU_METER"))
         self._warned_ram = False
         self.meter_label = QLabel("")
-        self._meter_tip = ("What SprigCast uses right now: its share of the whole CPU, its memory, "
-                           "and how busy the graphics card is (all apps)")
+        self._meter_tip = ("What SprigCast uses right now, its helpers included: its share of the whole CPU, its "
+                           "memory, and how busy the graphics card is (all apps)")
         self.meter_label.setToolTip(tr(self._meter_tip))
         self.stats_strip = StatsStrip(self.status, self.meter_label, self.stats_panel)
         self.stats_strip.on_open = self._refresh_stats_panel
@@ -3984,6 +3984,9 @@ class MainWindow(QMainWindow):
             self._warn_note(warning, 12000)
         self._warned_ram = bool(warning)
         self._check_busy_pc()
+        from sprigcast.core import pacing
+
+        pacing.hold_working_set(self.streaming is not None or self.recording is not None)  # low-memory PCs only
 
     def _undrawn_share(self) -> float:
         """The share of the stream's frames the engine left undrawn since the last look (0 to 1)."""
@@ -4074,8 +4077,10 @@ class MainWindow(QMainWindow):
 
                 log.info("graphics load by card: %s", gpu_usage.cards_line() or "unknown")
 
+            own = (getattr(self, "last_resources", None) or {}).get("cpu")  # SprigCast and its helpers
+
             def look() -> None:
-                self._busy_note = busy_pc.busy_message(busy_pc.heavy_apps(), cpu, gpu)
+                self._busy_note = busy_pc.busy_message(busy_pc.heavy_apps(), cpu, gpu, own)
 
             from sprigcast.core import workers
 
@@ -6226,11 +6231,23 @@ class MainWindow(QMainWindow):
                              detail="Its window may be behind SprigCast", kind="warn", ms=20000)
         self._share_asked = asking
 
+    def _start_size_of(self, source_id: str, size):
+        """The size a new source is placed by. A picture is placed by its file's own size, read from the file:
+        until one is picked the engine reports the 64 px missing-picture pattern, and fitting that into the
+        start box scaled a 4K picture picked later 11x too big (Ubuntu sim, Dew row 186: X 20000, W 4000)."""
+        config = next((c for c in self.collection.sources if c.id == source_id), None)
+        if config is None or config.kind != "image":
+            return size
+        from sprigcast.sources.image import image_size, resolve
+
+        path = str(config.settings.get("path", "") or "").strip()
+        return image_size(resolve(path)) if path else None  # no picture yet (or unreadable): wait for one
+
     def _place_new_sources(self, sizes: dict) -> None:
         """New sources whose size just became known: fitted into START_BOX (scaled with the canvas, kept
         inside it, or inside the part of the canvas a small sprig covers), centred. Text keeps its own size."""
         for source_id, scene_id in list(self._start_sizes.items()):
-            size = sizes.get(source_id)
+            size = self._start_size_of(source_id, sizes.get(source_id))
             if not size or not size[0] or not size[1]:
                 continue
             del self._start_sizes[source_id]
@@ -7451,6 +7468,10 @@ class MainWindow(QMainWindow):
             if config.kind == "image" and not changes.get("path"):
                 return False
             config.settings = {**config.settings, **changes}
+            scene = self._scene()
+            if (config.kind == "image" and not str(before.get("path", "") or "").strip() and scene is not None
+                    and any(i.source == config.id for i in scene.items)):
+                self._start_sizes[config.id] = scene.id  # its first picture: placed by that picture's size
         elif config.kind == "display_capture":
             changes = self._display_dialog(config.settings)
             if changes is None:
@@ -9811,27 +9832,64 @@ class MainWindow(QMainWindow):
         return {"draw_ms": getattr(stats, "render_ms", None), "fps": getattr(stats, "fps", None),
                 "target": drawing_fps(self.collection.canvases), "gpu": getattr(self.meter, "gpu_pct", None)}
 
+    def _output_second(self) -> dict:
+        """What the stream and recording lost since the last second (for the status word, app/health_word.py)."""
+        out: dict = {}
+        before = getattr(self, "_out_before", {})
+        now: dict = {}
+        session = self.streaming
+        if session is not None:
+            streamers = list({id(st): st for _, st in session.streamers}.values())
+            now["sent"] = max((int(getattr(st, "frames", 0) or 0) for st in streamers), default=0)
+            now["dropped"] = max((int(getattr(st, "dropped", 0) or 0) for st in streamers), default=0)
+            out.update(live=True,
+                       stream_frames=max(0, now["sent"] - before.get("sent", now["sent"])),
+                       stream_dropped=max(0, now["dropped"] - before.get("dropped", now["dropped"])),
+                       reconnecting=any(not getattr(st, "connected", True)
+                                        and not getattr(st, "delay_left", lambda: 0.0)() for st in streamers))
+        rec = self.recording
+        if rec is not None and not getattr(rec, "paused", False):
+            # Every file counts: two canvases recording hold twice the frames, and a frame the PC didn't draw is
+            # missing from each of them.
+            rates = [getattr(enc, "fps", 30) for _, enc in getattr(rec, "recorders", [])] or [30]
+            now["rec_s"] = float(getattr(rec, "elapsed", 0.0))
+            now["lost"] = (sum(int(getattr(rec, name, 0) or 0) for name in ("eased", "dropped"))
+                           + int(getattr(rec, "missed", 0) or 0) * len(rates))
+            out.update(recording=True,
+                       record_due=max(0.0, now["rec_s"] - before.get("rec_s", now["rec_s"])) * sum(rates),
+                       record_lost=max(0, now["lost"] - before.get("lost", now["lost"])))
+        self._out_before = now
+        return out
+
     def _show_render_health(self, event) -> None:
         """One plain word (Smooth / Busy / Struggling) that colors the status pill and is in its tooltip; the numbers are
         in the stats card (Ctrl+Shift+S)."""
         health = getattr(self, "_health", None)
         if health is not None:
             health.render(event)
+        from sprigcast.app.health_word import HealthJudge, Second
         from sprigcast.core.scene import drawing_fps
 
         target = drawing_fps(self.collection.canvases)
         late = max(0, event.dropped_ticks - getattr(self, "_late_before", 0))  # the engine counts them up
         self._late_before = event.dropped_ticks
         budget = 1000 / target
-        if event.fps < target * 0.85 or late > target * 0.05:
-            word, colour = "Struggling", theme.BAD
-        elif event.fps < target * 0.95 or late > 1 or event.render_ms > budget * 0.6:  # one hitch isn't "busy"
-            word, colour = "Busy", theme.WARN
-        else:
-            word, colour = "Smooth", theme.ACCENT
+        judge = getattr(self, "_judge", None)
+        if judge is None:
+            judge = self._judge = HealthJudge()
+        try:
+            output = self._output_second()
+        except Exception:  # noqa: BLE001 (the word goes on from the drawing alone)
+            output = {}
+        word, cause = judge.feed(Second(fps=float(event.fps), target=float(target), late=late,
+                                        render_ms=float(event.render_ms), **output))
+        if word != getattr(self, "_render_word", "Smooth"):
+            log.info("status word: %s%s", word, f" ({cause})" if cause else "")
+        colour = {"Struggling": theme.BAD, "Busy": theme.WARN}.get(word, theme.ACCENT)
         self._render_word = word
         self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
-        self.stats_strip.setToolTip(tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
+        why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
+        self.stats_strip.setToolTip(why + tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
 
     # Command palette -------------------------------------------------------------
 
@@ -10057,8 +10115,10 @@ class MainWindow(QMainWindow):
                  "applied" if accepted and wizard.chosen else "closed without changes", height, fps_q,
                  ", ".join(f"{cv.id} {cv.width}x{cv.height}" for cv in self.collection.canvases if cv.enabled),
                  len(wizard.chosen) if accepted else 0)
+        self.last_optimize = {"applied": False, "changes": [], "restart": False}  # what optimize.finished says
         if not accepted or not wizard.chosen:
             return False
+        self.last_optimize["changes"] = [str(change.label) for change in wizard.chosen]
         fps = wizard.plan.apply(wizard.chosen)
         for change in wizard.chosen:
             log.info("optimize: applied %s (was %s)", change.label, change.now)
@@ -10072,6 +10132,7 @@ class MainWindow(QMainWindow):
         self.collection.save(self.scenes_path)
         self._keep_path_file()  # the path's own file too, at once
         self._after_settings()
+        self.last_optimize.update(applied=True, restart=bool(waits))
         self.statusBar().showMessage(
             "Optimized for this PC." + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
         return True
@@ -10091,8 +10152,23 @@ class MainWindow(QMainWindow):
         return self._open_garden_check("health")
 
     def _dropped_now(self) -> int:
-        dropped = sum(int(getattr(st, "dropped", 0)) for _, st in self.streaming.streamers) if self.streaming else 0
-        return dropped + (int(self.recording.dropped) if self.recording is not None else 0)
+        return self._dropped_share()[0]
+
+    def _dropped_share(self) -> tuple[int, int]:
+        """(frames lost, frames due) so far by the streams and the recording: what viewers and the file are short
+        of. A stream's are the frames it dropped; a recording's are dropped and left out (`eased`), so a file short
+        of 264 more frames than "dropped" said is counted whole (sim PC, 2026-11-28)."""
+        lost = due = 0
+        if self.streaming is not None:
+            for st in {id(st): st for _, st in self.streaming.streamers}.values():
+                dropped = int(getattr(st, "dropped", 0) or 0)
+                lost += dropped
+                due += int(getattr(st, "frames", 0) or 0) + dropped
+        rec = self.recording
+        if rec is not None:
+            lost += int(getattr(rec, "dropped", 0) or 0) + int(getattr(rec, "eased", 0) or 0)
+            due += int(sum(max(1.0, rec.elapsed * getattr(enc, "fps", 30)) for _, enc in getattr(rec, "recorders", [])))
+        return lost, max(due, lost)
 
     def _refresh_garden(self, ram_high: bool = False) -> None:
         """The header's Garden check pill: CPU, memory and dropped frames, coloured by how things are going."""
@@ -10102,10 +10178,13 @@ class MainWindow(QMainWindow):
         if sample:
             parts += [tr("CPU {value}%", value=format(sample["cpu"], ".1f")), f"{sample['ram_mb']:.0f} MB"]
         parts.append(tr("{dropped} dropped", dropped=dropped))
+        # The colour is how things are going now (the status word, judged over the last seconds by what viewers
+        # get, app/health_word.py), not whether a frame was ever dropped: one dropped frame an hour ago kept the
+        # pill amber for the rest of the stream (user 2026-12-03: nothing told to streamers may mislead).
         word = getattr(self, "_render_word", "Smooth")
         rec_warning = getattr(self, "_rec_warning", "") if self.recording is not None else ""
         level = ("bad" if ram_high or word == "Struggling" else
-                 "warning" if dropped or word == "Busy" or rec_warning or self._overload_text() else "good")
+                 "warning" if word == "Busy" or rec_warning or self._overload_text() else "good")
         self.live_side.garden.setToolTip(tr("Garden check: how SprigCast and your streams are doing. Click for everything.")
                                          + " " + tr("Drawing: {word}.", word=tr(word))
                                          + (tr(" Recording: {warning}", warning=tr(rec_warning)) if rec_warning else "")
@@ -10171,16 +10250,19 @@ class MainWindow(QMainWindow):
         import re
 
         from sprigcast.app.destinations import live_line, problem
-        from sprigcast.app.garden_check import GardenSnapshot
+        from sprigcast.app.garden_check import GardenSnapshot, recording_hours, recording_row, share_text
         from sprigcast.output.keys import probably_has_key
 
         sample = getattr(self, "last_resources", None) or {}
+        lost, due = self._dropped_share()
         snap = GardenSnapshot(cpu=sample.get("cpu"), ram_mb=sample.get("ram_mb"), gpu=sample.get("gpu"),
-                              dropped=self._dropped_now())
+                              dropped=lost, due=due, word=getattr(self, "_render_word", "Smooth"),
+                              word_cause=getattr(self, "_judge", None) and self._judge.cause or "")
         stats = getattr(self, "_last_stats", None)
         if stats is not None:
             snap.render_ms = stats.render_ms
         snap.disk_gb = self._disk_free_gb(self._recordings_folder())
+        snap.disk_hours = recording_hours(snap.disk_gb, self._recording_kbps())
         if self.streaming is not None:
             sending = 0
             for _, st in self.streaming.streamers:
@@ -10188,7 +10270,10 @@ class MainWindow(QMainWindow):
                 kbps = re.match(r"(\d+) kbps", text)
                 sending += int(kbps.group(1)) if kbps else 0
                 canvas = str(getattr(st, "canvas_id", "") or getattr(st, "canvas", "") or "").capitalize()
-                detail = "  ·  ".join(filter(None, [canvas, text.split(" · ")[0], f"{int(getattr(st, 'dropped', 0))} dropped"]))
+                lost = int(getattr(st, "dropped", 0) or 0)
+                share = lost / max(1, lost + int(getattr(st, "frames", 0) or 0))
+                dropped = f"{lost} dropped" + (f" ({share_text(share)})" if lost else "")
+                detail = "  ·  ".join(filter(None, [canvas, text.split(" · ")[0], dropped]))
                 snap.rows.append((st.name, detail, level, {"good": "Good", "warning": "Slow", "bad": "Trouble"}
                                   .get(level, "Waiting")))
             snap.upload_kbps = sending
@@ -10202,9 +10287,8 @@ class MainWindow(QMainWindow):
             seconds = int(self.recording.elapsed)
             snap.recording = f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
             codec = codec_short(self.recording.recorders[0][1].codec) if self.recording.recorders else ""
-            dropped = int(self.recording.dropped)
-            snap.rows.append(("Recording", "  ·  ".join(filter(None, [codec, f"{dropped} dropped"])),
-                              "warning" if dropped else "good", "Busy" if dropped else "Good"))
+            level, word, detail = recording_row(self.recording)
+            snap.rows.append(("Recording", "  ·  ".join(filter(None, [codec, detail])), level, word))
         snap.checks = self._garden_checks(snap)
         snap.overload = self._overload_text()
         return snap
@@ -10380,8 +10464,13 @@ class MainWindow(QMainWindow):
             checks.append(("Upload has room", backlog < 1.0, "Everything is going out on time" if backlog < 1.0
                            else f"{backlog:.1f} s waiting to upload: your connection is behind"))
         if snap.disk_gb is not None:
-            ok = snap.disk_gb >= 10
-            checks.append(("Disk has room", ok, f"{snap.disk_gb:.0f} GB free for recordings"))
+            from sprigcast.app.garden_check import disk_low
+
+            ok = not disk_low(snap.disk_gb, snap.disk_hours)
+            hours = (f": about {snap.disk_hours:.0f} hours of recording at your settings" if snap.disk_hours and
+                     snap.disk_hours >= 2 else f": about {snap.disk_hours * 60:.0f} minutes of recording at your "
+                     "settings" if snap.disk_hours is not None else "")
+            checks.append(("Disk has room", ok, f"{snap.disk_gb:.0f} GB free for recordings{hours}"))
         from sprigcast.app.destinations import room_line
 
         room = room_line((getattr(self, "last_resources", None) or {}).get("encoder"), self._encode_sessions())
@@ -10397,9 +10486,22 @@ class MainWindow(QMainWindow):
         tip = (f"Recording and streaming use {codec}" if gpu and streams_here(picked)
                else f"Recordings use {codec}; streams use x264 on the CPU, as Apple's encoder on an Intel Mac "
                     "can't hold a steady bitrate" if gpu
-               else "No graphics-card encoder: the CPU does the encoding (slower)")
-        checks.append(("GPU encoder", gpu, tip))
+               else "No graphics-card encoder: the CPU does the encoding. That's fine while the encoder keeps up "
+                    "(Garden check says when it doesn't)")
+        # No graphics-card encoder is how this PC is, not something going wrong: quiet, not a warning that kept
+        # Garden check at "A few bumps" for good on PCs without one. An encoder that can't keep up is said above.
+        checks.append(("GPU encoder", True if gpu else None, tip))
         return checks
+
+    def _recording_kbps(self) -> int | None:
+        """What a recording writes a second, video and sound for every canvas it records, or None when it records
+        at a quality rather than a bitrate (its size can't be told ahead)."""
+        rec = self.collection.recording
+        if rec.encoder.rate_control == "cqp":
+            return None
+        canvases = [cv for cv in self.collection.canvases if cv.enabled and cv.id in rec.canvases] or [None]
+        tracks = max(1, len(rec.audio_tracks))
+        return len(canvases) * (rec.bitrate_kbps + rec.encoder.audio_kbps * tracks)
 
     def _encode_sessions(self) -> int:
         """Video encodes running now: one per canvas for recording and clips, one per shared stream group,
@@ -10804,17 +10906,23 @@ class MainWindow(QMainWindow):
     def _checkup(self) -> doctor.Checkup:
         """What the stream doctor looks at, gathered now."""
         stats = self._last_stats
+        judge = getattr(self, "_judge", None)
+        # Over the status word's last seconds, not one second's: a bloom switch's second isn't how the PC draws.
+        drawing = judge.drawing() if judge is not None else None
+        if drawing is None and stats is not None:
+            drawing = (stats.fps, stats.render_ms)
         return doctor.Checkup(
             collection=self.collection,
             has_key=self._has_key,
             codec=pick_codec(),
-            render_fps=stats.fps if stats else None,
-            render_ms=stats.render_ms if stats else None,
+            render_fps=drawing[0] if drawing else None,
+            render_ms=drawing[1] if drawing else None,
             gpu_pct=doctor.gpu_load(),
             loudest=self.peak_watch.loudest(),
             statuses=dict(self.source_statuses),
             last_streams=doctor.load_last_streams(QSettings()),
             free_gb=doctor.free_space_gb(self._recordings_folder()),
+            recording_kbps=self._recording_kbps(),
             recording_planned=bool(self.collection.recording.canvases),
             upload_kbps=doctor.usable_upload(QSettings()),
             unreachable=[] if self.streaming is not None else list(getattr(self, "_unreachable_lines", [])),

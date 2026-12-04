@@ -152,3 +152,25 @@ def test_a_new_filter_never_gets_an_id_one_had_before():
     third = api.run("filter.add", {"sprig": "Frame", "kind": "sharpen"})["id"]
     ids = [first, second, third, *(f.id for s in col.sources for f in s.filters)]
     assert first != second and len(set(ids)) == 4 and all(i.startswith("filter-") for i in ids)  # the twin's own too
+
+
+def test_a_filter_key_can_pick_a_canvas():
+    """filter.set / filter.toggle / filters.list take shape: a sprig's placements on that canvas (Stream Deck
+    Filter key, 2026-12-03). A source's filters are one list everywhere, so shape can't pick one for it."""
+    col, api = _api()
+    h, v = col.source("frame-h"), col.source("frame-v")
+    api.run("filters.share", {"sprig": "Frame", "on": False})
+    api.run("filter.add", {"sprig": "Frame", "kind": "sharpen"})  # both placements get one of their own
+    api.run("filter.set", {"sprig": "Frame", "shape": "vertical", "filter": "sharpen", "on": False})
+    assert h.filters[0].enabled and not v.filters[0].enabled
+    api.run("filter.toggle", {"sprig": "Frame", "shape": "horizontal", "filter": "sharpen"})
+    assert not h.filters[0].enabled and not v.filters[0].enabled
+    assert api.run("filters.list", {"sprig": "Frame", "shape": "vertical"})["filters"][0]["on"] is False
+    api.run("filter.toggle", {"sprig": "Frame", "shape": "both", "filter": "sharpen"})  # both (the default): every one
+    assert h.filters[0].enabled and v.filters[0].enabled
+    with pytest.raises(ApiError) as refused:
+        api.run("filter.toggle", {"source": "Cam", "shape": "vertical", "filter": "sharpen"})
+    assert refused.value.code == "not_allowed" and refused.value.extra["field"] == "shape"
+    with pytest.raises(ApiError) as refused:
+        api.run("filters.list", {"sprig": "Frame", "shape": "sideways"})
+    assert refused.value.code == "bad_request"

@@ -100,6 +100,7 @@ class Checkup:
     statuses: dict[str, str] = field(default_factory=dict)  # source id -> engine status line
     last_streams: dict[str, LastStream] = field(default_factory=dict)  # output id -> previous stream
     free_gb: float | None = None  # in the recordings folder
+    recording_kbps: int | None = None  # what a recording writes a second at its settings (None: unknown)
     recording_planned: bool = False
     upload_kbps: int | None = None  # what the upload carries (Optimize's test, or what a clean stream carried)
     # source id -> (the size its device delivers, the size the source uses); filled for cameras and capture cards
@@ -146,10 +147,22 @@ def examine(c: Checkup) -> list[Finding]:
     found += _slow_drawing(c)
     found += _slow_sources(c)
     found += [Finding("warning", tr("Places"), tr(line)) for line in c.unreachable]
-    if c.recording_planned and c.free_gb is not None and c.free_gb < LOW_DISK_GB:
-        found.append(Finding("warning", tr("Disk"), tr("Only {free_gb} GB free for recordings: clear some space or pick another folder in Settings → Recording.", free_gb=format(c.free_gb, '.1f'))))
+    from sprigcast.app.garden_check import disk_low, recording_hours
+
+    # By how long a recording fits at its settings: a fixed 10 GB is 20 minutes at 70 Mbps and 9 hours at 2.5.
+    hours = recording_hours(c.free_gb, c.recording_kbps)
+    if c.recording_planned and disk_low(c.free_gb, hours):
+        if hours is not None:
+            found.append(Finding("warning", tr("Disk"), tr("{free_gb} GB free holds about {minutes} minutes of recording at your settings: clear some space or pick another folder in Settings → Recording.", free_gb=format(c.free_gb, '.1f'), minutes=format(hours * 60, '.0f'))))
+        else:
+            found.append(Finding("warning", tr("Disk"), tr("Only {free_gb} GB free for recordings: clear some space or pick another folder in Settings → Recording.", free_gb=format(c.free_gb, '.1f'))))
     if not any(f.level in ("bad", "warning") for f in found):
-        found.insert(0, Finding("good", tr("All"), tr("Everything checks out: keys, upload, GPU, audio and sources look good.")))
+        # Only what was looked at: with no stream measured yet, the upload wasn't checked.
+        if c.last_streams or c.upload_kbps:
+            line = tr("Everything checks out: keys, upload, GPU, audio and sources look good.")
+        else:
+            line = tr("Everything checks out: keys, GPU, audio and sources look good.")
+        found.insert(0, Finding("good", tr("All"), line))
     return sorted(found, key=lambda f: LEVELS[f.level])
 
 
@@ -278,15 +291,17 @@ def _all_places(c: Checkup) -> list[Finding]:
 def _encoder(c: Checkup) -> list[Finding]:
     found = []
     if c.codec == "libx264":
-        found.append(Finding("warning", tr("Encoder"), tr("No graphics-card encoder is working, so your CPU encodes: "
-                                                   "update the graphics driver and restart SprigCast.")))
+        # Info, not a warning: many PCs have no graphics-card encoder at all, and a CPU that keeps up is fine (the
+        # encoder watch says when it doesn't). "Update the driver" told those PCs to fix what isn't broken.
+        found.append(Finding("info", tr("Encoder"), tr("Your CPU does the encoding, as no graphics-card encoder is "
+                                                "working: if your graphics card has one, updating its driver may bring it back.")))
     target = max((cv.fps for cv in c.collection.canvases if cv.enabled), default=60)
     if c.render_fps is not None and c.render_fps < 0.9 * target:
         found.append(Finding("bad", tr("GPU"), tr("The preview runs at {render_fps} of {target} fps: close games or heavy apps, or lower the canvas frame rate.", render_fps=format(c.render_fps, '.0f'), target=target)))
     elif c.render_ms is not None and c.render_ms > 0.7 * 1000 / target:
         found.append(Finding("warning", tr("GPU"), tr("Drawing a frame takes {render_ms} of {value} ms: there is little room left, so hide sources you don't need.", render_ms=format(c.render_ms, '.1f'), value=format(1000 / target, '.1f'))))
     if c.gpu_pct is not None and c.gpu_pct > 90:
-        found.append(Finding("warning", tr("GPU"), tr("Your graphics card is {gpu_pct}% busy: a game or browser may slow the stream down.", gpu_pct=format(c.gpu_pct, '.0f'))))
+        found.append(Finding("warning", tr("GPU"), tr("Your graphics card is {gpu_pct}% busy, SprigCast included: a game or browser may slow the stream down.", gpu_pct=format(c.gpu_pct, '.0f'))))
     return found
 
 

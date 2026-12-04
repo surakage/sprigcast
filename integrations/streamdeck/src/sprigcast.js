@@ -43,10 +43,12 @@ export function readInfo(path) {
 
 function freshState() {
 	return {
-		onAir: {}, sounds: {}, volumes: {}, items: {}, media: {}, filters: {}, sprigs: {},
+		onAir: {}, sounds: {}, volumes: {}, monitors: {}, items: {}, media: {}, filters: {}, sprigs: {},
 		places: {}, // place id -> "connecting", "live" or "reconnecting" while it's sent to (none: stopped)
 		stream: false, record: false, recordPaused: false, clips: false, camera: false,
-		garden: null, path: null, transition: null, deaths: null, timer: null,
+		garden: null, path: null, transition: null, deaths: null, timer: null, countdown: null,
+		ducking: null, // true or false once SprigCast says (sound.ducking); null: an older SprigCast that doesn't
+		features: [], // app.info's features: keys that need a newer SprigCast say so instead of failing
 	};
 }
 
@@ -65,6 +67,14 @@ export function timerText(timer, now = Date.now()) {
 	const gone = Math.max(0, (now - timer.at) / 1000);
 	if (timer.mode === "countdown") return clockText(Math.ceil(timer.seconds - gone - 1e-6));
 	return clockText(timer.seconds + gone);
+}
+
+/** A Countdown key's time: counted down from SprigCast's last word while it runs. */
+export function countdownText(countdown, now = Date.now()) {
+	if (!countdown) return "";
+	if (countdown.done && countdown.text) return countdown.text;
+	if (!countdown.running) return clockText(countdown.seconds);
+	return clockText(Math.ceil(countdown.seconds - Math.max(0, (now - countdown.at) / 1000) - 1e-6));
 }
 
 /** Seconds a +time key adds (60 unless set; below 0 takes time off). */
@@ -309,7 +319,11 @@ export class SprigCast extends EventEmitter {
 			const { resolve, reject } = this._pending.get(String(message.id));
 			this._pending.delete(String(message.id));
 			if (message.ok) resolve(message.result ?? {});
-			else reject(new Error(message.error?.message ?? "SprigCast said no"));
+			else {
+				const error = new Error(message.error?.message ?? "SprigCast said no");
+				error.code = message.error?.code ?? ""; // doctor_warnings, not_allowed...: a key can say what happened
+				reject(error);
+			}
 		} else if (message.event) {
 			// API 1 events carry their fields in data: read them the same way as API 0's flat ones
 			this._event(this.api >= 1 && message.data ? { ...message.data, event: message.event } : message);
@@ -328,14 +342,18 @@ export class SprigCast extends EventEmitter {
 		// Each step on its own: one that fails (an older SprigCast, a plugin not added) leaves the rest.
 		const st = this.state;
 		const ask = (action) => this.run(action).catch(() => null);
-		const [current, sounds, stream, record, clips, camera, gardens, paths, transition, media, sprigs, deaths, timer] =
+		const [current, sounds, stream, record, clips, camera, gardens, paths, transition, media, sprigs, deaths, timer, countdown, info] =
 			await Promise.all(["bloom.current", "sounds.list", "stream.status", "record.status", "clips.status",
-				"camera.status", "gardens.list", "paths.list", "transition.get", "media.list", "sprigs.list", "deaths.get", "timer.get"].map(ask));
+				"camera.status", "gardens.list", "paths.list", "transition.get", "media.list", "sprigs.list", "deaths.get", "timer.get",
+				"countdown.get", "app.info"].map(ask));
+		st.features = Array.isArray(info?.features) ? info.features : [];
 		for (const [shape, bloom] of Object.entries(current?.onAir ?? {})) st.onAir[shape] = bloom?.name ?? null;
 		for (const s of sounds?.sounds ?? []) {
 			st.sounds[s.name] = s.muted;
 			st.volumes[s.name] = s.volumeDb;
+			if (s.monitor) st.monitors[s.name] = s.monitor;
 		}
+		st.ducking = typeof sounds?.ducking === "boolean" ? sounds.ducking : null;
 		st.stream = Boolean(stream?.on);
 		this.setPlaces(stream?.places);
 		st.record = Boolean(record?.on);
@@ -349,6 +367,20 @@ export class SprigCast extends EventEmitter {
 		for (const p of sprigs?.sprigs ?? []) st.sprigs[p.name] = p.state ?? null;
 		st.deaths = typeof deaths?.count === "number" ? deaths.count : null;
 		this.setTimer(timer);
+		this.setCountdown(countdown);
+	}
+
+	/** True when this SprigCast lists the feature in app.info (sound.monitor, app.optimize...). */
+	has(feature) {
+		return this.state.features.includes(feature);
+	}
+
+	/** The Countdown as SprigCast last said (countdown.* answer or countdown.changed), stamped to count on from. */
+	setCountdown(answer) {
+		this.state.countdown = typeof answer?.seconds === "number"
+			? { seconds: answer.seconds, running: Boolean(answer.running), done: Boolean(answer.done),
+				text: String(answer.text ?? ""), at: Date.now() }
+			: null;
 	}
 
 	/** Each place as SprigCast last listed them (stream.status, place.start, place.stop): only those sent to now. */
@@ -381,7 +413,9 @@ export class SprigCast extends EventEmitter {
 		else if (event === "sound.changed") {
 			st.sounds[message.name] = message.muted;
 			st.volumes[message.name] = message.volumeDb;
-		} else if (event === "stream.changed") {
+			if (message.monitor) st.monitors[message.name] = message.monitor;
+		} else if (event === "sound.ducking") st.ducking = Boolean(message.on);
+		else if (event === "stream.changed") {
 			st.stream = Boolean(message.on);
 			if (!st.stream) st.places = {};
 			else this.run("stream.status").then((status) => this.setPlaces(status?.places), () => {}).finally(() => this.emit("changed"));
@@ -398,12 +432,14 @@ export class SprigCast extends EventEmitter {
 		else if (event === "camera.changed") st.camera = Boolean(message.on);
 		else if (event === "garden.changed") st.garden = message.garden;
 		else if (event === "path.changed") st.path = message.path;
-		else if (event === "transition.changed") st.transition = { kind: message.kind, ms: message.ms };
+		else if (event === "transition.changed") st.transition = { ...st.transition, kind: message.kind, ms: message.ms, easing: message.easing };
 		else if (event === "media.changed") st.media[message.media] = message.state;
 		else if (event === "filter.changed") st.filters[`${message.source}/${message.name}`] = message.on;
 		else if (event === "deaths.changed") st.deaths = message.count;
 		else if (event === "timer.changed") this.setTimer(message);
 		else if (event === "timer.done") this._askTimer();
+		else if (event === "countdown.changed") this.setCountdown(message);
+		else if (event === "countdown.done") this.run("countdown.get").then((a) => this.setCountdown(a), () => {}).finally(() => this.emit("changed"));
 		else if (event === "item.changed") {
 			// In a bloom, or in a sprig (and the blooms whose own sprig it is): a key names either
 			for (const holder of [message.bloom, message.sprig, ...(message.blooms ?? [])]) {

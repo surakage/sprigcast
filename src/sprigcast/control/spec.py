@@ -61,6 +61,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("app.broadcast", "data"): {"type": "object"},
+    ("sound.monitor", "mode"): {"type": "string", "values": ["off", "on", "only"]},
     ("transition.set", "kind"): {"type": "string", "values": list(TRANSITION_KINDS)},
     ("bloom.new", "shape"): {"type": "string", "values": list(SHAPES), "default": "both"},
 }
@@ -116,8 +117,10 @@ EVENTS: dict[str, dict[str, Any]] = {
                    "fields": ["bloom", "sprig", "shape", "item", "itemId", "x", "y", "scale_x", "scale_y", "rotation",
                               "align", "crop", "bounds"]},
     "sprig.state": {"group": "sprig", "about": "A sprig switched Live state.", "fields": ["sprig", "sprigId", "state"]},
-    "sound.changed": {"group": "sound", "about": "A sound's mute, volume or balance changed.",
-                      "fields": ["id", "name", "muted", "volumeDb", "balance"]},
+    "sound.changed": {"group": "sound", "about": "A sound's mute, volume, balance or monitor (off, on, only) changed.",
+                      "fields": ["id", "name", "muted", "volumeDb", "balance", "monitor"]},
+    "sound.ducking": {"group": "sound", "about": "Ducking (lower everything else while your mic talks) was turned "
+                      "on or off.", "fields": ["on"]},
     "filter.changed": {"group": "filter", "about": "A filter was added, switched or changed.",
                        "fields": ["source", "id", "name", "kind", "on", "settings", "added"]},
     "filter.removed": {"group": "filter", "about": "A filter was removed.", "fields": ["source", "id", "name"]},
@@ -132,6 +135,9 @@ EVENTS: dict[str, dict[str, Any]] = {
     "record.paused": {"group": "output", "about": "The recording was paused or carried on.", "fields": ["paused"]},
     "clips.changed": {"group": "output", "about": "Clips were made ready or stopped.", "fields": ["on"]},
     "clip.saved": {"group": "output", "about": "A clip's files are written.", "fields": ["files"]},
+    "optimize.finished": {"group": "output", "about": "Optimize for this PC closed: applied says if anything was, "
+                          "changes names each change, restart says the canvas waits for the next start.",
+                          "fields": ["applied", "changes", "restart"]},
     "camera.changed": {"group": "output", "about": "SprigCast Camera was turned on or off.", "fields": ["on"]},
     "place.changed": {"group": "output", "about": "One place started, dropped, is trying again, came back or stopped.",
                       "fields": ["place", "name", "service", "shape", "state", "was", "reconnects", "dropped"]},

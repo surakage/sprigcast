@@ -315,6 +315,16 @@
       ]
     },
     {
+      "name": "optimize.finished",
+      "group": "output",
+      "about": "Optimize for this PC closed: applied says if anything was, changes names each change, restart says the canvas waits for the next start.",
+      "fields": [
+        "applied",
+        "changes",
+        "restart"
+      ]
+    },
+    {
       "name": "path.changed",
       "group": "path",
       "about": "Another path is in use.",
@@ -413,13 +423,22 @@
     {
       "name": "sound.changed",
       "group": "sound",
-      "about": "A sound's mute, volume or balance changed.",
+      "about": "A sound's mute, volume, balance or monitor (off, on, only) changed.",
       "fields": [
         "id",
         "name",
         "muted",
         "volumeDb",
-        "balance"
+        "balance",
+        "monitor"
+      ]
+    },
+    {
+      "name": "sound.ducking",
+      "group": "sound",
+      "about": "Ducking (lower everything else while your mic talks) was turned on or off.",
+      "fields": [
+        "on"
       ]
     },
     {
@@ -644,7 +663,12 @@
     "fields.ids",
     "actions.toggles",
     "actions.aliases",
-    "api.v1"
+    "api.v1",
+    "sound.monitor",
+    "app.optimize",
+    "app.checkUpdates",
+    "sound.ducking",
+    "filters.shape"
   ],
   "limits": {
     "steps": 100,
@@ -806,11 +830,27 @@
       "oneStep": false
     },
     {
+      "name": "app.checkUpdates",
+      "group": "app",
+      "about": "Look for a newer SprigCast now, as Check for updates does. Answers available, version (the newer one, else null) and current. When one is out SprigCast shows its update pop-up too (while live or recording it waits until both are off).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "app.info",
       "group": "app",
       "about": "Version, API version, the shapes that are on, each canvas's size, event groups and features.",
       "fields": [],
       "looksOnly": true,
+      "oneStep": false
+    },
+    {
+      "name": "app.optimize",
+      "group": "app",
+      "about": "Open Optimize for this PC, as its button does: it checks the PC, then you pick what to apply. Answers at once (opened, or note why not); optimize.finished says what was applied when it closes. Not while live, recording or keeping clips.",
+      "fields": [],
+      "looksOnly": false,
       "oneStep": false
     },
     {
@@ -1044,6 +1084,18 @@
           "about": "with sprig: only where it's placed in this bloom or sprig (both canvases)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows)",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
         }
       ],
       "looksOnly": false,
@@ -1087,6 +1139,18 @@
           "about": "with sprig: only where it's placed in this bloom or sprig (both canvases)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows)",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
         }
       ],
       "looksOnly": false,
@@ -1124,6 +1188,18 @@
           "about": "with sprig: only where it's placed in this bloom or sprig (both canvases)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows)",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
         }
       ],
       "looksOnly": false,
@@ -1173,6 +1249,18 @@
           "about": "with sprig: only where it's placed in this bloom or sprig (both canvases)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows)",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
         }
       ],
       "looksOnly": false,
@@ -1210,6 +1298,18 @@
           "about": "with sprig: only where it's placed in this bloom or sprig (both canvases)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows)",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
         }
       ],
       "looksOnly": false,
@@ -1248,6 +1348,18 @@
           "about": "with sprig: only where it's placed in this bloom or sprig (both canvases)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows)",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
         }
       ],
       "looksOnly": true,
@@ -1284,6 +1396,18 @@
           "about": "with sprig: only where it's placed in this bloom or sprig (both canvases)",
           "type": "string",
           "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows)",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
         }
       ],
       "looksOnly": false,
@@ -2525,6 +2649,33 @@
       "oneStep": false
     },
     {
+      "name": "sound.monitor",
+      "group": "sound",
+      "about": "Who hears a sound: off (the stream only), on (the stream and your headphones) or only (your headphones, never the stream). Monitor Off / On / Only in SprigCast.",
+      "fields": [
+        {
+          "name": "sound",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "mode",
+          "required": true,
+          "about": "off, on or only",
+          "type": "string",
+          "values": [
+            "off",
+            "on",
+            "only"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sound.mute",
       "group": "sound",
       "about": "Mute or unmute a sound (no muted: toggle).",
@@ -2595,7 +2746,7 @@
     {
       "name": "sounds.list",
       "group": "sound",
-      "about": "Every sound in the mixer with its volume and mute.",
+      "about": "Every sound in the mixer with its volume, mute and monitor, and whether ducking is on.",
       "fields": [],
       "looksOnly": true,
       "oneStep": false

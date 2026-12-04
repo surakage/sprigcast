@@ -128,6 +128,9 @@ class Preview(QWidget):
         # also repainted the main window, the stage card and both splitters under it (6 paints a frame, 2026-12-03)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        # paintEvent fills the whole widget, so the cards and pages behind it needn't repaint with every frame: they
+        # did, 30 times a second each, about 165 MP/s at 1080p with the window idle (Dew, build 38, 2026-12-03).
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
 
     # Data from the main window -------------------------------------------------
 
