@@ -124,6 +124,13 @@ if [ "$system" = linux ]; then
   echo "X11 libraries bundled for Qt's xcb plugin (libxcb-cursor and five more)"
 fi
 find "$build/python" -type d \( -name tests -o -name test \) -path '*site-packages*' -prune -exec rm -rf {} + 2>/dev/null || true
+# macOS: each Qt library keeps only this Mac's copy (PySide6's Mac wheels hold an Intel and an Apple-chip copy of
+# everything, Qt WebEngine alone 530 MB), and only the Qt modules SprigCast uses stay, as on Windows (prune.py's
+# lists). On the 6.12 wheels that takes PySide6 from 1.1 GB to under 0.4 GB. Runs before signing, so every file
+# Apple sees is the one that ships.
+if [ "$system" = macos ]; then
+  "$python" -I "$here/prune_mac.py" "$build/python" "$arch"
+fi
 
 # SprigCast's license and every bundled part's license.
 # Compiled ahead, as the Windows installer's files are: without it every start compiled each file again (start-up

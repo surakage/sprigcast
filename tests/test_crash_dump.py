@@ -83,3 +83,20 @@ def test_crash_notes_pause_on_windows_and_come_back(monkeypatch):
     with logbook.crash_notes_paused(platform="linux") as paused:
         assert not paused
     assert calls == []
+
+
+def test_the_crash_report_names_the_thread_that_crashed_not_the_first_listed():
+    """The user's Mac (SC-VKDEJ3, 2026-12-03): the window's thread crashed inside Qt, and the report named the stall
+    watch's sleep, the first of the threads faulthandler lists before "Current thread"."""
+    from sprigcast.app.crash_report import SECTION, read_crash_log
+
+    log = (f"{SECTION} 0.5.0 pid 60145 started 2026-12-03 22:45:25\n"
+           "Fatal Python error: Segmentation fault\n\n"
+           'Thread 0x000070001292f000 (most recent call first):\n  File "/a/sprigcast/core/pacing.py", line 777 in run\n'
+           '  File "/a/threading.py", line 1012 in run\n\n'
+           "Thread 0x0000700010050000 (most recent call first):\n  <no Python frame>\n\n"
+           'Current thread 0x00007ff85945a1c0 (most recent call first):\n  File "/a/sprigcast/app/main.py", line 699 in run\n'
+           '  File "/a/sprigcast/app/main.py", line 724 in <module>\n\n'
+           'Thread 0x0000700011111000 (most recent call first):\n  File "/a/x.py", line 1 in y\n')
+    found = read_crash_log(log, 60145)
+    assert found.cause == "Segmentation fault" and found.where == "main.py, line 699 in run"

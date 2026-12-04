@@ -451,5 +451,14 @@ def build(target: Path, *, log_folder: Path | None = None, collection=None, sett
             lines = dump_summary.summary(dump) if dump is not None else []
             if lines:
                 z.writestr("logs/crash dump.txt", scrub("\n".join(lines) + "\n"))
+        # A Mac: macOS's own report of the newest crash, read into a few lines (the crashing thread's native stack).
+        # faulthandler names only a Python line, Qt's event loop for a crash inside Qt (SC-VKDEJ3, 2026-12-03).
+        if sys.platform == "darwin":
+            from sprigcast.app import mac_crash
+
+            report = mac_crash.newest((now - timedelta(days=days)).timestamp())
+            lines = mac_crash.summary(report) if report is not None else []
+            if lines:
+                z.writestr("logs/mac crash.txt", scrub("\n".join(lines) + "\n"))
     os.replace(tmp, target)
     return target
