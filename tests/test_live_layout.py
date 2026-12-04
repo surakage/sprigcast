@@ -175,7 +175,7 @@ def test_edit_drags_blooms_into_order_without_switching(app, tmp_path, monkeypat
         assert horizontal[0] == "just-chatting" and sorted(horizontal) == sorted(before)
         assert col.active_scenes == on_air  # reordering never changes what's on air
         assert panel.number_order[0] == "just-chatting"  # 1 follows the new order
-        assert panel.buttons["just-chatting"].key == "1"
+        assert panel.buttons["just-chatting"].key == ""  # rows show the name only (user 2026-12-04)
         assert panel.editing  # still editing after the lists rebuilt
         panel.edit_button.click()
         assert not panel.editing and not panel.edit_button.property("editing") and panel.edit_button.text() == ""

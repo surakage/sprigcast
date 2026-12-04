@@ -798,7 +798,8 @@ class LivePanel(QWidget):
             if len(self.number_order) < 9 and not scene.linked_to:  # a linked twin switches with its partner's key
                 self.number_order.append(scene.id)
                 combo = combo or str(len(self.number_order))
-            button.set_key(combo)
+            # The row shows the name only (user 2026-12-04: "the shortcuts are not necessary there just the
+            # name"): the key still works and is in the tooltip, but no number or hotkey chip is drawn.
             if combo:
                 button.setToolTip(button.toolTip() + tr("\nKey: {combo}", combo=combo))
             button.clicked.connect(lambda _=False, sid=scene.id: self.on_scene(sid))
