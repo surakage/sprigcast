@@ -557,8 +557,9 @@ class _CaptureSource(Source):
                         self.status = f"capturing {picture.shape[1]}x{picture.shape[0]} @ {fps}"
                     if self._due():
                         self._frames.put(picture)
-                        # (shrunk: the leaf keeps the screen's own size, so its place in the bloom stays)
-                        self._size = (round(picture.shape[1] * grow), round(picture.shape[0] * grow))
+                        # Wayland's share is never shrunk here: the picture is the screen's own size. (`grow` from the
+                        # Mac path was named here and ended the capture thread on its first frame, 2026-12-03 CI.)
+                        self._size = (picture.shape[1], picture.shape[0])
                 elif not grab.alive and grab.exit_code() is not None:
                     code = grab.exit_code()
                     return wayland_screen.EXITS.get(code, grab.error or f"the helper ended ({code})")
@@ -620,8 +621,9 @@ class _CaptureSource(Source):
                         self.status = f"capturing {picture.shape[1]}x{picture.shape[0]} @ {fps}"
                     if self._due():
                         self._frames.put(picture)
-                        # (shrunk: the leaf keeps the screen's own size, so its place in the bloom stays)
-                        self._size = (round(picture.shape[1] * grow), round(picture.shape[0] * grow))
+                        # Wayland's share is never shrunk here: the picture is the screen's own size. (`grow` from the
+                        # Mac path was named here and ended the capture thread on its first frame, 2026-12-03 CI.)
+                        self._size = (picture.shape[1], picture.shape[0])
                 elif not grab.alive and grab.exit_code() is not None:
                     code = grab.exit_code()
                     return mac_screen.EXITS.get(code, grab.error or f"the helper ended ({code})")
