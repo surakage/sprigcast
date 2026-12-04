@@ -882,7 +882,18 @@ class OptimizeWizard(CardWindow):
         if busy and not optimize.upload_is_the_limit(self.profile, self.collection):
             # measured, so no promise of room that isn't there
             why = tr("The sharpest this PC runs smoothly right now: {value}.", value=tr(" and ").join(busy))
-        if optimize.room(self.profile, self.collection, quality)[0] > 100:
+        pc_now, upload_now = optimize.room(self.profile, self.collection, quality)
+        if pc_now > optimize.GREEN_PCT or (upload_now or 0) > optimize.GREEN_PCT:
+            # Optimize steps down until both gauges are green; still past green means what is already running
+            # (or the upload) leaves no green setting, and "room left for your game" would mislead (user 2026-12-03).
+            if pc_now > optimize.GREEN_PCT:
+                why = tr("Even the lightest setting can't keep this PC in the green: {value}. Closing other apps or "
+                         "capping your game's frame rate brings it back.",
+                         value=tr(" and ").join(busy) if busy else tr("it is near its limit"))
+            else:
+                why = tr("Even the lightest setting can't keep your upload in the green. Fewer places at once, or "
+                         "a faster connection, brings it back.")
+        if pc_now > 100:
             # Row 203 (Ubuntu build 36): "runs smoothly" sat next to a red 225% gauge. Past full, say so.
             why = tr("This PC is over its limit at this setting: expect missed frames. A lower stage or closing "
                      "other apps helps.")
