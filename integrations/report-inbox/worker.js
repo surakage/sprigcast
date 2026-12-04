@@ -9,10 +9,12 @@
 //                     over, sent when "Share logs automatically" is on; the install id lets a tester ask for
 //                     their uploads to be deleted)
 //   GET  /v1/health   {"ok": true}
-//   GET  /v1/reports?since=YYYY-MM-DD   [{id, date, version, kind, cause, install, size}], newest first
-//   GET  /v1/reports/SC-XXXXXX          the zip
-//                     Both need "Authorization: Bearer <READ_TOKEN>" (a Worker secret); without it they answer
-//                     404, as if they weren't there. For the team (and Claude threads) to pull reports.
+//   GET  /v1/reports?since=YYYY-MM-DD   [{id, date, uploaded, pulled, version, kind, cause, install, size}],
+//                     newest first; "pulled" is when it was first fetched (an ISO time), "" if never: new ones
+//   GET  /v1/reports/SC-XXXXXX          the zip; the first fetch marks it pulled (a small pulled/SC-XXXXXX object)
+//   DELETE /v1/reports/SC-XXXXXX        deletes the zip and its pulled mark: {"deleted": "SC-XXXXXX"}
+//                     All three need "Authorization: Bearer <READ_TOKEN>" (a Worker secret); without it they
+//                     answer 404, as if they weren't there. For the team (and Claude threads) to pull reports.
 //
 // The zip is scrubbed on the tester's PC before it is sent (no keys, passwords, names or IPs inside), and
 // this Worker stores nothing else: not the IP address, not cookies. It only reads the IP to rate-limit.
@@ -97,25 +99,46 @@ export function allowed(request, env) {
 }
 
 function days(since, today = new Date()) {
-  const start = /^\d{4}-\d{2}-\d{2}$/.test(since || "") ? new Date(`${since}T00:00:00Z`) : today;
+  const midnight = new Date(today.toISOString().slice(0, 10) + "T00:00:00Z");
+  // no day given means today (from midnight, or "today" would list nothing once the day has begun)
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(since || "") ? new Date(`${since}T00:00:00Z`) : midnight;
   const out = [];
-  for (let d = new Date(today.toISOString().slice(0, 10) + "T00:00:00Z"); d >= start && out.length < LIST_DAYS;
+  for (let d = new Date(midnight); d >= start && out.length < LIST_DAYS;
        d.setUTCDate(d.getUTCDate() - 1)) {
     out.push(d.toISOString().slice(0, 10));
   }
   return out;
 }
 
+const PULLED = "pulled/"; // pulled/SC-XXXXXX, customMetadata {at}: the first time the zip was fetched
+
+async function pulledMarks(env) {
+  const marks = new Map();
+  let cursor;
+  do {
+    const page = await env.REPORTS.list({ prefix: PULLED, cursor, include: ["customMetadata"] });
+    for (const object of page.objects) {
+      marks.set(object.key.slice(PULLED.length), (object.customMetadata || {}).at || "?");
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return marks;
+}
+
 async function list(url, env) {
   const rows = [];
+  const marks = await pulledMarks(env);
   for (const day of days(url.searchParams.get("since"))) {
     let cursor;
     do {
       const page = await env.REPORTS.list({ prefix: `${day}/`, cursor, include: ["customMetadata"] });
       for (const object of page.objects) {
         const meta = object.customMetadata || {};
-        rows.push({ id: object.key.slice(11, -4), date: day, version: meta.version || "?", kind: meta.kind || "?",
-                    cause: meta.cause || "", install: meta.install || "", size: object.size });
+        const id = object.key.slice(11, -4);
+        const uploaded = object.uploaded instanceof Date ? object.uploaded.toISOString() : "";
+        rows.push({ id, date: day, uploaded, pulled: marks.get(id) || "", version: meta.version || "?",
+                    kind: meta.kind || "?", cause: meta.cause || "", install: meta.install || "",
+                    size: object.size });
       }
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
@@ -123,11 +146,37 @@ async function list(url, env) {
   return reply(rows);
 }
 
-async function fetchOne(id, env) {
-  if (!/^SC-[2-9A-HJ-NP-Z]{6}$/.test(id)) return reply({ error: "not found" }, 404);
-  for (const day of days(new Date(Date.now() - LIST_DAYS * 864e5).toISOString().slice(0, 10))) {
+const VALID_ID = /^SC-[2-9A-HJ-NP-Z]{6}$/;
+
+function keptDays() {
+  return days(new Date(Date.now() - LIST_DAYS * 864e5).toISOString().slice(0, 10));
+}
+
+async function markPulled(id, env) {
+  // The first fetch counts: later ones keep that time, so "pulled" says when someone first read it.
+  if (!(await env.REPORTS.head(`${PULLED}${id}`))) {
+    await env.REPORTS.put(`${PULLED}${id}`, "", { customMetadata: { at: new Date().toISOString() } });
+  }
+}
+
+async function deleteOne(id, env) {
+  if (!VALID_ID.test(id)) return reply({ error: "not found" }, 404);
+  for (const day of keptDays()) {
+    const key = `${day}/${id}.zip`;
+    if (await env.REPORTS.head(key)) {
+      await env.REPORTS.delete([key, `${PULLED}${id}`]);
+      return reply({ deleted: id });
+    }
+  }
+  return reply({ error: "not found" }, 404);
+}
+
+async function fetchOne(id, env, ctx) {
+  if (!VALID_ID.test(id)) return reply({ error: "not found" }, 404);
+  for (const day of keptDays()) {
     const object = await env.REPORTS.get(`${day}/${id}.zip`);
     if (object) {
+      ctx.waitUntil(markPulled(id, env).catch(() => {}));
       return new Response(object.body, {
         headers: { "content-type": "application/zip", "cache-control": "no-store",
                    "content-disposition": `attachment; filename="${id}.zip"` },
@@ -146,9 +195,12 @@ export default {
     }
     if (pathname === "/v1/health") return reply({ ok: true });
     if (pathname === "/v1/reports" || pathname.startsWith("/v1/reports/")) {
-      if (request.method !== "GET" || !allowed(request, env)) return reply({ error: "not found" }, 404);
+      if (!allowed(request, env)) return reply({ error: "not found" }, 404);
       const url = new URL(request.url);
-      return pathname === "/v1/reports" ? list(url, env) : fetchOne(pathname.slice("/v1/reports/".length), env);
+      const id = pathname.slice("/v1/reports/".length);
+      if (request.method === "GET") return pathname === "/v1/reports" ? list(url, env) : fetchOne(id, env, ctx);
+      if (request.method === "DELETE" && pathname !== "/v1/reports") return deleteOne(id, env);
+      return reply({ error: "not found" }, 404);
     }
     return reply({ error: "not found" }, 404);
   },

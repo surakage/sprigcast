@@ -61,8 +61,15 @@ and allow `reports.slothbloom.com` in that environment's network access. Then:
 
 ```
 python integrations/report-inbox/pull_reports.py --since 2026-11-27          # list
+python integrations/report-inbox/pull_reports.py --since 2026-11-27 --new    # only ones nobody pulled yet
 python integrations/report-inbox/pull_reports.py SC-7F3K2M --out reports/    # download one zip
+python integrations/report-inbox/pull_reports.py --delete SC-7F3K2M          # delete one (or several)
+python integrations/report-inbox/pull_reports.py --delete-pulled             # delete every pulled one
 ```
+
+The list shows each report's upload time and either `pulled <time>` or `NEW`. The first download of a report
+marks it pulled (a tiny `pulled/SC-XXXXXX` object in the bucket, which the 30-day rule clears too), so a later
+pull can tell what is new without keeping notes on the side. Deleting is permanent.
 
 Without the token, `/v1/reports` answers 404, as if it weren't there.
 
