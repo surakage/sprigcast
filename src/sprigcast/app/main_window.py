@@ -3119,11 +3119,14 @@ class MainWindow(QMainWindow):
         pills.setStyleSheet(
             # (V1 mockup ".seg": a sunken strip with an edge; the picked one wears the picked green, so it is seen.)
             f"#modePills {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
-            f"#modePills QToolButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 17px;"
+            f"#modePills QToolButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 14px;"
             f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
             f"#modePills QToolButton:hover {{ color: {theme.TEXT}; }}"
-            f"#modePills QToolButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-            f" border-color: {theme.SELECT_EDGE if theme.mode_in_use == 'light' else theme.SELECT_BG}; font-weight: 700; }}"
+            # (user 2026-12-04, option A) the picked side fills with the app's green, lit from above as Go Live is,
+            # so which screen you're on reads at a glance; each side has its icon (broadcast, wrench)
+            # (user 2026-12-04: not green, a colour sheet with one job per colour) silver = "where you are"
+            f"#modePills QToolButton:checked {{ background: {theme.pearl_fill(theme.PICK_FILL) if theme.mode_in_use != 'light' else theme.raised(theme.PICK_FILL, 0.12, -0.06)};"
+            f" color: {theme.PICK_TEXT}; border-color: {theme.shade(theme.PICK_FILL, -0.3)}; font-weight: 800; }}"
         )
         pill_row = QHBoxLayout(pills)
         pill_row.setContentsMargins(4, 4, 4, 4)
@@ -3140,8 +3143,18 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda _=False, m=mode: self._set_mode(m))
             group.addAction(action)
             self.addAction(action)  # keeps the shortcut working
+            # the icon in the words' ink: the soft one when not picked, the green's own ink when picked
+            mode_icon = QIcon()
+            shape = "broadcast" if mode == "live" else "pack:wrench"
+            for state, ink in ((QIcon.State.Off, theme.SEG_TEXT), (QIcon.State.On, theme.PICK_TEXT)):
+                for ratio in (1.0, 1.5, 2.0, 3.0):
+                    mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Normal, state)
+                    mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Active, state)
+            action.setIcon(mode_icon)
             button = QToolButton()
             button.setDefaultAction(action)
+            button.setIconSize(QSize(16, 16))
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             pill_row.addWidget(button)
             self.mode_actions[mode] = action
@@ -3215,11 +3228,11 @@ class MainWindow(QMainWindow):
             lambda: self._dock_canvas() if self.canvas_window is not None else self._pop_out_canvas())
         over.addWidget(self.pop_canvas_button)
         self.palette_button = QToolButton()
-        self.palette_button.setIcon(icons.icon("search", theme.DISC_ICON, 18))
+        self.palette_button.setIcon(icons.icon("search", "#ffffff", 18))
         self.palette_button.setIconSize(QSize(18, 18))
         self.palette_button.setFixedSize(38, 38)
         self.palette_button.setToolTip(tr("Search commands, blooms and settings (Ctrl+K)"))
-        self.palette_button.setStyleSheet(theme.disc_style(38, "QToolButton"))
+        self.palette_button.setStyleSheet(theme.hue_disc_style(38, theme.HEADER_HUES["search"]))
         self.palette_button.setCursor(Qt.CursorShape.PointingHandCursor)
         # Opened once the click has finished, so the pop-up doesn't take the mouse in the middle of it
         self.palette_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_palette))
@@ -3232,21 +3245,21 @@ class MainWindow(QMainWindow):
         # Version 1: the menus live behind one round button beside search and settings (the menu bar is gone off
         # a Mac; a Mac keeps its own menu bar too).
         self.menu_button = QToolButton()
-        self.menu_button.setIcon(icons.icon("menu", theme.DISC_ICON, 18))
+        self.menu_button.setIcon(icons.icon("menu", "#ffffff", 18))
         self.menu_button.setIconSize(QSize(18, 18))
         self.menu_button.setFixedSize(38, 38)
         self.menu_button.setCheckable(True)  # green while its menu is open
         self.menu_button.setToolTip(tr("Menu"))
-        self.menu_button.setStyleSheet(theme.disc_style(38, "QToolButton") + MENU_OPEN_STYLE)
+        self.menu_button.setStyleSheet(theme.hue_disc_style(38, theme.HEADER_HUES["menu"]) + MENU_OPEN_STYLE)
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._open_menus))
         bar.addWidget(self.menu_button)
         self.settings_button = QToolButton()
-        self.settings_button.setIcon(icons.icon("gear", theme.DISC_ICON, 18))
+        self.settings_button.setIcon(icons.icon("gear", "#ffffff", 18))
         self.settings_button.setIconSize(QSize(18, 18))
         self.settings_button.setFixedSize(38, 38)
         self.settings_button.setToolTip(tr("Settings (Ctrl+,)"))
-        self.settings_button.setStyleSheet(self.palette_button.styleSheet())
+        self.settings_button.setStyleSheet(theme.hue_disc_style(38, theme.HEADER_HUES["settings"]))
         self.settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_button.clicked.connect(self._gear_clicked)
         self._gear_watch = GearWatch(self.settings_button, self._gear_clicked)  # logs presses that reach it (PC test: clicks did nothing)
@@ -8397,7 +8410,6 @@ class MainWindow(QMainWindow):
         self._header_is_short = short
         if self.streaming is None and not getattr(self, "_side_parts", None):
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
-        self.live_side.live.setMinimumWidth(120 if short else 150)
 
     def _header_tight(self, tight: int) -> None:
         """Past short: the garden chip gives up its path (2), then shows its leaf alone (3)."""
@@ -8521,10 +8533,16 @@ class MainWindow(QMainWindow):
             return
         self._round_size = size
         checked = MENU_OPEN_STYLE
-        for button in (self.palette_button, self.menu_button, self.settings_button):
+        for button, hue in ((self.palette_button, "search"), (self.menu_button, "menu"),
+                            (self.settings_button, "settings")):
             button.setFixedSize(size, size)
-            button.setStyleSheet(theme.disc_style(size, "QToolButton")
+            button.setStyleSheet(theme.hue_disc_style(size, theme.HEADER_HUES[hue])
                                  + (checked if button is self.menu_button else ""))
+        # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
+        # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
+        for button in (self.screenshot_button, self.pop_canvas_button):
+            button.setFixedSize(size, size)
+            button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton"))
 
     def _header_key(self) -> tuple:
         """What a header refit is needed for whatever the words say: the window's width, the font, the theme and

@@ -455,7 +455,9 @@ def tile_for_white(color: str) -> str:
 
 # Icon style B (Version 1): the Live screen's tools carry the icon pack's colored tile (icons.tile_icon, icon_pack.TILE).
 # The same in every theme: icons never change between Dark and Light.
-TOOL_TILES = {"clip": "violet", "screenshot": "blue", "camera": "teal", "edit": "slate", "add": "green"}
+# (user 2026-12-04, colour sheet) Capture tools are teal, information is blue, Edit slate, Add green.
+TOOL_TILES = {"clip": "teal", "screenshot": "teal", "camera": "teal", "edit": "slate", "add": "green",
+              "details": "blue"}
 
 
 # An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.
@@ -596,8 +598,109 @@ def rim(color: str) -> str:
 
 # Round icon buttons (search, menu, the gears, mute, chat's buttons, every x): the same dark raised disc with a
 # near-white icon in Dark and in Light (mockup: "body.light .btn.icon"), in the theme's own hue.
-DISC = tint("#2e3c35", THEME_LOOKS[theme_in_use])
-DISC_ICON = "#eef5f0"
+# (user 2026-12-04, V1 build 3: "the dark button in light looks misplaced along with the dark that blends") Dark: a
+# step lighter than the cards it sits on, so it stands off them; Light: a raised light disc like Light's other
+# buttons, the icon in deep ink.
+DISC = tint("#3a4a42", THEME_LOOKS[theme_in_use]) if mode_in_use != "light" else RAISED
+DISC_ICON = "#eef5f0" if mode_in_use != "light" else TEXT_BRIGHT
+
+
+def mix(a: str, b: str, share: float) -> str:
+    """`a` with `share` of `b` mixed in."""
+    ra, rb = _rgb(a), _rgb(b)
+    return "#%02x%02x%02x" % tuple(round((x + (y - x) * share) * 255) for x, y in zip(ra, rb))
+
+
+# The header's round buttons each in a soft colour of their own (user 2026-12-04: "its specific colors so that they
+# can be seen but nothing over the top"): a hint of it in the disc and its edge, the icon in it.
+# One colour, one job (user 2026-12-04, colour sheet): Find = indigo, Menus = violet, Settings = orange.
+HEADER_HUES = {"search": "#5560e8", "menu": "#8a55d6", "settings": "#e8702e"}
+# "Where you are" (the picked side of Live | Build): silver in Dark, charcoal in Light, never a job colour.
+PICK_FILL = "#e3ebe6" if mode_in_use != "light" else "#3c4a44"
+PICK_TEXT = "#14201a" if mode_in_use != "light" else "#ffffff"
+
+
+# More jobs from the colour sheet (user 2026-12-04, "what about these?"): Gardens = cyan (switch your setup), the
+# status pill = Information blue. (Record is the plain grey disc whose dot blinks red while recording.)
+JOB_HUES = {"gardens": "#1497b8", "info": "#3d7fd6"}
+
+
+def bubble(c: str) -> str:
+    """A coloured pill's fill (user 2026-12-04: no glow, "shadow ... light just enough to give the button some
+    depth"): the colour evenly, a light shade just inside the edge (pearl_fill)."""
+    return pearl_fill(c)
+
+
+def bubble_disc(c: str) -> str:
+    """The round coloured buttons (Search, Menu, Settings, Close ...): the same even colour and light inner shade."""
+    return pearl_fill(c)
+
+
+def bubble_rim(c: str) -> str:
+    return shade(c, -0.38)
+
+
+# (user 2026-12-04) Record, Go Live and Pause: one off-white raised bubble in Dark and Light, lit in the middle and
+# shading darker toward its edge (the "inner shadow"), so only the icon's colour says what is happening.
+PEARL = "#f4f3ee"
+PEARL_INK = "#26302b"  # the icons while nothing is happening
+
+
+def pearl_fill(c: str, glow: float = 1.0, toward: str = "#000000", depth: float = 1.0) -> str:
+    """The pearl look on any light fill (user 2026-12-04: "the darker interior edges is good now ... do that for
+    other light buttons"): lit in the middle, the colour through the body, then shading darker toward every edge
+    from the inside, so the button reads as a clean bubble. On a pill the gradient stretches with the box, so its
+    ends and foot darken too. `glow`: how close to white the lit middle gets (lower keeps a coloured button's hue).
+    One gradient in the style sheet, no effect: as cheap to draw as a flat fill."""
+    # (user 2026-12-04 "the glow inside the button is too strong remove the glow and leave the shadow in the
+    # interior around the button") flat colour through the middle, only the shade toward the edge; `glow` kept for
+    # callers, unused
+    return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.6, fx:0.5, fy:0.5, stop:0 {c},"
+            f" stop:0.6 {c}, stop:0.86 {mix(c, toward, 0.035 * depth)}, stop:1 {mix(c, toward, 0.1 * depth)})")
+
+
+def pearl_rim(c: str) -> str:
+    return mix(c, "#000000", 0.41)
+
+
+def pearl_disc(size: int, selector: str = "QPushButton") -> str:
+    inner = size - 2
+    body = pearl_fill(PEARL)
+    hover = pearl_fill("#fbfaf6")
+    return (
+        f"{selector} {{ background: {body}; border: 1px solid #8f8c82; border-radius: {size // 2}px; padding: 0;"
+        f" min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
+        f"{selector}:hover {{ background: {hover}; }}"
+        f"{selector}:pressed {{ background: #d6d4cb; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
+
+
+def job_style(colour: str, radius: int, padding: str, selector: str = "QPushButton", extra: str = "") -> str:
+    """A text button in its job's colour (the colour sheet): solid and lit from above, white words, a deeper rim.
+    The same in Dark and Light, like the header's round buttons."""
+    parts = [x.strip() for x in selector.split(",")]
+    sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
+    rim_c = bubble_rim(colour)
+    return (
+        f"{sel('')} {{ background: {bubble(colour)}; color: #ffffff; border: 1px solid {rim_c};"
+        f" border-radius: {radius}px; padding: {padding}; font-weight: 700; {extra} }}"
+        f"{sel(':hover')} {{ background: {bubble(mix(colour, '#ffffff', 0.1))}; border-color: {rim_c}; }}"
+        f"{sel(':pressed')} {{ background: {shade(colour, -0.1)}; border-color: {rim_c}; }}"
+        f"{sel(':disabled')} {{ background: {mix(colour, BG, 0.5)}; color: rgba(255, 255, 255, 0.7); }}"
+        + "".join(f"{x}::menu-indicator {{ width: 0; image: none; }}" for x in parts)
+    )
+
+
+def hue_ink(colour: str) -> str:
+    """A coloured icon on a plain surface: its colour, light on Dark and deep on Light."""
+    return mix(colour, "#ffffff", 0.35) if mode_in_use != "light" else shade(colour, -0.18)
+
+
+def hue_disc_style(size: int, colour: str, selector: str = "QToolButton") -> str:
+    """A header round button in its own colour, solid and lit from above with a white icon (color_disc). A hint of
+    the colour on a dark disc looked "washed ... they dont pop ... flat" (user 2026-12-04)."""
+    return color_disc(size, colour, selector)
 
 
 def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", ring: bool = False) -> str:
@@ -605,11 +708,14 @@ def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", r
     is pinned in the style: the app's min-height otherwise squeezed round buttons into flat rectangles."""
     inner = size - 2  # inside the 1 px rim
     bad = shade(BAD, -0.28)
+    # (user 2026-12-04) Light's pale discs: the pearl bubble, darker toward the edge from the inside
+    fill = pearl_fill if _pale(DISC) else raised
+    edge = pearl_rim(DISC) if _pale(DISC) else rim(DISC)
     return (
-        f"{selector} {{ background: {raised(DISC)}; color: {DISC_ICON}; border: 1px solid {rim(DISC)};"
+        f"{selector} {{ background: {fill(DISC)}; color: {DISC_ICON}; border: 1px solid {edge};"
         f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
         f" min-width: {inner}px; max-width: {inner}px; {extra} }}"
-        f"{selector}:hover {{ background: {raised(shade(DISC, 0.04))}; }}"
+        f"{selector}:hover {{ background: {fill(shade(DISC, 0.04) if not _pale(DISC) else mix(DISC, '#ffffff', 0.4))}; }}"
         f"{selector}:pressed {{ background: {shade(DISC, -0.03)}; }}"
         f"{selector}:checked {{ background: {raised(bad, 0.07, -0.03, 0.06)}; border-color: {shade(bad, -0.10)}; }}"
         + (f"{selector}:focus {{ border-color: {ACCENT}; }}" if ring else "") +
@@ -631,11 +737,11 @@ def color_disc(size: int, base: str, selector: str = "QPushButton", extra: str =
         return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(c, 0.16)}, stop:0.45 {c},"
                 f" stop:1 {shade(c, -0.07)})")
 
-    def raised(c: str) -> str:
-        return lit(c)
+    def raised(c: str) -> str:  # (user 2026-12-04) a bubble: glow on top, darker toward the edge
+        return bubble_disc(c)
 
     def rim(c: str) -> str:
-        return shade(c, -0.24)
+        return bubble_rim(c)
 
     return (
         f"{selector} {{ background: {raised(base)}; color: #ffffff; border: 1px solid {rim(base)};"
@@ -693,10 +799,11 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
     Every one-off button style in the app builds on this rather than painting its own fill."""
     parts = [x.strip() for x in selector.split(",")]
     sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
+    fill = pearl_fill if _LIGHT_BUTTON else raised  # (user 2026-12-04) Light's buttons: the pearl bubble
     return (
-        f"{sel('')} {{ background: {raised(_FILL)}; color: {TEXT}; border: 1px solid {_RIM};"
+        f"{sel('')} {{ background: {fill(_FILL)}; color: {TEXT}; border: 1px solid {_RIM};"
         f" border-radius: {radius}px; padding: {padding}; font-weight: 700; {extra} }}"
-        f"{sel(':hover')} {{ background: {raised(_FILL_HOVER)}; border-color: {_RIM}; }}"
+        f"{sel(':hover')} {{ background: {fill(_FILL_HOVER)}; border-color: {_RIM}; }}"
         f"{sel(':pressed')} {{ background: {_FILL_PRESSED}; border-color: {_RIM}; }}"
         f"{sel(':checked')} {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"
         f"{sel(':disabled')} {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
@@ -754,17 +861,17 @@ REMOVE_PILL = (
 # Apply: a soft sky blue, so "use it now" reads apart from "keep it" (green) and "take it away" (red).
 # Colours only: add them after a button's own size and shape.
 SAVE_COLORS = (
-    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7cebaa, stop:1 #43cf84);"
+    "QPushButton:enabled { background: " + pearl_fill(mix("#7cebaa", "#43cf84", 0.5), 0.45) + ";"
     " color: #0c2b1a; border: 1px solid #2a9a5c; }"
-    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #8ff2b8, stop:1 #52d891);"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#8ff2b8", "#52d891", 0.5), 0.5) + ";"
     " border-color: #2a9a5c; }"
     "QPushButton:enabled:pressed { background: #3cbf78; }"
     "QPushButton:disabled { background: rgba(80, 214, 140, 0.38); color: rgba(12, 43, 26, 0.6);"
     " border: 1px solid rgba(42, 154, 92, 0.5); }")
 APPLY_COLORS = (
-    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #8fd0f5, stop:1 #57a9e0);"
+    "QPushButton:enabled { background: " + pearl_fill(mix("#8fd0f5", "#57a9e0", 0.5), 0.45) + ";"
     " color: #0b2236; border: 1px solid #3a80b5; }"
-    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #a2daf8, stop:1 #66b4e6);"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#a2daf8", "#66b4e6", 0.5), 0.5) + ";"
     " border-color: #3a80b5; }"
     "QPushButton:enabled:pressed { background: #4c9bd1; }"
     "QPushButton:disabled { background: rgba(98, 174, 226, 0.35); color: rgba(11, 34, 54, 0.6);"
@@ -773,9 +880,9 @@ APPLY_COLORS = (
 # Defaults (user 2026-12-03: "give default a color as well"): warm amber, "put it back", apart from Save's green,
 # Apply's blue and Remove's red.
 RESET_COLORS = (
-    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffd27a, stop:1 #e8a83a);"
+    "QPushButton:enabled { background: " + pearl_fill(mix("#ffd27a", "#e8a83a", 0.5), 0.45) + ";"
     " color: #3a2504; border: 1px solid #b07a1e; }"
-    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffdb90, stop:1 #efb34a);"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#ffdb90", "#efb34a", 0.5), 0.5) + ";"
     " border-color: #b07a1e; }"
     "QPushButton:enabled:pressed { background: #d9982c; }"
     "QPushButton:disabled { background: rgba(232, 168, 58, 0.35); color: rgba(58, 37, 4, 0.6);"
@@ -784,9 +891,9 @@ RESET_COLORS = (
 # Cancel (user 2026-12-03: "Cancel buttons need a color"): a cool slate, "leave it as it was", calmer than the
 # four above so it never reads as the main button.
 CANCEL_COLORS = (
-    "QPushButton:enabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #b3c2d3, stop:1 #8597ad);"
+    "QPushButton:enabled { background: " + pearl_fill(mix("#b3c2d3", "#8597ad", 0.5), 0.45) + ";"
     " color: #101b27; border: 1px solid #5d6f86; }"
-    "QPushButton:enabled:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #c1cedd, stop:1 #92a4b9);"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#c1cedd", "#92a4b9", 0.5), 0.5) + ";"
     " border-color: #5d6f86; }"
     "QPushButton:enabled:pressed { background: #7a8ca2; }"
     "QPushButton:disabled { background: rgba(133, 151, 173, 0.35); color: rgba(16, 27, 39, 0.6);"
@@ -1610,6 +1717,10 @@ NATURE_PICTURES = {
     "chevron": lambda: (f'<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
                         f'<path d="M3,4.5 L6,7.5 L9,4.5" fill="none" stroke="{MUTED}" stroke-width="1.6"'
                         ' stroke-linecap="round" stroke-linejoin="round"/></svg>'),
+    # the white one, on a coloured button's darker cap (the Gardens picker)
+    "chevron_white": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+                              '<path d="M8.5,10.5 L12,14 L15.5,10.5" fill="none" stroke="#ffffff" stroke-width="2"'
+                              ' stroke-linecap="round" stroke-linejoin="round"/></svg>'),
 }
 
 

@@ -254,31 +254,26 @@ HEADER_PILL_HEIGHT = 40
 # Their height is pinned in the style too: the app's QPushButton min-height otherwise won over setFixedHeight once
 # the theme was applied, and Record came out 20 px tall, too short for its round ends (CI, 2026-12-02).
 _PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px;"  # inside the 1 px edge
-HEADER_RECORD_STYLE = theme.button_style(13, "0 18px", extra=_PIN)  # (mockup: Record is a rounded box, not a pill)
-HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE + (
-    f"QPushButton {{ background: {theme.raised(theme.LIVE, 0.10, -0.06)}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
-    f" QPushButton:hover {{ background: {theme.raised(theme.LIVE_HOVER, 0.08, -0.05)}; border-color: {theme.LIVE_HOVER}; }}"
-)
+# (user 2026-12-04) Record is its icon alone on the plain grey round button, so the recording blink stands out;
+# while recording its dot blinks red. Pause sits beside it the same way: amber with two bars, green to resume.
+HEADER_RECORD_STYLE = theme.pearl_disc(HEADER_PILL_HEIGHT)
+RECORD_BLINK = "#e8203a"  # the red the recording dot blinks to, on the off-white button
+HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE  # the same grey: the blinking red dot says "recording"
 # Pause (user 2026-12-03: "set a color for pause"): Defaults' amber, "hold on"; Resume is Save's green, "carry on"
-HEADER_PAUSE_STYLE = HEADER_RECORD_STYLE + theme.RESET_COLORS
-HEADER_RESUME_STYLE = HEADER_RECORD_STYLE + theme.SAVE_COLORS
+# (user 2026-12-04) Pause wears the same off-white bubble: dark bars normally, amber bars while paused
+HEADER_PAUSE_STYLE = HEADER_RESUME_STYLE = HEADER_RECORD_STYLE
+PAUSED_INK = "#e0901c"
 # A place whose server won't connect, named beside Go live before it's pressed: amber, never pink (pink is Live).
 HEADER_WARN_STYLE = theme.button_style(20, "0 16px", extra=_PIN) + (
     f"QPushButton {{ color: {theme.WARN}; border-color: {theme.WARN}; background: transparent; }}"
     f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; border-color: {theme.WARN}; }}")
-HEADER_GO_STYLE = (
-    # V1 mockup: Go Live is lit from above (a bright top fading to the accent) inside a deeper green edge.
-    f"QPushButton {{ background: {theme.raised(theme.ACCENT, 0.12, -0.06)}; color: {theme.ACCENT_TEXT};"
-    f" border: 1px solid {theme.shade(theme.ACCENT, -0.25)}; border-radius: 20px;"
-    f" padding: 0 26px; font-size: 16px; font-weight: 800;"
-    f" min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px; }}"
-    f"QPushButton:hover {{ background: {theme.raised(theme.ACCENT_HOVER, 0.10, -0.05)}; }}"
-    f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
-)
-HEADER_END_STYLE = HEADER_GO_STYLE + (
-    f"QPushButton {{ background: {theme.raised(theme.LIVE, 0.10, -0.06)}; color: #ffffff;"
-    f" border-color: {theme.LIVE_EDGE}; }} QPushButton:hover {{ background: {theme.raised(theme.LIVE_HOVER, 0.08, -0.05)}; }}"
-)
+# (user 2026-12-04 "the same for go live just the icon and it blinks when its live ... so we can save space at the
+# top ... same round buttons like the search, menu and settings") Go Live is its waves alone on a green bubble
+# (Go's colour); while live the bubble turns On Air pink and the waves blink white / deep pink (a click ends it).
+# (user 2026-12-04 "live should match the record color since it will be blinking as well") the same off-white
+# bubble as Record: dark waves while waiting, blinking On Air pink while live
+HEADER_GO_STYLE = HEADER_END_STYLE = theme.pearl_disc(HEADER_PILL_HEIGHT)
+LIVE_BLINK = "#e6337f"  # On Air pink
 
 VIEWS = (  # (key, label, icon, tooltip): which canvases Live's stage shows
     ("both", "Both", "dual", "Show both canvases"),
@@ -490,7 +485,7 @@ class GardenCheck(QPushButton):
         self.numbers.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.bars = _Bars()
         self.chevron = QLabel()
-        self.chevron.setPixmap(icons.pixmap("chevron-down", theme.MUTED, 14))
+        self.chevron.setPixmap(icons.pixmap("chevron-down", theme.hue_ink(theme.JOB_HUES["info"]), 14))
         for w in (self.dot, self.title, self.sep, self.detail, self.numbers, self.bars, self.chevron):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             row.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -509,11 +504,14 @@ class GardenCheck(QPushButton):
         self._show_parts()
 
     def _restyle(self) -> None:
-        edge = theme.LIVE if self.on_air else theme.EDGE_STRONG  # pink only while live
+        # (colour sheet, user 2026-12-04) Information blue edge; the fill stays plain so the state's own colours
+        # (the dot, the bars, LIVE's pink) still read. Pink edge only while live.
+        info = theme.JOB_HUES["info"]
+        edge = theme.LIVE if self.on_air else (info if theme.mode_in_use == "light" else theme.mix(info, "#ffffff", 0.2))
         fill = theme.PANEL
-        if theme.mode_in_use == "light":  # (Light: a shade darker with a firm edge, like the buttons beside it)
-            fill, edge = theme.raised(theme.BUTTON_FILL), (theme.LIVE if self.on_air else theme.BUTTON_RIM)
-        self.setStyleSheet(f"#gardenCheck {{ background: {fill}; border: 1px solid {edge}; border-radius: 20px; }}"
+        if theme.mode_in_use == "light":  # (Light: a shade darker, like the buttons beside it)
+            fill = theme.pearl_fill(theme.BUTTON_FILL)  # (user 2026-12-04) the pearl bubble, like Light's buttons
+        self.setStyleSheet(f"#gardenCheck {{ background: {fill}; border: 2px solid {edge}; border-radius: 20px; }}"
                            f"#gardenCheck:hover {{ background: {theme.BUTTON_HOVER}; }}")
 
     def set_on_air(self, on_air: bool) -> None:
@@ -1094,17 +1092,22 @@ class LiveSide(QWidget):
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(12)
         self.garden = GardenCheck()  # the status pill: the window places it in the middle of the top bar
-        self.record = pill("Record", HEADER_RECORD_STYLE)
+        self.record = pill("", HEADER_RECORD_STYLE)
+        self.record.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
+        self.record.setAccessibleName(tr("Record"))
         self._record_icon(on=False, lit=False)
         self.record.setToolTip(tr("Record the canvases ticked in Controls, to your recordings folder"))
         self.record.clicked.connect(on_record)
         head.addWidget(self.record)
         # Shown only while recording: pause and carry on in the same file.
         self.on_pause: Callable[[], None] = lambda: None
-        self.pause = pill("Pause", HEADER_PAUSE_STYLE)
+        self.pause = pill("", HEADER_PAUSE_STYLE)
+        self.pause.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
+        self.pause.setIcon(icons.icon("pack:pause", theme.PEARL_INK, 18))
+        self.pause.setIconSize(QSize(18, 18))
+        self.pause.setAccessibleName(tr("Pause"))
         self.pause.setToolTip(tr("Pause the recording. Resume carries on in the same file."))
         self.pause.clicked.connect(lambda: self.on_pause())
-        self.pause.setFixedHeight(HEADER_PILL_HEIGHT)
         self.pause.hide()
         head.addWidget(self.pause)
         self.on_unreachable: Callable[[], None] = lambda: None  # opens the Stream doctor
@@ -1115,10 +1118,12 @@ class LiveSide(QWidget):
         self.unreachable.hide()
         head.addWidget(self.unreachable)
         self._unreachable_names: list[str] = []
-        self.live = pill("Go live", HEADER_GO_STYLE)
-        self.live.setMinimumWidth(150)  # "End stream" fits, and Go live doesn't jump when it changes
-        self.live.setIcon(icons.icon("broadcast", theme.ACCENT_TEXT, 18))  # Version 1: the on-air waves
-        self.live.setIconSize(QSize(18, 18))
+        self.live = pill("", HEADER_GO_STYLE)
+        self.live.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
+        self.live.setAccessibleName(tt("Go live"))
+        self.live.setToolTip(tr("Go live on every place that's switched on"))
+        self.live.setIcon(icons.icon("broadcast", theme.PEARL_INK, 22))  # Version 1: the on-air waves
+        self.live.setIconSize(QSize(22, 22))
         self.live.clicked.connect(on_live)
         head.addWidget(self.live)
         for w in (self.record, self.live):
@@ -1212,13 +1217,18 @@ class LiveSide(QWidget):
         self.show_all_places.triggered.connect(lambda _=False: show_all())
         self.add_place.clicked.connect(self._show_add_menu)
         QTimer.singleShot(ADD_MENU_READY_MS, self, self._ready_add_menu)  # (once the window has settled)
-        self.details = QPushButton(tt("Details"))
-        self.details.setStyleSheet(theme.LINK_STYLE)
+        # (user 2026-12-04: "a proper icon for details") its own tile beside Edit and +, as they are: an info mark
+        # on blue; the word is its tooltip and its name for screen readers.
+        self.details = QPushButton()
+        self.details.setIcon(icons.tile_icon("info", theme.TOOL_TILES["details"], theme.EDIT_TILE))
+        self.details.setIconSize(QSize(theme.EDIT_TILE, theme.EDIT_TILE))
+        self.details.setFixedSize(theme.EDIT_TILE + 4, theme.EDIT_TILE + 4)
+        self.details.setStyleSheet(theme.bare_icon_style(theme.EDIT_TILE))
+        self.details.setAccessibleName(tt("Details"))
         self.details.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.details.setToolTip(tr("Title, category and tags on Twitch, YouTube and Kick"))
+        self.details.setToolTip(tr("Details: title, category and tags on Twitch, YouTube and Kick"))
         self.details.clicked.connect(lambda: on_destination("details"))
         top.addWidget(self.details)
-        self._details_fit = _DetailsFit(title, self.details, top)  # a narrow card: Details as an icon, the title whole
         self.manage = QPushButton(tt("Edit"))
         self.manage.setStyleSheet(theme.LINK_STYLE)
         self.manage.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1309,10 +1319,27 @@ class LiveSide(QWidget):
         self.manage.setEnabled(not live)
         for *_, switch in self.place_rows.values():
             switch.setToolTip((tr(SWITCH_TIP_LIVE) if live else tr(SWITCH_TIP)))  # live: ends or starts just this place
-        self.live.setText((tt("End stream") if live else tt("Go live")))
+        self.live.setAccessibleName(tt("End stream") if live else tt("Go live"))
+        self.live.setToolTip(tr("Live. Click to end the stream.") if live else tr("Go live on every place that's switched on"))
         self.live.setStyleSheet(HEADER_END_STYLE if live else HEADER_GO_STYLE)
-        self.live.setIcon(QIcon() if live else icons.icon("broadcast", theme.ACCENT_TEXT, 18))
+        self.live.setIcon(icons.icon("broadcast", LIVE_BLINK if live else theme.PEARL_INK, 22))
+        # while live the waves blink, the same cheap swap as Record's dot (two cached icons, one small repaint)
+        blink = getattr(self, "_live_blink", None)
+        if live:
+            if blink is None:
+                blink = QTimer(self.live)
+                blink.setInterval(500)
+                blink.timeout.connect(self._live_blink_step)
+                self._live_blink = blink
+            self._live_dim = False  # starts pink
+            blink.start()
+        elif blink is not None:
+            blink.stop()
         self.unreachable.setVisible(bool(self._unreachable_names) and not live)
+
+    def _live_blink_step(self) -> None:
+        self._live_dim = not getattr(self, "_live_dim", False)
+        self.live.setIcon(icons.icon("broadcast", theme.PEARL_INK if self._live_dim else LIVE_BLINK, 22))
 
     def set_unreachable(self, names: list[str], why: str = "", text: str | None = None) -> None:
         """The places whose server wouldn't connect when last tried, named beside Go live (hidden while live:
@@ -1353,16 +1380,31 @@ class LiveSide(QWidget):
         if bare == getattr(self, "_header_bare", False):
             return
         self._header_bare = bare
-        self.record.setText("" if bare else tt("Record"))
-        self.record.setMinimumWidth(HEADER_PILL_HEIGHT if bare else 0)
-        self.live.setMinimumWidth(120 if bare else 150)
 
     def _record_icon(self, on: bool, lit: bool) -> None:
         """The icon pack's Record (Version 1): white on pink while recording, pink while paused."""
         # Petal's final record-icon mockups: the pack's plain Record icon, white on the pink button while recording.
-        colour = "#ffffff" if lit else theme.LIVE_TEXT if on else theme.TEXT
-        self.record.setIcon(icons.icon("record", colour, 18))
-        self.record.setIconSize(QSize(18, 18))
+        # Waiting: plain ink (a red dot "look like its actively recording": user 2026-12-04)
+        colour = RECORD_BLINK if lit else theme.PEARL_INK  # dark while waiting; red when recording
+        self.record.setIcon(icons.icon("record", colour, 20))
+        self.record.setIconSize(QSize(20, 20))
+        # (user 2026-12-04) while recording the dot blinks red / the button's plain ink once a second: two cached icons
+        # swapped on a 500 ms timer, one small button repainted, nothing else (no fade, no per-frame drawing)
+        blink = getattr(self, "_record_blink", None)
+        if lit:
+            if blink is None:
+                blink = QTimer(self.record)
+                blink.setInterval(500)
+                blink.timeout.connect(self._record_blink_step)
+                self._record_blink = blink
+            self._blink_red = True
+            blink.start()
+        elif blink is not None:
+            blink.stop()
+
+    def _record_blink_step(self) -> None:
+        self._blink_red = not getattr(self, "_blink_red", False)
+        self.record.setIcon(icons.icon("record", RECORD_BLINK if self._blink_red else theme.PEARL_INK, 20))
 
     def set_recording(self, on: bool, paused: bool = False) -> None:
         """The button always says Record: pink means on (and plain again while paused). Pause shows beside it
@@ -1372,7 +1414,10 @@ class LiveSide(QWidget):
         self._record_icon(on, lit)
         self.record.setToolTip((tr("Paused. Click to stop and save.") if paused else (tr("Recording. Click to stop.") if on else tr("Record the canvases ticked in Controls, to your recordings folder"))))
         self.pause.setVisible(on)
-        self.pause.setText((tr("Resume") if paused else tr("Pause")))
+        self.pause.setIcon(icons.icon("pack:pause", PAUSED_INK if paused else theme.PEARL_INK, 18))
+        self.pause.setAccessibleName(tr("Resume") if paused else tr("Pause"))
+        self.pause.setToolTip(tr("Resume: carry on in the same file") if paused
+                              else tr("Pause the recording. Resume carries on in the same file."))
         self.pause.setStyleSheet(HEADER_RESUME_STYLE if paused else HEADER_PAUSE_STYLE)
 
     def set_clip(self, on: bool, seconds: int) -> None:
@@ -1890,6 +1935,8 @@ class LiveStage(QWidget):
             return max(least, min(360, names + 90 + 44))  # (+ the tag "Horizontal", + the card's edges and scroll bar)
         if card is self.side.where_card:
             details = self.side.details
+            if not details.text():  # (V1: Details is its icon tile)
+                return least
             words = details.fontMetrics().horizontalAdvance(self._details_fit_words())
             return least + max(0, words + 44 - (theme.EDIT_TILE + 4))
         return least
