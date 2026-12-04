@@ -799,7 +799,7 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
     Every one-off button style in the app builds on this rather than painting its own fill."""
     parts = [x.strip() for x in selector.split(",")]
     sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
-    fill = pearl_fill if _LIGHT_BUTTON else raised  # (user 2026-12-04) Light's buttons: the pearl bubble
+    fill = pearl_fill  # (user 2026-12-04) no glow on any button: an even fill, a light shade inside the edge
     return (
         f"{sel('')} {{ background: {fill(_FILL)}; color: {TEXT}; border: 1px solid {_RIM};"
         f" border-radius: {radius}px; padding: {padding}; font-weight: 700; {extra} }}"
