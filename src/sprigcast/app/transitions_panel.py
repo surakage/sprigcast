@@ -1163,9 +1163,19 @@ class TransitionsPanel(QWidget):
         self.changed()
 
     def _set_clip(self, path: str) -> None:
+        from sprigcast.core.convert import vertical_twin
+
         s = self.transition.stinger
+        old = s.path
         s.path = path
         self._show_file(self.clip, path)
+        # Its vertical video beside it ("x-vertical.webm") fills the vertical slot, as an OBS import does (PC,
+        # 2026-12-04: night-canopy-stinger-vertical.webm had to be set by hand). One chosen by hand is kept.
+        if not s.vertical_path or s.vertical_path == vertical_twin(old):
+            twin = vertical_twin(path)
+            if twin != s.vertical_path:
+                s.vertical_path = twin
+                self._show_file(self.tall_clip, twin)
         seconds = self.probe(path) if (self.probe and path) else None
         if seconds and s.cut_ms > seconds * 1000:
             s.cut_ms = int(seconds * 500)  # a cut point past the end: start from the middle
