@@ -72,12 +72,16 @@ def _level(seconds: list[Second], least: int = LEAST_S) -> tuple[int, str]:
             causes.append((2 if share >= RECORD_LOSS else 1,
                            f"the recording is missing {share:.0%} of its frames in the last {span}"))
     enough = len(seconds) >= least
+    # While live or recording, only what viewers or the file lose says Struggling (user 2026-12-03, accurate
+    # information): the drawing alone is Busy at most. Mikedog151's build 39 said Struggling with 0 of 46,525 stream
+    # frames dropped, from late-drawn frames.
+    worst_drawing = 1 if any(s.live or s.recording for s in seconds) else 2
     if fps < target * VERY_SLOW and enough:
-        causes.append((2, f"drawing {fps:.0f} of {target:.0f} frames a second"))
+        causes.append((worst_drawing, f"drawing {fps:.0f} of {target:.0f} frames a second"))
     elif fps < target * SLOW:
         causes.append((1, f"drawing {fps:.0f} of {target:.0f} frames a second"))
     if late > due * VERY_LATE and enough:
-        causes.append((2, f"{late} frames drawn late in the last {span}"))
+        causes.append((worst_drawing, f"{late} frames drawn late in the last {span}"))
     elif late > max(1.0, due * LATE):  # one hitch isn't "busy"
         causes.append((1, f"{late} frames drawn late in the last {span}"))
     if render > budget * HEAVY:
