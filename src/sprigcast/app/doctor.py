@@ -7,6 +7,7 @@ each, worst first. The dialog gathers the checkup, listening to the mics for a f
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -474,6 +475,35 @@ def _nvml_load() -> float | None:
     return best
 
 
+_MAC_BUSY = re.compile(r'"(?:Device Utilization %|GPU Activity\(%\))"\s*=\s*(\d+)')
+
+
+def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
+    """How busy a Mac's graphics are, in percent: the busiest graphics chip's own figure, as Activity Monitor's GPU
+    History shows it (macOS keeps it on each IOAccelerator; no special rights needed). Garden Check showed "GPU,
+    all apps" with no number on the Mac (Bramble, build 41, 2026-12-04): this was Windows and NVIDIA only."""
+    if ioreg_text is None:
+        try:
+            ioreg_text = subprocess.run(["/usr/sbin/ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"],
+                                        capture_output=True, text=True, timeout=2).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+    found = [int(v) for v in _MAC_BUSY.findall(ioreg_text or "")]
+    return float(min(100, max(found))) if found else None
+
+
+def linux_gpu_load(drm: Path = Path("/sys/class/drm")) -> float | None:
+    """AMD graphics on Linux say how busy they are in a file (gpu_busy_percent); others (Intel) don't, and NVIDIA's
+    tools are tried after this."""
+    found = []
+    for f in drm.glob("card[0-9]*/device/gpu_busy_percent"):
+        try:
+            found.append(float(f.read_text().strip()))
+        except (OSError, ValueError):
+            continue
+    return min(100.0, max(found)) if found else None
+
+
 def gpu_load() -> float | None:
     """GPU utilisation in percent, or None when it can't be read.
 
@@ -482,6 +512,12 @@ def gpu_load() -> float | None:
     """
     from sprigcast.app.gpu_usage import windows_gpu_load
 
+    if sys.platform == "darwin":
+        return mac_gpu_load()
+    if sys.platform.startswith("linux"):
+        load = linux_gpu_load()
+        if load is not None:
+            return load
     load = windows_gpu_load()
     if load is not None:
         return load

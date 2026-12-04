@@ -18,6 +18,10 @@ def test_build_label_names_a_test_build(tmp_path, monkeypatch):
     (tmp_path / "build.json").write_text(json.dumps({"kind": "test", "run": "44932007527", "commit": "eafa358"}),
                                          encoding="utf-8-sig")
     assert sprigcast.build_label() == f"{shown} test build 44932007527 (eafa358)"
+    # A private build run with a name says that name, not the run's long number.
+    (tmp_path / "build.json").write_text(json.dumps({"kind": "test", "run": "47398365860", "commit": "b18f075",
+                                                     "name": "V1 build 5"}), encoding="utf-8")
+    assert sprigcast.build_label() == "V1 build 5 (b18f075)"
     (tmp_path / "build.json").write_text("not json", encoding="utf-8")
     assert sprigcast.build_label() == shown
 

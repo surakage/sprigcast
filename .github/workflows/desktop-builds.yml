@@ -11,6 +11,11 @@ on:
         description: Also send the Mac app to Apple for notarizing (test builds always are)
         type: boolean
         default: false
+      build_name:
+        description: "A private build's name, shown in the app instead of the run number (V1 build 5). Leave empty otherwise."
+        type: string
+        required: false
+        default: ""
   workflow_call:
     inputs:
       tester_tag:
@@ -101,6 +106,7 @@ jobs:
       - name: Build
         env:
           TESTER_TAG: ${{ inputs.tester_tag }}
+          BUILD_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.build_name || '' }}
           MACOS_SIGN_IDENTITY: ${{ steps.apple.outputs.identity }}
           NOTARY_KEY_FILE: ${{ steps.apple.outputs.notary_key }}
           MACOS_PROFILE_APP_FILE: ${{ steps.apple.outputs.profile_app }}
@@ -172,6 +178,20 @@ jobs:
           if ldconfig -p | grep -q 'libva-drm.so.2'; then echo "libva is still installed" >&2; exit 1; fi
           if "$PY" -c "import av" 2>/dev/null; then echo "av loaded with no libva: the fallback isn't being tested" >&2; exit 1; fi
           "$LAUNCHER" --python -c "import av, os; print('av', av.__version__, 'loads with', os.environ['LD_LIBRARY_PATH'])"
+      # Apple's strict check on the app as people get it, inside the disk image: Finder information or other
+      # extended attributes on the app break it ("detritus not allowed") even when Gatekeeper passes.
+      - name: The app in the disk image passes the strict signature check (macOS)
+        if: matrix.system == 'macos' && steps.apple.outputs.identity != ''
+        run: |
+          dmg="$(ls packaging/out/SprigCast-*.dmg)"
+          mnt="$RUNNER_TEMP/dmg-check"
+          mkdir -p "$mnt"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+          status=0
+          codesign --verify --deep --strict --verbose=2 "$mnt/SprigCast.app" || status=$?
+          xattr -l "$mnt/SprigCast.app"
+          hdiutil detach "$mnt" >/dev/null || true
+          exit $status
       # The disk image's window as a Mac shows it, for a look before a build goes out (no effect on the build).
       - name: Picture of the disk image's window (macOS)
         if: matrix.system == 'macos'

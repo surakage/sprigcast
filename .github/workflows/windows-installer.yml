@@ -7,6 +7,10 @@ on:
         description: "Publish a tester pre-release under this new tag: test-<version>-<number>, for example test-0.5-1 for Beta 0.5 test build 1. Leave empty for a plain build."
         required: false
         default: ""
+      build_name:
+        description: "A private build's name, shown in the app instead of the run number (V1 build 5). Leave empty otherwise."
+        required: false
+        default: ""
   push:
     tags: ["v*", "test-*"]
 
@@ -44,6 +48,7 @@ jobs:
         env:
           # test-0.5-3 (typed in, or pushed) stamps "test build 3" into the app (build_windows.ps1).
           TESTER_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tester_tag || (startsWith(github.ref, 'refs/tags/test-') && github.ref_name || '') }}
+          BUILD_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.build_name || '' }}
         run: ./packaging/build_windows.ps1 -Stage files
       # Windows code signing with Azure Artifact Signing. Off until the repository has the variable
       # AZURE_SIGNING_ACCOUNT (and AZURE_SIGNING_ENDPOINT, AZURE_CERT_PROFILE) and the secrets AZURE_CLIENT_ID,

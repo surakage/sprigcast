@@ -56,3 +56,25 @@ def test_load_by_card_tells_the_engines_card_from_the_screens_chip():
     names = {10: "SprigCast.exe", 20: "dwm.exe"}
     line = gpu_usage.describe_cards(cards, nvidia, names.get)
     assert line == "SprigCast's card 3D 30% (SprigCast.exe 30%); another card 3D 100% (dwm.exe 64%, SprigCast.exe 40%)"
+
+
+def test_a_macs_gpu_reading_is_its_busiest_graphics_chip():
+    """Garden Check showed "GPU, all apps –" on the Mac (build 41): the number comes from ioreg there."""
+    from sprigcast.app.doctor import mac_gpu_load
+
+    text = ('+-o IntelAccelerator  <class IntelAccelerator>\n'
+            '    "PerformanceStatistics" = {"GPU Activity(%)"=7,"Device Utilization %"=12,"In use system memory"=1}\n'
+            '+-o AMDRadeonX4000_AMDAccelDevice  <class AMDRadeonX4000>\n'
+            '    "PerformanceStatistics" = {"Device Utilization %"=31,"Renderer Utilization %"=29}\n')
+    assert mac_gpu_load(text) == 31.0
+    assert mac_gpu_load("+-o nothing here") is None
+
+
+def test_linux_amd_graphics_say_how_busy_they_are(tmp_path):
+    from sprigcast.app.doctor import linux_gpu_load
+
+    assert linux_gpu_load(tmp_path) is None
+    f = tmp_path / "card1" / "device" / "gpu_busy_percent"
+    f.parent.mkdir(parents=True)
+    f.write_text("42\n")
+    assert linux_gpu_load(tmp_path) == 42.0
