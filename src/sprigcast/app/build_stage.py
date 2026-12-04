@@ -313,7 +313,8 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "audio_output": ("speaker", "orange"), "window_capture": ("window", "blue"), "game_capture": ("gamepad", "violet"),
     "phone": ("phone", "teal"), "android_screen": ("phonescreen", "green"), "capture_card": ("capturecard", "violet"),
     "slideshow": ("slides", "blue"), "browser": ("globe", "teal"), "app_audio": ("appsound", "orange"),
-    "sound_file": ("note", "orange"), "media": ("film", "orange"), "nested": ("sprig", "green"),  # a sprig: the app's own sprig icon
+    "sound_file": ("note", "orange"), "media": ("film", "orange"),
+    "nested": ("layers", "amber"),  # a sprig: stacked layers (user 2026-12-04: not the sprig icon)
 }
 
 
@@ -366,7 +367,7 @@ def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
         pack, shade = tile
         if pack is not None:
             ratio = max(1.0, p.device().devicePixelRatioF())
-            p.drawPixmap(r.topLeft(), icons.tile_pixmap(pack, shade, round(r.width()), ratio))
+            p.drawPixmap(r.topLeft(), icons.tile_pixmap(pack, shade, round(r.width()), ratio, bold=True))
             p.restore()
             return
         top, bottom, edge = icon_pack.TILE[shade]
