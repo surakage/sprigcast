@@ -477,10 +477,10 @@ test("a Filter key works on the source, or on a sprig's placements when a canvas
 	assert.deepEqual(filterOwner({ source: "Frame", shape: "vertical" }), { sprig: "Frame", shape: "vertical" });
 });
 
-test("pictures for the jobs a key can switch to (Monitor, Ducking, Check for updates) in every style", async () => {
+test("pictures for the jobs a key can switch to (Monitor, Ducking, Check for updates, Move) in every style", async () => {
 	const { existsSync } = await import("node:fs");
 	const root = new URL("../com.slothbloom.sprigcast.sdPlugin/", import.meta.url);
-	for (const [variant, states] of [["monitor", 2], ["ducking", 2], ["updates", 1]]) {
+	for (const [variant, states] of [["monitor", 2], ["ducking", 2], ["updates", 1], ["move", 2]]) {
 		assert.ok(existsSync(new URL(`imgs/offline/${variant}.png`, root)), `offline ${variant}`);
 		for (let n = 0; n < states; n++) {
 			assert.ok(existsSync(new URL(`imgs/actions/${variant}/key${n}@2x.png`, root)), `${variant} ${n}`);
@@ -489,4 +489,17 @@ test("pictures for the jobs a key can switch to (Monitor, Ducking, Check for upd
 			}
 		}
 	}
+});
+
+test("Move keys follow move.changed: where a camera box went, by the bloom or sprig it's in", async () => {
+	FakeSocket.all = [];
+	const sc = new SprigCast({ port: 4456, WebSocketClass: FakeSocket, info: "" });
+	sc.want(true);
+	const socket = FakeSocket.last;
+	await welcome(socket);
+	socket.say({ event: "move.changed", source: "Camera Box", in: "Live", at: "moved", sprig: "Camera Box" });
+	socket.say({ event: "move.changed", source: "Cam", in: "Frame", at: "home" });
+	assert.equal(sc.state.moves["Live/Camera Box"], "moved");
+	assert.equal(sc.state.moves["Frame/Cam"], "home");
+	sc.want(false);
 });
