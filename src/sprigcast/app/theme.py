@@ -976,29 +976,31 @@ FONT_ENGINE = "SPRIGCAST_FONT_ENGINE"  # "directwrite" keeps Qt's default font e
 
 
 def use_light_font_engine() -> None:
-    """Windows: draw text with Qt's GDI font engine. Call before the QApplication is made.
+    """Windows: pick Qt's text engine. Call before the QApplication is made.
 
-    Qt's default DirectWrite engine took 16 MB more on first use (memcheck --text: 40 MB against
-    24 MB for the same text). GDI draws the same fonts; emoji come out in one colour instead of
-    full colour, which suits SprigCast's small icons. SPRIGCAST_FONT_ENGINE=directwrite opts out,
-    and a QT_QPA_PLATFORM set by hand always wins.
+    FreeType, as Linux draws: SprigCast's Nunito has no hinting of its own, and Windows' GDI engine drew it thin,
+    soft and spaced out on the user's PC while Linux (FreeType) and the Mac looked clean (user 2026-12-03: "text is
+    still not clear on pc", "windows is drastically worse"). FreeType is as light as GDI; DirectWrite took 16 MB
+    more. SPRIGCAST_FONT_ENGINE=gdi or =directwrite picks another, and a QT_QPA_PLATFORM set by hand always wins.
     """
     if sys.platform != "win32" or os.environ.get("QT_QPA_PLATFORM"):
         return
-    if os.environ.get(FONT_ENGINE, "").strip().lower() == "directwrite":
+    chosen = os.environ.get(FONT_ENGINE, "").strip().lower()
+    if chosen == "directwrite":
         return
-    os.environ["QT_QPA_PLATFORM"] = f"windows:fontengine={font_engine_for(os.environ.get('QT_SCALE_FACTOR', ''))}"
+    engine = chosen if chosen in ("gdi", "freetype") else font_engine_for(os.environ.get("QT_SCALE_FACTOR", ""))
+    os.environ["QT_QPA_PLATFORM"] = f"windows:fontengine={engine}"
 
 
 def font_engine_for(scale: str) -> str:
-    """GDI, except when SprigCast draws itself at a part scale to fit a small screen (QT_SCALE_FACTOR 0.943 on a
-    1366x768 laptop): there Windows' own engines space letters for whole pixels and words came apart ("Default
-    m ic", "bloom s": sim PC, build 22). FreeType spaces them right at any scale, a touch softer."""
+    """FreeType for SprigCast's own font at any scale (see use_light_font_engine; at a part scale such as 0.943 on
+    a 1366x768 laptop Windows' engines also split words: "Default m ic", sim PC build 22). With the system's own
+    font (SPRIGCAST_SYSTEM_FONT, hinted Segoe UI) at a whole scale, GDI as before."""
     try:
         whole = not scale.strip() or float(scale) == 1.0
     except ValueError:
         whole = True
-    return "gdi" if whole else "freetype"
+    return "gdi" if whole and os.environ.get("SPRIGCAST_SYSTEM_FONT") else "freetype"
 
 
 def _set_symbol_fallbacks(app: QApplication) -> None:
