@@ -101,12 +101,20 @@ def test_scaled_preview_matches_the_canvas_shrunk(compositor):
     assert canvas.width == 128
 
 
-def test_engine_picks_preview_sizes():
+def test_engine_picks_preview_sizes(monkeypatch):
+    from sprigcast.render import engine as engine_module
+
     from sprigcast.render.engine import Engine
 
     eng = Engine.__new__(Engine)
     eng.preview_sizes = {"horizontal": (600, 338), "vertical": (1080, 1920)}
+    monkeypatch.setattr(engine_module, "EXACT_PREVIEWS", False)  # Windows: the native engine's steps
     assert eng._preview_size("horizontal", (1920, 1080)) == (720, 405)  # rounded up in 1/16 steps
+    monkeypatch.setattr(engine_module, "EXACT_PREVIEWS", True)  # Mac, Linux: exactly what the preview covers
+    assert eng._preview_size("horizontal", (1920, 1080)) == (600, 338)
+    eng.preview_sizes["horizontal"] = (1800, 1013)  # nearly full size: still shrunk on the GPU, not by the window
+    assert eng._preview_size("horizontal", (1920, 1080)) == (1800, 1013)
+    monkeypatch.setattr(engine_module, "EXACT_PREVIEWS", False)
     assert eng._preview_size("vertical", (1080, 1920)) is None  # shown at full size: no shrinking
     assert eng._preview_size("next:horizontal", (1920, 1080)) is None  # size unknown
 

@@ -177,6 +177,9 @@ if ($LASTEXITCODE -ne 0) { Write-Host "compileall: some files did not compile (t
 # tester updater compares (user, 2026-11-27). The tag's version must be the app's own.
 if ($env:GITHUB_RUN_ID -and -not ($env:GITHUB_REF -like "refs/tags/v*")) {
     $stamp = @{ kind = "test"; run = $env:GITHUB_RUN_ID; commit = $env:GITHUB_SHA.Substring(0, 7) }
+    # A private build run by hand with BUILD_NAME ("V1 build 5") shows that name instead of the run number.
+    $name = ("$env:BUILD_NAME".Trim() -replace '\s+', ' ')
+    if ($name) { $stamp.name = $name.Substring(0, [Math]::Min(40, $name.Length)) }
     $tag = "$env:TESTER_TAG".Trim()
     if ($tag -match '^test-(\d+)\.(\d+)-(\d+)$') {
         $own = (& $python -c "import importlib.metadata as m; v = m.version('sprigcast').split('.'); print(v[0] + '.' + v[1])").Trim()

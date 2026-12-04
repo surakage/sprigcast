@@ -300,6 +300,18 @@
       ]
     },
     {
+      "name": "move.changed",
+      "group": "plugin",
+      "plugin": "Move",
+      "about": "Something's Move played: it's away (moved) or home.",
+      "fields": [
+        "source",
+        "in",
+        "at",
+        "sprig"
+      ]
+    },
+    {
       "name": "nowplaying.changed",
       "group": "plugin",
       "plugin": "Now playing",

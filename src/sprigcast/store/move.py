@@ -13,6 +13,9 @@ Each one plays with its hotkey (Tools → Hotkeys → Plugins) or from an app:
     {"do": "move.play", "source": "Cam", "in": "Main"}
     {"do": "move.play", "source": "Logo"}                every place Logo shows on air
     {"do": "move.play", "source": "Logo", "back": true}  back to where it started
+    {"do": "move.toggle", "sprig": "Camera Box"}         there if it's home, home if it's there
+Apps hear {"event": "move.changed", "at": "moved" | "home", ...} each time a Move plays. "Also flip it sideways"
+mirrors the moved thing (or one Leaf inside a moved Sprig, say the camera and not its name) while it's there.
     {"do": "move.value", "source": "Title"}  /  {"do": "move.camera", "source": "Cam"}
 
 The engine draws a trip frame by frame (both engines), so it stays smooth while the window is busy. The thing
@@ -33,11 +36,11 @@ from sprigcast.core.filters import MOVE_EASINGS, Field, ease, register_filter
 from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, output_since, place_on_air,
                                     place_targets, register_hotkeys, register_level_watcher, target_by_id)
 
-PLUGIN = {"id": "move", "name": "Move", "version": 2, "adds": "Effect",
+PLUGIN = {"id": "move", "name": "Move", "version": 3, "adds": "Effect",
           "about": "Slide, grow or turn something in a bloom, slide a setting, bounce to your voice or turn a "
                    "webcam, when you press a key, a Stream Deck button, an app asks or something happens.",
-          "new": "Moves start on their own too (a bloom shows, going live, a video ends...), trade places, slide "
-                 "settings, bounce to a mic and turn webcams."}
+          "new": "One key for there and back (Move there or back), and Also flip it sideways: a facecam box that "
+                 "goes to the other side faces the other way too."}
 
 EASING_NAMES = {"back": "Back", "bounce": "Bounce", "ease_in": "Ease in", "ease_out": "Ease out",
                 "elastic": "Elastic", "linear": "Linear", "smooth": "Smooth"}
@@ -78,6 +81,9 @@ register_filter("move", "Move", "video", [
     Field("swap", "Trade places with", ""),
     *_timing(),
     Field("also", "Also", "none", choices=ALSO),
+    # The facecam box goes left to right and the camera faces the other way to match (user 2026-12-04).
+    Field("flip", "Also flip it sideways", False),
+    Field("flip_leaf", "Flip only this Leaf in it", "", show_when=("flip", (True,))),
 ])(None)
 
 register_filter("move_value", "Move value", "video", [
@@ -212,6 +218,60 @@ def _swap_partner(api, place: Place, name: str) -> Place | None:
     return None
 
 
+def at_of(place: Place) -> str:
+    """"moved" while the item is away from home (a play stored where it was), else "home"."""
+    own = find_filter(place, "move")
+    saved = own.settings if own else {}
+    return "moved" if saved.get("home") or saved.get("swapped") else "home"
+
+
+def _flip_targets(api, place: Place, leaf: str) -> list:
+    """What "Also flip it sideways" mirrors: the moved thing, or the Leaf of that name inside a moved Sprig."""
+    name = leaf.strip().lower()
+    if not name:
+        return [place]
+    if place.source.kind != "scene":
+        return [place] if place.source.name.strip().lower() == name else []
+    inside = place.source.settings.get("scene")
+    sprig = next((c for c in api.col.scenes if c.id == inside), None)
+    if sprig is None:
+        return []
+    for item in sprig.items:
+        source = api.col.source(item.source)
+        if source is not None and source.name.strip().lower() == name:
+            return [Place(sprig, item, source)]
+    return []
+
+
+def _flip(api, place: Place, s: dict, on: bool) -> None:
+    """Mirror (or un-mirror) what the move flips, with the same Hang filter the Hang plugin uses."""
+    if not s.get("flip"):
+        return
+    from sprigcast.plugin_hooks import filter_off
+
+    for target in _flip_targets(api, place, str(s.get("flip_leaf", ""))):
+        if on:
+            filter_on(api, target, "hang", "Hang", {"how": "sideways", "until": 0})  # until moved back
+        else:
+            filter_off(api, target, "hang")
+
+
+def _tell(api, place: Place) -> None:
+    """Apps (a Stream Deck key lit while it's there) hear where it is now."""
+    from sprigcast.control.native import send_event
+
+    who = {"source": place.source.name, "in": place.scene.name, "at": at_of(place)}
+    if place.source.kind == "scene":
+        sprig = next((c for c in api.col.scenes if c.id == place.source.settings.get("scene")), None)
+        if sprig is not None:
+            who["sprig"] = (sprig if sprig.shape_of is None else
+                            next((c for c in api.col.scenes if c.id == sprig.shape_of), sprig)).name
+    try:
+        send_event(api, "move.changed", who)
+    except Exception:  # noqa: BLE001 (no app server running: nobody to tell)
+        pass
+
+
 def play(api, place: Place, back: bool = False) -> str:
     """Move one item the way its Move filter says (or back where it was). Returns its name."""
     s = _settings(place)
@@ -220,8 +280,11 @@ def play(api, place: Place, back: bool = False) -> str:
     if partner is not None:  # trade places: each goes where the other was (again to go back)
         here, there = _spot(place.item), _spot(partner.item)
         timing = {"seconds": s["seconds"], "easing": s["easing"], "swap_partner": True}
+        own = find_filter(place, "move")
+        swapped = not (own.settings if own else {}).get("swapped")
         _travel(api, partner, here, s, extra=timing, commit=False)
-        _travel(api, place, there, s)
+        _travel(api, place, there, s, extra={**s, "swapped": swapped})
+        _flip(api, place, s, swapped)
         moved_back = back
     else:
         own = find_filter(place, "move")
@@ -239,7 +302,9 @@ def play(api, place: Place, back: bool = False) -> str:
         if back:
             update["home"] = None
         _travel(api, place, target, s, extra=update)
+        _flip(api, place, s, not back)
         moved_back = back
+    _tell(api, place)
     seconds = float(s["seconds"])
     if not moved_back:
         _also(api, place, s["also"], seconds, play_no)
@@ -696,6 +761,7 @@ def _home_quietly(api, place: Place) -> None:
         place.item.x, place.item.y, place.item.scale, place.item.scale_y, place.item.rotation = home
         own.settings = {**own.settings, "home": None, "from": None}
         api.host.commit("items")
+        _flip(api, place, _settings(place), False)
 
 
 register_level_watcher(_watch)
@@ -715,30 +781,60 @@ def _places_of(api, source) -> list[Place]:
     return out
 
 
+def _sprig_places(api, data) -> list[Place]:
+    """Every place on air now that shows this sprig (each shape's)."""
+    sprig = api._sprig(data)
+    ids = {c.id for c in api.col.shapes(sprig)} | {sprig.id}
+    out = []
+    for source in api.col.sources:
+        if source.kind == "scene" and source.settings.get("scene") in ids:
+            out += _places_of(api, source)
+    return out
+
+
+def _named_places(api, data) -> list[Place]:
+    """What a call names: {"source"} or {"sprig"}, with "in" for only the one in that bloom or sprig."""
+    what = "sprig" if data.get("sprig") is not None else "source"
+    if data.get(what) is None:
+        raise ApiError("bad_request", "Give source or sprig (and in: a bloom or sprig, for only the one in there).")
+    if data.get("in") is not None:
+        return place_targets(api, data, what)
+    places = _sprig_places(api, data) if what == "sprig" else _places_of(api, api._source(data, "source"))
+    if not places:
+        raise ApiError("not_allowed", "That isn't showing in a bloom on air now: give in to move one anyway.")
+    return places
+
+
 def _play_action(kind: str):
     def run(api, data):
         back = data.get("back", False)
         if not isinstance(back, bool):
             raise ApiError("bad_request", "back must be true or false.")
-        if data.get("source") is None:
-            raise ApiError("bad_request", "Give source (and in: a bloom or sprig, for only the one in there).")
-        if data.get("in") is not None:
-            places = place_targets(api, data, "source")
-        else:
-            places = _places_of(api, api._source(data, "source"))
-            if not places:
-                raise ApiError("not_allowed", "That isn't showing in a bloom on air now: give in to move one anyway.")
+        places = _named_places(api, data)
         if kind != "move":  # one setting or one camera, however many places show it
             places = places[:1]
-        return {"moving": [_plays(kind)(api, place, back=back) for place in places]}
+        out = {"moving": [_plays(kind)(api, place, back=back) for place in places]}
+        if kind == "move":
+            out["at"] = at_of(places[0])
+        return out
 
     return run
 
 
-_ARGS = {"source": "name or id", "in": "?a bloom or sprig: only the one in there",
-         "back": "?true: back to where it was before it moved"}
+def toggle(api, places: list[Place]) -> dict:
+    """There if it's home, home if it's there. Every shape goes the way the first one does, so they stay in step."""
+    back = at_of(places[0]) == "moved"
+    moving = [play(api, place, back=back) for place in places]
+    return {"moving": moving, "at": at_of(places[0])}
+
+
+_ARGS = {"source": "?name or id", "sprig": "?a sprig's name or id (instead of source)",
+         "in": "?a bloom or sprig: only the one in there", "back": "?true: back to where it was before it moved"}
 register_action("move.play", "Move something in a bloom the way its Move filter says (or back where it was).",
                 _ARGS, _play_action("move"))
+register_action("move.toggle", "Move something there if it's home, or back home if it's there (one key for both). "
+                "Answers at: moved or home.", {k: v for k, v in _ARGS.items() if k != "back"},
+                lambda api, data: toggle(api, _named_places(api, data)))
 register_action("move.value", "Slide a setting the way the thing's Move value filter says (or back).",
                 _ARGS, _play_action("move_value"))
 register_action("move.camera", "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
@@ -767,11 +863,21 @@ def _hotkeys(collection):
                 name = _NAMES[kind]
                 out.append((f"{_KEY_NAMES[kind]}:{place.id}", f"{name} {place.name}"))
                 out.append((f"{_KEY_NAMES[kind]}-back:{place.id}", f"{name} back {place.name}"))
+                if kind == "move":
+                    out.append((f"move-toggle:{place.id}", f"Move there or back {place.name}"))
     return out
 
 
 def _run_hotkey(api, hid):
     head, ref = hid.split(":", 1)
+    if head == "move-toggle":
+        place = target_by_id(api.col, ref)
+        if not isinstance(place, Place):
+            return "That's gone."
+        if not place_on_air(api.col, place):
+            return not_here(place.name)
+        toggle(api, [place])
+        return None
     back = head.endswith("-back")
     kind = {v: k for k, v in _KEY_NAMES.items()}.get(head.removesuffix("-back"), "move")
     place = target_by_id(api.col, ref)
