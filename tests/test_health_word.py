@@ -70,3 +70,11 @@ def test_late_drawing_while_live_is_busy_not_struggling():
     for _ in range(3):
         word, cause = live.feed(Second(fps=30, target=30, live=True, stream_frames=27, stream_dropped=3))
     assert word == "Struggling" and "dropped" in cause
+
+
+def test_late_frames_alone_are_busy_not_struggling_when_idle():
+    """The user's 2018 MacBook, idle at 60 fps: 42 late in 10 s (7%) from start-up and opening Settings said
+    Struggling though it drew 57 of 60 a second and nothing was live (2026-12-04)."""
+    judge = HealthJudge()
+    word, cause = _feed(judge, [Second(fps=57, target=60, late=5, render_ms=12)] * 10)
+    assert word == "Busy" and "late" in cause
