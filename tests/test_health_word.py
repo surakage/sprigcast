@@ -54,3 +54,19 @@ def test_struggling_holds_until_five_fine_seconds_in_a_row():
     for _ in range(10):
         word, _ = judge.feed(fine)
     assert word == "Smooth"
+
+
+def test_late_drawing_while_live_is_busy_not_struggling():
+    """Mikedog151, build 39: Struggling several times with 0 stream frames dropped, from late-drawn frames. While live
+    or recording only lost frames say Struggling; off air the drawing still can."""
+    from sprigcast.app.health_word import HealthJudge, Second
+
+    live, idle = HealthJudge(), HealthJudge()
+    for _ in range(12):
+        word, cause = live.feed(Second(fps=18, target=30, late=10, live=True, stream_frames=30))
+        idle_word, _ = idle.feed(Second(fps=18, target=30, late=10))
+    assert word == "Busy" and "drawing" in cause
+    assert idle_word == "Struggling"
+    for _ in range(3):
+        word, cause = live.feed(Second(fps=30, target=30, live=True, stream_frames=27, stream_dropped=3))
+    assert word == "Struggling" and "dropped" in cause
