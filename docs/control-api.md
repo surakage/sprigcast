@@ -531,6 +531,13 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `pin.clear` | Pinned message | Take the pinned message down. | |
 | `pin.get` | Pinned message | `{"text", "user"}` (null when nothing is pinned). | |
 | `nametag.show` | Name tag | Slide the name tag in again. | |
+| `ticker.hide` | News ticker | Stop showing a message (it stays in Messages). | `number` (1 is the first) or `text` (its words), `source` (optional; default every News ticker) |
+| `ticker.show` | News ticker | Show a message again. | `number` or `text`, `source` (optional) |
+| `ticker.toggle` | News ticker | Show a message if it's off, hide it if it's on. | `number` or `text`, `source` (optional) |
+| `ticker.add` | News ticker | A new message at the end (on). | `text`, `source` (optional) |
+| `ticker.remove` | News ticker | Take a message out. | `number` or `text`, `source` (optional) |
+| `ticker.set` | News ticker | Every message at once. | `messages` (one a line, or a list), `source` (optional) |
+| `ticker.get` | News ticker | `{"source", "messages": [{"number", "text", "on"}]}`. | `source` (optional; default the first) |
 
 **Death count** answers every `deaths.*` action with `{"count": N}` and sends a `deaths.changed` event (`{"count": N}`, `plugin` group) after each change. Without `source` it changes every Death count you've added. The count is saved with your blooms, so it survives a restart. Adding a Death count (+ → Plugins → Death count) makes a sprig of its own on top of the bloom, like Snap: a gravestone grows out of the ground at the bottom, flips to the new number, holds for a few seconds (its Seconds setting) and sinks back.
 
@@ -553,6 +560,8 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 **Ad break countdown** reads Twitch's ad schedule (`channel:read:ads`) about every 30 seconds while you're live (every 10 close to an ad) and shows "Ads in 0:45" before and "Back in 0:30" while ads play. **Random clip player** plays your own Twitch clips (Get Clips, then Get Clips Download with `channel:manage:clips`), fetched one ahead on a worker and played by SprigCast itself; **Clip title** shows each one's title and who clipped it. Both permissions are asked for when you connect Twitch; a sign-in from before asks you to connect Twitch once more (the plugin's status says so).
 
 **Socials** shows your handles one at a time (one line each, `Twitch: @yourname`) with each platform's icon. **Next stream** shows your next stream's day and time ("Friday 7 PM", "in 2 days") and moves on a week once it's passed. **Chat word counter** counts a word or emote in the Chat panel's chat across platforms ("GG × 42"), starting over each stream. **Playing now** shows your Twitch (or Kick) category, read once a minute. **Pinned message** shows a chat line you pick (right-click it in the Chat panel, Pin on stream). **Name tag** is a lower third that slides in when its bloom comes on.
+
+**News ticker** is a thin bar right along the bottom of the bloom that scrolls your own messages (one a line in Messages) round and round, like a TV news crawl, with a Label tag on the left. Every `ticker.*` action answers like `ticker.get`. A message is named by its `number` (1 is the first line) or its `text`: the whole message, or words only one message has. Messages turned off stay in Messages and are saved with your blooms; with every message off, the bar hides. Its words are drawn once per change, and each frame only slides them along.
 
 **Snap** has no actions of its own: it turns every saved screenshot (`screenshot.take`, the button or its hotkey) into a polaroid animation on stream. A camera pops up, flashes and prints the screenshot. The polaroid shows the whole screenshot. The saved file is the plain screenshot, and a screenshot taken while a polaroid is up leaves it out; turn on **Save a polaroid copy** in the Snap's settings (off by default) to also save the framed polaroid next to it. Adding a Snap (+ → Plugins → Snap) makes a sprig of its own that fills the canvas, on top of the bloom in every shape, so it overlays the stream without any placing. With **Freeze the screen while it prints** on (the default), the bloom on air holds still from the snapped frame until the polaroid slides away, so viewers see exactly the moment that was snapped; the Snap itself keeps moving.
 
