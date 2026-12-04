@@ -78,3 +78,14 @@ def test_late_frames_alone_are_busy_not_struggling_when_idle():
     judge = HealthJudge()
     word, cause = _feed(judge, [Second(fps=57, target=60, late=5, render_ms=12)] * 10)
     assert word == "Busy" and "late" in cause
+
+
+def test_a_recordings_first_seconds_are_busy_at_most():
+    """PC, build 40 (2026-12-04): Struggling for 1-2 s as a recording started, 4 frames not drawn in time while its
+    encoder started and 0 dropped over 124 s."""
+    judge = HealthJudge()
+    _feed(judge, [Second(fps=60, target=60)] * 5)
+    word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=36, record_lost=8))
+    assert word == "Busy" and "recording" in cause
+    word, _ = _feed(judge, [Second(fps=60, target=60, recording=True, record_due=120)] * 2)
+    assert word in ("Busy", "Smooth")
