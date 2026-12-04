@@ -348,7 +348,8 @@ def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
         if len(_KIND_ICONS) >= KIND_ICONS_KEPT:
             _KIND_ICONS.pop(next(iter(_KIND_ICONS)))
         _KIND_ICONS[key] = pix
-    p.drawPixmap(r.topLeft(), pix)
+    # On whole screen pixels: a tile drawn at a half pixel (a row's centre at 125%) was smudged across two (fuzzy).
+    p.drawPixmap(QPointF(round(r.x() * ratio) / ratio, round(r.y() * ratio) / ratio), pix)
 
 
 def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None, selected: bool = False,
@@ -369,13 +370,8 @@ def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
             p.restore()
             return
         top, bottom, edge = icon_pack.TILE[shade]
-        fill = QLinearGradient(r.topLeft(), r.bottomLeft())
-        fill.setColorAt(0.0, QColor(top))
-        fill.setColorAt(1.0, QColor(bottom))
-        p.setPen(QPen(QColor(edge), 1))
-        p.setBrush(fill)
+        icons.paint_bubble_tile(p, r, top, bottom, edge, max(1.0, p.device().devicePixelRatioF()))
         side = r.width()
-        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), side * icons.TILE_RADIUS, side * icons.TILE_RADIUS)
         chip = QColor(bottom)
         ink = QColor("#ffffff")
         scale = side / 22  # the glyphs below are drawn for a 22 tile; a bigger tile draws them bigger
