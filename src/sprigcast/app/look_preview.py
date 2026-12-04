@@ -228,7 +228,7 @@ class ThemeTile(QAbstractButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         on, hover = self.isChecked(), self.underMouse()
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.setPen(QPen(QColor(theme.ACCENT if on else (theme.BUTTON_EDGE_HOVER if hover else theme.BUTTON_EDGE)),
+        p.setPen(QPen(QColor(theme.SELECT_EDGE if on else (theme.BUTTON_EDGE_HOVER if hover else theme.BUTTON_EDGE)),
                       2 if on else 1))
         p.setBrush(QColor(theme.SELECT_BG if on else (theme.BUTTON_HOVER if hover else theme.BUTTON)))
         p.drawRoundedRect(r, 14, 14)

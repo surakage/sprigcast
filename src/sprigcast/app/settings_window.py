@@ -776,7 +776,12 @@ class SettingsWindow(QDialog):
         top.addSpacing(16)
         self.restart_note = QLabel("")
         self.restart_note.setStyleSheet(f"color: {theme.MUTED}")
-        top.addWidget(self.restart_note)
+        # Wraps (and gives up its width first) so a long note never pushes Close / Apply / Save off a small
+        # screen (1024x768, Dew's V1 check row 4).
+        self.restart_note.setWordWrap(True)
+        self.restart_note.setMinimumWidth(0)
+        self.restart_note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        top.addWidget(self.restart_note, 1)
         self.restart_button = QPushButton(tt("Restart now"))
         self.restart_button.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.restart_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2233,7 +2238,7 @@ class SettingsWindow(QDialog):
         text = tr("Canvas changes wait for a restart") if canvas else \
             tr("Language changes after a restart") if language_waiting() else \
             tr("Graphics card changes after a restart") if card else \
-            tr("Theme, text size and colors change after a restart")
+            tr("Theme, text size, spacing and colors change after a restart")
         self.restart_note.setText((tr(text) if waiting else ""))
         self.restart_note.setVisible(waiting)
         self.restart_button.setVisible(waiting and not (self.streaming or self.recording))

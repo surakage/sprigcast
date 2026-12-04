@@ -348,7 +348,9 @@ def chosen_theme() -> str:
     if os.environ.get("SPRIGCAST_THEME", "").lower() == "system":
         return "system"
     try:
-        name = str(_settings().value(THEME_KEY, "slothbloom"))
+        q = _settings()
+        # (Linux .ini: "general" can read back as "General" until systems.mend_general_settings() puts it right)
+        name = str(q.value(THEME_KEY, q.value("General/theme", "slothbloom")))
     except Exception:  # noqa: BLE001  (no settings yet)
         return "slothbloom"
     return name if name in THEMES else "slothbloom"
@@ -1005,6 +1007,19 @@ def _set_symbol_fallbacks(app: QApplication) -> None:
     app.setFont(font)
 
 
+def colour_emoji(font: QFont) -> QFont:
+    """`font` with Windows' colour emoji font ahead of its symbol font, for names people type (a bloom called
+    "🔴 Live" showed a flat white dot: Segoe UI Symbol has that emoji too, in one colour; Dew's V1 check)."""
+    if sys.platform != "win32":
+        return font
+    families = list(font.families() or [font.family()])
+    if "Segoe UI Emoji" in families[:2]:
+        return font
+    out = QFont(font)
+    out.setFamilies([families[0], "Segoe UI Emoji", *[f for f in families[1:] if f != "Segoe UI Emoji"]])
+    return out
+
+
 def _set_brand_font(app: QApplication) -> None:
     """The app's text in SprigCast's own font (Nunito, shipped in data/fonts) on Windows, Mac and Linux, so every
     screen reads as the Version 1 mockups do (user 2026-12-02; before, each system used its own font). The
@@ -1127,6 +1142,7 @@ def fit_widgets() -> None:
         call = getattr(cls, name)
 
         def hooked(self, *args, _call=call, **kwargs):
+            args = list(args)
             menu = menu_at(self, args)
             if menu is not None:
                 rounded_menus(menu)
@@ -1136,7 +1152,11 @@ def fit_widgets() -> None:
             return result
         setattr(cls, name, hooked)
 
-    itself = lambda self, args: self if isinstance(self, QMenu) else None  # noqa: E731
+    def itself(self, args):
+        if not isinstance(self, QMenu):
+            return None
+        fit_on_screen(self, args)
+        return self
     given = lambda self, args: next((a for a in args if isinstance(a, QMenu)), None)  # noqa: E731
     before(QMenu, "exec", itself)
     before(QMenu, "popup", itself)
@@ -1145,6 +1165,27 @@ def fit_widgets() -> None:
     before(QPushButton, "setMenu", given)
     before(QToolButton, "setMenu", given)
     before(QSystemTrayIcon, "setContextMenu", given)
+
+
+def fit_on_screen(menu, args) -> None:
+    """(Dew's V1 check, 2026-12-03: the Live bloom menu ran off the bottom of a 1080p screen) a menu opened at a
+    point is moved up, or left, so all of it is on that screen's free area (above the taskbar). args is the
+    exec/popup call's own list; its point is replaced in place when the menu would not fit."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QGuiApplication
+
+    if not args or not isinstance(args, list) or not isinstance(args[0], QPoint):
+        return
+    at = args[0]
+    screen = QGuiApplication.screenAt(at) or QGuiApplication.primaryScreen()
+    if screen is None:
+        return
+    room = screen.availableGeometry()
+    size = menu.sizeHint()
+    x = min(at.x(), room.right() - size.width())
+    y = at.y() if at.y() + size.height() <= room.bottom() else at.y() - size.height()
+    y = max(room.top(), min(y, room.bottom() - size.height()))
+    args[0] = QPoint(max(room.left(), x), y)
 
 
 def rounded_menus(menu) -> None:
@@ -1805,3 +1846,26 @@ from sprigcast.core import system_fonts as _system_fonts  # noqa: E402
 MONO_FAMILY = _system_fonts.mono()
 MONO_CSS = f"font-family: '{MONO_FAMILY}', monospace;"
 
+
+
+_spare_holder = None
+
+
+def spare_holder():
+    """A hidden widget that is never shown: where a widget waiting for deleteLater goes instead of having no parent
+    (a parentless widget becomes its own window if anything shows it; Ubuntu stray window, Dew's V1 check row 15).
+    Its children go with it when SprigCast closes."""
+    global _spare_holder
+    from PySide6.QtWidgets import QWidget
+
+    try:
+        if _spare_holder is not None:
+            _spare_holder.objectName()  # still there (raises once Qt has deleted it)
+            return _spare_holder
+    except RuntimeError:
+        pass
+    _spare_holder = QWidget()
+    _spare_holder.setObjectName("spareHolder")
+    _spare_holder.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    _spare_holder.hide()
+    return _spare_holder

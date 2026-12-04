@@ -167,6 +167,7 @@ class BloomTile(QPushButton):
                     font.setPixelSize(size)
                     if QFontMetrics(font).horizontalAdvance(longest) <= width:
                         break
+        font = theme.colour_emoji(font)  # an emoji in a name in its own colours
         self._font_for, self._name_font_now = key, font
         return font
 
@@ -244,7 +245,9 @@ class BloomTile(QPushButton):
     def _badge_width(self) -> int:
         if not (self.badge and self.isChecked() and self._roomy()):
             return 0
-        return QFontMetrics(self._small_font()).horizontalAdvance(self.badge) + 16 + 8
+        heavy = QFont(self._small_font())
+        heavy.setWeight(QFont.Weight.ExtraBold)  # measured as it is drawn: "Horizontal" was cut (Dew's V1 check)
+        return QFontMetrics(heavy).horizontalAdvance(self.badge) + 16 + 8
 
     def set_badge(self, badge: str) -> None:
         if badge != self.badge:
@@ -661,7 +664,11 @@ class LivePanel(QWidget):
             item = self.rows.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                widget.setParent(None)  # off screen now, not at the next event loop turn
+                # Into a hidden holder, never to no parent: a widget with no parent is a window of its own, and one
+                # left over from a rebuild during Get started showed as a stray "Starting soon / Be right back"
+                # window with a second dock icon until a restart (Ubuntu, Dew's V1 check row 15).
+                widget.hide()
+                widget.setParent(theme.spare_holder())  # off screen now
                 widget.deleteLater()
         self.buttons = {}
         self.state_buttons = {}

@@ -195,6 +195,14 @@ class EmptyState(QWidget):
             col.addWidget(self.button, 0, Qt.AlignmentFlag.AlignHCenter)
         self.setMinimumHeight(self.sizeHint().height())  # never squeezed so the picture overlaps the words
 
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        """Narrower means more lines of words: grow to hold them all, so the sloth never sits on the text
+        (empty properties panel, Dew's V1 check row 9)."""
+        super().resizeEvent(event)
+        need = self.layout().totalHeightForWidth(self.width())
+        if need > 0 and need != self.minimumHeight():
+            self.setMinimumHeight(need)
+
     def set_text(self, text: str) -> None:
         self.label.setText(tr(text))
 

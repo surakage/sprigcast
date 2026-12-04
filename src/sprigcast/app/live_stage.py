@@ -19,7 +19,7 @@ import html
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -50,6 +50,42 @@ NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide scre
 # their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
 SMALL_UNDER, SMALL_MIN_WIDTH = 1000, 780
 
+
+
+class _DetailsFit(QObject):
+    """Destinations' Details button as an icon (its words in the tooltip) when the card is too narrow for the
+    whole title beside it, so neither the title nor Edit and + get cut (Dew's V1 check, 1280 wide, both canvases)."""
+
+    def __init__(self, title: QLabel, details: QPushButton):
+        super().__init__(details)
+        self.title, self.details, self.words = title, details, details.text()
+        title.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Resize:
+            self.fit()
+        return False
+
+    def fit(self) -> None:
+        need = self.title.sizeHint().width()
+        room = self.title.width() + self.details.width()  # what the title and Details share now
+        with_words = need + self.details.fontMetrics().horizontalAdvance(self.words) + 44
+        small = room < with_words
+        # With Details as an icon the title has its room: it is held whole then, never cut (test_lang at 1024x768).
+        self.title.setMinimumWidth(need if small else 0)
+        if small == (self.details.text() == ""):
+            return
+        if small:
+            self.details.setText("")
+            self.details.setIcon(icons.icon("sliders", theme.TEXT_BRIGHT, 16))
+            self.details.setIconSize(QSize(16, 16))
+            self.details.setFixedSize(theme.EDIT_TILE + 4, theme.EDIT_TILE + 4)
+            self.details.setAccessibleName(self.words)
+        else:
+            self.details.setMinimumSize(0, 0)
+            self.details.setMaximumSize(16777215, 16777215)
+            self.details.setText(self.words)
+            self.details.setIcon(QIcon())
 
 class Switch(QCheckBox):
     """An on/off switch (V1 mockup): a green pill with a round white knob when on, a quiet pill with a grey knob
@@ -1039,7 +1075,13 @@ class LiveSide(QWidget):
         self.set_camera(False)
         self.set_clip(False, 30)
         top = self.where_top = QHBoxLayout()
-        top.addWidget(heading(tr("Destinations")), 1)
+        top.setSpacing(4)  # snug: title, Details, Edit and + share a narrow card
+        title = heading(tr("Destinations"))
+        # The title gives way first: at 1280 wide with both canvases on, Edit and + were squeezed to slivers at
+        # the card's edge (Dew's V1 check, Ubuntu 2026-12-03).
+        title.setMinimumWidth(0)
+        title.setSizePolicy(QSizePolicy.Policy.Ignored, title.sizePolicy().verticalPolicy())
+        top.addWidget(title, 1)
         # Version 1: an icon-only Add, last in the row (Details, Edit, +), its plus on a green tile.
         self.add_place = QPushButton()
         # The green tile alone, no button behind it (user 2026-12-02).
@@ -1088,6 +1130,7 @@ class LiveSide(QWidget):
         self.details.setToolTip(tr("Title, category and tags on Twitch, YouTube and Kick"))
         self.details.clicked.connect(lambda: on_destination("details"))
         top.addWidget(self.details)
+        self._details_fit = _DetailsFit(title, self.details)  # a narrow card: Details as an icon, the title whole
         self.manage = QPushButton(tt("Edit"))
         self.manage.setStyleSheet(theme.LINK_STYLE)
         self.manage.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1297,7 +1340,9 @@ class LiveSide(QWidget):
                 item = self.places.takeAt(0)
                 widget = item.widget()
                 if widget is not None:
-                    widget.setParent(None)
+                    # (into a hidden holder, never no parent: see live_panel._rebuild, Dew V1 row 15)
+                    widget.hide()
+                    widget.setParent(theme.spare_holder())
                     widget.deleteLater()
             self.place_rows, self.place_tools, self.place_problems = {}, {}, {}
             self._row_shown: dict[str, tuple] = {}

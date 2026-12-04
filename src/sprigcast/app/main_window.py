@@ -490,10 +490,11 @@ def watched_with_preview_off(watched, previews, projectors) -> frozenset:
     return frozenset(k for k in watched if k in projected or (k not in previews and not k.startswith("next:")))
 
 
-# The menu button while its menu is open (mockup ".btn.icon.menuon"): the picked green with the accent edge.
-MENU_OPEN_STYLE = (f"QToolButton:checked {{ background: {theme.SELECT_BG}; border-color: {theme.ACCENT}; }}"
-                   if theme.mode_in_use != "light" else
-                   f"QToolButton:checked {{ background: {theme.raised(theme.ACCENT, 0.10, -0.05)}; border-color: {theme.shade(theme.ACCENT, -0.12)}; }}")
+# The menu button while its menu is open (mockup ".btn.icon.menuon"): lit in the gray every pick wears (user
+# 2026-12-03: picks gray, not green).
+MENU_OPEN_STYLE = (f"QToolButton:checked {{ background: {theme.SELECT_BG}; border-color: {theme.SELECT_EDGE}; }}"
+                   if theme.mode_in_use != "light" else  # light: the dark disc stays dark, a gray step up
+                   f"QToolButton:checked {{ background: {theme.SELECT_EDGE}; border-color: {theme.shade(theme.SELECT_EDGE, -0.12)}; }}")
 
 def _lighter_hint(collection) -> str:
     """What's left to try when a recording is as light as it goes. Not "30 fps" when the canvas is already there
@@ -1470,6 +1471,9 @@ class MainWindow(QMainWindow):
         shot.setToolTip(tr("A PNG of this bloom, on air or not, in your Screenshots folder"))
         shot.triggered.connect(lambda: self._bloom_screenshot(scene_id))
         self._projector_menu(menu, "bloom", scene_id)
+        if scene.kind == "show" and sum(c.enabled for c in self.collection.canvases) > 1:
+            link = menu.addMenu(icons.icon("link"), tr("Link With"))  # (user 2026-12-03, Dew's V1 check)
+            self._fill_link_menu(link, scene)
         menu.addSeparator()
         menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
         menu.addAction(icons.icon("key", theme.MUTED), tr("Set a key…")).triggered.connect(
@@ -1827,9 +1831,9 @@ class MainWindow(QMainWindow):
                     keeps.setChecked(scene.overlay)
                     keeps.setToolTip(tr("Draw the Overlay on top of this {SHOW}", SHOW=SHOW))
                     keeps.triggered.connect(lambda on, sid=scene.id: self._keep_overlay(sid, on))
-                if scene.canvas != self.collection.canvases[0].id:
+                if sum(c.enabled for c in self.collection.canvases) > 1:
                     link = menu.addMenu(icons.icon("link"), tr("Link With"))
-                    self._fill_link_menu(link)
+                    self._fill_link_menu(link, scene)
             else:
                 part = self.collection.main_part(scene)
                 for canvas in self.collection.canvases:
@@ -3517,25 +3521,48 @@ class MainWindow(QMainWindow):
         names = [target.name] if target else [s.name for s in self.collection.scenes if s.linked_to == scene.id]
         return f"   ⇄ {', '.join(names)}" if names else ""
 
-    def _fill_link_menu(self, menu: QMenu) -> None:
-        """Pick which bloom on the main canvas this one switches together with."""
+    def _fill_link_menu(self, menu: QMenu, scene: Scene | None = None) -> None:
+        """Pick which bloom on the other canvas this one switches together with. (user 2026-12-03, Dew's V1
+        check: a Horizontal bloom offers it too, and so does Live's bloom menu.) A link is kept on the bloom of
+        the second canvas, as before, so picking from a Horizontal bloom links the Vertical one to it."""
         menu.clear()
-        scene = self._scene()
-        if scene is None or scene.kind != "show" or scene.canvas == self.collection.canvases[0].id:
-            menu.addAction(tt("Select a {build_canvas} {SHOW} first", build_canvas=self.build_canvas, SHOW=SHOW)).setEnabled(False)
+        scene = scene or self._scene()
+        if scene is None or scene.kind != "show":
+            menu.addAction(tt("Select a {SHOW} first", SHOW=SHOW)).setEnabled(False)
             return
+        first = self.collection.canvases[0].id
         others = [s for s in self.collection.scenes if s.kind == "show" and s.canvas != scene.canvas]
+        if scene.canvas == first:  # its partners hold the link
+            partner = next((s.id for s in others if s.linked_to == scene.id), None)
+        else:
+            partner = scene.linked_to
         none = menu.addAction(tt("Not Linked"))
         none.setCheckable(True)
-        none.setChecked(scene.linked_to is None)
-        none.triggered.connect(lambda: self._link_scene(scene.id, None))
+        none.setChecked(partner is None)
+        none.triggered.connect(lambda: self._link_pair(scene.id, None))
         if others:
             menu.addSeparator()
         for other in others:
             action = menu.addAction(tr("{value}   ({canvas})", value=literal(other.name), canvas=other.canvas))
             action.setCheckable(True)
-            action.setChecked(scene.linked_to == other.id)
-            action.triggered.connect(lambda _=False, oid=other.id: self._link_scene(scene.id, oid))
+            action.setChecked(partner == other.id)
+            action.triggered.connect(lambda _=False, oid=other.id: self._link_pair(scene.id, oid))
+
+    def _link_pair(self, scene_id: str, other_id: str | None) -> None:
+        """Link `scene_id` with `other_id` (None: unlink it), whichever canvas each is on."""
+        first = self.collection.canvases[0].id
+        scene = self.collection.scene(scene_id)
+        if scene.canvas != first:
+            self._link_scene(scene_id, other_id)
+            return
+        for partner in [s for s in self.collection.scenes if s.linked_to == scene_id]:
+            partner.linked_to = None  # one partner at a time from this side
+        if other_id is not None:
+            self._link_scene(other_id, scene_id)
+        else:
+            self._changed()
+            self._refresh_scenes()
+            self._refresh_previews()
 
     def _link_scene(self, scene_id: str, target_id: str | None) -> None:
         """Switching to the target (on any canvas) also switches to this scene, and the other way round."""
@@ -4438,6 +4465,10 @@ class MainWindow(QMainWindow):
         log.info("closing: %s", close_reason(user, QApplication.instance()))  # who ended this run, in the log
         if tray is not None:
             tray.remove()
+        if not getattr(self, "_forgetting", False):
+            # Where the window is, before it's hidden: on Ubuntu (GNOME, X11) a hidden window is no longer
+            # maximized, so the next start came back un-maximized (Dew's V1 check, 2026-12-03).
+            self._save_layout()
         self.hide()  # gone at once; what follows only tidies up
         from sprigcast.core import pacing
 
@@ -4459,7 +4490,6 @@ class MainWindow(QMainWindow):
                 timer.stop()
         else:
             self._save_pending()
-            self._save_layout()
             self._save_thumbs()
             self.gardens.close()
         self.hotkeys.stop()
@@ -4530,6 +4560,7 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
         self._refresh_previews()
         self._refresh_stream_boxes()
+        self._show_sound_where()  # "Plays in <bloom>" with its new name after a rename (Dew's V1 check)
 
     def _has_content(self, scene: Scene, seen: frozenset = frozenset()) -> bool:
         """Anything to see: a source, or a sprig with something in it (at any depth)."""
@@ -5014,6 +5045,8 @@ class MainWindow(QMainWindow):
             self.prop_locked.setChecked(item.locked)
             config = self.collection.source(item.source)
             self.prop_name.setText(config.name)
+            self.prop_name.setCursorPosition(0)  # a long name shows its start, not its end (Dew's V1 check)
+            self.prop_name.setToolTip(config.name)
             self._show_spin_values(item)
             self.prop_uncrop.setVisible(any(item.crop))
             self.prop_extra.setText(tr(

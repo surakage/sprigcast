@@ -139,7 +139,7 @@ class LibraryDelegate(QStyledItemDelegate):
         tag = index.data(ROLE_TAG) or ""
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        font = QFont(option.font)
+        font = theme.colour_emoji(QFont(option.font))
         font.setWeight(QFont.Weight.Bold)  # (V1 mockup 10) every name in bold, the picked one in its green
         if row == "heading":  # (V1: no height, nothing drawn: the tabs above the list stand in for it)
             p.restore()

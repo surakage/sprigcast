@@ -427,6 +427,7 @@ def run() -> None:
     from sprigcast.app import settings_keeper
 
     settings_keeper.restore(config_dir())  # any setting gone missing comes back from the copy (see there)
+    systems.keep_general_mended()  # Linux: and again whenever another program writes the settings file
     from PySide6.QtCore import QSettings as _Settings
 
     if not _Settings().value("setup/getting_started_done", False, type=bool):  # getting_started.DONE: a new profile

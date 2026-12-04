@@ -604,7 +604,7 @@ def test_projector_shows_a_bloom_or_a_source_from_its_right_click_menu(app, tmp_
         w._set_mode("live")
         menu = w.live_panel.scene_menu("h2")  # a bloom tile that isn't on air
         texts = [a.text() for a in menu.actions() if a.text()]
-        assert texts == ["Comes in with", "Save screenshot", "Projector", "Rename…", "Set a key…"]  # a click puts it on air
+        assert texts == ["Comes in with", "Save screenshot", "Projector", "Link With", "Rename…", "Set a key…"]  # a click puts it on air; Link With (Dew V1 check)
         into = next(a for a in menu.actions() if a.text() == "Comes in with").menu()
         next(a for a in into.actions() if a.text() == "Leaf").trigger()
         rule = w.collection.transition_rules[-1]

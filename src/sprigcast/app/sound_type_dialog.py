@@ -393,7 +393,7 @@ class SoundTypeDialog(CardDialog):
         self.remove.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove.setAutoDefault(False)
         self.remove.clicked.connect(self.remove_current)
-        self.body.itemAt(self.body.count() - 1).layout().insertWidget(0, self.remove)
+        self.button_row.insertWidget(0, self.remove)
         self._fill_rows()
         self.select(self.current)
         if add:

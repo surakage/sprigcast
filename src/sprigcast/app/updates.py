@@ -57,6 +57,8 @@ def auto_check_enabled() -> bool:
 
 def channel() -> str:
     """The saved update channel when it's one we know, else the build's own default."""
+    if update.private_copy():  # a private build is never offered a numbered test build: it may be older
+        return update.STABLE
     saved = QSettings().value(CHANNEL, "", type=str)
     return saved if saved in update.CHANNELS else update.default_channel()
 
@@ -317,6 +319,15 @@ class Updater(QObject):
         if self._checking or self._dialog is not None:
             if manual and self._dialog is not None:
                 self._dialog.raise_()
+            return
+        if update.private_copy():
+            # A private build (the Version 1 look, from its own branch) is never offered an update: a numbered test
+            # build or a release would swap it for the old look. The user pressed Update on build 38 from the V1
+            # build and was put back on the old look (2026-12-03, Dew's V1 check row 1). It's replaced by hand.
+            log.info("update check: not made (a private build: it's never offered updates)")
+            if manual:
+                self._message("Private build", f"SprigCast {this_build()} is a private build, so it isn't offered "
+                              "updates. Install the next build by hand.")
             return
         settings = QSettings()
         if not manual:
