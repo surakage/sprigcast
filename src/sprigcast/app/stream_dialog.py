@@ -574,7 +574,7 @@ class StreamPage(QWidget):
         self.bitrate.setRange(500, 50000)
         self.bitrate.setSingleStep(500)
         self.bitrate.setSuffix(" kbps")
-        self.bitrate.setGroupSeparatorShown(True)  # 4,500 kbps (as the mockup)
+        self.bitrate.setGroupSeparatorShown(False)  # (user 2026-12-04) one plain number: 4500, not "4,500"
         self.bitrate.valueChanged.connect(self._edited)
         self.video_note = QLabel(tr("Encoder and quality are on the Quality tab."))
         self.video_note.setWordWrap(True)
@@ -640,7 +640,7 @@ class StreamPage(QWidget):
         self.enhanced_kbps.setRange(0, 100000)
         self.enhanced_kbps.setSingleStep(500)
         self.enhanced_kbps.setSuffix(" kbps")
-        self.enhanced_kbps.setGroupSeparatorShown(True)  # 8,000 kbps (as the mockup)
+        self.enhanced_kbps.setGroupSeparatorShown(False)  # (user 2026-12-04) 8000, not "8,000"
         self.enhanced_tracks_auto, self.enhanced_tracks = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_tracks.setRange(0, 5)
         self.let_twitch = Switch()
