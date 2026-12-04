@@ -48,8 +48,6 @@ def one(outdir, name, theme, scale):
     tag = f"{name}-{'dark' if theme == 'slothbloom' else 'light'}-{scale.replace('.', '_')}x"
     # Output to a file, not a pipe: on a timeout subprocess.run kills the shot and then waits for its pipes, which
     # the page helper it started still holds, so the Windows and macOS jobs waited until the job's limit (2026-12-04).
-    import tempfile
-
     with tempfile.TemporaryFile("w+") as log:
         proc = subprocess.Popen([sys.executable, __file__, "--one", outdir, theme, tag, code], env=env, stdout=log,
                                 stderr=subprocess.STDOUT, text=True)
