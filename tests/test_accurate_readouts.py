@@ -116,3 +116,23 @@ def test_shared_stream_names_the_encoder_when_the_upload_wasnt_the_wait():
     assert level == "bad" and "encoder" in why
     level, why = st._judge_health(10.0, (9.0, 0, 0, 0.0), (10.0, 50, 10, 0.9))
     assert "upload" in why
+
+
+def test_a_quiet_or_muted_mic_is_not_a_bump_on_a_recording_going_fine():
+    """User 2026-12-03: a clean one-minute recording read "A few bumps" because the mic had been quiet half a
+    minute. Muted on purpose is said as it is; quiet counts only after MIC_QUIET_S on air."""
+    from sprigcast.app import main_window
+    from sprigcast.app.garden_check import GardenSnapshot
+
+    def checks(muted, quiet_for):
+        mic = SimpleNamespace(id="mic", kind="audio_input", settings={"muted": muted})
+        me = SimpleNamespace(collection=SimpleNamespace(sources=[mic]), streaming=None, recording=object(),
+                             _heard_at={"mic": time.monotonic() - quiet_for}, _encode_sessions=lambda: [])
+        snap = SimpleNamespace(disk_gb=None)
+        got = main_window.MainWindow._garden_checks(me, snap)
+        return [c for c in got if c[0] == "Mic heard"][0]
+
+    assert checks(False, 40)[1] is True  # half a minute without talking: still heard
+    assert checks(True, 600)[1] is None and "muted" in checks(True, 600)[2]
+    assert checks(False, main_window.MIC_QUIET_S + 5)[1] is False
+    assert GardenSnapshot(checks=[checks(True, 600)]).level() == "good"
