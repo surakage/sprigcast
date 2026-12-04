@@ -8538,6 +8538,11 @@ class MainWindow(QMainWindow):
             button.setFixedSize(size, size)
             button.setStyleSheet(theme.hue_disc_style(size, theme.HEADER_HUES[hue])
                                  + (checked if button is self.menu_button else ""))
+        # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
+        # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
+        for button in (self.screenshot_button, self.pop_canvas_button):
+            button.setFixedSize(size, size)
+            button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton"))
 
     def _header_key(self) -> tuple:
         """What a header refit is needed for whatever the words say: the window's width, the font, the theme and
