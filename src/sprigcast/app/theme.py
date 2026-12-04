@@ -646,7 +646,7 @@ PEARL = "#f4f3ee"
 PEARL_INK = "#26302b"  # the icons while nothing is happening
 
 
-def pearl_fill(c: str, glow: float = 1.0) -> str:
+def pearl_fill(c: str, glow: float = 1.0, toward: str = "#000000", depth: float = 1.0) -> str:
     """The pearl look on any light fill (user 2026-12-04: "the darker interior edges is good now ... do that for
     other light buttons"): lit in the middle, the colour through the body, then shading darker toward every edge
     from the inside, so the button reads as a clean bubble. On a pill the gradient stretches with the box, so its
@@ -656,7 +656,7 @@ def pearl_fill(c: str, glow: float = 1.0) -> str:
     # interior around the button") flat colour through the middle, only the shade toward the edge; `glow` kept for
     # callers, unused
     return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.6, fx:0.5, fy:0.5, stop:0 {c},"
-            f" stop:0.6 {c}, stop:0.86 {mix(c, '#000000', 0.035)}, stop:1 {mix(c, '#000000', 0.1)})")
+            f" stop:0.6 {c}, stop:0.86 {mix(c, toward, 0.035 * depth)}, stop:1 {mix(c, toward, 0.1 * depth)})")
 
 
 def pearl_rim(c: str) -> str:

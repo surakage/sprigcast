@@ -501,6 +501,12 @@ class GardenControl:
         # a dark grey bubble (user 2026-12-04 "too bright"), its own darker rim
         body = "#2f3936"
         flat = theme.job_style(body, 17, "4px 6px", "QToolButton#shelfChip", extra="font-weight: 700;")
+        # (user 2026-12-04 "a light inner shadow ... lighter than the dark color ... to pop off the edges") the dark
+        # grey lightens just inside its edge instead of darkening, with a soft lighter rim
+        glow_in, hover_in = theme.pearl_fill(body, toward="#ffffff", depth=1.6), theme.pearl_fill(
+            theme.mix(body, "#ffffff", 0.06), toward="#ffffff", depth=1.6)
+        flat = flat.replace(theme.bubble(body), glow_in).replace(theme.bubble(theme.mix(body, "#ffffff", 0.1)), hover_in)
+        flat = flat.replace(theme.bubble_rim(body), theme.mix(body, "#ffffff", 0.3))
         roomy = (flat
                  + f"QToolButton#shelfChip::menu-indicator {{ image: url({pic['chevron_white']});"
                  " subcontrol-origin: padding; subcontrol-position: right center; right: 8px;"
