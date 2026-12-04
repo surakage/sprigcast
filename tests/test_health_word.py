@@ -1,0 +1,72 @@
+"""The status word says what a viewer would notice, over several seconds (user 2026-12-03: "i want information
+that is fed to streamers using it to be as accurate as possible")."""
+
+from sprigcast.app.health_word import HealthJudge, Second
+
+
+def _feed(judge, seconds):
+    out = None
+    for s in seconds:
+        out = judge.feed(s)
+    return out
+
+
+def test_a_few_late_frames_while_the_stream_drops_none_is_not_struggling():
+    """Mac build 38 (SC-6L7MSM): 56-60 fps with 1-2 late a second, 0 of 69,955 dropped, yet "Struggling"."""
+    judge = HealthJudge()
+    calm = [Second(fps=60, target=60, late=1, render_ms=4, live=True, stream_frames=60)] * 8
+    burst = [Second(fps=52, target=60, late=9, render_ms=9, live=True, stream_frames=60)]  # a move switch
+    word, cause = _feed(judge, calm + burst + calm[:2])
+    assert word in ("Smooth", "Busy") and "Struggling" not in word
+
+
+def test_a_pc_that_keeps_drawing_slow_is_struggling_and_says_why():
+    """Ubuntu test PC: 21 of 30 frames a second, for real."""
+    judge = HealthJudge()
+    word, cause = _feed(judge, [Second(fps=21, target=30, late=9, render_ms=40)] * 5)
+    assert word == "Struggling" and "drawing 21 of 30 frames a second" in cause
+    word, _ = judge.feed(Second(fps=21, target=30))  # the start-up second alone never decides
+    first = HealthJudge().feed(Second(fps=10, target=30))
+    assert first[0] != "Struggling"
+
+
+def test_a_stream_dropping_frames_comes_first():
+    judge = HealthJudge()
+    word, cause = _feed(judge, [Second(fps=60, target=60, live=True, stream_frames=55, stream_dropped=5)] * 3)
+    assert word == "Struggling" and "the stream dropped 15 frames" in cause
+    word, cause = HealthJudge().feed(Second(fps=60, target=60, live=True, reconnecting=True))
+    assert word == "Struggling" and "reconnecting" in cause
+
+
+def test_a_recording_missing_frames_says_so():
+    judge = HealthJudge()
+    word, cause = _feed(judge, [Second(fps=60, target=60, recording=True, record_due=60, record_lost=6)] * 3)
+    assert word == "Struggling" and "the recording is missing 10%" in cause
+
+
+def test_struggling_holds_until_five_fine_seconds_in_a_row():
+    judge = HealthJudge()
+    _feed(judge, [Second(fps=60, target=60, live=True, stream_frames=50, stream_dropped=10)] * 2)
+    assert judge.word == "Struggling"
+    fine = Second(fps=60, target=60, live=True, stream_frames=60)
+    for _ in range(4):
+        assert judge.feed(fine)[0] == "Struggling"
+    for _ in range(10):
+        word, _ = judge.feed(fine)
+    assert word == "Smooth"
+
+
+def test_late_drawing_while_live_is_busy_not_struggling():
+    """Mikedog151, build 39: Struggling several times with 0 stream frames dropped, from late-drawn frames. While live
+    or recording only lost frames say Struggling; off air the drawing still can."""
+    from sprigcast.app.health_word import HealthJudge, Second
+
+    live, idle = HealthJudge(), HealthJudge()
+    for _ in range(12):
+        word, cause = live.feed(Second(fps=18, target=30, late=10, live=True, stream_frames=30))
+        idle_word, _ = idle.feed(Second(fps=18, target=30, late=10))
+    assert word == "Busy" and "drawing" in cause
+    assert idle_word == "Struggling"
+    for _ in range(3):
+        word, cause = live.feed(Second(fps=30, target=30, live=True, stream_frames=27, stream_dropped=3))
+    assert word == "Struggling" and "dropped" in cause

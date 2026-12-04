@@ -6,7 +6,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AUTO_PORTS, EVENTS, SprigCast, TOGGLES, addSeconds, authAnswer, clockText, infoFile, placeState, placeTitle, timerText } from "../src/sprigcast.js";
+import { AUTO_PORTS, EVENTS, SprigCast, TOGGLES, addSeconds, authAnswer, clockText, countdownText, infoFile, placeState, placeTitle, timerText } from "../src/sprigcast.js";
+import { filterOwner } from "../src/items.js";
 
 test("password answer matches SprigCast's (obs-websocket 5 scheme)", () => {
 	assert.equal(authAnswer("leafy", "salt1", "chal2"), "0CjBF+kyqOBOjAwldo0zscggufE/eEKk/jy6hl6VImM=" /* sprigcast.control.protocol.auth_string */);
@@ -210,7 +211,7 @@ test("every key style has a picture for every key state", async () => {
 	const manifest = JSON.parse(readFileSync(new URL("manifest.json", root), "utf8"));
 	const plugin = readFileSync(new URL("../src/plugin.js", import.meta.url), "utf8");
 	const styles = [...plugin.match(/STYLES = new Set\(\[([^\]]+)\]/)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
-	assert.deepEqual(styles, ["canopy", "colour", "graphite"]);
+	assert.deepEqual(styles, ["app", "canopy", "colour", "graphite"]);
 	for (const action of manifest.Actions) {
 		const suffix = action.UUID.split(".").pop();
 		const states = Number(plugin.match(new RegExp(`super\\("${suffix}"(?:, (\\d))?\\)`))?.[1] ?? 2);
@@ -423,4 +424,69 @@ test("speaks API 1 when SprigCast offers it, and API 0 to an older SprigCast", a
 	assert.deepEqual(FakeSocket.last.sent.at(-1).do, "sound.mute");
 	assert.equal(FakeSocket.last.sent.at(-1).sound, "Mic");
 	old.want(false);
+});
+
+test("Monitor, Ducking, Countdown and features: caught up, then kept by their events", async () => {
+	FakeSocket.all = [];
+	const saved = { ...ANSWERS };
+	ANSWERS["sounds.list"] = { sounds: [{ name: "Mic", muted: false, volumeDb: -6, monitor: "only" }], ducking: false };
+	ANSWERS["countdown.get"] = { seconds: 300, running: false, done: false, text: "5:00" };
+	ANSWERS["app.info"] = { features: ["sound.monitor", "app.optimize"] };
+	const sc = new SprigCast({ port: 4456, WebSocketClass: FakeSocket, info: "" });
+	sc.want(true);
+	const socket = FakeSocket.last;
+	await welcome(socket);
+	assert.equal(sc.state.monitors.Mic, "only");
+	assert.equal(sc.state.ducking, false);
+	assert.equal(sc.has("sound.monitor"), true);
+	assert.equal(sc.has("app.checkUpdates"), false);
+	assert.equal(countdownText(sc.state.countdown), "5:00");
+	socket.say({ event: "sound.changed", name: "Mic", muted: false, volumeDb: -6, monitor: "off" });
+	socket.say({ event: "sound.ducking", on: true });
+	socket.say({ event: "countdown.changed", seconds: 3725, running: true, done: false, text: "1:02:05" });
+	assert.equal(sc.state.monitors.Mic, "off");
+	assert.equal(sc.state.ducking, true);
+	assert.equal(countdownText(sc.state.countdown, sc.state.countdown.at + 5000), "1:02:00"); // H:MM:SS from an hour on
+	sc.want(false);
+	Object.assign(ANSWERS, saved);
+	delete ANSWERS["countdown.get"];
+	delete ANSWERS["app.info"];
+});
+
+test("a refused action keeps SprigCast's error code (the Go live key says Check SprigCast)", async () => {
+	FakeSocket.all = [];
+	const sc = new SprigCast({ port: 4456, WebSocketClass: FakeSocket, info: "" });
+	sc.want(true);
+	const socket = FakeSocket.last;
+	await welcome(socket);
+	const asked = sc.run("stream.toggle");
+	const request = socket.sent.at(-1);
+	socket.say({ id: request.id, ok: false, error: { code: "doctor_warnings", message: "Not live: low disk." } });
+	await assert.rejects(asked, (error) => error.code === "doctor_warnings" && /low disk/.test(error.message));
+	sc.want(false);
+});
+
+test("a finished countdown shows its Done text", () => {
+	assert.equal(countdownText({ seconds: 0, running: false, done: true, text: "We're live!", at: 0 }), "We're live!");
+	assert.equal(countdownText(null), "");
+});
+
+test("a Filter key works on the source, or on a sprig's placements when a canvas is picked", () => {
+	assert.deepEqual(filterOwner({ source: "Cam" }), { source: "Cam" });
+	assert.deepEqual(filterOwner({ source: "Frame", shape: "both" }), { source: "Frame" });
+	assert.deepEqual(filterOwner({ source: "Frame", shape: "vertical" }), { sprig: "Frame", shape: "vertical" });
+});
+
+test("pictures for the jobs a key can switch to (Monitor, Ducking, Check for updates) in every style", async () => {
+	const { existsSync } = await import("node:fs");
+	const root = new URL("../com.slothbloom.sprigcast.sdPlugin/", import.meta.url);
+	for (const [variant, states] of [["monitor", 2], ["ducking", 2], ["updates", 1]]) {
+		assert.ok(existsSync(new URL(`imgs/offline/${variant}.png`, root)), `offline ${variant}`);
+		for (let n = 0; n < states; n++) {
+			assert.ok(existsSync(new URL(`imgs/actions/${variant}/key${n}@2x.png`, root)), `${variant} ${n}`);
+			for (const style of ["canopy", "colour", "graphite"]) {
+				assert.ok(existsSync(new URL(`imgs/styles/${style}/${variant}/key${n}@2x.png`, root)), `${style} ${variant} ${n}`);
+			}
+		}
+	}
 });

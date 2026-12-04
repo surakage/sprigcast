@@ -478,6 +478,56 @@ class WindowHost:
     def camera_on(self) -> bool:
         return self.w.camera is not None
 
+    def open_optimize(self) -> str | None:
+        """app.optimize: Optimize for this PC opens after the answer is sent (its pop-up is modal: opening it here
+        would hold the app's answer until it closed). A reason it can't open, or None."""
+        from PySide6.QtWidgets import QApplication
+
+        w = self.w
+        if w.streaming is not None or w.recording is not None or getattr(w, "replay", None) is not None:
+            return "Stop streaming, recording and clips first."
+        if QApplication.activeModalWidget() is not None or getattr(self, "_optimizing", False):
+            return "A pop-up is open in SprigCast: close it first."
+        self._optimizing = True
+
+        def run() -> None:
+            try:
+                w.open_optimizer()
+            finally:
+                self._optimizing = False
+            done = dict(getattr(w, "last_optimize", None) or {"applied": False, "changes": [], "restart": False})
+            control = getattr(w, "control", None)
+            if control is not None:
+                control.native_broadcast("optimize.finished", done)
+
+        QTimer.singleShot(0, run)
+        return None
+
+    def check_updates_later(self) -> Later:
+        """app.checkUpdates: the newest release looked up on a worker; a newer one is offered in the update
+        pop-up after the answer is sent (it waits while live or recording)."""
+        from sprigcast import update
+        from sprigcast.app import updates
+        from sprigcast.control.native import ApiError
+
+        chosen = updates.channel()  # QSettings: read here, on the window's thread
+        log.info("update check: asked for by a connected app")
+
+        def then(future) -> dict[str, Any]:
+            try:
+                release = future.result()
+            except Exception as exc:  # noqa: BLE001 (offline, GitHub down, odd reply)
+                log.info("update check failed: %s", exc)
+                raise ApiError("failed", update.trouble(exc)) from None
+            newer = update.newer_than_this(release)
+            if newer:
+                QTimer.singleShot(0, lambda: self.w.updater.offer(release))
+            else:
+                log.info("update check: %s is the newest (channel %s)", updates.this_build(), chosen)
+            return {"available": newer, "version": release.label if newer else None, "current": updates.this_build()}
+
+        return Later(lambda: update.fetch_newest(chosen), then)
+
     def set_camera(self, on: bool) -> str | None:
         """SprigCast Camera on or off, like Live's button. A reason it couldn't, or None."""
         if on and self.w.camera is None:

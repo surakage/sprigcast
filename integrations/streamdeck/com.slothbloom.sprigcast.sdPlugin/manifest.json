@@ -96,10 +96,10 @@
       "DisableAutomaticStates": true
     },
     {
-      "Name": "Mute sound",
+      "Name": "Sound",
       "UUID": "com.slothbloom.sprigcast.mute",
       "Icon": "imgs/actions/mute/icon",
-      "Tooltip": "Mute or unmute a sound. Shows when it's muted.",
+      "Tooltip": "Mute a sound, pick who hears it (Monitor Off, On or Only), or turn Ducking on and off.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"
@@ -166,10 +166,10 @@
       "DisableAutomaticStates": true
     },
     {
-      "Name": "Place",
+      "Name": "Destination",
       "UUID": "com.slothbloom.sprigcast.place",
       "Icon": "imgs/actions/place/icon",
-      "Tooltip": "While live: start or stop sending to one place. Pink while it's live; says when it's reconnecting.",
+      "Tooltip": "While live: start or stop sending to one destination. Pink while it's live; says when it's reconnecting.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"
@@ -574,6 +574,47 @@
           "TitleAlignment": "bottom"
         }
       ]
+    },
+    {
+      "Name": "Countdown",
+      "UUID": "com.slothbloom.sprigcast.countdown",
+      "Icon": "imgs/actions/countdown/icon",
+      "Tooltip": "Start, pause, reset or add time to the Countdown. Shows the time left.",
+      "PropertyInspectorPath": "ui/settings.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/actions/countdown/key0",
+          "Name": "Stopped",
+          "TitleAlignment": "bottom"
+        },
+        {
+          "Image": "imgs/actions/countdown/key1",
+          "Name": "Counting",
+          "TitleAlignment": "bottom"
+        }
+      ],
+      "DisableAutomaticStates": true
+    },
+    {
+      "Name": "SprigCast",
+      "UUID": "com.slothbloom.sprigcast.app",
+      "Icon": "imgs/actions/app/icon",
+      "Tooltip": "Optimize SprigCast for this PC, or check for updates.",
+      "PropertyInspectorPath": "ui/settings.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/actions/app/key0",
+          "Name": "Ready",
+          "TitleAlignment": "bottom"
+        }
+      ],
+      "DisableAutomaticStates": true
     }
   ],
   "Category": "SprigCast",

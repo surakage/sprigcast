@@ -9,10 +9,10 @@ bloom is on air, a sound key shows when it's muted, and Go live and Record turn 
 | Show or hide | toggles, shows or hides an item in a bloom, or a leaf inside one of its sprigs (picked as "Sprig › Leaf"), on both canvases or only one (Shape) | while hidden | Source Visibility |
 | Garden | switches garden | while in use | Scene Collection |
 | Path | switches path | while in use | Profile |
-| Mute sound | toggles, mutes or unmutes a sound | while muted | Audio Mixer |
+| Sound | mutes or unmutes a sound; or who hears it (Monitor: next, Off, On or Only); or Ducking (others dip while your mic talks: on, off or toggle) | muted: dims; Monitor and Ducking: lit while on, Monitor says Off, On or Only | Audio Mixer, Audio Monitor |
 | Sound volume | changes or sets a sound's volume; on a Stream Deck + dial, turn for volume and press to mute | dial shows the level | Audio Mixer |
-| Go live | starts or stops the stream | pink while live | Stream |
-| Place | while live: starts or stops sending to one place (toggle, start or stop); the others carry on | pink while it's live, "Retrying" while it has lost its connection | |
+| Go live | starts or stops the stream; if SprigCast's stream check warns, it flashes "Check SprigCast" (or, set to Go live anyway, goes past the warnings) | pink while live | Stream |
+| Destination | while live: starts or stops sending to one destination (toggle, start or stop); the others carry on | pink while it's live, "Retrying" while it has lost its connection | |
 | Record | starts or stops recording | pink while recording | Record |
 | Pause recording | pauses or carries on (toggle, pause or resume) in the same file | while paused | Record Pause |
 | Add chapter | adds a chapter mark to the recording (optional name) | ✓ on success | Record Chapter Marker |
@@ -21,8 +21,8 @@ bloom is on air, a sound key shows when it's muted, and Go live and Record turn 
 | Virtual camera | SprigCast Camera on or off (set it up once in Settings) | while on | Virtual Camera |
 | Screenshot | takes a screenshot of both canvases or only one (Shape); Snap prints it on stream | ✓ on success | Screenshot |
 | Media | play/pause, play, pause, restart or stop a video or sound file | while playing | Media Source Control |
-| Filter | turns a filter on, off, or toggles it | while on | Filter |
-| Transition | picks the transition and/or its length | while it's in use | Transition |
+| Filter | turns a filter on, off, or toggles it; for a sprig, on both canvases or only one (Canvas) | while on | Filter |
+| Transition | picks the transition, its length and/or its easing (Smooth, Ease out, Ease in, Linear, Spring) | while it's in use | Transition |
 | Sprig state | switches a sprig to one of its Live states | ✓ on success | |
 | Death count | add, remove, reset or show (Death count plugin) | the count as its title | |
 | Stream timer | starts or pauses the countdown or stopwatch (Stream timer plugin) | while going, the time as its title | |
@@ -31,6 +31,8 @@ bloom is on air, a sound key shows when it's muted, and Go live and Record turn 
 | Instant replay | plays the last seconds back on stream (Instant replay plugin) | ✓ on success | |
 | Freeze | freezes a sprig or source (for its usual time or the seconds you set), toggles, or lets it go (Freeze plugin) | ✓ and Frozen or Moving | |
 | PNGtuber | shows an expression (for some seconds, or until changed), the next one, or default (PNGtuber plugin) | ✓ and the expression's name | |
+| Countdown | start or pause, start, pause, reset, or add time (Countdown plugin) | while counting, the time as its title (H:MM:SS from an hour on) | |
+| SprigCast | Optimize for this PC, or Check for updates (SprigCast shows its own pop-up) | ✓ and "Up to date" or the new version | |
 | Run action | any SprigCast action with JSON fields | ✓ on success | |
 | Teleprompter | the THSV Teleprompter app: play or pause, start, pause, reset, next, previous, faster, slower, bigger or smaller text, mirror, repeat section (GET `/control/<command>` on its port, 8765 unless changed) | ✓ on success; works without SprigCast | the command |
 
@@ -55,8 +57,10 @@ While its API runs (on by default: Settings → Connections), SprigCast keeps it
 reads obs-websocket's settings. If OBS holds port 4455, SprigCast takes the next free port and the file says so.
 The plugin looks for the file every 2 seconds, so keys come alive as soon as SprigCast opens.
 
-**Key style** in any key's settings switches every key's look: Canopy (dark green with a mint glow), Color (each kind of key
-its own colour) or Graphite (dark and plain, mint when on).
+**Key style** in any key's settings switches every key's look: SprigCast (the default: SprigCast's own V1 icons on
+their coloured tiles, as in the app), Canopy (dark green with a mint glow), Color (each kind of key its own colour) or
+Graphite (dark and plain, mint when on). The keys that need a newer SprigCast (Monitor, Ducking state, Optimize,
+Check for updates, a Filter's canvas) check SprigCast's `features` and say so on an older one.
 
 Not connecting by itself? In SprigCast press **Settings → Connections → Pair a device** and type the 6-digit code
 under **Pair code** in any key's settings: the plugin trades it for its own key and keeps it (every key shares it).

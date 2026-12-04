@@ -4,7 +4,8 @@ Inside:
 
 * ``about.txt``: SprigCast's version, the PC (Windows build, CPU, GPU and driver, memory, screens) and
   the settings that matter (canvases, destinations, encoder, recording, sound, what the garden holds).
-* ``logs/``: the day logs and stream reports of the last few days, and the end of ``crash.log``.
+* ``logs/``: the day logs and stream reports of the last few days, the end of ``crash.log``, and where the newest
+  crash dump says it crashed (``crash dump.txt``, app/dump_summary.py; the dump itself stays on the PC).
 
 Nothing private leaves the PC: every file goes through `Scrubber`, which hides stream keys, the API
 password and device keys, sign-in tokens, the user name in folder paths, the PC's name, e-mail
@@ -442,5 +443,13 @@ def build(target: Path, *, log_folder: Path | None = None, collection=None, sett
                     _copy_scrubbed(z, "logs/crash.log", crash, scrub, CRASH_TAIL)
                 except OSError:
                     pass
+            # The newest crash dump, read here into a few lines (where it crashed, the crashing thread's stack): a
+            # native crash said only "in unknown" and its dump stayed on the tester's PC (Mikedog151, build 38).
+            from sprigcast.app import dump_summary
+
+            dump = dump_summary.newest(folder, (now - timedelta(days=days)).timestamp())
+            lines = dump_summary.summary(dump) if dump is not None else []
+            if lines:
+                z.writestr("logs/crash dump.txt", scrub("\n".join(lines) + "\n"))
     os.replace(tmp, target)
     return target

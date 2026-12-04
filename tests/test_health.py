@@ -254,7 +254,7 @@ def test_garden_rows_change_in_place_while_live(app):
     page = GardenCheckPage(lambda: snaps[-1], [])
     row = page.rows.itemAt(0).widget()
     dot, title, info, state = row.parts
-    snaps.append(GardenSnapshot(cpu=6.0, ram_mb=200, dropped=3,
+    snaps.append(GardenSnapshot(cpu=6.0, ram_mb=200, dropped=3, due=100,
                                 rows=[("Twitch", "Main · 5800 kbps", "warning", "Slow")]))
     page.refresh()
     assert page.rows.itemAt(0).widget() is row and info.text() == "Main · 5800 kbps" and state.text() == "Slow"

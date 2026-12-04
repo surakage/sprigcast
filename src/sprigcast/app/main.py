@@ -646,7 +646,10 @@ def run() -> None:
     # once, they made a late frame on the same second of the minute on the PC (2026-11-17).
     tidy.timeout.connect(lambda: QTimer.singleShot(  # which threads come and go, for the next long test
         20_000, lambda: workers.run(pacing.watch_threads, name="thread count")))
-    tidy.timeout.connect(lambda: QTimer.singleShot(  # and the whole process's page faults a second (Windows)
+    from sprigcast.sources import fonts
+
+    QTimer.singleShot(15_000, fonts.warm)  # the font list ahead of the Text pop-up (Mac/Linux open every font file)
+    tidy.timeout.connect(lambda: QTimer.singleShot(  # and the whole process's page faults a second
         25_000, lambda: workers.run(pacing.watch_faults, name="page faults")))
     # (on a shared worker: asking Windows for the process's thread count held the window about 50 ms, 2026-11-19)
     tidy.timeout.connect(lambda: QTimer.singleShot(  # and where memory goes, every 10 minutes

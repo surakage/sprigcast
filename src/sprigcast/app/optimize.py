@@ -32,6 +32,7 @@ STEP_KBPS = {(1080, 60): 6000, (720, 60): 4500, (1080, 30): 4500, (720, 30): 300
 UPLOAD_SHARE = 0.6  # use at most this share of the measured upload (the gauge's green, GREEN_PCT), the rest is headroom
 CPU_BUDGET = 0.45  # x264 may use this share of the whole CPU (games need the rest) ...
 CPU_BUDGET_WEAK = 0.35  # ... less on a PC with little to spare
+CPU_FULL = 0.9  # the whole CPU busy past this share drops frames: the gauge's 100% when x264 adds to what's running
 STRONG_PRESET = "p5"
 RECORDING_KBPS = {1080: 12000, 720: 8000, 480: 4000, 360: 2500}
 # The rungs a recording steps down through when it can't keep up; 360p is a recording-only last rung below
@@ -1201,6 +1202,7 @@ def room(p: PcProfile, c: SceneCollection, step: tuple[int, int]) -> tuple[int, 
     steps = [s for _, s, _ in {(o.canvas, s, k): (o, s, k) for o, s, k in streams}.values()]
     if p.wants_record:
         steps += [step] * sum(1 for cv in c.canvases if cv.enabled and cv.id in c.recording.canvases)
+    cpu_in_use = float(p.extra.get(BUSY) or 0) / 100
     if p.hardware:
         full = HW_ROOM_WEAK if p.weak_reasons else HW_ROOM
         pc = sum(_px(s) for s in steps) / full
@@ -1208,9 +1210,13 @@ def room(p: PcProfile, c: SceneCollection, step: tuple[int, int]) -> tuple[int, 
         weak = bool(p.weak_reasons)
         ms = (p.x264_ms_720 or 12.0) * (0.7 if weak else 1.0)
         share = SOFTWARE_DRAWING_SHARE if software_drawn(p) else 1.0
-        pc = sum(_cpu_cost(ms, s) for s in steps) / ((CPU_BUDGET_WEAK if weak else CPU_BUDGET) * share)
+        cost = sum(_cpu_cost(ms, s) for s in steps)  # of the whole CPU
+        pc = cost / ((CPU_BUDGET_WEAK if weak else CPU_BUDGET) * share)
+        # x264 adds its work to what the CPU already does: a PC 50% busy with 40% more to encode is nearly full,
+        # where the larger of the two said "50%" (user 2026-12-03: nothing told to streamers may mislead).
+        pc = max(pc, (cpu_in_use + cost) / CPU_FULL)
     # Never less than what is in use right now: "26% used" on a PC at 93% said there was room that isn't there.
-    in_use = max(float(p.extra.get(BUSY) or 0), float(p.extra.get(GPU_BUSY) or 0)) / 100
+    in_use = max(cpu_in_use, float(p.extra.get(GPU_BUSY) or 0) / 100)
     pc = max(pc, in_use)
     upload = None
     usable = usable_upload(p)

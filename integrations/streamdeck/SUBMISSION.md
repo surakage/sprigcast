@@ -8,7 +8,7 @@ Everything for the Marketplace listing. The pictures live in the project files u
 
 - Plugin ID `com.slothbloom.sprigcast`: maker name + plugin name. Every key's ID starts with it. It can't change after publishing.
 - `Author` is the maker organization name, **SlothBloom**. It must match the name in the Maker Console.
-- 28 keys since 0.5.0 (Elgato allows 2 to 30). Keys that fail show the alert; list icons are white lines on transparent.
+- 30 keys since 0.5.0 (Elgato allows 2 to 30, the most: new jobs go onto existing keys as Press choices). Keys that fail show the alert; list icons are white lines on transparent.
 - Icons: plugin 256/512, category 28/56, key list 20/40, keys 72/144, all PNG. App icon 288×288 for the store.
 - Settings save as they change. Nothing is collected, so no privacy policy is needed.
 - Free, no paywall. Links go to the website and Discord only (never GitHub).
@@ -83,6 +83,18 @@ to 1920×960, makes a strong fifth one.
 
 ## Release notes for 0.5.0 (next upload, as a new version in the Maker Console)
 
-New Teleprompter key: runs the THSV Teleprompter app from your Stream Deck (play or pause, start, pause, reset,
-next, previous, faster, slower, bigger or smaller text, mirror, repeat section). It works with the teleprompter window in the
-background, and even while SprigCast is closed.
+New look: every key is redrawn in SprigCast's own icons, so your Stream Deck matches the app. The old Canopy, Color
+and Graphite looks are still in Key style.
+
+New keys:
+- Countdown: start, pause, reset or add time, with the time left on the key.
+- SprigCast: Optimize for this PC, or Check for updates.
+- Teleprompter: runs the THSV Teleprompter app (play or pause, next, faster, mirror and more), even with SprigCast closed.
+
+Better keys:
+- Sound (was Mute sound): also Monitor Off, On or Only for a sound, and Ducking on or off.
+- Show or hide and Screenshot: both canvases or only the horizontal or vertical one; leaves inside sprigs are listed.
+- Filter: a sprig's filters on one canvas only.
+- Transition: pick the easing too.
+- Go live: says "Check SprigCast" when SprigCast's stream check warns first, or can go live anyway.
+- Place is now called Destination, as in SprigCast.

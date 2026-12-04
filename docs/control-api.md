@@ -139,6 +139,11 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `steps.dry_run` | {"steps", "dry_run": true}: nothing kept; answers the layouts and overlaps it would make |
 | `events.item_moved` | item.moved when something is moved, sized, cropped or turned |
 | `filters.share` | a placed sprig's filters follow on its other canvases; filters.share, filters.list same_on_both_canvases |
+| `sound.monitor` | sound.monitor (off, on, only); sounds.list and sound.changed carry monitor |
+| `app.optimize` | app.optimize opens Optimize without holding the answer; optimize.finished when it closes |
+| `app.checkUpdates` | app.checkUpdates: available, version, current; the update pop-up shows when one is out |
+| `sound.ducking` | sounds.list says ducking (true or false); sound.micFirst answers on; the sound.ducking event {on} when it changes |
+| `filters.shape` | filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements on one canvas |
 | `layout.get` | layout.get: every item's place, crop, bounds, source size and canvas box; flat, overlaps |
 | `source.state` | source.get loaded, state ("capturing 1920x1080", "camera not found, retrying"), size, cameraSize, asleep |
 | `places.size` | places.list size [w, h] and fps (what is sent: the place's own, else its shape's), and enhanced on Twitch |
@@ -237,7 +242,9 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | --- | --- | --- |
 | `app.actions` | Every action with what it does and its fields (fields starting with ? are optional). | none |
 | `app.broadcast` | Send your own event to every connected app. | `data`: any object |
+| `app.checkUpdates` | Look for a newer SprigCast now, as Check for updates does. Answers `available`, `version` (the newer one, else null) and `current`. When one is out SprigCast shows its update pop-up too (while live or recording it waits until both are off). Send it on its own, not as a step. | none |
 | `app.info` | Version, API version, the shapes that are on, each canvas's size, event groups and features. | none |
+| `app.optimize` | Open Optimize for this PC, as its button does. Answers at once: `opened`, or `note` saying why not (live, recording, clips on, or a pop-up open). The `optimize.finished` event (group output) says `applied`, `changes` and `restart` when it closes. | none |
 | `app.stats` | Frames per second, render time and memory. | none |
 | `plugins.list` | The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. | none |
 
@@ -277,14 +284,14 @@ for. The connection closes next. Look again in a second or two: it's often a res
 
 | Action | What it does | Fields |
 | --- | --- | --- |
-| `filter.add` | Add a filter to a source or a placed sprig. | `kind`: kind from filters.kinds, `name` (optional): its name, `settings` (optional): {key: value}, `on` (optional): true (default) or false, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases) |
-| `filter.move` | Move a filter to a new place in the list (0 = top). | `filter`: name, id or kind, `index`: new position, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases) |
-| `filter.remove` | Remove a filter from a source or a placed sprig. | `filter`: name, id or kind, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases) |
-| `filter.set` | Turn a filter on or off and/or change some of its settings (others stay). | `filter`: filter name, id or kind, `on` (optional): true or false, `settings` (optional): {key: value}, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases) |
-| `filter.toggle` | Turn a filter on if off, off if on. | `filter`: name, id or kind, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases) |
+| `filter.add` | Add a filter to a source or a placed sprig. | `kind`: kind from filters.kinds, `name` (optional): its name, `settings` (optional): {key: value}, `on` (optional): true (default) or false, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases), `shape` (optional): with sprig: both (default), horizontal or vertical: only its placements on that canvas |
+| `filter.move` | Move a filter to a new place in the list (0 = top). | `filter`: name, id or kind, `index`: new position, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases), `shape` (optional): with sprig: both (default), horizontal or vertical: only its placements on that canvas |
+| `filter.remove` | Remove a filter from a source or a placed sprig. | `filter`: name, id or kind, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases), `shape` (optional): with sprig: both (default), horizontal or vertical: only its placements on that canvas |
+| `filter.set` | Turn a filter on or off and/or change some of its settings (others stay). | `filter`: filter name, id or kind, `on` (optional): true or false, `settings` (optional): {key: value}, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases), `shape` (optional): with sprig: both (default), horizontal or vertical: only its placements on that canvas |
+| `filter.toggle` | Turn a filter on if off, off if on. | `filter`: name, id or kind, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases), `shape` (optional): with sprig: both (default), horizontal or vertical: only its placements on that canvas |
 | `filters.kinds` | Filter kinds you can add, with their settings and limits. | none |
-| `filters.list` | A source's or a placed sprig's filters, top to bottom. | `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases) |
-| `filters.share` | A placed sprig: the same filters on both canvases (the usual), or its own on each. | `on`: true or false, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases) |
+| `filters.list` | A source's or a placed sprig's filters, top to bottom. | `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases), `shape` (optional): with sprig: both (default), horizontal or vertical: only its placements on that canvas |
+| `filters.share` | A placed sprig: the same filters on both canvases (the usual), or its own on each. | `on`: true or false, `source` (optional): name or id, `sprig` (optional): a sprig instead: its filters where it's placed, `in` (optional): with sprig: only where it's placed in this bloom or sprig (both canvases), `shape` (optional): with sprig: both (default), horizontal or vertical: only its placements on that canvas |
 
 **Filter names.** A filter is found by its id, its name, its kind, or its kind's name today or before the one-word names (2026-11-21), so `"Chroma Key"` and `"Greenscreen"` both find a `chroma_key` filter. Kinds never change: Spin `barrel_roll`, Curtain `blackout`, Mist `blur`, Greenscreen `chroma_key`, Tone `color_correction`, Colorcut `color_key`, Mood `lut`, Lightcut `luma_key`, Mosaic `pixelate`, Drift `scroll`, Frame `shape`, Crisp `sharpen`, Outline `stroke`; Freeze, Glow and Shadow kept their names.
 
@@ -397,7 +404,8 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `sound.balance` | Left/right: -1 left, 0 middle, 1 right. | `sound`: name or id, `balance`: -1 to 1 |
-| `sound.micFirst` | Lower everything else while your mic talks (ducking). | `on`: true or false |
+| `sound.micFirst` | Lower everything else while your mic talks (ducking). Answers `on`; `sounds.list` says `ducking` and the `sound.ducking` event says when it changes. | `on`: true or false |
+| `sound.monitor` | Who hears a sound: `off` (the stream only), `on` (the stream and your headphones) or `only` (your headphones, never the stream): Monitor Off / On / Only in SprigCast. `sounds.list` and `sound.changed` say each sound's `monitor`. Desktop audio can only be off. | `sound`: name or id, `mode`: off, on or only |
 | `sound.mute` | Mute or unmute a sound (no muted: toggle). | `sound`: name or id, `muted` (optional): true or false |
 | `sound.volume` | Set a sound's volume in dB, or change it by some dB. | `sound`: name or id, `db` (optional): new volume, -100 to 26, `change` (optional): dB to add (negative to lower) |
 | `sounds.list` | Every sound in the mixer with its volume and mute. | none |

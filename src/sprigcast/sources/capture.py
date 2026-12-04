@@ -70,6 +70,7 @@ def _load_backend():
 
 class _CaptureSource(Source):
     channel_order = "BGRA"  # Windows Graphics Capture delivers BGRA; the compositor swizzles on the GPU
+    shrink = 1.0  # a Mac screen: shown at most this part of its size (set_shrink), captured that small
     sleeps = True  # a capture session restarts in a moment, and a hidden one costs a copy per frame
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
@@ -556,6 +557,8 @@ class _CaptureSource(Source):
                         self.status = f"capturing {picture.shape[1]}x{picture.shape[0]} @ {fps}"
                     if self._due():
                         self._frames.put(picture)
+                        # Wayland's share is never shrunk here: the picture is the screen's own size. (`grow` from the
+                        # Mac path was named here and ended the capture thread on its first frame, 2026-12-03 CI.)
                         self._size = (picture.shape[1], picture.shape[0])
                 elif not grab.alive and grab.exit_code() is not None:
                     code = grab.exit_code()
@@ -599,9 +602,13 @@ class _CaptureSource(Source):
         from sprigcast.sources import mac_screen
 
         fps = max(1, min(60, int(float(self.settings.get("fps_limit", 0) or 0) or self.canvas_fps or 30)))
+        own_most = int(self.settings.get("max_height", 0) or 0)
+        max_height, grow = mac_shrunk(self._size, self.shrink, own_most)
+        if grow != 1.0:
+            log.info("%s: the screen is shown at %g of its size: captured at %d pixels high, not %d",
+                     self.id, self.shrink, max_height, self._size[1])
         try:
-            grab = mac_screen.Capture(target, fps, bool(self.settings.get("cursor", True)),
-                                      max_height=int(self.settings.get("max_height", 0) or 0))
+            grab = mac_screen.Capture(target, fps, bool(self.settings.get("cursor", True)), max_height=max_height)
         except OSError as exc:
             return str(exc)
         try:
@@ -614,6 +621,8 @@ class _CaptureSource(Source):
                         self.status = f"capturing {picture.shape[1]}x{picture.shape[0]} @ {fps}"
                     if self._due():
                         self._frames.put(picture)
+                        # Wayland's share is never shrunk here: the picture is the screen's own size. (`grow` from the
+                        # Mac path was named here and ended the capture thread on its first frame, 2026-12-03 CI.)
                         self._size = (picture.shape[1], picture.shape[0])
                 elif not grab.alive and grab.exit_code() is not None:
                     code = grab.exit_code()
@@ -624,6 +633,21 @@ class _CaptureSource(Source):
             return ""
         finally:
             grab.close()
+
+
+def mac_shrunk(size: tuple[int, int], shrink: float, own_most: int = 0) -> tuple[int, int]:
+    """(the helper's --max-height, what a picture's size is multiplied by to get the screen's own size).
+
+    A Mac screen shown at half its size or less is captured that small on the graphics card (the renderer says
+    how small with set_shrink, as for a video). A Retina screen is 3360 x 2100: 28 MB a picture to copy, and waking
+    it in a transition took 86 ms of a frame on a 2018 MacBook Pro (build 36, row 215). A height set by hand
+    (max_height) that is smaller still wins, and the size then is the picture's own."""
+    if shrink >= 1.0 or not size[1]:
+        return own_most, 1.0
+    small = max(2, round(size[1] * shrink))
+    if own_most and own_most <= small:
+        return own_most, 1.0
+    return small, size[1] / small
 
 
 def _x11_packets(container, stream):
@@ -646,6 +670,24 @@ class DisplayCaptureSource(_CaptureSource):
     @property
     def channel_order(self) -> str:  # type: ignore[override]
         return "BGRX" if x11_enum.here() else "BGRA"  # X11's screen has no see-through
+
+    @property
+    def shrinks(self) -> bool:
+        """Mac: captured as small as it's shown (mac_shrunk). Screens don't change size while captured, so the
+        leaf's size is known from the full-size picture before it's ever shrunk."""
+        return mac_screen.here()
+
+    def update(self, settings: dict[str, Any]) -> None:
+        if settings != self.settings and self.shrink != 1.0:
+            self.shrink = 1.0  # another screen maybe: its own size is learnt at full size first
+        super().update(settings)
+
+    def set_shrink(self, shrink: float) -> None:
+        """Render thread: shown at most `shrink` of its size; the helper starts again at that size."""
+        if shrink != self.shrink:
+            self.shrink = shrink
+            if mac_screen.here() and self._thread is not None:
+                self._restart.set()
 
     def _target(self) -> dict[str, Any] | None:
         index = int(self.settings.get("monitor", 1))

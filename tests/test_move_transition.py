@@ -337,8 +337,9 @@ def test_panel_offers_move_with_its_easing_and_what_the_rest_does():
     panel.resize(400, 600)
     panel.show()
     app.processEvents()
-    panel.kind_buttons["cut"].click()  # a cut has no easing; fades, slides and wipes ease too
-    assert not panel.easing.isVisibleTo(panel)
+    assert panel.easing.isVisibleTo(panel) and not panel.unmatched.isVisibleTo(panel)  # a Fade eases too (user 2026-12-03)
+    panel.kind_buttons["cut"].click()
+    assert not panel.easing.isVisibleTo(panel)  # a cut has nothing to ease
     panel.kind_buttons["move"].click()
     assert t.kind == "move" and panel.easing.isVisibleTo(panel) and panel.unmatched.isVisibleTo(panel)
     assert panel.length.isVisibleTo(panel) and summary(t) == "Move · 300 ms"
@@ -361,3 +362,18 @@ def test_obs_move_transitions_import_as_move_and_the_obs_door_names_it():
     t = _transition({"id": "move_transition", "name": "Move", "settings": {}}, 700, notes)
     assert t.kind == "move" and t.duration_ms == 700 and notes == []
     assert OBS_TRANSITION_KINDS["move"] == "move_transition"
+
+
+def test_slide_and_swipe_follow_the_picked_easing_only():
+    """Fade, Slide and the rest are eased by the engine with their own Easing (user 2026-12-03: "fade and slide
+    work"); the shaders don't ease them again, which made Linear still slow-in-slow-out and Smooth doubly so."""
+    from pathlib import Path
+
+    from sprigcast.render import compositor
+    from sprigcast.render.engine import EASED_KINDS
+
+    assert {"fade", "slide", "swipe"} <= set(EASED_KINDS)
+    for source in (compositor.TRANSITION_FRAGMENT,
+                   (Path(__file__).resolve().parents[1] / "native" / "core" / "src" / "shader_transition.h").read_text()):
+        body = source.split("float ease(float p) {", 1)[1].split("}", 1)[0]
+        assert body.strip().startswith("return p;"), body

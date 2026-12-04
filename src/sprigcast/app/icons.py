@@ -664,15 +664,30 @@ RATIOS = (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)  # one picture per common scale (
 # one: a 2x picture shrunk to 150% is what made the top bar's icons look soft (PC, 2026-11-20)
 
 
+def _screen_ratios() -> tuple[float, ...]:
+    """The scales of the screens attached now (and 100%), each as the nearest of RATIOS: a picture for each of those
+    only. All seven for every icon was 16 s of the window standing still the first time a bloom's menu opened on a
+    slow PC (Mikedog151, build 38, 2026-12-03). A screen added later at another scale gets its own (the key)."""
+    from PySide6.QtGui import QGuiApplication
+
+    try:
+        found = {min(RATIOS, key=lambda r: abs(r - screen.devicePixelRatio())) for screen in QGuiApplication.screens()}
+    except Exception:  # noqa: BLE001 (no app yet: every scale)
+        return RATIOS
+    return tuple(sorted(found | {1.0}))
+
+
 def icon(name: str, colour: str | QColor | None = None, size: int = 18, greyed: str | QColor | None = None) -> QIcon:
     """A QIcon of `name`, drawn once per colour (and `greyed`: its look while switched off)."""
     grey = QColor(greyed).name(QColor.NameFormat.HexArgb) if greyed is not None else None
     key = (name, QColor(colour or theme.TEXT).name(QColor.NameFormat.HexArgb), size, grey)
     # The greyed one is kept too: drawn afresh for every tile each time the Filters window filled, it froze the
     # window for 6 s on a slow PC (Ubuntu test PC, build 33, row 201).
+    ratios = _screen_ratios()
+    key += (ratios,)
     if key not in _cache:
         made = QIcon()
-        for ratio in RATIOS:
+        for ratio in ratios:
             made.addPixmap(pixmap(name, colour, size, ratio))
             if greyed is not None:
                 made.addPixmap(pixmap(name, greyed, size, ratio), QIcon.Mode.Disabled)

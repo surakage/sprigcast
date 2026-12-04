@@ -378,6 +378,20 @@ class Updater(QObject):
             return
         self.show_prompt(release)
 
+    def offer(self, release: update.Release) -> None:
+        """A newer release found for a connected app (app.checkUpdates): its pop-up, as a check by hand shows it,
+        except while live or recording, when it waits until both are off."""
+        log.info("update check: %s is out (you have %s)", release.label, this_build())
+        if self._dialog is not None:
+            self._dialog.raise_()
+            return
+        if self.busy():
+            log.info("update check: the offer waits until the stream and recording are off")
+            self._waiting = release
+            self._busy_timer.start()
+            return
+        self.show_prompt(release)
+
     def _show_waiting(self) -> None:
         if self._waiting is None or self.busy() or self._dialog is not None:
             return

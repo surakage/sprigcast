@@ -467,17 +467,28 @@ def watch_threads(now: float | None = None) -> str | None:
 _faults_then: tuple[float, int] | None = None
 
 
-def watch_faults(now: float | None = None) -> str | None:
-    """Once a minute on Windows: the whole process's page faults a second. The camera's minute line had the only
-    reading, so with the camera hidden there was none (user's PC, build 36: 23-26k a second idle and live)."""
-    global _faults_then
-    if sys.platform != "win32":
-        return None
+def page_faults() -> int | None:
+    """Page faults since the process started: Windows from psutil, a Mac and Linux from getrusage."""
     try:
-        import psutil
+        if sys.platform == "win32":
+            import psutil
 
-        count = int(psutil.Process().memory_info().num_page_faults)
+            return int(psutil.Process().memory_info().num_page_faults)
+        import resource
+
+        used = resource.getrusage(resource.RUSAGE_SELF)
+        return int(used.ru_minflt + used.ru_majflt)
     except Exception:  # noqa: BLE001 (only a log line)
+        return None
+
+
+def watch_faults(now: float | None = None) -> str | None:
+    """Once a minute: the whole process's page faults a second. The camera's minute line had the only reading, so
+    with the camera hidden there was none (user's PC, build 36: 23-26k a second idle and live). On a Mac and Linux
+    it's the minor and major faults together (getrusage), so the three can be compared (Mac build 38 had no line)."""
+    global _faults_then
+    count = page_faults()
+    if count is None:
         return None
     now = time.monotonic() if now is None else now
     then, _faults_then = _faults_then, (now, count)
@@ -925,6 +936,7 @@ def ui_beat() -> None:
         log.info("the window didn't answer for %.0f ms; it was at %s%s", took, _ui["where"],
                  work_meanwhile(since=_ui["since"]) if took >= LONG_WAIT_MS else "")
         _ui["where"] = None
+        freeze_ends(took)
     _ui["beat"], _ui["ident"] = now, threading.get_ident()
     _ui["beats"] = _ui.get("beats", 0) + 1
     if _ui["beats"] % (WATCH_CHECK_BEATS * (UI_BEAT_MS // UI_FINE_BEAT_MS if fine else 1)) == 0:
@@ -962,6 +974,7 @@ def _check_window(now: float) -> None:
     beat, ident, fine = _ui["beat"], _ui["ident"], _ui.get("fine")
     limit = UI_STALL_MS if fine is None else fine / 2
     if beat is not None and _ui["where"] is not None:
+        freeze_look(now, ident)
         _long_stall(now, beat, ident)
         return
     if beat is None or 1000 * (now - beat) < limit:
@@ -979,6 +992,82 @@ def _check_window(now: float) -> None:
     # Set once, whole: the window's thread may answer (ui_beat clears "where") at any moment. Adding to it in
     # a second step met None there once and stopped the watch for the rest of the session (2026-11-17).
     _ui["since"], _ui["where"] = beat, f"{where}; meanwhile {others}"
+    if fine is None:
+        freeze_begins(beat, where)
+
+
+# A freeze report, for every time the window doesn't answer for FREEZE_REPORT_MS or more: one line saying which of
+# SprigCast's threads used the CPU while it lasted (Python's by name, the engine's and encoders' by their own), how
+# much of the whole PC that was, and where the window's thread was each FREEZE_LOOK_S. Mikedog151's 14 s freeze
+# opening Stream details while live (build 39, 2026-12-03) said only "SprigCast used 63.4 s of CPU in 19 s" and
+# the disks were idle: not paging, but which threads took it couldn't be told.
+FREEZE_REPORT_MS = 2000.0
+FREEZE_LOOK_S = 1.0
+_freeze: dict = {}
+
+
+def freeze_begins(beat: float, where: str) -> None:
+    """The window's thread stopped answering at `beat` (the stall watch's thread): start counting."""
+    try:
+        from sprigcast.tools.cpuwhere import CpuWatch
+
+        cpu = CpuWatch()
+    except Exception:  # noqa: BLE001 (a diagnostic: never in the way)
+        cpu = None
+    first = where.split(" <- ")[0]
+    _freeze.clear()
+    _freeze.update(beat=beat, cpu=cpu, looks={first: 1}, tries=1, last=_ui["clock"](), memory=memory_pressure())
+
+
+def freeze_look(now: float, ident) -> None:
+    """While the window doesn't answer: where its thread is, once every FREEZE_LOOK_S."""
+    if not _freeze or now - _freeze.get("last", now) < FREEZE_LOOK_S:
+        return
+    _freeze["last"] = now
+    _freeze["tries"] = _freeze.get("tries", 0) + 1
+    stack = thread_stacks().get(ident)
+    if stack is None:
+        return
+    spot = _where(stack, 3).split(" <- ")[0]
+    looks = _freeze.setdefault("looks", {})
+    looks[spot] = looks.get(spot, 0) + 1
+
+
+def freeze_report(took_ms: float, record: dict) -> str:
+    """The freeze report line for a record (freeze_begins/freeze_look)."""
+    looks = record.get("looks") or {}
+    seen = sum(looks.values())
+    spots = ", ".join(f"{spot} ({n} of {seen})" for spot, n in sorted(looks.items(), key=lambda kv: -kv[1])[:4])
+    wanted = max(1, int(took_ms / 1000 / FREEZE_LOOK_S))
+    line = (f"freeze report: the window didn't answer for {took_ms / 1000:.1f} s; its thread was at {spots or '?'}"
+            f" ({seen} looks of the {wanted} due: fewer means Python itself was held up)")
+    cpu = record.get("cpu")
+    if cpu is not None:
+        try:
+            whole, threads = cpu.busiest()
+            top = ", ".join(f"{name} {share:.0f}" for name, share in threads[:10] if share >= 1)
+            line += f"; SprigCast used {whole:.0f}% of the whole PC's CPU meanwhile; by thread, % of one core: "
+            line += top or "idle"
+        except Exception:  # noqa: BLE001
+            pass
+    return line + (record.get("memory") or "")
+
+
+def freeze_ends(took_ms: float) -> None:
+    """The window answers again: a freeze of FREEZE_REPORT_MS or more gets its report, written off this thread
+    (reading every thread's CPU can take a moment on a slow PC)."""
+    record = dict(_freeze)
+    _freeze.clear()
+    if took_ms < FREEZE_REPORT_MS or not record:
+        return
+
+    def write() -> None:
+        try:
+            log.info(freeze_report(took_ms, record))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("freeze report: %s", exc)
+
+    threading.Thread(target=write, name="sprigcast-freeze-report", daemon=True).start()
 
 
 def _where(stack, depth: int = 12) -> str:
@@ -1221,6 +1310,55 @@ def trim_working_set(keep_mb: float = TRIM_KEEP_MB, kernel32=None, ram_gb: float
         return bool(kernel32.SetProcessWorkingSetSizeEx(kernel32.GetCurrentProcess(), keep // 4, keep, 0))
     except Exception as exc:
         log.info("could not trim memory: %s", exc)
+        return False
+
+
+HOLD_MB = 200  # kept in memory while live or recording on a low-memory PC (hold_working_set)
+HARDWS_MIN_ENABLE, HARDWS_MIN_DISABLE, HARDWS_MAX_DISABLE = 0x1, 0x2, 0x8
+_held: bool = False
+_hold_refused = False  # Windows said no once: not asked again every meter tick
+
+
+def hold_working_set(on: bool, kernel32=None, hold_mb: float = HOLD_MB) -> bool:
+    """Windows, on a low-memory PC (low_memory): while live or recording, keep at least hold_mb of the app in
+    memory, so Windows can't page the window and the render loop out to the disk mid-show. On a 4 GB PC with a
+    hard drive Windows cut SprigCast from 265 to 91 MB while live; every click then waited on the disk (Settings
+    26 s, a menu 16 s, one frame 23 s) and the run ended in a crash (Mikedog151, build 38, 2026-12-03).
+    on=False lets go again. Only the least used pages above the floor can be paged out. True if Windows took it."""
+    global _held, _hold_refused
+    if on == _held:
+        return True
+    if on and _hold_refused:
+        return False
+    if kernel32 is None and (sys.platform != "win32" or not low_memory()):
+        return False
+    try:
+        import ctypes
+
+        if kernel32 is None:
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel32.SetProcessWorkingSetSizeEx.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
+                                                             ctypes.c_uint32]
+        mb = 1024 * 1024
+        if on:
+            ok = kernel32.SetProcessWorkingSetSizeEx(kernel32.GetCurrentProcess(), int(hold_mb * mb), int(1536 * mb),
+                                                     HARDWS_MIN_ENABLE | HARDWS_MAX_DISABLE)
+        else:
+            ok = kernel32.SetProcessWorkingSetSizeEx(kernel32.GetCurrentProcess(), 16 * mb, 512 * mb,
+                                                     HARDWS_MIN_DISABLE | HARDWS_MAX_DISABLE)
+        if ok:
+            _held = on
+            log.info("memory: %s", f"at least {hold_mb:.0f} MB kept in memory while live or recording (this PC has "
+                     "little memory: pages put out to the disk freeze the window when they come back)" if on else
+                     "the floor kept while live or recording let go")
+        else:
+            _hold_refused = on
+            log.info("memory: Windows refused to %s the floor (error %s)", "set" if on else "let go of",
+                     getattr(ctypes, "GetLastError", lambda: "?")())
+        return bool(ok)
+    except Exception as exc:  # noqa: BLE001 (a help, never in the way)
+        log.info("could not keep memory in place: %s", exc)
         return False
 
 
