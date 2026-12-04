@@ -143,8 +143,8 @@ jobs:
           $build = [int]((Get-Content $probe) -split ' ')[-1]
           if ($build -lt 10000) { throw "SprigCast.exe sees Windows build ${build}: its manifest is missing" }
           # The bundled font (#428) is in the installed copy.
-          & $py -c "import sprigcast, pathlib; f = pathlib.Path(sprigcast.__file__).parent / 'data' / 'fonts' / 'Nunito.ttf'; assert f.is_file(), f; print('font OK')"
-          if ($LASTEXITCODE -ne 0) { throw "Nunito.ttf is missing from the installed copy" }
+          & $py -c "import sprigcast, pathlib; f = pathlib.Path(sprigcast.__file__).parent / 'data' / 'fonts' / 'Nunito-Regular.ttf'; assert f.is_file(), f; print('font OK')"
+          if ($LASTEXITCODE -ne 0) { throw "Nunito-Regular.ttf is missing from the installed copy" }
           # The licenses ship with it (notices.py): SprigCast's own and every bundled part's.
           foreach ($f in "LICENSE.txt", "THIRD-PARTY-NOTICES.txt") {
             $p = Join-Path "packaging\build\python" $f
