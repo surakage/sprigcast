@@ -938,3 +938,19 @@ def test_python_decodes_when_the_engines_player_doesnt_connect(fake_adb, engine,
         assert source._engine_refused and source._engine is None and source.channel_order
     finally:
         source.stop()
+
+
+def test_adb_is_found_where_mac_and_linux_put_it_outside_the_apps_path(tmp_path, monkeypatch):
+    """An app opened from the Dock doesn't get the Terminal's PATH: Android Studio's adb is looked for too."""
+    from sprigcast.sources import android_screen
+
+    monkeypatch.setattr(android_screen.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(android_screen.Path, "home", classmethod(lambda cls: tmp_path))
+    for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "LOCALAPPDATA"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(android_screen, "ADB_HOME", None)
+    monkeypatch.setattr(android_screen.sys, "platform", "darwin")
+    adb = tmp_path / "Library" / "Android" / "sdk" / "platform-tools" / "adb"
+    adb.parent.mkdir(parents=True)
+    adb.write_text("")
+    assert android_screen.look_for_adb() == str(adb)

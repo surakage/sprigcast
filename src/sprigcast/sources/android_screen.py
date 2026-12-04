@@ -131,6 +131,13 @@ def look_for_adb() -> str | None:
         places += sorted((Path(local) / "Microsoft" / "WinGet" / "Packages").glob(f"Genymobile.scrcpy*/*/{name}"))
     for scoop in (Path.home() / "scoop" / "apps" / "scrcpy" / "current", Path.home() / "scoop" / "shims"):
         places.append(scoop / name)
+    # A Mac or Linux app opened from the Dock or menu doesn't get the Terminal's PATH, so Homebrew's adb and
+    # Android Studio's weren't found there while the Terminal's worked (Bramble's Mac, build 41, 2026-12-04).
+    places += [Path.home() / "Library" / "Android" / "sdk" / "platform-tools" / name,  # Android Studio, Mac
+               Path.home() / "Android" / "Sdk" / "platform-tools" / name,  # Android Studio, Linux
+               Path("/opt/homebrew/bin") / name, Path("/usr/local/bin") / name,  # Homebrew (Apple chip, Intel)
+               Path("/opt/homebrew/share/android-commandlinetools/platform-tools") / name,
+               Path("/usr/local/share/android-commandlinetools/platform-tools") / name]
     if ADB_HOME is not None:
         places.append(ADB_HOME / "platform-tools" / name)
     for place in places:
