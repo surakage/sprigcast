@@ -1411,10 +1411,13 @@ class ChatPanel(QWidget):
         if not self._mine(platform) and not every:
             self.say.setToolTip(tr("Sign in to {title} to chat back", title=title))
             self.say_button.setText(tt("Sign In"))
+            # Same job as Connect in Get started, so the same red until signed in (colour per job).
+            self.say_button.setStyleSheet(theme.REMOVE_PILL)
         else:
             self.say.setToolTip("\n".join(tr("Sends to {channel}'s {title} chat as you", channel=name,
                                                 title=PLATFORMS[p][0]) for p, name in (self._send_to() or [target])))
             self.say_button.setText(tt("Send"))
+            self.say_button.setStyleSheet(GO_STYLE)
 
     def send(self) -> None:
         from sprigcast.chat import moderation

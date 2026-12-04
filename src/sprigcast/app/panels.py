@@ -245,6 +245,7 @@ class Panels(QObject):
     """Every panel, where each one shows, and the cards that show them."""
 
     changed = Signal()
+    released = Signal(str)  # a held panel asked for by hand (menu, Show Chat): the window lets it stay
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
@@ -252,6 +253,9 @@ class Panels(QObject):
         self.cards: dict[str, PanelCard] = {m: PanelCard(self, m) for m in MODES}
         self.windows: dict[str, PanelWindow] = {}
         self._starts_in: dict[str, tuple[str, ...]] = {}  # panel -> the screens it starts shown on (add's shown_in)
+        # Panels held off screen for now, keeping their place (Chat with no place that has chat: user 2026-12-04
+        # "when the user is not using a platform with no chat ... it disappears and the canvas takes up that area")
+        self.held: set[str] = set()
         self.state = State.load()
         self.mode = "build"
         self._shelf = QWidget(parent)  # panels not on screen wait here, hidden
@@ -299,8 +303,27 @@ class Panels(QObject):
     def is_popped(self, key: str) -> bool:
         return key in self.windows
 
+    def hold(self, key: str, held: bool) -> None:
+        """Keep a panel off its card for now (its shown/active state stays), or let it back."""
+        if (key in self.held) == held:
+            return
+        (self.held.add if held else self.held.discard)(key)
+        self.refresh()
+
+    def on_screen(self, key: str, mode: str | None = None) -> bool:
+        """In its card on this screen right now, or popped out."""
+        return key in self.windows or (self.is_shown(key, mode) and key not in self.held)
+
+    def has_panels(self, mode: str) -> bool:
+        """Anything showing in this screen's card (the Live screen gives its column to the canvas when not)."""
+        return any(k in self.panels and k not in self.windows and k not in self.state.popped and k not in self.held
+                   and mode in self.panels[k].modes for k in self.state.shown[mode])
+
     def set_shown(self, key: str, shown: bool, mode: str | None = None) -> None:
         mode = mode or self.mode
+        if shown and key in self.held:  # asked for by hand: it stays, whatever held it
+            self.held.discard(key)
+            self.released.emit(key)
         keys = self.state.shown[mode]
         if shown and key not in keys:
             keys.append(key)
@@ -381,7 +404,7 @@ class Panels(QObject):
                 continue
             panels = [self.panels[k] for k in self.state.shown[mode]
                       if k in self.panels and k not in self.windows and k not in self.state.popped
-                      and mode in self.panels[k].modes]
+                      and k not in self.held and mode in self.panels[k].modes]
             card.show_panels(panels, self.state.active.get(mode))
         self.changed.emit()
 
@@ -393,14 +416,14 @@ class Panels(QObject):
         from sprigcast.app.menu_refresh import refresh
 
         offered = [p for p in self.panels.values() if self.mode in p.modes]
-        key = (tuple((p.key, p.title, self.is_shown(p.key), self.is_popped(p.key)) for p in offered),
+        key = (tuple((p.key, p.title, self.on_screen(p.key), self.is_popped(p.key)) for p in offered),
                tuple(id(a) for a in (*after_panels, *extra_actions)))
         refresh(menu, key, lambda: self._build_menu(menu, offered, extra_actions, after_panels))
 
     def _build_menu(self, menu, offered, extra_actions, after_panels) -> None:
         menu.clear()
         for panel in offered:
-            on = self.is_shown(panel.key) or self.is_popped(panel.key)
+            on = self.on_screen(panel.key)
             action = menu.addAction(tt(panel.title) + (tr("  (popped out)") if self.is_popped(panel.key) else ""))
             theme.ticked(action, on)
             action.triggered.connect(lambda _=False, k=panel.key, on=on: self._menu_toggle(k, not on))

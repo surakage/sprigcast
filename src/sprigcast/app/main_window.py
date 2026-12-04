@@ -696,6 +696,10 @@ class MainWindow(QMainWindow):
         self._build_transitions_dock()
         self._build_live_stage()
         self.live_side.panel_slot.addWidget(self.panels.cards["live"])
+        self.live_side.on_show_chat = self._show_chat
+        self.panels.changed.connect(self._live_column)
+        self._sync_chat_hold()
+        self._live_column()
         self._build_properties_dock()
         self._build_item_actions()
         self._fill_bloom_tools()
@@ -935,7 +939,64 @@ class MainWindow(QMainWindow):
                 self.chat_panel.sleep()
 
         self.panels.changed.connect(chat_in_use)
+        self.panels.released.connect(self._chat_released)
         self._chat_sources_changed()
+
+    CHAT_BY_HAND = "chat/by_hand"  # Chat asked for with no place that has chat: it stays until closed
+
+    def _chat_wanted(self) -> bool:
+        """A place whose chat SprigCast shows (Twitch, YouTube, Kick), a chat already picked in the panel, or Chat
+        asked for by hand."""
+        from sprigcast.app.starter_templates import CHAT_PLACES
+
+        if any(o.type == "stream" and o.service in CHAT_PLACES for o in self.collection.outputs):
+            return True
+        panel = getattr(self, "chat_panel", None)
+        if panel is not None and panel.source()[0]:
+            return True
+        return bool(QSettings().value(self.CHAT_BY_HAND, False, type=bool))
+
+    def _sync_chat_hold(self) -> None:
+        """(user 2026-12-04 "when the user is not using a platform with no chat ... it disappears and the canvas
+        takes up that area so it doesnt look blank and when the chat is added it goes back to normal") Chat and
+        Activity are held off Live while nothing has chat, never while live; they keep their place for later."""
+        from sprigcast.app import activity_panel
+        from sprigcast.app.chat_panel import KEY
+
+        if getattr(self, "chat_panel", None) is None or self.streaming is not None:
+            return
+        held = not self._chat_wanted()
+        for key in (KEY, activity_panel.KEY):
+            self.panels.hold(key, held)
+        if held:
+            self.chat_panel.sleep()
+
+    def _chat_released(self, key: str) -> None:
+        """Chat shown by hand while it was held: it stays (Show Chat on the Live bar, or the Panels menu)."""
+        from sprigcast.app import activity_panel
+        from sprigcast.app.chat_panel import KEY
+
+        if key in (KEY, activity_panel.KEY):
+            QSettings().setValue(self.CHAT_BY_HAND, True)
+            for other in (KEY, activity_panel.KEY):
+                self.panels.hold(other, False)
+
+    def _show_chat(self) -> None:
+        from sprigcast.app.chat_panel import KEY
+
+        self.panels.set_shown(KEY, True, "live")
+        self.panels.select(KEY, "live")
+
+    def _live_column(self) -> None:
+        """The Live screen's right column only while it has a panel: else the canvas takes that room. Show Chat
+        sits under the canvas while Chat isn't on Live."""
+        from sprigcast.app.chat_panel import KEY
+
+        side = getattr(self, "live_side", None)
+        if side is None:
+            return
+        side.setVisible(self.panels.has_panels("live"))
+        side.chat_group.setVisible(KEY in self.panels.panels and not self.panels.on_screen(KEY, "live"))
 
     def _chat_sources_changed(self) -> None:
         """A chat source on any bloom keeps your chats read, even with the Chat panel closed."""
@@ -8560,6 +8621,7 @@ class MainWindow(QMainWindow):
     def _refresh_stream_boxes(self) -> None:
         if self.streaming is None:
             self._live_destinations()
+            self._sync_chat_hold()  # a place with chat added or taken off
 
     def _sending_ids(self) -> set[str]:
         """The places the stream is going to right now (none when offline)."""
