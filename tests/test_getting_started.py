@@ -24,8 +24,21 @@ def test_blooms_fit_the_show():
     blooms, names = gs.plan_blooms(gs.Answers(content="podcasts"))
     assert "Gaming" not in blooms and names == {"Just Chatting": "Podcast"}
     blooms, names = gs.plan_blooms(gs.Answers(content="tutorials"))
-    assert "Gaming" in blooms and names == {"Gaming": "Screen"}
+    assert "Gaming" in blooms and names == {"Gaming": "Screen", "Just Chatting": "Intro"}
     assert gs.plan_blooms(gs.Answers(content="gaming")) == (list(gs.ALL_BLOOMS), {})
+    blooms, names = gs.plan_blooms(gs.Answers(content="music"))
+    assert "Gaming" not in blooms and names == {"Just Chatting": "Performance"}
+
+
+def test_each_show_catches_only_the_sounds_it_uses():
+    """(user 2026-12-04) a podcast gets a podcast set-up, music gets music: the choice means something."""
+    podcast = set(gs.plan_sound(gs.Answers(content="podcasts")))
+    assert "voice" in podcast and "games" not in podcast and "music" not in podcast
+    music = set(gs.plan_sound(gs.Answers(content="music")))
+    assert "music" in music and "games" not in music and "voice" not in music
+    assert "games" in set(gs.plan_sound(gs.Answers(content="esports")))
+    assert set(gs.plan_sound(gs.Answers(content="other"))) == set(gs.plan_sound())
+    assert "Podcast" in gs.plan_summary("podcasts") and "Voice chat" in gs.plan_summary("podcasts")
 
 
 def test_places_use_their_service_preset_on_a_canvas_that_is_on():
@@ -300,11 +313,12 @@ def test_get_started_scrolls_its_steps_on_a_screen_too_short_for_them(monkeypatc
     from sprigcast.app import getting_started as gs
 
     _app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1920, 1400))  # a roomy screen first
     d = gs.GettingStartedDialog(twitch_account=lambda: None)
     d.live.setChecked(True)
     d._changed()
     whole = d.pages.height()
-    assert d.pages_scroll.height() == whole  # (the test screen has room)
+    assert d.pages_scroll.height() == whole
     tall = d.sizeHint().height()
     monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1024, tall - 120))
     d._changed()

@@ -59,21 +59,73 @@ CONTENT = (
 )
 SHAPES = (("horizontal", "Landscape", "landscape"), ("vertical", "Portrait", "portrait"), ("both", "Both", "dual"))
 PLACES = ("twitch", "youtube", "kick", "tiktok", "facebook")  # output/stream.py TOP_SERVICES
+# (user 2026-12-04 "get started looks dead") each choice's icon sits on a small round badge of its own colour, so
+# the step reads lively at a glance; the buttons themselves keep the colour sheet's look
+HUES = {"gaming": "#8a55d6", "chatting": "#3d7fd6", "music": "#e8702e", "podcasts": "#2fae6b",
+        "tutorials": "#2aa596", "esports": "#e09a2a", "sports": "#5560e8", "irl": "#c75b39", "other": "#7f948a",
+        "live": "#2fae6b", "record": "#e43a48", "horizontal": "#3d7fd6", "vertical": "#3d7fd6", "both": "#3d7fd6"}
+# the platforms' own colours: a picked place takes a soft tint of its brand
+BRAND = {"twitch": "#9146ff", "youtube": "#ff0033", "kick": "#3ccf12", "tiktok": "#25c4d0", "facebook": "#1877f2"}
+_BADGES: dict = {}
+
+
+def badge_icon(icon_name: str, hue: str, size: int = 24) -> QIcon:
+    """A line icon in white on a round badge of `hue`, sharp at every screen scale, drawn once."""
+    from PySide6.QtGui import QIcon, QPixmap
+
+    key = (icon_name, hue, size)
+    if key not in _BADGES:
+        made = QIcon()
+        for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
+            pix = QPixmap(round(size * ratio), round(size * ratio))
+            pix.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pix)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor(theme.shade(hue, -0.18)), ratio))
+            p.setBrush(QColor(hue))
+            p.drawEllipse(QRectF(0.5 * ratio, 0.5 * ratio, (size - 1) * ratio, (size - 1) * ratio))
+            inner = round(size * 0.6)
+            mark = icons.pixmap(icon_name, "#ffffff", inner, ratio)
+            off = (size - inner) / 2 * ratio
+            p.drawPixmap(QRectF(off, off, inner * ratio, inner * ratio).toRect(), mark)
+            p.end()
+            pix.setDevicePixelRatio(ratio)
+            made.addPixmap(pix)
+        _BADGES[key] = made
+    return _BADGES[key]
 
 # Which starter blooms each kind of show gets, and the name a bloom takes for it.
 NO_SCREEN = ("Starting soon", "Just Chatting", "Be right back", "Ending")
 ALL_BLOOMS = ("Starting soon", "Just Chatting", "Gaming", "Be right back", "Ending")
+# (user 2026-12-04 "make sure the choices are accurate so a podcast will get a podcast setup, music gets music
+# etc.. i want choices to mean something") each kind of show gets its own blooms, named for that show, and only
+# the PC sounds that kind of show uses. "Gaming" is the screen (or capture card) bloom with the camera in a
+# corner; "Just Chatting" is the camera filling the canvas (starter.build_starter).
 BLOOMS_FOR = {
     "gaming": (ALL_BLOOMS, {}),
-    "esports": (ALL_BLOOMS, {}),
+    "esports": (ALL_BLOOMS, {"Just Chatting": "Casters", "Gaming": "Match"}),
     "chatting": (NO_SCREEN, {}),
-    "music": (NO_SCREEN, {"Just Chatting": "Music"}),
+    "music": (NO_SCREEN, {"Just Chatting": "Performance"}),
     "podcasts": (NO_SCREEN, {"Just Chatting": "Podcast"}),
     "irl": (NO_SCREEN, {"Just Chatting": "IRL"}),
-    "tutorials": (ALL_BLOOMS, {"Gaming": "Screen"}),
-    "sports": (ALL_BLOOMS, {"Gaming": "Screen"}),
+    "tutorials": (ALL_BLOOMS, {"Gaming": "Screen", "Just Chatting": "Intro"}),
+    "sports": (ALL_BLOOMS, {"Gaming": "Game Feed", "Just Chatting": "Talk"}),
     "other": (ALL_BLOOMS, {"Gaming": "Screen"}),
 }
+# The PC sounds each show catches (sources/app_audio.SOUND_TYPES keys). A podcast hears its guests' call and
+# alerts, not a game; music hears the music player; IRL only alerts.
+SOUNDS_FOR = {
+    "gaming": ("games", "voice", "music", "sfx", "tts"),
+    "esports": ("games", "voice", "sfx"),
+    "chatting": ("music", "sfx", "tts", "browser"),
+    "music": ("music", "sfx"),
+    "podcasts": ("voice", "sfx", "tts"),
+    "irl": ("sfx", "tts"),
+    "tutorials": ("browser", "sfx"),
+    "sports": ("browser", "voice", "sfx", "tts"),
+}
+# A sensible shape for a show, picked for you only while you haven't picked one (IRL is filmed on a phone).
+SHAPE_FOR = {"irl": "vertical"}
 
 
 @dataclass
@@ -183,12 +235,24 @@ def capture_audio(card: str, mics: list[str]) -> str | None:
         next((m for m in mics if is_capture_card(m)), None)
 
 
-def plan_sound() -> dict:
-    """PC sound for the Starter kit: one row per type (games, music, voice chat...), each catching its usual
-    apps. Works the same with or without a mixer app like Wave Link, so there's nothing to ask."""
+def plan_sound(answers: Answers | None = None) -> dict:
+    """PC sound for the Starter kit: one row per type this kind of show uses (games, music, voice chat...), each
+    catching its usual apps; every type for "other" or no answers. Works the same with or without a mixer app like
+    Wave Link, so there's nothing to ask."""
     from sprigcast.sources.app_audio import sound_types
 
-    return {t.key: None for t in sound_types()}
+    wanted = SOUNDS_FOR.get(answers.content) if answers is not None else None
+    return {t.key: None for t in sound_types() if wanted is None or t.key in wanted}
+
+
+def plan_summary(content: str) -> str:
+    """What a show's pick sets up, in one line: "Blooms: ... · Sounds: Mic, ...". Shown under the picks."""
+    from sprigcast.sources.app_audio import sound_types
+
+    blooms, names = plan_blooms(Answers(content=content))
+    words = [tt(names.get(b, b)) for b in blooms]
+    sounds = [t.name for t in sound_types() if t.key in plan_sound(Answers(content=content))]
+    return tr("Blooms: {blooms}\nSounds: Mic, {sounds}", blooms=", ".join(words), sounds=", ".join(sounds))
 
 
 # Window ----------------------------------------------------------------------------------------------------
@@ -201,10 +265,16 @@ class Choice(QPushButton):
         self.key = key
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setIcon(icons.icon(icon_name, theme.TEXT, 18))
-        self.setIconSize(QSize(18, 18))
+        self.setIcon(badge_icon(icon_name, HUES.get(key, theme.ACCENT), 24))
+        self.setIconSize(QSize(24, 24))
+        # (user 2026-12-04 "the buttons here need some love") the pearl button; picked wears the colour sheet's
+        # "where you are" (silver in Dark, charcoal in Light) with its icon in the same ink
+        pick = theme.PICK_FILL
         self.setStyleSheet(
-            theme.button_style(18, "8px 16px", extra="text-align: left; min-height: 20px;"))
+            theme.button_style(18, "5px 16px 5px 6px", extra="text-align: left; min-height: 24px;")
+            + f"QPushButton:checked {{ background: {theme.pearl_fill(pick)}; color: {theme.PICK_TEXT};"
+            f" border: 1px solid {theme.shade(pick, -0.3)}; font-weight: 800; }}"
+            f"QPushButton:checked:hover {{ background: {theme.pearl_fill(theme.mix(pick, '#ffffff', 0.08))}; }}")
 
 
 class PlaceCard(QPushButton):
@@ -234,15 +304,24 @@ class PlaceCard(QPushButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         on = self.isChecked()
-        p.setPen(QPen(QColor(theme.ACCENT if on else theme.ACCENT if self.underMouse() else theme.EDGE_STRONG), 1.2))
-        p.setBrush(QColor(theme.SELECT_BG if on else theme.RAISED_HOVER if self.underMouse() else theme.CARD))
+        brand = BRAND.get(self.key, theme.ACCENT)
+        hover = self.underMouse()
+        # (user 2026-12-04 "looks dead") picked: a soft tint of the platform's own colour inside its colour's edge;
+        # otherwise the raised button fill, the brand's edge on hover
+        if on:
+            fill, edge = theme.mix(theme.BUTTON_FILL, brand, 0.22), brand
+        else:
+            fill = theme.mix(theme.BUTTON_FILL, "#ffffff", 0.05) if hover else theme.BUTTON_FILL
+            edge = brand if hover else theme.BUTTON_RIM
+        p.setPen(QPen(QColor(edge), 2 if on else 1.2))
+        p.setBrush(QColor(fill))
         p.drawRoundedRect(r, 18, 18)
         p.drawPixmap(QRectF(r.left() + 14, r.center().y() - 12, 24, 24).toRect(),
                      platform_logos.tile(self.key, 24, ratio=max(2.0, self.devicePixelRatioF())))
         font = p.font()
         font.setWeight(font.Weight.DemiBold)
         p.setFont(font)
-        p.setPen(QColor(theme.SELECT_TEXT if on else theme.TEXT))
+        p.setPen(QColor(theme.TEXT_BRIGHT if on else theme.TEXT))
         text_left = r.left() + 50
         if self.note:
             p.drawText(QRectF(text_left, r.top() + 9, r.width() - 80, 20), Qt.AlignmentFlag.AlignVCenter,
@@ -331,6 +410,29 @@ def _heading(text: str) -> QLabel:
     label = QLabel(tr(text))
     label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")  # never faded
     return label
+
+
+def _section(title: str, icon_name: str = "", hue: str = "") -> tuple[QFrame, QVBoxLayout]:
+    """A question's own card (card.section), its title led by a small icon in the app's accent."""
+    from sprigcast.app import card as cards
+
+    frame, box = cards.section("", spacing=10)
+    box.setContentsMargins(16, 12, 16, 14)
+    head = QHBoxLayout()
+    head.setSpacing(8)
+    if icon_name:
+        mark = QLabel()
+        try:
+            mark.setPixmap(badge_icon(icon_name, hue or theme.ACCENT, 26).pixmap(QSize(26, 26)))
+        except Exception:  # noqa: BLE001 (an unknown icon name: the title alone)
+            mark = None
+        if mark is not None:
+            mark.setStyleSheet("background: transparent;")
+            head.addWidget(mark)
+    head.addWidget(cards.section_title(title))
+    head.addStretch(1)
+    box.addLayout(head)
+    return frame, box
 
 
 class GettingStartedDialog(QDialog):
@@ -449,7 +551,9 @@ class GettingStartedDialog(QDialog):
             buttons.addWidget(widget)
         buttons.addSpacing(10 if offer_tour else 0)
         self.go = QPushButton(tt("Next  →"))
-        self.go.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 18px; padding: 10px 22px; }")
+        # Green: "go and keep" (colour sheet), the pearl look; faded green until a pick is made
+        self.go.setStyleSheet("QPushButton { border-radius: 18px; padding: 10px 22px; font-weight: 800; }"
+                              + theme.SAVE_COLORS)
         self.go.setCursor(Qt.CursorShape.PointingHandCursor)
         self.go.setDefault(True)
         self.go.clicked.connect(self._next)
@@ -460,12 +564,15 @@ class GettingStartedDialog(QDialog):
     # Step 1: the questions ------------------------------------------------------------------------------
 
     def _questions_page(self) -> QWidget:
+        """(user 2026-12-04 "break up the sections so that they dont look like one flat card") each question is its
+        own titled section card (card.section), with an icon by its title; the two short ones share a row."""
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(10)
-        root.addWidget(_heading(tr("What do you make?")))
+        root.setSpacing(12)
+
+        make, box = _section("What do you make?", "heart", "#e8702e")
         self.content: dict[str, Choice] = {}
         self._content_group = QButtonGroup(self)  # one pick (auto-exclusive would span every chip on the card)
         grid = QGridLayout()
@@ -478,10 +585,21 @@ class GettingStartedDialog(QDialog):
             grid.addWidget(chip, i // 5, i % 5)
         for column in range(5):
             grid.setColumnStretch(column, 1)
-        root.addLayout(grid)
-        root.addSpacing(8)
+        box.addLayout(grid)
+        # what this pick sets up, so the choice means something you can see
+        self.plan_note = QLabel()
+        self.plan_note.setWordWrap(True)
+        self.plan_note.setStyleSheet(f"color: {theme.LABEL}; background: transparent; padding-top: 2px;")
+        self.plan_note.setText(tr("Pick one to see the blooms and sounds you get."))
+        # room for its two lines from the start: the pop-up never grows on the first pick
+        self.plan_note.setMinimumHeight(self.plan_note.fontMetrics().lineSpacing() * 2 + 4)
+        self.plan_note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        box.addWidget(self.plan_note)
+        root.addWidget(make)
 
-        root.addWidget(_heading(tr("Go live, record, or both?")))
+        pair = QHBoxLayout()
+        pair.setSpacing(12)
+        how, box = _section("Go live, record, or both?", "broadcast", "#2fae6b")
         row = QHBoxLayout()
         row.setSpacing(8)
         self.live = Choice("Go live", "broadcast", "live")
@@ -490,10 +608,10 @@ class GettingStartedDialog(QDialog):
             chip.toggled.connect(self._changed)
             row.addWidget(chip)
         row.addStretch(1)
-        root.addLayout(row)
-        root.addSpacing(8)
+        box.addLayout(row)
+        pair.addWidget(how, 1)
 
-        root.addWidget(_heading(tr("Shape")))
+        shape, box = _section("Shape", "landscape", "#3d7fd6")
         row = QHBoxLayout()
         row.setSpacing(8)
         self.shapes: dict[str, Choice] = {}
@@ -504,15 +622,11 @@ class GettingStartedDialog(QDialog):
             chip.toggled.connect(self._changed)
             row.addWidget(chip)
         row.addStretch(1)
-        root.addLayout(row)
-        root.addSpacing(8)
+        box.addLayout(row)
+        pair.addWidget(shape, 1)
+        root.addLayout(pair)
 
-        self.places_box = QWidget()
-        self.places_box.setStyleSheet("background: transparent;")
-        places = QVBoxLayout(self.places_box)
-        places.setContentsMargins(0, 0, 0, 0)
-        places.setSpacing(10)
-        places.addWidget(_heading(tr("Where do you go live?")))
+        self.places_box, places = _section("Where do you go live?", "globe", "#8a55d6")
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(10)
@@ -539,34 +653,21 @@ class GettingStartedDialog(QDialog):
 
         gear = self.found = self._list_gear()
         style = combo_style()
-        box = QFrame()
-        box.setObjectName("gearCard")
-        box.setStyleSheet(f"#gearCard {{ background: {theme.CARD}; border-radius: 18px; }}")
-        form = QGridLayout(box)
-        form.setContentsMargins(18, 16, 18, 16)
-        form.setHorizontalSpacing(14)
-        form.setVerticalSpacing(12)
-        form.setColumnStretch(2, 1)
+        # (user 2026-12-04 "break up the sections") each device in its own card with its own badge, then a card
+        # that says what SprigCast makes from the answers, so the step is never one flat card with empty space
         page = QVBoxLayout(self.gear_page)
         page.setContentsMargins(0, 0, 0, 0)
-        page.addWidget(box)
-        page.addStretch(1)
+        page.setSpacing(12)
+        hues = {"camera": "#2aa596", "gamepad": "#8a55d6", "mic": "#2fae6b"}
 
         def row(icon_name: str, text: str) -> QComboBox:
-            mark = QLabel()
-            mark.setPixmap(icons.pixmap(icon_name, theme.ACCENT, 20))
-            mark.setStyleSheet("background: transparent;")
-            label = QLabel(tr(text))
-            label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
-            label.setMinimumWidth(110)
+            box, inner = _section(text, icon_name, hues.get(icon_name, theme.ACCENT))
             pick = QComboBox()
             pick.setStyleSheet(style)
             pick.setFixedHeight(BOX_HEIGHT)
             pick.setCursor(Qt.CursorShape.PointingHandCursor)
-            r = form.rowCount()
-            form.addWidget(mark, r, 0)
-            form.addWidget(label, r, 1)
-            form.addWidget(pick, r, 2)
+            inner.addWidget(pick)
+            page.addWidget(box)
             return pick
 
         cards = [c for c in gear.cameras if is_capture_card(c.name)]
@@ -590,6 +691,13 @@ class GettingStartedDialog(QDialog):
             if not is_capture_card(name):
                 self.mic_pick.addItem(device_label(name), name)
         self.mic_pick.addItem(tr("No mic"), None)
+        made, inner = _section("What you get", "heart", "#e8702e")
+        self.gear_plan = QLabel(plan_summary(self._picked(self.content) or "other"))
+        self.gear_plan.setWordWrap(True)
+        self.gear_plan.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        inner.addWidget(self.gear_plan)
+        page.addWidget(made)
+        page.addStretch(1)
 
     def gear(self) -> GearPicks:
         if self.found is None:
@@ -614,6 +722,8 @@ class GettingStartedDialog(QDialog):
     def _go_to(self, page: QWidget) -> None:
         if page is self.gear_page and self.found is None:
             self._fill_gear_page()
+        if page is self.gear_page and hasattr(self, "gear_plan"):  # the show may have changed since
+            self.gear_plan.setText(plan_summary(self._picked(self.content) or "other"))
         if page is self.connect_page:
             self._fill_connect_page()
         self.pages.setCurrentWidget(page)
@@ -696,6 +806,13 @@ class GettingStartedDialog(QDialog):
         # The places are always there, faded and not clickable until Go live is picked: showing and hiding them
         # made the whole pop-up jump taller and shorter with each pick (user 2026-11-28).
         self._dim_places(not self.live.isChecked())
+        show = self._picked(self.content)
+        if hasattr(self, "plan_note"):
+            if show is not None:  # always shown, so the pop-up never jumps taller on the first pick
+                self.plan_note.setText(plan_summary(show))
+                shape = SHAPE_FOR.get(show)
+                if shape and self._picked(self.shapes) is None:
+                    self.shapes[shape].setChecked(True)  # (its own toggled calls back in here)
         ready = (self._picked(self.content) is not None and self._picked(self.shapes) is not None
                  and (self.live.isChecked() or self.record.isChecked()))
         if here is self.gear_page:

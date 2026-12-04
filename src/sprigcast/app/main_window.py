@@ -10791,7 +10791,7 @@ class MainWindow(QMainWindow):
             monitor = (m.index, m.width, m.height) if m is not None else None
         choice = StarterChoice(
             camera=self._device_source_settings(picks.camera) if picks.camera is not None else None,
-            monitor=monitor, mic=picks.mic, desktop=None, app_sounds=gs.plan_sound(), blooms=blooms,
+            monitor=monitor, mic=picks.mic, desktop=None, app_sounds=gs.plan_sound(answers), blooms=blooms,
             vertical=answers.shape != "horizontal", replace_example=is_fresh(self.collection), names=names,
             capture=self._device_source_settings(picks.capture) if picks.capture is not None else None,
             capture_audio=gs.capture_audio(picks.capture.name, gear.mics) if picks.capture is not None else None)
