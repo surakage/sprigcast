@@ -269,3 +269,34 @@ def test_page_on_desktop_says_so(app):
     card.show_sound([Sound("c", "Sound Alerts", group="Browser", desktop=True)])
     card.set_levels({}, now=101.0)
     assert card.parts["Browser"]["sub"].text() == "1 on desktop"
+
+
+def test_live_shows_main_types_and_folds_the_rest_under_more(app, tmp_path):
+    """(user 2026-12-04) Live shows the important types (Voice, Game) and folds the rest under More."""
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app import sound_card as sc
+
+    QSettings().remove(sc.MAIN_KEY)
+    card = sc.SoundCard(lambda *_: None, lambda *_: None)
+    card.resize(500, 600)
+    card.show()
+    sounds = [sc.Sound("mic", "Mic", False, group="Voice"), sc.Sound("game", "Game", False, group="Game"),
+              sc.Sound("music", "Music", False, group="Music"), sc.Sound("sfx", "Alerts", False, group="SFX")]
+    card.show_sound(sounds)
+    app.processEvents()
+    assert card.rest == ["Music", "SFX"]
+    more = card._more["row"]
+    assert not more.isHidden() and card._more["count"].text() == "2"
+    assert card.parts["Music"]["box"].isHidden() and not card.parts["Voice"]["box"].isHidden()
+    card.toggle_more()
+    assert not card.parts["Music"]["box"].isHidden()
+    assert card.rows["music"].isHidden()  # the type shows as its line; its sounds still fold inside it
+    card.toggle_more()
+    card.set_main("Music", True)  # Keep On Live: only one type left, so no More line
+    assert card.rest == [] and more.isHidden() and not card.parts["SFX"]["box"].isHidden()
+    card.set_main("Music", False)
+    assert card.rest == ["Music", "SFX"]
+    card.set_editing(True)  # Edit shows every type
+    assert not card.parts["SFX"]["box"].isHidden()
+    QSettings().remove(sc.MAIN_KEY)

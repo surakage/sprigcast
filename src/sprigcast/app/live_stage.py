@@ -53,6 +53,7 @@ SMALL_UNDER, SMALL_MIN_WIDTH = 1000, 780
 
 
 
+QWIDGETSIZE_MAX = 16777215  # Qt's "no most"
 WIDTHS_KEY = "live/bottom_widths"  # the Blooms | Sound | Destinations widths you dragged, as shares
 _CARD_NAMES = ("blooms", "sound", "where")
 
@@ -97,8 +98,9 @@ class _RowDrag(QObject):
                 floor_r = min(self.stage.drag_least(right), start[i + 1])
                 move = max(move, floor_l - start[i])
                 move = min(move, start[i + 1] - floor_r)
-                move = min(move, left.maximumWidth() - start[i])  # and grows no wider than its most
-                move = max(move, start[i + 1] - right.maximumWidth())
+                # A drag is your call: Blooms and Destinations may grow past their default most, so Sound can be
+                # made narrower on a wide screen (user 2026-12-04: "sound cant shrink"). The floors above still
+                # keep every card whole.
                 widths = list(start)
                 widths[i] += move
                 widths[i + 1] -= move
@@ -1858,6 +1860,17 @@ class LiveStage(QWidget):
             card = row.itemAt(i).widget()
             if card in self.shares:
                 row.setStretch(i, self._share(card))
+        self._apply_most()
+
+    def _apply_most(self) -> None:
+        """Blooms and Destinations stop at their default most (what they show plus air) until you drag the row;
+        your dragged widths then hold, however wide (double-click a gap for the defaults again)."""
+        most = getattr(self, "_default_most", {})
+        dragged = bool(self._custom) and getattr(self, "_use_custom", True)
+        for card, width in most.items():
+            want = QWIDGETSIZE_MAX if dragged else width
+            if card.maximumWidth() != want:
+                card.setMaximumWidth(want)
 
     DRAG_BARS = 140  # Sound's level bars at least this long after a drag
 
@@ -1937,11 +1950,21 @@ class LiveStage(QWidget):
         lines (user 2026-12-04: "for larger it increases and keep the same look"); a smaller one never cuts or
         scrolls a line that would fit (1440 x 900: a third of the height was a few pixels short and Voice's speaker
         was cut; Mac pictures, 2026-12-04). A half-screen window keeps its third: Destinations is under Chat there."""
+        from PySide6.QtWidgets import QScrollArea
+
         need = 0
-        for card, content in ((self.side.sound_card, self.side.sound), (self.blooms_card, None)):
+        for card, content in ((self.side.sound_card, self.side.sound), (self.blooms_card, None),
+                              (self.side.where_card, None)):
             margins = card.layout().contentsMargins()
-            inside = content.sizeHint().height() if content is not None else \
-                card.layout().sizeHint().height() - margins.top() - margins.bottom()
+            if content is not None:
+                inside = content.sizeHint().height()
+            else:
+                # its list whole: the list scrolls, so the card's own hint counts the scroller, not the rows in it
+                # (with Sound's More line the row came out short and Blooms and Destinations scrolled; 2026-12-04)
+                inside = card.layout().sizeHint().height() - margins.top() - margins.bottom()
+                for scroll in card.findChildren(QScrollArea):
+                    if scroll.widget() is not None and scroll.isVisibleTo(card):
+                        inside += max(0, scroll.widget().sizeHint().height() - scroll.sizeHint().height())
             need = max(need, inside + margins.top() + margins.bottom() + 4)  # (+ its 1 px border, twice, and air)
         if self.narrow:  # (a 1024 screen: Blooms' list asks for less than its four wrapped rows, so it keeps 37%)
             need = max(need, int(self.height() * 0.37))
@@ -1970,8 +1993,9 @@ class LiveStage(QWidget):
         # Blooms and Destinations no wider than what they show needs, with some air: the row's spare width goes
         # to Sound, which carries the most (user 2026-12-04: "set a min and max for destinations and blooms...
         # sound is the only one that should be wider").
-        for card, air in ((self.blooms_card, 90), (self.side.where_card, 70)):
-            card.setMaximumWidth(max(self.drag_least(card), least.get(card, 0)) + air)
+        self._default_most = {card: max(self.drag_least(card), least.get(card, 0)) + air
+                              for card, air in ((self.blooms_card, 90), (self.side.where_card, 70))}
+        self._apply_most()
         for card, width in least.items():
             # Never under what its contents need: with Linux's wider fonts the Transitions card's Fade box and
             # Duration ran past its edge at a fixed 190 (Ubuntu test PC, build 23, row 96).

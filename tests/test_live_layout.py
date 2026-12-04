@@ -478,3 +478,33 @@ def test_the_transition_settings_open_from_the_blooms_chip_on_live(app, tmp_path
         card.close()
     finally:
         w.close()
+
+
+def test_sound_can_be_dragged_narrower_on_a_wide_screen(app, tmp_path, monkeypatch):
+    """(user 2026-12-04, "sound cant shrink") Blooms and Destinations stop at their default most until you drag;
+    a drag may then make them wider so Sound narrows, and a double-click on a gap brings the defaults back."""
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("live")
+        w.resize(1900, 1000)
+        for _ in range(10):
+            app.processEvents()
+        stage = w.live_stage
+        blooms, sound, where = stage.blooms_card, stage.side.sound_card, stage.side.where_card
+        most = blooms.maximumWidth()
+        assert most < 1000 and sound.width() > blooms.width()
+        before = sound.width()
+        widths = [blooms.width() + 300, sound.width() - 300, where.width()]
+        stage.set_card_widths(widths)
+        for _ in range(10):
+            app.processEvents()
+        assert sound.width() < before - 200, (sound.width(), before)
+        assert blooms.width() > most
+        assert sound.width() >= stage.drag_least(sound) - 2
+        stage.reset_card_widths()
+        for _ in range(10):
+            app.processEvents()
+        assert blooms.maximumWidth() == most and sound.width() > before - 20
+    finally:
+        w.close()

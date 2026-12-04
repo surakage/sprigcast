@@ -22,7 +22,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -79,6 +79,8 @@ def type_of(group: str | None) -> str:
     if group in GROUP_COLOURS:
         return group
     return "Other" if "Other" in GROUP_COLOURS else GROUPS[-1]
+MAIN_KEY = "live/sound_main_types"  # the types kept out on Live; the rest wait under More (user 2026-12-04)
+MAIN_DEFAULT = ("Voice", "Game")
 HEARD_DB = -42.0  # a peak above this counts as playing (hiss and room noise stay below it)
 LINGER_S = 4.0  # a sound stays listed this long after it goes quiet
 CHIP_STYLE = theme.button_style(11, "3px 11px", extra="min-height: 16px; font-size: 11px;")
@@ -274,6 +276,9 @@ class SoundCard(QWidget):
         self.editing = False
         self.heard: dict[str, float] = {}
         self.open_groups: set[str] = set()  # groups showing their sounds
+        self.more_open = False  # the More line's types are showing
+        self.rest: list[str] = []  # the types under More just now (empty: every type is out)
+        self._more: dict | None = None
         self.meters: dict[str, ThinMeter] = {}
         self.notes: dict[str, QLabel] = {}  # each sound row's "+3 dB" / "muted"
         self.group_meters: dict[str, ThinMeter] = {}
@@ -393,6 +398,9 @@ class SoundCard(QWidget):
                 loudest[sound.group] = (peak, sound.name)
         for group, meter in self.group_meters.items():
             meter.set_db(loudest.get(group, (-60.0, ""))[0])
+        if self._more is not None and self.rest:
+            under = [loudest[g] for g in self.rest if g in loudest]
+            self._more["meter"].set_db(max(under)[0] if under else -60.0)
         self._apply_visibility(now, {g: name for g, (_, name) in loudest.items()})
 
     # Building -----------------------------------------------------------------------------
@@ -442,6 +450,121 @@ class SoundCard(QWidget):
             part["box"].show()  # a layout shows new children later; show now so visibility below sticks
         for part in old_parts.values():
             self._park_rows(part)
+        self._order_types()
+
+    # Main types and More (user 2026-12-04: "only see the ones that are important and the others are hidden") ----
+
+    def main_types(self) -> set[str]:
+        saved = QSettings().value(MAIN_KEY, None)
+        if saved is None:  # until you choose: Voice, Game and whatever type your mic is in ("Mic" on the PC)
+            return set(MAIN_DEFAULT) | {s.group for s in self.sounds.values() if s.voice}
+        return {name for name in str(saved).split("|") if name}
+
+    def set_main(self, group: str, on: bool) -> None:
+        """Keep a type out on Live (on) or move it under More."""
+        kept = self.main_types() | {group} if on else self.main_types() - {group}
+        QSettings().setValue(MAIN_KEY, "|".join(sorted(kept, key=str.casefold)))
+        self._order_types()
+
+    def _order_types(self) -> None:
+        """Main types first (A to Z), then the More line, then the rest. A type with an "Always show" sound counts
+        as main; with only one other type there's no More line, it just shows."""
+        if not self.parts:
+            if self._more is not None:
+                self._more["row"].hide()
+            self.rest = []
+            return
+        kept = self.main_types()
+        main, rest = [], []
+        for group in GROUPS:
+            if group not in self.parts:
+                continue
+            pinned = any(s.pinned for s in self.sounds.values() if s.group == group)
+            (main if group in kept or pinned else rest).append(group)
+        if len(rest) < 2:
+            main, rest = [g for g in GROUPS if g in self.parts], []
+        self.rest = rest
+        more = self._more_line()
+        for group in self.parts:
+            self.body.removeWidget(self.parts[group]["box"])
+            # the types under More sit in a step, so they read as More's own
+            self.parts[group]["box"].layout().setContentsMargins(20 if group in rest else 0, 0, 0, 0)
+        self.body.removeWidget(more["row"])
+        for group in main:
+            self.body.addWidget(self.parts[group]["box"])
+        if rest:
+            self.body.addWidget(more["row"])
+            for group in rest:
+                self.body.addWidget(self.parts[group]["box"])
+        more["row"].setVisible(bool(rest))
+        more["count"].setText(str(len(rest)))
+        self._show_more()
+
+    def _show_more(self) -> None:
+        if self._more is None:
+            return
+        opened = self.more_open or self.editing
+        for group in self.rest:
+            box = self.parts[group]["box"]
+            if box.isHidden() == opened:
+                box.setVisible(opened)
+        for group in self.parts:
+            if group not in self.rest and self.parts[group]["box"].isHidden():
+                self.parts[group]["box"].show()
+        self._more["lit"] = None  # its dot and tooltip are drawn again by _light_more
+        self._light_more(time.monotonic())
+
+    def toggle_more(self) -> None:
+        self.more_open = not self.more_open
+        self._show_more()
+
+    def _more_line(self) -> dict:
+        """The More line: drawn as a type line (dot, name, bar), its count where a type's mute button sits. Its bar
+        follows the loudest type under it, and it names what's playing there, so nothing goes unseen."""
+        if self._more is not None:
+            return self._more
+        row = ClickRow()
+        row.setCursor(Qt.CursorShape.PointingHandCursor)
+        row.clicked.connect(self.toggle_more)
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(10)
+        dot = QLabel()
+        dot.setStyleSheet("background: transparent;")
+        dot.colour = theme.MUTED
+        _set_dot(dot, False)
+        name = QLabel(tt("More"))
+        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700;")
+        name.setFixedWidth(max(name.sizeHint().width(), NAME_WIDTH))
+        meter = ThinMeter()
+        meter.setMinimumWidth(METER_LEAST)
+        count = QLabel("0")
+        count.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        count.setFixedSize(MUTE_SIZE, MUTE_SIZE)
+        count.setStyleSheet(f"color: {theme.LABEL}; background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                            f" border-radius: {MUTE_SIZE // 2}px; font-weight: 800; font-size: 12px;")
+        for label in (dot, name, count):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        line.addWidget(dot)
+        line.addWidget(name)
+        line.addWidget(meter, 1)
+        line.addWidget(count)
+        row.hide()
+        self._more = {"row": row, "dot": dot, "name": name, "meter": meter, "count": count, "lit": None}
+        return self._more
+
+    def _type_menu(self, group: str, at) -> None:
+        """Right-click a type line: keep it out on Live, or move it under More."""
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        act = menu.addAction(tt("Keep On Live"))
+        act.setCheckable(True)
+        act.setChecked(group in self.main_types())
+        act.toggled.connect(lambda on, g=group: self.set_main(g, on))
+        try:
+            menu.exec(at)
+        finally:
+            menu.deleteLater()
 
     def _park_rows(self, part: dict) -> None:
         for row in part["row_list"]:
@@ -480,6 +603,9 @@ class SoundCard(QWidget):
         head_row.setCursor(Qt.CursorShape.PointingHandCursor)
         head_row.setToolTip(tr("Show the {group} sounds", group=group))
         head_row.clicked.connect(lambda g=group: self.toggle_group(g))
+        head_row.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        head_row.customContextMenuRequested.connect(
+            lambda pos, g=group, r=head_row: self._type_menu(g, r.mapToGlobal(pos)))
         head = QHBoxLayout(head_row)
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(10)
@@ -633,10 +759,10 @@ class SoundCard(QWidget):
             if shows[1].get(group) != wanted:
                 shows[1][group] = wanted
                 for sid, show in wanted.items():
-                    if self.rows[sid].isVisibleTo(self) != show:
+                    if self.rows[sid].isHidden() == show:  # its own flag: a box under a shut More hides it too
                         self.rows[sid].setVisible(show)
                 any_row = any(wanted.values())
-                if part["inner"].isVisibleTo(self) != any_row:
+                if part["inner"].isHidden() == any_row:
                     part["inner"].setVisible(any_row)
             heard = [sid for sid, s in self.sounds.items()
                      if s.group == group and not s.muted and now - self.heard.get(sid, -1e9) < LINGER_S]
@@ -667,6 +793,27 @@ class SoundCard(QWidget):
             # Quiet ones were greyed and washed into a Light card: user 2026-12-02.)
             part["name"].setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700;")
             _set_dot(part["dot"], opened)
+        self._light_more(now)
+
+    def _light_more(self, now: float) -> None:
+        """The More line's dot takes the colour of a type playing under it, and its tooltip names the sound."""
+        more = self._more
+        if more is None or not self.rest:
+            return
+        playing = [(g, s.name) for g in self.rest for sid, s in self.sounds.items()
+                   if s.group == g and not s.muted and now - self.heard.get(sid, -1e9) < LINGER_S]
+        key = (tuple(playing), self.more_open or self.editing)
+        if more["lit"] == key:
+            return
+        more["lit"] = key
+        more["dot"].colour = (theme.ink_on(GROUP_COLOURS[playing[0][0]], theme.CARD, theme.INK_DOT)
+                              if playing and playing[0][0] in GROUP_COLOURS else theme.MUTED)
+        _set_dot(more["dot"], key[1])
+        names = ", ".join(tr(g) for g in self.rest)
+        tip = tr("Hide the other types") if key[1] else tr("Show the other types: {names}", names=names)
+        if playing:
+            tip += "\n" + tr("Playing: {name}", name=playing[0][1])
+        more["row"].setToolTip(tip)
 
     def toggle_group(self, group: str) -> None:
         self.open_groups ^= {group}
@@ -680,6 +827,7 @@ class SoundCard(QWidget):
     def set_editing(self, on: bool) -> None:
         self.editing = on
         theme.edit_icon(self.edit, on)
+        self._show_more()  # Edit shows every type, the ones under More too
         self._apply_visibility()
 
     def _mute_all(self, ids: list[str], on: bool) -> None:
