@@ -160,6 +160,44 @@ FIELD_STYLE = (
 # ...and the messages sit in a card of their own, a step off the panel with its edge, so the chat reads as one place
 WELL_STYLE = (f"QStackedWidget#chatWell {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE};"
               " border-radius: 14px; }")
+
+
+class _EmptyChatPage(QWidget):
+    """Chat's empty page: the napping sloth, its words and the two buttons. On a short chat card (Live at 1024
+    wide and 125%, Ubuntu at 1280x800: Dew's V1 build 5 check) the sloth steps aside so the words never sit on
+    it and Paste a Link is never cut off; it comes back when there is room."""
+
+    sloth: QWidget | None = None
+    words: tuple = ()
+    row: QWidget | None = None
+
+    def _needs(self) -> int:
+        layout = self.layout()
+        if layout is None or self.row is None:
+            return 0
+        margins = layout.contentsMargins()
+        inner = max(1, self.width() - margins.left() - margins.right())
+        tall = margins.top() + margins.bottom()
+        parts = 0
+        for word in self.words:
+            tall += word.heightForWidth(inner) if word.hasHeightForWidth() else word.sizeHint().height()
+            parts += 1
+        buttons = [b for b in self.row._shown()]
+        if inner >= self.row._across():
+            tall += max((b.sizeHint().height() for b in buttons), default=0)
+        else:
+            tall += sum(b.sizeHint().height() for b in buttons) + self.row.box.spacing() * max(0, len(buttons) - 1)
+        parts += 1
+        return tall + layout.spacing() * (parts - 1)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.sloth is None:
+            return
+        room = self.height() - self._needs() - self.layout().spacing()
+        self.sloth.setVisible(room >= self.sloth.height())
+
+
 GO_STYLE = (
     f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border: 1px solid {theme.GO_RIM};"
     f" border-radius: 15px; padding: 6px 15px; font-weight: 700; }}"
@@ -1595,14 +1633,15 @@ class ChatPanel(QWidget):
         return row
 
     def _empty_page(self) -> QWidget:
-        page = QWidget()
+        page = _EmptyChatPage()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(12)
         layout.addStretch(1)
         from sprigcast.app.empty import NappingSloth
 
-        layout.addWidget(NappingSloth(0.8), 0, Qt.AlignmentFlag.AlignHCenter)
+        page.sloth = NappingSloth(0.8)
+        layout.addWidget(page.sloth, 0, Qt.AlignmentFlag.AlignHCenter)
         title = QLabel(tr("Chat shows up here"))
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600")
@@ -1612,6 +1651,7 @@ class ChatPanel(QWidget):
         hint.setStyleSheet(f"color: {theme.MUTED}")
         layout.addWidget(title)
         layout.addWidget(hint)
+        page.words = (title, hint)
         # Side by side, or one under the other when the chat is too narrow for both (Spanish with Linux's fonts).
         from sprigcast.app.wrap_row import WrapRow
 
@@ -1628,6 +1668,7 @@ class ChatPanel(QWidget):
         row.box.addStretch(1)
         layout.addWidget(row)
         layout.addStretch(2)
+        page.row = row
         return page
 
     def _link_page(self) -> QWidget:
