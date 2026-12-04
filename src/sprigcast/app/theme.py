@@ -626,16 +626,14 @@ JOB_HUES = {"gardens": "#1497b8", "info": "#3d7fd6"}
 
 
 def bubble(c: str) -> str:
-    """A bubble fill for a pill (user 2026-12-04: "add a light glow and darken the edges"): a soft glow across the
-    top half, the colour through the middle and a darker foot, so the button looks rounded, not printed."""
-    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {mix(c, '#ffffff', 0.42)}, stop:0.46 {mix(c, '#ffffff', 0.14)},"
-            f" stop:0.54 {c}, stop:0.86 {shade(c, -0.06)}, stop:1 {shade(c, -0.2)})")
+    """A coloured pill's fill (user 2026-12-04: no glow, "shadow ... light just enough to give the button some
+    depth"): the colour evenly, a light shade just inside the edge (pearl_fill)."""
+    return pearl_fill(c)
 
 
 def bubble_disc(c: str) -> str:
-    """The round buttons' bubble: lit from the upper middle and darkening to the edge, like a sphere."""
-    return (f"qradialgradient(cx:0.5, cy:0.42, radius:0.62, fx:0.5, fy:0.18, stop:0 {mix(c, '#ffffff', 0.45)},"
-            f" stop:0.45 {mix(c, '#ffffff', 0.08)}, stop:0.8 {c}, stop:1 {shade(c, -0.22)})")
+    """The round coloured buttons (Search, Menu, Settings, Close ...): the same even colour and light inner shade."""
+    return pearl_fill(c)
 
 
 def bubble_rim(c: str) -> str:
