@@ -9722,6 +9722,9 @@ class MainWindow(QMainWindow):
         self._pace_poll()
         if not getattr(self, "_privacy_set", False):
             self._privacy_set = True
+            from sprigcast.app.card import name_icon_buttons
+
+            QTimer.singleShot(0, self, lambda: name_icon_buttons(self))  # icon buttons heard by screen readers
             from sprigcast.app import privacy
 
             privacy.set_shown_by_capture(privacy.shows_sprigcast(self.collection))

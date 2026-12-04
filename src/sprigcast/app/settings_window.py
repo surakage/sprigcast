@@ -1188,7 +1188,7 @@ class SettingsWindow(QDialog):
 
             if not shiboken6.isValid(page):
                 return
-            from sprigcast import build_label
+            from sprigcast import build_label, display_version
             from sprigcast.app.updates import CHANNEL_NAMES, auto_check_enabled, channel, channel_choice_shown
 
             updates = QGroupBox(tt("Updates"))
@@ -1216,7 +1216,15 @@ class SettingsWindow(QDialog):
             self.check_updates_button.setAutoDefault(False)
             self.check_updates_button.setEnabled(self.check_updates is not None)
             self.check_updates_button.clicked.connect(lambda: self.check_updates and self.check_updates())
-            up_row.addWidget(_hint(build_label()))
+            shown = build_label()
+            from sprigcast import build_stamp
+            from sprigcast.update import private_copy
+
+            stamp = build_stamp()
+            if stamp and private_copy(stamp):  # not the run's long id (Dew, V1 build 2 on the PC, 2026-12-04)
+                commit = str(stamp.get("commit") or "").strip()
+                shown = f"{display_version()} · " + tt("Private build") + (f" ({commit})" if commit else "")
+            up_row.addWidget(_hint(shown))
             up_row.addWidget(self.check_updates_button)
             up_row.addStretch(1)
             up_box.addLayout(up_row)
