@@ -6,9 +6,10 @@ In Live mode the editing docks step aside; switching scenes is one click on a bi
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QDrag,
@@ -301,9 +302,24 @@ class BloomTile(QPushButton):
         return small
 
     def set_key(self, key: str) -> None:
+        if sys.platform == "darwin" and key and not key.isdigit():  # a Mac shows its own key signs: ⌘⇧A, not Ctrl+Shift+A
+            from PySide6.QtGui import QKeySequence
+
+            key = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText) or key
         self.key = key
         self.updateGeometry()
         self.update()
+
+    def comfortable_width(self) -> int:
+        """How wide this tile wants to be: its whole name at full size and its hotkey chip beside it. Live keeps the
+        Blooms card at least this wide, so names aren't squeezed behind their keys (user's MacBook, 2026-12-03)."""
+        name = QFontMetrics(self.font()).horizontalAdvance(self.text())
+        key = 0
+        if self.key:
+            small = QFont(self.font())
+            small.setPixelSize(11)
+            key = QFontMetrics(small).horizontalAdvance(self.key) + 14 + 6
+        return 46 + name + key
 
     def _key_width(self) -> int:
         if not self.key or 0 < self.width() < 150 or self._roomy():  # (a roomy row shows it on the left)
@@ -711,6 +727,14 @@ class LivePanel(QWidget):
         column.addStretch(1)
         self.rows.addWidget(columns_box)
         self._add_state_rows(collection)
+        QTimer.singleShot(0, self, self._card_follows)  # the Blooms card as wide as its names and keys
+
+    def _card_follows(self) -> None:
+        holder = self.parentWidget()
+        while holder is not None and not hasattr(holder, "_set_least"):
+            holder = holder.parentWidget()
+        if holder is not None:
+            holder._set_least()
 
     def _add_state_rows(self, collection: SceneCollection) -> None:
         """One row per sprig with Live states: a button per state, plus "As built"."""

@@ -796,7 +796,7 @@ class SettingsWindow(QDialog):
         self.cancel_button = QPushButton(tt("Close"))
         self.apply_button = QPushButton(tt("Apply"))
         self.save_button = QPushButton(tt("Save"))
-        for button, style, slot in ((self.cancel_button, theme.REMOVE_PILL, self.reject),  # red (user 2026-12-02)
+        for button, style, slot in ((self.cancel_button, theme.REMOVE_PILL + theme.CANCEL_COLORS, self.reject),  # slate (user 2026-12-03)
                                     (self.apply_button, APPLY_STYLE, self.apply),
                                     (self.save_button, SAVE_STYLE, self._ok)):
             button.setStyleSheet(style)

@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import CardDialog
+from sprigcast.app.card import PILL_SHAPE, CardDialog
 from sprigcast.app.card import section as card_section
 from sprigcast.app.labels import literal
 from sprigcast.app.sound_card import TYPE_COLORS
@@ -389,7 +389,7 @@ class SoundTypeDialog(CardDialog):
 
         self.ok = self.add_buttons(tr("Save"))
         self.remove = QPushButton()
-        self.remove.setStyleSheet(theme.REMOVE_PILL)
+        self.remove.setStyleSheet(theme.REMOVE_PILL + PILL_SHAPE)
         self.remove.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove.setAutoDefault(False)
         self.remove.clicked.connect(self.remove_current)

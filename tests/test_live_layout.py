@@ -252,7 +252,8 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
             assert (w.width(), w.height()) == (1008, 688), (mode, w.size(), w.minimumSizeHint())
             assert (w.build_stage if mode == "build" else w.live_stage).narrow
         assert w.build_stage.rail_panel.width() == build_stage.NARROW_LEFT
-        assert w.live_side.width() == live_stage.NARROW_SIDE and w.live_side.add_place.text() == ""
+        # (at least: wider when the Chat card's tabs need it)
+        assert w.live_side.width() >= live_stage.NARROW_SIDE and w.live_side.add_place.text() == ""
         assert w._tools_level >= 1 and not w.zoom_control.out.isVisibleTo(w.zoom_control)
         assert not w.zoom_control.out.isVisibleTo(w.zoom_control)
         for mode in ("live", "build"):  # a stage hears of the new size when it is the one showing

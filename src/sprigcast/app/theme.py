@@ -463,6 +463,13 @@ BARE_ICON_STYLE = (
 )
 
 
+def bare_icon_style(tile: int) -> str:
+    """BARE_ICON_STYLE for a fixed tile button of `tile` px plus its 2 px edge: the style's min-width: 0 is applied
+    as the button's least size when the style polishes it, after setFixedSize, so a tight Blooms card squeezed the
+    pencil to 4 px behind the transition chip (1024 screen, 2026-12-04). Pinning the least size here keeps it whole."""
+    return BARE_ICON_STYLE + f"QPushButton {{ min-width: {tile}px; min-height: {tile}px; }}"
+
+
 EDIT_TILE = 26  # an icon-only Edit, the same size as the icon-only Add
 
 
@@ -477,7 +484,7 @@ def edit_icon(button, editing: bool = False) -> None:
     if button.property("edit_tip") is None:  # what Edit does, kept from the first call
         button.setProperty("edit_tip", button.toolTip())
         button.setText("")
-        button.setStyleSheet(BARE_ICON_STYLE)  # (user 2026-12-02: the icon tile alone, no button behind it)
+        button.setStyleSheet(bare_icon_style(EDIT_TILE))  # (user 2026-12-02: the icon tile alone, no button behind it)
         button.setFixedSize(EDIT_TILE + 4, EDIT_TILE + 4)
         button.setIconSize(QSize(EDIT_TILE, EDIT_TILE))
     button.setIcon(icons.tile_icon("pencil", TOOL_TILES["add" if editing else "edit"], EDIT_TILE))
@@ -1047,6 +1054,21 @@ def _set_brand_font(app: QApplication) -> None:
     app.setFont(font)
 
 
+# The kinds of widget a system gives its own font: a Mac draws tool buttons (Live | Build), menus, tool tips and
+# list headers in a smaller "small control" size, so they came out tiny on the user's Mac (real Mac pictures,
+# 2026-12-03) while Linux and Windows drew them at the app's size.
+_OWN_FONT_CLASSES = ("QToolButton", "QPushButton", "QComboBox", "QLabel", "QLineEdit", "QAbstractSpinBox", "QMenu",
+                     "QMenuBar", "QHeaderView", "QTabBar", "QListView", "QTreeView", "QCheckBox", "QRadioButton",
+                     "QTipLabel", "QMessageBoxLabel", "QSmallFont", "QMiniFont", "QTextEdit", "QPlainTextEdit")
+
+
+def _same_font_everywhere(app: QApplication) -> None:
+    """Every kind of widget in the app's one font and size, on every system (see _OWN_FONT_CLASSES)."""
+    font = app.font()
+    for name in _OWN_FONT_CLASSES:
+        app.setFont(font, name)
+
+
 def _set_text_size(app: QApplication) -> None:
     """Settings → Appearance → Text size: the app's font, a little smaller or larger. Once, at start."""
     global text_size_in_use
@@ -1059,6 +1081,7 @@ def _set_text_size(app: QApplication) -> None:
         elif font.pixelSize() > 0:
             font.setPixelSize(round(font.pixelSize() * scale))
         app.setFont(font)
+    _same_font_everywhere(app)
 
 
 def _set_spacing() -> None:

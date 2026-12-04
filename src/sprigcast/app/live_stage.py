@@ -44,8 +44,8 @@ BOTTOM_HEIGHT = 300  # the Blooms | Sound | Destinations row under the canvas
 GAP = 20
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
 # width give up room so the canvases keep theirs. NARROW_UNDER is the stage's width where that starts.
-NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 284
-NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 205}
+NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 232  # (232: room for the bottom cards whole, real PC 2026-12-03)
+NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 180}
 NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide screen leaves 1008)
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER, Clip, Screenshot and Virtual Cam show
 # their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
@@ -1095,7 +1095,7 @@ class LiveSide(QWidget):
         self.add_place.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
         self.add_place.setIconSize(QSize(ADD_TILE, ADD_TILE))
         self.add_place.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
-        self.add_place.setStyleSheet(theme.BARE_ICON_STYLE)
+        self.add_place.setStyleSheet(theme.bare_icon_style(ADD_TILE))
         self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
@@ -1703,6 +1703,7 @@ class LiveStage(QWidget):
         root.setContentsMargins(GAP, 8, GAP, GAP)  # one gap size around and between every card
         root.setSpacing(GAP)
         self.narrow, self.small, self._blooms_wide = False, False, False
+        self.on_narrow: Callable[[bool], None] = lambda _narrow: None  # the window shortens the Blooms chip
         left = self.top_row = QVBoxLayout()  # the stage over Blooms | Sound | Destinations
         left.setSpacing(GAP)
         self.card = StageCard()
@@ -1743,9 +1744,19 @@ class LiveStage(QWidget):
         """Each bottom card's least width, for the layout in use."""
         if self.narrow:
             least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide else "blooms"],
-                     self.side.sound_card: NARROW_LEAST["sound"], self.side.where_card: 200}
+                     self.side.sound_card: NARROW_LEAST["sound"],
+                     # its title and three buttons whole: at 200 they were cut on a 1024 screen (real PC pictures)
+                     self.side.where_card: max(200, self.side.where_card.layout().sizeHint().width())}
         else:  # two lists side by side need a little more
             least = {**self.least, self.blooms_card: 360 if self._blooms_wide else 200}
+        # The blooms' own names and hotkey chips, whole: the card was squeezed until Ctrl+Shift+A crowded the names
+        # on a 1440 px MacBook while Sound beside it had room to spare (user, 2026-12-03)
+        from sprigcast.app.live_panel import BloomTile
+
+        tiles = self.blooms_card.findChildren(BloomTile)
+        if tiles and not self.narrow:  # (a 1024 screen has no room to spare: its tiles wrap their names)
+            column = min(300, max(t.comfortable_width() for t in tiles))
+            least[self.blooms_card] = max(least[self.blooms_card], column + 44)  # (V1: one list for both canvases)
         for card, width in least.items():
             # Never under what its contents need: with Linux's wider fonts the Transitions card's Fade box and
             # Duration ran past its edge at a fixed 190 (Ubuntu test PC, build 23, row 96).
@@ -1799,18 +1810,27 @@ class LiveStage(QWidget):
         edge = 14 if narrow else 18
         self.side.where_card.layout().setContentsMargins(edge, 16, edge, 18)
         self.side.where_top.setSpacing(4 if narrow else -1)
+        self.on_narrow(narrow)
         self._fit_side(side)
         self._set_least()
 
     def _fit_side(self, side: int) -> None:
         """Chat's column at `side`. Destinations sits under the stage now and never goes under what its title and
-        three buttons need (_set_least): in French "+ Ajouter" covered the title's s once (Dew's row 106)."""
-        self.side.setFixedWidth(side)
+        three buttons need (_set_least): in French "+ Ajouter" covered the title's s once (Dew's row 106).
+        Never under what the Chat card's tabs, ↗ and × need: at 232 "Chat" and "Activity" were cut."""
+        cards = [self.side.panel_slot.itemAt(i).widget() for i in range(self.side.panel_slot.count())]
+        cards = [c for c in cards if c is not None and hasattr(c, "set_tight")]
+        for card in cards:
+            card.set_tight(self.narrow)
+            card.layout().activate()
+        need = max((c.minimumSizeHint().width() for c in cards), default=0)
+        self.side.setFixedWidth(max(side, need))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self.set_narrow(self.width() < NARROW_UNDER)
         self.set_small(self.width() < SMALL_UNDER)
+        self._fit_side(NARROW_SIDE if self.narrow else SIDE_WIDTH)  # tabs may have come or gone since
         if self.minimumSizeHint().width() > self.width():  # perhaps an old measure (see _measure_again)
             self._measure_again()
         # About a third of the screen, so a small laptop screen still has a canvas worth looking at.

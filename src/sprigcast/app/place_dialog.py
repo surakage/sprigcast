@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QPush
 
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.menu_look import V1Menu
-from sprigcast.app.card import PRIMARY_PILL, CardDialog
+from sprigcast.app.card import PILL_SHAPE, PRIMARY_PILL, CardDialog
 from sprigcast.app.stream_dialog import PAGE_STYLE, StreamPage
 from sprigcast.core.lang import tr, tt
 from sprigcast.core.scene import SceneCollection
@@ -192,7 +192,7 @@ class PlaceDialog(CardDialog):
                     font.setPixelSize(17)
                     font.setWeight(font.Weight.ExtraBold)
                     title.setFont(font)
-        page.remove_button.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove pops, a red pill)
+        page.remove_button.setStyleSheet(theme.REMOVE_PILL + PILL_SHAPE)  # (user 2026-12-02) a red pill, Save's size
         # The heading's words, as the mockup: bright and bold, the name a little smaller.
         for label in (page.enabled_label, page.bandwidth_label):
             label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; font-size: 14px; background: transparent;")
