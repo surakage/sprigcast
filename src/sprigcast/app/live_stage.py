@@ -71,6 +71,8 @@ class _DetailsFit(QObject):
         room = self.title.width() + self.details.width()  # what the title and Details share now
         with_words = need + self.details.fontMetrics().horizontalAdvance(self.words) + 44
         small = room < with_words
+        # With Details as an icon the title has its room: it is held whole then, never cut (test_lang at 1024x768).
+        self.title.setMinimumWidth(need if small else 0)
         if small == (self.details.text() == ""):
             return
         if small:
