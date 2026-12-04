@@ -68,8 +68,12 @@ def _level(seconds: list[Second], least: int = LEAST_S) -> tuple[int, str]:
     lost = sum(s.record_lost for s in seconds)
     if record_due and lost:
         share = lost / record_due
+        # A recording's first seconds are Busy at most: a few frames not drawn in time while its encoder starts were
+        # most of a short first second, and the word said Struggling for 1-2 s with 0 dropped over the whole
+        # recording (PC, build 40 and V1 build 4, 2026-12-04). Past LEAST_S seconds, loss counts in full.
+        settled = sum(1 for s in seconds if s.recording) >= LEAST_S
         if share >= RECORD_SOME:
-            causes.append((2 if share >= RECORD_LOSS else 1,
+            causes.append((2 if share >= RECORD_LOSS and settled else 1,
                            f"the recording is missing {share:.0%} of its frames in the last {span}"))
     enough = len(seconds) >= least
     # While live or recording, only what viewers or the file lose says Struggling (user 2026-12-03, accurate
@@ -80,9 +84,11 @@ def _level(seconds: list[Second], least: int = LEAST_S) -> tuple[int, str]:
         causes.append((worst_drawing, f"drawing {fps:.0f} of {target:.0f} frames a second"))
     elif fps < target * SLOW:
         causes.append((1, f"drawing {fps:.0f} of {target:.0f} frames a second"))
-    if late > due * VERY_LATE and enough:
-        causes.append((worst_drawing, f"{late} frames drawn late in the last {span}"))
-    elif late > max(1.0, due * LATE):  # one hitch isn't "busy"
+    # Late frames alone are hitches, Busy at most, live or not: the user's 2018 MacBook said Struggling 20 s after
+    # start-up from "42 frames drawn late in the last 10 s" (7%) while it still drew 57 of 60 a second, idle, with
+    # nothing lost (test build 40 / V1 build 4, 2026-12-04). A PC that really can't keep up draws fewer frames a
+    # second, and that (above) still says Struggling when nothing is live.
+    if late > max(1.0, due * LATE):  # one hitch isn't "busy"
         causes.append((1, f"{late} frames drawn late in the last {span}"))
     if render > budget * HEAVY:
         causes.append((1, f"each frame takes {render:.1f} ms of its {budget:.1f}"))

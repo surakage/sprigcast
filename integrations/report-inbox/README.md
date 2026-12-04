@@ -62,7 +62,14 @@ and allow `reports.slothbloom.com` in that environment's network access. Then:
 ```
 python integrations/report-inbox/pull_reports.py --since 2026-11-27          # list
 python integrations/report-inbox/pull_reports.py SC-7F3K2M --out reports/    # download one zip
+python integrations/report-inbox/pull_reports.py --new                        # only reports nobody opened yet
+python integrations/report-inbox/pull_reports.py --clean-up 3                 # delete reports opened 3+ days ago
+python integrations/report-inbox/pull_reports.py --delete SC-7F3K2M           # delete one report
 ```
+
+The first download of a report stamps it "opened" (UTC time), and the list shows that stamp or NEW, so
+new reports are never mixed up with ones already pulled. The team's rule: delete a report 3 days after it
+was opened (`--clean-up 3`); reports nobody opened stay until the 30-day expiry.
 
 Without the token, `/v1/reports` answers 404, as if it weren't there.
 
