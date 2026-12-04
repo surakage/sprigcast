@@ -710,3 +710,26 @@ def test_a_springs_overshoot_is_held_at_the_end():
     engine._start_transitions(collection("a"), collection("b", t))
     running = engine._transitions["h"]
     assert engine._transition_step(None, "h", running.began + 0.8)["progress"] == 1.0
+
+
+def test_choosing_a_stinger_fills_its_vertical_video_beside_it(tmp_path):
+    """PC, 2026-12-04: night-canopy-stinger-vertical.webm sat beside the stinger but had to be set by hand."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.transitions_panel import TransitionsPanel
+
+    for name in ("night.webm", "night-vertical.webm", "leaf.webm", "leaf_vertical.webm", "plain.webm", "mine.webm"):
+        (tmp_path / name).write_bytes(b"")
+    t = Transition(kind="stinger")
+    panel = TransitionsPanel(t, lambda: None)
+    panel._set_clip(str(tmp_path / "night.webm"))
+    assert t.stinger.vertical_path == str(tmp_path / "night-vertical.webm")
+    assert panel.tall_clip.clear.isVisibleTo(panel)
+    panel._set_clip(str(tmp_path / "leaf.webm"))  # the old twin follows the new clip
+    assert t.stinger.vertical_path == str(tmp_path / "leaf_vertical.webm")
+    panel._set_clip(str(tmp_path / "plain.webm"))  # none beside it: the same clip, not the old one's twin
+    assert t.stinger.vertical_path == ""
+    panel._set_tall_clip(str(tmp_path / "mine.webm"))  # one chosen by hand stays
+    panel._set_clip(str(tmp_path / "night.webm"))
+    assert t.stinger.vertical_path == str(tmp_path / "mine.webm")
