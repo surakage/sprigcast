@@ -414,3 +414,25 @@ def test_coming_back_live_is_counted_apart_from_the_tries():
     st.reconnects = 38
     log_live(st)
     assert st.comebacks == 2
+
+
+def test_a_quiet_or_muted_mic_is_not_a_bump_on_a_recording_going_fine():
+    """User 2026-12-03: a clean one-minute recording read "A few bumps" because the mic had been quiet half a
+    minute. Muted on purpose is said as it is; quiet counts only after MIC_QUIET_S on air."""
+    import time
+    from types import SimpleNamespace
+
+    from sprigcast.app import main_window
+    from sprigcast.app.garden_check import GardenSnapshot
+
+    def checks(muted, quiet_for):
+        mic = SimpleNamespace(id="mic", kind="audio_input", settings={"muted": muted})
+        me = SimpleNamespace(collection=SimpleNamespace(sources=[mic]), streaming=None, recording=object(),
+                             _heard_at={"mic": time.monotonic() - quiet_for}, _encode_sessions=lambda: [])
+        got = main_window.MainWindow._garden_checks(me, SimpleNamespace(disk_gb=None))
+        return [c for c in got if c[0] == "Mic heard"][0]
+
+    assert checks(False, 40)[1] is True  # half a minute without talking: still heard
+    assert checks(True, 600)[1] is None and "muted" in checks(True, 600)[2]
+    assert checks(False, main_window.MIC_QUIET_S + 5)[1] is False
+    assert GardenSnapshot(checks=[checks(True, 600)]).level() == "good"
