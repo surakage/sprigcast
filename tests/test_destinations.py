@@ -814,9 +814,9 @@ def test_clip_saves_the_shapes_chosen_in_settings(app, tmp_path, monkeypatch):
         w.live_side.clip_saved(2)
         assert w.live_side.clip.text() == "Clip"
         w.live_side.set_recording(True)
-        assert w.live_side.record.text() == "Record"
+        assert w.live_side.record.accessibleName() == "Record"
         w.live_side.set_recording(False)
-        assert w.live_side.record.text() == "Record"
+        assert w.live_side.record.accessibleName() == "Record"
     finally:
         w.close()
         QSettings().clear()

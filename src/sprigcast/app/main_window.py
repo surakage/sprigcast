@@ -3124,8 +3124,9 @@ class MainWindow(QMainWindow):
             f"#modePills QToolButton:hover {{ color: {theme.TEXT}; }}"
             # (user 2026-12-04, option A) the picked side fills with the app's green, lit from above as Go Live is,
             # so which screen you're on reads at a glance; each side has its icon (broadcast, wrench)
-            f"#modePills QToolButton:checked {{ background: {theme.raised(theme.ACCENT, 0.12, -0.06)};"
-            f" color: {theme.ACCENT_TEXT}; border-color: {theme.shade(theme.ACCENT, -0.25)}; font-weight: 800; }}"
+            # (user 2026-12-04: not green, a colour sheet with one job per colour) silver = "where you are"
+            f"#modePills QToolButton:checked {{ background: {theme.pearl_fill(theme.PICK_FILL) if theme.mode_in_use != 'light' else theme.raised(theme.PICK_FILL, 0.12, -0.06)};"
+            f" color: {theme.PICK_TEXT}; border-color: {theme.shade(theme.PICK_FILL, -0.3)}; font-weight: 800; }}"
         )
         pill_row = QHBoxLayout(pills)
         pill_row.setContentsMargins(4, 4, 4, 4)
@@ -3145,7 +3146,7 @@ class MainWindow(QMainWindow):
             # the icon in the words' ink: the soft one when not picked, the green's own ink when picked
             mode_icon = QIcon()
             shape = "broadcast" if mode == "live" else "pack:wrench"
-            for state, ink in ((QIcon.State.Off, theme.SEG_TEXT), (QIcon.State.On, theme.ACCENT_TEXT)):
+            for state, ink in ((QIcon.State.Off, theme.SEG_TEXT), (QIcon.State.On, theme.PICK_TEXT)):
                 for ratio in (1.0, 1.5, 2.0, 3.0):
                     mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Normal, state)
                     mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Active, state)
@@ -8409,7 +8410,6 @@ class MainWindow(QMainWindow):
         self._header_is_short = short
         if self.streaming is None and not getattr(self, "_side_parts", None):
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
-        self.live_side.live.setMinimumWidth(120 if short else 150)
 
     def _header_tight(self, tight: int) -> None:
         """Past short: the garden chip gives up its path (2), then shows its leaf alone (3)."""

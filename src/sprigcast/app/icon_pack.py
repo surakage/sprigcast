@@ -60,6 +60,9 @@ PATHS = {
     'redo': '<path d="M15.5 5.5L20 10l-4.5 4.5"/><path d="M19.5 10H9a5 5 0 0 0 0 10h3"/>',
     'refresh': '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 4.2v4.6h-4.6"/>',
     'flag': '<path T_ d="M5.5 4.5h12l-2.2 4.2 2.2 4.3h-12z"/><path d="M5.5 4.5V21"/>',
+    # (user 2026-12-04: Record and Pause as icons alone) two bars: pause; a triangle: carry on
+    'pause': '<rect S_ x="6.5" y="5" width="4" height="14" rx="1.4"/><rect S_ x="13.5" y="5" width="4" height="14" rx="1.4"/>',
+    'play': '<path S_ d="M8 5.2v13.6c0 .8.9 1.3 1.6.8l10-6.8c.6-.4.6-1.2 0-1.6l-10-6.8C8.9 3.9 8 4.4 8 5.2z"/>',
 }
 
 # The tile colours (top, bottom, edge and lines), as in the mockups.
@@ -83,7 +86,8 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "health": "green", "lock": "amber", "folder": "amber", "trash": "slate", "pin": "orange",
         "grip": "slate", "reply": "blue", "hide": "slate", "copy": "slate", "clock": "amber", "ban": "rose", "block": "rose",
         "wrench": "violet", "info": "blue", "out": "slate", "in": "slate", "power": "slate", "undo": "slate",
-        "redo": "slate", "refresh": "slate", "flag": "rose"}
+        "redo": "slate", "refresh": "slate", "flag": "rose",
+        "pause": "amber", "play": "green"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",
