@@ -579,15 +579,11 @@ def raised(color: str, top: float = 0.14, bottom: float = -0.07, shine: float = 
     """A shaded fill, lit from above (V1 "Option B" buttons, the mockup's .btn): a thin lit line along the top, then
     lighter fading through the color to a touch darker at the foot. One gradient in the style sheet, no shadow or
     effect: as cheap to draw as a flat fill. A pale color (Light's white buttons) shades down from white instead."""
-    # Lit line on top, the shaded body, then a thin dark lip at the foot (the mockup's two inset lines): the lip is
-    # what makes it read as raised when you look closely.
-    if _pale(color):
-        return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.06 #ffffff, stop:0.09 {shade(color, 0.035)},"
-                f" stop:0.55 {color}, stop:0.90 {shade(color, -0.08)}, stop:0.93 {shade(color, -0.19)},"
-                f" stop:1 {shade(color, -0.19)})")
-    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(color, top + shine)}, stop:0.06 {shade(color, top + shine)},"
-            f" stop:0.09 {shade(color, top)}, stop:0.5 {shade(color, top / 4)}, stop:0.92 {shade(color, bottom - 0.01)},"
-            f" stop:0.95 {shade(color, bottom - 0.06)}, stop:1 {shade(color, bottom - 0.06)})")
+    # (user 2026-12-04 "do it for the others too that has a glow like the send button for chat or anything else")
+    # no lit top or glow on any button: the colour evenly, shading a little darker just inside every edge (as
+    # pearl_fill); `top`, `bottom` and `shine` kept for callers, unused
+    return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.6, fx:0.5, fy:0.5, stop:0 {color}, stop:0.6 {color},"
+            f" stop:0.86 {shade(color, -0.035)}, stop:1 {shade(color, -0.1)})")
 
 
 def rim(color: str) -> str:
@@ -767,7 +763,7 @@ def color_disc(size: int, base: str, selector: str = "QPushButton", extra: str =
     on = checked or base
 
     def lit(c: str) -> str:  # crisp: a clean lit top into the full color, no muddy foot (user 2026-12-02)
-        return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(c, 0.16)}, stop:0.45 {c},"
+        return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {c}, stop:0.45 {c},"
                 f" stop:1 {shade(c, -0.07)})")
 
     def raised(c: str) -> str:  # (user 2026-12-04) a bubble: glow on top, darker toward the edge
@@ -881,10 +877,10 @@ def cross_icon(colour: str | None = None, size: int = 10, width: float = 1.6):
 
 # (user 2026-12-02) Remove pops in both modes: a raised red pill with white words. Between Blooms, places...
 REMOVE_PILL = (
-    "QPushButton { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e65157, stop:1 #c4323a);"
+    "QPushButton { background: " + pearl_fill("#d6424a") + ";"
     " color: #ffffff; border: 1px solid #9c2229; border-radius: 15px; padding: 5px 16px;"
     " min-height: 20px; font-weight: 800; }"
-    "QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ee6268, stop:1 #d03b43); }"
+    "QPushButton:hover { background: " + pearl_fill("#e0525a") + "; }"
     "QPushButton:pressed { background: #b02a31; }"
     "QPushButton:disabled { background: rgba(214, 64, 72, 0.35); color: rgba(255, 255, 255, 0.7);"
     " border-color: rgba(156, 34, 41, 0.45); }")
