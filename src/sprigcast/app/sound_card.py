@@ -629,12 +629,12 @@ class SoundCard(QWidget):
         mute = QPushButton()
         # (user 2026-12-04: "colors for the mic to properly show active and mute") green while it plays, red muted:
         # the sound pop-up's own Mute (sound_pop.py)
-        mute.setStyleSheet(theme.color_disc(MUTE_SIZE, theme.ON_GREEN, checked=theme.CLOSE_RED))
+        mute.setStyleSheet(theme.pearl_mute_disc(MUTE_SIZE))  # (user 2026-12-04) off-white, the icon green or red
         mute.setFixedSize(MUTE_SIZE, MUTE_SIZE)
         mute.setIconSize(QSize(16, 16))
         mute.setCheckable(True)  # checked: muted (its look and icon come from _show_muted)
         mute.setCursor(Qt.CursorShape.PointingHandCursor)
-        mute.setIcon(icons.icon("speaker", "#ffffff", 16))
+        mute.setIcon(icons.icon("volume-on", theme.MUTE_ON_INK, 16))
         part: dict = {}
 
         def mute_all(_=False) -> None:
@@ -726,7 +726,8 @@ class SoundCard(QWidget):
             self._muted_shown[key] = all_muted
             chip = part["mute"]
             chip.setChecked(all_muted)
-            chip.setIcon(icons.icon("speaker-off" if all_muted else "speaker", "#ffffff", 16))
+            chip.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, 16) if all_muted
+                         else icons.icon("volume-on", theme.MUTE_ON_INK, 16))
             chip.setToolTip((tr("Unmute every {group} sound", group=group) if all_muted else tr("Mute every {group} sound", group=group)))
             self.group_meters[group].muted = all_muted
             self.group_meters[group].update()

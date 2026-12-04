@@ -126,7 +126,9 @@ class SoundPop(CardDialog):
         head.addStretch(1)
         self.mute = _disc("speaker", "Mute", checkable=True)
         # (user 2026-12-02) bright green while the sound plays, red while it's muted, the speaker in white
-        self.mute.setStyleSheet(theme.color_disc(30, theme.ON_GREEN, checked=theme.CLOSE_RED))
+        # (user 2026-12-04) the pearl mute of the Sound card: off-white, the speaker green or red
+        self.mute.setStyleSheet(theme.pearl_mute_disc(30))
+        self.mute.setIcon(icons.icon("volume-on", theme.MUTE_ON_INK, 18))
         self.mute.toggled.connect(self._mute)
         head.addWidget(self.mute)
         close = _disc("close", "Close")
@@ -334,7 +336,8 @@ class SoundPop(CardDialog):
         edit.setFocus()
 
     def _mute(self, on: bool) -> None:
-        self.mute.setIcon(icons.icon("speaker-off" if on else "speaker", "#ffffff", 18))
+        self.mute.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, 18) if on
+                          else icons.icon("volume-on", theme.MUTE_ON_INK, 18))
         self.mute.setIconSize(QSize(17, 17))
         self.mute.setToolTip(tt("Muted") if on else tt("Mute"))
         if self.tune.mute.isChecked() != on:

@@ -689,6 +689,26 @@ def pearl_disc(size: int, selector: str = "QPushButton") -> str:
     )
 
 
+def pearl_mute_disc(size: int, selector: str = "QPushButton") -> str:
+    """(user 2026-12-04 "volume use off white darken shadows interior rims so it feels like its popping") a
+    sound's mute: the off-white pearl of Record and Go Live with a deeper shade inside its edge and a darker rim;
+    only the icon's colour says playing (green) or muted (red)."""
+    inner = size - 2
+    return (
+        f"{selector} {{ background: {pearl_fill(PEARL, depth=2.2)}; border: 1px solid #6f6c63;"
+        f" border-radius: {size // 2}px; padding: 0;"
+        f" min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
+        f"{selector}:hover {{ background: {pearl_fill('#fbfaf6', depth=2.2)}; }}"
+        f"{selector}:pressed {{ background: {pearl_fill('#dedcd3', depth=2.2)}; }}"
+        f"{selector}:checked {{ background: {pearl_fill(PEARL, depth=2.2)}; border-color: #6f6c63; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
+
+
+MUTE_ON_INK = "#17a85a"  # a sound playing: its speaker green on the pearl
+MUTE_OFF_INK = "#e0303e"  # muted: red
+
+
 def job_style(colour: str, radius: int, padding: str, selector: str = "QPushButton", extra: str = "") -> str:
     """A text button in its job's colour (the colour sheet): solid and lit from above, white words, a deeper rim.
     The same in Dark and Light, like the header's round buttons."""

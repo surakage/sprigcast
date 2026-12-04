@@ -241,6 +241,33 @@ def _draw(p: QPainter, name: str) -> None:
             path.lineTo(P(x, y))
         path.closeSubpath()
         p.drawPath(path)
+    elif name in ("volume-on", "volume-off"):
+        # (user 2026-12-04 "change the style of the icon for mute and unmute") a solid rounded speaker; playing:
+        # two bold sound waves; muted: a slash across it
+        ink = p.pen().color()
+        body = QPainterPath()
+        body.addRoundedRect(QRectF(3, 8.5, 5.5, 7), 1.6, 1.6)
+        cone = QPainterPath(P(7, 9))
+        cone.lineTo(P(12.2, 4.6))
+        cone.quadTo(P(13.6, 3.6), P(13.6, 5.4))
+        cone.lineTo(P(13.6, 18.6))
+        cone.quadTo(P(13.6, 20.4), P(12.2, 19.4))
+        cone.lineTo(P(7, 15))
+        cone.closeSubpath()
+        p.save()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(ink)
+        p.drawPath(body.united(cone))
+        p.restore()
+        pen = QPen(p.pen())
+        pen.setWidthF(pen.widthF() * 1.15)
+        p.setPen(pen)
+        if name == "volume-on":
+            p.drawArc(QRectF(12.5, 8.5, 5.5, 7), -55 * 16, 110 * 16)
+            p.drawArc(QRectF(12.5, 5, 9.5, 14), -55 * 16, 110 * 16)
+        else:
+            p.drawLine(P(16.5, 9.5), P(21, 14.5))
+            p.drawLine(P(21, 9.5), P(16.5, 14.5))
     elif name in ("speaker", "speaker-off"):
         body = QPainterPath(P(4, 9.5))
         for x, y in ((8, 9.5), (13, 5), (13, 19), (8, 14.5), (4, 14.5)):
