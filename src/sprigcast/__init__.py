@@ -52,6 +52,9 @@ def build_label() -> str:
     if not stamp:
         return display_version()
     commit = str(stamp.get("commit") or "").strip()
+    name = str(stamp.get("name") or "").strip()
+    if name:  # a private build run by hand with a name (build_name "V1 build 5"): "V1 build 5 (b18f075)"
+        return name + (f" ({commit})" if commit else "")
     number = test_build(stamp)
     run = str(number or stamp.get("run") or "").strip()
     label = f"{display_version()} test build" + (f" {run}" if run else "")
