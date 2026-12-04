@@ -203,6 +203,7 @@ class Panels(QObject):
         self.panels: dict[str, Panel] = {}
         self.cards: dict[str, PanelCard] = {m: PanelCard(self, m) for m in MODES}
         self.windows: dict[str, PanelWindow] = {}
+        self._starts_in: dict[str, tuple[str, ...]] = {}  # panel -> the screens it starts shown on (add's shown_in)
         self.state = State.load()
         self.mode = "build"
         self._shelf = QWidget(parent)  # panels not on screen wait here, hidden
@@ -214,6 +215,7 @@ class Panels(QObject):
         """Register a panel. `shown_in`: screens to show it on the first time it's ever added."""
         new = panel.key not in self.panels and not any(panel.key in keys for keys in self.state.shown.values())
         self.panels[panel.key] = panel
+        self._starts_in[panel.key] = tuple(m for m in shown_in if m in panel.modes)  # where Reset puts it back
         self.shelve(panel.widget)
         if new:
             for mode in shown_in:
@@ -297,9 +299,15 @@ class Panels(QObject):
         self.refresh()
 
     def reset(self) -> None:
+        """Every panel back where it starts: pop-outs closed, and those that start shown (Chat on Live) shown again.
+        A plain empty state hid Chat for good after Reset panels (user, V1, 2026-12-04)."""
         for key in list(self.windows):
             self._close_window(key)
         self.state = State()
+        for key, modes in self._starts_in.items():
+            if key in self.panels:
+                for mode in modes:
+                    self.state.shown[mode].append(key)
         self.state.save()
         for panel in self.panels.values():
             self.shelve(panel.widget)
