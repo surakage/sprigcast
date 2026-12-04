@@ -873,9 +873,12 @@ class _Feed:
         if len(sizes) != 1 or (given[0] <= w and given[1] <= h) or device in _said_only_size:
             return
         _said_only_size.add(device)
-        log.info("%s: %r offers apps only %dx%d. If its picture shows the card's upscaling error, its input is "
-                 "smaller: on an Elgato card set Input EDID mode to Internal in Elgato Studio (Merged copies the "
-                 "monitor on its HDMI out), or send it %dx%d", self.id, device, *given, *given)
+        # A card offers the size it is sent: with EDID Internal the PS5 still sent 1440p (user 2026-12-03, "it is set
+        # to internal"), so the EDID advice alone was wrong for them. The fix is the source's own output size.
+        log.info("%s: %r offers apps only %dx%d, the size it is sent; it is shrunk to %dx%d as it's read, which costs "
+                 "CPU. Setting the console or PC feeding it to %dp output lets the card offer that size. (If its "
+                 "picture shows the card's upscaling error instead, an Elgato card's Input EDID mode is Merged: set "
+                 "it to Internal in Elgato Studio.)", self.id, device, *given, w, h, min(w, h))
 
     def _sizes(self) -> frozenset:
         return frozenset((m[2], m[3]) for m in self.modes_seen)

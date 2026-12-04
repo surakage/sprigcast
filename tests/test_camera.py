@@ -841,7 +841,7 @@ def test_a_card_offering_one_bigger_size_is_said_once(caplog):
         feed._say_only_size("Card", 1280, 720)
         feed._say_only_size("Card", 1280, 720)
     lines = [r.getMessage() for r in caplog.records if "offers apps only" in r.getMessage()]
-    assert len(lines) == 1 and "Input EDID mode to Internal" in lines[0]
+    assert len(lines) == 1 and "the size it is sent" in lines[0] and "720p output" in lines[0]  # the source's size is the fix
     cam_mod._said_only_size.clear()
 
 
