@@ -936,6 +936,7 @@ def ui_beat() -> None:
         log.info("the window didn't answer for %.0f ms; it was at %s%s", took, _ui["where"],
                  work_meanwhile(since=_ui["since"]) if took >= LONG_WAIT_MS else "")
         _ui["where"] = None
+        freeze_ends(took)
     _ui["beat"], _ui["ident"] = now, threading.get_ident()
     _ui["beats"] = _ui.get("beats", 0) + 1
     if _ui["beats"] % (WATCH_CHECK_BEATS * (UI_BEAT_MS // UI_FINE_BEAT_MS if fine else 1)) == 0:
@@ -973,6 +974,7 @@ def _check_window(now: float) -> None:
     beat, ident, fine = _ui["beat"], _ui["ident"], _ui.get("fine")
     limit = UI_STALL_MS if fine is None else fine / 2
     if beat is not None and _ui["where"] is not None:
+        freeze_look(now, ident)
         _long_stall(now, beat, ident)
         return
     if beat is None or 1000 * (now - beat) < limit:
@@ -990,6 +992,82 @@ def _check_window(now: float) -> None:
     # Set once, whole: the window's thread may answer (ui_beat clears "where") at any moment. Adding to it in
     # a second step met None there once and stopped the watch for the rest of the session (2026-11-17).
     _ui["since"], _ui["where"] = beat, f"{where}; meanwhile {others}"
+    if fine is None:
+        freeze_begins(beat, where)
+
+
+# A freeze report, for every time the window doesn't answer for FREEZE_REPORT_MS or more: one line saying which of
+# SprigCast's threads used the CPU while it lasted (Python's by name, the engine's and encoders' by their own), how
+# much of the whole PC that was, and where the window's thread was each FREEZE_LOOK_S. Mikedog151's 14 s freeze
+# opening Stream details while live (build 39, 2026-12-03) said only "SprigCast used 63.4 s of CPU in 19 s" and
+# the disks were idle: not paging, but which threads took it couldn't be told.
+FREEZE_REPORT_MS = 2000.0
+FREEZE_LOOK_S = 1.0
+_freeze: dict = {}
+
+
+def freeze_begins(beat: float, where: str) -> None:
+    """The window's thread stopped answering at `beat` (the stall watch's thread): start counting."""
+    try:
+        from sprigcast.tools.cpuwhere import CpuWatch
+
+        cpu = CpuWatch()
+    except Exception:  # noqa: BLE001 (a diagnostic: never in the way)
+        cpu = None
+    first = where.split(" <- ")[0]
+    _freeze.clear()
+    _freeze.update(beat=beat, cpu=cpu, looks={first: 1}, tries=1, last=_ui["clock"](), memory=memory_pressure())
+
+
+def freeze_look(now: float, ident) -> None:
+    """While the window doesn't answer: where its thread is, once every FREEZE_LOOK_S."""
+    if not _freeze or now - _freeze.get("last", now) < FREEZE_LOOK_S:
+        return
+    _freeze["last"] = now
+    _freeze["tries"] = _freeze.get("tries", 0) + 1
+    stack = thread_stacks().get(ident)
+    if stack is None:
+        return
+    spot = _where(stack, 3).split(" <- ")[0]
+    looks = _freeze.setdefault("looks", {})
+    looks[spot] = looks.get(spot, 0) + 1
+
+
+def freeze_report(took_ms: float, record: dict) -> str:
+    """The freeze report line for a record (freeze_begins/freeze_look)."""
+    looks = record.get("looks") or {}
+    seen = sum(looks.values())
+    spots = ", ".join(f"{spot} ({n} of {seen})" for spot, n in sorted(looks.items(), key=lambda kv: -kv[1])[:4])
+    wanted = max(1, int(took_ms / 1000 / FREEZE_LOOK_S))
+    line = (f"freeze report: the window didn't answer for {took_ms / 1000:.1f} s; its thread was at {spots or '?'}"
+            f" ({seen} looks of the {wanted} due: fewer means Python itself was held up)")
+    cpu = record.get("cpu")
+    if cpu is not None:
+        try:
+            whole, threads = cpu.busiest()
+            top = ", ".join(f"{name} {share:.0f}" for name, share in threads[:10] if share >= 1)
+            line += f"; SprigCast used {whole:.0f}% of the whole PC's CPU meanwhile; by thread, % of one core: "
+            line += top or "idle"
+        except Exception:  # noqa: BLE001
+            pass
+    return line + (record.get("memory") or "")
+
+
+def freeze_ends(took_ms: float) -> None:
+    """The window answers again: a freeze of FREEZE_REPORT_MS or more gets its report, written off this thread
+    (reading every thread's CPU can take a moment on a slow PC)."""
+    record = dict(_freeze)
+    _freeze.clear()
+    if took_ms < FREEZE_REPORT_MS or not record:
+        return
+
+    def write() -> None:
+        try:
+            log.info(freeze_report(took_ms, record))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("freeze report: %s", exc)
+
+    threading.Thread(target=write, name="sprigcast-freeze-report", daemon=True).start()
 
 
 def _where(stack, depth: int = 12) -> str:

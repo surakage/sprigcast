@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -35,6 +36,7 @@ constexpr int MAX_DELAY_MS = 2000;
 // stayed the same): the one PyAV's libavcodec goes with.
 constexpr unsigned FILTERS_MAJOR = LIBAVCODEC_VERSION_MAJOR - 51;
 constexpr size_t MAX_QUEUED = RATE / 5;                 // a pushed sound keeps at most 200 ms queued
+constexpr size_t INBOX_MOST = RATE;                       // ... and at most a second waits to be taken in
 constexpr size_t LEAD = BLOCK;                            // ... and plays once it has a block ahead
 // A sound that delivers in uneven bursts (a capture card's sound while it also sends 1440p60 video, a busy Python)
 // ran dry about once a second (PC 2026-11-21: the Elgato HD60 X, 30 gaps every 30 s). Each time it runs dry it keeps
@@ -367,6 +369,13 @@ struct Tap {
 
 struct sc_mixer {
     std::mutex lock;
+    // Pushed sound waits here, under its own lock, until the next block takes it in: a capture thread never waits
+    // for a mix, a level reading or a tap. On a 2-core PC at 100% the mixer fell behind and mixed block after block
+    // under `lock`; both fifine captures, stuck in push, read their Windows buffers too late and delivered half
+    // their sound for ten minutes ("lost by Windows", Mikedog151 build 39, 2026-12-03).
+    std::mutex inbox_lock;
+    std::map<int, std::vector<float>> inbox;  // source id -> samples pushed since the last block, interleaved
+    std::set<int> known;                      // the sources that can be pushed to (under inbox_lock)
     std::condition_variable ticked;  // a block was mixed (sc_mixer_wait)
     std::condition_variable wake;    // the thread: stop
     std::map<int, Source> sources;
@@ -565,7 +574,34 @@ struct sc_mixer {
         return {start, duck_gain};
     }
 
+    // A pushed sound keeps at most this much queued (the oldest goes), so the delay can't build up. (A sound that
+    // asked for a deep cushion keeps that, the block it plays from and room for a burst.)
+    static void trim(Source &s) {
+        const size_t most = std::max(MAX_QUEUED, s.floor_cushion + LEAD + static_cast<size_t>(BLOCK) * 6);
+        if (s.queued.size() > most * 2) {
+            s.queued.erase(s.queued.begin(),
+                           s.queued.begin() + static_cast<std::ptrdiff_t>(s.queued.size() - most * 2));
+        }
+    }
+
+    // What was pushed since the last block, into each sound's queue (under `lock`; inbox_lock only for the swap).
+    void take_pushed() {
+        std::map<int, std::vector<float>> came;
+        {
+            std::lock_guard<std::mutex> hold(inbox_lock);
+            came.swap(inbox);
+        }
+        for (auto &[id, samples] : came) {
+            auto found = sources.find(id);
+            if (found == sources.end() || found->second.media || samples.empty()) continue;
+            Source &s = found->second;
+            s.queued.insert(s.queued.end(), samples.begin(), samples.end());
+            trim(s);
+        }
+    }
+
     void mix_one() {
+        take_pushed();
         float voice_db = FLOOR_DB;
         for (auto &[id, s] : sources) {  // kept before its filters only while a tap asks
             s.peeked = false;
@@ -729,6 +765,10 @@ SC_API int sc_mixer_source_add(sc_mixer *mixer, const sc_mixer_source_settings *
         if (!mixer || !settings || !id) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_add: nothing given");
         std::lock_guard<std::mutex> hold(mixer->lock);
         *id = mixer->next_source++;
+        {
+            std::lock_guard<std::mutex> open(mixer->inbox_lock);
+            mixer->known.insert(*id);
+        }
         Source &s = mixer->sources[*id];
         s.settings = *settings;
         s.gate = settings->bloom_out ? 0.0f : 1.0f;  // starts where it belongs, no fade
@@ -751,6 +791,11 @@ SC_API int sc_mixer_source_remove(sc_mixer *mixer, int id) {
     return sc::guarded("sc_mixer_source_remove", [&]() -> int {
         if (!mixer) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_remove: no mixer");
         std::lock_guard<std::mutex> hold(mixer->lock);
+        {
+            std::lock_guard<std::mutex> open(mixer->inbox_lock);
+            mixer->known.erase(id);
+            mixer->inbox.erase(id);
+        }
         mixer->sources.erase(id);
         return SC_OK;
     });
@@ -760,17 +805,14 @@ SC_API int sc_mixer_source_push(sc_mixer *mixer, int id, const float *stereo, in
     return sc::guarded("sc_mixer_source_push", [&]() -> int {
         if (!mixer || (!stereo && frames) || frames < 0)
             return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_push: nothing given");
-        std::lock_guard<std::mutex> hold(mixer->lock);
-        auto found = mixer->sources.find(id);
-        if (found == mixer->sources.end()) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_push: no such sound");
-        Source &s = found->second;
-        s.queued.insert(s.queued.end(), stereo, stereo + static_cast<size_t>(frames) * 2);
-        // Never let the delay build up: the oldest goes. (A sound that asked for a deep cushion keeps that, the
-        // block it plays from and room for a burst.)
-        const size_t most = std::max(MAX_QUEUED, s.floor_cushion + LEAD + static_cast<size_t>(BLOCK) * 6);
-        if (s.queued.size() > most * 2) {
-            s.queued.erase(s.queued.begin(),
-                           s.queued.begin() + static_cast<std::ptrdiff_t>(s.queued.size() - most * 2));
+        // Only the inbox's own lock: the next block takes it in and trims it (take_pushed).
+        std::lock_guard<std::mutex> hold(mixer->inbox_lock);
+        if (!mixer->known.count(id)) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_push: no such sound");
+        std::vector<float> &waiting = mixer->inbox[id];
+        waiting.insert(waiting.end(), stereo, stereo + static_cast<size_t>(frames) * 2);
+        if (waiting.size() > INBOX_MOST * 2) {  // the mixer hasn't taken any for a second: the oldest goes
+            waiting.erase(waiting.begin(),
+                          waiting.begin() + static_cast<std::ptrdiff_t>(waiting.size() - INBOX_MOST * 2));
         }
         return SC_OK;
     });
@@ -797,7 +839,11 @@ SC_API int sc_mixer_source_media(sc_mixer *mixer, int id, sc_media *media, int a
         if (found == mixer->sources.end()) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_media: no such sound");
         found->second.media = media;
         found->second.media_asleep = asleep;
-        if (media) found->second.queued.clear();
+        if (media) {
+            found->second.queued.clear();
+            std::lock_guard<std::mutex> open(mixer->inbox_lock);
+            mixer->inbox.erase(id);
+        }
         return SC_OK;
     });
 }
