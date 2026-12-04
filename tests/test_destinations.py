@@ -902,7 +902,7 @@ def test_places_move_up_down_and_by_dragging_and_keep_their_order(app, tmp_path,
         w.close()
 
 
-def test_bloom_pills_show_their_key_and_numbers_switch(app):
+def test_bloom_rows_show_the_name_only_and_numbers_switch(app):
     from sprigcast.app.hotkeys import SCENE_PREFIX
     from sprigcast.app.live_panel import LivePanel
 
@@ -912,8 +912,9 @@ def test_bloom_pills_show_their_key_and_numbers_switch(app):
     panel = LivePanel(picked.append)
     panel.show()
     panel.show_scenes(col)
-    assert panel.buttons["h1"].key == "1"  # no hotkey of its own: its number
-    assert panel.buttons["h2"].key == "Ctrl+2"  # its own hotkey wins
+    # The rows show the name only (user 2026-12-04): no number or hotkey chip, the key is in the tooltip.
+    assert panel.buttons["h1"].key == "" and "Key: 1" in panel.buttons["h1"].toolTip()
+    assert panel.buttons["h2"].key == "" and "Key: Ctrl+2" in panel.buttons["h2"].toolTip()
     assert panel.number_order == ["h1", "h2"]
     panel._number(2)
     assert picked == ["h2"]

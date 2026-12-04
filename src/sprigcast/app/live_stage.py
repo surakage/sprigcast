@@ -44,13 +44,87 @@ BOTTOM_HEIGHT = 300  # the Blooms | Sound | Destinations row under the canvas
 GAP = 20
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
 # width give up room so the canvases keep theirs. NARROW_UNDER is the stage's width where that starts.
-NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 284
-NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 205}
+NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 232  # (232: room for the bottom cards whole, real PC 2026-12-03)
+NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 180}
 NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide screen leaves 1008)
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER, Clip, Screenshot and Virtual Cam show
 # their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
 SMALL_UNDER, SMALL_MIN_WIDTH = 1000, 780
 
+
+
+WIDTHS_KEY = "live/bottom_widths"  # the Blooms | Sound | Destinations widths you dragged, as shares
+_CARD_NAMES = ("blooms", "sound", "where")
+
+
+class _RowDrag(QObject):
+    """Drag the gap between two of Live's bottom cards to share the row your way (user 2026-12-04). Neither card goes
+    under its least width (what its title, buttons and lines need whole), so a drag never clips, wraps or bleeds the
+    one shrinking; a double-click on a gap puts the shares back. The shares are kept and follow the window's size."""
+
+    def __init__(self, stage: "LiveStage"):
+        super().__init__(stage)
+        self.stage, self._drag = stage, None
+        stage.bottom.setMouseTracking(True)
+        stage.bottom.installEventFilter(self)
+
+    def _cards(self) -> list[QWidget]:
+        row = self.stage.bottom_row
+        return [row.itemAt(i).widget() for i in range(row.count()) if row.itemAt(i).widget() is not None
+                and row.itemAt(i).widget().isVisible()]
+
+    def _gap_at(self, x: int) -> int | None:
+        cards = self._cards()
+        for i in range(len(cards) - 1):
+            if cards[i].geometry().right() - 2 <= x <= cards[i + 1].geometry().left() + 2:
+                return i
+        return None
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind == QEvent.Type.MouseMove:
+            x = round(event.position().x())
+            if self._drag is not None:
+                i, start_x, start = self._drag
+                cards = self._cards()
+                if i + 1 >= len(cards):
+                    return False
+                left, right = cards[i], cards[i + 1]
+                move = x - start_x
+                # Each card stops at a comfortable width, not just its least (user 2026-12-04: Sound's bars were
+                # "too small, prevent it from getting to that point"); one already under it can't be made smaller.
+                floor_l = min(self.stage.drag_least(left), start[i])
+                floor_r = min(self.stage.drag_least(right), start[i + 1])
+                move = max(move, floor_l - start[i])
+                move = min(move, start[i + 1] - floor_r)
+                move = min(move, left.maximumWidth() - start[i])  # and grows no wider than its most
+                move = max(move, start[i + 1] - right.maximumWidth())
+                widths = list(start)
+                widths[i] += move
+                widths[i + 1] -= move
+                self.stage.set_card_widths(widths)
+                return True
+            gap = self._gap_at(x)
+            if gap is None:
+                self.stage.bottom.unsetCursor()
+            else:
+                self.stage.bottom.setCursor(Qt.CursorShape.SplitHCursor)
+        elif kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+            x = round(event.position().x())
+            gap = self._gap_at(x)
+            if gap is not None:
+                self._drag = (gap, x, [c.width() for c in self._cards()])
+                return True
+        elif kind == QEvent.Type.MouseButtonRelease and self._drag is not None:
+            self._drag = None
+            self.stage.keep_card_widths()
+            return True
+        elif kind == QEvent.Type.MouseButtonDblClick and self._gap_at(round(event.position().x())) is not None:
+            self.stage.reset_card_widths()
+            return True
+        elif kind == QEvent.Type.Leave and self._drag is None:
+            self.stage.bottom.unsetCursor()
+        return False
 
 
 class _DetailsFit(QObject):
@@ -62,10 +136,12 @@ class _DetailsFit(QObject):
         self.title, self.details, self.row, self.words = title, details, row, details.text()
         title.installEventFilter(self)  # the card's resizes reach the title (it stretches with the row)
         details.installEventFilter(self)
+        details.setMinimumWidth(theme.EDIT_TILE + 4)  # (see fit: the card's least is with Details as its icon)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if event.type() == QEvent.Type.Resize:
             self.fit()
+            QTimer.singleShot(0, self, self.fit)  # again once the row has its new width (it lags a resize)
         return False
 
     def fit(self) -> None:
@@ -90,7 +166,10 @@ class _DetailsFit(QObject):
             self.details.setFixedSize(theme.EDIT_TILE + 4, theme.EDIT_TILE + 4)
             self.details.setAccessibleName(self.words)
         else:
-            self.details.setMinimumSize(0, 0)
+            # Its least is the icon's: the card may then be as narrow as its title and three icons, and fit()
+            # turns the words into the icon before they'd be cut (user 2026-12-04, on the Mac: Destinations "does not
+            # need that much space").
+            self.details.setMinimumSize(theme.EDIT_TILE + 4, 0)
             self.details.setMaximumSize(16777215, 16777215)
             self.details.setText(self.words)
             self.details.setIcon(QIcon())
@@ -1095,7 +1174,7 @@ class LiveSide(QWidget):
         self.add_place.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
         self.add_place.setIconSize(QSize(ADD_TILE, ADD_TILE))
         self.add_place.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
-        self.add_place.setStyleSheet(theme.BARE_ICON_STYLE)
+        self.add_place.setStyleSheet(theme.bare_icon_style(ADD_TILE))
         self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
@@ -1699,17 +1778,22 @@ class LiveStage(QWidget):
         self.setObjectName("liveStage")
         self.setStyleSheet(f"#liveStage {{ background: {theme.CHROME}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        root = self.root_box = QHBoxLayout(self)
+        root = self.root_box = QVBoxLayout(self)
         root.setContentsMargins(GAP, 8, GAP, GAP)  # one gap size around and between every card
         root.setSpacing(GAP)
+        self.side = side
         self.narrow, self.small, self._blooms_wide = False, False, False
-        left = self.top_row = QVBoxLayout()  # the stage over Blooms | Sound | Destinations
-        left.setSpacing(GAP)
+        self.on_narrow: Callable[[bool], None] = lambda _narrow: None  # the window shortens the Blooms chip
+        # Chat beside the canvases, level with them, and Blooms | Sound | Destinations across the whole width under
+        # both (user 2026-12-04: "bring back the chat the way it was inline with the canvas and then space the
+        # three cards at the bottom"; it had run the full height on the right since 2026-12-02).
+        top = self.top_row = QHBoxLayout()
+        top.setSpacing(GAP)
         self.card = StageCard()
         self.card.root.addWidget(side.stage_bar, 0, Qt.AlignmentFlag.AlignHCenter)
-        left.addWidget(self.card, 1)
-        root.addLayout(left, 1)
-        root.addWidget(side)  # Chat (and any other Live panels): the whole right side, top to bottom
+        top.addWidget(self.card, 1)
+        top.addWidget(side)  # Chat (and any other Live panels), as tall as the stage
+        root.addLayout(top, 1)
         # Under the stage: Blooms | Sound | Destinations.
         self.bottom = QWidget()
         row = QHBoxLayout(self.bottom)
@@ -1719,7 +1803,8 @@ class LiveStage(QWidget):
         # The transition pop-up (Version 1 mockups 18 and 19): the mockups' slider knob and tick box
         self.transitions_card.setStyleSheet(self.transitions_card.styleSheet() + theme.v1_controls())
         # (user 2026-12-03: "bloom is way too long, give some to sound") Sound has the biggest share
-        self.shares = {self.blooms_card: 4, side.sound_card: 6, side.where_card: 4}
+        # (user 2026-12-04, on the Mac: Destinations "does not need that much space") its title row and places only
+        self.shares = {self.blooms_card: 4, side.sound_card: 6, side.where_card: 3}
         # Each card keeps enough room for its own controls; past that they share by these weights.
         self.least = {self.blooms_card: 240, side.sound_card: 225, side.where_card: 240}
         for card, share in self.shares.items():
@@ -1727,8 +1812,11 @@ class LiveStage(QWidget):
             card.setMinimumWidth(self.least[card])
             row.addWidget(card, share)
         self.bottom_row = row
+        self._custom: dict[str, float] = self._read_widths()
+        self._apply_shares()
+        self._row_drag = _RowDrag(self)
         self.bottom.setFixedHeight(BOTTOM_HEIGHT)
-        left.addWidget(self.bottom)
+        root.addWidget(self.bottom)
         self.tiles_slot = self.blooms_card.layout()
         self.side = side
         self._fit_side(SIDE_WIDTH)
@@ -1736,16 +1824,154 @@ class LiveStage(QWidget):
     def set_blooms_wide(self, wide: bool) -> None:
         """Two bloom columns (both canvases) need more room than one; Sound takes what's left."""
         self._blooms_wide = wide
-        self.bottom_row.setStretch(0, 4 if wide else 3)
+        self._apply_shares()
         self._set_least()
+
+    def _named_cards(self) -> dict[str, QWidget]:
+        return dict(zip(_CARD_NAMES, (self.blooms_card, self.side.sound_card, self.side.where_card)))
+
+    def _custom_fits(self) -> bool:
+        """Your dragged shares, at this window's width, leave every card at least its drag_least (a smaller window
+        than the one you dragged in goes back to the default shares until there's room again)."""
+        if not self._custom or self.bottom.width() <= 0:
+            return bool(self._custom)
+        cards = [c for c in self._named_cards().values() if self.bottom_row.indexOf(c) >= 0 and c.isVisible()]
+        names = {c: n for n, c in self._named_cards().items()}
+        room = self.bottom.width() - self.bottom_row.spacing() * max(0, len(cards) - 1)
+        total = sum(self._custom.get(names[c], 0) for c in cards) or 1
+        return all(self._custom.get(names[c], 0) / total * room >= self.drag_least(c) - 2 for c in cards)
+
+    def _share(self, card: QWidget) -> int:
+        """The card's stretch in the row: your dragged share when there is one, else the default."""
+        name = next(n for n, c in self._named_cards().items() if c is card)
+        if self._custom.get(name) and getattr(self, "_use_custom", True):
+            return max(1, round(self._custom[name] * 1000))
+        default = self.shares[card]
+        if card is self.blooms_card:
+            default = 4 if self._blooms_wide else 3
+        return default * (1000 // 13)  # (the same scale as a dragged share, so the two never mix oddly)
+
+    def _apply_shares(self) -> None:
+        self._use_custom = self._custom_fits() if not getattr(self._row_drag_or_none(), "_drag", None) else True
+        row = self.bottom_row
+        for i in range(row.count()):
+            card = row.itemAt(i).widget()
+            if card in self.shares:
+                row.setStretch(i, self._share(card))
+
+    DRAG_BARS = 140  # Sound's level bars at least this long after a drag
+
+    def drag_least(self, card: QWidget) -> int:
+        """How narrow a drag may make a card: its least plus room to read it at ease. Sound keeps bars of
+        DRAG_BARS px, Blooms its names and the Horizontal tag on one line, Destinations its Details word."""
+        least = card.minimumWidth()
+        if card is self.side.sound_card:
+            from sprigcast.app.sound_card import METER_LEAST
+
+            return least + max(0, self.DRAG_BARS - METER_LEAST)
+        if card is self.blooms_card:
+            from sprigcast.app.live_panel import BloomTile
+
+            tiles = card.findChildren(BloomTile)
+            names = max((t.comfortable_width() for t in tiles), default=0)
+            return max(least, min(360, names + 90 + 44))  # (+ the tag "Horizontal", + the card's edges and scroll bar)
+        if card is self.side.where_card:
+            details = self.side.details
+            words = details.fontMetrics().horizontalAdvance(self._details_fit_words())
+            return least + max(0, words + 44 - (theme.EDIT_TILE + 4))
+        return least
+
+    def _details_fit_words(self) -> str:
+        fit = getattr(self.side, "_details_fit", None)
+        return fit.words if fit is not None else tt("Details")
+
+    def set_card_widths(self, widths: list[int]) -> None:
+        """While dragging: the visible cards' widths in px, each already at or over its least."""
+        cards = [c for c in self._row_drag._cards()]
+        total = sum(widths) or 1
+        names = {c: n for n, c in self._named_cards().items()}
+        for card, width in zip(cards, widths):
+            self._custom[names[card]] = width / total
+        self._apply_shares()
+
+    def _row_drag_or_none(self):
+        return getattr(self, "_row_drag", None)
+
+    def keep_card_widths(self) -> None:
+        from PySide6.QtCore import QSettings
+
+        try:
+            QSettings().setValue(WIDTHS_KEY, ",".join(f"{n}={v:.4f}" for n, v in self._custom.items()))
+        except Exception:  # noqa: BLE001  (a share is a comfort: never a reason to fail)
+            pass
+
+    def reset_card_widths(self) -> None:
+        from PySide6.QtCore import QSettings
+
+        self._custom = {}
+        try:
+            QSettings().remove(WIDTHS_KEY)
+        except Exception:  # noqa: BLE001
+            pass
+        self._apply_shares()
+
+    @staticmethod
+    def _read_widths() -> dict[str, float]:
+        from PySide6.QtCore import QSettings
+
+        try:
+            raw = str(QSettings().value(WIDTHS_KEY, "") or "")
+            out = {}
+            for part in raw.split(","):
+                name, _, value = part.partition("=")
+                if name in _CARD_NAMES and 0.05 < float(value) < 0.95:
+                    out[name] = float(value)
+            return out
+        except (ValueError, Exception):  # noqa: BLE001
+            return {}
+
+    def _bottom_height(self) -> int:
+        """The Blooms | Sound | Destinations row: as tall as its cards' own contents (Sound's title, Ducking and each
+        type; Blooms' title and its blooms), between 220 and BOTTOM_HEIGHT. A bigger window gives the room past
+        that to the canvases, so the row keeps the same look at every size rather than a blank band under its
+        lines (user 2026-12-04: "for larger it increases and keep the same look"); a smaller one never cuts or
+        scrolls a line that would fit (1440 x 900: a third of the height was a few pixels short and Voice's speaker
+        was cut; Mac pictures, 2026-12-04). A half-screen window keeps its third: Destinations is under Chat there."""
+        need = 0
+        for card, content in ((self.side.sound_card, self.side.sound), (self.blooms_card, None)):
+            margins = card.layout().contentsMargins()
+            inside = content.sizeHint().height() if content is not None else \
+                card.layout().sizeHint().height() - margins.top() - margins.bottom()
+            need = max(need, inside + margins.top() + margins.bottom() + 4)  # (+ its 1 px border, twice, and air)
+        if self.narrow:  # (a 1024 screen: Blooms' list asks for less than its four wrapped rows, so it keeps 37%)
+            need = max(need, int(self.height() * 0.37))
+        return max(220, min(BOTTOM_HEIGHT, need))
 
     def _set_least(self) -> None:
         """Each bottom card's least width, for the layout in use."""
         if self.narrow:
             least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide else "blooms"],
-                     self.side.sound_card: NARROW_LEAST["sound"], self.side.where_card: 200}
+                     # what its lines need whole (dot, name, a readable bar, the speaker) plus edges and a scroll
+                     # bar: Mac's wider fonts pushed the speakers and the gear off the card at 180 (Mac, 2026-12-04)
+                     self.side.sound_card: max(NARROW_LEAST["sound"], self.side.sound.minimumSizeHint().width()
+                                               + 2 * 14 + 14),
+                     # its title and three buttons whole: at 200 they were cut on a 1024 screen (real PC pictures)
+                     self.side.where_card: max(200, self.side.where_card.layout().sizeHint().width())}
         else:  # two lists side by side need a little more
-            least = {**self.least, self.blooms_card: 360 if self._blooms_wide else 200}
+            least = {**self.least, self.blooms_card: 240}  # one list for both canvases now (V1): its names set the rest
+        # The blooms' own names and hotkey chips, whole: the card was squeezed until Ctrl+Shift+A crowded the names
+        # on a 1440 px MacBook while Sound beside it had room to spare (user, 2026-12-03)
+        from sprigcast.app.live_panel import BloomTile
+
+        tiles = self.blooms_card.findChildren(BloomTile)
+        if tiles and not self.narrow:  # (a 1024 screen has no room to spare: its tiles wrap their names)
+            column = min(300, max(t.comfortable_width() for t in tiles))
+            least[self.blooms_card] = max(least[self.blooms_card], column + 44)  # (V1: one list for both canvases)
+        # Blooms and Destinations no wider than what they show needs, with some air: the row's spare width goes
+        # to Sound, which carries the most (user 2026-12-04: "set a min and max for destinations and blooms...
+        # sound is the only one that should be wider").
+        for card, air in ((self.blooms_card, 90), (self.side.where_card, 70)):
+            card.setMaximumWidth(max(self.drag_least(card), least.get(card, 0)) + air)
         for card, width in least.items():
             # Never under what its contents need: with Linux's wider fonts the Transitions card's Fade box and
             # Duration ran past its edge at a fixed 190 (Ubuntu test PC, build 23, row 96).
@@ -1764,16 +1990,8 @@ class LiveStage(QWidget):
             return
         self.small = small
         self.side.tools_group.set_bare(small)
-        # A half-screen window has no room for three cards beside Chat: Destinations goes under Chat there.
-        where = self.side.where_card
-        if small:
-            self.bottom_row.removeWidget(where)
-            self.side.root_box.addWidget(where)
-        else:
-            self.side.root_box.removeWidget(where)
-            where.setMinimumHeight(0)
-            where.setMaximumHeight(16777215)
-            self.bottom_row.addWidget(where, self.shares[where])
+        # (The three cards have the whole width under the stage and Chat now: Destinations stays in the row, where it
+        # used to go under Chat in a half-screen window.)
         self._measure_again()
 
     def _measure_again(self) -> None:
@@ -1795,25 +2013,43 @@ class LiveStage(QWidget):
         self.side.bar_row.setSpacing(6 if narrow else 12)
         for group in (self.side.view_group, self.side.tools_group):
             group.set_tight(narrow)
-        # Destinations' title and its three buttons in the narrower card: a little less edge.
+        # The three cards under the canvas a little tighter on a small screen, so four blooms, four sounds and
+        # three places show whole without scroll bars (user's 1024 picture, 2026-12-04).
         edge = 14 if narrow else 18
-        self.side.where_card.layout().setContentsMargins(edge, 16, edge, 18)
+        for card in (self.blooms_card, self.side.sound_card, self.side.where_card):
+            card.layout().setContentsMargins(edge, 12 if narrow else 16, edge, 12 if narrow else 18)
+            card.layout().setSpacing(8 if narrow else 14)
+        self.side.sound.set_tight(narrow)
         self.side.where_top.setSpacing(4 if narrow else -1)
+        self.on_narrow(narrow)
         self._fit_side(side)
         self._set_least()
 
     def _fit_side(self, side: int) -> None:
         """Chat's column at `side`. Destinations sits under the stage now and never goes under what its title and
-        three buttons need (_set_least): in French "+ Ajouter" covered the title's s once (Dew's row 106)."""
-        self.side.setFixedWidth(side)
+        three buttons need (_set_least): in French "+ Ajouter" covered the title's s once (Dew's row 106).
+        Never under what the Chat card's tabs, ↗ and × need: at 232 "Chat" and "Activity" were cut."""
+        cards = [self.side.panel_slot.itemAt(i).widget() for i in range(self.side.panel_slot.count())]
+        cards = [c for c in cards if c is not None and hasattr(c, "set_tight")]
+        for card in cards:
+            card.set_tight(self.narrow)
+            card.layout().activate()
+        need = max((c.minimumSizeHint().width() for c in cards), default=0)
+        self.side.setFixedWidth(max(side, need))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self.set_narrow(self.width() < NARROW_UNDER)
         self.set_small(self.width() < SMALL_UNDER)
+        self._fit_side(NARROW_SIDE if self.narrow else SIDE_WIDTH)  # tabs may have come or gone since
+        if self.narrow:
+            # Measured again once the row has settled: Destinations' least was taken while its Details button still
+            # had its word, and kept (271 for 228) after it turned into an icon, so the card ran past its right
+            # edge and cut its + and toggles on a 1024 screen (Mac pictures, user 2026-12-04: "so it does not
+            # wrap, warp or clip").
+            QTimer.singleShot(0, self, self._set_least)
         if self.minimumSizeHint().width() > self.width():  # perhaps an old measure (see _measure_again)
             self._measure_again()
-        # About a third of the screen, so a small laptop screen still has a canvas worth looking at.
-        self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, int(self.height() * 0.32))))
-        if self.small:  # under Chat, level with Blooms and Sound
-            self.side.where_card.setFixedHeight(self.bottom.height())
+        self.bottom.setFixedHeight(self._bottom_height())
+        if self._custom:
+            QTimer.singleShot(0, self, self._apply_shares)  # your shares, or the defaults while they'd squeeze a card

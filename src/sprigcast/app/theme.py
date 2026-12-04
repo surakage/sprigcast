@@ -463,6 +463,13 @@ BARE_ICON_STYLE = (
 )
 
 
+def bare_icon_style(tile: int) -> str:
+    """BARE_ICON_STYLE for a fixed tile button of `tile` px plus its 2 px edge: the style's min-width: 0 is applied
+    as the button's least size when the style polishes it, after setFixedSize, so a tight Blooms card squeezed the
+    pencil to 4 px behind the transition chip (1024 screen, 2026-12-04). Pinning the least size here keeps it whole."""
+    return BARE_ICON_STYLE + f"QPushButton {{ min-width: {tile}px; min-height: {tile}px; }}"
+
+
 EDIT_TILE = 26  # an icon-only Edit, the same size as the icon-only Add
 
 
@@ -477,7 +484,7 @@ def edit_icon(button, editing: bool = False) -> None:
     if button.property("edit_tip") is None:  # what Edit does, kept from the first call
         button.setProperty("edit_tip", button.toolTip())
         button.setText("")
-        button.setStyleSheet(BARE_ICON_STYLE)  # (user 2026-12-02: the icon tile alone, no button behind it)
+        button.setStyleSheet(bare_icon_style(EDIT_TILE))  # (user 2026-12-02: the icon tile alone, no button behind it)
         button.setFixedSize(EDIT_TILE + 4, EDIT_TILE + 4)
         button.setIconSize(QSize(EDIT_TILE, EDIT_TILE))
     button.setIcon(icons.tile_icon("pencil", TOOL_TILES["add" if editing else "edit"], EDIT_TILE))
@@ -969,29 +976,31 @@ FONT_ENGINE = "SPRIGCAST_FONT_ENGINE"  # "directwrite" keeps Qt's default font e
 
 
 def use_light_font_engine() -> None:
-    """Windows: draw text with Qt's GDI font engine. Call before the QApplication is made.
+    """Windows: pick Qt's text engine. Call before the QApplication is made.
 
-    Qt's default DirectWrite engine took 16 MB more on first use (memcheck --text: 40 MB against
-    24 MB for the same text). GDI draws the same fonts; emoji come out in one colour instead of
-    full colour, which suits SprigCast's small icons. SPRIGCAST_FONT_ENGINE=directwrite opts out,
-    and a QT_QPA_PLATFORM set by hand always wins.
+    FreeType, as Linux draws: SprigCast's Nunito has no hinting of its own, and Windows' GDI engine drew it thin,
+    soft and spaced out on the user's PC while Linux (FreeType) and the Mac looked clean (user 2026-12-03: "text is
+    still not clear on pc", "windows is drastically worse"). FreeType is as light as GDI; DirectWrite took 16 MB
+    more. SPRIGCAST_FONT_ENGINE=gdi or =directwrite picks another, and a QT_QPA_PLATFORM set by hand always wins.
     """
     if sys.platform != "win32" or os.environ.get("QT_QPA_PLATFORM"):
         return
-    if os.environ.get(FONT_ENGINE, "").strip().lower() == "directwrite":
+    chosen = os.environ.get(FONT_ENGINE, "").strip().lower()
+    if chosen == "directwrite":
         return
-    os.environ["QT_QPA_PLATFORM"] = f"windows:fontengine={font_engine_for(os.environ.get('QT_SCALE_FACTOR', ''))}"
+    engine = chosen if chosen in ("gdi", "freetype") else font_engine_for(os.environ.get("QT_SCALE_FACTOR", ""))
+    os.environ["QT_QPA_PLATFORM"] = f"windows:fontengine={engine}"
 
 
 def font_engine_for(scale: str) -> str:
-    """GDI, except when SprigCast draws itself at a part scale to fit a small screen (QT_SCALE_FACTOR 0.943 on a
-    1366x768 laptop): there Windows' own engines space letters for whole pixels and words came apart ("Default
-    m ic", "bloom s": sim PC, build 22). FreeType spaces them right at any scale, a touch softer."""
+    """FreeType for SprigCast's own font at any scale (see use_light_font_engine; at a part scale such as 0.943 on
+    a 1366x768 laptop Windows' engines also split words: "Default m ic", sim PC build 22). With the system's own
+    font (SPRIGCAST_SYSTEM_FONT, hinted Segoe UI) at a whole scale, GDI as before."""
     try:
         whole = not scale.strip() or float(scale) == 1.0
     except ValueError:
         whole = True
-    return "gdi" if whole else "freetype"
+    return "gdi" if whole and os.environ.get("SPRIGCAST_SYSTEM_FONT") else "freetype"
 
 
 def _set_symbol_fallbacks(app: QApplication) -> None:
@@ -1047,6 +1056,21 @@ def _set_brand_font(app: QApplication) -> None:
     app.setFont(font)
 
 
+# The kinds of widget a system gives its own font: a Mac draws tool buttons (Live | Build), menus, tool tips and
+# list headers in a smaller "small control" size, so they came out tiny on the user's Mac (real Mac pictures,
+# 2026-12-03) while Linux and Windows drew them at the app's size.
+_OWN_FONT_CLASSES = ("QToolButton", "QPushButton", "QComboBox", "QLabel", "QLineEdit", "QAbstractSpinBox", "QMenu",
+                     "QMenuBar", "QHeaderView", "QTabBar", "QListView", "QTreeView", "QCheckBox", "QRadioButton",
+                     "QTipLabel", "QMessageBoxLabel", "QSmallFont", "QMiniFont", "QTextEdit", "QPlainTextEdit")
+
+
+def _same_font_everywhere(app: QApplication) -> None:
+    """Every kind of widget in the app's one font and size, on every system (see _OWN_FONT_CLASSES)."""
+    font = app.font()
+    for name in _OWN_FONT_CLASSES:
+        app.setFont(font, name)
+
+
 def _set_text_size(app: QApplication) -> None:
     """Settings → Appearance → Text size: the app's font, a little smaller or larger. Once, at start."""
     global text_size_in_use
@@ -1059,6 +1083,7 @@ def _set_text_size(app: QApplication) -> None:
         elif font.pixelSize() > 0:
             font.setPixelSize(round(font.pixelSize() * scale))
         app.setFont(font)
+    _same_font_everywhere(app)
 
 
 def _set_spacing() -> None:

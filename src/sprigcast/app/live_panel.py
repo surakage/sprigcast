@@ -6,9 +6,10 @@ In Live mode the editing docks step aside; switching scenes is one click on a bi
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QDrag,
@@ -135,6 +136,7 @@ class BloomTile(QPushButton):
         self.colour = colour
         self.thumb: QImage | None = None
         self.key = ""  # its hotkey (or 1-9 while SprigCast has focus), shown in a little chip on the right
+        self.badge_kind = ""  # "horizontal", "vertical" or "both": the little shape drawn when the word won't fit
         self.badge = ""  # where it is showing (Horizontal, Vertical, Both): a green tag on the right while it shows
         self.on_hover: Callable[[bool], None] | None = None  # pointed at (True) or left (False): its pages open ahead
         self.setCheckable(True)
@@ -246,13 +248,28 @@ class BloomTile(QPushButton):
     def _badge_width(self) -> int:
         if not (self.badge and self.isChecked() and self._roomy()):
             return 0
+        if self._badge_small():
+            return self.SMALL_BADGE + 8
+        return self._full_badge_width()
+
+    SMALL_BADGE = 30  # the tag as a little canvas shape, when its word would push the name onto two lines
+
+    def _full_badge_width(self) -> int:
         heavy = QFont(self._small_font())
         heavy.setWeight(QFont.Weight.ExtraBold)  # measured as it is drawn: "Horizontal" was cut (Dew's V1 check)
         return QFontMetrics(heavy).horizontalAdvance(self.badge) + 16 + 8
 
-    def set_badge(self, badge: str) -> None:
-        if badge != self.badge:
-            self.badge = badge
+    def _badge_small(self) -> bool:
+        """On a small screen the tag shows the canvas's shape, not its word, so the name stays on one line
+        (user 2026-12-04: "so it does not wrap, warp or clip"). The ring still marks it on air."""
+        if not self.badge_kind:
+            return False
+        room = self.width() - self._text_left() - 14 - self._full_badge_width()
+        return QFontMetrics(self.font()).horizontalAdvance(self.text()) > room
+
+    def set_badge(self, badge: str, kind: str = "") -> None:
+        if badge != self.badge or kind != self.badge_kind:
+            self.badge, self.badge_kind = badge, kind
             self.update()
 
     def _tall_height(self, width: float) -> int:
@@ -301,9 +318,24 @@ class BloomTile(QPushButton):
         return small
 
     def set_key(self, key: str) -> None:
+        if sys.platform == "darwin" and key and not key.isdigit():  # a Mac shows its own key signs: ⌘⇧A, not Ctrl+Shift+A
+            from PySide6.QtGui import QKeySequence
+
+            key = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText) or key
         self.key = key
         self.updateGeometry()
         self.update()
+
+    def comfortable_width(self) -> int:
+        """How wide this tile wants to be: its whole name at full size and its hotkey chip beside it. Live keeps the
+        Blooms card at least this wide, so names aren't squeezed behind their keys (user's MacBook, 2026-12-03)."""
+        name = QFontMetrics(self.font()).horizontalAdvance(self.text())
+        key = 0
+        if self.key:
+            small = QFont(self.font())
+            small.setPixelSize(11)
+            key = QFontMetrics(small).horizontalAdvance(self.key) + 14 + 6
+        return 46 + name + key
 
     def _key_width(self) -> int:
         if not self.key or 0 < self.width() < 150 or self._roomy():  # (a roomy row shows it on the left)
@@ -461,10 +493,19 @@ class BloomTile(QPushButton):
             else:  # (user 2026-12-03 gray picks) whichever ink reads best on the gray tag
                 ink = max(("#ffffff", theme.ACCENT_TEXT, theme.TEXT_BRIGHT), key=lambda c: theme.contrast(c, ring))
             p.setPen(QColor(ink))
-            small = QFont(self._small_font())
-            small.setWeight(QFont.Weight.ExtraBold)
-            p.setFont(small)
-            p.drawText(tag, Qt.AlignmentFlag.AlignCenter, self.badge)
+            if self._badge_small():  # the canvas's shape: wide, tall, or both side by side
+                p.setPen(QPen(QColor(ink), 1.6))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                c = tag.center()
+                shapes = {"horizontal": [(-7, -4.5, 14, 9)], "vertical": [(-4.5, -7, 9, 14)],
+                          "both": [(-9, -3.5, 10, 7), (3, -5.5, 6, 11)]}.get(self.badge_kind, [])
+                for x, y, w, h in shapes:
+                    p.drawRoundedRect(QRectF(c.x() + x, c.y() + y, w, h), 2, 2)
+            else:
+                small = QFont(self._small_font())
+                small.setWeight(QFont.Weight.ExtraBold)
+                p.setFont(small)
+                p.drawText(tag, Qt.AlignmentFlag.AlignCenter, self.badge)
         if on_air:
             p.setPen(QPen(QColor(ring), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -651,7 +692,8 @@ class LivePanel(QWidget):
                 if isinstance(button, BloomTile):
                     twins = getattr(self, "_twins", {}).get(scene.id, ())
                     both = any(collection.active_scenes.get(t.canvas) == t.id for t in collection.scenes if t.id in twins)
-                    button.set_badge(tr("Both") if both else tr(canvas.id.capitalize()))
+                    button.set_badge(tr("Both") if both else tr(canvas.id.capitalize()),
+                                     "both" if both else canvas.id)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -711,6 +753,14 @@ class LivePanel(QWidget):
         column.addStretch(1)
         self.rows.addWidget(columns_box)
         self._add_state_rows(collection)
+        QTimer.singleShot(0, self, self._card_follows)  # the Blooms card as wide as its names and keys
+
+    def _card_follows(self) -> None:
+        holder = self.parentWidget()
+        while holder is not None and not hasattr(holder, "_set_least"):
+            holder = holder.parentWidget()
+        if holder is not None:
+            holder._set_least()
 
     def _add_state_rows(self, collection: SceneCollection) -> None:
         """One row per sprig with Live states: a button per state, plus "As built"."""
@@ -798,7 +848,8 @@ class LivePanel(QWidget):
             if len(self.number_order) < 9 and not scene.linked_to:  # a linked twin switches with its partner's key
                 self.number_order.append(scene.id)
                 combo = combo or str(len(self.number_order))
-            button.set_key(combo)
+            # The row shows the name only (user 2026-12-04: "the shortcuts are not necessary there just the
+            # name"): the key still works and is in the tooltip, but no number or hotkey chip is drawn.
             if combo:
                 button.setToolTip(button.toolTip() + tr("\nKey: {combo}", combo=combo))
             button.clicked.connect(lambda _=False, sid=scene.id: self.on_scene(sid))

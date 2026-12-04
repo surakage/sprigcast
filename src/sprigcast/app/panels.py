@@ -44,6 +44,7 @@ TAB_STYLE = (
     f"QPushButton:hover {{ color: {theme.TEXT}; background: {theme.RAISED}; }}"
     f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
 )
+TIGHT_TAB = "QPushButton { padding: 5px 8px; }"
 
 
 @dataclass
@@ -87,11 +88,12 @@ class PanelCard(QFrame):
         self.manager, self.mode = manager, mode
         self.setObjectName("panelCard")
         self.setStyleSheet(f"#panelCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 22px; }}")
-        root = QVBoxLayout(self)
+        root = self.root_box = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 14)
         root.setSpacing(10)
-        top = QHBoxLayout()
+        top = self.top_row = QHBoxLayout()
         top.setSpacing(6)
+        self.tight = False
         # Version 1: the tabs share one dark pill that fills the row, with + at its end (the panels this screen
         # can show, ticked when shown: what the Panels menu had), then ↗ and × as round buttons.
         pill = self.tab_pill = QFrame()
@@ -134,6 +136,20 @@ class PanelCard(QFrame):
         self.current: str | None = None
         self.hide()
 
+    def set_tight(self, tight: bool) -> None:
+        """A narrow column (Live on a 1024 wide screen): less edge and tab padding, so every tab name stays whole."""
+        if tight == self.tight:
+            return
+        self.tight = tight
+        edge = 10 if tight else 14
+        self.root_box.setContentsMargins(edge, 12, edge, 14 if not tight else 10)
+        self.top_row.setSpacing(4 if tight else 6)
+        self.add.setStyleSheet(TAB_STYLE + f"QPushButton {{ padding: 5px {6 if tight else 10}px; font-size: 15px; }}")
+        for button in self.buttons.values():
+            button.setStyleSheet(TAB_STYLE + (TIGHT_TAB if tight else ""))
+            button.setMinimumWidth(0)
+            button.setMinimumWidth(button.sizeHint().width())
+
     def _open_add(self) -> None:
 
         menu = V1Menu("", self)
@@ -158,13 +174,14 @@ class PanelCard(QFrame):
         for panel in panels:
             button = QPushButton(tt(panel.title))
             button.setCheckable(True)
-            button.setStyleSheet(TAB_STYLE)
+            button.setStyleSheet(TAB_STYLE + (TIGHT_TAB if self.tight else ""))
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)  # tabs share the pill
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _=False, k=panel.key: self.manager.select(k, self.mode))
             self.group.addButton(button)
             self.tabs.addWidget(button)
             self.buttons[panel.key] = button
+            button.setMinimumWidth(button.sizeHint().width())  # a tab's name is never cut ("Cha", ":tivi")
             self.stack.addWidget(panel.widget)
             panel.widget.show()
         self.current = None

@@ -432,8 +432,15 @@ class GardenCheckPage(QWidget):
             slack = view.height() - last.geometry().bottom() - 1
             if slack > 0:
                 window.resize(window.width(), window.height() - slack)
+            from sprigcast.app.card import keep_on_screen, screen_room
+
+            # Never past 92% of a short screen's free part, as every pop-up (fit_window): grown to the screen's
+            # whole height it was placed under the menu bar and its bottom ran off a 1024 x 768 Mac (2026-12-04).
+            room = screen_room(window)
+            if room is not None and not room.isEmpty() and window.height() > round(room.height() * 0.92):
+                window.setMinimumHeight(0)
+                window.resize(window.width(), round(room.height() * 0.92))
             window.setMinimumHeight(window.height())  # dragged smaller later, nothing is squashed
-            from sprigcast.app.card import keep_on_screen
 
             keep_on_screen(window)  # a short screen: no taller than it, the view scrolls
 

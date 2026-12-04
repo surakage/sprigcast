@@ -159,10 +159,27 @@ def fit_texts(root: QWidget) -> int:
     return widened
 
 
+def name_icon_buttons(root: QWidget) -> int:
+    """Every icon-only button gets its tooltip as its name for screen readers: Windows' UI Automation heard no
+    name on the menu, search and settings buttons (Dew, V1 build 2 on the PC, 2026-12-04). Returns how many."""
+    from PySide6.QtWidgets import QAbstractButton
+
+    named = 0
+    for button in root.findChildren(QAbstractButton):
+        if button.text().strip() or button.accessibleName():
+            continue
+        tip = button.toolTip().split("\n")[0].strip()
+        if tip and "<" not in tip:
+            button.setAccessibleName(tip)
+            named += 1
+    return named
+
+
 def fit_window(window: QWidget, tallest: float = 0.92) -> None:
     """One rule for every window and pop-up as it shows: words never cut, and never taller or wider than the free
     part of its screen (about 92% of it at most), its body scrolling inside instead of running off the edge."""
     fit_texts(window)
+    name_icon_buttons(window)
     room = screen_room(window)
     if room is not None and not room.isEmpty():
         top = round(room.height() * tallest)
@@ -363,6 +380,7 @@ class CardDialog(QDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         fit_texts(self)  # each box as wide as its words in this PC's fonts, before the card is measured
+        name_icon_buttons(self)
         fit_width(self._scroll)
         super().showEvent(event)
         keep_on_screen(self)

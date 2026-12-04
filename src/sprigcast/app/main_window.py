@@ -1005,8 +1005,15 @@ class MainWindow(QMainWindow):
 
         chip = getattr(getattr(self, "live_panel", None), "transition_chip", None)
         if chip is not None:
-            chip.setText(summary(self.collection.transition))  # (its chevron is the chip's icon, on the right)
-            self.live_panel.chip_words.setText(chip.text())
+            words = summary(self.collection.transition)
+            # On a 1024 screen the chip says just "Fade" (its length in the tooltip): "Fade · 300 ms" left the
+            # Sound card no room for its bars. The chip's own text says the same, or it reads as cut (test_lang).
+            stage = getattr(self, "live_stage", None)
+            short = stage is not None and stage.narrow
+            shown = words.split(" · ")[0] if short else words
+            chip.setText(shown)  # (its chevron is the chip's icon, on the right)
+            self.live_panel.chip_words.setText(shown)
+            chip.setToolTip(words + "\n" + tr("How blooms change on air") if short else tr("How blooms change on air"))
             chip.setFixedWidth(chip.layout().sizeHint().width())
             self._hold_blooms_width()
 
@@ -1017,7 +1024,11 @@ class MainWindow(QMainWindow):
         if tiles is None:
             return
         self.live_panel.layout().activate()
-        tiles.setMinimumWidth(self.live_panel.minimumSizeHint().width())
+        # plus the scroll bar beside the list: without it the tiles ran under the bar and the picked one's
+        # "Horizontal" tag was cut at the right on a 1024 px screen (real PC pictures, 2026-12-03)
+        bar = tiles.verticalScrollBar().sizeHint().width() if tiles.verticalScrollBarPolicy() != \
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff else 0
+        tiles.setMinimumWidth(self.live_panel.minimumSizeHint().width() + bar)
         stage = getattr(self, "live_stage", None)
         if stage is not None:
             stage._set_least()
@@ -2771,6 +2782,11 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(4000, self, self._sync_phones)  # a garden with a Phone Camera: its page server starts
         self.live_side.garden.clicked.connect(lambda: self._open_garden_check())
         self.live_stage = LiveStage(self.live_side)
+        def narrow_live(narrow: bool) -> None:
+            self.live_panel.rows.setSpacing(6 if narrow else 10)  # four blooms whole on a small screen
+            self.live_panel.layout().setSpacing(8 if narrow else 10)
+            QTimer.singleShot(0, self, self._show_transition_chip)
+        self.live_stage.on_narrow = narrow_live
         self.live_tiles = QScrollArea()
         self.live_tiles.setWidgetResizable(True)
         self.live_tiles.setFrameShape(QFrame.Shape.NoFrame)
@@ -9710,6 +9726,9 @@ class MainWindow(QMainWindow):
         self._pace_poll()
         if not getattr(self, "_privacy_set", False):
             self._privacy_set = True
+            from sprigcast.app.card import name_icon_buttons
+
+            QTimer.singleShot(0, self, lambda: name_icon_buttons(self))  # icon buttons heard by screen readers
             from sprigcast.app import privacy
 
             privacy.set_shown_by_capture(privacy.shows_sprigcast(self.collection))

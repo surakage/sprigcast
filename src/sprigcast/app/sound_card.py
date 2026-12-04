@@ -224,6 +224,7 @@ class ClickRow(QWidget):
 
 MUTE_SIZE = 30  # the round speaker at the end of each sound type's line
 NAME_WIDTH = 64  # a type's name before its bar, so the bars line up
+METER_LEAST = 48
 
 
 def _chip(text: str, style: str = CHIP_STYLE, checkable: bool = False) -> QPushButton:
@@ -291,7 +292,7 @@ class SoundCard(QWidget):
 
         # Page 0: the groups.
         overview = QWidget()
-        col = QVBoxLayout(overview)
+        col = self._overview_col = QVBoxLayout(overview)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(10)
         top = QHBoxLayout()
@@ -482,15 +483,17 @@ class SoundCard(QWidget):
         head = QHBoxLayout(head_row)
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(10)
-        dot = QLabel("●")
-        dot.setStyleSheet(f"color: {colour}; background: transparent;")
+        dot = QLabel()
+        dot.setStyleSheet("background: transparent;")
+        dot.colour = colour
+        _set_dot(dot, False)
         name = QLabel(tr(group))
         font = name.font()
         font.setWeight(font.Weight.Bold)
         name.setFont(font)
         sub = Elided("")
         sub.setMinimumWidth(0)
-        sub.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px;")
+        sub.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-size: 12px;")
         for label in (dot, name, sub):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         # Version 1: one line per type, its dot, name, bar and a round speaker to mute it. What its sounds are doing
@@ -510,6 +513,7 @@ class SoundCard(QWidget):
         mute.clicked.connect(mute_all)
         name.setFixedWidth(max(name.sizeHint().width(), NAME_WIDTH))
         meter = ThinMeter()  # green, yellow when loud, pink near clipping (the mockup's bars)
+        meter.setMinimumWidth(METER_LEAST)  # a bar you can read, even on a 1024 screen (it was a dot there)
         sub.hide()  # its words are the line's tooltip (_light_groups)
         head.addWidget(dot)
         head.addWidget(name)
@@ -661,12 +665,17 @@ class SoundCard(QWidget):
             part["head"].setToolTip("\n".join(t for t in (tr("Show the {group} sounds", group=group), tr(text)) if t))
             # (V1 mockup: the name is always the full text ink, heavy; the dot and the bar carry the type's color.
             # Quiet ones were greyed and washed into a Light card: user 2026-12-02.)
-            part["name"].setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")
-            part["dot"].setText("▾" if opened else "●")
+            part["name"].setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700;")
+            _set_dot(part["dot"], opened)
 
     def toggle_group(self, group: str) -> None:
         self.open_groups ^= {group}
         self._apply_visibility()
+
+    def set_tight(self, tight: bool) -> None:
+        """A small screen (Live under 1240 wide): less air between the lines, so four types show whole."""
+        self._overview_col.setSpacing(6 if tight else 10)
+        self.body.setSpacing(4 if tight else 8)
 
     def set_editing(self, on: bool) -> None:
         self.editing = on
@@ -1038,3 +1047,27 @@ class TunePage(QWidget):
             for button in self.goes.values():
                 button.setEnabled(changes["monitor"] != "only")
         self.on_change(self.sound_id, changes)
+
+
+def _set_dot(label: QLabel, opened: bool) -> None:
+    """A group's dot, drawn (10 px, or a ▾ when its sounds are shown), not the "●" letter: Windows took that from
+    a fallback font and drew it about 5 px across, a speck beside the name (real PC pictures, 2026-12-03)."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPainter, QPixmap, QPolygonF
+
+    ratio = label.devicePixelRatioF() or 1.0
+    size = 12
+    pic = QPixmap(round(size * ratio), round(size * ratio))
+    pic.setDevicePixelRatio(ratio)
+    pic.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pic)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(label.colour))
+    if opened:
+        p.drawPolygon(QPolygonF([QPointF(1, 3), QPointF(11, 3), QPointF(6, 10)]))
+    else:
+        p.drawEllipse(QPointF(6, 6), 5, 5)
+    p.end()
+    label.setPixmap(pic)
+    label.setFixedSize(size, size)
