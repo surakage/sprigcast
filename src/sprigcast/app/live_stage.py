@@ -1838,11 +1838,21 @@ class LiveStage(QWidget):
         self.set_narrow(self.width() < NARROW_UNDER)
         self.set_small(self.width() < SMALL_UNDER)
         self._fit_side(NARROW_SIDE if self.narrow else SIDE_WIDTH)  # tabs may have come or gone since
+        if self.narrow:
+            # Measured again once the row has settled: Destinations' least was taken while its Details button still
+            # had its word, and kept (271 for 228) after it turned into an icon, so the card ran past its right
+            # edge and cut its + and toggles on a 1024 screen (Mac pictures, user 2026-12-04: "so it does not
+            # wrap, warp or clip").
+            QTimer.singleShot(0, self, self._set_least)
         if self.minimumSizeHint().width() > self.width():  # perhaps an old measure (see _measure_again)
             self._measure_again()
         # About a third of the screen, so a small laptop screen still has a canvas worth looking at.
         # (A small screen gives the row a little more: its cards were cut to three rows and scrolled at 220.)
         share = 0.37 if self.narrow else 0.32
-        self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, int(self.height() * share))))
+        # Never shorter than Sound's own lines (its title, Ducking and each type), up to BOTTOM_HEIGHT: at 1440 x 900
+        # the third was a few pixels short, so Sound scrolled and cut Voice's speaker (Mac pictures, 2026-12-04).
+        margins = self.side.sound_card.layout().contentsMargins()
+        sound = self.side.sound.sizeHint().height() + margins.top() + margins.bottom() + 4  # (+ its 1 px border, twice, and air)
+        self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, max(sound, int(self.height() * share)))))
         if self.small:  # under Chat, level with Blooms and Sound
             self.side.where_card.setFixedHeight(self.bottom.height())
