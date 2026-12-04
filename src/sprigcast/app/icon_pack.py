@@ -76,6 +76,12 @@ TILE = {
     "slate": ("#c4d2ca", "#7f948a", "#36443d"),
     "rose": ("#ff9ab8", "#e43a72", "#7a1238"),
     "lime": ("#d8f08a", "#8cbf26", "#3d5a08"),  # Chat (the colour sheet's own job for it: bring Chat back)
+    # (user 2026-12-04 "edit, details, add and sound need there own color") Edit's own: pencil yellow, no longer
+    # Cancel's slate
+    "yellow": ("#ffe880", "#d6b10c", "#6b5500"),
+    # (user 2026-12-04) Clip and Screenshot each their own: magenta and cocoa
+    "magenta": ("#f39ad8", "#c2369b", "#5e0f48"),
+    "cocoa": ("#d8a985", "#8f5e3c", "#45291a"),
 }
 
 # (user 2026-12-04 "the icons need a make over ... the actual icons for each leaf") Leaf kinds in the pack's own
@@ -108,7 +114,7 @@ PATHS.update(LEAF_PATHS)
 # Each icon's own tile colour.
 KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", "live": "green", "clip": "violet",
         "shot": "blue", "vcam": "teal", "sound": "orange", "mute": "slate", "mic": "green", "add": "green",
-        "edit": "slate", "bloom": "green", "sprig": "green", "leaf": "green", "garden": "green", "dest": "blue",
+        "edit": "yellow", "bloom": "green", "sprig": "green", "leaf": "green", "garden": "green", "dest": "blue",
         "chat": "violet", "hotkey": "slate", "palette": "violet", "mixer": "orange", "monitor": "blue",
         "plug": "teal", "home": "green", "filters": "violet", "shapes": "blue", "eye": "teal", "fade": "blue",
         "health": "green", "lock": "amber", "folder": "amber", "trash": "slate", "pin": "orange",

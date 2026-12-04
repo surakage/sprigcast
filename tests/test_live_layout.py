@@ -460,7 +460,7 @@ def test_a_half_screen_window_fits_with_nothing_cut_off(app, tmp_path, monkeypat
         w.resize(1440, 860)
         for _ in range(10):
             app.processEvents()
-        assert not stage.small and side.clip.text() == "Clip"
+        assert not stage.small and side.clip.text() == "" and side.clip.accessibleName() == "Clip"
     finally:
         w.close()
 

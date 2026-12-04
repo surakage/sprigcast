@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
@@ -304,13 +305,70 @@ BAR_BUTTON_STYLE = (
     f"QPushButton {{ background: transparent; color: {theme.SEG_TEXT}; border: none; border-radius: 13px;"
     f" padding: 0 18px; font-weight: 700; min-height: {BAR_HEIGHT}px; max-height: {BAR_HEIGHT}px; }}"
     f"QPushButton:hover {{ background: {theme.RAISED}; color: {theme.TEXT}; }}"
-    f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
+    f"QPushButton:checked:hover {{ color: {theme.PICK_TEXT}; }}"
+    + theme.pick_checked("QPushButton")  # (user 2026-12-04) the same silver pick as Live | Build
 )
 # Clip, Screenshot, Virtual Cam and its gear are actions, not a pick-one switch: each gets the button shape.
 BAR_ACTION_STYLE = theme.button_style(
     13, "0 14px", extra=f"min-height: {BAR_HEIGHT - 2}px; max-height: {BAR_HEIGHT - 2}px;")
 
 BAR_TIGHT = "QPushButton { padding: 0 8px; }"  # the narrow layout's pills (BarGroup.set_tight)
+
+# (user 2026-12-04 "use the icons only instead of buttons for clip screenshot, and virtual cam ... make them pop like
+# how we did with the heading rounded buttons") Clip, Screenshot and Virtual Cam: round discs, each in its own
+# job colour with a white icon, raised like the header's; Virtual Cam's gear is Settings orange. While on (clips ready, the
+# camera running) the disc deepens and wears a light ring, so on and off read at a glance.
+TOOL_DISC = BAR_HEIGHT
+# (user 2026-12-04, "Give each its own colour") Clip, Screenshot and Virtual Cam each their own job colour:
+# Clip magenta, Screenshot cocoa, Virtual Cam teal (the colour sheet).
+CLIP_HUE = "#c2369b"
+SHOT_HUE = "#8f5e3c"
+CAPTURE_HUE = "#2aa596"  # Virtual Cam (icon_pack TILE "teal")
+CHAT_HUE = "#8cbf26"  # the colour sheet's Chat job (icon_pack TILE "lime")
+
+
+def tool_disc_style(colour: str, size: int = TOOL_DISC) -> str:
+    on = theme.shade(colour, -0.16)
+    return (theme.color_disc(size, colour, checked=on)
+            + f"QPushButton:checked {{ border: 2px solid {theme.mix(colour, '#ffffff', 0.6)}; }}")
+
+
+def tool_disc(icon_name: str, colour: str, tip: str, word: str = "", checkable: bool = False) -> QPushButton:
+    """An icon-only round tool button; `word` is its name for screen readers (the tooltip says what it does)."""
+    button = QPushButton()
+    button.setIcon(icons.icon(icon_name, "#ffffff", 18))
+    button.setIconSize(QSize(18, 18))
+    button.setStyleSheet(tool_disc_style(colour))
+    button.setFixedSize(TOOL_DISC, TOOL_DISC)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setCheckable(checkable)
+    button.setToolTip(tr(tip))
+    if word:
+        button.setAccessibleName(tt(word))
+        button.setProperty("word", tt(word))
+    return button
+
+
+class ToolBox(QFrame):
+    """Virtual Cam and its gear in one rounded strip, a thin | between them (user 2026-12-04)."""
+
+    def __init__(self, *buttons: QPushButton):
+        super().__init__()
+        self.setObjectName("toolBox")
+        self.setStyleSheet(f"#toolBox {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                           f" border-radius: {TOOL_DISC // 2 + 3}px; }}"
+                           f"#toolSplit {{ background: {theme.MUTED}; border: none; border-radius: 1px; }}")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(6)
+        for i, button in enumerate(buttons):
+            if i:
+                split = QFrame()
+                split.setObjectName("toolSplit")
+                split.setFixedSize(2, TOOL_DISC - 12)
+                row.addWidget(split, 0, Qt.AlignmentFlag.AlignVCenter)
+            row.addWidget(button)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
 
 class BarGroup(QFrame):
@@ -357,7 +415,10 @@ class BarGroup(QFrame):
             button.setIcon(icons.tile_icon(icon_name, tile, TILE_SIZE))
             button.setIconSize(QSize(TILE_SIZE, TILE_SIZE))
         elif checkable and text:  # Both | Horizontal | Vertical: words alone (mockup); the icon only when bare
-            button._shape_icon = icons.icon(icon_name, theme.MUTED, 16)
+            shape = icons.icon(icon_name, theme.SEG_TEXT, 16)
+            shape.addPixmap(icons.icon(icon_name, theme.PICK_TEXT, 16).pixmap(16, 16), QIcon.Mode.Normal,
+                            QIcon.State.On)  # dark on the silver pick
+            button._shape_icon = shape
             button.setIconSize(QSize(16, 16))
         else:
             button.setIcon(icons.icon(icon_name, theme.TEXT_BRIGHT, 18))
@@ -1146,30 +1207,33 @@ class LiveSide(QWidget):
             self.view_buttons[key] = button
         bar.addWidget(self.view_group)
         self.tools_group = BarGroup(track=False)
-        self.clip = self.tools_group.add("Clip", "clip", "", tile=theme.TOOL_TILES["clip"])
+        self.clip = tool_disc("clip", CLIP_HUE, "", "Clip", checkable=True)
         self.clip.clicked.connect(on_clip)
         self._clip_on, self._clip_seconds = False, 30
         self.on_screenshot: Callable[[], None] = lambda: None
-        self.screenshot = self.tools_group.add("Screenshot", "shutter", "Screenshot every canvas, to your Screenshots folder",
-                                                 tile=theme.TOOL_TILES["screenshot"])
+        self.screenshot = tool_disc("shutter", SHOT_HUE, "Screenshot every canvas, to your Screenshots folder",
+                                    "Screenshot")
         self.screenshot.clicked.connect(lambda: self.on_screenshot())
-        self.camera = self.tools_group.add("Virtual Cam", "camera", "", tile=theme.TOOL_TILES["camera"])
+        self.camera = tool_disc("camera", CAPTURE_HUE, "", "Virtual Cam", checkable=True)
         if on_camera is not None:
             self.camera.clicked.connect(on_camera)
-        self.camera_settings = self.tools_group.add("", "gear", "Virtual camera settings: what it shows")
+        self.camera_settings = tool_disc("gear", theme.HEADER_HUES["settings"], "Virtual camera settings: what it shows",
+                                         "Virtual Cam Settings")
         if on_camera_settings is not None:
             self.camera_settings.clicked.connect(on_camera_settings)
-        for w in (self.camera, self.camera_settings):
+        self.camera_box = ToolBox(self.camera, self.camera_settings)
+        for w in (self.clip, self.screenshot, self.camera_box):
+            self.tools_group.row.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
+        for w in (self.camera, self.camera_settings, self.camera_box):
             w.setVisible(on_camera is not None)
         bar.addWidget(self.tools_group)
-        # (user 2026-12-04 "add an option somewhere that if the chat is not there it can be added back") Chat, on
-        # its own lime tile, only while Chat isn't on the Live screen: one press puts it back beside the canvas
+        # (user 2026-12-04 "add an option somewhere that if the chat is not there it can be added back") Chat, a
+        # round lime disc like Clip's (user 2026-12-04 "do the same for the chat as well"), only while Chat isn't on
+        # the Live screen: one press puts it back beside the canvas
         self.on_show_chat: Callable[[], None] = lambda: None
         self.chat_group = BarGroup(track=False)
-        self.show_chat = self.chat_group.add("Chat", "chat", "Show Chat beside the canvas",
-                                             tile=theme.TOOL_TILES["chat"])
-        self.show_chat.setCheckable(False)
-        self.show_chat.setAccessibleName(tr("Show Chat"))
+        self.show_chat = tool_disc("chat", CHAT_HUE, "Show Chat beside the canvas", "Show Chat")
+        self.chat_group.row.addWidget(self.show_chat, 0, Qt.AlignmentFlag.AlignVCenter)
         self.show_chat.clicked.connect(lambda: self.on_show_chat())
         self.chat_group.hide()
         bar.addWidget(self.chat_group)
@@ -1775,6 +1839,42 @@ class StageCard(QFrame):
         self.notice = QLabel("", self)
         self.notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.notice.hide()
+        # (user 2026-12-04 "center it under the horizontal canvas") the bar under the canvases sits centred under
+        # the horizontal canvas, not the whole card: `anchor` gives that canvas's preview (None: centred on the card)
+        self.anchor: Callable[[], QWidget | None] = lambda: None
+        self.bar_row = QHBoxLayout()
+        self.bar_row.setContentsMargins(0, 0, 0, 0)
+        self.bar_row.setSpacing(0)
+        self._lead = QSpacerItem(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.bar_row.addItem(self._lead)
+        self._bar: QWidget | None = None
+        self._lead_at: int | None = None
+
+    def set_bar(self, bar: QWidget) -> None:
+        self._bar = bar
+        self.bar_row.addWidget(bar)
+        self.bar_row.addStretch(1)
+        self.root.addLayout(self.bar_row)
+
+    def center_bar(self) -> None:
+        """Under the horizontal canvas's middle; kept inside the card when the bar is wider than the room."""
+        bar, preview = self._bar, self.anchor()
+        lead = None
+        if bar is not None and preview is not None and preview.isVisible() and hasattr(preview, "canvas_rect"):
+            rect = preview.canvas_rect()
+            middle = preview.mapTo(self, QPoint(round(rect.center().x()), 0)).x()
+            left, _t, right, _b = self.root.getContentsMargins()
+            room = self.width() - left - right
+            width = bar.sizeHint().width()
+            lead = max(0, min(room - width, middle - left - width // 2))
+        if lead == self._lead_at:
+            return
+        self._lead_at = lead
+        if lead is None:  # no horizontal canvas: centred on the card, as before
+            self._lead.changeSize(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        else:
+            self._lead.changeSize(lead, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+        self.bar_row.invalidate()
 
 
 
@@ -1816,6 +1916,7 @@ class StageCard(QFrame):
         super().resizeEvent(event)
         if self.notice.isVisible():
             self._place_notice()
+        QTimer.singleShot(0, self, self.center_bar)  # once the canvases have their new sizes
 
 class LiveStage(QWidget):
     """The whole Live screen. The main window fills `card.holder` and `tiles_slot` when Live starts.
@@ -1848,7 +1949,7 @@ class LiveStage(QWidget):
         top = self.top_row = QHBoxLayout()
         top.setSpacing(GAP)
         self.card = StageCard()
-        self.card.root.addWidget(side.stage_bar, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.card.set_bar(side.stage_bar)
         top.addWidget(self.card, 1)
         top.addWidget(side)  # Chat (and any other Live panels), as tall as the stage
         root.addLayout(top, 1)
