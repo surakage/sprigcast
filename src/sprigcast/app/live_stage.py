@@ -1740,6 +1740,25 @@ class LiveStage(QWidget):
         self.bottom_row.setStretch(0, 4 if wide else 3)
         self._set_least()
 
+    def _bottom_height(self) -> int:
+        """The Blooms | Sound | Destinations row: as tall as its cards' own contents (Sound's title, Ducking and each
+        type; Blooms' title and its blooms), between 220 and BOTTOM_HEIGHT. A bigger window gives the room past
+        that to the canvases, so the row keeps the same look at every size rather than a blank band under its
+        lines (user 2026-12-04: "for larger it increases and keep the same look"); a smaller one never cuts or
+        scrolls a line that would fit (1440 x 900: a third of the height was a few pixels short and Voice's speaker
+        was cut; Mac pictures, 2026-12-04). A half-screen window keeps its third: Destinations is under Chat there."""
+        if self.small:
+            return max(220, min(BOTTOM_HEIGHT, int(self.height() * 0.32)))
+        need = 0
+        for card, content in ((self.side.sound_card, self.side.sound), (self.blooms_card, None)):
+            margins = card.layout().contentsMargins()
+            inside = content.sizeHint().height() if content is not None else \
+                card.layout().sizeHint().height() - margins.top() - margins.bottom()
+            need = max(need, inside + margins.top() + margins.bottom() + 4)  # (+ its 1 px border, twice, and air)
+        if self.narrow:  # (a 1024 screen: Blooms' list asks for less than its four wrapped rows, so it keeps 37%)
+            need = max(need, int(self.height() * 0.37))
+        return max(220, min(BOTTOM_HEIGHT, need))
+
     def _set_least(self) -> None:
         """Each bottom card's least width, for the layout in use."""
         if self.narrow:
@@ -1846,13 +1865,6 @@ class LiveStage(QWidget):
             QTimer.singleShot(0, self, self._set_least)
         if self.minimumSizeHint().width() > self.width():  # perhaps an old measure (see _measure_again)
             self._measure_again()
-        # About a third of the screen, so a small laptop screen still has a canvas worth looking at.
-        # (A small screen gives the row a little more: its cards were cut to three rows and scrolled at 220.)
-        share = 0.37 if self.narrow else 0.32
-        # Never shorter than Sound's own lines (its title, Ducking and each type), up to BOTTOM_HEIGHT: at 1440 x 900
-        # the third was a few pixels short, so Sound scrolled and cut Voice's speaker (Mac pictures, 2026-12-04).
-        margins = self.side.sound_card.layout().contentsMargins()
-        sound = self.side.sound.sizeHint().height() + margins.top() + margins.bottom() + 4  # (+ its 1 px border, twice, and air)
-        self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, max(sound, int(self.height() * share)))))
+        self.bottom.setFixedHeight(self._bottom_height())
         if self.small:  # under Chat, level with Blooms and Sound
             self.side.where_card.setFixedHeight(self.bottom.height())
