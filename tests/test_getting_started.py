@@ -214,7 +214,9 @@ def test_connect_step_signs_in_only_when_asked():
     d.connect_rows["twitch"].connect_button.click()
     assert opened == ["youtube", "twitch"] and d.go.text().startswith("Next")
     assert d.twitch == ("Suraruisuh", "live_key") and d.fetched["youtube"].account == "Suraruisuh"
-    assert d.connect_rows["twitch"].connect_button.isHidden() and not d.connect_rows["twitch"].tick.isHidden()
+    # connected: the red Connect gives way to a green chip with the account, as in Settings
+    assert d.connect_rows["twitch"].connect_button.isHidden() and not d.connect_rows["twitch"].chip.isHidden()
+    assert "Suraruisuh" in d.connect_rows["twitch"].chip.text()
     d.go.click()
     assert d.pages.currentWidget() is d.gear_page and d.step.text() == "3 of 3"
     d.skip.click()

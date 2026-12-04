@@ -450,8 +450,12 @@ class ConnectRow(QFrame):
         self.tick.setPixmap(_tick(20))
         self.tick.setStyleSheet("background: transparent;")
         row.addWidget(self.tick)
+        self.chip = QLabel()  # connected: a green chip with the account, as in Settings
+        row.addWidget(self.chip)
         self.connect_button = QPushButton(tt("Connect"))
-        self.connect_button.setStyleSheet(theme.SMALL_PILL_STYLE)
+        # (user 2026-12-04 "make sure the connect and eye button are color coded properly") as in Settings: the red
+        # Connect means not connected yet, and once connected a green chip with the account takes its place
+        self.connect_button.setStyleSheet(theme.REMOVE_PILL)
         self.connect_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.connect_button.setVisible(can_connect)
         self.can_connect = can_connect
@@ -483,13 +487,14 @@ class ConnectRow(QFrame):
         self.show_key = QPushButton()
         self.show_key.setCheckable(True)
         self.show_key.setFixedSize(BOX_HEIGHT, BOX_HEIGHT)
-        self.show_key.setIcon(QIcon(icons.pixmap("eye", theme.TEXT, 16)))
+        # the colour sheet's Information blue: it shows you something (the key), darker while showing it
+        info = theme.JOB_HUES["info"]
+        self.show_key.setIcon(QIcon(icons.pixmap("eye", "#ffffff", 16)))
         self.show_key.setToolTip(tr("Show the key"))
         self.show_key.setAccessibleName(tr("Show the key"))
         self.show_key.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.show_key.setStyleSheet(theme.button_style(BOX_HEIGHT // 2, "0px"))
-        self.show_key.toggled.connect(lambda on: self.key_box.setEchoMode(
-            QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password))
+        self.show_key.setStyleSheet(theme.color_disc(BOX_HEIGHT, info, "QPushButton", checked=theme.shade(info, -0.25)))
+        self.show_key.toggled.connect(self._reveal)
         line.addWidget(self.show_key)
         form.addLayout(line)
         where = service.help
@@ -503,17 +508,29 @@ class ConnectRow(QFrame):
         self.key_box.textChanged.connect(lambda _t: self._show_state())
         self.show_account("")
 
+    def _reveal(self, on: bool) -> None:
+        self.key_box.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
+        word = tr("Hide the key") if on else tr("Show the key")
+        self.show_key.setToolTip(word)
+        self.show_key.setAccessibleName(word)
+        self.show_key.setIcon(QIcon(icons.pixmap("eye-off" if on else "eye", "#ffffff", 16)))
+
     def show_account(self, account: str) -> None:
+        from sprigcast.app.stream_dialog import CONNECTED_CHIP
+
         self.account = account
         self.connect_button.setVisible(self.can_connect and not account)
         self.fields.setVisible(not account)
+        self.chip.setText(f"✓  {account}")
+        self.chip.setStyleSheet(CONNECTED_CHIP)
+        self.chip.setVisible(bool(account))
         self._show_state()
 
     def _show_state(self) -> None:
-        done = bool(self.account) or bool(self.key_box.text().strip())
-        self.tick.setVisible(done)
+        self.tick.setVisible(not self.account and bool(self.key_box.text().strip()))
+        self.state.setVisible(not self.account)
         if self.account:
-            text = tr("Connected as {account}", account=self.account)
+            text = ""
         elif self.key_box.text().strip():
             text = tr("Key added")
         elif self.can_connect:
