@@ -71,7 +71,7 @@ def test_playing_puts_it_there_and_has_the_engines_draw_the_trip(move_added):
     api = NativeApi(Host(col))
     assert "move.play" in api.all_actions()
     out = api.run("move.play", {"source": "Cam", "in": "Chatting"})
-    assert out == {"moving": ["Cam in Chatting", "Cam in Chatting"]}  # both shapes of the bloom
+    assert out == {"moving": ["Cam in Chatting", "Cam in Chatting"], "at": "moved"}  # both shapes of the bloom
     scene = next(s for s in col.scenes if s.id == "chat-h")
     item = next(i for i in scene.items if i.source == "cam")
     assert (item.x, item.scale) == (20.0, 2.0)
@@ -347,3 +347,44 @@ def test_obs_move_triggers_swaps_and_value_moves_come_over():
     values = [f for s in garden.sources for f in s.filters if f.kind == "move_value"]
     assert len(values) == 1 and values[0].settings["setting"] == "size" and values[0].settings["to"] == 72.0
     assert any("Move value" in n for n in notes)
+
+
+def test_one_key_moves_a_sprig_there_and_back_and_flips_its_camera(move_added):
+    """The facecam box goes from left to right and back on one Stream Deck key, the camera inside facing the
+    other way while it's there, and the name next to it left as it is (user 2026-12-04)."""
+    col = _collection()
+    for sid in ("frame-h", "frame-v"):
+        col.source(sid).filters.append(Filter(id=f"m-{sid}", kind="move", name="Swap side",
+                                              settings={"x": 100.0, "seconds": 0.05, "flip": True,
+                                                        "flip_leaf": "Cam"}))
+    api = NativeApi(Host(col))
+    heard = []
+    api.plugin_event = lambda name, data: heard.append((name, data))
+    assert "move.toggle" in api.all_actions()
+    sprig_cam = _item(col, "p-frame", "cam")
+    out = api.run("move.toggle", {"sprig": "Frame"})
+    assert out["at"] == "moved" and len(out["moving"]) == 2  # both shapes, in step
+    assert _item(col, "chat-h", "frame-h").x == 100.0 and _item(col, "chat-v", "frame-v").x == 100.0
+    hang = next(f for f in sprig_cam.effects if f.kind == "hang")
+    assert hang.enabled and hang.settings["how"] == "sideways"
+    assert not any(f.kind == "hang" for f in _item(col, "chat-h", "cam").effects)  # only the Leaf in the sprig
+    assert heard[-1][0] == "move.changed" and heard[-1][1]["at"] == "moved" and heard[-1][1]["sprig"] == "Frame"
+    out = api.run("move.toggle", {"sprig": "Frame"})
+    assert out["at"] == "home" and _item(col, "chat-h", "frame-h").x == 0.0
+    assert not hang.enabled and heard[-1][1]["at"] == "home"
+    assert api.run("move.play", {"sprig": "Frame", "in": "Chatting"})["at"] == "moved"
+
+
+def test_a_move_toggle_key_is_offered(move_added):
+    from sprigcast import plugin_hooks
+
+    col = _collection()
+    col.source("alert").filters.append(Filter(id="f-move", kind="move", name="Move", settings={}))
+    keys = dict(plugin_hooks.hotkey_actions(col))
+    hid = next(k for k, v in keys.items() if v == "Move there or back Alert in Chatting")
+    api = NativeApi(Host(col))
+    said = []
+    assert plugin_hooks.run_hotkey(api, hid, said.append) and said == []
+    assert _item(col, "chat-h", "alert").effects[0].settings["home"] is not None  # moved there
+    assert plugin_hooks.run_hotkey(api, hid, said.append)
+    assert _item(col, "chat-h", "alert").effects[0].settings["home"] is None  # and back

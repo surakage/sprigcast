@@ -1268,6 +1268,7 @@ Fields that name exactly one thing by its id, never by a name:
 | `items.changed` | item | `bloom`, `sprig`, `shape`, `items` | Something was added to or taken out of a bloom or sprig. |
 | `media.changed` | media | `media`, `id`, `file`, `loop`, `state`, `position`, `duration` | A video or sound file played, paused, stopped or ended. |
 | `meters` | meters | `levels` | Sound levels, about 15 a second; only when asked for by name. |
+| `move.changed` | plugin | `source`, `in`, `at`, `sprig` | Something's Move played: it's away (moved) or home. (Move plugin) |
 | `nowplaying.changed` | plugin | `playing`, `title`, `artist`, `album`, `app`, `length`, `position` | The song changed, paused or jumped while the card is on screen. (Now playing plugin) |
 | `optimize.finished` | output | `applied`, `changes`, `restart` | Optimize for this PC closed: applied says if anything was, changes names each change, restart says the canvas waits for the next start. |
 | `path.changed` | path | `path` | Another path is in use. |
