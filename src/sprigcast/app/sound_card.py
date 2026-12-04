@@ -292,7 +292,7 @@ class SoundCard(QWidget):
 
         # Page 0: the groups.
         overview = QWidget()
-        col = QVBoxLayout(overview)
+        col = self._overview_col = QVBoxLayout(overview)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(10)
         top = QHBoxLayout()
@@ -671,6 +671,11 @@ class SoundCard(QWidget):
     def toggle_group(self, group: str) -> None:
         self.open_groups ^= {group}
         self._apply_visibility()
+
+    def set_tight(self, tight: bool) -> None:
+        """A small screen (Live under 1240 wide): less air between the lines, so four types show whole."""
+        self._overview_col.setSpacing(6 if tight else 10)
+        self.body.setSpacing(4 if tight else 8)
 
     def set_editing(self, on: bool) -> None:
         self.editing = on

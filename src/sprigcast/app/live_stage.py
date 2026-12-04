@@ -1744,7 +1744,10 @@ class LiveStage(QWidget):
         """Each bottom card's least width, for the layout in use."""
         if self.narrow:
             least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide else "blooms"],
-                     self.side.sound_card: NARROW_LEAST["sound"],
+                     # what its lines need whole (dot, name, a readable bar, the speaker) plus edges and a scroll
+                     # bar: Mac's wider fonts pushed the speakers and the gear off the card at 180 (Mac, 2026-12-04)
+                     self.side.sound_card: max(NARROW_LEAST["sound"], self.side.sound.minimumSizeHint().width()
+                                               + 2 * 14 + 14),
                      # its title and three buttons whole: at 200 they were cut on a 1024 screen (real PC pictures)
                      self.side.where_card: max(200, self.side.where_card.layout().sizeHint().width())}
         else:  # two lists side by side need a little more
@@ -1806,9 +1809,13 @@ class LiveStage(QWidget):
         self.side.bar_row.setSpacing(6 if narrow else 12)
         for group in (self.side.view_group, self.side.tools_group):
             group.set_tight(narrow)
-        # Destinations' title and its three buttons in the narrower card: a little less edge.
+        # The three cards under the canvas a little tighter on a small screen, so four blooms, four sounds and
+        # three places show whole without scroll bars (user's 1024 picture, 2026-12-04).
         edge = 14 if narrow else 18
-        self.side.where_card.layout().setContentsMargins(edge, 16, edge, 18)
+        for card in (self.blooms_card, self.side.sound_card, self.side.where_card):
+            card.layout().setContentsMargins(edge, 12 if narrow else 16, edge, 12 if narrow else 18)
+            card.layout().setSpacing(8 if narrow else 14)
+        self.side.sound.set_tight(narrow)
         self.side.where_top.setSpacing(4 if narrow else -1)
         self.on_narrow(narrow)
         self._fit_side(side)
@@ -1834,6 +1841,8 @@ class LiveStage(QWidget):
         if self.minimumSizeHint().width() > self.width():  # perhaps an old measure (see _measure_again)
             self._measure_again()
         # About a third of the screen, so a small laptop screen still has a canvas worth looking at.
-        self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, int(self.height() * 0.32))))
+        # (A small screen gives the row a little more: its cards were cut to three rows and scrolled at 220.)
+        share = 0.37 if self.narrow else 0.32
+        self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, int(self.height() * share))))
         if self.small:  # under Chat, level with Blooms and Sound
             self.side.where_card.setFixedHeight(self.bottom.height())

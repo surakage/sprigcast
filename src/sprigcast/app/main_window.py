@@ -2782,7 +2782,11 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(4000, self, self._sync_phones)  # a garden with a Phone Camera: its page server starts
         self.live_side.garden.clicked.connect(lambda: self._open_garden_check())
         self.live_stage = LiveStage(self.live_side)
-        self.live_stage.on_narrow = lambda _narrow: QTimer.singleShot(0, self, self._show_transition_chip)
+        def narrow_live(narrow: bool) -> None:
+            self.live_panel.rows.setSpacing(6 if narrow else 10)  # four blooms whole on a small screen
+            self.live_panel.layout().setSpacing(8 if narrow else 10)
+            QTimer.singleShot(0, self, self._show_transition_chip)
+        self.live_stage.on_narrow = narrow_live
         self.live_tiles = QScrollArea()
         self.live_tiles.setWidgetResizable(True)
         self.live_tiles.setFrameShape(QFrame.Shape.NoFrame)
