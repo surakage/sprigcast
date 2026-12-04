@@ -811,7 +811,7 @@ def test_quality_tab_quick_picks_places_and_delay(app):
     f.quick.buttons["lighter"].click()  # Faster
     assert f.quality.currentData() == "lighter" and f.values().preset == "p3"
     texts = [q.places_grid.itemAt(i).widget().text() for i in range(q.places_grid.count())]
-    assert "Twitch" in texts and "YouTube" in texts and "Kick" not in texts and "6,000 kbps" in texts
+    assert "Twitch" in texts and "YouTube" in texts and "Kick" not in texts and "6000 kbps" in texts
     assert "Vertical 1080×1920" in texts and "On" in texts and "Off" in texts
     assert "10.8 Mbps" in q.upload.text()  # 6000 + 4500 + 2 × 160 audio
     q.audio_quick.buttons[192].click()

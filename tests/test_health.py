@@ -37,12 +37,12 @@ def test_notice_says_when_a_place_reconnects_or_its_bitrate_is_lowered():
     pilot.update(0.0, 2.0)
     pilot.update(1.0, 2.0)  # behind two readings in a row: a step down
     lowered = _streamer("YouTube", autopilot=pilot)
-    assert notice([("horizontal", lowered)]) == ("warning", f"Bitrate lowered to {pilot.current_kbps:,} kbps: YouTube")
+    assert notice([("horizontal", lowered)]) == ("warning", f"Bitrate lowered to {pilot.current_kbps} kbps: YouTube")
     dropped = _streamer("Twitch", connected=False, reconnects=2, status="reconnecting (try 2)")
     level, text = notice([("horizontal", dropped), ("horizontal", lowered)])
     assert level == "bad" and text.startswith("Reconnecting to Twitch… try 2  ·  Bitrate lowered to")
     shared = [("horizontal", _streamer(f"{name} (horizontal)", autopilot=pilot)) for name in ("Twitch", "Kick", "YouTube")]
-    assert notice(shared) == ("warning", f"Bitrate lowered to {pilot.current_kbps:,} kbps: Twitch, Kick and YouTube"
+    assert notice(shared) == ("warning", f"Bitrate lowered to {pilot.current_kbps} kbps: Twitch, Kick and YouTube"
                                          " (horizontal)")  # one phrase for a shared encoder, the canvas said once
     first = _streamer("Kick", connected=False, status="connecting")  # going live, not a reconnect
     assert notice([("vertical", first)]) == ("", "")

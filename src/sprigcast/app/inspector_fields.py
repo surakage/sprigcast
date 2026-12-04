@@ -77,7 +77,11 @@ class NumberField(QFrame):
         self.box.setRange(low, high)
         self.box.setMinimumWidth(30)  # the range's longest number made every pill wide enough for "-20000"
         self.box.setDecimals(decimals)
-        self.box.setGroupSeparatorShown(True)  # 1,690 as the mockup
+        # (user 2026-12-04) one plain number, 1920 not "1,920"; and the number only counts when you're done
+        # typing (Enter, Tab or clicking away; arrows and the wheel still step at once), so "1920" doesn't size the
+        # leaf to 1, 19 and 192 on the way and the box isn't refilled under the cursor while you type.
+        self.box.setGroupSeparatorShown(False)
+        self.box.setKeyboardTracking(False)
         self.box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         if suffix:
             self.box.setSuffix(suffix)

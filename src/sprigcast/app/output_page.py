@@ -594,7 +594,7 @@ def place_rows(outputs, canvases) -> list[tuple[str, str, str, str, bool]]:
         if o.service == "twitch" and o.enhanced:
             rows.append((name, "Enhanced (Twitch picks)", "Auto", "Auto", False))
             continue
-        rows.append((name, f"{o.canvas.capitalize()} {w}×{h}", f"{fps} fps", f"{o.bitrate_kbps:,} kbps",
+        rows.append((name, f"{o.canvas.capitalize()} {w}×{h}", f"{fps} fps", f"{o.bitrate_kbps} kbps",
                      bool(o.auto_bitrate)))
     return rows
 

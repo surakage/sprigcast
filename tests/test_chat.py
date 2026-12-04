@@ -708,3 +708,29 @@ def twitch_auth_mod():
     from sprigcast.output import twitch_auth
 
     return twitch_auth
+
+
+def test_a_short_chat_card_lets_the_sloth_step_aside(qapp_or_none=None):
+    """Dew, V1 build 5: at 1024 wide and 125% "Chat shows up here" sat on the sloth and Paste a Link was cut."""
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from sprigcast.app import chat_panel
+
+    panel = chat_panel.ChatPanel()
+    panel.resize(300, 600)
+    panel.show()
+    panel.pages.setCurrentWidget(panel.empty)
+    page = panel.empty
+    page.setFixedSize(300, 420)
+    QApplication.processEvents()
+    assert not page.sloth.isHidden()  # room for it all
+    page.setFixedSize(220, 200)
+    QApplication.processEvents()
+    assert page.sloth.isHidden()
+    for button in page.row._shown():  # both buttons whole and inside the page
+        bottom = button.mapTo(page, button.rect().bottomLeft()).y()
+        assert bottom <= page.height() and button.width() >= button.sizeHint().width()
+    page.setFixedSize(300, 420)
+    QApplication.processEvents()
+    assert not page.sloth.isHidden()  # and back

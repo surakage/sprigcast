@@ -231,7 +231,7 @@ def notice(streamers) -> tuple[str, str]:
     if back and not level:
         return "good", f"Back live: {_names(back)}"
     for kbps, names in lowered.items():
-        parts.append(f"Bitrate lowered to {kbps:,} kbps: {_names(names)}")
+        parts.append(f"Bitrate lowered to {kbps} kbps: {_names(names)}")
     return level, "  ·  ".join(parts)
 
 

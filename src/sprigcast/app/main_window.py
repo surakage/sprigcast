@@ -7379,6 +7379,8 @@ class MainWindow(QMainWindow):
         values = {"x": x, "y": y, "w": w, "h": h, "rotation": item.rotation}
         self._spin_shown = self._spin_key(item)
         for key, box in self.spin.items():
+            if box.hasFocus() and round(box.value(), box.decimals()) == round(float(values[key]), box.decimals()):
+                continue  # the box you're typing in already says it: refilling it would move the cursor
             box.blockSignals(True)
             box.setValue(float(values[key]))
             box.blockSignals(False)
