@@ -66,6 +66,10 @@ from sprigcast.app.open_folder import open_folder
 from sprigcast.app.labels import literal
 from sprigcast.app import card as popups
 from sprigcast.app import custom_docks, doctor, icons, safe_zones, theme
+# Imported with the window, not at the first engine second: the first start after an install froze the window for
+# 4.1-4.3 s on that import line, its thread idle (2-4% of a core) while it waited (PC, build 40 and V1 build 4,
+# 2026-12-04). Loading it here does any such wait before the window is up.
+from sprigcast.app.health_word import HealthJudge, Second
 from sprigcast.app.camera_dialog import CameraDialog
 from sprigcast.app.destinations import live_line
 from sprigcast.app.ducking_dialog import DuckingDialog, is_voice
@@ -9282,7 +9286,6 @@ class MainWindow(QMainWindow):
         health = getattr(self, "_health", None)
         if health is not None:
             health.render(event)
-        from sprigcast.app.health_word import HealthJudge, Second
         from sprigcast.core.scene import drawing_fps
 
         target = drawing_fps(self.collection.canvases)
