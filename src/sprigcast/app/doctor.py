@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, pop_look, theme
-from sprigcast.app.card import CardWindow
+from sprigcast.app.card import CardWindow, keep_on_screen, screen_room
 from sprigcast.app.destinations import problem
 from sprigcast.core.scene import SceneCollection
 from sprigcast.output.stream import SERVICES
@@ -662,8 +662,17 @@ class DoctorDialog(CardWindow):
         holder = self.scroll.widget()
         holder.adjustSize()
         wanted = min(520, holder.layout().totalHeightForWidth(max(500, self.scroll.viewport().width())))
+        # Never past the free part of a small screen (92% of it, as fit_window): the findings came in after the
+        # window was fitted, and its 520 px list made it 774 tall on a 768 screen, its bottom and Close off the edge
+        # (Mac pictures at a 1024 x 768 size, 2026-12-04). The rest of the list scrolls inside.
+        room = screen_room(self)
+        if room is not None and not room.isEmpty():
+            around = max(0, self.height() - (self.scroll.height() if self.scroll.isVisible() else 0))
+            wanted = min(wanted, round(room.height() * 0.92) - around)
         self.scroll.setMinimumHeight(max(80, wanted))
         self.adjustSize()
+        keep_on_screen(self)
+        QTimer.singleShot(0, self, lambda: keep_on_screen(self))  # and once its new height has reached the screen
 
     def _clear_rows(self) -> None:
         while self.rows.count():

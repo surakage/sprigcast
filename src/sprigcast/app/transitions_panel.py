@@ -1599,6 +1599,12 @@ class PopUp(QDialog):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._place_grip()
+        if self.isVisible():
+            # A pop-up that grows once shown (Garden check's tiles fill in) is kept wholly on its screen: it grew
+            # from where it was centred and its bottom ran past a small screen's edge (Mac, 1024 wide, 2026-12-04).
+            from sprigcast.app.card import keep_on_screen
+
+            QTimer.singleShot(0, self, lambda: keep_on_screen(self))
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
