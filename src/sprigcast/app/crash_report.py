@@ -91,7 +91,15 @@ def read_crash_log(text: str, pid: int) -> Crash:
             fatal = line
     if fatal:
         found.cause = fatal.group(1).strip()
-        frames = re.findall(r'^\s+File "([^"]+)", line (\d+) in (\S+)', body[fatal.end():], re.M)
+        after = body[fatal.end():]
+        # The thread that crashed is the one faulthandler heads "Current thread"; the others are listed before it,
+        # so the first frame in the dump is another thread's. The user's Mac (SC-VKDEJ3, 2026-12-03) crashed in
+        # the window's thread inside Qt, and the report named the stall watch's sleep, the first thread listed.
+        current = re.search(r"^Current thread 0x[0-9a-fA-F]+.*$", after, re.M)
+        if current:
+            nxt_thread = re.search(r"^Thread 0x", after[current.end():], re.M)
+            after = after[current.end(): current.end() + nxt_thread.start() if nxt_thread else None]
+        frames = re.findall(r'^\s+File "([^"]+)", line (\d+) in (\S+)', after, re.M)
         if frames:  # faulthandler lists the most recent call first
             path, line, func = frames[0]
             name = re.split(r"[\\/]", path)[-1]  # a Windows path, read anywhere
