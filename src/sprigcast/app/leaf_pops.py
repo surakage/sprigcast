@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QMenu,
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
@@ -37,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import CardDialog, combo, section_title
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
@@ -230,7 +230,7 @@ class ColorPill(QPushButton):
                 self.on_change()
 
     def _menu(self, pos) -> None:
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         menu.addAction(tt("No Color")).triggered.connect(self._clear)
         menu.exec(self.mapToGlobal(pos))
 

@@ -1,0 +1,63 @@
+name: V1 pictures (real Windows, macOS and Linux)
+
+# Real pictures of the V1 look on each system's own fonts and scaling, at 100% and 125%, Dark and Light: the cloud's
+# Linux pictures looked better than the user's PC did (user 2026-12-03). The pictures come back as one artifact per
+# system. No OpenGL on the runners, so the canvas preview is empty; everything around it is drawn as on a real PC.
+# A push whose commit message has [pictures] in it runs it on that branch too: a workflow only on a V1 branch can't
+# be started by hand until it's on main.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+    inputs:
+      screens:
+        description: "Only these pictures (space-separated names from realshots.py), or empty for all"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pictures]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: A 1920x1080 desktop (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Linux display and Qt's libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-keysyms1 libxcb-shape0 libxcb-render-util0 libxcb-image0 libportaudio2 fonts-dejavu
+      - name: Install SprigCast
+        run: python -m pip install -e .
+      - name: Pictures
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -s "-screen 0 1920x1080x24" python .github/shots/realshots.py pictures ${{ inputs.screens }}
+          else
+            python .github/shots/realshots.py pictures ${{ inputs.screens }}
+          fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: v1-pictures-${{ runner.os }}
+          path: pictures
+          retention-days: 14

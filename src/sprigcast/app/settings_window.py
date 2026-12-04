@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import autostart, priority, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.core import systems
 from sprigcast.app import message as msgbox
 from sprigcast.app.badged import BadgedGroup
@@ -272,6 +273,7 @@ def pending_video() -> dict[str, dict[str, Any]]:
         return {}
 
 
+REOPEN_AT = "settings/reopen_at"  # the Settings page to open again after Apply reopened SprigCast for a new look
 SLEEP_SETTING = "general/sleep_sources"
 SLEEP_CHOICES = {
     "not_cameras": "Pause (cameras after 30 s)",  # (a camera set to stay ready never pauses: the tooltip)
@@ -680,6 +682,8 @@ class SettingsWindow(QDialog):
         font.setWeight(font.Weight.DemiBold)
         self.tabs.setFont(font)
         self.stack = QStackedWidget()
+        # each page, once shown, has every box as wide as its words in this PC's fonts (card.fit_texts)
+        self.stack.currentChanged.connect(lambda *_: QTimer.singleShot(0, self, self._fit_page_texts))
         # Each page is made when it's first shown, the rest one at a time once the window is up: making all
         # of them before showing anything kept the window from answering 2.4 s on the PC (2026-11-16).
         self._makers = {
@@ -1032,6 +1036,16 @@ class SettingsWindow(QDialog):
             from PySide6.QtCore import QTimer
 
             QTimer.singleShot(FILL_AFTER_MS, self._fill)  # after the window's first paint
+        from sprigcast.app.card import fit_window
+
+        fit_window(self)  # (user 2026-12-03) its words never cut, never bigger than the screen
+
+    def _fit_page_texts(self) -> None:
+        from sprigcast.app.card import fit_texts
+
+        page = self.stack.currentWidget()
+        if page is not None:
+            fit_texts(page)
 
     def _fill(self) -> None:
         tab, self._fill_tab = self._fill_tab, None
@@ -1490,10 +1504,15 @@ class SettingsWindow(QDialog):
 
     def _apply_appearance(self) -> None:
         settings = QSettings()
+        def looks() -> list[str]:  # as SprigCast reads them (a setting never saved counts as its default)
+            return [theme.chosen_theme(), theme.chosen_text_size(), theme.chosen_spacing(), theme.chosen_colors()]
+
+        before = looks()
         settings.setValue(theme.THEME_KEY, self.theme.currentData())
         settings.setValue(theme.TEXT_SIZE_KEY, self.text_size.value() or "normal")
         settings.setValue(theme.SPACING_KEY, self.spacing.value() or "normal")
         settings.setValue(theme.COLORS_KEY, self.color_preset.value() or "default")
+        self._looks_changed = looks() != before
         from sprigcast.core import lang
 
         settings.setValue(lang.KEY, self.language.currentData() or lang.ENGLISH)
@@ -1787,10 +1806,9 @@ class SettingsWindow(QDialog):
 
     def _service_menu(self, button: QPushButton) -> None:
         """The ▾ beside a place's name: its service (Stream's Service list, the same choices)."""
-        from PySide6.QtWidgets import QMenu
 
         page = self.stream_page
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         theme.rounded_menus(menu)
         for i in range(page.service.count()):
             if not page.service.itemData(i):
@@ -2282,4 +2300,16 @@ class SettingsWindow(QDialog):
             self._apply_video()
         self._show_restart_note()
         self.applied.emit()
+        if getattr(self, "_looks_changed", False) and not (self.streaming or self.recording):
+            # (user 2026-12-03: "once you press apply it should update the theme instead of asking to restart")
+            # SprigCast reopens by itself, back on this page, with the new look. While live or recording the
+            # restart note stays and it waits for Restart now.
+            self._looks_changed = False
+            QSettings().setValue(REOPEN_AT, self.current_tab())
+            QTimer.singleShot(0, self, self._reopen_with_new_look)
         return True
+
+    def _reopen_with_new_look(self) -> None:
+        log.info("settings: a new look applied: SprigCast reopens with it")
+        self.restart_requested.emit()
+        self.accept()

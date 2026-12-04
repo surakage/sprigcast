@@ -22,11 +22,14 @@ class Notes(QFrame):
         super().__init__(window)
         self.window_ = window
         self.setObjectName("windowNotes")
-        self.setStyleSheet(f"#windowNotes {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
-                           f" border-radius: 16px; }}"
-                           f"#windowNotes QLabel {{ color: {theme.TEXT}; background: transparent; }}")
+        # (V1, user 2026-12-03) a raised pill like the app's buttons, the words bright and bold: it was a flat card
+        # in the window's own colour with grey words, and always 640 px wide, however short the note
+        self.setStyleSheet(f"#windowNotes {{ background: {theme.raised(theme.RAISED)}; border: 1px solid {theme.CARD_EDGE};"
+                           f" border-bottom: 2px solid {theme.CARD_EDGE}; border-radius: 18px; }}"
+                           f"#windowNotes QLabel {{ color: {theme.TEXT_BRIGHT}; background: transparent;"
+                           " font-size: 14px; font-weight: 700; }")
         column = QVBoxLayout(self)
-        column.setContentsMargins(16, 9, 16, 9)
+        column.setContentsMargins(20, 9, 20, 9)
         column.setSpacing(4)
         self.message = QLabel()
         self.message.setWordWrap(True)
@@ -73,8 +76,13 @@ class Notes(QFrame):
 
     def _place(self) -> None:
         window = self.window_
-        width = min(MAX_WIDTH, max(200, window.width() - 2 * MARGIN))
-        self.setFixedWidth(width)
+        room = min(MAX_WIDTH, max(160, window.width() - 2 * MARGIN))
+        self.message.ensurePolished()  # measured in its 14 px bold, not the plain font it has before it's styled
+        want = max([self.message.fontMetrics().horizontalAdvance(line) + 4 for line in self.message.text().splitlines()]
+                   or [0])
+        want = max([want, *(w.sizeHint().width() for w in self._kept if not w.isHidden())])
+        margins = self.layout().contentsMargins()
+        self.setFixedWidth(max(160, min(room, want + margins.left() + margins.right() + 2)))  # as wide as its words
         self.adjustSize()
         self.move((window.width() - self.width()) // 2, window.height() - self.height() - MARGIN)
 

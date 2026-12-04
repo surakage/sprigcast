@@ -27,7 +27,6 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QCheckBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -38,7 +37,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
-from sprigcast.app import theme, tester_report
+from sprigcast.app import pop_look, theme, tester_report
 from sprigcast.app.card import CardDialog, field_label
 from sprigcast.core.lang import tr, tt
 
@@ -165,18 +164,16 @@ class ReportCard(CardDialog):
                          width=480)
         self.crash = crash
         if crash is not None:
-            self.body.addWidget(_label(crash_line(crash), theme.MUTED))
-        self.body.addWidget(field_label((tr("What were you doing?") if crash is not None else tr("What happened?"))))
+            self.body.addWidget(_label(crash_line(crash), theme.LABEL))
+        asked = field_label((tr("What were you doing?") if crash is not None else tr("What happened?")))
+        asked.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")  # (V1 pass)
+        self.body.addWidget(asked)
         self.note = QPlainTextEdit()
         self.note.setPlaceholderText((tr("Optional") if crash is not None else ""))
         self.note.setFixedHeight(96)
         self.body.addWidget(self.note)
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        self.include = QCheckBox(tt("Include the log and PC details"))
-        self.include.setChecked(True)
-        row.addWidget(self.include)
-        row.addStretch(1)
+        # (user 2026-12-03) a switch, as everywhere in the app, not a tick box
+        row, self.include = pop_look.switch_row("Include the log and PC details", True)
         self.see = _link(tr("See what's sent"))
         self.see.clicked.connect(self._show_contents)
         row.addWidget(self.see)

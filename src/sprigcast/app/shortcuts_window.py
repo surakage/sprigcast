@@ -1,0 +1,85 @@
+"""Help → Keyboard shortcuts: every key in a V1 card pop-up, grouped, each key drawn as a small keycap.
+
+It was one tall table in a message box, at its own big size and taller than a 1080p screen (Dew's V1 check,
+2026-12-03). Now it's a card pop-up (card.CardDialog) that scrolls when the screen is short.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QWidget
+
+from sprigcast.app import pop_look, theme
+from sprigcast.app.card import CardDialog
+from sprigcast.core.lang import tr
+
+KEYCAP = (f"color: {theme.TEXT_BRIGHT}; background: {theme.RAISED}; border: 1px solid {theme.BUTTON_EDGE};"
+          f" border-bottom-width: 2px; border-radius: 7px; padding: 2px 8px; font-size: {pop_look.NOTE_PX}px;"
+          " font-weight: 800;")
+# Where the fixed keys belong; anything else comes from a menu
+GROUPS = (
+    ("Moving around", ("Live", "Build", "Search", "Settings")),
+    ("Canvas", ("Zoom the canvas", "Pan the canvas", "Fit the canvas", "Crop",
+                "Free shape (or keep it, if Keep shape is off)")),
+    ("Leaves", ("Copy leaves", "Paste leaves", "Duplicate leaves", "Paste as separate leaves",
+                "Copy a leaf's filters", "Paste filters onto a leaf")),
+)
+
+
+def grouped(lines: list[tuple[str, str]]) -> list[tuple[str, list[tuple[str, str]]]]:
+    """(section title, its (keys, what) lines), menus first, empty sections left out."""
+    placed = {what: title for title, whats in GROUPS for what in whats}
+    out: dict[str, list[tuple[str, str]]] = {"Menus": []}
+    for title, _whats in GROUPS:
+        out[title] = []
+    for keys, what in lines:
+        out[placed.get(what, "Menus")].append((keys, what))
+    return [(title, rows) for title, rows in out.items() if rows]
+
+
+def _keys(keys: str) -> QWidget:
+    """Each key in its own cap: Ctrl+Shift+D as three, "Space + drag" as a cap and the words after it."""
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    row = QHBoxLayout(holder)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(4)
+    for alt, part in enumerate(keys.split(", ")):
+        if alt:
+            row.addWidget(pop_look.text("or", pop_look.NOTE, wrap=False))
+        bits = [b.strip() for b in (part.split(" + ") if " + " in part else part.split("+"))]
+        if part.endswith("+"):  # "Ctrl++"
+            bits = [*part[:-2].split("+"), "+"]
+        for i, bit in enumerate(b for b in bits if b):
+            if i:
+                row.addWidget(pop_look.text("+", pop_look.NOTE, wrap=False))
+            is_key = len(bit) == 1 or bit[0].isupper()  # Ctrl, Shift, F5, ",": a cap; "drag a side": words
+            label = QLabel(tr(bit))
+            label.setStyleSheet(KEYCAP if is_key else pop_look.NOTE)
+            row.addWidget(label)
+    row.addStretch(1)
+    return holder
+
+
+class ShortcutsWindow(CardDialog):
+    def __init__(self, lines: list[tuple[str, str]], parent: QWidget | None = None):
+        super().__init__("Keyboard shortcuts", parent, width=600)
+        self.add_close()
+        caps = []
+        for title, rows in grouped(lines):
+            box = self.section(title, 8)
+            grid = QGridLayout()
+            grid.setHorizontalSpacing(16)
+            grid.setVerticalSpacing(8)
+            grid.setColumnStretch(1, 1)
+            for n, (keys, what) in enumerate(rows):
+                cap = _keys(keys)
+                caps.append(cap)
+                grid.addWidget(cap, n, 0, Qt.AlignmentFlag.AlignVCenter)
+                grid.addWidget(pop_look.text(what.rstrip("…").rstrip("."), pop_look.NAME), n, 1,
+                               Qt.AlignmentFlag.AlignVCenter)
+            box.addLayout(grid)
+        widest = max((cap.sizeHint().width() for cap in caps), default=0)
+        for cap in caps:  # one key column down every section, so the names line up
+            cap.setMinimumWidth(widest)
+        self.done_button = self.add_buttons("Done", None)

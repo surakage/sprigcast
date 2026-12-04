@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -26,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.chat import PLATFORMS, ChatMessage
 from sprigcast.core.lang import tr, tt
 
@@ -202,7 +202,7 @@ class ActivityPanel(QWidget):
         self.pill_row.addWidget(button)
 
     def _open_menu(self) -> None:
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         theme.rounded_menus(menu)
         clear = menu.addAction(tt("Clear"))
         clear.setEnabled(bool(self.events))

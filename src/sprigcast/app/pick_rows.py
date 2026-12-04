@@ -201,6 +201,17 @@ class ComboRows(QWidget):
 
     def rebuild(self) -> None:
         self._pending = False
+        # (user's screen recording, 2026-12-03) the camera list is filled again whenever the cameras are looked up;
+        # it jumped back to the top while being scrolled. The same rows: only the pick is lit again. Different
+        # rows: made again, kept where they were scrolled to.
+        items = self._items()
+        same = [(i, self.combo.itemText(i), self.texts(i)) for i in items]
+        if getattr(self, "_made_for", None) == same and self.rows:
+            self._light()
+            return
+        self._made_for = same
+        scroll = self.scroll if isinstance(getattr(self, "scroll", None), QScrollArea) else None  # (QWidget.scroll is a method)
+        kept = scroll.verticalScrollBar().value() if scroll is not None else 0
         while self.grid.count():
             item = self.grid.takeAt(0)
             if item.widget() is not None:
@@ -209,7 +220,7 @@ class ComboRows(QWidget):
         self.rows = {}
         self.headers: list[tuple[QLabel, str]] = []
         at, seen = 0, None
-        for i in self._items():
+        for i in items:
             if self.groups and self.group:
                 key = self.group(i)
                 header = dict(self.groups).get(key, "")
@@ -233,6 +244,8 @@ class ComboRows(QWidget):
             self.grid.setColumnStretch(c, 1)
         self._light()
         self._filter()
+        if scroll is not None and kept:
+            QTimer.singleShot(0, self, lambda: scroll.verticalScrollBar().setValue(kept))
 
     def _pick(self, index: int) -> None:
         self.combo.setCurrentIndex(index)

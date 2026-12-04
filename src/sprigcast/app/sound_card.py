@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QMenu,
     QPushButton,
     QSizePolicy,
     QSlider,
@@ -40,6 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import field_label
 from sprigcast.app.live_stage import Elided, Switch, ThinMeter, heading
 from sprigcast.app.modal import modal
@@ -726,7 +726,7 @@ class PillPick(QPushButton):
         self._text = self.choices[0]
         self.setStyleSheet(CHIP_STYLE + "QPushButton::menu-indicator { width: 0; image: none; }")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMenu(QMenu(self))
+        self.setMenu(V1Menu("", self))
         self.set_choices(self.choices)
 
     def set_choices(self, choices) -> None:

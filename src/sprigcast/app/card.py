@@ -40,8 +40,11 @@ FIELD_STYLE = (
     f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
 )
 # (V1 mockup .btn.go: the pop-up's one big button, 16 px and heavy)
-PRIMARY_PILL = theme.PRIMARY_STYLE + ("QPushButton { border-radius: 20px; padding: 9px 30px; font-size: 16px;"
-                                      " font-weight: 800; }") + \
+# Every button along a pop-up's bottom (and in the Tools and Help windows) has this one shape, whatever its colour:
+# Cancel was a smaller, thinner pill than Save beside it (user on the PC, 2026-12-03: "some bigger, others smaller")
+PILL_SHAPE = "QPushButton { border-radius: 20px; padding: 9px 30px; font-size: 16px; font-weight: 800; min-height: 20px; }"
+CANCEL_PILL = theme.button_style(20, "9px 30px") + theme.CANCEL_COLORS + PILL_SHAPE
+PRIMARY_PILL = theme.PRIMARY_STYLE + PILL_SHAPE + \
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
 SAVE_PILL = PRIMARY_PILL + theme.SAVE_COLORS  # every big Save: light green, faded (not grey) when nothing changed
 
@@ -86,6 +89,87 @@ def screen_room(widget: QWidget):
     screen = QWidget.screen(widget) if widget is not None else None  # (a pop-up may call a field "screen")
     screen = screen or QGuiApplication.primaryScreen()
     return screen.availableGeometry() if screen is not None else None
+
+
+class ShrinkEdit(QLineEdit):
+    """A one-line name that draws a little smaller, down to `least` px, rather than being cut when its box is
+    narrow (the Build inspector's name at 1366 px showed "Display Captur", clip scan 2026-12-03)."""
+
+    def __init__(self, largest: int = 18, least: int = 13, weight=None):
+        super().__init__()
+        self._largest, self._least = largest, least
+        font = self.font()
+        font.setWeight(weight or font.Weight.Bold)
+        font.setPixelSize(largest)
+        self.setFont(font)
+        self.textChanged.connect(lambda *_: self._shrink())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._shrink()
+
+    def _shrink(self) -> None:
+        from PySide6.QtGui import QFontMetrics
+
+        room = self.contentsRect().width() - 8
+        font = self.font()
+        size = self._largest
+        while size > self._least:
+            font.setPixelSize(size)
+            if QFontMetrics(font).horizontalAdvance(self.text() or self.placeholderText()) <= room:
+                break
+            size -= 1
+        if font.pixelSize() != size or self.font().pixelSize() != size:
+            font.setPixelSize(size)
+            self.setFont(font)
+
+
+def fit_texts(root: QWidget) -> int:
+    """Every box in a window as wide as its own words, measured with the fonts this PC really draws: a box given a
+    fixed width (a spin box, a button, a one-line label, a drop-down) that its text has outgrown is widened to fit.
+    Widths were set from the cloud's narrower fonts, and Windows' wider ones cut "Set by Twitch" and "Automatic"
+    short (user's PC, 2026-12-03: "make sure nothing clips... it adjusts to smaller and larger screens"). Run once as
+    a window shows; it only looks at boxes of one fixed width, so it is a few ms. Returns how many it widened."""
+    from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLabel, QPushButton, QToolButton
+
+    widened = 0
+    for box in root.findChildren(QWidget):
+        if box.minimumWidth() != box.maximumWidth() or box.maximumWidth() <= 0 or box.isHidden():
+            continue  # sized by its layout, which already asks for its words
+        need = 0
+        if isinstance(box, QLabel):
+            if box.wordWrap() or not box.text() or box.pixmap() is not None and not box.pixmap().isNull():
+                continue
+            if box.textFormat() == Qt.TextFormat.RichText or "<" in box.text():
+                continue  # rich text measures its own way
+            need = box.sizeHint().width()
+        elif isinstance(box, (QPushButton, QToolButton)):
+            if not box.text():
+                continue  # an icon button keeps its size
+            need = box.sizeHint().width()
+        elif isinstance(box, QAbstractSpinBox):
+            need = box.sizeHint().width()  # counts the special text ("Set by Twitch"), the prefix and the suffix
+        elif isinstance(box, QComboBox):
+            if not box.currentText():
+                continue
+            need = box.fontMetrics().horizontalAdvance(box.currentText()) + 44  # the words, padding and the arrow
+        if need > box.width() and need > box.minimumWidth():
+            box.setFixedWidth(need)
+            widened += 1
+    return widened
+
+
+def fit_window(window: QWidget, tallest: float = 0.92) -> None:
+    """One rule for every window and pop-up as it shows: words never cut, and never taller or wider than the free
+    part of its screen (about 92% of it at most), its body scrolling inside instead of running off the edge."""
+    fit_texts(window)
+    room = screen_room(window)
+    if room is not None and not room.isEmpty():
+        top = round(room.height() * tallest)
+        if QWidget.height(window) > top and QWidget.minimumHeight(window) < top or QWidget.minimumHeight(window) > top:
+            QWidget.setMinimumHeight(window, min(QWidget.minimumHeight(window), top))
+            QWidget.resize(window, QWidget.width(window), min(QWidget.height(window), top))
+    keep_on_screen(window)
 
 
 def keep_on_screen(window: QWidget) -> None:
@@ -278,6 +362,7 @@ class CardDialog(QDialog):
         theme.paint_card_shadow(self, self._card)
 
     def showEvent(self, event) -> None:  # noqa: N802
+        fit_texts(self)  # each box as wide as its words in this PC's fonts, before the card is measured
         fit_width(self._scroll)
         super().showEvent(event)
         keep_on_screen(self)
@@ -302,19 +387,25 @@ class CardDialog(QDialog):
         edit.setMinimumHeight(34)
         return edit
 
-    def add_buttons(self, primary: str, cancel: str = "Cancel") -> QPushButton:
-        """Cancel and the main button, bottom right. Returns the main button."""
+    def add_buttons(self, primary: str, cancel: str | None = "Cancel", close: bool = False) -> QPushButton:
+        """Cancel and the main button, bottom right. Returns the main button. cancel None: the main button only;
+        close: that one button is Close's slate, not green (Support, a window with nothing to save)."""
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addStretch(1)
-        no = QPushButton(tt(cancel))
-        no.setStyleSheet(theme.button_style(17, "9px 18px") + theme.CANCEL_COLORS)  # (user 2026-12-03) slate
-        no.clicked.connect(self.reject)
+        buttons = []
+        if cancel is not None:
+            no = QPushButton(tt(cancel))
+            no.setStyleSheet(CANCEL_PILL)  # (user 2026-12-03) slate, Save's size
+            no.clicked.connect(self.reject)
+            buttons.append(no)
         yes = QPushButton(tt(primary))
-        yes.setStyleSheet(SAVE_PILL if primary in ("Save", tr("Save")) else PRIMARY_PILL)
+        yes.setStyleSheet(PRIMARY_PILL + theme.CANCEL_COLORS if close
+                          else SAVE_PILL if primary in ("Save", tr("Save")) else PRIMARY_PILL)
         yes.setDefault(True)
         yes.clicked.connect(self.accept)
-        for button in (no, yes):
+        buttons.append(yes)
+        for button in buttons:
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             row.addWidget(button)
         # (Dew's V1 check, 2026-12-03) under the scrolling part, never inside it: on a 768 px screen Text's and
@@ -472,7 +563,7 @@ class CardWindow(QDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        keep_on_screen(self)
+        fit_window(self)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

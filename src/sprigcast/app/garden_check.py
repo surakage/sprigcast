@@ -30,16 +30,17 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from sprigcast.app import theme
+from sprigcast.app import pop_look, theme
 from sprigcast.core.lang import tr, tt
 
-LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD, "idle": theme.MUTED}
+LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD, "idle": theme.LABEL}
 MOODS = {  # level -> (the line under the title, the sloth picture)
     "good": ("All good · Light as a leaf", "happy"),
     "warning": ("A few bumps · worth a look", "napping"),
@@ -122,7 +123,7 @@ def _restyle(widget: QWidget, name: str, value: str) -> None:
 CHIP_OK = CHIP_QUIET = CHIP_WARN = (
     f"color: {theme.TEXT}; background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
     " border-radius: 14px; padding: 0 12px; font-weight: 600;")
-CHIP_DOTS = {"ok": theme.ACCENT, "warn": theme.WARN, "quiet": theme.MUTED}
+CHIP_DOTS = {"ok": theme.ACCENT, "warn": theme.WARN, "quiet": theme.LABEL}
 
 
 class GardenCheckPage(QWidget):
@@ -156,7 +157,7 @@ class GardenCheckPage(QWidget):
         words = QVBoxLayout()
         words.setSpacing(2)
         title = QLabel(tt("Garden check"), self)
-        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 22px; font-weight: 700; background: transparent;")
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 22px; font-weight: 900; background: transparent;")
         self.mood = QLabel("", self)
         self.mood.setObjectName("gardenMood")
         words.addStretch(1)
@@ -187,26 +188,36 @@ class GardenCheckPage(QWidget):
             grid.addWidget(tile, i // 4, i % 4)
             self.values[key] = value
         body.addLayout(grid)
-        health, health_box = _card(tr("Stream health"), now)
+        health, health_box = _card(tt("Stream health"), now)
         self._health_card = health  # the rows are made as its children
         self.rows = QVBoxLayout()
         self.rows.setSpacing(0)
         health_box.addLayout(self.rows)
         health_box.addWidget(self._overload_bar(health))
         body.addWidget(health)
-        checked, checked_box = _card(tr("Things we checked"), now)
+        checked, checked_box = _card(tt("Things we checked"), now)
         self._checked = checked
         from sprigcast.app.live_panel import FlowLayout
 
         self.checks = FlowLayout(spacing=8)  # wraps like words: a second row never lands on the first
         checked_box.addLayout(self.checks)
         body.addWidget(checked)
-        shared, self._copies_box = _card(tr("Copies that can share one page"), now)
+        shared, self._copies_box = _card(tt("Copies that can share one page"), now)
         self._copies_card = shared
         shared.hide()
         body.addWidget(shared)
         body.addStretch(1)
-        self.stack.addWidget(now)
+        # (Dew's clip scan, 2026-12-03) 832 px tall, it ran past a 768 or 800 px screen with Done out of reach: the
+        # view scrolls once the screen is shorter than it
+        self._now_scroll = scroll = QScrollArea(self.stack)
+        scroll.setObjectName("gardenNowScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("#gardenNowScroll, #gardenNowScroll > QWidget > QWidget { background: transparent; }")
+        now.setObjectName("gardenNow")
+        scroll.setWidget(now)
+        self.stack.addWidget(scroll)
         # The last few streams: made when first shown (made with the rest, it was 148 ms of the PC's 207 ms open
         # of the Garden check while live, 2026-11-18, for a view most opens never show).
         self._records, self._open_logs, self._health = records, open_logs, None
@@ -214,19 +225,19 @@ class GardenCheckPage(QWidget):
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
         self.history = QPushButton(tt("Last streams"), self)
-        self.history.setStyleSheet(theme.PILL_STYLE)
+        self.history.setStyleSheet(pop_look.PLAIN_PILL)
         self.history.setCursor(Qt.CursorShape.PointingHandCursor)
         self.history.setToolTip(tr("Dropped frames, reconnects, peak memory and hitches from your last few streams"))
         self.history.clicked.connect(lambda: self.show_view("health" if self.stack.currentIndex() == 0 else "now"))
         buttons.addWidget(self.history)
         self.again = QPushButton(tt("Check again"), self)
-        self.again.setStyleSheet(theme.PILL_STYLE)
+        self.again.setStyleSheet(pop_look.PLAIN_PILL)
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.again.clicked.connect(self.refresh)
         buttons.addWidget(self.again)
         buttons.addStretch(1)
         self.done = QPushButton(tt("Done"), self)
-        self.done.setStyleSheet(theme.PRIMARY_STYLE)
+        self.done.setStyleSheet(pop_look.GO_PILL)
         self.done.setCursor(Qt.CursorShape.PointingHandCursor)
         buttons.addWidget(self.done)
         root.addLayout(buttons)
@@ -335,7 +346,7 @@ class GardenCheckPage(QWidget):
             self.rows.addWidget(row)  # shown with the rest when the layout next runs: once, not once per row
         if not s.rows:
             none = QLabel(tr("No places to stream yet."), self._health_card)
-            none.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 6px 0;")
+            none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent; padding: 6px 0;")
             self.rows.addWidget(none)
 
     def _make_chips(self, s: GardenSnapshot) -> None:
@@ -379,9 +390,9 @@ class GardenCheckPage(QWidget):
             line.setContentsMargins(0, 4, 0, 4)
             line.setSpacing(10)
             what = QLabel(name, row)
-            what.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+            what.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
             same = QLabel(tr("Same page as {original}", original=original), row)
-            same.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+            same.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
             button = QPushButton(tt("Share"), row)
             button.setStyleSheet(theme.SMALL_PILL_STYLE)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -409,19 +420,22 @@ class GardenCheckPage(QWidget):
         def grow() -> None:
             if not shiboken6.isValid(self) or self.stack.currentIndex() != 0:
                 return
-            now = self._now
+            now, view = self._now, self._now_scroll.viewport()
             need = now.layout().totalHeightForWidth(now.width()) if now.layout().hasHeightForWidth() else -1
             need = max(need, now.layout().totalMinimumSize().height())
-            short = need - now.height()
+            short = need - view.height()
             if short > 0:
                 window.resize(window.width(), window.height() + short)
                 now.layout().activate()
             # Then exactly to the last card: Qt's estimate for the wrapped chips can run a little tall.
             last = self._copies_card if self._copies_card.isVisibleTo(now) else self._checked
-            slack = now.height() - last.geometry().bottom() - 1
+            slack = view.height() - last.geometry().bottom() - 1
             if slack > 0:
                 window.resize(window.width(), window.height() - slack)
             window.setMinimumHeight(window.height())  # dragged smaller later, nothing is squashed
+            from sprigcast.app.card import keep_on_screen
+
+            keep_on_screen(window)  # a short screen: no taller than it, the view scrolls
 
         width = max(window.width(), window.sizeHint().width())
         if window.width() < width:
@@ -558,19 +572,19 @@ class GardenCheckPage(QWidget):
 TONES = {"bright": theme.TEXT_BRIGHT, "warn": theme.WARN, "muted": theme.TEXT_BRIGHT, "live": theme.LIVE_TEXT}
 ROW_STYLE = (
     f"#gardenTile {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 14px; }}"
-    f"#tileName {{ color: {theme.MUTED}; font-size: 12px; font-weight: 600; background: transparent; }}"
+    f"#tileName {{ color: {theme.LABEL}; font-size: 13px; font-weight: 700; background: transparent; }}"
     "#tileValue { font-size: 20px; font-weight: 800; background: transparent; }"
     + "".join(f'#tileValue[tone="{tone}"] {{ color: {colour}; }}' for tone, colour in TONES.items())
     + f"#gardenCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 16px; }}"
-    + f"#gardenSection {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 700; background: transparent; }}"
+    + f"#gardenSection {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; background: transparent; }}"
     "#gardenMood { font-weight: 600; background: transparent; }"
     + "".join(f'#gardenMood[level="{lv}"] {{ color: {colour}; }}' for lv, colour in LEVEL_COLOURS.items())
     +
     "#healthRow { background: transparent; border: none; }"
     f'#healthRow[ruled="true"] {{ border-top: 1px solid {theme.EDGE}; }}'
     "#healthDot { background: transparent; font-size: 10px; }"
-    f"#healthTitle {{ color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent; }}"
-    f"#healthInfo {{ color: {theme.MUTED}; background: transparent; }}"
+    f"#healthTitle {{ color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent; }}"
+    f"#healthInfo {{ color: {theme.LABEL}; font-weight: 600; background: transparent; }}"
     "#healthState { font-weight: 800; background: transparent; }"
     + "".join(f'#healthDot[level="{lv}"], #healthState[level="{lv}"] {{ color: {colour}; }}'
               for lv, colour in LEVEL_COLOURS.items())

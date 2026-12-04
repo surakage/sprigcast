@@ -14,6 +14,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, 
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from sprigcast.app import safe_zones, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.terms import PART, a
 from sprigcast.core import edit
 from sprigcast.core.scene import Scene, SceneItem
@@ -123,10 +124,10 @@ class Preview(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
         self.setAcceptDrops(True)  # sprigs dragged in from the library
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        # paintEvent fills the whole widget, so the cards and pages behind it needn't repaint with every frame: they
-        # did, 30 times a second each, about 165 MP/s at 1080p with the window idle (Dew, build 38, 2026-12-03).
+        # paintEvent fills every pixel, so Qt needn't paint what's behind: without this each frame (30-60 a second)
+        # also repainted the main window, the stage card and both splitters under it (6 paints a frame, 2026-12-03)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
 
     # Data from the main window -------------------------------------------------
 
@@ -383,9 +384,8 @@ class Preview(QWidget):
 
     def _scaling_menu(self, at, above: bool = True) -> None:
         """Like OBS's Preview Scaling: fit (or fit and locked), the canvas's real size, its output size, zoom."""
-        from PySide6.QtWidgets import QMenu
 
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         aw, ah = self.aspect
         fit = menu.addAction(tt("Fit to window"))
         fit.setCheckable(True)

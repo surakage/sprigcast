@@ -739,8 +739,17 @@ class StreamPage(QWidget):
         auto.hide()
         layout.addWidget(spin, 1)
         layout.addStretch(1)
-        spin.setMinimumWidth(130)
         spin.setSpecialValueText(tr("Set by Twitch"))  # 0 is Auto: never "0 Kbps" in the box
+        # (user 2026-12-03, PC) wide enough for "Set by Twitch" in bold, measured with this PC's own font, plus
+        # its padding and a little air: a fixed 130 px cut the words off on Windows.
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        bold = QFont(spin.font())
+        bold.setWeight(QFont.Weight.Bold)
+        metrics = QFontMetrics(bold)
+        widest = max(metrics.horizontalAdvance(spin.specialValueText()),
+                     metrics.horizontalAdvance(spin.textFromValue(spin.maximum()) + spin.suffix()))
+        spin.setMinimumWidth(max(130, round(widest * 1.1) + 2 * 14 + 6))
 
         def toggled(on: bool) -> None:
             spin.setEnabled(not on)

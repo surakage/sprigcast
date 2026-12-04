@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app.modal import modal
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.core.scene import SceneCollection, Transition
 from sprigcast.core.lang import tr, tt
 
@@ -846,7 +847,7 @@ class TransitionsPanel(QWidget):
             self.kind_pick = KindPick()
             self.kind_pick.setCursor(Qt.CursorShape.PointingHandCursor)
             self.kind_pick.setToolTip(tr("How blooms change on air"))
-            menu = QMenu(self.kind_pick)
+            menu = V1Menu("", self.kind_pick)
             menu.setStyleSheet(MENU_STYLE)
             menu.aboutToShow.connect(lambda: menu.setMinimumWidth(self.kind_pick.width()))
             picks = {}
@@ -1177,7 +1178,7 @@ class TransitionsPanel(QWidget):
         pill.setStyleSheet(PILL_STYLE)
         pill.setToolTip(tr(tip))
         pill.setCursor(Qt.CursorShape.PointingHandCursor)
-        menu = QMenu(pill)
+        menu = V1Menu("", pill)
         menu.setStyleSheet(MENU_STYLE)
         pill.choices = choices
         pill.actions_by_value = {}
@@ -1213,7 +1214,7 @@ class TransitionsPanel(QWidget):
         self.changed()
 
     def _build_matte_menu(self) -> None:
-        menu = QMenu(self.matte)
+        menu = V1Menu("", self.matte)
         for value, label in MATTES:
             menu.addAction(tt(label), lambda v=value: self._set_matte(v))
         self.matte.setMenu(menu)
@@ -1557,8 +1558,13 @@ class PopUp(QDialog):
         layout.setSpacing(14)
         head = QHBoxLayout()
         head.setSpacing(6)
-        name = QLabel(tr(title))
-        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 16px; font-weight: 700;")
+        # (V1 pass, user 2026-12-03) the same title as every card pop-up: Title Case, 22 px, the heaviest weight
+        name = self.title_label = QLabel(tt(title))
+        font = name.font()
+        font.setPixelSize(22)
+        font.setWeight(font.Weight.Black)
+        name.setFont(font)
+        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT};")
         head.addWidget(name)
         head.addSpacing(10)
         self.tab_row = QHBoxLayout()
@@ -1598,6 +1604,9 @@ class PopUp(QDialog):
         super().showEvent(event)
         self.grip.setVisible(self.minimumSize() != self.maximumSize())  # a pop-up of one fixed size has none
         self._place_grip()
+        from sprigcast.app.card import fit_window
+
+        fit_window(self)  # (user 2026-12-03) its words never cut, never taller than the screen
 
     def _place_grip(self) -> None:
         card, grip = self._card, self.grip

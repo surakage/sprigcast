@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
-from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, platform_logos, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
 from sprigcast.app.stream_dialog import PAGE_STYLE, StreamPage
 from sprigcast.core.lang import tr, tt
@@ -240,7 +241,7 @@ class PlaceDialog(CardDialog):
             self._card.setFixedWidth(width - 40)
 
     def _places_menu(self) -> None:
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         theme.rounded_menus(menu)
         current = self.page._current()
         for output in self.page.outputs:

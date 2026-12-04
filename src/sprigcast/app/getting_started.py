@@ -197,7 +197,7 @@ class Choice(QPushButton):
     """A rounded chip with a line icon and a word; picked: green edge and fill."""
 
     def __init__(self, text: str, icon_name: str, key: str):
-        super().__init__(tr(text))
+        super().__init__(tt(text))  # Title Case, like every V1 button
         self.key = key
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -329,7 +329,7 @@ class ConnectRow(QFrame):
 
 def _heading(text: str) -> QLabel:
     label = QLabel(tr(text))
-    label.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
+    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")  # never faded
     return label
 
 
@@ -378,16 +378,16 @@ class GettingStartedDialog(QDialog):
         self.title = QLabel(tr("Let's get you growing"))
         font = self.title.font()
         font.setPixelSize(22)
-        font.setWeight(font.Weight.DemiBold)
+        font.setWeight(font.Weight.ExtraBold)  # the V1 titles' weight
         self.title.setFont(font)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         words.addWidget(self.title)
         self.intro = QLabel(tr("A few taps and SprigCast sets itself up for you. Change anything later."))
         self.intro.setWordWrap(True)
-        self.intro.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+        self.intro.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
         words.addWidget(self.intro)
         self.step = QLabel(tr("1 of 2"))
-        self.step.setStyleSheet(f"color: {theme.MUTED}; font-size: 9pt; letter-spacing: 1px; background: transparent;")
+        self.step.setStyleSheet(f"color: {theme.LABEL}; font-size: 10pt; font-weight: 700; background: transparent;")
         words.addWidget(self.step)
         words.addStretch(1)
         top.addLayout(words, 1)
@@ -429,7 +429,7 @@ class GettingStartedDialog(QDialog):
         root.addSpacing(10)
         buttons = QHBoxLayout()
         self.skip = QPushButton(tt("Not now"))
-        self.skip.setStyleSheet(theme.SMALL_PILL_STYLE)
+        self.skip.setStyleSheet(theme.SMALL_PILL_STYLE + theme.CANCEL_COLORS)  # slate, like every Cancel
         self.skip.setCursor(Qt.CursorShape.PointingHandCursor)
         self.skip.clicked.connect(self._back_or_close)
         buttons.addWidget(self.skip)
@@ -442,7 +442,7 @@ class GettingStartedDialog(QDialog):
         self.tour.setChecked(offer_tour)
         self.tour.setAccessibleName(tr("Tour with Pip after"))
         self.tour.setToolTip(tr("Pip shows you around and helps you make your first bloom"))
-        self.tour_label = QLabel(tr("Tour with Pip after"))
+        self.tour_label = QLabel(tt("Tour with Pip after"))
         self.tour_label.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
         for widget in (self.tour, self.tour_label):
             widget.setVisible(offer_tour)
@@ -709,7 +709,10 @@ class GettingStartedDialog(QDialog):
         self.skip.setText((tr("Not now") if here is self.questions_page else tr("Back")))
         number = steps.index(here) + 1 if here in steps else 1
         self.step.setText(tr("{number} of {value}", number=number, value=len(steps)))
-        here.adjustSize()
+        # Its rows counted, its width kept: adjustSize() here shrank the step to its narrowest, so every chip and
+        # card pulled in on the first click (user, V1 build, 2026-12-03).
+        if here.layout() is not None:
+            here.layout().activate()
         # As tall as its tallest step so far, never shorter again: the pop-up holds its size from step to step.
         need = self._tallest = max(getattr(self, "_tallest", 0), here.sizeHint().height())
         self.pages.setFixedHeight(need)

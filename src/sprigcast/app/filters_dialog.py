@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import CardWindow
 from sprigcast.core import looks
 from sprigcast.core.filters import (
@@ -1766,9 +1767,8 @@ class FiltersDialog(CardWindow):
     def list_menu(self, pos):
         """The filter list's right-click menu: Copy (the filter under the pointer), Copy all, Paste."""
         from PySide6.QtGui import QKeySequence
-        from PySide6.QtWidgets import QMenu
 
-        menu = QMenu(self)
+        menu = V1Menu("", self)
 
         def entry(text: str, keys: str, slot) -> None:
             action = menu.addAction(tt(text))

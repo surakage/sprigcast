@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.core import systems
 from sprigcast.app import theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.names import sound_name_is_ours
 from sprigcast.app.segmented import Segmented
@@ -737,9 +738,8 @@ class AudioPage(QWidget):
             chips.addStretch(1)
 
     def _duck_menu(self, voice: bool, button: QPushButton) -> None:
-        from PySide6.QtWidgets import QMenu
 
-        menu = QMenu(button)
+        menu = V1Menu("", button)
         names = {s.id: s.name for s in self.collection.sources}
         for sid in sorted((i for i, v in self.duck_voice.items() if v != voice), key=lambda i: names.get(i, "").lower()):
             menu.addAction(names.get(sid, sid), lambda sid=sid: self.set_duck_voice(sid, voice))
@@ -1091,13 +1091,12 @@ class AudioPage(QWidget):
 
     def _add_menu(self, number: int, button: QPushButton) -> None:
         """The sounds not yet on this track, to put one on."""
-        from PySide6.QtWidgets import QMenu
 
         from sprigcast.app.sound_card import GROUP_COLOURS
         from sprigcast.app.sound_strips import _dot
 
         on = {sid for sid, _name in self._on_track(number)}
-        menu = QMenu(button)
+        menu = V1Menu("", button)
         for source in sorted(self.collection.sources, key=lambda s: s.name.lower()):
             if not has_sound(source) or self.collection.device_off(source) or source.id in on:
                 continue
@@ -1381,7 +1380,6 @@ class AudioPage(QWidget):
 
     def _sound_filter(self) -> QHBoxLayout:
         from PySide6.QtCore import QSettings
-        from PySide6.QtWidgets import QMenu
 
         from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS
         from sprigcast.app.sound_strips import _dot
@@ -1413,7 +1411,7 @@ class AudioPage(QWidget):
         except OSError:
             chevron = ""
         self.sound_type.setStyleSheet(theme.button_style(13, "0px 28px 0px 12px", extra="min-height: 26px;") + chevron)
-        menu = QMenu(self.sound_type)
+        menu = V1Menu("", self.sound_type)
         counts = {g: sum(t == g for t in self._sound_type.values()) for g in GROUPS}
         menu.setMinimumWidth(220)
         self.sound_type_rows: dict[str, QWidget] = {}
