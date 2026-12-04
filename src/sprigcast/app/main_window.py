@@ -3322,6 +3322,12 @@ class MainWindow(QMainWindow):
         update it opened on Build with no Destinations (soak, 2026-11-19)."""
         self._set_mode("live")
 
+    def notes_anchor(self):
+        """The card the window's notes sit at the foot of: the canvas card of the screen showing (see notes.py)."""
+        if self.mode == "build":
+            return getattr(getattr(self, "build_stage", None), "card", None)
+        return getattr(getattr(self, "live_stage", None), "card", None)
+
     def _set_mode(self, mode: str) -> None:
         if mode == self.mode:
             self.mode_actions[mode].setChecked(True)
@@ -3343,6 +3349,8 @@ class MainWindow(QMainWindow):
             preview.update()
         self._apply_canvas_view()
         self._show_mode_bar(mode)
+        if self.notes.isVisible():
+            self.notes._place()  # to the foot of this screen's canvas card
         QSettings().setValue("window/mode", mode)
 
     # Build mode's canvas tabs ---------------------------------------------------------

@@ -540,7 +540,7 @@ class AddPicker(QFrame):
             " border-radius: 12px; padding: 7px 10px; }"
             f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
             f"QLabel {{ color: {theme.MUTED}; font-weight: 600; background: transparent; }}"
-            "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }")
+            "QScrollArea { border: none; }" + theme.CLEAR_SCROLL)
         outer.addWidget(self.box)
         lay = QVBoxLayout(self.box)
         lay.setContentsMargins(16, 16, 16, 16)
