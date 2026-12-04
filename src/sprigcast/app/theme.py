@@ -323,6 +323,11 @@ def in_light(name: str, color: str, theme_name: str | None = None) -> str:
         return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
     if name in LIGHT_SURFACES and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
         hue, _light, sat = colorsys.rgb_to_hls(*_rgb(color))
+        neutral = (THEME_LOOKS.get(theme_name or theme_in_use) or {}).get("neutral")
+        if neutral and sat < 0.12:
+            # A near-grey's own hue is a rounding accident: Pale Stone's window took 240 (lavender) while its
+            # header took 210 (V1 build 3, PC check). Its theme's hue instead, so every surface is one colourway.
+            hue = neutral[0] / 360
         sat = min(1.0, max(sat * 1.6, 0.30))  # tinted enough to read as the theme's colour, never plain white
         if (theme_name or theme_in_use) in LIGHT_SURFACE_HUES:
             hue, sat = LIGHT_SURFACE_HUES[theme_name or theme_in_use]

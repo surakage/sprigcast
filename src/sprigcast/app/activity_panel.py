@@ -156,8 +156,7 @@ class ActivityPanel(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # cards wrap to the width
-        scroll.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget > QWidget"
-                             " { background: transparent; }")
+        scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setWidget(self.list_box)
         root.addWidget(scroll, 1)
         self.notes: dict[str, str] = {}  # platform -> why its follows can't be seen

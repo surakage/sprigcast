@@ -84,6 +84,15 @@ class Notes(QFrame):
         margins = self.layout().contentsMargins()
         self.setFixedWidth(max(160, min(room, want + margins.left() + margins.right() + 2)))  # as wide as its words
         self.adjustSize()
+        # At the foot of the canvas card when the window names one, so it never sits over Sound's faders under it
+        # (Build: "Offline. Last stream 0:00:09" covered the Music fader; PC, V1 build 3). Else the window's foot.
+        anchor = getattr(window, "notes_anchor", lambda: None)()
+        if anchor is not None and anchor.isVisible() and anchor.width() >= self.width() + 2 * MARGIN:
+            from PySide6.QtCore import QPoint
+
+            foot = anchor.mapTo(window, QPoint(anchor.width() // 2, anchor.height()))
+            self.move(foot.x() - self.width() // 2, foot.y() - self.height() - MARGIN)
+            return
         self.move((window.width() - self.width()) // 2, window.height() - self.height() - MARGIN)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 (Qt naming)

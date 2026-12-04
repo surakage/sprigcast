@@ -4,7 +4,7 @@ Run by .github/workflows/v1-pictures.yml on GitHub's Windows, macOS and Linux ru
 look good but on the actual PC they look washed, flat and not accurate"; "all three should be good"). Each picture
 is made in its own run of the app: python .github/shots/realshots.py <outdir> [only-these-names...]
 """
-import os, subprocess, sys
+import os, subprocess, sys, tempfile
 
 SCREENS = {  # name: (window size, code run once the main window is up)
     "live": ((1920, 1040), "w._set_mode('live')"),
@@ -40,7 +40,11 @@ SHOT_TIMEOUT_S = 90  # one picture; a stuck one is skipped and named TIMEOUT
 
 def one(outdir, name, theme, scale):
     (width, height), code = SCREENS[name]
-    env = dict(os.environ, QT_SCALE_FACTOR=scale, SHOT_W=str(width), SHOT_H=str(height))
+    # Its own APPDATA and LOCALAPPDATA: the picture app must never write the user's connection.json or api.json
+    # (it overwrote connection.json, which Stream Deck reads; PC, V1 build 3 check).
+    away = tempfile.mkdtemp(prefix="sprigcast-shots-")
+    env = dict(os.environ, QT_SCALE_FACTOR=scale, SHOT_W=str(width), SHOT_H=str(height),
+               APPDATA=os.path.join(away, "Roaming"), LOCALAPPDATA=os.path.join(away, "Local"))
     tag = f"{name}-{'dark' if theme == 'slothbloom' else 'light'}-{scale.replace('.', '_')}x"
     # Output to a file, not a pipe: on a timeout subprocess.run kills the shot and then waits for its pipes, which
     # the page helper it started still holds, so the Windows and macOS jobs waited until the job's limit (2026-12-04).
@@ -89,6 +93,7 @@ def shoot(outdir, theme, tag, code):
     QCoreApplication.setOrganizationName("SprigCastRealShots"); QCoreApplication.setApplicationName("Shots")
     app = QApplication([])
     QSettings().clear(); QSettings().setValue("general/theme", theme)
+    QSettings().setValue("control/enabled", False)  # no control server: the user's own SprigCast has 4455
     from sprigcast.app import theme as th
     th.apply_theme(app)
     from sprigcast.app.main_window import MainWindow

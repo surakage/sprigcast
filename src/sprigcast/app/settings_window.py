@@ -218,7 +218,8 @@ def window_style() -> str:
 #settingsWindow QTabBar::tab:selected {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; font-weight: 600;
     border: none; }}
 #settingsWindow QScrollArea {{ background: transparent; border: none; }}
-#settingsWindow QScrollArea > QWidget > QWidget {{ background: transparent; }}
+#settingsWindow QScrollArea > #qt_scrollarea_viewport, #settingsWindow QScrollArea > #qt_scrollarea_viewport > QWidget
+    {{ background: transparent; }}
 """
 FPS_CHOICES = [24, 25, 30, 48, 50, 60, 120]
 # Output (scaled) resolution: the short side viewers and recordings get. None = the base size.
@@ -484,6 +485,8 @@ class CanvasShape(QWidget):
 
 
 SECTION_GAP = 14  # between a page's section cards
+SHORT_STYLE = (f"#settingsWindow QGroupBox {{ padding: 44px 16px 10px 16px; }}"
+               f"#settingsWindow QGroupBox::title {{ top: 12px; left: 16px; }}")
 
 
 def _page(*widgets: QWidget, stretch: bool = True) -> QWidget:
@@ -807,8 +810,9 @@ class SettingsWindow(QDialog):
             top.addWidget(button)
         self.save_button.setDefault(True)
         main = QVBoxLayout()
-        main.setContentsMargins(26, 20, 26, 18)
-        main.setSpacing(16)
+        short = getattr(self, "_short", False)
+        main.setContentsMargins(*((22, 14, 22, 12) if short else (26, 20, 26, 18)))
+        main.setSpacing(10 if short else 16)
         main.addLayout(top)
         main.addWidget(self.stack, 1)
         root = QHBoxLayout(self)
@@ -850,6 +854,11 @@ class SettingsWindow(QDialog):
         if room is not None:
             width, height = min(width, room.width() - 40), min(height, room.height() - 60)
         self.resize(max(width, 720), max(height, 480))
+        # A short screen (a laptop at 125%: 864 high, less the taskbar): the cards' titles and edges a little
+        # snugger, so a page's last card shows whole rather than below the fold (PC check, V1 build 3).
+        self._short = room is not None and room.height() < 900
+        if self._short:
+            self.setStyleSheet(window_style() + SHORT_STYLE)
 
     @staticmethod
     def _titled(name: str, page: QWidget) -> QWidget:
