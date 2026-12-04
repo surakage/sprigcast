@@ -2,6 +2,9 @@
 
 import sys
 
+import psutil  # noqa: F401 (loaded before a test pretends to be Windows: loaded first under a pretend "win32", psutil
+# kept LINUX=False and every later import in that run failed with "platform linux is not supported")
+
 from sprigcast.core import pacing
 
 
