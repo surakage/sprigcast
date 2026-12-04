@@ -71,7 +71,8 @@ def about_page() -> QWidget:
         stamp = build_stamp()
         if stamp and private_copy(stamp):  # (Dew's V1 check) not the run's long id: "Private build (dc708bf)"
             commit = str(stamp.get("commit") or "").strip()
-            words = tt("Private build") + (f" ({commit})" if commit else "")
+            name = str(stamp.get("name") or "").strip()  # Pollen's build_name, e.g. "V1 build 6" (#1184)
+            words = (name or tt("Private build")) + (f" ({commit})" if commit else "")
         build = QLabel(words)
         build.setObjectName("aboutBuild")
         build.setAlignment(Qt.AlignmentFlag.AlignCenter)

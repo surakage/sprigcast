@@ -159,3 +159,20 @@ def test_numbered_test_builds_say_their_number(tmp_path, monkeypatch):
     assert sprigcast.test_build() == 3
     assert sprigcast.short_version("0.5.0", 3) == "Beta 0.5 test build 3"
     assert sprigcast.short_version("0.5.0") == "Beta 0.5"
+
+
+def test_about_names_a_private_build_by_its_build_name(monkeypatch):
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    import sprigcast
+    from sprigcast import update
+    from sprigcast.app import about
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    stamp = {"kind": "test", "run": "47398365860", "commit": "b18f075", "name": "V1 build 6"}
+    monkeypatch.setattr(sprigcast, "build_label", lambda: f"{sprigcast.display_version()} test build 47398365860 (b18f075)")
+    monkeypatch.setattr(sprigcast, "build_stamp", lambda: stamp)
+    monkeypatch.setattr(update, "private_copy", lambda s=None: True)
+    assert about.about_page().findChild(QLabel, "aboutBuild").text() == "V1 build 6 (b18f075)"
+    stamp.pop("name")
+    assert about.about_page().findChild(QLabel, "aboutBuild").text() == "Private Build (b18f075)"
