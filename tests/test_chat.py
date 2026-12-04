@@ -507,6 +507,32 @@ def test_twitch_moderation_calls_helix_as_you_and_needs_the_newer_sign_in(monkey
         twitch_auth.moderate("surakage", "ban", user_id="7")
 
 
+def test_youtube_chat_back_posts_in_the_live_videos_chat(monkeypatch):
+    """The chat button's YouTube choice (user 2026-12-04: "youtube is connected but that choice isnt there"):
+    liveChatMessages.insert with the YouTube sign-in's `youtube` permission, so no new sign-in is needed."""
+    from sprigcast.chat import moderation
+    from sprigcast.output import stream_details as sd
+
+    assert "youtube" in moderation.CAN_SAY
+    monkeypatch.setattr(sd, "_with_token", lambda service, call: call("tok"))
+    calls = []
+
+    def yt(token, method, path, body=None):
+        calls.append((method, path, body))
+        return {"items": [{"liveStreamingDetails": {"activeLiveChatId": "chat-9"}}]} if method == "GET" else {}
+
+    monkeypatch.setattr(sd, "_yt", yt)
+    moderation._yt_chats.clear()
+    with pytest.raises(moderation.ModerationError):
+        moderation.say("youtube", "", "hi")  # the stream's chat isn't found yet
+    moderation.say("youtube", "vid1", "hi")
+    moderation.say("youtube", "vid1", "x" * 300)
+    assert calls[0] == ("GET", "videos?part=liveStreamingDetails&id=vid1", None)  # asked once, then remembered
+    assert calls[1] == ("POST", "liveChat/messages?part=snippet", {"snippet": {
+        "liveChatId": "chat-9", "type": "textMessageEvent", "textMessageDetails": {"messageText": "hi"}}})
+    assert len(calls) == 3 and len(calls[2][2]["snippet"]["textMessageDetails"]["messageText"]) == 200
+
+
 def test_kick_chat_back_and_bans_use_the_kept_sign_in_once_it_allows_them(monkeypatch):
     from sprigcast.chat import moderation
     from sprigcast.output import stream_details as sd

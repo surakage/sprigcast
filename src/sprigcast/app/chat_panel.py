@@ -1285,7 +1285,7 @@ class ChatPanel(QWidget):
         return ""
 
     def _say_targets(self) -> list[tuple[str, str]]:
-        """(platform, channel) for each chat you can write in: Twitch, and Kick once you're signed in to it."""
+        """(platform, channel) for each chat you can write in: Twitch, and Kick or YouTube once you're signed in."""
         from sprigcast.chat import moderation
 
         if self.pages.currentWidget() is not self.view:
@@ -1384,6 +1384,10 @@ class ChatPanel(QWidget):
         text = self.say.text().strip()
         if not text:
             return
+        video = getattr(self.hub.readers.get("youtube"), "video", "") or ""  # YouTube sends to the live video's chat
+        if not video and len(sends) > 1:  # All, before YouTube's live chat is found: the others still go
+            sends = [t for t in sends if t[0] != "youtube"]
+        sends = [(p, video if p == "youtube" else name) for p, name in sends]
         self._sending = True
         self.say.setEnabled(False)
 
