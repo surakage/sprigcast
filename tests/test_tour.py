@@ -98,7 +98,17 @@ def test_a_stop_lights_up_its_spot_and_a_try_it_stop_waits(window):
 def test_the_menus_are_lit_up_in_the_menu_bar(window):
     from sprigcast.app import tour
 
-    t = tour.Tour(window, [s for s in tour.stops() if s.area == "Menus"])
+    from PySide6.QtWidgets import QWidget
+
+    menus = [s for s in tour.stops() if s.area == "Menus"]
+    t = tour.Tour(window, menus)
+    t.start()
+    _settle()
+    chip = window.findChild(QWidget, "shelfChip")  # (V1) Gardens lights the header's garden and path chip
+    if chip is not None and chip.isVisible():
+        assert t.shade.hole is not None and t.shade.hole.contains(chip.mapTo(window, chip.rect().center()))
+    t.end()
+    t = tour.Tour(window, [s for s in menus if s.title in ("Tools", "Help")])
     t.start()
     _settle()
     bar = window.menuBar()

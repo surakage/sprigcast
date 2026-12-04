@@ -14,7 +14,8 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QScreen
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtWidgets import QWidget
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -223,7 +224,7 @@ class Projector(QWidget):
         self.close()
 
     def _menu(self, pos) -> None:
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         menu.addAction(tt("Close  (Esc)")).triggered.connect(self.close)
         menu.exec(self.mapToGlobal(pos))
         menu.deleteLater()

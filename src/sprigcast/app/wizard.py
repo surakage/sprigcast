@@ -10,12 +10,11 @@ import logging
 import queue
 import threading
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFrame,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -25,6 +24,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QStackedWidget,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
@@ -36,7 +36,8 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 from sprigcast.core.scene import SceneCollection
 
-TITLE_STYLE = f"font-size: 15pt; font-weight: bold; color: {theme.TEXT_BRIGHT};"
+TITLE_STYLE = f"font-size: 15pt; font-weight: 800; color: {theme.TEXT_BRIGHT};"
+KICKER_STYLE = f"color: {theme.LABEL}; font-size: 10pt; font-weight: 700;"  # the small line above a title
 
 
 # The upload box: a rounded field like Settings' (the plain spin box was the last square input here, user
@@ -243,14 +244,103 @@ class Gauge(QWidget):
         p.drawText(QRectF(0, 10 + radius + 28, w, 18), Qt.AlignmentFlag.AlignCenter, tr(self.caption))
 
 
-CHIPS_A_ROW = 3
 
 
 def _chip(text: str, colour: str) -> QLabel:
+    """A fact as a raised pill (V1 look): a coloured dot and the words, bright and 600 weight, never faded."""
     chip = QLabel(f"<span style='color:{colour}'>●</span>&nbsp; {text}")
-    chip.setStyleSheet(f"background: {theme.PANEL}; border: 1px solid {theme.EDGE}; border-radius: 13px;"
-                       " padding: 5px 12px;")
+    chip.setObjectName("optimizeChip")
+    chip.setStyleSheet(f"#optimizeChip {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE};"
+                       f" border-radius: 14px; padding: 6px 14px; color: {theme.TEXT_BRIGHT}; font-weight: 600; }}")
     return chip
+
+
+def _chips_box() -> tuple[QWidget, "FlowLayout"]:
+    """Chips that wrap to the window's width: three to a grid row ran a long processor name past the edge and
+    cut the chips and the second gauge off (user's PC, 2026-12-03)."""
+    from sprigcast.app.live_panel import FlowLayout
+
+    holder = QWidget()
+    flow = FlowLayout(holder, spacing=8)
+    flow.setContentsMargins(0, 0, 0, 0)
+    return holder, flow
+
+
+def _clear(layout) -> None:
+    while layout.count():
+        item = layout.takeAt(0)
+        if item.widget():
+            item.widget().deleteLater()
+
+
+class CheckRow(QStyledItemDelegate):
+    """A row on "Checking your PC": a tile with a tick (done) or a clock (still checking), the check's name in
+    bold and what it found under it, in the V1 look (the plain list read faint on Windows)."""
+
+    TILE = 28
+
+    def _lines(self, index) -> tuple[str, str, bool]:
+        data = index.data(Qt.ItemDataRole.UserRole)
+        if isinstance(data, tuple):
+            return data
+        return str(index.data() or ""), "", False
+
+    def _fonts(self, option) -> tuple[QFont, QFont]:
+        name = QFont(option.font)
+        name.setWeight(QFont.Weight.Bold)
+        found = QFont(option.font)
+        found.setWeight(QFont.Weight.DemiBold)
+        return name, found
+
+    def _text_width(self, option) -> int:
+        view = self.parent()
+        width = view.viewport().width() if view is not None else option.rect.width()
+        return max(120, width - self.TILE - 40)
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        label, result, _done = self._lines(index)
+        name, found = self._fonts(option)
+        width = self._text_width(option)
+        height = QFontMetrics(name).height()
+        if result:
+            height += 2 + QFontMetrics(found).boundingRect(QRect(0, 0, width, 10_000),
+                                                         Qt.TextFlag.TextWordWrap, result).height()
+        return QSize(width, max(self.TILE, height) + 16)
+
+    def paint(self, p: QPainter, option, index) -> None:
+        from sprigcast.app import icons
+
+        label, result, done = self._lines(index)
+        name, found = self._fonts(option)
+        r = option.rect
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        tile = QRectF(r.x() + 8, r.y() + 8, self.TILE, self.TILE)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.ACCENT if done else theme.RAISED))
+        p.drawRoundedRect(tile, 8, 8)
+        if done:
+            pen = QPen(QColor(theme.ACCENT_TEXT), 2.4)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            c = tile.center()
+            p.drawPolyline([QPointF(c.x() - 6, c.y() + 0.5), QPointF(c.x() - 1.5, c.y() + 5),
+                            QPointF(c.x() + 6.5, c.y() - 5)])
+        else:
+            icons.paint_icon(p, tile.adjusted(6, 6, -6, -6), "clock", theme.LABEL)
+        x = tile.right() + 14
+        width = self._text_width(option)
+        p.setFont(name)
+        p.setPen(QColor(theme.TEXT_BRIGHT))
+        line = QFontMetrics(name).height()
+        p.drawText(QRectF(x, r.y() + 8, width, line), Qt.AlignmentFlag.AlignVCenter, label)
+        if result:
+            p.setFont(found)
+            p.setPen(QColor(theme.LABEL))
+            p.drawText(QRectF(x, r.y() + 10 + line, width, r.height() - line - 10),
+                       int(Qt.TextFlag.TextWordWrap), result)
+        p.restore()
 
 
 def _check_on_worker(check: optimize.Check, profile: optimize.PcProfile, results: queue.Queue) -> None:
@@ -403,6 +493,9 @@ class OptimizeWizard(CardWindow):
         self.check_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.check_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.check_list.setStyleSheet(LIST_STYLE)
+        self.check_list.setItemDelegate(CheckRow(self.check_list))
+        self.check_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.check_list.setResizeMode(QListWidget.ResizeMode.Adjust)
         box.addSpacing(8)
         box.addWidget(self.check_list, 1)
         box.addSpacing(8)
@@ -416,7 +509,7 @@ class OptimizeWizard(CardWindow):
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 0, 0, 0)
-        self.headline = _label("", f"color: {theme.MUTED};")
+        self.headline = _label("", f"color: {theme.LABEL};")
         # Upload speed: its own titled card, with the number to type over and the test to run again by hand.
         self.upload_row = QGroupBox(tt("Upload speed"))
         upload = QHBoxLayout(self.upload_row)
@@ -444,7 +537,7 @@ class OptimizeWizard(CardWindow):
 
         intro = QVBoxLayout()
         intro.setSpacing(2)
-        self.grow_label = _label("", f"color: {theme.MUTED}; font-size: 9pt; letter-spacing: 1px;")
+        self.grow_label = _label("", KICKER_STYLE)
         intro.addWidget(self.grow_label)
         self.stage_title = _label("", TITLE_STYLE.replace("15pt", "20pt"))
         intro.addWidget(self.stage_title)
@@ -481,12 +574,7 @@ class OptimizeWizard(CardWindow):
         gauges.addWidget(self.upload_gauge)
         box.addLayout(gauges)
 
-        self.chips = QGridLayout()  # three to a row: a fourth ran off the edge ("Recordings · 1080p6")
-        self.chips.setSpacing(8)
-        self.chips.setColumnStretch(CHIPS_A_ROW, 1)
-        chips = QWidget()
-        chips.setLayout(self.chips)
-        self.chips.setContentsMargins(0, 0, 0, 0)
+        chips, self.chips = _chips_box()
         box.addWidget(chips)
         box.addSpacing(8)
         box.addWidget(self.upload_row)
@@ -633,6 +721,7 @@ class OptimizeWizard(CardWindow):
                 self.progress.setMaximum(self.progress.maximum() - 1)
                 continue
             self._rows[check.key] = QListWidgetItem(tr("⋯   {label}", label=check.label), self.check_list)
+            self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (tr(check.label), "", False))
             if check.background and self.run_in_thread:
                 # the worker gets the check, the profile and the queue: never this window (see _check_on_worker)
                 threading.Thread(target=_check_on_worker, args=(check, self.profile, self._results), daemon=True,
@@ -655,6 +744,7 @@ class OptimizeWizard(CardWindow):
         except queue.Empty:
             return
         self._rows[check.key].setText(tr("✓   {label}:  {result}", label=check.label, result=result))
+        self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (tr(check.label), tr(str(result)), True))
         self.progress.setValue(self.progress.value() + 1)
         self._run_next()
 
@@ -795,10 +885,7 @@ class OptimizeWizard(CardWindow):
         proven = (usable or 0) > (self.profile.upload_kbps or 0)
         self.upload_gauge.set(upload, (f"of {usable / 1000:.1f} Mbps" + (" (your streams)" if proven else ""))
                               if upload is not None else "Type your speed below")
-        while self.chips.count():
-            item = self.chips.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        _clear(self.chips)
         from sprigcast.output.stream import SERVICES
 
         chips = []
@@ -810,8 +897,8 @@ class OptimizeWizard(CardWindow):
         if self.profile.wants_record:
             rec = self.plan.recording
             chips.append(_chip(f"Recordings · {rec[0]}p{rec[1]}", theme.ACCENT))
-        for n, chip in enumerate(chips):
-            self.chips.addWidget(chip, n // CHIPS_A_ROW, n % CHIPS_A_ROW)
+        for chip in chips:
+            self.chips.addWidget(chip)
 
     def _fill_plan(self) -> None:
         self.plan = optimize.plan(self.profile, self.collection, self.waiting_fps)
@@ -839,15 +926,13 @@ class OptimizeWizard(CardWindow):
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(10)
-        box.addWidget(_label(tr("SET FOR THIS PC"), f"color: {theme.MUTED}; font-size: 9pt; letter-spacing: 1px;"))
+        box.addWidget(_label(tr("Set For This PC"), KICKER_STYLE))
         self.done_title = _label("", TITLE_STYLE.replace("15pt", "20pt"))
         box.addWidget(self.done_title)
-        self.done_why = _label("", f"color: {theme.MUTED};")
+        self.done_why = _label("", f"color: {theme.LABEL};")
         box.addWidget(self.done_why)
-        self.done_facts = QGridLayout()  # this PC as it was checked: processor, memory, encoder, upload
-        self.done_facts.setSpacing(8)
-        self.done_facts.setColumnStretch(CHIPS_A_ROW, 1)
-        box.addLayout(self.done_facts)
+        facts, self.done_facts = _chips_box()  # this PC as it was checked: processor, memory, encoder, upload
+        box.addWidget(facts)
         gauges = QHBoxLayout()
         self.done_pc = Gauge("PC room used")
         self.done_upload = Gauge("Upload used")
@@ -901,10 +986,7 @@ class OptimizeWizard(CardWindow):
         if light:
             why += " " + tr("Kept light: {value}.", value=", ".join(light))
         self.done_why.setText(why)
-        while self.done_facts.count():
-            item = self.done_facts.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        _clear(self.done_facts)
         p = self.profile
         facts = [p.cpu_name or tr("Processor"), f"{p.memory_gb:.0f} GB" if p.memory_gb else "",
                  tr("Graphics-card encoder") if p.hardware else tr("CPU encoder")]
@@ -915,8 +997,8 @@ class OptimizeWizard(CardWindow):
         usable = optimize.usable_upload(p)
         if p.wants_stream and usable:
             facts.append(tr("Upload {value} Mbps", value=f"{usable / 1000:.1f}"))
-        for n, fact in enumerate(filter(None, facts)):
-            self.done_facts.addWidget(_chip(fact, theme.ACCENT), n // CHIPS_A_ROW, n % CHIPS_A_ROW)
+        for fact in filter(None, facts):
+            self.done_facts.addWidget(_chip(fact, theme.ACCENT))
         pc, upload = optimize.room(p, self.collection, quality)
         self.done_pc.set(pc, "Graphics-card encoder" if p.hardware else "CPU encoder")
         self.done_upload.setVisible(p.wants_stream)
@@ -941,7 +1023,7 @@ class OptimizeWizard(CardWindow):
             words.setSpacing(1)
             words.addWidget(_label(tr(change.label), f"color: {theme.TEXT_BRIGHT}; font-weight: bold;"))
             if change.now:
-                words.addWidget(_label(tr("was {value}", value=tr(change.now)), f"color: {theme.MUTED};"))
+                words.addWidget(_label(tr("was {value}", value=tr(change.now)), f"color: {theme.LABEL};"))
             row.addLayout(words, 1)
             self.done_rows.addLayout(row)
         if not self.chosen:

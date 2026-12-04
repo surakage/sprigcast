@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.chat import PLATFORMS, ChatMessage, hidden, name_for, readable_colour
 from sprigcast.chat.extra_emotes import EXTRA
 from sprigcast.chat.hub import EXTRA_SETTING
@@ -149,10 +150,16 @@ def clock(at: float) -> str:
     return f"{t.tm_hour % 12 or 12}:{t.tm_min:02d}"
 
 CHIP_STYLE = theme.button_style(15, "7px 16px")
+# (user 2026-12-03: "chat looks flat, the colors don't differentiate where chat is, the input to send") the box
+# you type in is a field you can see: the fields' own fill and edge, words bright, the edge green while typing.
 FIELD_STYLE = (
-    f"QLineEdit {{ background: {theme.CHROME}; border: none; border-radius: 14px; padding: 8px 12px;"
-    f" color: {theme.TEXT}; }}"
+    f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 14px;"
+    f" padding: 7px 12px; color: {theme.TEXT_BRIGHT}; font-weight: 600; placeholder-text-color: {theme.LABEL}; }}"
+    f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
 )
+# ...and the messages sit in a card of their own, a step off the panel with its edge, so the chat reads as one place
+WELL_STYLE = (f"QStackedWidget#chatWell {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE};"
+              " border-radius: 14px; }")
 GO_STYLE = (
     f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border: 1px solid {theme.GO_RIM};"
     f" border-radius: 15px; padding: 6px 15px; font-weight: 700; }}"
@@ -475,7 +482,7 @@ class ChatView(QTextBrowser):
         the moderation you have there, each with its icon. Made here, shown by contextMenuEvent."""
         from sprigcast.app import icons
 
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         icon = lambda name: icons.icon(name, theme.TEXT, 18)  # noqa: E731
         if message.user and not message.notice:
             menu.addAction(self._menu_head(menu, message))
@@ -1019,6 +1026,9 @@ class ChatPanel(QWidget):
         root.addWidget(self._mod_row())
 
         self.pages = QStackedWidget()
+        self.pages.setObjectName("chatWell")
+        self.pages.setStyleSheet(WELL_STYLE)
+        self.pages.setContentsMargins(8, 6, 6, 6)
         root.addWidget(self.pages, 1)
         self.empty = self._empty_page()
         self.link_page = self._link_page()
@@ -1991,7 +2001,7 @@ class ChatPanel(QWidget):
         self._menu.create()
 
     def build_menu(self) -> QMenu:
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         kind, _ = self.source()
         if self.reading():
             chats = menu.addAction(tt("Your channels"))

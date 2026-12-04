@@ -27,6 +27,11 @@ from sprigcast.core.lang import tr, tt
 RATES = (60, 30, 15)
 
 
+def _snug(box) -> None:
+    """A drop-down never narrower than its longest choice, so none is cut short."""
+    box.setMinimumContentsLength(max([4, *(len(box.itemText(i)) for i in range(box.count()))]) + 1)
+
+
 def card_size(canvas_size: tuple[int, int] | None) -> tuple[int, int]:
     """The size a new capture card starts at: full HD, or the smallest size that still covers the canvas when
     that is smaller. Every card started at 1920x1080 at 60, so a 4 GB PC with an 854x480 canvas at 30 took in
@@ -134,12 +139,17 @@ class CameraDialog(CardDialog):
         self.device_rate = combo(4)
         self.device_format = combo(4)
         self.custom_box = QWidget()
-        trio = QHBoxLayout(self.custom_box)
-        trio.setContentsMargins(0, 0, 0, 0)
+        # Size on its own line, rate and format under it: three side by side cut "2560 x 1440" to "2560 x 1"
+        # and "Automatic" to "Automati" in the half-width column (user's PC, 2026-12-03)
+        stack = QVBoxLayout(self.custom_box)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(10)
+        stack.addLayout(_field(tr("Device size"), self.device_size))
+        trio = QHBoxLayout()
         trio.setSpacing(12)
-        trio.addLayout(_field(tr("Device size"), self.device_size), 5)
-        trio.addLayout(_field(tr("Device rate"), self.device_rate), 4)
-        trio.addLayout(_field(tr("Format"), self.device_format), 4)
+        trio.addLayout(_field(tr("Device rate"), self.device_rate), 1)
+        trio.addLayout(_field(tr("Format"), self.device_format), 1)
+        stack.addLayout(trio)
         mode.addWidget(self.custom_box)
         self._custom_wanted = (tuple(current.get("capture_size") or ()), current.get("capture_fps"),
                                current.get("capture_format"))
@@ -242,6 +252,7 @@ class CameraDialog(CardDialog):
         at = next((i for i in range(self.device_size.count()) if self.device_size.itemData(i) == want), 0)
         self.device_size.setCurrentIndex(at)
         self.device_size.blockSignals(False)
+        _snug(self.device_size)
         self._fill_rates()
 
     def _fill_rates(self) -> None:
@@ -261,6 +272,8 @@ class CameraDialog(CardDialog):
             self.device_format.addItem(FORMAT_NAMES.get(f, f.upper()), f)
         self.device_format.setCurrentIndex(next((i for i in range(self.device_format.count())
                                                  if self.device_format.itemData(i) == want_fmt and want_fmt), 0))
+        _snug(self.device_rate)
+        _snug(self.device_format)
 
     def _show_custom(self, *_args) -> None:
         on = self.custom.isChecked()

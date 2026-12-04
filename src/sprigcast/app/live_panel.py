@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.terms import PARTS, cap
 from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr, tt
@@ -924,7 +925,7 @@ class LivePanel(QWidget):
 
     def scene_menu(self, scene_id: str) -> QMenu:
         """A bloom tile's right-click menu: things you do with a bloom while live (editing is in Build)."""
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         menu.setToolTipsVisible(True)
         if self.on_project is not None:
             self.on_project(menu, scene_id)

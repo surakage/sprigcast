@@ -62,6 +62,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.core import systems
 from sprigcast.app import message as msgbox
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
 from sprigcast.app.labels import literal
@@ -632,7 +633,7 @@ class MainWindow(QMainWindow):
         self.safe_zone_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.safe_zone_button.setIcon(icons.icon("safe-zone", theme.LABEL, 16))
         self.safe_zone_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        zone_menu = QMenu(self)
+        zone_menu = V1Menu("", self)
         zone_group = QActionGroup(self)
         self.zone_actions: dict[str, QAction] = {}
         saved_zone = QSettings().value("preview/safe_zones", safe_zones.ALL)
@@ -659,7 +660,7 @@ class MainWindow(QMainWindow):
         self.center.addWidget(part_panel)
         self.center.currentChanged.connect(lambda _i: self._zoom_moved())
         # Build's screen (build_stage.py) holds the canvases; Live's screen is added by _build_live_stage.
-        self.new_menu = QMenu(self)
+        self.new_menu = V1Menu("", self)
         self.new_menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
         self.new_menu.addAction(tt("New folder…")).triggered.connect(lambda: self._add_folder())
         self.new_menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
@@ -832,7 +833,7 @@ class MainWindow(QMainWindow):
         self.scene_tree.customContextMenuRequested.connect(self._scene_context_menu)
         self.scene_tree.itemExpanded.connect(lambda item: self._folder_expanded(item, True))
         self.scene_tree.itemCollapsed.connect(lambda item: self._folder_expanded(item, False))
-        add_menu = QMenu(self)
+        add_menu = V1Menu("", self)
         add_menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(self._add_scene)
         add_menu.addAction(tt("New folder…")).triggered.connect(self._add_folder)
         add_menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(self._add_part)
@@ -845,7 +846,7 @@ class MainWindow(QMainWindow):
             None,
             ("▶ Show", "Show this scene on its canvas (or double-click it)", self._make_active),
         )
-        self.link_menu = QMenu(self)
+        self.link_menu = V1Menu("", self)
         self.link_menu.aboutToShow.connect(lambda: self._fill_link_menu(self.link_menu))
         self.link_button = QToolButton()
         self.link_button.setText(tr("Link"))
@@ -887,7 +888,7 @@ class MainWindow(QMainWindow):
 
     def _library_plus(self, key: str) -> None:
         """The round + beside Blooms or Sprigs."""
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         if key == SOUND_ROOT:
             self._fill_add_sound_menu(menu)
         elif key == PART_ROOT:
@@ -1295,11 +1296,11 @@ class MainWindow(QMainWindow):
         In Live (nothing to edit) it offers Projector and this canvas's settings."""
         part = canvas_id.startswith("part:")
         if part and index < 0:  # an open sprig's empty space: just Snapping
-            menu = QMenu(self)
+            menu = V1Menu("", self)
             self._snap_menu(menu)
             return menu
         if self.mode == "live" and canvas_id in self.previews:
-            menu = QMenu(self)
+            menu = V1Menu("", self)
         else:  # a leaf in an open sprig gets the same menu as one in a bloom (PC test, 2026-11-20)
             menu = self._source_menu(index >= 0 and self._item() is not None)
         if index < 0:
@@ -1732,7 +1733,7 @@ class MainWindow(QMainWindow):
             menu.addAction(tt(self.item_actions["paste_filters"]))
 
     def _source_menu(self, on_item: bool) -> QMenu:
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         if not on_item:
             self._fill_add_source_menu()
             menu.addMenu(tt(self.add_source_menu)).setText(tr("Add"))
@@ -1803,7 +1804,7 @@ class MainWindow(QMainWindow):
         return menu
 
     def _scene_context_menu(self, pos) -> None:
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         under = self.scene_tree.itemAt(pos)
         # A heading's key (the Sprigs heading's is PART_ROOT) isn't a folder: it gets the plain menu (CRGPlays,
         # 2026-11-27: StopIteration three times on right-clicking there).
@@ -2124,7 +2125,7 @@ class MainWindow(QMainWindow):
 
     def _pick_folder_colour(self, folder_id: str, at) -> None:
         """Click a folder's dot: a small palette to recolour it."""
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         menu.addAction(colour_row(menu, self.collection.folder(folder_id).colour,
                                   lambda c: self._recolour_folder(folder_id, c)))
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
@@ -2365,11 +2366,13 @@ class MainWindow(QMainWindow):
 
         top = QVBoxLayout()
         top.setSpacing(2)
-        self.prop_name = QLineEdit()
+        from sprigcast.app.card import ShrinkEdit
+
+        self.prop_name = ShrinkEdit(18, 13)  # a long name draws smaller rather than being cut
         self.prop_name.setPlaceholderText(tr("Pick something to change it"))
         self.prop_name.setStyleSheet(
-            f"QLineEdit {{ background: transparent; border: none; padding: 2px 0; color: {theme.TEXT_BRIGHT};"
-            f" font-size: 18px; font-weight: 700; }} QLineEdit:focus {{ background: {theme.PANEL}; }}")
+            f"QLineEdit {{ background: transparent; border: none; padding: 2px 0; color: {theme.TEXT_BRIGHT}; }}"
+            f" QLineEdit:focus {{ background: {theme.PANEL}; }}")
         self.prop_name.editingFinished.connect(self._on_name_edited)
         name_row = QHBoxLayout()
         name_row.setSpacing(8)
@@ -2379,7 +2382,7 @@ class MainWindow(QMainWindow):
         self.prop_also = QPushButton("")
         self.prop_also.setStyleSheet(theme.SMALL_PILL_STYLE + theme.menu_arrow_style())
         self.prop_also.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.prop_also_menu = QMenu(self)
+        self.prop_also_menu = V1Menu("", self)
         self.prop_also_menu.aboutToShow.connect(self._fill_also_menu)
         self.prop_also.setMenu(self.prop_also_menu)
         self.prop_also.hide()
@@ -3920,11 +3923,9 @@ class MainWindow(QMainWindow):
         return unique
 
     def _show_shortcuts(self) -> None:
-        rows = "".join(f"<tr><td style='padding:3px 18px 3px 0'><b>{tr(k)}</b></td><td>{tr(t)}</td></tr>"
-                       for k, t in self.shortcut_lines())
-        box = msgbox.MessageCard(tr("Keyboard shortcuts"), tr("<table cellspacing='6'>{rows}</table>", rows=rows), self, rich=True)
-        box.add_button(tr("Done"), primary=True)
-        modal(box)
+        from sprigcast.app.shortcuts_window import ShortcutsWindow
+
+        modal(ShortcutsWindow(self.shortcut_lines(), self))
 
     def _show_about(self) -> None:
         from sprigcast.app.about import show_about
@@ -5378,6 +5379,13 @@ class MainWindow(QMainWindow):
         if systems.is_mac():  # the listing a sound's controls asked for on showing: a fresh one held the window
             # 710 ms at Change (Mac build 29, row 137)
             devices = list_audio_devices(loopback=(kind == "audio_output"), rescan=False, max_age=MAC_PICKER_AGE_S)
+        elif sys.platform == "win32":
+            # The last scan, at once: a fresh one restarts PortAudio and held this picker 0.6-0.8 s (Dew,
+            # 2026-12-03). A worker rescans after, and when SprigCast comes back to the front, for what's plugged in.
+            devices = list_audio_devices(loopback=(kind == "audio_output"), rescan=False)
+            from sprigcast.sources.audio import rescan_in_background
+
+            rescan_in_background()
         else:
             devices = list_audio_devices(loopback=(kind == "audio_output"))
         if not devices and systems.is_linux():
@@ -7821,8 +7829,8 @@ class MainWindow(QMainWindow):
 
     def _on_record_clicked(self) -> None:
         if self.recording is not None and confirm_enabled(CONFIRM_RECORDING):
-            answer = msgbox.question(self, tr("SprigCast"), tr("Stop recording?"))
-            if answer != QMessageBox.StandardButton.Yes:
+            if not msgbox.confirm(self, "Stop Recording?", "What's recorded so far is saved.", "Stop",
+                                  "Keep Recording", log_as="Stop recording?"):
                 return
         self._toggle_recording()
 
@@ -8549,8 +8557,8 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 return
         if self.streaming is not None and confirm_enabled(CONFIRM_STREAM):
-            answer = msgbox.question(self, tr("SprigCast"), tr("End the stream?"))
-            if answer != QMessageBox.StandardButton.Yes:
+            if not msgbox.confirm(self, "End the Stream?", "You'll go offline everywhere you're live.", "End Stream",
+                                  "Keep Streaming", log_as="End the stream?"):
                 return
         self._toggle_streaming()
 
@@ -9673,6 +9681,12 @@ class MainWindow(QMainWindow):
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and sys.platform == "win32":
+            # Back to the front (often after plugging something in): the sound pickers' list is rescanned on a
+            # worker, so they open at once with it (sources/audio.py rescan_in_background).
+            from sprigcast.sources.audio import rescan_in_background
+
+            rescan_in_background()
         if event.type() == QEvent.Type.WindowStateChange:
             if not self.isMinimized() and (self.windowOpacity() < 1.0 or self.testAttribute(
                     Qt.WidgetAttribute.WA_ShowWithoutActivating)):
@@ -10409,6 +10423,13 @@ class MainWindow(QMainWindow):
             # started opened on top of it and hid it, so a PC with no picture showed a black preview behind a
             # welcome card (Windows virtual PC, test build 16, 2026-11-28). Wait until it is answered.
             QTimer.singleShot(1000, self.first_run_optimizer)
+            return
+        from sprigcast.app.settings_window import REOPEN_AT
+
+        reopen = str(QSettings().value(REOPEN_AT, "") or "")
+        if reopen:  # Apply reopened SprigCast for a new look: back on the Settings page it was on
+            QSettings().remove(REOPEN_AT)
+            self._open_settings(reopen)
             return
         answers = self._first_run_steps()
         # The tour is a switch on Get started now, not a pop-up of its own after the others (user 2026-11-28).

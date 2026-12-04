@@ -15,6 +15,7 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.core.lang import tr, tt
 
 FIELD_H = 36
@@ -308,9 +309,8 @@ class UsedIn(QWidget):
 
     def _menu(self) -> None:
         from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QMenu
 
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         for bloom_id, name in self.blooms:
             menu.addAction(name).triggered.connect(lambda _=False, b=bloom_id: self.on_pick(b))
         theme.ui_burst()

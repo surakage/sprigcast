@@ -1291,3 +1291,26 @@ def test_record_when_i_go_live_is_in_going_live_only(app):
     w.record_with_live.setChecked(False)
     assert w.apply() and not col.recording.record_when_live
     w.close()
+
+
+def test_apply_with_a_new_look_reopens_sprigcast_on_that_page(app):
+    # (user 2026-12-03) Apply brings in a new theme at once, no "restart" prompt: SprigCast reopens by itself.
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app import settings_window as sw
+    from sprigcast.app import theme
+
+    QSettings().setValue(theme.THEME_KEY, "slothbloom")
+    w = _window(_collection())
+    w.open_tab("Appearance")
+    asked = []
+    w.restart_requested.connect(lambda: asked.append(True))
+    assert w.apply()  # nothing changed: no reopen
+    app.processEvents()
+    assert asked == []
+    w.theme_mode.buttons["light"].click()
+    assert w.apply()
+    for _ in range(5):
+        app.processEvents()
+    assert asked == [True] and QSettings().value(sw.REOPEN_AT) == "Appearance"
+    QSettings().remove(sw.REOPEN_AT)

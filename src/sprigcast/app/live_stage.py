@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, platform_logos, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.core.lang import tr, tt
 
 SIDE_WIDTH = 360  # Chat: the whole right side of Live
@@ -56,10 +57,11 @@ class _DetailsFit(QObject):
     """Destinations' Details button as an icon (its words in the tooltip) when the card is too narrow for the
     whole title beside it, so neither the title nor Edit and + get cut (Dew's V1 check, 1280 wide, both canvases)."""
 
-    def __init__(self, title: QLabel, details: QPushButton):
+    def __init__(self, title: QLabel, details: QPushButton, row: QHBoxLayout):
         super().__init__(details)
-        self.title, self.details, self.words = title, details, details.text()
-        title.installEventFilter(self)
+        self.title, self.details, self.row, self.words = title, details, row, details.text()
+        title.installEventFilter(self)  # the card's resizes reach the title (it stretches with the row)
+        details.installEventFilter(self)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if event.type() == QEvent.Type.Resize:
@@ -67,12 +69,18 @@ class _DetailsFit(QObject):
         return False
 
     def fit(self) -> None:
-        need = self.title.sizeHint().width()
-        room = self.title.width() + self.details.width()  # what the title and Details share now
-        with_words = need + self.details.fontMetrics().horizontalAdvance(self.words) + 44
-        small = room < with_words
+        row = self.row.geometry().width()
+        if row <= 0:
+            return
+        others = sum(self.row.itemAt(i).widget().width() for i in range(self.row.count())
+                     if self.row.itemAt(i).widget() not in (None, self.title, self.details)
+                     and self.row.itemAt(i).widget().isVisible())
+        gaps = self.row.spacing() * max(0, self.row.count() - 1)
+        with_words = (self.title.sizeHint().width() + self.details.fontMetrics().horizontalAdvance(self.words) + 44
+                      + others + gaps)
+        small = row < with_words
         # With Details as an icon the title has its room: it is held whole then, never cut (test_lang at 1024x768).
-        self.title.setMinimumWidth(need if small else 0)
+        self.title.setMinimumWidth(self.title.sizeHint().width() if small else 0)
         if small == (self.details.text() == ""):
             return
         if small:
@@ -170,6 +178,9 @@ HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE + (
     f"QPushButton {{ background: {theme.raised(theme.LIVE, 0.10, -0.06)}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
     f" QPushButton:hover {{ background: {theme.raised(theme.LIVE_HOVER, 0.08, -0.05)}; border-color: {theme.LIVE_HOVER}; }}"
 )
+# Pause (user 2026-12-03: "set a color for pause"): Defaults' amber, "hold on"; Resume is Save's green, "carry on"
+HEADER_PAUSE_STYLE = HEADER_RECORD_STYLE + theme.RESET_COLORS
+HEADER_RESUME_STYLE = HEADER_RECORD_STYLE + theme.SAVE_COLORS
 # A place whose server won't connect, named beside Go live before it's pressed: amber, never pink (pink is Live).
 HEADER_WARN_STYLE = theme.button_style(20, "0 16px", extra=_PIN) + (
     f"QPushButton {{ color: {theme.WARN}; border-color: {theme.WARN}; background: transparent; }}"
@@ -1009,7 +1020,7 @@ class LiveSide(QWidget):
         head.addWidget(self.record)
         # Shown only while recording: pause and carry on in the same file.
         self.on_pause: Callable[[], None] = lambda: None
-        self.pause = pill("Pause", HEADER_RECORD_STYLE)
+        self.pause = pill("Pause", HEADER_PAUSE_STYLE)
         self.pause.setToolTip(tr("Pause the recording. Resume carries on in the same file."))
         self.pause.clicked.connect(lambda: self.on_pause())
         self.pause.setFixedHeight(HEADER_PILL_HEIGHT)
@@ -1076,11 +1087,7 @@ class LiveSide(QWidget):
         self.set_clip(False, 30)
         top = self.where_top = QHBoxLayout()
         top.setSpacing(4)  # snug: title, Details, Edit and + share a narrow card
-        title = heading(tr("Destinations"))
-        # The title gives way first: at 1280 wide with both canvases on, Edit and + were squeezed to slivers at
-        # the card's edge (Dew's V1 check, Ubuntu 2026-12-03).
-        title.setMinimumWidth(0)
-        title.setSizePolicy(QSizePolicy.Policy.Ignored, title.sizePolicy().verticalPolicy())
+        title = heading(tr("Destinations"))  # never cut: Details gives way (an icon) when the card is narrow
         top.addWidget(title, 1)
         # Version 1: an icon-only Add, last in the row (Details, Edit, +), its plus on a green tile.
         self.add_place = QPushButton()
@@ -1092,7 +1099,7 @@ class LiveSide(QWidget):
         self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
-        self.add_menu = QMenu(self)
+        self.add_menu = V1Menu("", self)
         # (V1 mockup 03, "+ Add": the logos as 24 px tiles, roomy rows, the names heavier)
         from sprigcast.app.menu_look import _BigIcons
 
@@ -1130,7 +1137,7 @@ class LiveSide(QWidget):
         self.details.setToolTip(tr("Title, category and tags on Twitch, YouTube and Kick"))
         self.details.clicked.connect(lambda: on_destination("details"))
         top.addWidget(self.details)
-        self._details_fit = _DetailsFit(title, self.details)  # a narrow card: Details as an icon, the title whole
+        self._details_fit = _DetailsFit(title, self.details, top)  # a narrow card: Details as an icon, the title whole
         self.manage = QPushButton(tt("Edit"))
         self.manage.setStyleSheet(theme.LINK_STYLE)
         self.manage.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1285,6 +1292,7 @@ class LiveSide(QWidget):
         self.record.setToolTip((tr("Paused. Click to stop and save.") if paused else (tr("Recording. Click to stop.") if on else tr("Record the canvases ticked in Controls, to your recordings folder"))))
         self.pause.setVisible(on)
         self.pause.setText((tr("Resume") if paused else tr("Pause")))
+        self.pause.setStyleSheet(HEADER_RESUME_STYLE if paused else HEADER_PAUSE_STYLE)
 
     def set_clip(self, on: bool, seconds: int) -> None:
         """The button always says Clip: highlighted when ready (a click saves the last `seconds`)."""
@@ -1710,7 +1718,8 @@ class LiveStage(QWidget):
         self.blooms_card, self.transitions_card = side_card(), side_card()
         # The transition pop-up (Version 1 mockups 18 and 19): the mockups' slider knob and tick box
         self.transitions_card.setStyleSheet(self.transitions_card.styleSheet() + theme.v1_controls())
-        self.shares = {self.blooms_card: 5, side.sound_card: 4, side.where_card: 4}
+        # (user 2026-12-03: "bloom is way too long, give some to sound") Sound has the biggest share
+        self.shares = {self.blooms_card: 4, side.sound_card: 6, side.where_card: 4}
         # Each card keeps enough room for its own controls; past that they share by these weights.
         self.least = {self.blooms_card: 240, side.sound_card: 225, side.where_card: 240}
         for card, share in self.shares.items():
@@ -1727,7 +1736,7 @@ class LiveStage(QWidget):
     def set_blooms_wide(self, wide: bool) -> None:
         """Two bloom columns (both canvases) need more room than one; Sound takes what's left."""
         self._blooms_wide = wide
-        self.bottom_row.setStretch(0, 7 if wide else 3)
+        self.bottom_row.setStretch(0, 4 if wide else 3)
         self._set_least()
 
     def _set_least(self) -> None:

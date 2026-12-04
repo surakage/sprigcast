@@ -18,13 +18,12 @@ import logging
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QFormLayout,
     QAbstractSpinBox,
     QCheckBox,
     QFrame,
-    QMenu,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -43,6 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label, section_title
 from sprigcast.app.card import section as card_section
 from sprigcast.app.leaf_pops import NUMBER_STYLE, _number, crisp_pill
@@ -867,14 +867,21 @@ class SettingsDialog(CardDialog):
         edit.textChanged.connect(lambda text: swatch.show_color(color_of(text) if text.strip() else QColor()))
         swatch.show_color(color_of(edit.text()) if edit.text().strip() else QColor())
         edit.setStyleSheet("")  # the pill's own look: no box inside the pill
-        edit.setMinimumWidth(40)
+        # the longest code (#rrggbbaa) whole, measured in the pill's 12 px bold: at 33 px "#151c19e8" showed as
+        # "#151c" (clip scan, 2026-12-03)
+        code_font = QFont(edit.font())
+        code_font.setPixelSize(12)
+        code_font.setWeight(QFont.Weight.Bold)
+        code_width = QFontMetrics(code_font).horizontalAdvance("#DDDDDDDD") + 8
+        edit.setMinimumWidth(code_width)
+        pill.setMinimumWidth(8 + 22 + 6 + code_width + 6 + 2)
         edit.setCursorPosition(0)  # the start of a long code shows, not its end
         if optional:
             edit.setPlaceholderText(tr("None"))
             swatch.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
             def menu(pos, swatch=swatch, edit=edit) -> None:
-                choices = QMenu(swatch)
+                choices = V1Menu("", swatch)
                 choices.addAction(tt("No Color")).triggered.connect(edit.clear)
                 choices.exec(swatch.mapToGlobal(pos))
 

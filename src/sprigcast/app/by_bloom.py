@@ -24,13 +24,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMenu,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from sprigcast.app import theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import FIELD_STYLE, CardDialog
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.scene import PER_BLOOM, PER_BLOOM_KEYS, PER_BLOOM_ON
@@ -258,7 +258,7 @@ class ByBloom(QFrame):
             if free:
                 self._add_row(free[0], "")
             return
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         for bloom in self.order:
             if bloom not in self.rows:
                 menu.addAction(self.blooms[bloom], lambda b=bloom: self._add_row(b, "", pick=True))

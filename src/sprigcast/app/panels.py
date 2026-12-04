@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.core.lang import tr, tt
 
 SETTINGS_KEY = "panels/state"
@@ -134,9 +135,8 @@ class PanelCard(QFrame):
         self.hide()
 
     def _open_add(self) -> None:
-        from PySide6.QtWidgets import QMenu
 
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         theme.rounded_menus(menu)
         self.manager.fill_menu(menu, self.manager.menu_extras())
         try:

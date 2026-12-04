@@ -285,9 +285,12 @@ def mode_of(theme_name: str) -> str:
 # background; fields cream too.)
 # (later still: "these cards ... are too white" and "the selection should be a shade darker white instead of a shade
 # darker cream so it can stand out": cards a deeper cream, and the pills and chips on them a soft off-white.)
-LIGHT_SURFACES = {"BG": 0.70, "CHROME": 0.775, "PANEL": 0.835, "CARD": 0.87, "RAISED": 0.955, "RAISED_HOVER": 0.935,
-                  "PRESSED": 0.92, "SECTION": 0.885, "FIELD": 0.99, "EDGE": 0.79, "EDGE_STRONG": 0.68,
-                  "CARD_EDGE": 0.62, "SECTION_EDGE": 0.68, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
+# (user 2026-12-03 on the private V1 build: "light version is even worse": the window, cards, rows and chat were
+# one mustard cream and ran together.) A calmer cream (less saturation), the window a clear step below the cards,
+# the cards' edges and the meters' empty tracks drawn deep enough to see.
+LIGHT_SURFACES = {"BG": 0.76, "CHROME": 0.82, "PANEL": 0.885, "CARD": 0.905, "RAISED": 0.965, "RAISED_HOVER": 0.945,
+                  "PRESSED": 0.93, "SECTION": 0.925, "FIELD": 0.99, "EDGE": 0.78, "EDGE_STRONG": 0.64,
+                  "CARD_EDGE": 0.56, "SECTION_EDGE": 0.66, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0, "TRACK": 0.74}
 
 
 # Light highlight (user 2026-12-02, Version 1 look): a picked segment, tab, menu row or list row was too pale and
@@ -304,7 +307,7 @@ LIGHT_PICKED = {"SELECT_BG": (0.27, 0.52), "SELECT_TEXT": (0.975, 0.40), "SELECT
 
 # A light theme's surfaces in a colorway of their own rather than its accent's hue, as Dark is a deep green rather
 # than black (user 2026-12-02: "does not have to be white but a lighter colorway maybe cream"): (hue, saturation).
-LIGHT_SURFACE_HUES = {"morning": (0.118, 0.55)}
+LIGHT_SURFACE_HUES = {"morning": (0.118, 0.38)}
 LIGHT_OFF_WHITE = ("RAISED", "RAISED_HOVER", "PRESSED", "FIELD")  # a whisper of the colour only: they stand out  # Morning Canopy: warm cream, its greens kept for accents
 
 
@@ -557,7 +560,7 @@ def _pale(color: str) -> bool:
     return colorsys.rgb_to_hls(*_rgb(color))[1] > 0.72
 
 
-def raised(color: str, top: float = 0.09, bottom: float = -0.03, shine: float = 0.10) -> str:
+def raised(color: str, top: float = 0.14, bottom: float = -0.07, shine: float = 0.12) -> str:
     """A shaded fill, lit from above (V1 "Option B" buttons, the mockup's .btn): a thin lit line along the top, then
     lighter fading through the color to a touch darker at the foot. One gradient in the style sheet, no shadow or
     effect: as cheap to draw as a flat fill. A pale color (Light's white buttons) shades down from white instead."""
@@ -565,8 +568,8 @@ def raised(color: str, top: float = 0.09, bottom: float = -0.03, shine: float = 
     # what makes it read as raised when you look closely.
     if _pale(color):
         return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.06 #ffffff, stop:0.09 {shade(color, 0.035)},"
-                f" stop:0.55 {color}, stop:0.92 {shade(color, -0.055)}, stop:0.95 {shade(color, -0.13)},"
-                f" stop:1 {shade(color, -0.13)})")
+                f" stop:0.55 {color}, stop:0.90 {shade(color, -0.08)}, stop:0.93 {shade(color, -0.19)},"
+                f" stop:1 {shade(color, -0.19)})")
     return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {shade(color, top + shine)}, stop:0.06 {shade(color, top + shine)},"
             f" stop:0.09 {shade(color, top)}, stop:0.5 {shade(color, top / 4)}, stop:0.92 {shade(color, bottom - 0.01)},"
             f" stop:0.95 {shade(color, bottom - 0.06)}, stop:1 {shade(color, bottom - 0.06)})")
@@ -575,7 +578,8 @@ def raised(color: str, top: float = 0.09, bottom: float = -0.03, shine: float = 
 def rim(color: str) -> str:
     """The edge of a raised button: darker than its fill (the mockup's #1b2420 around #2e3c35), so the lit top
     reads as depth. Light's white buttons keep their grey edge."""
-    return shade(color, -0.30) if _pale(color) else shade(color, -0.085)
+    # (user 2026-12-03: "still feels a bit flat") a deeper edge and shading, still one gradient, no shadow
+    return shade(color, -0.36) if _pale(color) else shade(color, -0.16)
 
 
 # Round icon buttons (search, menu, the gears, mute, chat's buttons, every x): the same dark raised disc with a
@@ -1036,6 +1040,10 @@ def _set_brand_font(app: QApplication) -> None:
     font.setWeight(QFont.Weight.DemiBold)  # the mockups' body text is 600 (Nunito's Regular is thin on dark surfaces)
     if font.pointSizeF() > 0:  # Nunito is drawn smaller than a system font of the same size: a step up (mockup: 13.5 px)
         font.setPointSizeF(font.pointSizeF() + 1)
+    if sys.platform == "win32":
+        # Nunito carries no hinting of its own: snapped to whole pixels across, its letters looked spaced out and
+        # soft on the user's 1080p screen (2026-12-03). Snapped up and down only, as a Mac draws it.
+        font.setHintingPreference(QFont.HintingPreference.PreferVerticalHinting)
     app.setFont(font)
 
 

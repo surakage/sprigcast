@@ -873,9 +873,11 @@ class _Feed:
         if len(sizes) != 1 or (given[0] <= w and given[1] <= h) or device in _said_only_size:
             return
         _said_only_size.add(device)
-        log.info("%s: %r offers apps only %dx%d. If its picture shows the card's upscaling error, its input is "
-                 "smaller: on an Elgato card set Input EDID mode to Internal in Elgato Studio (Merged copies the "
-                 "monitor on its HDMI out), or send it %dx%d", self.id, device, *given, *given)
+        # Only what is known: the size, and that shrinking it costs CPU. The user's HD60 X stays at 2560x1440 with EDID
+        # Internal and the PS5 set to 1080p (user 2026-12-03), so neither is named as a fix.
+        log.info("%s: %r offers apps only %dx%d; it is shrunk to %dx%d as it's read, which costs CPU. (Only if its "
+                 "picture shows the card's upscaling error: an Elgato card's Input EDID mode set to Internal in Elgato "
+                 "Studio fixes that.)", self.id, device, *given, w, h)
 
     def _sizes(self) -> frozenset:
         return frozenset((m[2], m[3]) for m in self.modes_seen)

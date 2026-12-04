@@ -306,6 +306,12 @@ class LibraryTree(QTreeWidget):
         # for the release before opening the row (else dragging a sprig opened it first: PC, 2026-11-20)
         self.holding = False
 
+    def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802 (Qt naming)
+        # The rows sit on a see-through viewport, so Qt's quick shift of the old pixels left ghost rows
+        # while scrolling (user's recording, 2026-12-03): draw the whole view fresh instead
+        super().scrollContentsBy(dx, dy)
+        self.viewport().update()
+
     def event(self, event) -> bool:  # noqa: D102
         handled = theme.view_activation(self, event)  # no repaint when a pop-up takes the focus
         return super().event(event) if handled is None else handled

@@ -21,6 +21,9 @@ import numpy as np
 _FONTS_LOADED: list[str] = []
 
 
+NUNITO_WEIGHTS = ("Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black")  # data/fonts/Nunito-<weight>.ttf
+
+
 def brand_fonts() -> list[str]:
     """Load SprigCast's own font (Nunito, data/fonts, SIL Open Font License) into Qt once, so captions, the
     stream timer, the clock and Now playing look the same on every PC (it isn't on Windows: they fell back to
@@ -31,14 +34,20 @@ def brand_fonts() -> list[str]:
 
     from PySide6.QtGui import QFontDatabase
 
-    try:
-        data = resources.files("sprigcast.data").joinpath("fonts", "Nunito.ttf").read_bytes()
-        from PySide6.QtCore import QByteArray
+    from PySide6.QtCore import QByteArray
 
-        font_id = QFontDatabase.addApplicationFontFromData(QByteArray(data))
-        _FONTS_LOADED.extend(QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else [])
-    except Exception:  # noqa: BLE001 (a missing font only means the next one in the list is used)
-        pass
+    # One file per weight, not the one variable font: its built-in weight is ExtraLight (200), and Windows drew
+    # every weight Qt asked of it at that, so the app's text came out thin and blurry, a short-barred "t" read as
+    # "l" ("Starling Soon") and the letters looked spaced out (user's PC, V1 build, 2026-12-03).
+    for weight in NUNITO_WEIGHTS:
+        try:
+            data = resources.files("sprigcast.data").joinpath("fonts", f"Nunito-{weight}.ttf").read_bytes()
+            font_id = QFontDatabase.addApplicationFontFromData(QByteArray(data))
+            for family in QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []:
+                if family not in _FONTS_LOADED:
+                    _FONTS_LOADED.append(family)
+        except Exception:  # noqa: BLE001 (a missing font only means the next one in the list is used)
+            pass
     _FONTS_LOADED.append("")  # tried: don't try again
     return [f for f in _FONTS_LOADED if f]
 

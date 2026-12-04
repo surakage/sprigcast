@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import card, icons, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
 from sprigcast.core.lang import tr, tt
 from sprigcast.core.scene import ANY, SceneCollection, TransitionRule
@@ -411,7 +412,7 @@ class BetweenBloomsDialog(CardDialog):
         ends.setSpacing(8)
         self.from_pick, self.to_pick = PickButton(), PickButton()
         for pick, end in ((self.from_pick, "from_scene"), (self.to_pick, "to_scene")):
-            menu = QMenu(pick)
+            menu = V1Menu("", pick)
             menu.setStyleSheet(MENU_STYLE)
             menu.aboutToShow.connect(lambda m=menu, e=end, b=pick: self._fill_ends(m, e, b))
             pick.setMenu(menu)
@@ -427,7 +428,7 @@ class BetweenBloomsDialog(CardDialog):
         kind_row.addWidget(card.field_label("Transition"))
         kind_row.addStretch(1)
         self.kind_pick = PickButton(stretch=False)
-        kinds = QMenu(self.kind_pick)
+        kinds = V1Menu("", self.kind_pick)
         kinds.setStyleSheet(MENU_STYLE)
         self._kind_actions = {}
         for kind, label, tip in KINDS:

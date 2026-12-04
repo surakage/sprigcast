@@ -351,7 +351,9 @@ class GardenControl:
         garden it was showing is never saved over the one just brought in)."""
         from PySide6.QtGui import QCursor
 
-        menu = QMenu(self.w)
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu("", self.w)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.fill_imports(menu)
         menu.popup(QCursor.pos())
@@ -412,7 +414,9 @@ class GardenControl:
         # The sprig alone on the tightest header: no chevron, the old padding, so nothing grows at 1024 wide.
         self._chip_styles = (roomy, theme.button_style(18, "7px 11px", "QToolButton#shelfChip"))
         chip.setStyleSheet(roomy)
-        menu = QMenu(chip)
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu("", chip)  # (user 2026-12-03) the V1 menu: headings, and the picked one's ✓ at the right
         menu.aboutToShow.connect(lambda: self._fill_chip(menu))
         chip.setMenu(menu)
         self.chip = chip
@@ -437,7 +441,10 @@ class GardenControl:
         for kind in ("garden", "path"):
             entries = self.shelf.gardens() if kind == "garden" else self.shelf.paths()
             current = (self.shelf.garden() if kind == "garden" else self.shelf.path()).id
-            menu.addSection(cap(WORDS[kind][1]))
+            if hasattr(menu, "heading"):
+                menu.heading(cap(WORDS[kind][1]))
+            else:
+                menu.addSection(cap(WORDS[kind][1]))
             locked = kind == "path" and self.busy()
             for entry in entries:
                 action = menu.addAction(entry.name.replace("&", "&&"))

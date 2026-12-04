@@ -18,13 +18,13 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMenu,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from sprigcast.app import icons, theme
+from sprigcast.app import icons, pop_look, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import PRIMARY_PILL, CardDialog, combo, field_label
 from sprigcast.app.empty import sloth_art
 from sprigcast.app.live_stage import Switch
@@ -69,29 +69,30 @@ class SeedRow(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(
             f"#seedRow {{ background: {theme.SELECT_BG if picked else theme.PANEL}; border: 1px solid"
-            f" {theme.ACCENT if picked else theme.EDGE_STRONG}; border-radius: 14px; }}")
+            f" {theme.SELECT_EDGE if picked else theme.EDGE_STRONG}; border-radius: 14px; }}")
         row = QHBoxLayout(self)
         row.setContentsMargins(14, 10, 14, 10)
         row.setSpacing(12)
         growing, wilted = entry.state == "growing", entry.state == "wilted"
         leaf = QLabel()
-        leaf.setPixmap(icons.pixmap("leaf", theme.ACCENT if growing else theme.MUTED, 18))
+        leaf.setPixmap(icons.pixmap("leaf", theme.ACCENT if growing else theme.LABEL, 18))
         row.addWidget(leaf)
         words = QVBoxLayout()
         words.setSpacing(1)
         name = QLabel(tr(entry.title))
-        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; font-size: 14px;")
+        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 14px;")
         about = entry.error if wilted else entry.about[:1].upper() + entry.about[1:]
         note = QLabel(tr(about))
         note.setWordWrap(True)
-        note.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px;")
+        note.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; font-weight: 600;")
         note.setVisible(bool(about))
         words.addWidget(name)
         words.addWidget(note)
         row.addLayout(words, 1)
         state = QLabel(tr(STATES[entry.state]))
-        state.setStyleSheet(f"color: {theme.BAD if wilted else theme.ACCENT if growing else theme.MUTED};"
-                            " font-size: 12px; font-weight: 600;")
+        # (V1 pass, 2026-12-03) Resting reads too, in the label colour, never the faded grey
+        state.setStyleSheet(f"color: {theme.BAD if wilted else theme.ACCENT if growing else theme.LABEL};"
+                            " font-size: 13px; font-weight: 800;")
         row.addWidget(state)
         self.switch = Switch()
         self.switch.setChecked(entry.on and not wilted)
@@ -147,8 +148,8 @@ class SeedsWindow(CardDialog):
         self.reload.clicked.connect(self.host.reload)
         self.folder = QPushButton(tt("Open Folder"))
         self.folder.clicked.connect(self._open_folder)
-        for button in (self.plant, self.reload, self.folder):
-            button.setStyleSheet(theme.button_style(15, "7px 16px"))
+        for button in (self.plant, self.reload, self.folder):  # (V1 pass) Plant adds, so it's the green one
+            button.setStyleSheet(pop_look.GO_PILL if button is self.plant else pop_look.PLAIN_PILL)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             tools.addWidget(button)
         tools.addStretch(1)
@@ -160,7 +161,7 @@ class SeedsWindow(CardDialog):
         self.notes = QLabel("")
         self.notes.setWordWrap(True)
         self.notes.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.notes.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: {theme.FIELD};"
+        self.notes.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; font-weight: 600; background: {theme.FIELD};"
                                  f" border: 1px solid {theme.EDGE_STRONG}; border-radius: 12px; padding: 10px 12px;")
         notes_box.addWidget(self.notes)
         row = QHBoxLayout()
@@ -307,7 +308,7 @@ class SeedsWindow(CardDialog):
                 button.setToolTip((tr(text) if picked else ""))
 
             def choose() -> None:
-                menu = QMenu(button)
+                menu = V1Menu("", button)
                 for name in self._bloom_names():
                     action = menu.addAction(name)
                     action.setCheckable(True)
@@ -339,7 +340,7 @@ class SeedsWindow(CardDialog):
     # Planting ------------------------------------------------------------------------------------------
 
     def _plant_menu(self) -> None:
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         for path in sorted(EXAMPLES.glob("*.py")):
             menu.addAction(title_from(path.stem)).triggered.connect(lambda _=False, p=path: self.plant_file(p))
         menu.addSeparator()

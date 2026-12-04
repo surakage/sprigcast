@@ -296,3 +296,27 @@ def test_a_device_that_keeps_failing_is_said_once(fake_pyaudio, monkeypatch, cap
             src.stop()
     said = [r for r in caplog.records if "audio failed" in r.getMessage()]
     assert len(said) == 1 and "said once" in said[0].getMessage() and src.status.startswith("error:")
+
+
+def test_the_sound_list_is_rescanned_on_a_worker_one_at_a_time(monkeypatch):
+    """Dew 2026-12-03: the Windows picker held 0.6-0.8 s restarting PortAudio on the UI thread. Rescans go to a worker,
+    never closer than RESCAN_EVERY_S, and the picker lists the last scan."""
+    import threading
+
+    from sprigcast.sources import audio
+
+    started, done = [], threading.Event()
+
+    def fake_list(loopback, rescan=True, max_age=None):
+        started.append((threading.current_thread().name, rescan))
+        done.set()
+        return []
+
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    monkeypatch.setattr(audio, "list_audio_devices", fake_list)
+    monkeypatch.setitem(audio._rescan, "at", -1e9)
+    monkeypatch.setitem(audio._rescan, "busy", False)
+    assert audio.rescan_in_background()
+    assert done.wait(2)
+    assert started == [("sound-device-rescan", True)]
+    assert not audio.rescan_in_background()  # within RESCAN_EVERY_S
