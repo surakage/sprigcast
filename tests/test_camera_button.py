@@ -84,10 +84,10 @@ def test_button_shows_on_and_a_short_reason_when_it_cant_start(app):
     side.camera_settings.click()
     assert clicks == ["cam", "gear"]
     side.set_camera(True)
-    assert side.camera.text() == "Virtual Cam" and side.camera.isChecked()
+    assert side.camera.accessibleName() == "Virtual Cam" and side.camera.isChecked()
     assert not side.camera_note.isVisible()
     side.set_camera(False, "Windows refused the camera (0x80070005).")
-    assert side.camera.text() == "Virtual Cam" and not side.camera.isChecked()
+    assert side.camera.accessibleName() == "Virtual Cam" and not side.camera.isChecked()
     assert side.camera_note.isVisible() and "refused" in side.camera_note.text()
 
 

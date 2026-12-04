@@ -456,8 +456,9 @@ def tile_for_white(color: str) -> str:
 # Icon style B (Version 1): the Live screen's tools carry the icon pack's colored tile (icons.tile_icon, icon_pack.TILE).
 # The same in every theme: icons never change between Dark and Light.
 # (user 2026-12-04, colour sheet) Capture tools are teal, information is blue, Edit slate, Add green.
-TOOL_TILES = {"clip": "teal", "screenshot": "teal", "camera": "teal", "edit": "slate", "add": "green",
-              "details": "blue", "chat": "lime"}
+# (user 2026-12-04) each card button its own job colour: Edit yellow, Details blue, Add green, Settings orange.
+TOOL_TILES = {"clip": "magenta", "screenshot": "cocoa", "camera": "teal", "edit": "yellow", "add": "green",
+              "details": "blue", "chat": "lime", "settings": "orange"}
 
 
 # An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.
@@ -618,6 +619,18 @@ HEADER_HUES = {"search": "#5560e8", "menu": "#8a55d6", "settings": "#e8702e"}
 # "Where you are" (the picked side of Live | Build): silver in Dark, charcoal in Light, never a job colour.
 PICK_FILL = "#e3ebe6" if mode_in_use != "light" else "#3c4a44"
 PICK_TEXT = "#14201a" if mode_in_use != "light" else "#ffffff"
+
+
+def pick_fill() -> str:
+    """The picked side of a pick-one switch (Live | Build, Both | Horizontal | Vertical): silver, shaded in."""
+    return pearl_fill(PICK_FILL) if mode_in_use != "light" else raised(PICK_FILL, 0.12, -0.06)
+
+
+def pick_checked(selector: str) -> str:
+    """The picked side's style rule: the same silver look everywhere "where you are" is shown (user 2026-12-04:
+    Both | Horizontal | Vertical "get the same live build treatment")."""
+    return (f"{selector}:checked {{ background: {pick_fill()}; color: {PICK_TEXT};"
+            f" border: 1px solid {shade(PICK_FILL, -0.3)}; font-weight: 800; }}")
 
 
 # More jobs from the colour sheet (user 2026-12-04, "what about these?"): Gardens = cyan (switch your setup), the

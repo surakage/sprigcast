@@ -761,13 +761,15 @@ def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = Fal
     return pix
 
 
-def tile_icon(name: str, kind: str | None = None, size: int = 20) -> QIcon:
-    """A QIcon of the pack's `name` on its tile (tile_pixmap), in `kind`'s colour (default: the icon's own)."""
+def tile_icon(name: str, kind: str | None = None, size: int = 20, bold: bool = True) -> QIcon:
+    """A QIcon of the pack's `name` on its tile (tile_pixmap), in `kind`'s colour (default: the icon's own).
+    (user 2026-12-04 "the same dark shadow border around the edge and able to pop more") every tile wears the leaf
+    tiles' deeper, firmer rim, so the small ones don't look flat."""
     kind = kind or icon_pack.KIND[icon_pack.APP_NAMES.get(name, name)]
-    key = ("tile", name, kind, size)
+    key = ("tile", name, kind, size, bold)
     if key not in _cache:
         made = QIcon()
         for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
-            made.addPixmap(tile_pixmap(name, kind, size, ratio))
+            made.addPixmap(tile_pixmap(name, kind, size, ratio, bold))
         _cache[key] = made
     return _cache[key]

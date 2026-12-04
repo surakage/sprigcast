@@ -807,12 +807,12 @@ def test_clip_saves_the_shapes_chosen_in_settings(app, tmp_path, monkeypatch):
         col.recording.clip_shapes = "horizontal"
         assert [c.id for c in w._clip_canvases()] == ["horizontal"]
         w.live_side.set_clip(True, 45)  # on and off show by colour; the label never changes
-        assert w.live_side.clip.text() == "Clip" and w.live_side.clip.isChecked()
+        assert w.live_side.clip.accessibleName() == "Clip" and w.live_side.clip.isChecked()
         assert "45 s" in w.live_side.clip.toolTip()
         w.live_side.set_clip(False, 45)
-        assert w.live_side.clip.text() == "Clip" and not w.live_side.clip.isChecked()
+        assert w.live_side.clip.accessibleName() == "Clip" and not w.live_side.clip.isChecked()
         w.live_side.clip_saved(2)
-        assert w.live_side.clip.text() == "Clip"
+        assert w.live_side.clip.accessibleName() == "Clip"
         w.live_side.set_recording(True)
         assert w.live_side.record.accessibleName() == "Record"
         w.live_side.set_recording(False)

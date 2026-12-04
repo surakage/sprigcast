@@ -3190,8 +3190,7 @@ class MainWindow(QMainWindow):
             # (user 2026-12-04, option A) the picked side fills with the app's green, lit from above as Go Live is,
             # so which screen you're on reads at a glance; each side has its icon (broadcast, wrench)
             # (user 2026-12-04: not green, a colour sheet with one job per colour) silver = "where you are"
-            f"#modePills QToolButton:checked {{ background: {theme.pearl_fill(theme.PICK_FILL) if theme.mode_in_use != 'light' else theme.raised(theme.PICK_FILL, 0.12, -0.06)};"
-            f" color: {theme.PICK_TEXT}; border-color: {theme.shade(theme.PICK_FILL, -0.3)}; font-weight: 800; }}"
+            + theme.pick_checked("#modePills QToolButton")
         )
         pill_row = QHBoxLayout(pills)
         pill_row.setContentsMargins(4, 4, 4, 4)
@@ -9685,7 +9684,7 @@ class MainWindow(QMainWindow):
         if not clips and getattr(self, "replay", None) is not None:
             self._toggle_replay(False)
         self.live_side.clip.setVisible(clips)
-        for w in (self.live_side.camera, self.live_side.camera_settings):
+        for w in (self.live_side.camera, self.live_side.camera_settings, self.live_side.camera_box):
             w.setVisible(camera)
         if not camera:
             self.live_side.camera_note.setVisible(False)
