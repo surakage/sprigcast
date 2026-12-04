@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import queue
+import sys
 import threading
 import time
 import weakref
@@ -101,6 +102,7 @@ CLEAN_VIEW = "~clean:"  # + canvas id: the engine's view of the bloom on air wit
 LATE_CARRIED = "late tick, no frame lost: the engine drew and handed on every frame itself"
 WAITED_S = 0.05  # a frame this long in which the render thread ran under half the time: it waited (_waited)
 PREVIEW_FPS = 30  # the UI draws previews about 30 times a second; copying more is wasted
+EXACT_PREVIEWS = sys.platform != "win32"  # previews copied at exactly their on-screen size (Engine._preview_size)
 # Resting ticks (Engine._rests): while the native engine draws and hands on every frame by itself and nothing of
 # Python's changes, the render thread's tick has nothing to do each frame. It then works only as often as a
 # preview is due (or this often with none shown), and at once when anything is asked of it.
@@ -2457,6 +2459,13 @@ class Engine:
             return None
         cw, ch = canvas_size
         scale = max(want[0] / cw, want[1] / ch)
+        if EXACT_PREVIEWS:
+            # Python draws (Mac, Linux): the GPU shrinks the copy to exactly the pixels the preview covers, so the
+            # window copies it as it is. A full or 1/16-step copy had the window smooth every pixel of it on every
+            # frame: ~85% of a core idle on the 2018 MacBook Pro (Bramble, build 41, 2026-12-04).
+            if scale >= 0.995:
+                return None
+            return max(16, min(cw, int(want[0]))), max(16, min(ch, int(want[1])))
         if scale >= 0.85:
             return None
         scale = math.ceil(scale * 16) / 16  # steps of 1/16, so resizing the window doesn't churn GPU targets

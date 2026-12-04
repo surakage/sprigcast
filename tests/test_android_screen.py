@@ -954,3 +954,22 @@ def test_adb_is_found_where_mac_and_linux_put_it_outside_the_apps_path(tmp_path,
     adb.parent.mkdir(parents=True)
     adb.write_text("")
     assert android_screen.look_for_adb() == str(adb)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in adb is a script")
+def test_a_found_phone_with_no_picture_says_so_not_that_adb_is_missing(fake_adb, monkeypatch):
+    """The leaf said "needs Android's USB tool (adb)" all minute while adb ran and the phone slept (Mac, build 41)."""
+    adb, _log = fake_adb
+    monkeypatch.setenv("FAKE_SILENT", "1")
+    monkeypatch.setattr(screen, "FIRST_PICTURE_S", 30.0)
+    source = screen.AndroidScreenSource("android-1", dict(screen.DEFAULTS))
+    source.adb_path = adb
+    source.status = "needs Android's USB tool (adb)"  # left from an earlier try
+    source.start()
+    try:
+        deadline = time.monotonic() + 8
+        while "phone's picture" not in source.status and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert source.status == "waiting for the phone's picture (is its screen on?)"
+    finally:
+        source.stop()

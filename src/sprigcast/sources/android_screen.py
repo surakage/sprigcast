@@ -867,6 +867,10 @@ class AndroidScreenSource(Source):
                 self._stop.wait(RETRY_S)
                 continue
             command, turned = made
+            if not self.status.startswith("capturing"):
+                # adb and the phone are there: the line said "needs Android's USB tool (adb)" from an earlier try
+                # until a picture came, all along on a Mac whose phone was asleep (Bramble, build 41, 2026-12-04).
+                self.status = "waiting for the phone's picture (is its screen on?)"
             self._where = (adb, serial)
             self._start_sound(adb, serial)
             segment = max(segment, self._current) + 1  # after an iPhone's, or a restart: newer than what showed
