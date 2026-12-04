@@ -108,6 +108,9 @@ LABELS = {
     "show_time": "Show time",
     "messages": "Messages",
     "bar_height": "Bar Height",
+    "edge_color": "Edge color",
+    "edge": "Edge width",
+    "corner_radius": "Corner roundness",
 }
 
 

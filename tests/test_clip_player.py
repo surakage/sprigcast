@@ -28,7 +28,7 @@ def cp(tmp_path, monkeypatch):
     module.NOW = {"title": "", "by": "", "since": -1e9}
     plugin_hooks.output_changed("stream", None)
     plugin_store.remove(tmp_path / "plugins", "clip_player")
-    assert "clip_player" not in known_kinds() and "clip_title" not in known_kinds()
+    assert not {"clip_player", "clip_title", "clip_cover"} & set(known_kinds())
 
 
 CLIPS = {"data": [{"id": "a", "title": "That jump", "creator_name": "Mikedog151", "duration": 28.0,
@@ -127,3 +127,72 @@ def test_signed_in_before_the_permission(cp, monkeypatch):
     cp.POOL.busy = True
     cp.POOL._work()
     assert "Connect Twitch again" in cp.POOL.problem and not cp.POOL.busy
+
+
+def test_the_clip_game_cover_art(cp, monkeypatch):
+    """User, 2026-12-04: the game's cover at the bottom right of the clip box, read from the clip's category."""
+    from sprigcast.output import twitch_auth
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QColor, QImage
+
+    art = QImage(60, 80, QImage.Format.Format_RGB32)
+    art.fill(QColor("#3a7bd5"))
+    data = QByteArray()
+    buf = QBuffer(data)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    art.save(buf, "JPG")
+    jpg = bytes(data.data())
+    clips = {"data": [dict(CLIPS["data"][0], game_id="1234")]}
+    asked, fetched = [], []
+
+    def helix(path_for, scope=None):
+        path = path_for("42")
+        asked.append(path)
+        if path.startswith("/clips?"):
+            return clips
+        if path.startswith("/games?"):
+            return {"data": [{"id": "1234", "name": "Stream Raiders",
+                              "box_art_url": "https://static-cdn.jtvnw.net/ttv-boxart/1234-{width}x{height}.jpg"}]}
+        return {"data": [{"landscape_download_url": "https://production.assets.clips.twitchcdn.net/a.mp4"}]}
+
+    def urlopen(req, timeout=0):
+        fetched.append(req.full_url)
+        return _Body(jpg if req.full_url.endswith(".jpg") else b"mp4!")
+
+    monkeypatch.setattr(twitch_auth, "helix_get", helix)
+    monkeypatch.setattr(cp.urllib.request, "urlopen", urlopen)
+    cp.POOL.busy = True
+    cp.POOL._work()
+    ready = cp.POOL.take()
+    assert "/games?id=1234" in asked and ready["game"] == "Stream Raiders"
+    assert fetched[-1] == "https://static-cdn.jtvnw.net/ttv-boxart/1234-285x380.jpg"
+    assert ready["cover"].endswith("1234.jpg") and open(ready["cover"], "rb").read() == jpg
+    cp.POOL.busy = True
+    cp.POOL._work()  # the next clip of the same game: the art is kept, not asked for again
+    assert asked.count("/games?id=1234") == 1 and fetched.count(fetched[-1]) == 1
+
+    # Shown while the clip plays (Show for 0: the whole clip), gone after it
+    cp.NOW = {"title": "t", "by": "b", "since": 100.0, "seconds": 28.0, "game": "Stream Raiders",
+              "cover": ready["cover"]}
+    assert cp.cover_shows(cp.NOW, 0, 120.0) and not cp.cover_shows(cp.NOW, 0, 129.0)
+    assert not cp.cover_shows(cp.NOW, 5, 106.0)
+    assert not cp.cover_shows(dict(cp.NOW, cover=""), 0, 101.0)
+    monkeypatch.setattr(cp.time, "monotonic", lambda: 101.0)
+    cover = create_source("clip_cover", "c", {})
+    assert cover.own_sprig_corner == "bottom_right"
+    frame = cover.video_frame()
+    if frame is None:  # painted on the pictures lane
+        import time as _time
+
+        end = _time.monotonic() + 5
+        while frame is None and _time.monotonic() < end:
+            _time.sleep(0.02)
+            frame = cover.video_frame()
+    assert frame is not None and frame.shape[:2] == (cp.COVER_H, cp.COVER_W)
+    middle = frame[cp.COVER_H // 2, cp.COVER_W // 2]
+    assert middle[3] == 255 and middle[0] > middle[2]  # the art (blue, B in BGRA) inside the frame
+    assert frame[0, 0, 3] == 0  # rounded corner: see-through
+    assert cp._get(SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="clip_player")])),
+                   {})["game"] == "Stream Raiders"
+    # No game on the clip, or Twitch has none: the clip plays without a cover
+    assert cp.POOL._game(twitch_auth, "") == ("", "")
