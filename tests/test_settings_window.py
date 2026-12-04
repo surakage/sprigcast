@@ -696,6 +696,7 @@ def test_plugin_store_window_shows_first_and_fills_after(app):
 
 def test_plugin_store_reads_its_files_off_the_window_thread(app, monkeypatch):
     """A file read per plugin on the window's thread was 113-167 ms of the open on the PC while live."""
+    import sys
     import threading
     import time
 
@@ -705,8 +706,15 @@ def test_plugin_store_reads_its_files_off_the_window_thread(app, monkeypatch):
 
     threads = []
     real = plugin_store.installed_version
-    monkeypatch.setattr(plugin_store, "installed_version",
-                        lambda d, pid: threads.append(threading.current_thread()) or real(d, pid))
+
+    def counted(d, pid):
+        # Only the store window's own reads: a window left by an earlier test can check its garden's plugins
+        # (plugin_store.needed) on the main thread while this one waits, which isn't this window's read.
+        if sys._getframe(1).f_code.co_filename.endswith("plugin_store_page.py"):
+            threads.append(threading.current_thread())
+        return real(d, pid)
+
+    monkeypatch.setattr(plugin_store, "installed_version", counted)
     w = PluginStoreWindow(None, PluginReport(), None, _collection(), fill_after_show=True)
     w.show()
     end = time.monotonic() + 5

@@ -267,7 +267,8 @@ def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
         if len(_KIND_ICONS) >= KIND_ICONS_KEPT:
             _KIND_ICONS.pop(next(iter(_KIND_ICONS)))
         _KIND_ICONS[key] = pix
-    p.drawPixmap(r.topLeft(), pix)
+    # On whole screen pixels: a chip drawn at a half pixel (a row's centre at 125%) was smudged across two (fuzzy).
+    p.drawPixmap(QPointF(round(r.x() * ratio) / ratio, round(r.y() * ratio) / ratio), pix)
 
 
 def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None, selected: bool = False,
