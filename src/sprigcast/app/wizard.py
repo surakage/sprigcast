@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QStyledItemDelegate,
     QVBoxLayout,
@@ -462,9 +463,13 @@ class OptimizeWizard(CardWindow):
         box.addWidget(_label((tr("Welcome to SprigCast") if first_run else tr("Optimize for this PC")), TITLE_STYLE))
         box.addWidget(_label(tr("SprigCast checks your PC and suggests stream and recording settings that fit it. "
                              "Takes about 15 seconds. Nothing changes until you press Apply.")))
-        box.addSpacing(6)
-        box.addWidget(_label(tr("What do you use SprigCast for? Tap a leaf to turn it on or off."), theme.MUTED_STYLE))
-        box.addSpacing(2)
+        box.addSpacing(8)
+        # (user 2026-12-04 "break up the sections") the choices in their own titled card
+        from sprigcast.app import card as cards
+
+        uses, uses_box = cards.section("What Do You Use SprigCast For?", spacing=6)
+        uses_box.addWidget(_label(tr("Tap a leaf to turn it on or off."), theme.MUTED_STYLE))
+        box.addWidget(uses)
         self.wants_stream = LeafChoice(
             "Stream", "Go live on Twitch, YouTube and the rest. Picks a size, frame rate and bitrate each site "
             "takes and your upload can carry.")
@@ -476,8 +481,7 @@ class OptimizeWizard(CardWindow):
             "speed test if Twitch isn't set up. Your past clean streams count too.")
         for check in (self.wants_stream, self.wants_record, self.test_upload):
             check.setChecked(True)
-            box.addWidget(check)
-            box.addSpacing(4)
+            uses_box.addWidget(check)
         self.wants_stream.toggled.connect(self.test_upload.setEnabled)
         for check in (self.wants_stream, self.wants_record):
             check.toggled.connect(self._show_buttons)
@@ -497,12 +501,18 @@ class OptimizeWizard(CardWindow):
         self.check_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.check_list.setResizeMode(QListWidget.ResizeMode.Adjust)
         box.addSpacing(8)
-        box.addWidget(self.check_list, 1)
+        # (2026-12-04) the list card as tall as its rows, never stretched past the bottom of the page: stretched, its
+        # lower edge ran off under the buttons and looked cut off
+        self.check_list.setSizeAdjustPolicy(QListWidget.SizeAdjustPolicy.AdjustToContents)
+        self.check_list.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.check_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        box.addWidget(self.check_list)
         box.addSpacing(8)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setMaximumHeight(6)
         box.addWidget(self.progress)
+        box.addStretch(1)
         return page
 
     def _result_page(self) -> QWidget:
@@ -931,14 +941,19 @@ class OptimizeWizard(CardWindow):
         box.addWidget(self.done_title)
         self.done_why = _label("", f"color: {theme.LABEL};")
         box.addWidget(self.done_why)
+        # (user 2026-12-04 "break up the sections") the PC as checked and its gauges in one titled card
+        from sprigcast.app import card as cards
+
+        this_pc, pc_box = cards.section("This PC", spacing=10)
         facts, self.done_facts = _chips_box()  # this PC as it was checked: processor, memory, encoder, upload
-        box.addWidget(facts)
+        pc_box.addWidget(facts)
         gauges = QHBoxLayout()
         self.done_pc = Gauge("PC room used")
         self.done_upload = Gauge("Upload used")
         gauges.addWidget(self.done_pc)
         gauges.addWidget(self.done_upload)
-        box.addLayout(gauges)
+        pc_box.addLayout(gauges)
+        box.addWidget(this_pc)
         self.done_changes = QGroupBox(tt("What changed"))
         self.done_rows = QVBoxLayout(self.done_changes)
         self.done_rows.setSpacing(10)

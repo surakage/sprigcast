@@ -175,9 +175,11 @@ class Pane(QWidget):
         box.addLayout(who)
 
         # Not signed in: a line and a button that opens Settings → Stream on this place
-        self.signed_out = QWidget()
-        out = QHBoxLayout(self.signed_out)
-        out.setContentsMargins(0, 0, 0, 0)
+        from sprigcast.app.card import section
+
+        self.signed_out, signed_box = section("", spacing=8)
+        out = QHBoxLayout()
+        signed_box.addLayout(out)
         self.why = _quiet()
         out.addWidget(self.why, 1)
         self.sign_in = QPushButton(tt("Sign in"))
@@ -189,9 +191,15 @@ class Pane(QWidget):
         box.addWidget(self.signed_out)
 
         self.form = QWidget()
-        form = QVBoxLayout(self.form)
-        form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(10)
+        outer = QVBoxLayout(self.form)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(12)
+        # (user 2026-12-04 "break up the sections so that they dont look like one flat card") what viewers see in
+        # its own card; YouTube's video settings in a second one
+        from sprigcast.app import card as cards
+
+        whats_on, form = cards.section("What's On", spacing=10)
+        outer.addWidget(whats_on)
         self.title = self._edit("Title")
         self.title.setMaxLength(sd.TITLE_MAX[service])
         form.addLayout(_row(tr("Title"), tr(self.title)))
@@ -238,6 +246,8 @@ class Pane(QWidget):
             for key, name in sorted(sd.YOUTUBE_CATEGORIES.items(), key=lambda kv: kv[1]):
                 self.video_category.addItem(name, key)
             self.video_category.setStyleSheet(self.privacy.styleSheet())
+            video, form = cards.section("Video", spacing=10)
+            outer.addWidget(video)
             form.addLayout(_row(tr("Category"), self.video_category))  # (V1: Category, then Privacy)
             form.addLayout(_row(tr("Privacy"), self.privacy))
             thumb = QWidget()
@@ -263,14 +273,14 @@ class Pane(QWidget):
             form.addLayout(_row(tr("Thumbnail"), thumb))
             self.waiting_note = _quiet(WAITING_TEXT)
             self.waiting_note.setVisible(False)
-            form.addWidget(self.waiting_note)
+            outer.addWidget(self.waiting_note)
             # Dual stream: YouTube's API can't join the vertical key to the stream, so say where it's done once.
             self.dual_note = QLabel("")
             self.dual_note.setWordWrap(True)
             self.dual_note.setOpenExternalLinks(True)
             self.dual_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
             self.dual_note.setVisible(False)
-            form.addWidget(self.dual_note)
+            outer.addWidget(self.dual_note)
         self.form.setVisible(False)
         box.addWidget(self.form)
 
