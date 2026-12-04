@@ -9,10 +9,12 @@
 //                     over, sent when "Share logs automatically" is on; the install id lets a tester ask for
 //                     their uploads to be deleted)
 //   GET  /v1/health   {"ok": true}
-//   GET  /v1/reports?since=YYYY-MM-DD   [{id, date, version, kind, cause, install, size}], newest first
-//   GET  /v1/reports/SC-XXXXXX          the zip
-//                     Both need "Authorization: Bearer <READ_TOKEN>" (a Worker secret); without it they answer
-//                     404, as if they weren't there. For the team (and Claude threads) to pull reports.
+//   GET  /v1/reports?since=YYYY-MM-DD   [{id, date, version, kind, cause, install, size, opened}], newest first
+//   GET  /v1/reports/SC-XXXXXX          the zip; the first download stamps "opened" (UTC time) on the report,
+//                                       so the team can tell new reports from ones already pulled
+//   DELETE /v1/reports/SC-XXXXXX        removes the report (inbox clean-up, 3 days after it was opened)
+//                     All three need "Authorization: Bearer <READ_TOKEN>" (a Worker secret); without it they
+//                     answer 404, as if they weren't there. For the team (and Claude threads) to pull reports.
 //
 // The zip is scrubbed on the tester's PC before it is sent (no keys, passwords, names or IPs inside), and
 // this Worker stores nothing else: not the IP address, not cookies. It only reads the IP to rate-limit.
@@ -97,7 +99,8 @@ export function allowed(request, env) {
 }
 
 function days(since, today = new Date()) {
-  const start = /^\d{4}-\d{2}-\d{2}$/.test(since || "") ? new Date(`${since}T00:00:00Z`) : today;
+  const midnight = new Date(today.toISOString().slice(0, 10) + "T00:00:00Z");
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(since || "") ? new Date(`${since}T00:00:00Z`) : midnight;
   const out = [];
   for (let d = new Date(today.toISOString().slice(0, 10) + "T00:00:00Z"); d >= start && out.length < LIST_DAYS;
        d.setUTCDate(d.getUTCDate() - 1)) {
@@ -115,7 +118,8 @@ async function list(url, env) {
       for (const object of page.objects) {
         const meta = object.customMetadata || {};
         rows.push({ id: object.key.slice(11, -4), date: day, version: meta.version || "?", kind: meta.kind || "?",
-                    cause: meta.cause || "", install: meta.install || "", size: object.size });
+                    cause: meta.cause || "", install: meta.install || "", size: object.size,
+                    opened: meta.opened || "" });
       }
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
@@ -123,18 +127,41 @@ async function list(url, env) {
   return reply(rows);
 }
 
-async function fetchOne(id, env) {
-  if (!/^SC-[2-9A-HJ-NP-Z]{6}$/.test(id)) return reply({ error: "not found" }, 404);
+async function find(id, env) {
+  if (!/^SC-[2-9A-HJ-NP-Z]{6}$/.test(id)) return null;
   for (const day of days(new Date(Date.now() - LIST_DAYS * 864e5).toISOString().slice(0, 10))) {
-    const object = await env.REPORTS.get(`${day}/${id}.zip`);
-    if (object) {
-      return new Response(object.body, {
-        headers: { "content-type": "application/zip", "cache-control": "no-store",
-                   "content-disposition": `attachment; filename="${id}.zip"` },
-      });
-    }
+    const key = `${day}/${id}.zip`;
+    const object = await env.REPORTS.get(key);
+    if (object) return { key, object };
   }
-  return reply({ error: "not found" }, 404);
+  return null;
+}
+
+async function fetchOne(id, env, now = new Date()) {
+  const found = await find(id, env);
+  if (!found) return reply({ error: "not found" }, 404);
+  const { key, object } = found;
+  const meta = object.customMetadata || {};
+  let body = object.body;
+  if (!meta.opened) {
+    // R2 can't change a stored object's metadata, so the first download writes it again with the stamp.
+    body = await object.arrayBuffer();
+    await env.REPORTS.put(key, body, {
+      httpMetadata: { contentType: "application/zip" },
+      customMetadata: { ...meta, opened: now.toISOString().slice(0, 19) + "Z" },
+    });
+  }
+  return new Response(body, {
+    headers: { "content-type": "application/zip", "cache-control": "no-store",
+               "content-disposition": `attachment; filename="${id}.zip"` },
+  });
+}
+
+async function remove(id, env) {
+  const found = await find(id, env);
+  if (!found) return reply({ error: "not found" }, 404);
+  await env.REPORTS.delete(found.key);
+  return reply({ deleted: id });
 }
 
 export default {
@@ -146,9 +173,12 @@ export default {
     }
     if (pathname === "/v1/health") return reply({ ok: true });
     if (pathname === "/v1/reports" || pathname.startsWith("/v1/reports/")) {
-      if (request.method !== "GET" || !allowed(request, env)) return reply({ error: "not found" }, 404);
+      if (!allowed(request, env)) return reply({ error: "not found" }, 404);
       const url = new URL(request.url);
-      return pathname === "/v1/reports" ? list(url, env) : fetchOne(pathname.slice("/v1/reports/".length), env);
+      const id = pathname.slice("/v1/reports/".length);
+      if (request.method === "GET") return pathname === "/v1/reports" ? list(url, env) : fetchOne(id, env);
+      if (request.method === "DELETE" && pathname !== "/v1/reports") return remove(id, env);
+      return reply({ error: "not found" }, 404);
     }
     return reply({ error: "not found" }, 404);
   },
