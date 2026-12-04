@@ -136,3 +136,22 @@ def test_a_quiet_or_muted_mic_is_not_a_bump_on_a_recording_going_fine():
     assert checks(True, 600)[1] is None and "muted" in checks(True, 600)[2]
     assert checks(False, main_window.MIC_QUIET_S + 5)[1] is False
     assert GardenSnapshot(checks=[checks(True, 600)]).level() == "good"
+
+
+def test_helpers_are_found_from_the_shared_snapshot_on_windows(monkeypatch):
+    """Dew, build 39: psutil's children() every 10 s held Python's lock long enough to make frames ~30 ms late."""
+    from sprigcast.app import resources
+    from sprigcast.sources import app_audio
+
+    monkeypatch.setattr(resources.sys, "platform", "win32")
+    monkeypatch.setattr(app_audio, "running_processes",
+                        lambda: [(10, 1, "sprigcast.exe"), (11, 10, "helper.exe"), (12, 11, "ffmpeg.exe"),
+                                 (13, 1, "game.exe")])
+
+    class Me:
+        pid = 10
+
+        def children(self, recursive=True):
+            raise AssertionError("psutil's walk is not used on Windows")
+
+    assert resources._child_pids(Me()) == {11, 12}
