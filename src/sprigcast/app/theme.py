@@ -457,7 +457,7 @@ def tile_for_white(color: str) -> str:
 # The same in every theme: icons never change between Dark and Light.
 # (user 2026-12-04, colour sheet) Capture tools are teal, information is blue, Edit slate, Add green.
 TOOL_TILES = {"clip": "teal", "screenshot": "teal", "camera": "teal", "edit": "slate", "add": "green",
-              "details": "blue"}
+              "details": "blue", "chat": "lime"}
 
 
 # An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.

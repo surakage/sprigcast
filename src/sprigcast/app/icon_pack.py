@@ -75,6 +75,7 @@ TILE = {
     "orange": ("#ffb27a", "#e8702e", "#7a330c"),
     "slate": ("#c4d2ca", "#7f948a", "#36443d"),
     "rose": ("#ff9ab8", "#e43a72", "#7a1238"),
+    "lime": ("#d8f08a", "#8cbf26", "#3d5a08"),  # Chat (the colour sheet's own job for it: bring Chat back)
 }
 
 # Each icon's own tile colour.

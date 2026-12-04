@@ -1162,6 +1162,17 @@ class LiveSide(QWidget):
         for w in (self.camera, self.camera_settings):
             w.setVisible(on_camera is not None)
         bar.addWidget(self.tools_group)
+        # (user 2026-12-04 "add an option somewhere that if the chat is not there it can be added back") Chat, on
+        # its own lime tile, only while Chat isn't on the Live screen: one press puts it back beside the canvas
+        self.on_show_chat: Callable[[], None] = lambda: None
+        self.chat_group = BarGroup(track=False)
+        self.show_chat = self.chat_group.add("Chat", "chat", "Show Chat beside the canvas",
+                                             tile=theme.TOOL_TILES["chat"])
+        self.show_chat.setCheckable(False)
+        self.show_chat.setAccessibleName(tr("Show Chat"))
+        self.show_chat.clicked.connect(lambda: self.on_show_chat())
+        self.chat_group.hide()
+        bar.addWidget(self.chat_group)
         self.camera_note = QLabel("")
         self.camera_note.setWordWrap(True)
         self.camera_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -2061,6 +2072,7 @@ class LiveStage(QWidget):
             return
         self.small = small
         self.side.tools_group.set_bare(small)
+        self.side.chat_group.set_bare(small)
         # (The three cards have the whole width under the stage and Chat now: Destinations stays in the row, where it
         # used to go under Chat in a half-screen window.)
         self._measure_again()
@@ -2082,7 +2094,7 @@ class LiveStage(QWidget):
         pad = 10 if narrow else 24
         self.card.root.setContentsMargins(pad, 24 if not narrow else 14, pad, 18 if not narrow else 12)
         self.side.bar_row.setSpacing(6 if narrow else 12)
-        for group in (self.side.view_group, self.side.tools_group):
+        for group in (self.side.view_group, self.side.tools_group, self.side.chat_group):
             group.set_tight(narrow)
         # The three cards under the canvas a little tighter on a small screen, so four blooms, four sounds and
         # three places show whole without scroll bars (user's 1024 picture, 2026-12-04).
