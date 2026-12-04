@@ -654,8 +654,11 @@ def pearl_fill(c: str, glow: float = 1.0) -> str:
     from the inside, so the button reads as a clean bubble. On a pill the gradient stretches with the box, so its
     ends and foot darken too. `glow`: how close to white the lit middle gets (lower keeps a coloured button's hue).
     One gradient in the style sheet, no effect: as cheap to draw as a flat fill."""
-    return (f"qradialgradient(cx:0.5, cy:0.45, radius:0.6, fx:0.5, fy:0.3, stop:0 {mix(c, '#ffffff', glow)},"
-            f" stop:0.55 {c}, stop:0.85 {mix(c, '#000000', 0.09)}, stop:1 {mix(c, '#000000', 0.22)})")
+    # (user 2026-12-04 "the glow inside the button is too strong remove the glow and leave the shadow in the
+    # interior around the button") flat colour through the middle, only the shade toward the edge; `glow` kept for
+    # callers, unused
+    return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.6, fx:0.5, fy:0.5, stop:0 {c},"
+            f" stop:0.6 {c}, stop:0.86 {mix(c, '#000000', 0.035)}, stop:1 {mix(c, '#000000', 0.1)})")
 
 
 def pearl_rim(c: str) -> str:
@@ -665,8 +668,7 @@ def pearl_rim(c: str) -> str:
 def pearl_disc(size: int, selector: str = "QPushButton") -> str:
     inner = size - 2
     body = pearl_fill(PEARL)
-    hover = (f"qradialgradient(cx:0.5, cy:0.45, radius:0.6, fx:0.5, fy:0.3, stop:0 #ffffff, stop:0.6 #fbfaf6,"
-             f" stop:0.88 #e6e4dc, stop:1 #c6c3b9)")
+    hover = pearl_fill("#fbfaf6")
     return (
         f"{selector} {{ background: {body}; border: 1px solid #8f8c82; border-radius: {size // 2}px; padding: 0;"
         f" min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
