@@ -53,7 +53,9 @@ def one(outdir, name, theme, scale):
             proc.wait(timeout=SHOT_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             _kill_tree(proc)
-            print(tag, "TIMEOUT", flush=True)
+            log.seek(0)
+            said = log.read().strip().splitlines()
+            print(tag, "TIMEOUT", said[-8:], flush=True)  # what the shot said last, to see where it stood
             return
         log.seek(0)
         print(tag, log.read().strip().splitlines()[-1:] or "", flush=True)
