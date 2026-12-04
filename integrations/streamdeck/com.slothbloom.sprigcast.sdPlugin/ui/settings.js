@@ -9,7 +9,8 @@ const FIELDS = {
 		["monitor", "Monitor: next (Off, On, Only)"], ["monitor-off", "Monitor Off"], ["monitor-on", "Monitor On"],
 		["monitor-only", "Monitor Only"], ["ducking", "Ducking on or off"], ["ducking-on", "Ducking on"],
 		["ducking-off", "Ducking off"]]], ["sound", "Sound", "getSounds"]],
-	item: [["bloom", "Bloom", "getBlooms"], ["item", "Item", "getItems"], ["mode", "Press", ["toggle", "show", "hide"]],
+	item: [["bloom", "Bloom", "getBlooms"], ["item", "Item", "getItems"], ["mode", "Press", [["toggle", "Toggle"], ["show", "Show"], ["hide", "Hide"],
+		["move", "Go there or come back"]]],
 		["shape", "Shape", ["both", "horizontal", "vertical"]]],
 	screenshot: [["shape", "Shape", ["both", "horizontal", "vertical"]]],
 	"sprig-state": [["sprig", "Sprig", "getSprigs"], ["state", "State", null]],
@@ -107,6 +108,7 @@ function build(kind) {
 const ONLY_WHEN = {
 	mute: { sound: (mode) => !String(mode ?? "toggle").startsWith("ducking") },
 	countdown: { seconds: (mode) => mode === "add" },
+	item: { shape: (mode) => mode !== "move" }, // a Move goes the same way on every canvas
 };
 
 function showFor(kind) {

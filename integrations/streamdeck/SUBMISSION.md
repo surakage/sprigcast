@@ -94,6 +94,8 @@ New keys:
 Better keys:
 - Sound (was Mute sound): also Monitor Off, On or Only for a sound, and Ducking on or off.
 - Show or hide and Screenshot: both canvases or only the horizontal or vertical one; leaves inside sprigs are listed.
+- Show or hide can also "Go there or come back": one press moves a thing (like your camera box) to its Move spot, the next
+  brings it home. It can flip your camera to match, set in SprigCast's Move filter.
 - Filter: a sprig's filters on one canvas only.
 - Transition: pick the easing too.
 - Go live: says "Check SprigCast" when SprigCast's stream check warns first, or can go live anyway.
