@@ -959,7 +959,8 @@ class StreamPage(QWidget):
         service = SERVICES.get(output.service or "custom", SERVICES["custom"])
         fixed = bool(service.server)
         self.server.setReadOnly(fixed)
-        self.server.setText((tr(service.server) if fixed else tr(output.server)))
+        # a server that's the same for everyone shows filled in (and stays yours to change): only the key to paste
+        self.server.setText((tr(service.server) if fixed else (output.server or service.default_server)))
         tip = service.help
         if output.bitrate_kbps > service.max_kbps:
             tip += (f"  {service.label} accepts up to {service.max_kbps} kbps"
@@ -1115,7 +1116,7 @@ class StreamPage(QWidget):
             output.account = ""  # signed in to the old service, not this one
             if self._error_for == output.id:
                 self._error_for = ""
-            self.server.setText(service.server or "")
+            self.server.setText(service.server or service.default_server)
         self.canvas.setCurrentIndex(max(0, self.canvas.findData(service.canvas)))
         canvas = self._canvas()
         size = preset_size(service, canvas)
