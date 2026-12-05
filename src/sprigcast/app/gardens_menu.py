@@ -159,6 +159,8 @@ def herb_icon(size: int = 16, box: int = 24, badge: str = "") -> QIcon:
     with resources.as_file(resources.files("sprigcast.data").joinpath("herb.png")) as path:
         full = QPixmap(str(path))
     if full.isNull():
+        from sprigcast.app import icons
+
         return icons.icon("leaf", theme.ACCENT, size)
     for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
         side = round(size * ratio)
