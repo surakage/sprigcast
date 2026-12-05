@@ -149,11 +149,11 @@ class OwnReward:
         if self.id and redemption_id:
             twitch_call(twitch_auth.settle, self.id, redemption_id, keep)
 
-    def change(self, title: str | None = None, cost: int | None = None) -> None:
+    def change(self, title: str | None = None, cost: int | None = None, paused: bool | None = None) -> None:
         from sprigcast.output import twitch_auth
 
         if self.id:
-            twitch_call(twitch_auth.change_reward, self.id, None if title is None else title[:45], cost)
+            twitch_call(twitch_auth.change_reward, self.id, None if title is None else title[:45], cost, paused)
 
 
 # Finding the plugin's leaf every few seconds ------------------------------------------------------------------

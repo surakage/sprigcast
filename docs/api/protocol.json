@@ -2335,6 +2335,24 @@
       "oneStep": false
     },
     {
+      "name": "firstfive.get",
+      "group": "firstfive",
+      "about": "This stream's First Five places and the month's leaderboard.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "First Five"
+    },
+    {
+      "name": "firstfive.reset",
+      "group": "firstfive",
+      "about": "Clear this stream's First Five places (1st opens again while live).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "First Five"
+    },
+    {
       "name": "freeze.start",
       "group": "freeze",
       "about": "Freeze a sprig (every place it's shown) or one thing in a bloom on its current frame for a while (no seconds: its usual time; 0: until freeze.stop).",

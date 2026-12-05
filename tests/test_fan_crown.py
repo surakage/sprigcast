@@ -62,7 +62,7 @@ def test_a_claim_takes_the_crown_fulfils_renames_and_tells_chat(fc):
     names = [c[0] for c in fc.calls]
     assert names == ["settle", "change_reward", "send_chat"]
     assert fc.calls[0][1] == ("R", "x", True)
-    assert fc.calls[1][1] == ("R", "Fern holds the Fan Crown", 750)
+    assert fc.calls[1][1] == ("R", "Fern holds the Fan Crown", 750, None)
     assert fc.calls[2][1] == ("me", "Fern took the Fan Crown for 500 points! Next challenge: 750.")
     assert fc.CROWN.board["1"]["points"] == 500
 
