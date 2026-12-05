@@ -182,10 +182,28 @@ def test_colours_from_a_logo(app, tmp_path):
     assert red.red() > 200 and red.blue() < 140 and blue.blue() > 200 and blue.red() < 80
 
 
-def test_just_numbers_draws_the_time_alone():
-    """User 2026-12-05: the numbers by themselves, no card, bar or small words."""
+@pytest.fixture
+def countdown_module():
+    import sys
+
+    from sprigcast.control.native import unregister_actions
+    from sprigcast.core.source import unregister_module
     from sprigcast.store import countdown
 
+    yield countdown
+    unregister_module("sprigcast.store.countdown")  # imported straight: off the + menu again for test_countdown
+    unregister_actions("sprigcast.store.countdown")
+    sys.modules.pop("sprigcast.store.countdown", None)
+    from sprigcast import plugin_hooks
+
+    module = "sprigcast.store.countdown"
+    plugin_hooks._HOTKEYS[:] = [h for h in plugin_hooks._HOTKEYS if h[0].__module__ != module]
+    plugin_hooks._ITEM_MENUS[:] = [m for m in plugin_hooks._ITEM_MENUS if m.__module__ != module]
+
+
+def test_just_numbers_draws_the_time_alone(countdown_module):
+    """User 2026-12-05: the numbers by themselves, no card, bar or small words."""
+    countdown = countdown_module
     base = countdown.CountdownSource.defaults
     settings = style.apply_look(dict(base), style.LOOKS["Just numbers"], base)
     look = style.resolve(settings, base)
@@ -193,3 +211,8 @@ def test_just_numbers_draws_the_time_alone():
     image = countdown.paint_fitted("4:37", "", settings, True, 0.5, True)
     corner = image.pixelColor(2, 2)
     assert corner.alpha() == 0  # no card behind the numbers
+
+
+def test_a_brand_colour_named_like_a_colour_word_is_kept_under_its_own_name():
+    kit = style._clean_brand({"colors": {"gold": "#e7b84a", "honey": "#f2c14e"}})
+    assert kit["colors"] == {"gold-brand": "#e7b84aff", "honey": "#f2c14eff"}

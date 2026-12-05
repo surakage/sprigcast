@@ -12,6 +12,23 @@ from sprigcast.app import card_style  # noqa: E402
 from sprigcast.core import style  # noqa: E402
 
 
+def _forget(module: str) -> None:
+    """A store plugin imported straight from sprigcast.store leaves the + menu, the API and hotkeys again, so it
+    doesn't stay registered for the tests that add it from the store (test_countdown)."""
+    import sys
+
+    from sprigcast.control.native import unregister_actions
+    from sprigcast.core.source import unregister_module
+
+    from sprigcast import plugin_hooks
+
+    unregister_module(module)
+    unregister_actions(module)
+    sys.modules.pop(module, None)
+    plugin_hooks._HOTKEYS[:] = [h for h in plugin_hooks._HOTKEYS if h[0].__module__ != module]
+    plugin_hooks._ITEM_MENUS[:] = [m for m in plugin_hooks._ITEM_MENUS if m.__module__ != module]
+
+
 @pytest.fixture
 def app():
     return QApplication.instance() or QApplication([])
@@ -34,6 +51,7 @@ def form(app, monkeypatch):
     style._brand = {}
     style.parse_look.cache_clear()
     style._resolve.cache_clear()
+    _forget("sprigcast.store.countdown")
 
 
 def test_a_card_plugin_gets_looks_before_after_and_a_font_file(form):

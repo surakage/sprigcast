@@ -539,8 +539,8 @@ class BrandKitCard(CardDialog):
         self.from_logo.setEnabled(bool(self.pictures["logo"].path))
         taken = [name.text().strip() for name, code in self.colour_rows
                  if code.text().strip() and name.text().strip().lower() in style.NAMED]
-        if taken:  # a kit drops a name that's already a colour word (gold, red…): say so, rather than lose it
-            self._say(tr("“{name}” is already a color word. Give it another name.", name=taken[0]))
+        if taken:  # a name that's already a colour word (gold, red…) is kept as "<name>-brand": say so
+            self._say(tr("“{name}” is already a color word, so it's saved as “{name}-brand”.", name=taken[0]))
         names = [n for n, _c in ((name.text().strip() or name.placeholderText(), code.text().strip())
                                  for name, code in self.colour_rows) if _c]
         if not names:
