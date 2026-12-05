@@ -147,16 +147,18 @@ def test_added_store_plugins_get_the_new_version_at_start(tmp_path):
 
 
 def test_retired_store_plugins_are_deleted_at_start(tmp_path):
-    """Background remover and Live captions were taken out (2026-11-17, docs/REVISIT.md): added copies never load again."""
+    """Background remover was taken out (2026-11-17, docs/REVISIT.md): an added copy never loads again. Live captions
+    came back (2026-12-05, a new helper): an old copy is brought up to the new one."""
     folder = tmp_path / "plugins"
     folder.mkdir()
     for plugin_id in ("background_remover", "live_captions"):
         plugin_store.installed_path(folder, plugin_id).write_text(f'PLUGIN = {{"id": "{plugin_id}", "version": 2}}',
                                                                   encoding="utf-8")
     plugin_store.refresh_installed(folder)
-    for plugin_id in ("background_remover", "live_captions"):
-        assert not plugin_store.installed_path(folder, plugin_id).exists()
-        assert plugin_id not in {p.id for p in plugin_store.catalog()}
+    assert not plugin_store.installed_path(folder, "background_remover").exists()
+    assert "background_remover" not in {p.id for p in plugin_store.catalog()}
+    captions = next(p for p in plugin_store.catalog() if p.id == "live_captions")
+    assert plugin_store.installed_version(folder, "live_captions") == captions.version
 
 
 def test_slide_show_leaves_out_sprigcasts_own_screenshots(tmp_path):
@@ -283,4 +285,4 @@ def test_a_retired_plugin_file_left_by_an_older_install_isnt_listed(tmp_path):
                                           encoding="utf-8")
     (tmp_path / "kept.py").write_text('PLUGIN = {"id": "kept", "name": "Kept", "version": 1}\n', encoding="utf-8")
     assert [p.id for p in plugin_store.catalog(tmp_path)] == ["kept"]
-    assert {"auto_clip", "background_remover", "live_captions"} <= set(plugin_store.RETIRED)
+    assert {"auto_clip", "background_remover"} <= set(plugin_store.RETIRED)

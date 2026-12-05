@@ -115,6 +115,16 @@ cmake --build (Join-Path $build "vsthost") --config Release --target SprigCastVs
 if ($LASTEXITCODE -ne 0) { throw "The VST helper didn't build" }
 Copy-Item (Join-Path $build "vsthost\Release\SprigCastVst.exe") $engineDir
 Copy-Item (Join-Path $build "vsthost\Release\VST3-SDK-LICENSE.txt") $engineDir
+# Live captions' helper (native/captions, store/live_captions.py): the helper, whisper.cpp's and ggml's DLLs and the
+# processor variants, in engine\captions.
+cmake -S (Join-Path $root "native\captions") -B (Join-Path $build "captions") -A x64
+cmake --build (Join-Path $build "captions") --config Release --target captions
+if ($LASTEXITCODE -ne 0) { throw "The captions helper didn't build" }
+$captionsDir = Join-Path $engineDir "captions"
+if (Test-Path $captionsDir) { Remove-Item -Recurse -Force $captionsDir }
+New-Item -ItemType Directory -Force $captionsDir | Out-Null
+Get-ChildItem (Join-Path $build "captions\out") -File | Where-Object { $_.Extension -in ".exe", ".dll", ".txt" -and $_.Name -notlike "*parakeet*" } |
+    Copy-Item -Destination $captionsDir
 
 # 2b3. Android Screen's phone sound helper (android/sound, SprigCast's own Java), compiled with the Android SDK the
 #      build machine has (GitHub's Windows runners come with one) into the small jar SprigCast copies to a phone.

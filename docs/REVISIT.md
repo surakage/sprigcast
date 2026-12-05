@@ -60,6 +60,12 @@ the git history named in its entry, but rebuild it to today's rules rather than 
 - **To come back:** a much smaller memory footprint, a graphics card path proven on real PCs, and a test on
   an older PC. The streamer's-own-Google-key mode is light, since it needs no local model, and could come
   back on its own (paid services rule: the streamer's own key only).
+- **Came back (2026-12-05, V1)** as `store/live_captions.py` with a native helper, `native/captions`
+  (SprigCastCaptions, whisper.cpp): the 5-bit tiny model is about 31 MB to download, the helper holds well under
+  the old 210 MB (tests/test_captions_helper.py checks under 200 MB), it runs on two processor threads below normal
+  priority, and the encoder only works through as much audio as was said. On x86-64 it loads the best of nine
+  processor builds at start (SSE 4.2 up to AVX-512), so it also runs on 2013-era PCs. No graphics card path, no
+  onnxruntime. It hears the mic through `audio/listen.py` (never opens it again) and writes nothing while muted.
 
 ### Auto clip (store plugin)
 - **Removed:** 2026-11-17. The plugin was `src/sprigcast/store/auto_clip.py` (#388, #406), with

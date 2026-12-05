@@ -8070,7 +8070,7 @@ class MainWindow(QMainWindow):
             if not remote:
                 msgbox.critical(self, tr("SprigCast"), tr("Could not start recording:\n{exc}", exc=exc))
             return {"problem": f"Could not start recording: {exc}"}
-        plugin_hooks.output_changed("record", getattr(self.recording, "started_at", time.monotonic()))
+        plugin_hooks.output_changed("record", getattr(self.recording, "started_at", time.monotonic()), self.recording)
         if settings.source_record:
             self._start_source_record(canvases)
         log.info("recording started (%s): %s, %s", "from an app" if remote else self._from(), ", ".join(c.id for c in canvases),
@@ -8446,7 +8446,7 @@ class MainWindow(QMainWindow):
         log.info("recording %s at %.0f s", "paused" if pause else "resumed", session.elapsed)
         self._say((tr("Recording paused") if pause else tr("Recording again")))
         self.live_side.set_recording(True, paused=pause)
-        plugin_hooks.output_changed("record", getattr(session, "started_at", time.monotonic()))
+        plugin_hooks.output_changed("record", getattr(session, "started_at", time.monotonic()), session)
         self._refresh_recording_status()
         return None
 
