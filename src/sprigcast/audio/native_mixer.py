@@ -294,7 +294,7 @@ class LevelLog:
                 self._silent[sid] = -1
                 blocked = microphone_blocked()
                 log.warning("sound %s: only silence from %s for %d min, though the device is open. %s", sid,
-                            device or "the default output", minutes + 1,
+                            device or "the default recording device", minutes + 1,
                             "Windows' microphone privacy is keeping it from desktop apps: turn on Settings > Privacy "
                             "> Microphone > \"Let desktop apps access your microphone\"" if blocked else
                             "A capture card: is the console sending sound over HDMI (stereo, PCM)? A microphone: "
