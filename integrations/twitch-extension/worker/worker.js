@@ -1,0 +1,340 @@
+// SprigCast Twitch extension backend: a Cloudflare Worker (free plan) between a streamer's SprigCast and the
+// SprigCast extension their viewers open on Twitch. Design: https://claude.ai/artifact/25cTrKFigQXiEcbKDGbihh
+//
+// Pairing (once per channel):
+//   POST /v1/pair/start      viewer page = the extension's setup page, Authorization: Bearer <extension JWT of the
+//                            broadcaster>  →  {"code": "K7M2QX"} for ten minutes
+//   POST /v1/pair/finish     SprigCast, body {"code"}  →  {"channel": "<channel id>", "key": "<secret>"}
+// From SprigCast (Authorization: Bearer <channel id>.<key>), only while the streamer is live:
+//   POST /v1/snapshot        body: what every viewer sees (leaderboards, plugins on), at most 4 KB. Kept, and sent to
+//                            the channel's viewers through Twitch's extension messages (at most once a second).
+//   POST /v1/journals        body {"keepers": {"<twitch user id>": {"name", "v", "g"}}}: Field Journals that changed
+//   GET  /v1/picks           walker picks waiting since the last call: [{"user", "name", "num", "glimmer"}]
+// From the extension (Authorization: Bearer <the viewer's extension JWT>, checked with the extension secret):
+//   GET  /v1/state           the snapshot, plus the viewer's own journal and walker when they shared their id
+//   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared)
+//
+// Kept per channel (one Durable Object each): the snapshot, viewers' Twitch ids + names + caught critters, waiting
+// picks, the SprigCast key. A channel that sends nothing for 30 days is deleted. Nothing else, no IP addresses.
+// Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
+
+export const MAX_SNAPSHOT = 4096;
+export const MAX_KEEPERS = 5000;
+export const MAX_PICKS = 200;
+export const CODE_TTL_MS = 10 * 60 * 1000;
+export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
+const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+// JWT (HS256, what Twitch extensions use) ---------------------------------------------------------------------
+
+const enc = new TextEncoder();
+
+function b64urlBytes(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function bytesOfB64(text) {
+  const s = atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+
+async function hmacKey(secretB64) {
+  return crypto.subtle.importKey("raw", bytesOfB64(secretB64), { name: "HMAC", hash: "SHA-256" }, false,
+                                 ["sign", "verify"]);
+}
+
+export async function signJwt(payload, secretB64) {
+  const head = b64urlBytes(enc.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+  const body = b64urlBytes(enc.encode(JSON.stringify(payload)));
+  const sig = await crypto.subtle.sign("HMAC", await hmacKey(secretB64), enc.encode(`${head}.${body}`));
+  return `${head}.${body}.${b64urlBytes(new Uint8Array(sig))}`;
+}
+
+export async function verifyJwt(token, secretB64, now = Date.now()) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 3 || !secretB64) return null;
+  try {
+    const head = JSON.parse(new TextDecoder().decode(bytesOfB64(parts[0])));
+    if (head.alg !== "HS256") return null;
+    const ok = await crypto.subtle.verify("HMAC", await hmacKey(secretB64), bytesOfB64(parts[2]),
+                                          enc.encode(`${parts[0]}.${parts[1]}`));
+    if (!ok) return null;
+    const claims = JSON.parse(new TextDecoder().decode(bytesOfB64(parts[1])));
+    if (!claims.exp || claims.exp * 1000 < now || !claims.channel_id) return null;
+    return claims;
+  } catch {
+    return null;
+  }
+}
+
+// Plain helpers -------------------------------------------------------------------------------------------------
+
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "authorization, content-type",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+};
+
+export function reply(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status, headers: { "content-type": "application/json", "cache-control": "no-store", ...CORS },
+  });
+}
+
+export function code(random = crypto.getRandomValues(new Uint8Array(6))) {
+  let out = "";
+  for (const byte of random) out += ALPHABET[byte % ALPHABET.length];
+  return out;
+}
+
+function bearer(request) {
+  const value = request.headers.get("authorization") || "";
+  return value.startsWith("Bearer ") ? value.slice(7).trim() : "";
+}
+
+function hasBit(mask, num) {
+  try {
+    return ((BigInt(`0x${mask || "0"}`) >> BigInt(num)) & 1n) === 1n;
+  } catch {
+    return false;
+  }
+}
+
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+// One channel's data: plain logic over a storage with get/put/delete (a Durable Object's, or a Map in tests) ------
+
+export class ChannelData {
+  constructor(storage) {
+    this.storage = storage;
+  }
+
+  async touch(now) {
+    await this.storage.put("seen", now);
+  }
+
+  async setKey(key) {
+    await this.storage.put("key", key);
+  }
+
+  async keyMatches(key) {
+    const kept = (await this.storage.get("key")) || "";
+    return Boolean(kept) && sameText(kept, key);
+  }
+
+  async setSnapshot(text) {
+    await this.storage.put("snapshot", text);
+  }
+
+  async mergeJournals(keepers) {
+    const all = (await this.storage.get("keepers")) || {};
+    for (const [id, row] of Object.entries(keepers || {})) {
+      if (!/^\d{1,20}$/.test(id) || typeof row !== "object" || row === null) continue;
+      all[id] = { name: String(row.name || "").slice(0, 40), v: String(row.v || "").slice(0, 64),
+                  g: String(row.g || "").slice(0, 64) };
+    }
+    const ids = Object.keys(all);
+    for (const id of ids.slice(0, Math.max(0, ids.length - MAX_KEEPERS))) delete all[id];
+    await this.storage.put("keepers", all);
+  }
+
+  async state(userId) {
+    const out = { snapshot: JSON.parse((await this.storage.get("snapshot")) || "{}") };
+    if (userId) {
+      const keepers = (await this.storage.get("keepers")) || {};
+      const walkers = (await this.storage.get("walkers")) || {};
+      out.journal = keepers[userId] || { v: "", g: "" };
+      out.walker = walkers[userId] || null;
+    }
+    return out;
+  }
+
+  async pick(userId, num, glimmer) {
+    const keepers = (await this.storage.get("keepers")) || {};
+    const mine = keepers[userId];
+    if (!Number.isInteger(num) || num < 1 || num > 151) return "no such critter";
+    if (!mine || !hasBit(glimmer ? mine.g : mine.v, num)) return "not caught yet";
+    const picks = (await this.storage.get("picks")) || [];
+    picks.push({ user: userId, name: mine.name, num, glimmer: Boolean(glimmer) });
+    await this.storage.put("picks", picks.slice(-MAX_PICKS));
+    const walkers = (await this.storage.get("walkers")) || {};
+    walkers[userId] = { num, glimmer: Boolean(glimmer) };
+    await this.storage.put("walkers", walkers);
+    return "";
+  }
+
+  async takePicks() {
+    const picks = (await this.storage.get("picks")) || [];
+    await this.storage.put("picks", []);
+    return picks;
+  }
+}
+
+// Twitch: the extension's message to every viewer of a channel ------------------------------------------------
+
+export async function broadcast(env, channel, message, fetcher = fetch) {
+  if (!env.EXT_SECRET || !env.EXT_CLIENT_ID || !env.EXT_OWNER_ID) return false;
+  const token = await signJwt({ exp: Math.floor(Date.now() / 1000) + 60, user_id: env.EXT_OWNER_ID,
+                                role: "external", channel_id: channel,
+                                pubsub_perms: { send: ["broadcast"] } }, env.EXT_SECRET);
+  const response = await fetcher("https://api.twitch.tv/helix/extensions/pubsub", {
+    method: "POST",
+    headers: { "client-id": env.EXT_CLIENT_ID, authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ target: ["broadcast"], broadcaster_id: channel, is_global_broadcast: false, message }),
+  });
+  return response.ok;
+}
+
+// The Durable Objects ---------------------------------------------------------------------------------------------
+
+export class Channel {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.data = new ChannelData(state.storage);
+    this.lastSent = 0;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const op = url.pathname.split("/").pop();
+    const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    const now = Date.now();
+    if (op === "set-key") {
+      await this.data.setKey(body.key);
+      await this.data.touch(now);
+      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      return reply({ ok: true });
+    }
+    if (op === "check-key") return reply({ ok: await this.data.keyMatches(body.key || "") });
+    if (op === "snapshot") {
+      await this.data.setSnapshot(body.text);
+      await this.data.touch(now);
+      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      if (now - this.lastSent >= 1000) {
+        this.lastSent = now;
+        await broadcast(this.env, body.channel, body.text).catch(() => false);
+      }
+      return reply({ ok: true });
+    }
+    if (op === "journals") {
+      await this.data.mergeJournals(body.keepers);
+      return reply({ ok: true });
+    }
+    if (op === "picks") return reply({ picks: await this.data.takePicks() });
+    if (op === "state") return reply(await this.data.state(body.user || ""));
+    if (op === "pick") {
+      const why = await this.data.pick(body.user, body.num, body.glimmer);
+      return why ? reply({ error: why }, 409) : reply({ ok: true });
+    }
+    return reply({ error: "not found" }, 404);
+  }
+
+  async alarm() {
+    const seen = (await this.state.storage.get("seen")) || 0;
+    if (Date.now() - seen >= FORGET_AFTER_MS) await this.state.storage.deleteAll();
+    else await this.state.storage.setAlarm(seen + FORGET_AFTER_MS);
+  }
+}
+
+export class Pairing {
+  constructor(state) {
+    this.state = state;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const body = await request.json().catch(() => ({}));
+    const now = Date.now();
+    if (url.pathname.endsWith("/start")) {
+      const made = code();
+      await this.state.storage.put(`code:${made}`, { channel: body.channel, until: now + CODE_TTL_MS });
+      return reply({ code: made });
+    }
+    const wanted = String(body.code || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+    const row = await this.state.storage.get(`code:${wanted}`);
+    if (!row) return reply({ error: "no such code" }, 404);
+    await this.state.storage.delete(`code:${wanted}`);
+    if (row.until < now) return reply({ error: "that code ran out: get a new one" }, 410);
+    return reply({ channel: row.channel });
+  }
+}
+
+// The front door --------------------------------------------------------------------------------------------------
+
+function channelStub(env, channel) {
+  return env.CHANNELS.get(env.CHANNELS.idFromName(String(channel)));
+}
+
+async function ask(stub, op, body) {
+  return stub.fetch(`https://do/${op}`, { method: "POST", body: JSON.stringify(body || {}) });
+}
+
+async function fromSprigCast(request, env) {
+  const [channel, key] = bearer(request).split(".");
+  if (!/^\d{1,20}$/.test(channel || "") || !key) return null;
+  const stub = channelStub(env, channel);
+  const { ok } = await (await ask(stub, "check-key", { key })).json();
+  return ok ? { channel, stub } : null;
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    const path = new URL(request.url).pathname;
+    if (path === "/v1/health") return reply({ ok: true });
+
+    if (path === "/v1/pair/start" && request.method === "POST") {
+      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
+      if (!claims || claims.role !== "broadcaster") return reply({ error: "only the broadcaster can pair" }, 403);
+      return env.PAIRING.get(env.PAIRING.idFromName("all")).fetch("https://do/start", {
+        method: "POST", body: JSON.stringify({ channel: claims.channel_id }) });
+    }
+    if (path === "/v1/pair/finish" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const answer = await env.PAIRING.get(env.PAIRING.idFromName("all")).fetch("https://do/finish", {
+        method: "POST", body: JSON.stringify({ code: body.code }) });
+      if (!answer.ok) return answer;
+      const { channel } = await answer.json();
+      const key = b64urlBytes(crypto.getRandomValues(new Uint8Array(24)));
+      await ask(channelStub(env, channel), "set-key", { key });
+      return reply({ channel, key });
+    }
+
+    if (path === "/v1/snapshot" || path === "/v1/journals" || path === "/v1/picks") {
+      const who = await fromSprigCast(request, env);
+      if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
+      if (path === "/v1/picks") return ask(who.stub, "picks");
+      const text = await request.text();
+      if (path === "/v1/snapshot") {
+        if (text.length > MAX_SNAPSHOT) return reply({ error: "snapshot too big" }, 413);
+        return ask(who.stub, "snapshot", { channel: who.channel, text });
+      }
+      let keepers = {};
+      try {
+        keepers = JSON.parse(text).keepers || {};
+      } catch {
+        return reply({ error: "not JSON" }, 400);
+      }
+      return ask(who.stub, "journals", { keepers });
+    }
+
+    if (path === "/v1/state" || path === "/v1/pick") {
+      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
+      if (!claims) return reply({ error: "not signed by Twitch" }, 401);
+      const stub = channelStub(env, claims.channel_id);
+      if (path === "/v1/state") return ask(stub, "state", { user: claims.user_id || "" });
+      if (!claims.user_id) return reply({ error: "share your Twitch id to pick a walker" }, 403);
+      const body = await request.json().catch(() => ({}));
+      return ask(stub, "pick", { user: claims.user_id, num: Number(body.num), glimmer: Boolean(body.glimmer) });
+    }
+    return reply({ error: "not found" }, 404);
+  },
+};

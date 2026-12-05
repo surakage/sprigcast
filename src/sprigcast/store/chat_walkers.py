@@ -40,7 +40,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community
+from sprigcast import community, extension_link
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -462,7 +462,11 @@ class ChatWalkersSource(Source):
     label = "Chat Walkers"
     defaults = {"most_walkers": 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "duels": False, "chat_replies": True,
-                "text_color": "#f2f7f3", "card_color": "#151c19e0"}
+                "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
+    cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "text_color", "card_color")),
+             ("Chat", ("command", "only_caught", "duels", "chat_replies")),
+             ("Twitch Extension", ("extension_code",)))
+    placeholders = {"extension_code": "The 6-letter code from the extension's setup page"}
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%")}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
@@ -495,6 +499,23 @@ class ChatWalkersSource(Source):
                 for i in range(count):
                     self.crowd.come(f"test:{i}", f"Tester{i + 1}", now, self.settings, rnd)
 
+    def _extension_picks(self, now: float) -> None:
+        """Walkers viewers picked in the Twitch extension (it checked their Field Journal)."""
+        picks = extension_link.LINK.picks
+        while picks:
+            got = picks.pop(0)
+            user, kind = str(got.get("user") or ""), find(str(got.get("num") or ""))
+            if not user.isdigit() or kind is None:
+                continue
+            key = f"twitch:{user}"
+            glimmer = bool(got.get("glimmer"))
+            name = str(got.get("name") or user)[:40]
+            PICKS.set(key, name, kind.num, glimmer)
+            w = self.crowd.walkers.get(key)
+            if w is not None:
+                w.num, w.glimmer = kind.num, glimmer
+            log.info("chat walkers: a viewer picked a walker in the Twitch extension")
+
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         now = time.monotonic()
         if now - self.crowd.last < 1.0 / FPS - 0.002:
@@ -503,6 +524,7 @@ class ChatWalkersSource(Source):
         self.crowd.last = now
         settings = self.settings
         self._asked(now)
+        self._extension_picks(now)
         live = output_since("stream") is not None
         self.crowd.read_chat(settings, now, live)
         self.crowd.tidy(settings, now)
@@ -547,6 +569,62 @@ class ChatWalkersSource(Source):
                 bx = max(0.0, min(W - bubble.width(), w.x - bubble.width() / 2))
                 d.image(f"walker-bubble:{w.bubble}:{side}:{colours}", bubble, bx, y, bubble.width(), bubble.height())
         return d if drawn.wanted() else d.picture()
+
+
+# Twitch extension ----------------------------------------------------------------------------------------------
+
+
+def connect_extension(values: dict[str, Any], secrets: dict[str, str], dialog=None) -> None:
+    """Connect: swaps the setup page's code for this channel's key, then says how it went."""
+    link = extension_link.LINK
+    link.pair(str(values.get("extension_code") or ""))
+    _tell_when_done(dialog, time.monotonic() + 15.0)
+
+
+def disconnect_extension(values: dict[str, Any], secrets: dict[str, str], dialog=None) -> None:
+    extension_link.LINK.forget()
+    _tell(dialog, "Disconnected. The extension shows nothing new until you connect again.")
+
+
+def _tell_when_done(dialog, until: float) -> None:
+    from PySide6.QtCore import QTimer
+
+    status = extension_link.LINK.status
+    if status.startswith("connecting") and time.monotonic() < until:
+        QTimer.singleShot(300, lambda: _tell_when_done(dialog, until))
+        return
+    _tell(dialog, "Connected! While you're live, viewers see your walkers and boards in the extension."
+          if status == "connected" else status[:1].upper() + status[1:] + ".")
+
+
+def _tell(dialog, text: str) -> None:
+    from sprigcast.app import message
+    from sprigcast.core.lang import tr
+
+    message.information(dialog, tr("Twitch Extension"), tr(text))
+
+
+ChatWalkersSource.card_buttons = {"Twitch Extension": (("Connect", connect_extension),
+                                                       ("Disconnect", disconnect_extension))}
+
+_EXTENSION_KINDS = frozenset(extension_link.KINDS)
+
+
+def extension_look(api) -> None:
+    """Every 5 s on the UI thread: while live with Chat Walkers added, the extension hears what changed."""
+    if api is None or output_since("stream") is None or not extension_link.LINK.auth():
+        return
+    found: dict[str, dict] = {}
+    for source in api.col.sources:
+        if source.kind in _EXTENSION_KINDS and source.kind not in found:
+            found[source.kind] = source.settings
+    if KIND not in found:
+        return
+    monthly = {kind: bool(settings.get("monthly_reset", True)) for kind, settings in found.items()}
+    extension_link.LINK.tick(set(found), monthly)
+
+
+_EXTENSION_TIMER = community.every(5000, extension_look)
 
 
 # Apps ----------------------------------------------------------------------------------------------------------
