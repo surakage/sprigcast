@@ -9,10 +9,20 @@ stream):
     Every Every minutes (60) a break comes. With Start by itself on, a note in SprigCast says it starts in Warning
     minutes (5) and then it does: SprigCast puts your Break bloom on air for Break minutes (5) and then puts back
     what was on before (or the bloom in Back to). Off, the note asks: Take a break, or it asks again in 30 minutes.
-    Stream limit minutes (240) after going live: End warning minutes (15) before it, a note offers One more hour.
-    At the limit, with Switch to ending on, your Ending bloom goes on air; otherwise a note says it's time. It never
-    stops the stream itself.
+    Halfway on: one break at the halfway point of your stream limit instead.
+    Ads on breaks on: a Twitch ad (Ad length, 180 s) runs as the break starts, so viewers get the ad while you rest.
+    Stream limit minutes (240) after going live: End warning minutes (15) before it, a note offers One more hour
+    and the card says "Ending in 1:00". At the limit, with Switch to ending on, your Ending bloom goes on air (put
+    the Random clip player there and your clips play). Then, with Go offline on:
+        an ad at the end    a Twitch ad of Ad length; while it runs your Ending bloom stays on
+                            (Twitch won't run one: not Affiliate yet, or ads cooling down: No-ad wait, 90 s, instead)
+        a raid              the first live channel in Raid (Twitch names, commas between) is raided, and SprigCast
+                            waits 90 s for Twitch's raid countdown; none live, or Raid empty: no raid
+        offline             every place ends at the same moment
+    The note at the limit has Stop: SprigCast stays live and nothing more happens.
     A break that would run into the end warning is skipped. Going off air ends everything (a break too).
+    Ads and raids need Twitch's channel:edit:commercial and channel:manage:raids permissions: if you connected
+    Twitch before SprigCast asked for them, connect Twitch once more in Settings → Stream.
 
 Break bloom and Ending bloom: a bloom's name; empty finds one with "break" or "brb" (or "end") in its name.
 Every 0 turns breaks off, Stream limit 0 the limit.
@@ -23,7 +33,10 @@ From a hotkey (Tools → Hotkeys → Plugins), a right-click on it, the Stream D
     {"do": "break.later", "minutes": 30}      the next break later
     {"do": "end.later", "minutes": 60}        the limit later
     {"do": "break.get"}                       {"onBreak", "breakLeft", "nextBreakIn", "endIn"} (seconds or null)
-Apps hear "break.started", "break.ended" and "stream.limit".
+    {"do": "end.stop"}                        stop the ending: stay live
+Apps hear "break.started", "break.ended", "stream.limit", "ad.started" ({"seconds", "on": "break" or "end"})
+and "stream.ending" ({"step": "ad", "wait", "raid" or "offline", "seconds"}). StreamBridge follows these (TikTok
+pauses on a break and ends at the Ending bloom) instead of keeping a clock of its own.
 
 The notes are only in SprigCast, never on stream. The card is SprigCast's clock card with a cup.
 
@@ -49,7 +62,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 1, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 2, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
           "new": "New: breaks and a stream limit, with no Streamer.bot."}
@@ -58,6 +71,9 @@ KIND = "break_guard"
 H = cards.H
 W = 560
 ASK_AGAIN_S = 30 * 60.0  # a break not taken is asked about again this much later
+RAID_WAIT_S = 95.0  # Twitch's raid countdown is 90 s: the stream ends just after the raid goes through
+AD_LENGTHS = ((30, "30 seconds"), (60, "1 minute"), (90, "90 seconds"), (120, "2 minutes"), (150, "150 seconds"),
+              (180, "3 minutes"))
 LOOK_EVERY_MS = 1000
 
 
@@ -70,7 +86,32 @@ def _minutes(settings: dict[str, Any], key: str, default: float, low: float, hig
 
 
 def every_s(s):
+    if s.get("halfway", False):
+        return 0.0  # one break, at the halfway point (first_break_s)
     return _minutes(s, "every", 60, 0, 360) if float(s.get("every", 60) or 0) > 0 else 0.0
+
+
+def first_break_s(s):
+    """From going live to the first break: halfway through the stream limit, or Every minutes."""
+    if s.get("halfway", False):
+        return limit_s(s) / 2
+    return every_s(s)
+
+
+def ad_s(s) -> int:
+    try:
+        value = int(float(s.get("ad_seconds", 180)))
+    except (TypeError, ValueError):
+        return 180
+    return max(30, min(180, value))
+
+
+def no_ad_wait_s(s) -> float:
+    try:
+        value = float(s.get("no_ad_wait", 90))
+    except (TypeError, ValueError):
+        return 90.0
+    return max(0.0, min(600.0, value)) if math.isfinite(value) else 90.0
 
 
 def warn_s(s):
@@ -94,7 +135,9 @@ def end_warn_s(s):
 
 class Guard:
     """Times are time.monotonic(). tick() returns events: ("break_soon", secs), ("ask_break",), ("break_start",),
-    ("break_end",), ("end_soon", secs), ("end",). The card reads break_until, break_len, next_break and warned."""
+    ("break_end",), ("end_soon", secs), ("end",), ("finish_next", step). The card reads break_until, break_len,
+    next_break and warned. The ending after the limit goes step by step (finish): "starting" (asking Twitch for
+    the ad), "ad" or "wait", "raid", then "offline"."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -106,6 +149,8 @@ class Guard:
         self.end_at: float | None = None
         self.end_warned = False
         self.ended = False
+        self.finish_step: str | None = None
+        self.finish_at: float | None = None
 
     def tick(self, s: dict[str, Any], live_since: float | None, now: float) -> list[tuple]:
         out: list[tuple] = []
@@ -115,8 +160,9 @@ class Guard:
                     out.append(("break_over",))  # off air mid-break: nothing to put back on air
                 self.stream = live_since
                 self.break_until, self.warned, self.end_warned, self.ended = None, False, False, False
-                every, limit = every_s(s), limit_s(s)
-                self.next_break = live_since + every if live_since is not None and every else None
+                self.finish_step = self.finish_at = None
+                first, limit = first_break_s(s), limit_s(s)
+                self.next_break = live_since + first if live_since is not None and first else None
                 self.end_at = live_since + limit if live_since is not None and limit else None
             if live_since is None:
                 return out
@@ -144,11 +190,28 @@ class Guard:
                 if not self.ended and now >= self.end_at:
                     self.ended = True
                     out.append(("end",))
+            if self.finish_step is not None and self.finish_at is not None and now >= self.finish_at:
+                step, self.finish_at = self.finish_step, None  # the window says what comes next
+                out.append(("finish_next", step))
         return out
+
+    def finish(self, step: str, seconds: float | None, now: float) -> None:
+        """The ending's next step, done in `seconds` (None: waiting on Twitch)."""
+        with self.lock:
+            if self.finish_step == "stopped":
+                return  # Stop was pressed meanwhile
+            self.finish_step = step
+            self.finish_at = None if seconds is None else now + seconds
+
+    def stop_finish(self) -> bool:
+        with self.lock:
+            going = self.finish_step not in (None, "stopped")
+            self.finish_step, self.finish_at = "stopped", None
+            return going
 
     def _start(self, s, now: float, length: float) -> None:
         self.break_until, self.break_len, self.warned = now + length, length, False
-        every = every_s(s)
+        every = every_s(s)  # 0 with Halfway: that was the one break
         self.next_break = now + length + every if every else None
 
     def start(self, s, now: float, length: float | None = None) -> None:
@@ -167,6 +230,8 @@ class Guard:
                 if self.end_at is not None:
                     self.end_at = max(self.end_at, now) + seconds
                     self.end_warned = self.ended = False
+                    if self.finish_step != "stopped":
+                        self.finish_step = self.finish_at = None
             elif self.next_break is not None:
                 self.next_break, self.warned = max(self.next_break, now) + seconds, False
 
@@ -178,6 +243,8 @@ class Guard:
             if (self.warned and s.get("show_break_in", True) and self.next_break is not None
                     and s.get("auto_break", True)):
                 return "soon", max(0.0, self.next_break - now)
+            if self.end_warned and not self.ended and self.end_at is not None and s.get("show_break_in", True):
+                return "end", max(0.0, self.end_at - now)
             return None
 
     def answer(self, now: float) -> dict[str, Any]:
@@ -185,7 +252,8 @@ class Guard:
             def left(t):
                 return None if t is None else max(0, round(t - now))
             return {"onBreak": self.break_until is not None, "breakLeft": left(self.break_until),
-                    "nextBreakIn": left(self.next_break), "endIn": left(self.end_at)}
+                    "nextBreakIn": left(self.next_break), "endIn": left(self.end_at),
+                    "ending": self.finish_step if self.finish_step not in (None, "stopped") else None}
 
 
 GUARD = Guard()
@@ -197,6 +265,8 @@ def card_words(s: dict[str, Any], what: str, left: float, length: float) -> card
         big = f"{str(s.get('text', '') or 'Back in').strip()} {shown}"
         share = left / length if length > 0 else 0.0
         return cards.Words(big, str(s.get("label", "") or "").strip(), badge="cup", vine=max(0.0, min(1.0, share)))
+    if what == "end":
+        return cards.Words(f"Ending in {shown}", "Thanks for hanging out", badge="cup")
     return cards.Words(f"Break in {shown}", "Quick break coming", badge="cup")
 
 
@@ -210,10 +280,14 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1
 class BreakGuardSource(Source):
     label = "Break & End Guard"
     defaults = {"every": 60, "warn": 5, "break_minutes": 5, "auto_break": True, "break_bloom": "", "back_to": "",
-                "limit": 240, "end_warn": 15, "end_bloom": "", "auto_end": False, "show_break_in": True,
+                "limit": 240, "end_warn": 15, "end_bloom": "", "auto_end": True, "show_break_in": True,
+                "halfway": False, "break_ads": True, "ad_seconds": 180, "end_ad": True, "no_ad_wait": 90,
+                "raid_to": "", "go_offline": True,
                 "text": "Back in", "label": "Be right back",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
+    choices = {"ad_seconds": AD_LENGTHS}
+    ranges = {"no_ad_wait": (0, 600, 5, " s")}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -317,6 +391,141 @@ def _event(api, name: str, data: dict) -> None:
         log.debug("break guard: couldn't tell apps %s", name, exc_info=True)
 
 
+def _off_thread(job, name: str) -> None:
+    threading.Thread(target=job, name=f"break-guard-{name}", daemon=True).start()
+
+
+def _twitch_live(api) -> bool:
+    """Live, with Twitch connected (ads and raids are Twitch's; Twitch answers "not live" itself when it isn't one
+    of the places going out)."""
+    if output_since("stream") is None:
+        return False
+    try:
+        from sprigcast.output import twitch_auth
+
+        return bool(twitch_auth.connected_account())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_said_missing: set[str] = set()
+
+
+def _twitch_reason(exc: Exception) -> str:
+    return str(exc) or type(exc).__name__
+
+
+def run_ad(api, settings: dict[str, Any], on: str, then=None) -> None:
+    """A Twitch ad of Ad length, off the window's thread. then(seconds or None) once Twitch answered."""
+    seconds = ad_s(settings)
+
+    def job() -> None:
+        from sprigcast.output import twitch_auth
+
+        ran = None
+        try:
+            ran = twitch_auth.start_ad(seconds)
+            log.info("break guard: a %d s Twitch ad started (%s)", ran, on)
+            _event(api, "ad.started", {"seconds": ran, "on": on})
+        except twitch_auth.MissingScope:
+            if "ads" not in _said_missing:
+                _said_missing.add("ads")
+                _note_later(api, tr("Twitch ads need one more permission"),
+                            "Connect Twitch again once in Settings → Stream, then Break & End Guard can run ads.")
+            log.info("break guard: no ad: Twitch was connected before SprigCast asked to run ads")
+        except Exception as exc:  # noqa: BLE001 (not Affiliate, cooling down, offline)
+            log.info("break guard: Twitch didn't run the ad: %s", _twitch_reason(exc))
+            if on == "end":
+                _note_later(api, tr("Twitch didn't run the ad"), _twitch_reason(exc))
+        if then is not None:
+            then(ran)
+
+    _off_thread(job, "ad")
+
+
+_notes_due: list[tuple] = []  # notes from a worker, shown by the next look on the window's thread
+_notes_lock = threading.Lock()
+
+
+def _note_later(api, title: str, detail: str = "") -> None:
+    with _notes_lock:
+        _notes_due.append((title, detail))
+
+
+def begin_ending(api, settings: dict[str, Any]) -> None:
+    """At the limit with Go offline on: an ad (or the No-ad wait), a raid, then every place ends."""
+    now = time.monotonic()
+    if not settings.get("end_ad", True) or not _twitch_live(api):
+        GUARD.finish("wait", no_ad_wait_s(settings), now)
+        _event(api, "stream.ending", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
+        return
+    GUARD.finish("starting", None, now)
+
+    def after(ran) -> None:
+        if ran:
+            GUARD.finish("ad", float(ran), time.monotonic())
+            _event(api, "stream.ending", {"step": "ad", "seconds": ran})
+        else:
+            GUARD.finish("wait", no_ad_wait_s(settings), time.monotonic())
+            _event(api, "stream.ending", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
+
+    run_ad(api, settings, "end", after)
+
+
+def raid_names(settings: dict[str, Any]) -> list[str]:
+    return [n for n in (p.strip() for p in str(settings.get("raid_to", "") or "").replace(";", ",").split(","))
+            if n]
+
+
+def begin_raid(api, settings: dict[str, Any]) -> None:
+    names = raid_names(settings)
+    if not names or not _twitch_live(api):
+        GUARD.finish("offline", 0.0, time.monotonic())
+        return
+    GUARD.finish("raiding", None, time.monotonic())
+
+    def job() -> None:
+        from sprigcast.output import twitch_auth
+
+        went = ""
+        try:
+            went = twitch_auth.start_raid(names)
+        except twitch_auth.MissingScope:
+            _note_later(api, tr("Twitch raids need one more permission"),
+                        "Connect Twitch again once in Settings → Stream, then Break & End Guard can raid.")
+        except Exception as exc:  # noqa: BLE001
+            log.info("break guard: the raid didn't start: %s", _twitch_reason(exc))
+            _note_later(api, tr("The raid didn't start"), _twitch_reason(exc))
+        if went:
+            log.info("break guard: raiding a channel; offline in %d s", RAID_WAIT_S)
+            _note_later(api, tr("Raiding {value}", value=went), "Every place ends once the raid goes through.")
+            GUARD.finish("raid", RAID_WAIT_S, time.monotonic())
+            _event(api, "stream.ending", {"step": "raid", "seconds": round(RAID_WAIT_S), "to": went})
+        else:
+            log.info("break guard: no raid (none of the raid channels is live, or Twitch said no)")
+            GUARD.finish("offline", 0.0, time.monotonic())
+
+    _off_thread(job, "raid")
+
+
+def go_offline(api) -> None:
+    _event(api, "stream.ending", {"step": "offline", "seconds": 0})
+    if output_since("stream") is None:
+        return
+    log.info("break guard: the stream ends now (every place)")
+    try:
+        api.host.stop_stream()
+    except Exception:  # noqa: BLE001
+        log.warning("break guard: couldn't end the stream", exc_info=True)
+
+
+def stop_ending(api) -> None:
+    if GUARD.stop_finish():
+        log.info("break guard: the ending was stopped by hand; staying live")
+        _note(api, tr("Staying live"), "The ending stopped. End the stream yourself when you're ready.")
+        _event(api, "stream.ending", {"step": "stopped", "seconds": 0})
+
+
 def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> None:
     now = time.monotonic()
     GUARD.start(settings, now, None if minutes is None else minutes * 60.0)
@@ -329,6 +538,8 @@ def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> 
         api.bloom_show({"bloom": bloom.id})
     log.info("break guard: a break started")
     _event(api, "break.started", GUARD.answer(now))
+    if settings.get("break_ads", True) and _twitch_live(api):
+        run_ad(api, settings, "break")
 
 
 def finish_break(api, settings: dict[str, Any], put_back: bool = True) -> None:
@@ -353,6 +564,11 @@ def look_now(api) -> None:
     settings = _settings(api)
     if settings is None:
         return
+    with _notes_lock:
+        due = list(_notes_due)
+        _notes_due.clear()
+    for title, detail in due:
+        _note(api, title, detail)
     for event in GUARD.tick(settings, output_since("stream"), time.monotonic()):
         what = event[0]
         try:
@@ -378,8 +594,19 @@ def look_now(api) -> None:
                     if settings.get("auto_end", False) else None
                 if bloom is not None:
                     api.bloom_show({"bloom": bloom.id})
-                _note(api, tr("Time to end the stream"), "You reached your stream limit.", "One more hour",
-                      lambda: GUARD.later(3600, time.monotonic(), end=True), ms=60000)
+                if settings.get("go_offline", True):
+                    _note(api, tr("Your stream is ending"),
+                          "An ad, a raid, then every place ends together.", "Stop", lambda: stop_ending(api),
+                          ms=120000)
+                    begin_ending(api, settings)
+                else:
+                    _note(api, tr("Time to end the stream"), "You reached your stream limit.", "One more hour",
+                          lambda: GUARD.later(3600, time.monotonic(), end=True), ms=60000)
+            elif what == "finish_next":
+                if event[1] in ("ad", "wait"):
+                    begin_raid(api, settings)
+                elif event[1] in ("raid", "offline"):
+                    go_offline(api)
         except ApiError as exc:
             log.info("break guard: %s", exc.message)
 
@@ -466,6 +693,13 @@ register_action("break.start", "Start a break now: your Break bloom goes on air.
 register_action("break.end", "End the break now and put back what was on air.", {}, _end)
 register_action("break.later", "Put the next break off.", {"minutes": "?how many minutes (default 30)"}, _later)
 register_action("end.later", "Move the stream limit later.", {"minutes": "?how many minutes (default 60)"}, _end_later)
+def _end_stop(api, data):
+    _need(api)
+    stop_ending(api)
+    return GUARD.answer(time.monotonic())
+
+
+register_action("end.stop", "Stop the ending (ad, raid, offline): stay live.", {}, _end_stop)
 register_action("break.get", "Whether you're on a break, and when the next break and the limit come (seconds).",
                 {}, _get)
 

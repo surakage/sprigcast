@@ -112,3 +112,76 @@ def test_the_card_counts_down_with_a_vine(bg, monkeypatch):
     assert source.video_frame() is None  # same second
     clock[0] += 1
     assert source.video_frame() is not None
+
+
+def test_halfway_gives_one_break_at_the_middle(bg):
+    """User 2026-12-05: a 1 hour stream, a break at 30 minutes, a 2 minute warning, a 3 minute break."""
+    g = bg.GUARD
+    s = {"halfway": True, "warn": 2, "break_minutes": 3, "limit": 60, "end_warn": 1}
+    g.tick(s, 0.0, 1)
+    assert g.next_break == 30 * M
+    assert kinds(g.tick(s, 0.0, 28 * M)) == ["break_soon"]
+    assert kinds(g.tick(s, 0.0, 30 * M)) == ["break_start"] and g.next_break is None  # the one break
+    assert kinds(g.tick(s, 0.0, 33 * M)) == ["break_end"]
+    assert kinds(g.tick(s, 0.0, 59 * M)) == ["end_soon"]
+    assert g.card(s, 59 * M + 1) == ("end", 59.0)
+    words = bg.card_words(s, "end", 59.0, 0.0)
+    assert words.big == "Ending in 0:59"
+    assert kinds(g.tick(s, 0.0, 60 * M)) == ["end"]
+
+
+def test_the_ending_goes_ad_then_raid_then_offline_and_stop_stays_live(bg):
+    g, now = bg.GUARD, 3600.0
+    s = {"limit": 60, "end_warn": 1, "every": 0}
+    g.tick(s, 0.0, 1)
+    g.finish("ad", 180.0, now)
+    assert kinds(g.tick(s, 0.0, now + 179)) == ["end_soon", "end"]  # the limit itself; the ad still runs
+    assert g.answer(now + 179)["ending"] == "ad"
+    assert ("finish_next", "ad") in g.tick(s, 0.0, now + 180)
+    g.finish("raid", bg.RAID_WAIT_S, now + 181)
+    assert ("finish_next", "raid") in g.tick(s, 0.0, now + 181 + bg.RAID_WAIT_S)
+    g.finish("wait", 90.0, now + 300)
+    assert g.stop_finish() and g.answer(now + 301)["ending"] is None
+    g.finish("offline", 0.0, now + 302)  # a worker answering after Stop doesn't start it again
+    assert g.tick(s, 0.0, now + 400) == []
+
+
+def _ending_api(bg, monkeypatch):
+    events, stopped = [], []
+    monkeypatch.setattr(bg, "send_event", lambda api, name, data: events.append((name, data)))
+    monkeypatch.setattr(bg, "_off_thread", lambda job, name: job())
+    monkeypatch.setattr(bg, "_twitch_live", lambda api: True)
+    api, _shown = _api(bg, {"h": "main"})
+    api.host.stop_stream = lambda: stopped.append(True)
+    return api, events, stopped
+
+
+def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    api, events, stopped = _ending_api(bg, monkeypatch)
+
+    def no_ad(seconds):
+        raise twitch_auth.TwitchAuthError("To start a commercial, the broadcaster must be an affiliate")
+
+    raided = []
+    monkeypatch.setattr(twitch_auth, "start_ad", no_ad)
+    monkeypatch.setattr(twitch_auth, "start_raid", lambda names: raided.append(list(names)) or "FriendTwo")
+    settings = {**bg.BreakGuardSource.defaults, "raid_to": "friendone, friendtwo"}
+    bg.begin_ending(api, settings)
+    assert bg.GUARD.finish_step == "wait" and ("stream.ending", {"step": "wait", "seconds": 90}) in events
+    bg.begin_raid(api, settings)
+    assert raided == [["friendone", "friendtwo"]] and bg.GUARD.finish_step == "raid"
+    monkeypatch.setattr(bg, "output_since", lambda what: 0.0)
+    bg.go_offline(api)
+    assert stopped == [True]
+
+
+def test_a_break_runs_a_three_minute_ad(bg, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    api, events, _stopped = _ending_api(bg, monkeypatch)
+    asked = []
+    monkeypatch.setattr(twitch_auth, "start_ad", lambda seconds: asked.append(seconds) or seconds)
+    bg.begin_break(api, {**bg.BreakGuardSource.defaults, "break_minutes": 3}, 3)
+    assert asked == [180] and ("ad.started", {"seconds": 180, "on": "break"}) in events
