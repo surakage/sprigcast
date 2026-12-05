@@ -720,7 +720,45 @@ def icon(name: str, colour: str | QColor | None = None, size: int = 18, greyed: 
             if greyed is not None:
                 made.addPixmap(pixmap(name, greyed, size, ratio), QIcon.Mode.Disabled)
         _cache[key] = made
+        _made[made.cacheKey()] = (name, colour, size, greyed, made)  # (held: its key is never handed on)
     return _cache[key]
+
+
+# (restyle.py) each icon icon() drew, by its cache key: a new theme draws the open windows' icons again in its colors.
+# The icon is held with it, so Qt never hands its key to another icon.
+_made: dict[int, tuple] = {}
+
+
+def forget_colors() -> None:
+    """A new theme: icons are drawn again on their next ask (their colors were the old theme's)."""
+    for key in [k for k in _cache if k and k[0] != "tile"]:
+        del _cache[key]
+    _made.clear()
+
+
+def recolor_widget(widget, mapping: dict[str, str], made_before: dict[int, tuple] | None = None) -> None:
+    """A button's icon, drawn by icon() in a color the new theme changed, drawn again in the new color.
+    `made_before`: _made as it was before the new look began (an icon drawn since can be handed an old key)."""
+    getter = getattr(widget, "icon", None)
+    if getter is None or not callable(getter) or not hasattr(widget, "setIcon"):
+        return
+    try:
+        current = getter()
+    except TypeError:
+        return
+    if not isinstance(current, QIcon) or current.isNull():
+        return
+    made = (made_before if made_before is not None else _made).get(current.cacheKey())
+    if made is None:
+        return
+    name, colour, size, greyed = made[:4]
+    old = QColor(colour or theme.TEXT).name().lower() if colour is not None else None
+    new_colour = mapping.get(old, colour) if old else None  # None: the theme's TEXT, read afresh
+    old_grey = QColor(greyed).name().lower() if greyed is not None else None
+    new_grey = mapping.get(old_grey, greyed) if old_grey else None
+    if colour is not None and new_colour == colour and new_grey == greyed:
+        return
+    widget.setIcon(icon(name, new_colour, size, new_grey))
 
 
 TILE_RADIUS = 0.31  # of the tile's side, as the mockups' 8 px on 26

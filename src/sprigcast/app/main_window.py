@@ -2941,6 +2941,21 @@ class MainWindow(QMainWindow):
         for preview in self.previews.values():
             preview.update()
 
+    @staticmethod
+    def _mode_icon(mode: str) -> QIcon:
+        """Live | Build's icon in the words' ink: the soft one when not picked, the pick's own ink when picked."""
+        mode_icon = QIcon()
+        shape = "broadcast" if mode == "live" else "pack:wrench"
+        for state, ink in ((QIcon.State.Off, theme.SEG_TEXT), (QIcon.State.On, theme.PICK_TEXT)):
+            for ratio in (1.0, 1.5, 2.0, 3.0):
+                mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Normal, state)
+                mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Active, state)
+        return mode_icon
+
+    def _paint_mode_icons(self) -> None:
+        for mode, action in self.mode_actions.items():
+            action.setIcon(self._mode_icon(mode))
+
     def _share_stage(self) -> None:
         """Give each canvas stage width in proportion to its shape, so a 16:9 and a 9:16 both fill the height."""
         shown = [c for c in self.collection.canvases if c.enabled and self.canvas_columns[c.id].isVisibleTo(self.splitter)]
@@ -3225,14 +3240,7 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda _=False, m=mode: self._set_mode(m))
             group.addAction(action)
             self.addAction(action)  # keeps the shortcut working
-            # the icon in the words' ink: the soft one when not picked, the green's own ink when picked
-            mode_icon = QIcon()
-            shape = "broadcast" if mode == "live" else "pack:wrench"
-            for state, ink in ((QIcon.State.Off, theme.SEG_TEXT), (QIcon.State.On, theme.PICK_TEXT)):
-                for ratio in (1.0, 1.5, 2.0, 3.0):
-                    mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Normal, state)
-                    mode_icon.addPixmap(icons.pixmap(shape, ink, 16, ratio), QIcon.Mode.Active, state)
-            action.setIcon(mode_icon)
+            action.setIcon(self._mode_icon(mode))
             button = QToolButton()
             button.setDefaultAction(action)
             button.setIconSize(QSize(16, 16))
@@ -3241,6 +3249,9 @@ class MainWindow(QMainWindow):
             pill_row.addWidget(button)
             self.mode_actions[mode] = action
         self.mode_actions["build"].setChecked(True)
+        from sprigcast.app import restyle
+
+        restyle.on_new_look(self._paint_mode_icons)  # (a new theme on Apply: the icons' inks follow)
         bar.addWidget(pills)
         bar.addWidget(self.gardens.make_chip())  # the garden and path in use; click to switch
         # Build only: the shape you're editing, its tools, and the zoom. Live only: the clock, Garden check,
@@ -9166,6 +9177,18 @@ class MainWindow(QMainWindow):
 
         log_with_memory(log, "stream stopped; memory: %s")
         self._rest_soon()
+        QTimer.singleShot(2000, self, self._new_look_after_stream)
+
+    def _new_look_after_stream(self) -> None:
+        """(user 2026-12-04) a theme or colors picked while live wait for the stream's end: painted in place now."""
+        if self.streaming is not None:
+            return
+        from PySide6.QtWidgets import QApplication
+
+        from sprigcast.app import restyle
+
+        if restyle.look_waiting():
+            restyle.apply_new_look(QApplication.instance())
         report, self._stream_report = getattr(self, "_stream_report", None), None
         if report is not None:
             report.finish(lines)

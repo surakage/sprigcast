@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.menu_look import V1Menu
+from sprigcast.app.style_calls import remember as _remember
 from sprigcast.core.lang import tr, tt
 
 SIDE_WIDTH = 360  # Chat: the whole right side of Live
@@ -283,6 +284,7 @@ VIEWS = (  # (key, label, icon, tooltip): which canvases Live's stage shows
 )
 
 
+@lambda fn: _remember("_dot_icon", fn)  # (a new theme on Apply draws the dot again: restyle.py)
 def _dot_icon(colour: str, size: int = 10) -> QIcon:
     pix = QPixmap(size * 2, size * 2)
     pix.setDevicePixelRatio(2)

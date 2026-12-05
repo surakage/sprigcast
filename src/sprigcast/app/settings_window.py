@@ -255,6 +255,12 @@ def appearance_waiting() -> bool:
             or (picked != "system" and picked != theme.theme_in_use) or language_waiting())
 
 
+def _theme_only_waiting() -> bool:
+    from sprigcast.app import restyle
+
+    return restyle.look_waiting()
+
+
 def language_waiting() -> bool:
     """A language saved that this run doesn't speak yet (every window is built in it as SprigCast starts)."""
     from sprigcast.core import lang
@@ -1530,7 +1536,11 @@ class SettingsWindow(QDialog):
         settings.setValue(theme.TEXT_SIZE_KEY, self.text_size.value() or "normal")
         settings.setValue(theme.SPACING_KEY, self.spacing.value() or "normal")
         settings.setValue(theme.COLORS_KEY, self.color_preset.value() or "default")
-        self._looks_changed = looks() != before
+        after = looks()
+        # (user 2026-12-04) a new theme or colors only: painted in place on Apply (restyle.py), live or not; text
+        # size and spacing are measured into every layout, so those still reopen SprigCast
+        self._looks_live = after != before and after[1:3] == before[1:3]
+        self._looks_changed = after != before and not self._looks_live
         from sprigcast.core import lang
 
         settings.setValue(lang.KEY, self.language.currentData() or lang.ENGLISH)
@@ -2274,6 +2284,7 @@ class SettingsWindow(QDialog):
         text = tr("Canvas changes wait for a restart") if canvas else \
             tr("Language changes after a restart") if language_waiting() else \
             tr("Graphics card changes after a restart") if card else \
+            tr("The new theme shows when your stream ends") if self.streaming and _theme_only_waiting() else \
             tr("Theme, text size, spacing and colors change after a restart")
         self.restart_note.setText((tr(text) if waiting else ""))
         self.restart_note.setVisible(waiting)
@@ -2316,6 +2327,16 @@ class SettingsWindow(QDialog):
             self._apply_appearance()
         if "Video" in built and not (self.streaming or self.recording):
             self._apply_video()
+        # (user 2026-12-04 "if i am streaming then no ... recording yes incase i want to showcase it") never while
+        # live: the new look waits (the restart note says so); while recording it is painted straight away
+        if getattr(self, "_looks_live", False) and not self.streaming:
+            self._looks_live = False
+            from PySide6.QtWidgets import QApplication
+
+            from sprigcast.app import restyle
+
+            if not restyle.apply_new_look(QApplication.instance()):
+                self._looks_changed = True  # couldn't: SprigCast reopens with it as before
         self._show_restart_note()
         self.applied.emit()
         if getattr(self, "_looks_changed", False) and not (self.streaming or self.recording):
