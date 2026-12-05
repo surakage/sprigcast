@@ -115,6 +115,16 @@ LABELS = {
     "cover_at": "Cover art",
     "cover_size": "Cover size",
     "follow": "Category from",
+    "effects": "Screen effects",
+    "exercises": "Exercises",
+    "grace": "Grace before an exercise",
+    "exercise_bloom": "Bloom for exercises",
+    "switch_back": "Switch back when done",
+    "most_exercises": "Most exercises per stream",
+    "waiting_effects": "Effects that can wait",
+    "effect_gap": "Gap between effects",
+    "chat_replies": "Chat replies",
+    "show_tracker": "Show what's owed",
     "claim_title": "Claim title",
     "claimed_title": "Claimed title",
     "claimed_words": "Claimed words",
@@ -470,9 +480,9 @@ class SettingsDialog(CardDialog):
             box.setValue(float(value))
             self.fields[key] = box
             return box
-        if key in ("text", "css", "custom_look", "messages"):
+        if key in ("text", "css", "custom_look", "messages", "effects", "exercises"):
             edit = QPlainTextEdit(str(value))
-            edit.setFixedHeight(110 if key in ("custom_look", "messages") else 80)
+            edit.setFixedHeight(110 if key in ("custom_look", "messages", "effects", "exercises") else 80)
             if key in self.placeholders:
                 edit.setPlaceholderText(tr(self.placeholders[key]))
             if key == "custom_look":
