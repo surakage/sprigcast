@@ -1004,9 +1004,9 @@ class TunePage(QWidget):
         self.balance = QSlider(Qt.Orientation.Horizontal)
         self.balance.setRange(-100, 100)
         self.balance.setPageStep(10)
-        self.balance.setAccessibleName(tr("Left and right"))
+        self.balance.setAccessibleName(tr("Balance"))
         self.balance.valueChanged.connect(self._balance_moved)
-        box.addLayout(self._labelled("Left · Right", self.balance_label))
+        box.addLayout(self._labelled("Balance", self.balance_label))
         box.addWidget(self.balance)
         box.addSpacing(2)
         pair = QHBoxLayout()
@@ -1193,10 +1193,9 @@ class TunePage(QWidget):
 
     @staticmethod
     def _balance_text(balance: float) -> str:
-        if abs(balance) < 0.005:
-            return tr("Center")
-        pct = format(abs(balance) * 100, ".0f")
-        return tr("{pct}% left", pct=pct) if balance < 0 else tr("{pct}% right", pct=pct)
+        # (user 2026-12-05) one word, Balance: 0 in the middle, minus to the left, plus to the right
+        step = round(balance * 100)
+        return "0" if step == 0 else format(step, "+d")
 
     def _volume_moved(self, value: int) -> None:
         self.volume_label.setText((tr("{value} dB", value=format(value, '+d')) if value else tr("0 dB")))

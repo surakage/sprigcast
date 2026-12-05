@@ -8,10 +8,19 @@ Done. Every change still applies at once, through the page's own on_change.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from PySide6.QtCore import QPoint, QSize, Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sprigcast.app import card, icons, theme
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
@@ -70,16 +79,42 @@ def _value_width(*texts: str) -> int:
     return max(metrics.horizontalAdvance(tr(t)) for t in texts) + 2 * 10 + 4
 
 
-VALUE_BOX = (f"background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
-             f" padding: 6px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700;")
+VALUE_BOX = (f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
+             f" padding: 5px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
+             f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
+VOLUME_RANGE = (-60, 12)  # dB, as the slider
+BALANCE_RANGE = (-100, 100)  # minus to the left, plus to the right
 
-# Goes To as the mockup: an outlined pill in the picked color when on, a quiet raised one when off
-GOES_PILL = (f"QPushButton#goesPill {{ background: {theme.RAISED}; color: {theme.LABEL}; border: 1px solid transparent;"
-             " border-radius: 15px; min-height: 28px; max-height: 28px; padding: 0px 14px; font-weight: 700; }"
-             f"QPushButton#goesPill:hover {{ background: {theme.RAISED_HOVER}; }}"
-             f"QPushButton#goesPill:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-             f" border: 1.5px solid {theme.SELECT_EDGE}; }}"
-             f"QPushButton#goesPill:disabled {{ color: {theme.EDGE_STRONG}; }}")
+
+def goes_pill() -> str:
+    """(user 2026-12-05 "update the buttons") Goes To in the app's look: a raised pill with a visible edge, and the
+    same silver as every pick when it's on; quiet, never hidden, when Only leaves it nowhere to go."""
+    return (f"QPushButton#goesPill {{ background: {theme.BUTTON}; color: {theme.TEXT_BRIGHT};"
+            f" border: 1px solid {theme.BUTTON_EDGE}; border-radius: 15px; min-height: 28px; max-height: 28px;"
+            " padding: 0px 14px; font-weight: 700; }"
+            f"QPushButton#goesPill:hover {{ background: {theme.BUTTON_HOVER}; border-color: {theme.BUTTON_EDGE_HOVER}; }}"
+            + theme.pick_checked("QPushButton#goesPill")
+            + f"QPushButton#goesPill:disabled {{ background: transparent; color: {theme.MUTED};"
+            f" border: 1px dashed {theme.BUTTON_OFF_EDGE}; }}")
+
+
+def monitor_pick() -> str:
+    """Off | On | Only as every pick-one switch (Live | Build): the silver on the one picked; switched off (desktop
+    sound) it reads faded, so it never looks like it should work."""
+    from sprigcast.app.segmented import segmented_style
+
+    return (segmented_style().replace("font-weight: 500", "font-weight: 700")
+            + theme.pick_checked("QFrame#segmented QPushButton")
+            + f"QFrame#segmented QPushButton:disabled {{ color: {theme.MUTED}; }}")
+
+
+def read_number(text: str, least: int, most: int) -> int | None:
+    """A number typed in a value box ("-12 dB", "+3", "−7", "0"), kept in range; None if there's none."""
+    found = re.search(r"[-+\u2212]?\s*\d+", text or "")
+    if not found:
+        return None
+    value = int(found.group().replace("\u2212", "-").replace(" ", ""))
+    return max(least, min(most, value))
 
 
 class SoundPop(CardDialog):
@@ -185,15 +220,27 @@ class SoundPop(CardDialog):
             plays.addWidget(change)
             box.addLayout(plays)
 
-        # Volume: Volume and Left and Right as slider + value box; Delay box and Mono switch
+        # Volume: Volume and Balance as slider + a box to type in; Delay box and Mono switch
+        # (user 2026-12-05) "cant type in the volume box or left and right": the boxes were labels. Now they're
+        # text boxes: type a number, Enter (or click away) moves the slider; the slider writes back into them.
         _volume, box = self._box(left, "Volume")
-        for slider, value, text, longest in ((tune.volume, tune.volume_label, "Volume", ("−60 dB", "+12 dB")),
-                                             (tune.balance, tune.balance_label, "Left and right",
-                                              ("100% right", "100% left", "Center"))):
+        self.values: dict[str, QLineEdit] = {}
+        for key, slider, label, text, longest, span in (
+                ("volume", tune.volume, tune.volume_label, "Volume", ("−60 dB", "+12 dB"), VOLUME_RANGE),
+                ("balance", tune.balance, tune.balance_label, "Balance", ("-100", "+100"), BALANCE_RANGE)):
+            label.hide()
+            value = QLineEdit()
+            value.setObjectName(f"soundValue_{key}")
             value.setStyleSheet(VALUE_BOX)
+            value.setAccessibleName(tt(text))
             value.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)  # (user: at the left)
             value.setFixedWidth(_value_width(*longest))  # just its longest value and a gap (user 2026-12-02)
+            value.setToolTip(tr("Type a number of dB, then Enter") if key == "volume"
+                             else tr("0 is the middle; minus moves it left, plus right (-100 to +100)"))
+            value.editingFinished.connect(lambda k=key, s=slider, sp=span: self._typed(k, s, sp))
+            slider.valueChanged.connect(lambda _v, k=key: self._show_value(k))
             slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            self.values[key] = value
             box.addLayout(_row(_label(text), slider, value, stretch_at=1))
         # Delay: up to four numbers, at the right with a gap before the edge (user 2026-12-02)
         tune.delay.setStyleSheet(
@@ -222,10 +269,17 @@ class SoundPop(CardDialog):
 
         # Monitor: Off | On | Only, then Goes to
         _monitor, box = self._box(right, "Monitor")
-        # Off | On | Only in bold, in the full ink (they read faded in Light at the page's 500 weight)
-        tune.hear_pick.setStyleSheet(tune.hear_pick.styleSheet().replace("font-weight: 500", "font-weight: 700")
-                                     .replace(f"color: {theme.LABEL}", f"color: {theme.TEXT_BRIGHT}"))
+        # Off | On | Only: the silver pick, as Live | Build (user 2026-12-05 "fit the app style")
+        tune.hear_pick.setStyleSheet(monitor_pick())
+        tune.hear_pick.setFixedHeight(36)
         box.addWidget(tune.hear_pick)
+        # (user 2026-12-05 "i cant change the monitor") desktop sound can't be monitored (it already plays on your
+        # speakers), and the switch looked as if it could: now it's faded and says why.
+        self.no_monitor = QLabel(tr("Desktop sound already plays on your speakers, so Monitor stays off."))
+        self.no_monitor.setWordWrap(True)
+        self.no_monitor.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-size: 12px;")
+        self.no_monitor.hide()
+        box.addWidget(self.no_monitor)
         goes_label = QLabel(tt("Goes to"))
         goes_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         goes_label.setFont(_label("").font())
@@ -234,7 +288,8 @@ class SoundPop(CardDialog):
         goes = QHBoxLayout()
         goes.setSpacing(8)
         for button in tune.goes.values():
-            button.setStyleSheet(GOES_PILL)
+            button.setStyleSheet(goes_pill())
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             goes.addWidget(button)
         goes.addStretch(1)
         box.addLayout(goes)
@@ -357,3 +412,23 @@ class SoundPop(CardDialog):
         self.mute.setChecked(sound.muted)
         self.mute.blockSignals(False)
         self._mute(sound.muted)
+        self.no_monitor.setVisible(not sound.can_monitor)
+        for key in self.values:
+            self._show_value(key, force=True)
+
+    def _show_value(self, key: str, force: bool = False) -> None:
+        """The slider's value in its box (not while you're typing in it)."""
+        box = self.values[key]
+        if box.hasFocus() and not force:
+            return
+        value = self.tune.volume.value() if key == "volume" else self.tune.balance.value()
+        if key == "volume":
+            box.setText(tr("{value} dB", value=format(value, "+d")) if value else tr("0 dB"))
+        else:
+            box.setText("0" if value == 0 else format(value, "+d"))
+
+    def _typed(self, key: str, slider, span: tuple[int, int]) -> None:
+        number = read_number(self.values[key].text(), *span)
+        if number is not None and number != slider.value():
+            slider.setValue(number)  # the page sends the change, as a drag does
+        self._show_value(key, force=True)
