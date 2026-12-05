@@ -58,27 +58,18 @@ def group_colour(group: str) -> str:
     return theme.ink_on(GROUP_COLOURS.get(group, theme.MUTED), theme.RAISED, theme.INK_DOT)  # light: its darker twin
 
 
-METER_MARKS = (0, -6, -12, -18, -24, -36, -48, -60)  # the meter's dB scale (fewer when the strip is short)
-
-
 class Fader(QWidget):
-    """An upright volume slider with a round knob: drag it (or click the track) to set it, double-click for 0 dB.
-    Beside it a level meter with a dB scale (user 2026-12-04 "bar something like this"): lit in segments from the
-    bottom with how loud the sound is, green, then amber from -18 dB, red from -3 dB, its peak held a moment."""
+    """An upright level bar with a round knob for the volume: drag it (or click the bar) to set it,
+    double-click for 0 dB. The bar fills from the bottom with how loud the sound is."""
 
     changed = Signal(float)
-    WIDTH = 78
-    TRACK_X = 12.0  # the slider's middle
-    METER_X, METER_W = 26.0, 10.0  # the meter's left edge and width; its scale beside it
 
     def __init__(self, db: float = 0.0):
         super().__init__()
         self.db = db
         self.level = 0.0  # 0..1 of -60..0 dBFS
-        self.peak = 0.0  # the peak held a moment, then falling
-        self._peak_hold = 0
         self.muted = False
-        self.setFixedWidth(self.WIDTH)
+        self.setFixedWidth(34)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
         self.setToolTip(tr("Drag to set the volume (double-click: 0 dB)"))
@@ -86,13 +77,7 @@ class Fader(QWidget):
     def set_db(self, rms: float) -> None:
         target = (min(0.0, max(-60.0, rms)) + 60.0) / 60.0
         level = target if target > self.level else max(target, self.level - 0.02)  # falls back slowly
-        if target >= self.peak:
-            self.peak, self._peak_hold = target, 20  # held about a second at the meter's pace
-        elif self._peak_hold > 0:
-            self._peak_hold -= 1
-        else:
-            self.peak = max(level, self.peak - 0.015)
-        if abs(level - self.level) > 0.002 or self._peak_hold in (0, 19):
+        if abs(level - self.level) > 0.002:
             self.level = level
             self.update()
 
@@ -102,11 +87,6 @@ class Fader(QWidget):
     def _y(self, db: float) -> float:
         top, bottom = self._span()
         return bottom - (bottom - top) * (db - LOW) / (HIGH - LOW)
-
-    def _meter_y(self, db: float) -> float:
-        """The meter's own scale: -60 dB at the foot, 0 dB (the loudest a sound can be) at the top."""
-        top, bottom = self._span()
-        return bottom - (bottom - top) * (db + 60.0) / 60.0
 
     def _set_from(self, y: float) -> None:
         top, bottom = self._span()
@@ -131,67 +111,29 @@ class Fader(QWidget):
             self.update()
             self.changed.emit(0.0)
 
-    @staticmethod
-    def zone(level: float) -> str:
-        """A meter level's colour: green, amber when loud, red near clipping."""
-        return theme.ACCENT if level < theme.LOUD_LEVEL else theme.WARN if level < theme.CLIP_LEVEL else theme.BAD
-
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
         top, bottom = self._span()
-        # The slider: a slim sunken groove with its own edge (user 2026-11-28, "bar is hard to distinguish"), on
-        # whole pixels so its 1 px edge stays crisp
-        cx = self.TRACK_X
-        groove = QRectF(cx - 3, top, 6, bottom - top)
+        cx = self.width() / 2
+        bar = QRectF(cx - 4, top, 8, bottom - top)
+        # A sunken well with its own edge: the track was the strip's own color and could not be seen
+        # (user 2026-11-28, "bar is hard to distinguish").
         p.setPen(QPen(QColor(theme.BUTTON_EDGE), 1))
         p.setBrush(QColor(theme.FIELD))
-        p.drawRoundedRect(groove.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
-        if not self.muted:  # the groove fills up to the knob: how far up the volume is
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.mix(theme.ACCENT, theme.FIELD, 0.35)))
-            knob_y = self._y(self.db)
-            p.drawRoundedRect(QRectF(groove.x() + 1, knob_y, groove.width() - 2, bottom - knob_y - 1), 2, 2)
+        # On whole pixels: a 1 px edge on a pixel boundary is drawn as two half-strength pixels, which nearly
+        # vanished on the strip once the app's theme was on (1.45:1 against the strip, 2026-11-30).
+        p.drawRoundedRect(bar.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
+        p.setPen(Qt.PenStyle.NoPen)
+        if self.level > 0 and not self.muted:
+            colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
+            p.setBrush(QColor(colour))
+            h = max(8.0, bar.height() * self.level)
+            p.drawRoundedRect(QRectF(bar.x(), bar.bottom() - h, bar.width(), h), 4, 4)
         zero = self._y(0.0)  # a quiet tick at 0 dB
         p.setPen(QPen(QColor(theme.MUTED), 1.5))
-        p.drawLine(QPointF(cx - 9, zero), QPointF(cx - 5, zero))
-        # The meter: a well of small segments, each lit in its zone's colour up to the level, dim above it
-        mx, mw = self.METER_X, self.METER_W
-        well = QRectF(mx - 1.5, top - 1.5, mw + 3, bottom - top + 3)
-        p.setPen(QPen(QColor(theme.BUTTON_EDGE), 1))
-        p.setBrush(QColor(theme.FIELD))
-        p.drawRoundedRect(well.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
-        p.setPen(Qt.PenStyle.NoPen)
-        step, gap = 4.0, 1.0
-        level = 0.0 if self.muted else self.level
-        peak = 0.0 if self.muted else self.peak
-        y = bottom
-        while y - step + gap >= top - 0.01:
-            middle = (bottom - (y - step / 2)) / max(1.0, bottom - top)  # this segment's level, 0..1
-            colour = self.zone(middle)
-            lit = middle <= level
-            p.setBrush(QColor(colour if lit else theme.mix(colour, theme.FIELD, 0.78)))
-            p.drawRect(QRectF(mx, y - step + gap, mw, step - gap))
-            y -= step
-        if peak > 0.02:  # the held peak: one bright line
-            py = bottom - (bottom - top) * peak
-            p.setBrush(QColor(self.zone(peak)))
-            p.drawRect(QRectF(mx, max(top, py - 1.5), mw, 2))
-        # Its scale: 0 at the top to -60 at the foot, the marks that fit
-        font = QFont(self.font())
-        font.setPixelSize(9)
-        font.setWeight(QFont.Weight.DemiBold)
-        p.setFont(font)
-        metrics = QFontMetrics(font)
-        room = (bottom - top) / (len(METER_MARKS) - 1)
-        marks = METER_MARKS if room >= metrics.height() * 0.95 else (0, -12, -24, -36, -48, -60)
-        text_x = mx + mw + 5
-        p.setPen(QColor(theme.LABEL))
-        for mark in marks:
-            my = self._meter_y(mark)
-            p.drawText(QRectF(text_x, my - 6, self.width() - text_x, 12),
-                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), str(mark))
-        # The knob last, over the groove's fill
+        p.drawLine(QPointF(cx + 7, zero), QPointF(cx + 11, zero))
         p.setPen(QPen(QColor(theme.ACCENT if not self.muted else theme.MUTED), 2))
         p.setBrush(QColor(theme.TEXT_BRIGHT if not self.muted else theme.RAISED_HOVER))
         p.drawEllipse(QPointF(cx, self._y(self.db)), 7, 7)
