@@ -874,6 +874,9 @@ class MainWindow(QMainWindow):
         """+ beside Sound (under the canvas): A to Z."""
         from sprigcast.app.menu_look import V1Menu, line_icon
 
+        if systems.is_mac():  # listed on a worker now, so Audio Input / Output open at once
+            self._mac_devices_now("audio_input")
+
         # (V1 mockup 40) a line icon before each, bold words
         apps = V1Menu(tt("Application Audio"), menu)
         apps.setIcon(line_icon("monitor"))
@@ -5533,12 +5536,30 @@ class MainWindow(QMainWindow):
             self._changed()
             self._refresh_audio()
 
+    def _mac_devices_now(self, kind: str) -> tuple[list, bool]:
+        """A Mac's mics (or loopback inputs) from the last listing, at once: (devices, fresh enough). A stale or
+        missing listing is made again on a worker, for the next look."""
+        import time
+
+        from sprigcast.sources import avfoundation
+        from sprigcast.sources.audio import AudioDevice, is_mac_loopback
+
+        last = avfoundation.last_listing()
+        fresh = last is not None and time.monotonic() - last[0] < MAC_PICKER_AGE_S
+        if not fresh:
+            self._warm_mac_sound_list()
+        mics = [AudioDevice(name, False) for _i, name in (last[1][1] if last is not None else [])]
+        return ([d for d in mics if is_mac_loopback(d.name)] if kind == "audio_output" else mics), last is not None
+
     def _audio_device_choices(self, kind: str, current: str = "default",
                               quiet: bool = False) -> tuple[list[str], list[str]] | None:
         """Every mic (or every output) this computer has, Default first: (names, labels). Never pre-picked by
         a name (a Wave Link channel is listed like any other). quiet: no message when there's nothing to list
         (a drop-down filling itself); Default and the sound's own device still show."""
-        if systems.is_mac():  # the listing a sound's controls asked for on showing: a fresh one held the window
+        if systems.is_mac() and quiet:  # a drop-down filling itself: the last listing, never a wait (the + menu's
+            # list and the Source drop-down held the window 632 and 362 ms on a listing, Mac V1 build 7, 2026-12-05)
+            devices, _listed = self._mac_devices_now(kind)
+        elif systems.is_mac():  # the listing a sound's controls asked for on showing: a fresh one held the window
             # 710 ms at Change (Mac build 29, row 137)
             devices = list_audio_devices(loopback=(kind == "audio_output"), rescan=False, max_age=MAC_PICKER_AGE_S)
         elif sys.platform == "win32":
@@ -5612,6 +5633,8 @@ class MainWindow(QMainWindow):
         """+ → Audio Input / Audio Output (user 2026-12-05): every device right in the menu, so one click adds
         it, with no picker window after. Filled each time it opens, for what's plugged in now."""
         menu.clear()
+        if systems.is_mac() and not self._mac_devices_now(kind)[1]:  # not listed yet: Default now, the rest soon
+            self._refill_when_listed(menu, kind)
         choices = self._audio_device_choices(kind, quiet=True)
         names, labels = choices if choices is not None else (["default"], [systems.default_device_label(kind)])
         here = {str(c.settings.get("device", "default") or "default") for c in self.collection.sources
@@ -5623,6 +5646,20 @@ class MainWindow(QMainWindow):
                 action.setChecked(True)
                 action.setToolTip(tr("Already in Sound"))
             action.triggered.connect(lambda _c=False, n=name: self._add_audio(kind, n))
+
+    def _refill_when_listed(self, menu: QMenu, kind: str, tries: int = 30) -> None:
+        """A Mac's first listing comes from a worker in under a second: the open menu fills when it's there."""
+        from sprigcast.sources import avfoundation
+
+        def check(left: int = tries) -> None:
+            if not menu.isVisible():
+                return
+            if avfoundation.last_listing() is not None:
+                self._fill_device_menu(menu, kind)
+            elif left > 0:
+                QTimer.singleShot(150, self, lambda: check(left - 1))
+
+        QTimer.singleShot(150, self, check)
 
     def _add_audio(self, kind: str, device: str | None = None) -> None:
         """Add a mic or desktop sound. Sound belongs to no bloom or shape: it plays everywhere, once."""
@@ -6029,7 +6066,10 @@ class MainWindow(QMainWindow):
         from sprigcast.core import workers
         from sprigcast.sources import avfoundation
 
-        workers.run(avfoundation.list_devices, True, name="mac-sound-list")
+        running = getattr(self, "_mac_listing", None)
+        if running is not None and not running.done():  # one at a time: a second one only waited on the first
+            return
+        self._mac_listing = workers.run(avfoundation.list_devices, True, name="mac-sound-list")
 
     def _plays_in_popup(self, source_id: str | None = None) -> None:
         """Blooms (V1 mockup 44): the blooms a sound plays in, as a pop-up with Save (it was a menu)."""
