@@ -468,6 +468,28 @@ def engine_choice() -> str:
     return "python" if software_only() else "native"
 
 
+def parts_path() -> Path:
+    """macOS and Linux: the engine's parts without Direct3D (libsprigcore.dylib / .so, native/core/CMakeLists.txt):
+    SPRIGCAST_MEDIA_LIB, else sprigcast/engine/ (where packaging/build_unix.sh puts it)."""
+    override = os.environ.get("SPRIGCAST_MEDIA_LIB")
+    if override:
+        return Path(override)
+    name = "libsprigcore.dylib" if sys.platform == "darwin" else "libsprigcore.so"
+    return Path(__file__).resolve().parent / "engine" / name
+
+
+def native_parts() -> bool:
+    """Whether the engine's own player, mixer, sound filters and writers do their work (not Python's). Windows: with
+    the native engine. macOS and Linux (user 2026-12-05: "transfer ... whatever needs to move over"): Python still
+    draws, but sound, files, recordings and streams run on the engine's threads, out of Python's lock. Safe mode,
+    SPRIGCAST_ENGINE=python or SPRIGCAST_NO_NATIVE_PARTS=1: all Python, as before."""
+    if sys.platform == "win32" or _python_only:
+        return engine_choice() == "native"
+    if os.environ.get("SPRIGCAST_NO_NATIVE_PARTS"):
+        return False
+    return os.environ.get("SPRIGCAST_ENGINE", "").strip().lower() != "python"
+
+
 def why_python() -> str:
     """Why engine_choice() said python, for the log."""
     if _python_only:
@@ -1647,13 +1669,13 @@ OTHERS = 2  # sc_capture_open's loopback: every sound on the PC but this process
 
 @functools.cache
 def _media_lib():
-    """The library with the media player: sprigcore.dll on Windows. Elsewhere the player alone can be built for
-    its checks (tests/test_native_media.py) and named in SPRIGCAST_MEDIA_LIB; SprigCast itself never does."""
+    """The library with the media player: sprigcore.dll on Windows; libsprigcore.dylib / .so elsewhere (parts_path:
+    the parts without Direct3D, also built for the checks in tests/test_native_media.py)."""
     lib = _lib()
     if lib is not None or sys.platform == "win32":
         return lib
-    path = os.environ.get("SPRIGCAST_MEDIA_LIB")
-    if not path or not Path(path).is_file():
+    path = str(parts_path())
+    if not Path(path).is_file():
         return None
     try:
         lib = ctypes.CDLL(path)
@@ -1684,7 +1706,8 @@ def _ffmpeg_file(av, name: str) -> str | None:
     """The engine asks at every encoder start; on a hard drive with little memory free the folder look held the
     engine 28 frames at go-live (Mikedog151, 2026-11-25), so the answer is kept."""
     package = Path(av.__file__).resolve().parent
-    for folder in (package.parent / "av.libs", package, package.parent):
+    # av.libs: Windows and Linux wheels; av/.dylibs: macOS wheels (delocate puts the libraries there).
+    for folder in (package.parent / "av.libs", package / ".dylibs", package, package.parent):
         hits = sorted(str(p) for pattern in (f"{name}-*.dll", f"lib{name}-*.so*", f"lib{name}.*.dylib")
                       for p in folder.glob(pattern))
         if hits:
@@ -1773,8 +1796,8 @@ def use_native_capture() -> bool:
 
 
 def use_native_media() -> bool:
-    """True when the native engine was asked for (SPRIGCAST_ENGINE=native) and its player can play files."""
-    return engine_choice() == "native" and media_ready()
+    """True when the engine's own player plays files (native_parts) and it could load FFmpeg."""
+    return native_parts() and media_ready()
 
 
 class MediaPlayer:

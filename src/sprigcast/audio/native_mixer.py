@@ -122,7 +122,7 @@ def wanted() -> bool:
     if os.environ.get("SPRIGCAST_NO_NATIVE_MIXER"):
         return False
     try:
-        return sprigcore.engine_choice() == "native" and sprigcore._media_lib() is not None
+        return sprigcore.native_parts() and sprigcore._media_lib() is not None
     except Exception:  # noqa: BLE001 (no engine: Python's mixer)
         return False
 
