@@ -35,11 +35,14 @@ MOD_SCOPES = ("moderator:manage:banned_users", "moderator:manage:chat_messages",
 # Store plugins: the Ad break countdown reads when ads come; the Random clip player fetches your own clips' videos.
 ADS_SCOPE = "channel:read:ads"
 CLIPS_SCOPE = "channel:manage:clips"
+# Break & End Guard: runs an ad on a break and at the end, and raids before going offline.
+COMMERCIAL_SCOPE = "channel:edit:commercial"
+RAIDS_SCOPE = "channel:manage:raids"
 # The Chat panel's mod bar: slow, followers-only, subscribers-only and emote-only modes, and Shield Mode.
 SETTINGS_SCOPE = "moderator:manage:chat_settings"
 SHIELD_SCOPE = "moderator:manage:shield_mode"
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
-          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE}")
+          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
@@ -298,6 +301,59 @@ def helix_get(path_for, scope: str | None = None, cid: str | None = None) -> dic
     except PermissionError:
         tokens = _refresh(tokens, cid)
         return _get(path_for(str(tokens["user_id"])), tokens["access_token"], cid)
+
+
+def helix_send(method: str, path_for, body: dict | None = None, scope: str | None = None,
+               cid: str | None = None, fill_id: str = "") -> dict:
+    """POST (or another method) a Helix path as the signed-in account, as helix_get. Twitch's own reason comes
+    back as a TwitchAuthError ("Channel is not live", "commercial is on cooldown"). fill_id: the body key that
+    takes your own id."""
+    cid = cid or client_id()
+    tokens = _load()
+    if not tokens:
+        raise TwitchAuthError("Connect Twitch first (Settings → Stream).")
+    if scope and scope not in (tokens.get("scope") or []):
+        raise MissingScope("Connect Twitch again once to allow this (Settings → Stream).")
+    if time.time() >= float(tokens.get("expires_at", 0)):
+        tokens = _refresh(tokens, cid)
+
+    def attempt(tok: dict) -> dict:
+        uid = str(tok["user_id"])
+        sent = {**body, fill_id: uid} if body is not None and fill_id else body
+        return _send(method, path_for(uid), sent, tok["access_token"], cid)
+
+    try:
+        return attempt(tokens)
+    except PermissionError:
+        return attempt(_refresh(tokens, cid))
+
+
+def start_ad(seconds: int) -> int:
+    """Run an ad on your channel now (Twitch takes 30 to 180 s). The length Twitch runs, in seconds."""
+    seconds = max(30, min(180, int(seconds)))
+    reply = helix_send("POST", lambda uid: "/channels/commercial", {"broadcaster_id": "", "length": seconds},
+                       scope=COMMERCIAL_SCOPE, fill_id="broadcaster_id")
+    row = (reply.get("data") or [{}])[0]
+    return int(row.get("length") or seconds)
+
+
+def start_raid(logins) -> str:
+    """Raid the first of these Twitch channels that is live now. Its name, or "" when none of them is live."""
+    names = [str(n).strip().lower().lstrip("@#") for n in logins if str(n).strip()]
+    if not names:
+        return ""
+    query = "&".join(f"user_login={urllib.parse.quote(n)}" for n in names[:20])
+    live = {str(r.get("user_login", "")).lower(): r for r in (helix_get(lambda uid: f"/streams?{query}").get("data")
+                                                             or [])}
+    for name in names:
+        row = live.get(name)
+        if row is None:
+            continue
+        target = str(row.get("user_id") or "")
+        helix_send("POST", lambda uid, t=target: f"/raids?from_broadcaster_id={uid}&to_broadcaster_id={t}",
+                   None, scope=RAIDS_SCOPE)
+        return str(row.get("user_name") or name)
+    return ""
 
 
 # Sending chat -----------------------------------------------------------------------------
