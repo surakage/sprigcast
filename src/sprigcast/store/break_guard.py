@@ -48,6 +48,7 @@ From a hotkey (Tools → Hotkeys → Plugins), a right-click on it, the Stream D
     {"do": "break.end"}                       back now
     {"do": "break.later", "minutes": 30}      the next break later
     {"do": "end.later", "minutes": 60}        the limit later
+    {"do": "end.in", "minutes": 10}           the limit 10 minutes from now (sooner or later)
     {"do": "break.get"}                       {"onBreak", "breakLeft", "nextBreakIn", "endIn"} (seconds or null)
     {"do": "end.stop"}                        stop the ending: stay live
 Apps hear "break.started", "break.ended", "stream.limit", "ad.started" and "ad.ended" ({"seconds", "during": "break"
@@ -257,6 +258,17 @@ class Guard:
                         self.finish_step = self.finish_at = None
             elif self.next_break is not None:
                 self.next_break, self.warned = max(self.next_break, now) + seconds, False
+
+    def end_in(self, seconds: float, now: float) -> bool:
+        """The stream limit moves to `seconds` from now (sooner or later); False while not live."""
+        with self.lock:
+            if self.end_at is None:
+                return False
+            self.end_at = now + seconds
+            self.end_warned = self.ended = False
+            if self.finish_step != "stopped":
+                self.finish_step = self.finish_at = None
+            return True
 
     def card(self, s: dict[str, Any], now: float) -> tuple[str, float | None] | None:
         """What the card shows: ("break", seconds left) during a break, ("soon", …) before one, ("end", …) before the
@@ -961,9 +973,12 @@ def look_now(api) -> None:
             elif what == "break_over":
                 finish_break(api, settings, put_back=False)
             elif what == "end_soon":
+                log.info("break guard: the stream limit is in %d s", round(event[1]))
                 _note(api, tr("Almost time to end"), f"Your stream limit is in {round(event[1] / 60)} minutes.",
                       "One more hour", lambda: GUARD.later(3600, time.monotonic(), end=True), ms=30000)
             elif what == "end":
+                log.info("break guard: the stream limit is here (%s)",
+                         "the ending starts" if settings.get("go_offline", True) else "a note asks")
                 _event(api, "stream.limit", {})
                 bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro")) \
                     if settings.get("auto_end", False) else None
@@ -1060,6 +1075,13 @@ def _end_later(api, data):
     return GUARD.answer(time.monotonic())
 
 
+def _end_in(api, data):
+    _need(api)
+    if not GUARD.end_in(_number(data, "minutes", 15) * 60, time.monotonic()):
+        raise ApiError("not_allowed", "There's no stream limit running: go live with a Stream limit set.")
+    return GUARD.answer(time.monotonic())
+
+
 def _get(api, data):
     _need(api)
     return GUARD.answer(time.monotonic())
@@ -1070,6 +1092,8 @@ register_action("break.start", "Start a break now: your Break bloom goes on air.
 register_action("break.end", "End the break now and put back what was on air.", {}, _end)
 register_action("break.later", "Put the next break off.", {"minutes": "?how many minutes (default 30)"}, _later)
 register_action("end.later", "Move the stream limit later.", {"minutes": "?how many minutes (default 60)"}, _end_later)
+register_action("end.in", "The stream limit comes this many minutes from now (sooner or later).",
+                {"minutes": "?how many minutes from now (default 15; 0.5 is 30 seconds)"}, _end_in)
 def _end_stop(api, data):
     _need(api)
     stop_ending(api)

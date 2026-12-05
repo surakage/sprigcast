@@ -332,3 +332,13 @@ def test_the_raid_clip_plays_once_on_the_ending_bloom_and_holds_your_clips(bg, m
     bg.look_tiktok_and_clip(api, bg.BreakGuardSource.defaults)
     assert ("hide", {"item": "browser-9", "bloom": "end1"}) in calls and held == [True, False]
     assert ("set", {"source": "browser-9", "settings": {"url": "about:blank"}}) in calls
+
+
+def test_end_in_moves_the_limit_sooner(bg):
+    """Dew, 2026-12-05: the 30-minute shortest limit made the ending slow to test; end.in brings it closer."""
+    g, s = bg.GUARD, {"every": 0, "limit": 240, "end_warn": 15}
+    assert not g.end_in(60, 0)  # not live yet
+    g.tick(s, 0.0, 1)
+    assert g.end_in(30, 10 * M)
+    assert kinds(g.tick(s, 0.0, 10 * M + 1)) == ["end_soon"]
+    assert kinds(g.tick(s, 0.0, 10 * M + 31)) == ["end"]
