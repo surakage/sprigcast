@@ -1865,13 +1865,14 @@
         {
           "name": "emote",
           "required": true,
-          "about": "string",
-          "type": "any"
+          "about": "a picture link (https)",
+          "type": "string",
+          "accepts": "https picture link"
         },
         {
           "name": "count",
-          "required": true,
-          "about": "number",
+          "required": false,
+          "about": "how many (default 40)",
           "type": "integer"
         }
       ],
