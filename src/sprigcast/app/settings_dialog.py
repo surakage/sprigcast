@@ -213,8 +213,8 @@ LABELS = {
     "redeem_on": "Redeem alerts",
     "redeem_text": "Redeem words",
     "redeem_sound": "Redeem sound",
-    "min_bits": "Fewest bits",
-    "min_raid": "Fewest raiders",
+    "min_bits": "Fewest Bits",
+    "min_raid": "Fewest Raiders",
 }
 
 
