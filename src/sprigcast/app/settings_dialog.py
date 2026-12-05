@@ -54,6 +54,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 LOOKS_ACROSS = 3  # ready-made looks a row
+FORM_WIDTH = 440
 
 
 PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
@@ -66,7 +67,6 @@ LABELS = {
     "vine": "Progress Bar",
     "hide_when_stopped": "Auto Hide",
     "text_scale": "Text Size",
-    "show_badge": "Show Badge",
     "url": "URL",
     "file": "Local file",
     "fps": "Frames per second",
@@ -364,7 +364,7 @@ class SettingsDialog(CardDialog):
         (mockup 54) The V1 layout: Settings | Style as one pill; Settings holds the leaf's own card (Timer for a
         countdown, as H : M : S) and Options (its on/offs as switches); Style holds Colors (colour pills), Text and
         Shape (Font, Text Size, Corners, Show …) and Style Rules, folded, with a reset beside it."""
-        super().__init__(title, parent, width=440)
+        super().__init__(title, parent, width=FORM_WIDTH)
         self.add_close(*_mark(cls))
         self.setStyleSheet(FORM_STYLE)
         self.collection = collection
@@ -379,6 +379,9 @@ class SettingsDialog(CardDialog):
         self.secret_fields: dict[str, QLineEdit] = {}
         secrets_after = getattr(cls, "secrets_after", None)  # the field the secrets follow (else at the end)
         hides = set(getattr(cls, "form_hides", None) or ()) - set(getattr(cls, "form_shows", None) or ())
+        card_plugin = "custom_look" in defaults and str(getattr(cls, "__module__", "")).startswith("sprigcast.store")
+        if card_plugin:  # (user 2026-12-04) cards have no icon now; a font file has its own row on Style
+            hides |= {"show_badge", "font_file"}
         defaults = {k: v for k, v in defaults.items() if k not in hides}  # drawn from their defaults (text plugins)
         self.defaults = defaults
         self._opened_with = {k: settings.get(k, v) for k, v in defaults.items()}  # for the log line on OK
@@ -389,6 +392,11 @@ class SettingsDialog(CardDialog):
         if len(styled) < 2 or len(styled) == len(defaults):  # a colour or two alone stays on one page
             styled = []
         self.styled = styled
+        self.extras = None
+        if card_plugin and styled:  # Looks, Before and After, Font File (app/card_style.py)
+            from sprigcast.app.card_style import StyleExtras
+
+            self.extras = StyleExtras(self, settings)
 
         groups: dict[str, list[tuple[str, QWidget]]] = {g: [] for g in ("timer", "main", "platforms", "options",
                                                                         "colors", "shape", "rules")}
@@ -433,6 +441,9 @@ class SettingsDialog(CardDialog):
         if not styled:
             self._build_options(self._settings_box, groups["options"])
         self._build_rules(style_box, groups["rules"])
+        if self.extras is not None:
+            style_box.insertWidget(0, self.extras.looks_card())
+            style_box.insertWidget(1, self.extras.before_after_card())
         if styled:
             self._settings_box.addStretch(1)
             style_box.addStretch(1)
@@ -547,11 +558,16 @@ class SettingsDialog(CardDialog):
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(6)
+        # three across when they fit whole, else two (V1 shot 2026-12-05: three pills need 416 px, the card has
+        # about 360, so Accent's code ran off the pop-up's edge)
+        room = FORM_WIDTH - 44 - 36  # the pop-up less the body's and the card's sides
+        widest = max((w.minimumSizeHint().width() for _k, w in rows), default=0)
+        across = 3 if 3 * widest + 2 * 10 <= room else 2
         for i, (key, widget) in enumerate(rows):
-            line, col = divmod(i, 3)
+            line, col = divmod(i, across)
             grid.addWidget(_bold(_color_name(key)), line * 2, col)
             grid.addWidget(widget, line * 2 + 1, col)
-        for col in range(3):
+        for col in range(across):
             grid.setColumnStretch(col, 1)
         box.addLayout(grid)
         home.addWidget(frame)
@@ -563,6 +579,8 @@ class SettingsDialog(CardDialog):
         by_key = dict(rows)
         if "font" in by_key:
             box.addLayout(_above(_title_label("font"), by_key["font"]))
+        if self.extras is not None:
+            box.addLayout(self.extras.font_file_row())
         pair = [k for k in ("text_scale", "corners") if k in by_key]
         if pair:
             line = QHBoxLayout()
@@ -689,6 +707,8 @@ class SettingsDialog(CardDialog):
     def _reset_style(self, keys: list[str]) -> None:
         for key in keys:
             self._set(key, self.defaults[key])
+        if self.extras is not None:
+            self.extras.reset()
 
     def _set(self, key: str, value: Any) -> None:
         widget = self.fields[key]
@@ -944,6 +964,8 @@ class SettingsDialog(CardDialog):
                 out[key] = widget.toPlainText()
             else:
                 out[key] = widget.text()
+        if getattr(self, "extras", None) is not None:
+            out["font_file"] = self.extras.font_file.path
         return out
 
 
