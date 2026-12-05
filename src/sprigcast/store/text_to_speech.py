@@ -356,6 +356,7 @@ def _speak_onecore(text: str, voice_id: str, speed: float) -> np.ndarray:
     Runtime: no helper program, about 100 ms for a line."""
     import asyncio
 
+    from winrt.runtime import ApartmentType, init_apartment
     from winrt.windows.media.speechsynthesis import SpeechSynthesizer
     from winrt.windows.storage.streams import DataReader
 
@@ -378,6 +379,10 @@ def _speak_onecore(text: str, voice_id: str, speed: float) -> np.ndarray:
         reader.read_bytes(data)
         return bytes(data)
 
+    try:
+        init_apartment(ApartmentType.MULTI_THREADED)  # this helper thread talks to Windows' speech service
+    except Exception:  # noqa: BLE001 (already set up on this thread)
+        pass
     return decode(asyncio.run(make()))
 
 

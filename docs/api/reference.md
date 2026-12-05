@@ -59,6 +59,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
+  - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
 - [Other names](#other-names)
 - [Events](#events)
@@ -2478,6 +2479,52 @@ Start the stream timer, or pause it if it's going.
 
 ```json
 {"id": "1", "do": "timer.toggle"}
+```
+
+### Text to Speech
+
+#### `tts.clear`
+
+Drop every line waiting to be said.
+
+```json
+{"id": "1", "do": "tts.clear"}
+```
+
+#### `tts.pause`
+
+Hold the lines waiting (the one speaking finishes).
+
+```json
+{"id": "1", "do": "tts.pause"}
+```
+
+#### `tts.resume`
+
+Let the waiting lines be said again.
+
+```json
+{"id": "1", "do": "tts.resume"}
+```
+
+#### `tts.say`
+
+Say something out loud with Text to Speech.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | string |
+
+```json
+{"id": "1", "do": "tts.say", "text": "Name"}
+```
+
+#### `tts.skip`
+
+Stop the line being said now.
+
+```json
+{"id": "1", "do": "tts.skip"}
 ```
 
 ### now_playing

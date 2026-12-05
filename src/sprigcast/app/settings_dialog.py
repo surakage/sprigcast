@@ -377,6 +377,8 @@ class SettingsDialog(CardDialog):
         buttons = dict(getattr(cls, "card_buttons", None) or {})
         self.follows: dict[str, tuple[str, Any]] = dict(getattr(cls, "follows", None) or {})
         self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
+        for key, (source, fill) in self.follows.items():  # a drop-down you can also type in (a voice id of your own)
+            self.choices.setdefault(key, ())
         for index, (title, keys) in enumerate(cards):
             keys = list(keys) + (leftover if index == len(cards) - 1 else [])
             frame, box = card_section(tr(title))
@@ -392,6 +394,10 @@ class SettingsDialog(CardDialog):
                     widget: QWidget = edit
                 elif key in defaults:
                     widget = self._field(key, defaults[key], settings.get(key, defaults[key]))
+                    if key in self.follows and isinstance(widget, QComboBox):
+                        widget.setEditable(True)
+                        if key in self.placeholders and widget.lineEdit() is not None:
+                            widget.lineEdit().setPlaceholderText(tr(self.placeholders[key]))
                 else:
                     continue
                 form.addRow(_name(_label(key)), widget)
@@ -405,6 +411,11 @@ class SettingsDialog(CardDialog):
                 form.addRow("", button)
             self.body.addWidget(frame)
             self.card_frames[title] = (frame, [k for k in keys if k in self.rows])
+        names = [form.labelForField(widget) for form, widget in self.rows.values()]
+        widest = max((n.sizeHint().width() for n in names if n is not None), default=0)
+        for name in names:  # one column for the names on every card: the boxes line up down the form
+            if name is not None:
+                name.setMinimumWidth(widest)
         for key, (source, fill) in self.follows.items():
             self._refill(key, fill, self._value_of(source))
         self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
@@ -420,11 +431,13 @@ class SettingsDialog(CardDialog):
     def _value_of(self, key: str) -> Any:
         return self.values().get(key)
 
-    def _refill(self, key: str, fill, value: Any) -> None:
+    def _refill(self, key: str, fill, value: Any, keep: bool = True) -> None:
+        """Fill a `follows` drop-down for that value. keep: the one picked stays (the form opening); a new value
+        (another voice service) starts at its first choice."""
         box = self.fields.get(key)
         if not isinstance(box, QComboBox):
             return
-        current = self.values().get(key)
+        current = self.values().get(key) if keep else None
         try:
             options = list(fill(value))
         except Exception:  # noqa: BLE001 (a list that can't be read now: the one there stays)
@@ -445,7 +458,7 @@ class SettingsDialog(CardDialog):
         values = self.values()
         for key, (source, fill) in self.follows.items():
             if self._filled_for.get(key) != values.get(source):
-                self._refill(key, fill, values.get(source))
+                self._refill(key, fill, values.get(source), keep=False)
         self._filled_for = {key: values.get(source) for key, (source, _) in self.follows.items()}
         self._show_rows()
 

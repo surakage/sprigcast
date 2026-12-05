@@ -606,6 +606,7 @@ dependencies = [
     { name = "windows-capture", marker = "sys_platform == 'win32'" },
     { name = "winrt-runtime", marker = "sys_platform == 'win32'" },
     { name = "winrt-windows-media-control", marker = "sys_platform == 'win32'" },
+    { name = "winrt-windows-media-speechsynthesis", marker = "sys_platform == 'win32'" },
 ]
 
 [package.dev-dependencies]
@@ -634,6 +635,7 @@ requires-dist = [
     { name = "windows-capture", marker = "sys_platform == 'win32'", specifier = ">=2.0" },
     { name = "winrt-runtime", marker = "sys_platform == 'win32'", specifier = ">=3.0" },
     { name = "winrt-windows-media-control", marker = "sys_platform == 'win32'", specifier = ">=3.0" },
+    { name = "winrt-windows-media-speechsynthesis", marker = "sys_platform == 'win32'", specifier = ">=3.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -735,6 +737,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/3e/a5/189c5a5b6c177ef60c6eadf1d137a48730b3c632cfb60cb3bb31839aeb3e/winrt_windows_media_control-4!10.0.28000.2957.tar.gz", hash = "sha256:6d2fd258eef4fc87a54094f5690c8964b40866c372e4c2c6f1a9e9bd546e7005", size = 11337, upload-time = "2026-10-31T23:44:58.847Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/bc/c1/c55c7e9df5b64a77c750783431743eda0becde5db4183b0956d0f58ac091/winrt_windows_media_control-4!10.0.28000.2957-py3-none-any.whl", hash = "sha256:5d010ccf64e39040b0550c7b8f6cf8015e558542bd3887cc424f32096e61410e", size = 14628, upload-time = "2026-10-31T23:40:22.506Z" },
+]
+
+[[package]]
+name = "winrt-windows-media-speechsynthesis"
+version = "4!10.0.28000.2957"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "winrt-runtime" },
+    { name = "winrt-windows-foundation" },
+    { name = "winrt-windows-foundation-collections" },
+    { name = "winrt-windows-storage-streams" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2d/1a/ea411d71dd1128992056f2a692fb3b534d6382b77d6a6620f58f2031ddea/winrt_windows_media_speechsynthesis-4!10.0.28000.2957.tar.gz", hash = "sha256:d000f37b812745fa579adc3cfa07872bb004b2c49a67735cad09090c58dd797a", size = 9446, upload-time = "2026-10-31T23:45:12.437Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/eb/d3/e818c6af7855651639a7082f2b2d82eea9a527f54a37afa9d0621ab8c2fb/winrt_windows_media_speechsynthesis-4!10.0.28000.2957-py3-none-any.whl", hash = "sha256:adccd39556641999f29d0125081831246bb31f6b01ce461d6a3106fc21bd17e0", size = 11430, upload-time = "2026-10-31T23:40:42.921Z" },
 ]
 
 [[package]]
