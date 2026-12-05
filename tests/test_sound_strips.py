@@ -288,5 +288,6 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
     strips.search.clear()
     strips.show_sound([], {})  # no sounds at all
     app.processEvents()
-    assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip
+    # no sounds at all: the strips' room without their scroll bar's (so a 1024x768 window still fits)
+    assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip - 12
     strips.deleteLater()

@@ -569,7 +569,9 @@ class SoundStrips(QFrame):
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setWordWrap(True)
         self.empty.setStyleSheet(f"color: {theme.MUTED}; padding: 4px;")
-        self.empty.setFixedHeight(STRIP_H + 12)  # the strips' room
+        # The strips' own room. Not the scroll bar's 12 more: that kept a 1024x768 window 12 px too tall to fit its
+        # screen with no sounds yet (test_live_layout).
+        self.empty.setFixedHeight(STRIP_H)
         col.addWidget(self.empty)
         self.is_open = QSettings().value(FOLD_KEY, True, type=bool)
         self.set_open(self.is_open)
