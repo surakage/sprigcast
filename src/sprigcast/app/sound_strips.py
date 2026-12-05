@@ -271,7 +271,10 @@ class Strip(QFrame):
         more.clicked.connect(lambda: self.on_open(self.sound_id))
         buttons.addStretch(1)
         buttons.addWidget(self.mute)
-        buttons.addWidget(self.filters)
+        # (user 2026-12-04 "remove the filter icon and just keep the two") mute and settings only; filters open
+        # from the right-click menu and the sound's settings. The button stays unshown so its state is kept.
+        self.filters.setParent(self)
+        self.filters.hide()
         buttons.addWidget(more)
         buttons.addStretch(1)
         col.addLayout(buttons)
