@@ -647,9 +647,16 @@ def helper_memory_line(name: str, pid: int, process=None, total: list | None = N
     try:
         import psutil
 
-        top = (process or psutil.Process)(pid)
+        if process is None and sys.platform == "win32":
+            # psutil's children() reads every process on the PC holding Python's lock: 155-168 ms each 10-minute
+            # line, and the engine woke 147-162 ms late each time (PC, build 43, 2026-12-05). The list comes from
+            # Windows' own snapshot instead, through calls that let go of the lock.
+            procs = [psutil.Process(p) for p in [pid, *windows_descendants(pid)]]
+        else:
+            top = (process or psutil.Process)(pid)
+            procs = [top, *top.children(recursive=True)]
         committed, shown = [], 0.0
-        for proc in [top, *top.children(recursive=True)]:
+        for proc in procs:
             try:
                 info = proc.memory_info()
             except Exception:  # noqa: BLE001 - ended meanwhile, or not ours to read
@@ -666,6 +673,52 @@ def helper_memory_line(name: str, pid: int, process=None, total: list | None = N
     biggest = ", ".join(f"{mb:,.0f}" for mb in committed[:4])
     return (f"{name} memory: committed {sum(committed):,.0f} MB in {len(committed)} process"
             f"{'es' if len(committed) != 1 else ''} (biggest {biggest} MB), in use {shown:,.0f} MB")
+
+
+def windows_descendants(pid: int) -> list[int]:
+    """Every process started by `pid`, and by those, from one Toolhelp snapshot (ctypes lets go of Python's lock
+    for each call; psutil's own walk holds it the whole time)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return []
+    parents: dict[int, list[int]] = {}
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        more = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+        while more:
+            parents.setdefault(int(entry.th32ParentProcessID), []).append(int(entry.th32ProcessID))
+            more = kernel32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snap)
+    return descendants(pid, parents)
+
+
+def descendants(pid: int, parents: dict[int, list[int]]) -> list[int]:
+    """The processes under `pid` in a parent -> children map (a pid reused by an unrelated process never loops)."""
+    out, seen, todo = [], {pid}, [pid]
+    while todo:
+        for child in parents.get(todo.pop(), []):
+            if child not in seen:
+                seen.add(child)
+                out.append(child)
+                todo.append(child)
+    return out
 
 
 def log_helper_memory(reason: str = "") -> None:
