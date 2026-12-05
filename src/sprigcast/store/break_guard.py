@@ -23,7 +23,8 @@ stream):
                             for Twitch's raid countdown. Nobody live anywhere: no raid
                             Viewer raid picks on: viewers add channels to the Raid box for the night with a
                             "Suggest a raid" channel point reward SprigCast makes (Raid pick cost, 500)
-        offline             every place ends at the same moment
+        offline             every place ends at the same moment (Stop recording too, off: a recording stops
+                            with it; left off, a recording keeps going)
     Raid clip on: while Twitch counts the raid down, one of the raided channel's most-watched clips plays on your
     Ending bloom in a browser leaf called Raid clip (made the first time, fitted where your Random clip player
     sits on that bloom, else in the middle; move and size it as you like after), with
@@ -48,6 +49,7 @@ From a hotkey (Tools → Hotkeys → Plugins), a right-click on it, the Stream D
     {"do": "break.end"}                       back now
     {"do": "break.later", "minutes": 30}      the next break later
     {"do": "end.later", "minutes": 60}        the limit later
+    {"do": "end.in", "minutes": 10}           the limit 10 minutes from now (sooner or later)
     {"do": "break.get"}                       {"onBreak", "breakLeft", "nextBreakIn", "endIn"} (seconds or null)
     {"do": "end.stop"}                        stop the ending: stay live
 Apps hear "break.started", "break.ended", "stream.limit", "ad.started" and "ad.ended" ({"seconds", "during": "break"
@@ -258,6 +260,17 @@ class Guard:
             elif self.next_break is not None:
                 self.next_break, self.warned = max(self.next_break, now) + seconds, False
 
+    def end_in(self, seconds: float, now: float) -> bool:
+        """The stream limit moves to `seconds` from now (sooner or later); False while not live."""
+        with self.lock:
+            if self.end_at is None:
+                return False
+            self.end_at = now + seconds
+            self.end_warned = self.ended = False
+            if self.finish_step != "stopped":
+                self.finish_step = self.finish_at = None
+            return True
+
     def card(self, s: dict[str, Any], now: float) -> tuple[str, float | None] | None:
         """What the card shows: ("break", seconds left) during a break, ("soon", …) before one, ("end", …) before the
     limit, ("raid", …) while the raid counts down, or None."""
@@ -313,7 +326,7 @@ class BreakGuardSource(Source):
                 "limit": 240, "end_warn": 15, "end_bloom": "", "auto_end": True, "show_break_in": True,
                 "halfway": False, "break_ads": True, "ad_seconds": 180, "end_ad": True, "no_ad_wait": 90,
                 "raid_to": "", "raid_followed": True, "raid_category": True, "viewer_raid_picks": False,
-                "raid_pick_cost": 500, "raid_clip": True, "go_offline": True,
+                "raid_pick_cost": 500, "raid_clip": True, "go_offline": True, "stop_recording": False,
                 "start_bloom": "", "tiktok_after_starting": False, "tiktok_breaks": False, "tiktok_off_at_ending": True,
                 "text": "Back in", "label": "Be right back",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
@@ -722,7 +735,7 @@ def hide_raid_clip(api) -> None:
     clip_page.stop()
 
 
-def go_offline(api) -> None:
+def go_offline(api, settings: dict[str, Any] | None = None) -> None:
     _event(api, "end.changed", {"step": "offline", "seconds": 0})
     if output_since("stream") is None:
         return
@@ -731,6 +744,13 @@ def go_offline(api) -> None:
         api.host.stop_stream()
     except Exception:  # noqa: BLE001
         log.warning("break guard: couldn't end the stream", exc_info=True)
+    if (settings or {}).get("stop_recording", False):  # (user 2026-12-05) Stop recording too
+        try:
+            if api.host.record_status() is not None:
+                log.info("break guard: the recording stops too")
+                api.host.stop_record()
+        except Exception:  # noqa: BLE001
+            log.warning("break guard: couldn't stop the recording", exc_info=True)
 
 
 def stop_ending(api) -> None:
@@ -961,9 +981,12 @@ def look_now(api) -> None:
             elif what == "break_over":
                 finish_break(api, settings, put_back=False)
             elif what == "end_soon":
+                log.info("break guard: the stream limit is in %d s", round(event[1]))
                 _note(api, tr("Almost time to end"), f"Your stream limit is in {round(event[1] / 60)} minutes.",
                       "One more hour", lambda: GUARD.later(3600, time.monotonic(), end=True), ms=30000)
             elif what == "end":
+                log.info("break guard: the stream limit is here (%s)",
+                         "the ending starts" if settings.get("go_offline", True) else "a note asks")
                 _event(api, "stream.limit", {})
                 bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro")) \
                     if settings.get("auto_end", False) else None
@@ -983,7 +1006,7 @@ def look_now(api) -> None:
                 if event[1] in ("ad", "wait"):
                     begin_raid(api, settings)
                 elif event[1] in ("raid", "offline"):
-                    go_offline(api)
+                    go_offline(api, settings)
         except ApiError as exc:
             log.info("break guard: %s", exc.message)
 
@@ -1060,6 +1083,13 @@ def _end_later(api, data):
     return GUARD.answer(time.monotonic())
 
 
+def _end_in(api, data):
+    _need(api)
+    if not GUARD.end_in(_number(data, "minutes", 15) * 60, time.monotonic()):
+        raise ApiError("not_allowed", "There's no stream limit running: go live with a Stream limit set.")
+    return GUARD.answer(time.monotonic())
+
+
 def _get(api, data):
     _need(api)
     return GUARD.answer(time.monotonic())
@@ -1070,6 +1100,8 @@ register_action("break.start", "Start a break now: your Break bloom goes on air.
 register_action("break.end", "End the break now and put back what was on air.", {}, _end)
 register_action("break.later", "Put the next break off.", {"minutes": "?how many minutes (default 30)"}, _later)
 register_action("end.later", "Move the stream limit later.", {"minutes": "?how many minutes (default 60)"}, _end_later)
+register_action("end.in", "The stream limit comes this many minutes from now (sooner or later).",
+                {"minutes": "?how many minutes from now (default 15; 0.5 is 30 seconds)"}, _end_in)
 def _end_stop(api, data):
     _need(api)
     stop_ending(api)

@@ -1890,6 +1890,22 @@
       "plugin": "Emote wall"
     },
     {
+      "name": "end.in",
+      "group": "end",
+      "about": "The stream limit comes this many minutes from now (sooner or later).",
+      "fields": [
+        {
+          "name": "minutes",
+          "required": false,
+          "about": "how many minutes from now (default 15; 0.5 is 30 seconds)",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
+    },
+    {
       "name": "end.later",
       "group": "end",
       "about": "Move the stream limit later.",
@@ -4331,6 +4347,51 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "PNGtuber"
+    },
+    {
+      "name": "punish.clear",
+      "group": "punish",
+      "about": "Clear the owed list.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.done",
+      "group": "punish",
+      "about": "The exercise in progress is done (switches back to the bloom you were on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.get",
+      "group": "punish",
+      "about": "The exercise in progress, what's owed and this month's totals.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.next",
+      "group": "punish",
+      "about": "Start the next owed exercise.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.off",
+      "group": "punish",
+      "about": "Put the exercise in progress back on the owed list.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
     },
     {
       "name": "record.chapter",

@@ -60,6 +60,7 @@ PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
 SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
 
 LABELS = {
+    "stop_recording": "Stop Recording Too",
     "url": "URL",
     "file": "Local file",
     "fps": "Frames per second",
@@ -124,6 +125,16 @@ LABELS = {
     "cover_at": "Cover art",
     "cover_size": "Cover size",
     "follow": "Category from",
+    "effects": "Screen effects",
+    "exercises": "Exercises",
+    "grace": "Grace before an exercise",
+    "exercise_bloom": "Bloom for exercises",
+    "switch_back": "Switch back when done",
+    "most_exercises": "Most exercises per stream",
+    "waiting_effects": "Effects that can wait",
+    "effect_gap": "Gap between effects",
+    "chat_replies": "Chat replies",
+    "show_tracker": "Show what's owed",
     "per_message": "Per message",
     "on_screen": "On screen",
     "show_for": "Show for",
@@ -628,9 +639,9 @@ class SettingsDialog(CardDialog):
             box.setValue(float(value))
             self.fields[key] = box
             return box
-        if key in ("text", "css", "custom_look", "messages"):
+        if key in ("text", "css", "custom_look", "messages", "effects", "exercises"):
             edit = QPlainTextEdit(str(value))
-            edit.setFixedHeight(110 if key in ("custom_look", "messages") else 80)
+            edit.setFixedHeight(110 if key in ("custom_look", "messages", "effects", "exercises") else 80)
             if key in self.placeholders:
                 edit.setPlaceholderText(tr(self.placeholders[key]))
             if key == "custom_look":
