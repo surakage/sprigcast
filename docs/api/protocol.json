@@ -2399,7 +2399,7 @@
     {
       "name": "firstfive.get",
       "group": "firstfive",
-      "about": "This stream's First Five places and the month's leaderboard.",
+      "about": "This stream's First Five places, the month's leaderboard and past winners.",
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
@@ -2409,6 +2409,15 @@
       "name": "firstfive.reset",
       "group": "firstfive",
       "about": "Clear this stream's First Five places (1st opens again while live).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "First Five"
+    },
+    {
+      "name": "firstfive.resetMonth",
+      "group": "firstfive",
+      "about": "Start this month's First Five scores again (no winner is said).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,

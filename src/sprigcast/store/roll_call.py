@@ -4,9 +4,10 @@ Add Roll Call (+ → Plugins → Roll Call) and connect Twitch (Settings → Str
 reward on your channel. Each viewer checks in once a day (your PC's calendar). A check-in is kept (chat says their
 count and rank, and a card shows who checked in and the top names); a second one the same day is refunded and,
 with Say already, chat tells them. At the turn of the month the viewer with the most check-ins wins (a tie goes to
-whoever checked in first that month), chat hears it, and the counts start again.
+whoever checked in first that month), chat hears it, and the counts start again (Reset Each Month, on; off, they
+keep adding up). Right-click the leaf → Reset This Month (or its hotkey) starts them again by hand.
 
-    Cost (100), Checked-in words {name} {checkins} {count} {rank} {month}, Say already (on) + Already words {name},
+    Reset Each Month (on), Cost (100), Checked-in words {name} {checkins} {count} {rank} {month}, Say already (on) + Already words {name},
     Say the winner (on) + Winner words {name} {checkins} {count} {month}, Names on the card (5), Card seconds (20), Style tab
 
 Light: nothing runs between check-ins; Twitch calls go on a helper thread; the month's counts are a small file
@@ -31,10 +32,11 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
+from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 1, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 2, "adds": "Source",
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
           "new": "New: Roll Call, a daily check-in for your Twitch viewers."}
@@ -64,12 +66,14 @@ class Book:
     def save(self) -> None:
         community.save_json(self.path, {"month": self.month, "rows": self.rows, "winners": self.winners[-24:]})
 
-    def turn_month(self, now: float) -> dict | None:
+    def turn_month(self, now: float, monthly: bool = True) -> dict | None:
+        """A new month: its winner (kept, and returned to be said), counts start again. Reset Each Month off: the
+        counts keep adding up."""
         month = community.month_of(now)
         if not self.month:
             self.month = month
             return None
-        if month == self.month:
+        if month == self.month or not monthly:
             return None
         winner = None
         if self.rows:
@@ -122,11 +126,11 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
         return None
     now = time.time() if now is None else now
     if event.kind == "online" and event.platform == "twitch":
-        _winner(BOOK.turn_month(now), settings)
+        _winner(BOOK.turn_month(now, bool(settings.get("monthly_reset", True))), settings)
         return None
     if event.kind != "redeem" or event.platform != "twitch" or not REWARD.id or event.reward_id != REWARD.id:
         return None
-    _winner(BOOK.turn_month(now), settings)
+    _winner(BOOK.turn_month(now, bool(settings.get("monthly_reset", True))), settings)
     if not BOOK.check_in(event.user_id, event.user, now):
         REWARD.settle(event.ref, False)
         if settings.get("say_already", True):
@@ -156,7 +160,7 @@ def look_now(api) -> None:
     if settings is None:
         return
     _SETTINGS.update(settings)
-    _winner(BOOK.turn_month(time.time()), settings)
+    _winner(BOOK.turn_month(time.time(), bool(settings.get("monthly_reset", True))), settings)
     REWARD.ensure(str(settings.get("title") or TITLE), int(number(settings, "cost", 100, 1, 1_000_000)))
 
 
@@ -179,7 +183,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 @register(KIND)
 class RollCallSource(Source):
     label = "Roll Call"
-    defaults = {"title": TITLE, "cost": 100, "checked_words": CHECKED, "say_already": True, "already_words": ALREADY,
+    defaults = {"monthly_reset": True, "title": TITLE, "cost": 100, "checked_words": CHECKED, "say_already": True, "already_words": ALREADY,
                 "say_winner": True, "winner_words": WINNER, "names_on_card": 5, "card_seconds": 20,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#7ed87a", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
@@ -244,11 +248,37 @@ def _get(api, data):
             "leaders": [{"name": r.get("name", ""), "count": r.get("count", 0)} for _, r in BOOK.ranked()[:10]]}
 
 
+def reset_month() -> None:
+    """The month's counts start again now (by hand): no winner is said."""
+    BOOK.month, BOOK.rows = community.month_of(time.time()), {}
+    BOOK.save()
+
+
 def _reset_month(api, data):
     _check(api)
-    BOOK.rows = {}
-    BOOK.save()
+    reset_month()
     return _get(api, data)
+
+
+def _menu(api, source, add):
+    if source is not None and source.kind == KIND:
+        add("Reset This Month", reset_month)
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [("roll_call:reset_month", "Roll Call: Reset This Month")]
+
+
+def _run_hotkey(api, hid):
+    if hid == "roll_call:reset_month":
+        reset_month()
+    return None
+
+
+register_item_menu(_menu)
+register_hotkeys(_hotkeys, _run_hotkey)
 
 
 register_action("rollcall.get", "This month's Roll Call check-ins, most first.", {}, _get)
