@@ -3,6 +3,7 @@
 #include "internal.h"
 #include "move.h"
 #include "segmenter.h"
+#include "compose_math.h"
 #include "shader_compositor.h"
 
 #include <algorithm>
@@ -16,7 +17,6 @@ using namespace sc;
 
 namespace {
 
-constexpr double PI = 3.14159265358979323846;
 
 // The shader's constant buffer, float4 for float4 (shader_compositor.h).
 struct DrawConstants {
@@ -49,153 +49,6 @@ struct DrawConstants {
 };
 static_assert(sizeof(DrawConstants) % 16 == 0, "constant buffers come in 16-byte steps");
 
-// core/filters.py VideoEffects() defaults: the picture untouched.
-sc_effects default_effects() {
-    sc_effects fx = {};
-    fx.key_color[1] = 1.0f;
-    fx.similarity = 0.4f;
-    fx.smoothness = 0.08f;
-    fx.spill = 0.1f;
-    fx.luma[1] = 1.0f;
-    fx.gamma = 1.0f;
-    fx.contrast = 1.0f;
-    fx.saturation = 1.0f;
-    fx.opacity = 1.0f;
-    fx.tint[0] = fx.tint[1] = fx.tint[2] = 1.0f;
-    fx.lut_amount = 1.0f;
-    fx.border_color[0] = 0.24f;
-    fx.border_color[1] = 0.81f;
-    fx.border_color[2] = 0.5f;
-    return fx;
-}
-
-const sc_effects &no_effects() {
-    static const sc_effects fx = default_effects();
-    return fx;
-}
-
-struct Corner {
-    double x, y, u, v;
-};
-
-// core/scene.py align_share: how far across and down a box the pin point sits.
-void align_share(int align, double &ax, double &ay) {
-    if (align < 0 || align > 8) align = 4;
-    ax = (align % 3) / 2.0;
-    ay = (align / 3) / 2.0;
-}
-
-// core/scene.py SceneItem.quad, line for line: the corners (top-left, top-right, bottom-left, bottom-right) as
-// canvas x, y and texture u, v. Empty when nothing of it shows.
-bool item_quad(const sc_item &it, int sw_i, int sh_i, Corner out[4]) {
-    const double sw = sw_i, sh = sh_i;
-    const double left = it.crop[0], top = it.crop[1], right = it.crop[2], bottom = it.crop[3];
-    const double cw = std::max(0.0, sw - left - right), ch = std::max(0.0, sh - top - bottom);
-    if (sw == 0 || sh == 0 || cw == 0 || ch == 0) return false;
-    const double scale = it.scale, scale_y = it.scale_y < 0 ? it.scale : it.scale_y;
-    const bool bounded = it.bounds >= 1 && it.bounds <= 4 && it.bounds_size[0] > 0 && it.bounds_size[1] > 0;
-    double bw = cw * scale, bh = ch * scale_y;  // drawn_size
-    double sx = scale, sy = scale_y;             // picture_scale
-    if (bounded) {
-        bw = it.bounds_size[0];
-        bh = it.bounds_size[1];
-        if (it.bounds == 3) {
-            sx = bw / cw;
-            sy = bh / ch;
-        } else {
-            const bool fill = it.bounds == 2 || (it.bounds == 4 && (cw >= ch) == (bw >= bh));
-            double k = fill ? std::max(bw / cw, bh / ch) : std::min(bw / cw, bh / ch);
-            sx = sy = k;
-        }
-    }
-    const double pw = cw * sx, ph = ch * sy;  // picture_rect
-    double px = 0, py = 0;
-    if (bounded) {
-        double bx, by;
-        align_share(it.bounds_align, bx, by);
-        px = (bw - pw) * bx;
-        py = (bh - ph) * by;
-    }
-    const double x0 = std::max(0.0, px), y0 = std::max(0.0, py);
-    const double x1 = std::min(bw, px + pw), y1 = std::min(bh, py + ph);
-    if (x1 <= x0 || y1 <= y0) return false;
-    const double u0 = (left + (x0 - px) / sx) / sw, v0 = (top + (y0 - py) / sy) / sh;
-    const double u1 = (left + (x1 - px) / sx) / sw, v1 = (top + (y1 - py) / sy) / sh;
-    double ax, ay;
-    align_share(it.align, ax, ay);
-    const double cx = it.x + bw * ax, cy = it.y + bh * ay;
-    const double rad = it.rotation * PI / 180.0;
-    const double cos_r = std::cos(rad), sin_r = std::sin(rad);
-    const double ox = -bw * ax, oy = -bh * ay;
-    const Corner local[4] = {{ox + x0, oy + y0, u0, v0}, {ox + x1, oy + y0, u1, v0},
-                             {ox + x0, oy + y1, u0, v1}, {ox + x1, oy + y1, u1, v1}};
-    for (int i = 0; i < 4; ++i) {
-        const Corner &c = local[i];
-        out[i] = {cx + c.x * cos_r - c.y * sin_r, cy + c.x * sin_r + c.y * cos_r, c.u, c.v};
-    }
-    return true;
-}
-
-void set4(float *dst, double a, double b, double c, double d) {
-    dst[0] = static_cast<float>(a);
-    dst[1] = static_cast<float>(b);
-    dst[2] = static_cast<float>(c);
-    dst[3] = static_cast<float>(d);
-}
-
-// 0..1 -> 0..1 along core/filters.py MOVE_EASINGS (filters.ease is the same).
-double ease(double t, int easing) {
-    t = std::clamp(t, 0.0, 1.0);
-    switch (easing) {
-    case 1: return t;
-    case 2: return t * t * t;
-    case 3: return 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
-    case 4: {  // bounce, as it lands
-        const double n = 7.5625, d = 2.75;
-        if (t < 1.0 / d) return n * t * t;
-        if (t < 2.0 / d) { t -= 1.5 / d; return n * t * t + 0.75; }
-        if (t < 2.5 / d) { t -= 2.25 / d; return n * t * t + 0.9375; }
-        t -= 2.625 / d;
-        return n * t * t + 0.984375;
-    }
-    case 5:  // elastic: overshoots and settles
-        if (t <= 0.0 || t >= 1.0) return t;
-        return std::pow(2.0, -10.0 * t) * std::sin((t * 10.0 - 0.75) * (2.0 * PI / 3.0)) + 1.0;
-    case 6: {  // back: a little past, then home
-        const double c = 1.70158;
-        return 1.0 + (c + 1.0) * std::pow(t - 1.0, 3) + c * std::pow(t - 1.0, 2);
-    }
-    default: return t * t * (3.0 - 2.0 * t);
-    }
-}
-
-double wrap01(double x) {  // Python's x % 1.0: always 0 <= result < 1
-    double r = std::fmod(x, 1.0);
-    return r < 0 ? r + 1.0 : r;
-}
-
-// core/filters.py leans and tilted: a flat picture's point leaned, turned and rolled about (cx, cy), in depth.
-bool leans(const sc_effects &fx) {
-    return fx.tilt[0] != 0.0f || fx.tilt[1] != 0.0f || fx.tilt[2] != 0.0f || fx.tilt_spin != 0.0f;
-}
-
-void tilt_point(const sc_effects &fx, double cx, double cy, double size, double seconds, float *corner, float &w) {
-    const double ax = fx.tilt[0] * PI / 180, ay = fx.tilt[1] * PI / 180 + 2.0 * PI * fx.tilt_spin * seconds,
-                 az = fx.tilt[2] * PI / 180;
-    const double away = fx.tilt_depth > 0.01 ? std::max(1.0, size) * 100.0 / fx.tilt_depth : 0.0;
-    double x = corner[0] - cx, y = corner[1] - cy;
-    double z = y * std::sin(ax);
-    y = y * std::cos(ax);
-    const double tx = x * std::cos(ay) + z * std::sin(ay);
-    z = z * std::cos(ay) - x * std::sin(ay);
-    x = tx * std::cos(az) - y * std::sin(az);
-    y = tx * std::sin(az) + y * std::cos(az);
-    const double depth = away > 0 ? std::max(0.1, 1.0 + z / away) : 1.0;
-    corner[0] = static_cast<float>(cx + x / depth);
-    corner[1] = static_cast<float>(cy + y / depth);
-    w = static_cast<float>(depth);
-}
-
 struct Piece {
     ID3D11ShaderResourceView *view = nullptr;
     int tex_w = 0, tex_h = 0;     // what is sampled
@@ -210,13 +63,6 @@ struct Piece {
 
 void set_compositor_state(sc_device &dev);  // below: what every piece is drawn with
 
-// A number 0 <= x < 1 out of some bits (the shaders' rand_instance_f and rand_activation_f).
-float share_of(uint64_t bits) {
-    bits ^= bits >> 33;
-    bits *= 0xFF51AFD7ED558CCDull;
-    bits ^= bits >> 33;
-    return static_cast<float>(bits % 10007) / 10007.0f;
-}
 
 constexpr int SHADER_FIRST_OWN = 5;  // core/shader_files.py FIRST_USER: the slots before it are the engine's
 constexpr size_t SHADER_BYTES = (SHADER_FIRST_OWN + SC_SHADER_SLOTS) * 16;

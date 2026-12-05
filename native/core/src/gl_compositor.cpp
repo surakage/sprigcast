@@ -1,0 +1,1030 @@
+// The compositor in OpenGL, for macOS and Linux (docs/native-engine.md "Mac and Linux", step 2): sources'
+// pictures, colour looks, shape pictures and a frozen snapshot of the blooms, drawn with the Python engine's own
+// shaders (render/compositor.py, copied into shader_gl.h by tools/make_gl_shaders.py) and the same layout
+// arithmetic as the Direct3D 11 compositor (compose_math.h). The scene walk below is compositor.cpp's, step for
+// step: change one, change the other (tests/test_native_compositor.py draws the same pictures with both).
+//
+// Not here yet: an item's own shader (the Prism plugin) and the Background filter, which the Python engine on a
+// Mac or Linux doesn't draw either; such an item is drawn as it is.
+#include "compose_math.h"
+#include "gl_internal.h"
+#include "shader_gl.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <set>
+
+using namespace sc;
+using namespace sc::gl;
+
+namespace {
+
+// What one quad is drawn with: the Direct3D compositor's constant buffer, float4 for float4, so draw_piece below
+// fills it exactly as compositor.cpp does; push() hands it to the GLSL program's uniforms.
+struct DrawConstants {
+    float corners[4][4];
+    float canvas_quad[4];
+    float p0[4];
+    float yuv4[4];
+    float plane_scroll[4];
+    float p1[4];
+    float key4[4];
+    float p2[4];
+    float luma4[4];
+    float p3[4];
+    float tint4[4];
+    float p4[4];
+    float border4[4];
+    float p5[4];
+    float p6[4];
+    float sil_map[4];
+    float uv_rect[4];
+    float sil_radius4[4];
+    float sil_color[4];
+    float p7[4];
+    float seg_map[4];
+    float back_map[4];
+    float p8[4];
+    float corner_w[4];
+    float blur_more[4];
+    float blur_area[4];
+};
+
+struct Piece {
+    GLuint texture = 0;
+    int tex_w = 0, tex_h = 0;     // what is sampled
+    int pic_w = 0, pic_h = 0;     // planar: the picture's size
+    int planar = 0;
+    bool premul = false;
+    float yuv[3] = {0, 0, 0};
+    double detail = 0;            // picture pixels per layout pixel, 0 = none
+    int size_w = 0, size_h = 0;   // the size the item is laid out with
+};
+
+// render/compositor.py SWIZZLES: a source's bytes as they came, read in the right order when sampled.
+void set_swizzle(int format) {
+    GLint rgba[4] = {GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA};
+    switch (format) {
+        case SC_FMT_BGRA: case SC_FMT_PBGRA: rgba[0] = GL_BLUE; rgba[2] = GL_RED; break;
+        case SC_FMT_RGB: rgba[3] = GL_ONE; break;
+        case SC_FMT_BGR: case SC_FMT_BGRX: rgba[0] = GL_BLUE; rgba[2] = GL_RED; rgba[3] = GL_ONE; break;
+        default: break;
+    }
+    glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, rgba);
+}
+
+void sampling(GLenum target, GLint wrap) {
+    glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(target, GL_TEXTURE_WRAP_S, wrap);
+    glTexParameteri(target, GL_TEXTURE_WRAP_T, wrap);
+    if (target == GL_TEXTURE_3D) glTexParameteri(target, GL_TEXTURE_WRAP_R, wrap);
+    glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 0);
+}
+
+// The Python engine's blending (render/compositor.py _blend): "over", the canvas keeping premultiplied colour.
+void set_compositor_state(sc_device &dev) {
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    Program &p = dev.comp.program;
+    glUseProgram(p.id);
+    glBindVertexArray(p.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
+    glUniform1i(p.where("tex"), 0);
+    glUniform1i(p.where("lut"), 1);
+    glUniform1i(p.where("mask"), 2);
+}
+
+struct Renderer {
+    sc_device &dev;
+    const Snapshot &snap;
+    double time;
+    bool in_drawn = false;  // drawing a list: its pictures are plain sources, never another list
+    int target_w = 0, target_h = 0;
+    std::vector<uint64_t> through;  // the sprigs being drawn straight onto the target right now (see laid_over)
+    // The piece being drawn leans in depth (the Tilt plugin): its corners, and its halos', go through tilt_point.
+    const sc_effects *lean = nullptr;
+    double lean_x = 0, lean_y = 0, lean_size = 0;
+
+    Renderer(sc_device &d, const Snapshot &s, double t) : dev(d), snap(s), time(t) {}
+
+    // compositor.cpp Renderer::laid_over: a sprig only laid over the whole target as it is has its items drawn
+    // straight onto the target.
+    const sc_scene *laid_over(const sc_item &it, int width, int height) const {
+        if (!it.part || in_drawn || it.effects >= 0 || it.fade < 1.0f || it.rotation != 0.0f) return nullptr;
+        auto found = snap.by_id.find(it.part);
+        if (found == snap.by_id.end()) return nullptr;
+        const sc_scene &part = snap.scenes[found->second];
+        if (part.width != width || part.height != height || width < 1 || height < 1) return nullptr;
+        if (through.size() >= 16 || std::find(through.begin(), through.end(), it.part) != through.end())
+            return nullptr;
+        return fills(it, part.width, part.height, width, height) ? &part : nullptr;
+    }
+
+    static bool fills(const sc_item &it, int pic_w, int pic_h, int width, int height) {
+        if (pic_w != width || pic_h != height) return false;
+        Corner q[4];
+        if (!item_quad(it, pic_w, pic_h, q)) return false;
+        const double want[4][4] = {{0, 0, 0, 0}, {double(width), 0, 1, 0}, {0, double(height), 0, 1},
+                                   {double(width), double(height), 1, 1}};
+        for (int i = 0; i < 4; ++i) {
+            if (std::abs(q[i].x - want[i][0]) > 1e-3 || std::abs(q[i].y - want[i][1]) > 1e-3 ||
+                std::abs(q[i].u - want[i][2]) > 1e-6 || std::abs(q[i].v - want[i][3]) > 1e-6)
+                return false;
+        }
+        return true;
+    }
+
+    // compositor.cpp Renderer::shown_by: the item whose picture a sprig's placement really shows.
+    const sc_item &shown_by(const sc_item &it) {
+        const sc_item *at = &it;
+        for (int depth = 0; depth < 16 && at->part && !in_drawn; ++depth) {
+            auto found = snap.by_id.find(at->part);
+            if (found == snap.by_id.end()) break;
+            const sc_scene &part = snap.scenes[found->second];
+            if (part.item_count != 1) break;
+            const sc_item &only = snap.items[static_cast<size_t>(part.first_item)];
+            if (only.effects >= 0 || only.fade < 1.0f || only.rotation != 0.0f || only.part == at->part) break;
+            int pic_w, pic_h;
+            if (only.part) {
+                auto inner = snap.by_id.find(only.part);
+                if (inner == snap.by_id.end()) break;
+                pic_w = snap.scenes[inner->second].width;
+                pic_h = snap.scenes[inner->second].height;
+            } else {
+                Piece p;
+                if (!piece_for(only, p) || !p.texture) break;
+                pic_w = p.size_w;
+                pic_h = p.size_h;
+            }
+            if (!fills(only, pic_w, pic_h, part.width, part.height)) break;
+            at = &only;
+        }
+        return *at;
+    }
+
+    bool piece_for(const sc_item &it, Piece &p) {
+        auto &comp = dev.comp;
+        if (!in_drawn && !it.part) {
+            auto drawn = comp.drawn.find(it.source);
+            if (drawn != comp.drawn.end()) {
+                const Target &t = drawn->second.target;
+                if (!t.texture.id) return false;
+                p.texture = t.texture.id;
+                p.tex_w = p.size_w = t.width();
+                p.tex_h = p.size_h = t.height();
+                p.premul = true;
+                return true;
+            }
+        }
+        if (it.part) {
+            auto found = comp.parts.find(it.part);
+            if (found == comp.parts.end()) return false;
+            const Target &t = found->second;
+            p.texture = t.texture.id;
+            p.tex_w = p.size_w = t.width();
+            p.tex_h = p.size_h = t.height();
+            p.premul = true;
+            return true;
+        }
+        auto found = comp.sources.find(it.source);
+        if (found == comp.sources.end()) return false;
+        const Source &s = found->second;
+        p.texture = s.texture.id;
+        p.tex_w = s.data_w;
+        p.tex_h = s.data_h;
+        p.pic_w = s.pic_w;
+        p.pic_h = s.pic_h;
+        p.planar = s.planar;
+        std::memcpy(p.yuv, s.yuv, sizeof p.yuv);
+        p.premul = s.format == SC_FMT_PBGRA || s.premultiplied;
+        p.size_w = s.layout_w;
+        p.size_h = s.layout_h;
+        if (s.layout_w > 0 && std::abs(static_cast<double>(s.pic_w) / s.layout_w - 1.0) > 1e-3)
+            p.detail = static_cast<double>(s.pic_w) / s.layout_w;
+        return true;
+    }
+
+    // The quad's numbers to the program, and the quad drawn.
+    void draw(const DrawConstants &flat) {
+        DrawConstants k = flat;
+        for (int i = 0; i < 4; ++i) {
+            k.corner_w[i] = 1.0f;
+            if (lean) tilt_point(*lean, lean_x, lean_y, lean_size, time, k.corners[i], k.corner_w[i]);
+        }
+        Program &p = dev.comp.program;
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof k.corners, k.corners);
+        glUniform2f(p.where("canvas_size"), k.canvas_quad[0], k.canvas_quad[1]);
+        glUniform2f(p.where("quad_size"), k.canvas_quad[2], k.canvas_quad[3]);
+        glUniform4fv(p.where("corner_w"), 1, k.corner_w);
+        glUniform1f(p.where("opacity"), k.p0[0]);
+        glUniform1i(p.where("premul"), k.p0[1] > 0.5f);
+        glUniform1i(p.where("planar"), static_cast<int>(k.p0[2]));
+        glUniform3f(p.where("yuv"), k.yuv4[0], k.yuv4[1], k.yuv4[2]);
+        glUniform2f(p.where("plane_size"), k.plane_scroll[0], k.plane_scroll[1]);
+        glUniform2f(p.where("scroll"), k.plane_scroll[2], k.plane_scroll[3]);
+        glUniform1i(p.where("wrap"), k.p1[0] > 0.5f);
+        glUniform1f(p.where("sharpen"), k.p1[1]);
+        glUniform1i(p.where("key_mode"), static_cast<int>(k.p1[2]));
+        glUniform1f(p.where("similarity"), k.p1[3]);
+        glUniform3f(p.where("key_color"), k.key4[0], k.key4[1], k.key4[2]);
+        glUniform1f(p.where("smoothness"), k.key4[3]);
+        glUniform1f(p.where("spill"), k.p2[0]);
+        glUniform1f(p.where("gamma"), k.p2[1]);
+        glUniform1f(p.where("contrast"), k.p2[2]);
+        glUniform1f(p.where("brightness"), k.p2[3]);
+        glUniform3f(p.where("luma_key"), k.luma4[0], k.luma4[1], k.luma4[2]);
+        glUniform1f(p.where("saturation"), k.luma4[3]);
+        glUniform1f(p.where("hue"), k.p3[0]);
+        glUniform1f(p.where("fx_opacity"), k.p3[1]);
+        glUniform1i(p.where("use_lut"), k.p3[2] > 0.5f);
+        glUniform1f(p.where("lut_amount"), k.p3[3]);
+        glUniform3f(p.where("tint"), k.tint4[0], k.tint4[1], k.tint4[2]);
+        glUniform1f(p.where("lut_size"), k.tint4[3]);
+        glUniform1i(p.where("shape"), static_cast<int>(k.p4[0]));
+        glUniform1f(p.where("roundness"), k.p4[1]);
+        glUniform1i(p.where("stretch"), k.p4[2] > 0.5f);
+        glUniform1f(p.where("feather"), k.p4[3]);
+        glUniform3f(p.where("border_color"), k.border4[0], k.border4[1], k.border4[2]);
+        glUniform1f(p.where("border"), k.border4[3]);
+        glUniform1i(p.where("mask_luma"), k.p5[0] > 0.5f);
+        glUniform1f(p.where("blur"), k.p5[1]);
+        glUniform1f(p.where("pixelate"), k.p5[2]);
+        glUniform1f(p.where("blackout"), k.p5[3]);
+        glUniform1i(p.where("sil"), static_cast<int>(k.p6[0]));
+        glUniform1f(p.where("sil_boost"), k.p6[1]);
+        glUniform1f(p.where("sil_px"), k.p6[2]);
+        glUniform4fv(p.where("sil_map"), 1, k.sil_map);
+        glUniform4fv(p.where("uv_rect"), 1, k.uv_rect);
+        glUniform2f(p.where("sil_radius"), k.sil_radius4[0], k.sil_radius4[1]);
+        glUniform4fv(p.where("sil_color"), 1, k.sil_color);
+        glUniform1i(p.where("blur_kind"), static_cast<int>(k.blur_more[0]));
+        glUniform1f(p.where("blur_angle"), k.blur_more[1]);
+        glUniform2f(p.where("blur_edge"), k.blur_more[2], k.blur_more[3]);
+        glUniform4fv(p.where("blur_area"), 1, k.blur_area);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    void draw_item(const sc_item &it, int canvas_w, int canvas_h) {
+        if (const sc_scene *inner = laid_over(it, canvas_w, canvas_h)) {
+            through.push_back(it.part);
+            for (int i = 0; i < inner->item_count; ++i)
+                draw_item(snap.items[static_cast<size_t>(inner->first_item + i)], canvas_w, canvas_h);
+            through.pop_back();
+            return;
+        }
+        Piece p;
+        if (!piece_for(shown_by(it), p) || !p.texture) return;
+        Corner q[4];
+        if (!item_quad(it, p.size_w, p.size_h, q)) return;
+        const sc_effects &fx = (it.effects >= 0 && static_cast<size_t>(it.effects) < snap.effects.size())
+                                   ? snap.effects[static_cast<size_t>(it.effects)] : no_effects();
+        draw_piece(it.source, it.fade, p, q, fx, canvas_w, canvas_h);
+    }
+
+    // compositor.cpp Renderer::draw_piece, but for an item's own shader and the Background filter (not drawn
+    // here yet, see the top of this file).
+    void draw_piece(uint64_t source, double fade, const Piece &p, Corner (&q)[4], const sc_effects &fx,
+                    int canvas_w, int canvas_h) {
+        auto &comp = dev.comp;
+        if (fx.spin_turns != 0.0f) {  // a barrel roll: eases in and out and lands where it began
+            if (comp.spins.size() > 64) comp.spins.clear();
+            double start = comp.spins.emplace(std::make_pair(source, fx.spin_run), time).first->second;
+            double t = fx.spin_seconds > 0 ? std::clamp((time - start) / fx.spin_seconds, 0.0, 1.0) : 1.0;
+            double eased = t * t * (3.0 - 2.0 * t);
+            double a = 2.0 * PI * fx.spin_turns * eased;
+            double cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4, cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+            double ca = std::cos(a), sa = std::sin(a);
+            for (auto &corner : q) {
+                double dx = corner.x - cx, dy = corner.y - cy;
+                corner.x = cx + dx * ca - dy * sa;
+                corner.y = cy + dx * sa + dy * ca;
+            }
+        }
+
+        if (fx.move_seconds > 0.0f) {  // a move: from where it was (move_from) to where it is now
+            if (comp.moves.size() > 64) comp.moves.clear();
+            double start = comp.moves.emplace(std::make_pair(source, fx.move_run), time).first->second;
+            double e = ease(std::clamp((time - start) / fx.move_seconds, 0.0, 1.0), fx.move_easing);
+            double k = fx.move_from[2] + (1.0 - fx.move_from[2]) * e;
+            double a = fx.move_from[3] * (1.0 - e);
+            double ox = fx.move_from[0] * (1.0 - e), oy = fx.move_from[1] * (1.0 - e);
+            double cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4, cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+            double ca = std::cos(a), sa = std::sin(a);
+            for (auto &corner : q) {
+                double dx = corner.x - cx, dy = corner.y - cy;
+                corner.x = cx + ox + k * (dx * ca - dy * sa);
+                corner.y = cy + oy + k * (dx * sa + dy * ca);
+            }
+        }
+
+        double blur = fx.blur, pixelate = fx.pixelate;
+        int pic_w, pic_h;
+        if (p.detail > 0) {
+            blur *= p.detail;
+            pixelate *= p.detail;
+            pic_w = p.size_w;
+            pic_h = p.size_h;
+        } else if (p.planar) {
+            pic_w = p.pic_w;
+            pic_h = p.pic_h;
+        } else {
+            pic_w = p.tex_w;
+            pic_h = p.tex_h;
+        }
+
+        DrawConstants k = {};
+        for (int i = 0; i < 4; ++i) set4(k.corners[i], q[i].x, q[i].y, q[i].u, q[i].v);
+        double quad_w = std::hypot(q[1].x - q[0].x, q[1].y - q[0].y);
+        double quad_h = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y);
+        set4(k.canvas_quad, canvas_w, canvas_h, quad_w, quad_h);
+        set4(k.p0, fade, p.premul ? 1 : 0, p.planar, 0);
+        set4(k.yuv4, p.yuv[0], p.yuv[1], p.yuv[2], 0);
+        const bool moving = fx.scroll[0] != 0.0f || fx.scroll[1] != 0.0f;
+        const double w = std::max(1, pic_w), h = std::max(1, pic_h);
+        set4(k.plane_scroll, p.planar ? p.pic_w : 0, p.planar ? p.pic_h : 0,
+             wrap01(fx.scroll[0] * time / w), wrap01(fx.scroll[1] * time / h));
+        set4(k.p1, moving ? 1 : 0, fx.sharpen, fx.key_mode, fx.similarity);
+        set4(k.key4, fx.key_color[0], fx.key_color[1], fx.key_color[2], fx.smoothness);
+        set4(k.p2, fx.spill, fx.gamma, fx.contrast, fx.brightness);
+        set4(k.luma4, fx.luma[0], fx.luma[1], fx.luma[2], fx.saturation);
+
+        GLuint look = 0;
+        int look_size = 0;
+        if (fx.lut) {
+            auto found = comp.looks.find(fx.lut);
+            if (found != comp.looks.end()) {
+                look = found->second.texture.id;
+                look_size = found->second.size;
+            }
+        }
+        set4(k.p3, fx.hue, fx.opacity, look ? 1 : 0, fx.lut_amount);
+        set4(k.tint4, fx.tint[0], fx.tint[1], fx.tint[2], look_size);
+        int shape = fx.shape;
+        GLuint mask = 0;
+        bool mask_luma = false;
+        if (shape == 7) {
+            auto found = fx.mask ? comp.masks.find(fx.mask) : comp.masks.end();
+            if (found == comp.masks.end()) {
+                shape = 0;
+            } else {
+                mask = found->second.texture.id;
+                mask_luma = found->second.luma;
+            }
+        }
+        set4(k.p4, shape, fx.roundness, fx.stretch ? 1 : 0, fx.feather);
+        set4(k.border4, fx.border_color[0], fx.border_color[1], fx.border_color[2], fx.border);
+        set4(k.p5, mask_luma ? 1 : 0, blur, pixelate, fx.blackout);
+        set4(k.blur_more, fx.blur_kind, fx.blur_angle * PI / 180.0, fx.blur_area[0], fx.blur_area[5]);
+        set4(k.blur_area, fx.blur_area[1], fx.blur_area[2], fx.blur_area[3], fx.blur_area[4]);
+
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_3D, look);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, mask);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, p.texture);
+        if (leans(fx)) {  // about the quad's middle
+            lean = &fx;
+            lean_x = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+            lean_y = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+            lean_size = std::max(quad_w, quad_h);
+        }
+
+        // Shadow, glow and stroke: one quad each behind the source, grown by their size, in its shape.
+        const int halos = std::clamp(fx.halo_count, 0, SC_MAX_HALOS);
+        if (halos) {
+            const double x0 = q[0].x, y0 = q[0].y, x1 = q[1].x, y1 = q[1].y, x2 = q[2].x, y2 = q[2].y;
+            const double hw = std::max(1e-3, quad_w), hh = std::max(1e-3, quad_h);
+            const double ex[2] = {(x1 - x0) / hw, (y1 - y0) / hw}, ey[2] = {(x2 - x0) / hh, (y2 - y0) / hh};
+            DrawConstants hk = k;
+            set4(hk.uv_rect, q[0].u, q[0].v, q[3].u, q[3].v);
+            for (int i = 0; i < halos; ++i) {
+                const sc_halo &halo = fx.halos[i];
+                const double pad = halo.radius + 2.0, ox = halo.offset[0], oy = halo.offset[1];
+                const int signs[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+                for (int n = 0; n < 4; ++n) {
+                    const int sx = signs[n][0], sy = signs[n][1];
+                    double bx = x0 + (sx > 0 ? ex[0] * hw : 0) + (sy > 0 ? ey[0] * hh : 0);
+                    double by = y0 + (sx > 0 ? ex[1] * hw : 0) + (sy > 0 ? ey[1] * hh : 0);
+                    set4(hk.corners[n], bx + sx * pad * ex[0] + sy * pad * ey[0] + ox,
+                         by + sx * pad * ex[1] + sy * pad * ey[1] + oy, 0, 0);
+                }
+                const double off_x = ox * ex[0] + oy * ex[1], off_y = ox * ey[0] + oy * ey[1];
+                set4(hk.sil_map, (hw + 2 * pad) / hw, (hh + 2 * pad) / hh, (-pad - off_x) / hw, (-pad - off_y) / hh);
+                set4(hk.sil_radius4, halo.radius / hw, halo.radius / hh, 0, 0);
+                set4(hk.sil_color, halo.color[0], halo.color[1], halo.color[2], halo.alpha);
+                set4(hk.p6, halo.mode, halo.boost, halo.radius, 0);
+                draw(hk);
+            }
+        }
+        draw(k);
+        lean = nullptr;
+    }
+
+    void bind_target(GLuint fbo, int width, int height) {
+        target_w = width;
+        target_h = height;
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(0, 0, width, height);
+    }
+
+    void draw_items(const sc_item *items, int count, GLuint fbo, int width, int height) {
+        bind_target(fbo, width, height);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        for (int i = 0; i < count; ++i) draw_item(items[i], width, height);
+    }
+
+    void draw_scene(const sc_scene &scene, GLuint fbo, int width, int height) {
+        draw_items(snap.items.data() + scene.first_item, scene.item_count, fbo, width, height);
+    }
+
+    // Sources drawn from a list whose list changed: drawn again, once, before any canvas uses them.
+    int draw_lists() {
+        for (auto &[id, d] : dev.comp.drawn) {
+            if (!d.dirty) continue;
+            Target &t = d.target;
+            if (t.width() != d.width || t.height() != d.height) {
+                const int code = make_target(d.width, d.height, t);
+                if (code != SC_OK) return code;
+            }
+            in_drawn = true;
+            draw_items(d.items.data(), static_cast<int>(d.items.size()), t.fbo, t.width(), t.height());
+            in_drawn = false;
+            d.dirty = false;
+            (void)id;
+        }
+        return SC_OK;
+    }
+
+    // compositor.cpp Renderer::draw_parts: every sprig `scene` shows, inner ones first, each once.
+    int draw_parts(const sc_scene &scene, int width, int height, std::set<uint64_t> &done, std::set<uint64_t> &open,
+                   int depth) {
+        if (depth > 16) return SC_OK;
+        for (int i = 0; i < scene.item_count; ++i) {
+            const sc_item &it = snap.items[static_cast<size_t>(scene.first_item + i)];
+            int code;
+            if (const sc_scene *inner = laid_over(it, width, height)) {
+                through.push_back(it.part);
+                code = draw_parts(*inner, width, height, done, open, depth + 1);
+                through.pop_back();
+            } else {
+                code = draw_part(shown_by(it).part, done, open, depth);
+            }
+            if (code != SC_OK) return code;
+        }
+        return SC_OK;
+    }
+
+    int draw_part(uint64_t id, std::set<uint64_t> &done, std::set<uint64_t> &open, int depth) {
+        if (!id || done.count(id) || open.count(id)) return SC_OK;
+        auto found = snap.by_id.find(id);
+        if (found == snap.by_id.end()) return SC_OK;
+        const sc_scene &part = snap.scenes[found->second];
+        if (part.width < 1 || part.height < 1) return SC_OK;
+        open.insert(id);
+        int code = draw_parts(part, part.width, part.height, done, open, depth + 1);
+        open.erase(id);
+        if (code != SC_OK) return code;
+        Target &t = dev.comp.parts[id];
+        if (t.width() != part.width || t.height() != part.height) {
+            code = make_target(part.width, part.height, t);
+            if (code != SC_OK) return code;
+        }
+        draw_scene(part, t.fbo, t.width(), t.height());
+        done.insert(id);
+        return SC_OK;
+    }
+};
+
+// A texture from memory (glTexImage2D the first time and at a new size, glTexSubImage2D after), rows `stride` bytes.
+void upload_texture(Texture &t, GLenum internal, GLenum format, int w, int h, int stride, int bytes_per_pixel,
+                    const uint8_t *data) {
+    glBindTexture(GL_TEXTURE_2D, t.id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, stride / bytes_per_pixel);
+    if (t.width != w || t.height != h) {
+        glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internal), w, h, 0, format, GL_UNSIGNED_BYTE, data);
+        t.width = w;
+        t.height = h;
+    } else {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, format, GL_UNSIGNED_BYTE, data);
+    }
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+}
+
+int check_upload(const sc_upload &how) {
+    const int fmt = how.format, w = how.width, h = how.height, stride = how.stride;
+    if (fmt < SC_FMT_RGBA || fmt > SC_FMT_NV12) return fail(SC_ERR_ARGUMENT, "Upload: unknown format");
+    const bool planar = fmt == SC_FMT_I420 || fmt == SC_FMT_I420A || fmt == SC_FMT_NV12;
+    const bool three = fmt == SC_FMT_RGB || fmt == SC_FMT_BGR;
+    const int bpp = planar ? 1 : (three ? 3 : 4);
+    if (w < 1 || h < 1 || w > 16384 || h > 16384 || stride < w * bpp || stride > 16384 * 4 || stride % bpp)
+        return fail(SC_ERR_ARGUMENT, "Upload: bad size or stride");
+    if (planar && (w % 2 || h < 3)) return fail(SC_ERR_ARGUMENT, "Upload: bad planar size");
+    if (fmt == SC_FMT_NV12 && (h % 3 || (h / 3) % 2)) return fail(SC_ERR_ARGUMENT, "Upload: bad NV12 size");
+    return SC_OK;
+}
+
+// NV12 rows (Y, then U and V side by side in pairs) as I420 rows (Y, then U | V), as compositor.cpp does it when
+// the card can't take NV12 itself.
+void nv12_to_i420(const uint8_t *data, int w, int h, int stride, std::vector<uint8_t> &out) {
+    const int pic_h = h * 2 / 3, half_w = w / 2;
+    out.resize(static_cast<size_t>(w) * h);
+    for (int y = 0; y < pic_h; ++y)
+        std::memcpy(out.data() + static_cast<size_t>(y) * w, data + static_cast<size_t>(y) * stride, w);
+    for (int y = 0; y < pic_h / 2; ++y) {
+        const uint8_t *uv = data + static_cast<size_t>(pic_h + y) * stride;
+        uint8_t *row = out.data() + static_cast<size_t>(pic_h + y) * w;
+        for (int x = 0; x < half_w; ++x) {
+            row[x] = uv[x * 2];
+            row[half_w + x] = uv[x * 2 + 1];
+        }
+    }
+}
+
+// Copies one texture's whole picture into another of the same size and kind, on the card.
+bool copy_texture(sc_device &dev, GLuint from, GLuint to, int w, int h) {
+    auto &comp = dev.comp;
+    if (!comp.read_fbo) glGenFramebuffers(1, &comp.read_fbo);
+    if (!comp.draw_fbo) glGenFramebuffers(1, &comp.draw_fbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, comp.read_fbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, from, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, comp.draw_fbo);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, to, 0);
+    const bool ok = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+                    glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (ok) glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return ok;
+}
+
+}  // namespace
+
+int sc::gl::make_target(int width, int height, Target &out) {
+    out.reset();
+    glGenTextures(1, &out.texture.id);
+    glBindTexture(GL_TEXTURE_2D, out.texture.id);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    sampling(GL_TEXTURE_2D, GL_REPEAT);
+    out.texture.width = width;
+    out.texture.height = height;
+    glGenFramebuffers(1, &out.fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out.texture.id, 0);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        out.reset();
+        return fail(SC_ERR_DEVICE, "A picture to draw into wasn't made (framebuffer " + std::to_string(status) + ")");
+    }
+    return SC_OK;
+}
+
+int sc_device::prepare_compositor() {
+    sc::gl::Program &p = comp.program;
+    if (p.id) return SC_OK;
+    std::string why;
+    GLuint id = sc::gl::program(GLSL_VERTEX_SHADER, GLSL_FRAGMENT_SHADER, why);
+    if (!id) return fail(SC_ERR_SHADER, "The compositor's shaders: " + why);
+    p.id = id;
+    glGenVertexArrays(1, &p.vao);
+    glBindVertexArray(p.vao);
+    glGenBuffers(1, &p.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
+    glBufferData(GL_ARRAY_BUFFER, 4 * 4 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void *>(2 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    return SC_OK;
+}
+
+sc_device::~sc_device() {
+    if (!context) return;
+    sc::gl::Current current(*context);
+    if (current.ok()) {  // everything on the card goes with its context; the context then goes too
+        comp = sc::gl::Compositor();
+    }
+}
+
+int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time) {
+    int ready = dev.prepare_compositor();
+    if (ready != SC_OK) return ready;
+    std::shared_ptr<const Snapshot> snap = dev.comp.snapshot;
+    if (!snap || !snap->by_id.count(scene_id)) {
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(0, 0, width, height);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        return SC_OK;
+    }
+    set_compositor_state(dev);
+    Renderer r(dev, *snap, time);
+    const sc_scene &scene = snap->scenes[snap->by_id.at(scene_id)];
+    std::set<uint64_t> done, open{scene_id};
+    int code = r.draw_lists();
+    if (code != SC_OK) return code;
+    code = r.draw_parts(scene, width, height, done, open, 0);
+    if (code != SC_OK) return code;
+    r.draw_scene(scene, fbo, width, height);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return SC_OK;
+}
+
+namespace {
+
+// sc::gl::Program's destructor isn't there: its objects go in Compositor's reset (below) with the context current.
+void drop_program(Program &p) {
+    if (p.vbo) glDeleteBuffers(1, &p.vbo);
+    if (p.vao) glDeleteVertexArrays(1, &p.vao);
+    if (p.id) glDeleteProgram(p.id);
+    p = Program();
+}
+
+}  // namespace
+
+extern "C" {
+
+SC_API int sc_adapter_count(void) { return 1; }
+
+SC_API int sc_adapter_info_get(int index, sc_adapter_info *out) {
+    return guarded("sc_adapter_info_get", [&]() -> int {
+        if (index != 0 || !out) return fail(SC_ERR_ARGUMENT, "sc_adapter_info_get: no such graphics card");
+        *out = sc_adapter_info{};
+        std::swprintf(out->name, 128, L"OpenGL");
+        return SC_OK;
+    });
+}
+
+SC_API int sc_device_create(int index, int flags, sc_device **out) {
+    (void)index;
+    (void)flags;  // (SC_DEVICE_WARP: the software renderer is whatever the system gives when there's no card)
+    return guarded("sc_device_create", [&]() -> int {
+        if (!out) return fail(SC_ERR_ARGUMENT, "sc_device_create: no output");
+        *out = nullptr;
+        std::string why;
+        auto dev = std::make_unique<sc_device>();
+        dev->context = Context::make(why);
+        if (!dev->context) return fail(SC_ERR_DEVICE, "OpenGL: " + why);
+        log_line(SC_LOG_INFO, "device: OpenGL " + dev->context->version + " on " + dev->context->renderer);
+        *out = dev.release();
+        return SC_OK;
+    });
+}
+
+SC_API void sc_device_destroy(sc_device *device) {
+    if (!device) return;
+    if (device->context) {
+        Current current(*device->context);
+        if (current.ok()) {
+            drop_program(device->comp.program);
+            if (device->comp.read_fbo) glDeleteFramebuffers(1, &device->comp.read_fbo);
+            if (device->comp.draw_fbo) glDeleteFramebuffers(1, &device->comp.draw_fbo);
+            device->comp = Compositor();
+        }
+    }
+    delete device;
+}
+
+SC_API int sc_device_info(sc_device *device, sc_adapter_info *out, int *feature_level) {
+    return device_call(device, "sc_device_info", [&]() -> int {
+        if (!out) return fail(SC_ERR_ARGUMENT, "sc_device_info: no output");
+        *out = sc_adapter_info{};
+        const std::string &name = device->context->renderer;
+        for (size_t i = 0; i < name.size() && i < 127; ++i) out->name[i] = static_cast<unsigned char>(name[i]);
+        out->software = device->context->software ? 1 : 0;
+        GLint major = 0, minor = 0;
+        glGetIntegerv(GL_MAJOR_VERSION, &major);
+        glGetIntegerv(GL_MINOR_VERSION, &minor);
+        if (feature_level) *feature_level = (major << 12) | (minor << 8);  // read as "major.minor", like D3D's levels
+        return SC_OK;
+    });
+}
+
+SC_API int sc_canvas_create(sc_device *device, int width, int height, sc_canvas **out) {
+    return device_call(device, "sc_canvas_create", [&]() -> int {
+        if (!out) return fail(SC_ERR_ARGUMENT, "sc_canvas_create: no output");
+        *out = nullptr;
+        if (width < 1 || height < 1 || width > 16384 || height > 16384)
+            return fail(SC_ERR_ARGUMENT, "sc_canvas_create: size must be 1 to 16384 each way");
+        auto canvas = std::make_unique<sc_canvas>();
+        canvas->device = device;
+        canvas->width = width;
+        canvas->height = height;
+        const int code = make_target(width, height, canvas->target);
+        if (code != SC_OK) return code;
+        *out = canvas.release();
+        return SC_OK;
+    });
+}
+
+SC_API void sc_canvas_destroy(sc_canvas *canvas) {
+    if (!canvas) return;
+    if (canvas->device && canvas->device->context) {
+        Current current(*canvas->device->context);
+        if (current.ok()) canvas->target.reset();
+    }
+    delete canvas;
+}
+
+SC_API int sc_canvas_clear(sc_canvas *canvas, float r, float g, float b, float a) {
+    return device_call(canvas ? canvas->device : nullptr, "sc_canvas_clear", [&]() -> int {
+        glBindFramebuffer(GL_FRAMEBUFFER, canvas->target.fbo);
+        glViewport(0, 0, canvas->width, canvas->height);
+        glClearColor(r, g, b, a);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return SC_OK;
+    });
+}
+
+SC_API int sc_canvas_draw_bgra(sc_canvas *canvas, const uint8_t *pixels, int width, int height, int stride,
+                               float x, float y, float w, float h, float opacity) {
+    return device_call(canvas ? canvas->device : nullptr, "sc_canvas_draw_bgra", [&]() -> int {
+        if (!pixels) return fail(SC_ERR_ARGUMENT, "sc_canvas_draw_bgra: no pixels");
+        if (width < 1 || height < 1 || width > 16384 || height > 16384 || stride < width * 4 || stride % 4)
+            return fail(SC_ERR_ARGUMENT, "sc_canvas_draw_bgra: bad picture size or stride");
+        if (w <= 0 || h <= 0 || opacity <= 0) return SC_OK;  // nothing to see
+        sc_device &dev = *canvas->device;
+        int ready = dev.prepare_compositor();
+        if (ready != SC_OK) return ready;
+        Texture picture;
+        glGenTextures(1, &picture.id);
+        upload_texture(picture, GL_RGBA8, GL_RGBA, width, height, stride, 4, pixels);
+        sampling(GL_TEXTURE_2D, GL_CLAMP_TO_EDGE);
+        set_swizzle(SC_FMT_BGRA);
+        static const Snapshot empty;
+        set_compositor_state(dev);
+        Renderer r(dev, empty, 0.0);
+        r.bind_target(canvas->target.fbo, canvas->width, canvas->height);
+        Piece p;
+        p.texture = picture.id;
+        p.tex_w = p.size_w = width;
+        p.tex_h = p.size_h = height;
+        Corner q[4] = {{x, y, 0, 0}, {x + w, y, 1, 0}, {x, y + h, 0, 1}, {x + w, y + h, 1, 1}};
+        r.draw_piece(0, opacity, p, q, no_effects(), canvas->width, canvas->height);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return SC_OK;
+    });
+}
+
+SC_API int sc_canvas_read_bgra(sc_canvas *canvas, uint8_t *out, int stride) {
+    return device_call(canvas ? canvas->device : nullptr, "sc_canvas_read_bgra", [&]() -> int {
+        if (!out || stride < canvas->width * 4 || stride % 4)
+            return fail(SC_ERR_ARGUMENT, "sc_canvas_read_bgra: no output, or a bad stride");
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, canvas->target.fbo);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_PACK_ROW_LENGTH, stride / 4);
+        // Canvas row 0 is the framebuffer's row 0 (see VERTEX_SHADER): rows come top first, as they are.
+        glReadPixels(0, 0, canvas->width, canvas->height, GL_BGRA, GL_UNSIGNED_BYTE, out);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        const GLenum error = glGetError();
+        if (error != GL_NO_ERROR) return fail(SC_ERR_DEVICE, "Reading the canvas back (" + std::to_string(error) + ")");
+        return SC_OK;
+    });
+}
+
+SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data, const sc_upload *how) {
+    return device_call(device, "sc_source_upload", [&]() -> int {
+        if (!data || !how || !id) return fail(SC_ERR_ARGUMENT, "sc_source_upload: no id, data or description");
+        int ok = check_upload(*how);
+        if (ok != SC_OK) return ok;
+        std::vector<uint8_t> repacked;
+        sc_upload as_i420 = *how;
+        if (how->format == SC_FMT_NV12) {
+            nv12_to_i420(data, how->width, how->height, how->stride, repacked);
+            as_i420.format = SC_FMT_I420;
+            as_i420.stride = as_i420.width;
+            data = repacked.data();
+            how = &as_i420;
+        }
+        const int fmt = how->format, w = how->width, h = how->height, stride = how->stride;
+        const bool planar = fmt == SC_FMT_I420 || fmt == SC_FMT_I420A;
+        const bool three = fmt == SC_FMT_RGB || fmt == SC_FMT_BGR;
+
+        device->comp.drawn.erase(id);  // a picture again: no longer drawn from a list
+        Source &s = device->comp.sources[id];
+        const bool fresh = !s.texture.id || s.data_w != w || s.data_h != h || (s.planar != 0) != planar ||
+                           (s.format == SC_FMT_RGB || s.format == SC_FMT_BGR) != three;
+        if (fresh) {
+            s = Source();
+            glGenTextures(1, &s.texture.id);
+        }
+        if (planar) {
+            upload_texture(s.texture, GL_R8, GL_RED, w, h, stride, 1, data);
+        } else if (three) {
+            upload_texture(s.texture, GL_RGB8, GL_RGB, w, h, stride, 3, data);
+        } else {
+            upload_texture(s.texture, GL_RGBA8, GL_RGBA, w, h, stride, 4, data);
+        }
+        if (fresh) sampling(GL_TEXTURE_2D, GL_REPEAT);  // moderngl's textures repeat at their edges
+        if (fresh || s.format != fmt) set_swizzle(fmt);
+        s.data_w = w;
+        s.data_h = h;
+        s.format = fmt;
+        s.premultiplied = false;
+        s.planar = fmt == SC_FMT_I420 ? 1 : (fmt == SC_FMT_I420A ? 2 : 0);
+        s.pic_w = w;
+        s.pic_h = s.planar == 2 ? h * 2 / 5 : (s.planar == 1 ? h * 2 / 3 : h);
+        std::memcpy(s.yuv, how->yuv, sizeof s.yuv);
+        const bool layout = how->layout_width > 0 && how->layout_height > 0;
+        s.layout_w = layout ? how->layout_width : s.pic_w;
+        s.layout_h = layout ? how->layout_height : s.pic_h;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_source_forget(sc_device *device, uint64_t id) {
+    return device_call(device, "sc_source_forget", [&]() -> int {
+        device->comp.sources.erase(id);
+        device->comp.drawn.erase(id);
+        return SC_OK;
+    });
+}
+
+SC_API int sc_source_hold(sc_device *device, uint64_t id, uint64_t source, uint64_t scene, double time) {
+    return device_call(device, "sc_source_hold", [&]() -> int {
+        if (!id || (source != 0) == (scene != 0) || id == source)
+            return fail(SC_ERR_ARGUMENT, "sc_source_hold: no id, or not exactly one of a source and a scene");
+        auto &comp = device->comp;
+        Source held;
+        if (scene) {  // a sprig: drawn once more, into a picture of its own
+            std::shared_ptr<const Snapshot> snap = comp.snapshot;
+            if (!snap || !snap->by_id.count(scene)) return 1;
+            const sc_scene &laid = snap->scenes[snap->by_id.at(scene)];
+            if (laid.width <= 0 || laid.height <= 0) return 1;
+            Target t;
+            int code = make_target(laid.width, laid.height, t);
+            if (code != SC_OK) return code;
+            code = render_scene(*device, t.fbo, laid.width, laid.height, scene, time);
+            if (code != SC_OK) return code;
+            held.texture = std::move(t.texture);
+            held.data_w = held.pic_w = held.layout_w = laid.width;
+            held.data_h = held.pic_h = held.layout_h = laid.height;
+            held.format = SC_FMT_RGBA;
+            held.premultiplied = true;
+        } else {
+            GLuint from = 0;
+            GLenum internal = GL_RGBA8, format = GL_RGBA;
+            auto drawn = comp.drawn.find(source);
+            if (drawn != comp.drawn.end()) {  // a source drawn from a list: its picture as last drawn
+                const Target &t = drawn->second.target;
+                if (!t.texture.id) return 1;
+                from = t.texture.id;
+                held.data_w = held.pic_w = held.layout_w = t.width();
+                held.data_h = held.pic_h = held.layout_h = t.height();
+                held.format = SC_FMT_RGBA;
+                held.premultiplied = true;
+            } else {
+                auto found = comp.sources.find(source);
+                if (found == comp.sources.end() || !found->second.texture.id) return 1;
+                const Source &live = found->second;
+                from = live.texture.id;
+                held.data_w = live.data_w;
+                held.data_h = live.data_h;
+                held.pic_w = live.pic_w;
+                held.pic_h = live.pic_h;
+                held.layout_w = live.layout_w;
+                held.layout_h = live.layout_h;
+                held.format = live.format;
+                held.planar = live.planar;
+                std::memcpy(held.yuv, live.yuv, sizeof held.yuv);
+                held.premultiplied = live.premultiplied;
+                if (live.planar) {
+                    internal = GL_R8;
+                    format = GL_RED;
+                } else if (live.format == SC_FMT_RGB || live.format == SC_FMT_BGR) {
+                    internal = GL_RGB8;
+                    format = GL_RGB;
+                }
+            }
+            glGenTextures(1, &held.texture.id);
+            glBindTexture(GL_TEXTURE_2D, held.texture.id);
+            glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internal), held.data_w, held.data_h, 0, format,
+                         GL_UNSIGNED_BYTE, nullptr);
+            held.texture.width = held.data_w;
+            held.texture.height = held.data_h;
+            sampling(GL_TEXTURE_2D, GL_REPEAT);
+            set_swizzle(held.premultiplied && !held.planar ? SC_FMT_RGBA : held.format);
+            if (!copy_texture(*device, from, held.texture.id, held.data_w, held.data_h))
+                return fail(SC_ERR_DEVICE, "Copying an item's held picture");
+        }
+        comp.drawn.erase(id);
+        comp.sources[id] = std::move(held);
+        return SC_OK;
+    });
+}
+
+SC_API int sc_source_draws(sc_device *device, uint64_t id, int width, int height, const sc_item *items, int count) {
+    return device_call(device, "sc_source_draws", [&]() -> int {
+        if (!id) return fail(SC_ERR_ARGUMENT, "sc_source_draws: no id");
+        if (count < 0 || width <= 0 || height <= 0) {
+            device->comp.drawn.erase(id);
+            return SC_OK;
+        }
+        if (width > 8192 || height > 8192 || count > 4096 || (count > 0 && !items))
+            return fail(SC_ERR_ARGUMENT, "sc_source_draws: too big, or no items");
+        Drawn &d = device->comp.drawn[id];
+        d.width = width;
+        d.height = height;
+        d.items.assign(items, items + count);
+        for (sc_item &it : d.items) {
+            it.part = 0;
+            it.effects = -1;
+        }
+        d.dirty = true;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_look_set(sc_device *device, uint64_t id, const float *table, int n) {
+    return device_call(device, "sc_look_set", [&]() -> int {
+        if (!table || !id || n < 2 || n > 256) return fail(SC_ERR_ARGUMENT, "sc_look_set: bad look");
+        Look look;
+        glGenTextures(1, &look.texture.id);
+        glBindTexture(GL_TEXTURE_3D, look.texture.id);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage3D(GL_TEXTURE_3D, 0, GL_RGB32F, n, n, n, 0, GL_RGB, GL_FLOAT, table);
+        sampling(GL_TEXTURE_3D, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_3D, 0);
+        look.texture.width = look.texture.height = n;
+        look.size = n;
+        device->comp.looks[id] = std::move(look);
+        return SC_OK;
+    });
+}
+
+SC_API int sc_mask_set(sc_device *device, uint64_t id, const uint8_t *rgba, int width, int height, int luma) {
+    return device_call(device, "sc_mask_set", [&]() -> int {
+        if (!rgba || !id || width < 1 || height < 1 || width > 4096 || height > 4096)
+            return fail(SC_ERR_ARGUMENT, "sc_mask_set: bad picture");
+        Mask mask;
+        glGenTextures(1, &mask.texture.id);
+        upload_texture(mask.texture, GL_RGBA8, GL_RGBA, width, height, width * 4, 4, rgba);
+        sampling(GL_TEXTURE_2D, GL_CLAMP_TO_EDGE);
+        mask.luma = luma != 0;
+        device->comp.masks[id] = std::move(mask);
+        return SC_OK;
+    });
+}
+
+SC_API int sc_shader_set(sc_device *device, uint64_t id, const char *text, int size) {
+    return device_call(device, "sc_shader_set", [&]() -> int {
+        if (!id || size > (1 << 20) || (size > 0 && !text)) return fail(SC_ERR_ARGUMENT, "sc_shader_set: bad shader");
+        return SC_OK;  // not drawn here yet (see the top of this file): an item with one is drawn as it is
+    });
+}
+
+SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot) {
+    return device_call(device, "sc_snapshot_set", [&]() -> int {
+        if (!snapshot || snapshot->scene_count < 0 || snapshot->item_count < 0 || snapshot->effects_count < 0 ||
+            (snapshot->scene_count && !snapshot->scenes) || (snapshot->item_count && !snapshot->items) ||
+            (snapshot->effects_count && !snapshot->effects))
+            return fail(SC_ERR_ARGUMENT, "sc_snapshot_set: bad snapshot");
+        auto snap = std::make_shared<Snapshot>();
+        snap->scenes.assign(snapshot->scenes, snapshot->scenes + snapshot->scene_count);
+        snap->items.assign(snapshot->items, snapshot->items + snapshot->item_count);
+        snap->effects.assign(snapshot->effects, snapshot->effects + snapshot->effects_count);
+        for (size_t i = 0; i < snap->scenes.size(); ++i) {
+            const sc_scene &scene = snap->scenes[i];
+            if (scene.first_item < 0 || scene.item_count < 0 ||
+                static_cast<int64_t>(scene.first_item) + scene.item_count > snapshot->item_count)
+                return fail(SC_ERR_ARGUMENT, "sc_snapshot_set: a scene's items are outside the item list");
+            snap->by_id[scene.id] = i;
+        }
+        for (auto &fx : snap->effects) fx.halo_count = std::clamp(fx.halo_count, 0, SC_MAX_HALOS);
+        device->comp.snapshot = std::move(snap);
+        for (auto it = device->comp.parts.begin(); it != device->comp.parts.end();) {
+            if (device->comp.snapshot->by_id.count(it->first)) ++it;
+            else it = device->comp.parts.erase(it);
+        }
+        return SC_OK;
+    });
+}
+
+SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene_id, double time) {
+    return device_call(canvas ? canvas->device : nullptr, "sc_canvas_render", [&]() -> int {
+        return render_scene(*canvas->device, canvas->target.fbo, canvas->width, canvas->height, scene_id, time);
+    });
+}
+
+SC_API int sc_debug_fault(sc_device *device, int kind) {
+    return device_call(device, "sc_debug_fault", [&]() -> int {
+        if (kind == 1 || kind == 2) throw std::runtime_error("a deliberate fault (crash gate check)");
+        return SC_OK;
+    });
+}
+
+}  // extern "C"

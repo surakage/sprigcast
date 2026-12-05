@@ -626,6 +626,71 @@ def _need():
     return lib
 
 
+def _draw_lib():
+    """Device and Canvas: the engine on Windows, its OpenGL compositor on macOS and Linux."""
+    lib = _lib() or _gl_lib()
+    if lib is None:
+        raise NativeError(-5, f"the native engine isn't available ({dll_path()})")
+    return lib
+
+
+# The compositor's functions the engine's OpenGL side has on macOS and Linux (native/core/src/gl_compositor.cpp,
+# docs/native-engine.md "Mac and Linux", step 2): Device and Canvas work there too. Nothing in the app draws with
+# them yet; the checks in tests/test_native_compositor.py do.
+_GL_DRAWING = ("sc_adapter_count", "sc_device_create", "sc_device_destroy", "sc_device_info", "sc_canvas_create",
+               "sc_canvas_destroy", "sc_canvas_clear", "sc_canvas_draw_bgra", "sc_canvas_read_bgra",
+               "sc_source_upload", "sc_source_forget", "sc_source_hold", "sc_source_draws", "sc_look_set",
+               "sc_mask_set", "sc_shader_set", "sc_snapshot_set", "sc_canvas_render", "sc_debug_fault")
+
+
+@functools.cache
+def _gl_lib():
+    """macOS and Linux: libsprigcore with its OpenGL compositor typed (_GL_DRAWING), or None (Windows, not built,
+    or an older library without it)."""
+    if sys.platform == "win32":
+        return None
+    lib = _media_lib()
+    if lib is None or not hasattr(lib, "sc_device_create"):
+        return None
+    c_int, c_float, vp = ctypes.c_int, ctypes.c_float, ctypes.c_void_p
+    out = ctypes.POINTER(vp)
+    sigs = {
+        "sc_adapter_count": (c_int, []),
+        "sc_device_create": (c_int, [c_int, c_int, out]),
+        "sc_device_destroy": (None, [vp]),
+        "sc_device_info": (c_int, [vp, ctypes.POINTER(AdapterInfo), ctypes.POINTER(c_int)]),
+        "sc_canvas_create": (c_int, [vp, c_int, c_int, out]),
+        "sc_canvas_destroy": (None, [vp]),
+        "sc_canvas_clear": (c_int, [vp, c_float, c_float, c_float, c_float]),
+        "sc_canvas_draw_bgra": (c_int, [vp, ctypes.c_char_p, c_int, c_int, c_int,
+                                        c_float, c_float, c_float, c_float, c_float]),
+        "sc_canvas_read_bgra": (c_int, [vp, vp, c_int]),
+        "sc_source_upload": (c_int, [vp, ctypes.c_uint64, vp, ctypes.POINTER(Upload)]),
+        "sc_source_forget": (c_int, [vp, ctypes.c_uint64]),
+        "sc_source_hold": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double]),
+        "sc_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
+        "sc_look_set": (c_int, [vp, ctypes.c_uint64, vp, c_int]),
+        "sc_mask_set": (c_int, [vp, ctypes.c_uint64, vp, c_int, c_int, c_int]),
+        "sc_shader_set": (c_int, [vp, ctypes.c_uint64, ctypes.c_char_p, c_int]),
+        "sc_snapshot_set": (c_int, [vp, ctypes.POINTER(Snapshot)]),
+        "sc_canvas_render": (c_int, [vp, ctypes.c_uint64, ctypes.c_double]),
+        "sc_debug_fault": (c_int, [vp, c_int]),
+    }
+    try:
+        for name, (restype, argtypes) in sigs.items():
+            fn = getattr(lib, name)
+            fn.restype, fn.argtypes = restype, argtypes
+    except AttributeError as e:
+        log.warning("engine parts: %s has no OpenGL compositor (%s)", parts_path(), e)
+        return None
+    return lib
+
+
+def drawing_available() -> bool:
+    """Whether Device and Canvas can be made here: the native engine on Windows, its OpenGL side elsewhere."""
+    return _lib() is not None or _gl_lib() is not None
+
+
 def adapters() -> list[dict]:
     """Every graphics card Windows lists, Windows' preferred one first."""
     lib = _lib()
@@ -739,7 +804,7 @@ class Device:
     """A Direct3D 11 device. ``warp=True`` is Windows' software renderer (tests)."""
 
     def __init__(self, adapter: int = -1, warp: bool = False):
-        lib = _need()
+        lib = _draw_lib()
         handle = ctypes.c_void_p()
         _check(lib.sc_device_create(adapter, DEVICE_WARP if warp else 0, ctypes.byref(handle)))
         self._handle = handle
@@ -754,7 +819,7 @@ class Device:
 
     def info(self) -> dict:
         info, level = AdapterInfo(), ctypes.c_int()
-        _check(_need().sc_device_info(self.handle, ctypes.byref(info), ctypes.byref(level)))
+        _check(_draw_lib().sc_device_info(self.handle, ctypes.byref(info), ctypes.byref(level)))
         d = info.as_dict()
         d["feature_level"] = f"{level.value >> 12}.{(level.value >> 8) & 0xF}"
         return d
@@ -763,16 +828,16 @@ class Device:
         """A source's new picture, as render/compositor.py Compositor.upload takes it (a NumPy array H x W x C, or
         H x W for planar video). The copy to the card happens in the engine, without Python's lock."""
         pixels, how = _upload_args(frame, channel_order, size)
-        _check(_need().sc_source_upload(self.handle, key(source_id), pixels.ctypes.data, ctypes.byref(how)))
+        _check(_draw_lib().sc_source_upload(self.handle, key(source_id), pixels.ctypes.data, ctypes.byref(how)))
 
     def forget(self, source_id: str) -> None:
-        _check(_need().sc_source_forget(self.handle, key(source_id)))
+        _check(_draw_lib().sc_source_forget(self.handle, key(source_id)))
 
     def hold(self, held_id: str, source: str | None = None, scene: str | None = None, time: float = 0.0) -> bool:
         """Source ``held_id`` becomes a still copy of ``source``'s picture as it is now, or of the snapshot scene
         ``scene`` (a sprig) drawn at ``time``: what one item frozen on its own is drawn from. False while there
         is nothing to copy yet. :meth:`forget` lets it go."""
-        code = _need().sc_source_hold(self.handle, key(held_id), key(source) if source else 0,
+        code = _draw_lib().sc_source_hold(self.handle, key(held_id), key(source) if source else 0,
                                       key(scene) if scene else 0, float(time))
         if code == 1:
             return False
@@ -782,37 +847,37 @@ class Device:
     def draws(self, source_id: str, width: int, height: int, items) -> None:
         """Source ``source_id`` drawn from a list of pictures (:func:`draw_items`); None drops the list."""
         array, count = draw_items(items)
-        _check(_need().sc_source_draws(self.handle, key(source_id), int(width), int(height), array, count))
+        _check(_draw_lib().sc_source_draws(self.handle, key(source_id), int(width), int(height), array, count))
 
     def set_look(self, name: str, table) -> None:
         """A colour look: n x n x n x 3 floats, red fastest (core/looks.py)."""
         import numpy as np
 
         data = np.ascontiguousarray(table, dtype=np.float32)
-        _check(_need().sc_look_set(self.handle, key(name), data.ctypes.data, data.shape[0]))
+        _check(_draw_lib().sc_look_set(self.handle, key(name), data.ctypes.data, data.shape[0]))
 
     def set_mask(self, name: str, rgba, luma: bool) -> None:
         import numpy as np
 
         data = np.ascontiguousarray(rgba, dtype=np.uint8)
-        _check(_need().sc_mask_set(self.handle, key(name), data.ctypes.data, data.shape[1], data.shape[0], int(luma)))
+        _check(_draw_lib().sc_mask_set(self.handle, key(name), data.ctypes.data, data.shape[1], data.shape[0], int(luma)))
 
     def set_shader(self, name: str, hlsl: str | None) -> None:
         """An item's own shader (core/shader_files.py hlsl()); None forgets it. NativeError with the compiler's
         first complaint when the graphics card's compiler won't take it."""
         text = (hlsl or "").encode("utf-8")
-        _check(_need().sc_shader_set(self.handle, key(name), text or None, len(text)))
+        _check(_draw_lib().sc_shader_set(self.handle, key(name), text or None, len(text)))
 
     def set_snapshot(self, snapshot: Snapshot) -> None:
         """What to draw from now on (render/native_snapshot.py builds it). The engine keeps its own copy."""
-        _check(_need().sc_snapshot_set(self.handle, ctypes.byref(snapshot)))
+        _check(_draw_lib().sc_snapshot_set(self.handle, ctypes.byref(snapshot)))
 
     def close(self) -> None:
         """Closes the device and every canvas still open on it (a canvas must never outlive its device)."""
         if self._handle:
             for canvas in list(self._canvases):
                 canvas.close()
-            _need().sc_device_destroy(self._handle)
+            _draw_lib().sc_device_destroy(self._handle)
             self._handle = ctypes.c_void_p()
 
     def __enter__(self):
@@ -826,7 +891,7 @@ class Canvas:
     """A BGRA picture on the graphics card that pictures are drawn onto (the compositor's first step)."""
 
     def __init__(self, device: Device, width: int, height: int):
-        lib = _need()
+        lib = _draw_lib()
         handle = ctypes.c_void_p()
         _check(lib.sc_canvas_create(device.handle, width, height, ctypes.byref(handle)))
         self._handle, self.device, self.width, self.height = handle, device, width, height
@@ -839,7 +904,7 @@ class Canvas:
         return self._handle
 
     def clear(self, r: float, g: float, b: float, a: float = 1.0) -> None:
-        _check(_need().sc_canvas_clear(self.handle, r, g, b, a))
+        _check(_draw_lib().sc_canvas_clear(self.handle, r, g, b, a))
 
     def draw_bgra(self, pixels: bytes, width: int, height: int, x: float, y: float, w: float, h: float,
                   opacity: float = 1.0, stride: int | None = None) -> None:
@@ -847,34 +912,34 @@ class Canvas:
         stride = stride or width * 4
         if len(pixels) < stride * (height - 1) + width * 4:
             raise NativeError(-1, "the picture is smaller than its size says")
-        _check(_need().sc_canvas_draw_bgra(self.handle, bytes(pixels), width, height, stride, x, y, w, h, opacity))
+        _check(_draw_lib().sc_canvas_draw_bgra(self.handle, bytes(pixels), width, height, stride, x, y, w, h, opacity))
 
     def render(self, scene: str, time: float = 0.0) -> None:
         """Draws the snapshot's scene (by its key name) onto this canvas, sprigs first."""
-        _check(_need().sc_canvas_render(self.handle, key(scene), float(time)))
+        _check(_draw_lib().sc_canvas_render(self.handle, key(scene), float(time)))
 
     def render_transition(self, previous: str, scene: str, spec: TransitionSpec, progress: float,
                           time: float = 0.0) -> None:
         """Draws the change from `previous` to `scene` at `progress` (0 .. 1)."""
-        _check(_need().sc_canvas_render_transition(self.handle, key(previous), key(scene), float(time),
+        _check(_draw_lib().sc_canvas_render_transition(self.handle, key(previous), key(scene), float(time),
                                                    ctypes.byref(spec), float(progress)))
 
     def read_nv12(self, width: int, height: int, scale: str = "bilinear") -> bytes:
         """The canvas scaled to width x height (even) as NV12, as render/compositor.py read_nv12 gives it.
         Waits for the card: tests only."""
         out = ctypes.create_string_buffer(width * height * 3 // 2)
-        _check(_need().sc_canvas_read_nv12(self.handle, out, int(width), int(height), SCALE_MODES.get(scale, 0)))
+        _check(_draw_lib().sc_canvas_read_nv12(self.handle, out, int(width), int(height), SCALE_MODES.get(scale, 0)))
         return out.raw
 
     def read_bgra(self) -> bytes:
         """The canvas as BGRA bytes, top row first. For tests and screenshots, never the frame path."""
         out = ctypes.create_string_buffer(self.width * self.height * 4)
-        _check(_need().sc_canvas_read_bgra(self.handle, out, self.width * 4))
+        _check(_draw_lib().sc_canvas_read_bgra(self.handle, out, self.width * 4))
         return out.raw
 
     def close(self) -> None:
         if self._handle:
-            _need().sc_canvas_destroy(self._handle)
+            _draw_lib().sc_canvas_destroy(self._handle)
             self._handle = ctypes.c_void_p()
 
     def __enter__(self):
