@@ -1128,6 +1128,49 @@
       "plugin": "Ad break countdown"
     },
     {
+      "name": "alerts.pause",
+      "group": "alert",
+      "about": "Hold the alerts waiting (the one showing finishes).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.resume",
+      "group": "alert",
+      "about": "Let the waiting alerts show again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.skip",
+      "group": "alert",
+      "about": "End the alert showing now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.test",
+      "group": "alert",
+      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).",
+      "fields": [
+        {
+          "name": "kind",
+          "required": true,
+          "about": "string",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
       "name": "app.actions",
       "group": "app",
       "about": "Every action with what it does and its fields (fields starting with ? are optional).",
@@ -1815,6 +1858,37 @@
       "oneStep": false
     },
     {
+      "name": "emotes.burst",
+      "group": "emote",
+      "about": "Send a shower of one emote across the Emote wall.",
+      "fields": [
+        {
+          "name": "emote",
+          "required": true,
+          "about": "string",
+          "type": "any"
+        },
+        {
+          "name": "count",
+          "required": true,
+          "about": "number",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Emote wall"
+    },
+    {
+      "name": "emotes.clear",
+      "group": "emote",
+      "about": "Take every emote off the Emote wall.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Emote wall"
+    },
+    {
       "name": "end.later",
       "group": "end",
       "about": "Move the stream limit later.",
@@ -1838,6 +1912,33 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Break & End Guard"
+    },
+    {
+      "name": "fancrown.get",
+      "group": "fancrown",
+      "about": "Who holds the Fan Crown, its price, and this month's leaderboard.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Fan Crown"
+    },
+    {
+      "name": "fancrown.reset",
+      "group": "fancrown",
+      "about": "Take the Fan Crown back and start the price again (scores stay).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Fan Crown"
+    },
+    {
+      "name": "fancrown.resetMonth",
+      "group": "fancrown",
+      "about": "Start the Fan Crown and this month's scores again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Fan Crown"
     },
     {
       "name": "filter.add",
@@ -2231,6 +2332,24 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "firstfive.get",
+      "group": "firstfive",
+      "about": "This stream's First Five places and the month's leaderboard.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "First Five"
+    },
+    {
+      "name": "firstfive.reset",
+      "group": "firstfive",
+      "about": "Clear this stream's First Five places (1st opens again while live).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "First Five"
     },
     {
       "name": "freeze.start",
@@ -4204,6 +4323,51 @@
       "plugin": "PNGtuber"
     },
     {
+      "name": "punish.clear",
+      "group": "punish",
+      "about": "Clear the owed list.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.done",
+      "group": "punish",
+      "about": "The exercise in progress is done (switches back to the bloom you were on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.get",
+      "group": "punish",
+      "about": "The exercise in progress, what's owed and this month's totals.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.next",
+      "group": "punish",
+      "about": "Start the next owed exercise.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.off",
+      "group": "punish",
+      "about": "Put the exercise in progress back on the owed list.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
       "name": "record.chapter",
       "group": "record",
       "about": "Add a chapter mark to the recording at this moment (editors and players list them).",
@@ -4404,6 +4568,24 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Barrel Roll"
+    },
+    {
+      "name": "rollcall.get",
+      "group": "rollcall",
+      "about": "This month's Roll Call check-ins, most first.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Roll Call"
+    },
+    {
+      "name": "rollcall.resetMonth",
+      "group": "rollcall",
+      "about": "Start this month's Roll Call counts again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Roll Call"
     },
     {
       "name": "screenshot.take",
