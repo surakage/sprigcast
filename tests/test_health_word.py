@@ -119,3 +119,14 @@ def test_a_first_connect_is_not_called_reconnecting():
     assert MainWindow._output_second(window(first))["reconnecting"] is False
     lost = types.SimpleNamespace(connected=False, _connected_at=12.0, frames=900, dropped=0, delay_left=lambda: 0.0)
     assert MainWindow._output_second(window(lost))["reconnecting"] is True
+
+
+def test_one_frame_missed_as_a_recording_starts_is_named_by_count_not_a_big_share():
+    """PC, build 42: 1 frame not drawn a third of a second into a recording said "Busy (missing 6%)"."""
+    from sprigcast.app.health_word import HealthJudge, Second
+
+    judge = HealthJudge()
+    for _ in range(5):
+        judge.feed(Second(fps=60, target=60))
+    word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=16, record_lost=1))
+    assert word == "Busy" and "missed 1 frame " in cause and "%" not in cause
