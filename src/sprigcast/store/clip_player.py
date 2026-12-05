@@ -6,8 +6,12 @@ blooms say: it plays while its bloom is on screen and you're live (Only while li
 the next. Shuffled, no repeats until every clip has played. Its sound goes to the mixer like any video.
 
 Add Clip title too (+ → Plugins → Clip title) for the card that names each clip and who clipped it, for a few
-seconds as it starts (Show for). Add Clip cover art (+ → Plugins → Clip cover art) for the box art of the game
-the clip is from, in the bottom right corner while the clip plays (it starts there; move it like any Leaf).
+seconds as it starts (Show for).
+
+The clip plays in a sprig of its own with its frame on top: a border around the clip (Border, Border color, Border
+width) joined in one shape with the box art of the game the clip is from (Cover art: which corner, or Off; Cover
+size). Move or resize the sprig and the clip, its border and its cover go together. The border and cover show
+while a clip plays and go between clips.
 
 Where the clips come from: the newest Clips (20) on your Twitch channel, Shortest to Longest seconds (5 to 60),
 read with the Twitch sign-in SprigCast already has. Twitch hands over a clip's video only to the channel's owner
@@ -44,15 +48,23 @@ from sprigcast.sources.media import MediaSource
 log = logging.getLogger(__name__)
 
 PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 2, "adds": "Source",
-          "about": "Your own Twitch clips, played one after another by SprigCast, with a title card and the game's "
-                   "cover art.",
-          "new": "New: Clip cover art shows the game each clip is from (+ → Plugins → Clip cover art)."}
+          "works_with": "Twitch clips (your own channel)",
+          "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
+                   "game's cover art, with a title card.",
+          "new": "New: a border around each clip joined with the game's cover art, in the corner you pick."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
-COVER_KIND = "clip_cover"
-COVER_W, COVER_H = 190, 253  # Twitch box art is 3:4
-COVER_PX = (285, 380)  # the size asked of Twitch: sharp at 1080p and 1440p
+FRAME_KIND = "clip_frame"
+VIDEO_W, VIDEO_H = 960, 540  # the clip's box inside the frame, in the frame's own units
+MARGIN = 120  # room around it for the cover to stand out past the clip's edge
+FRAME_W, FRAME_H = VIDEO_W + 2 * MARGIN, VIDEO_H + 2 * MARGIN
+CLIP_SHARE = 0.62  # a new clip player: the clip this share of the canvas wide
+COVER_PX = (285, 380)  # the box art asked of Twitch (3:4): sharp at 1080p and 1440p
+CORNERS = (("bottom_right", "Bottom right"), ("bottom_left", "Bottom left"), ("top_right", "Top right"),
+           ("top_left", "Top left"), ("off", "Off"))
+FRAME = {"border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
+         "cover_size": 45}  # the clip player's frame settings, for its frame Leaf (swapped whole)
 KEEP_COVERS = 60
 H = cards.H
 W = 640
@@ -288,10 +300,16 @@ NOW: dict[str, Any] = {"title": "", "by": "", "since": -1e9, "seconds": 0.0, "ga
 class ClipPlayerSource(MediaSource):
     label = "Random clip player"
     defaults = {**MediaSource.defaults, "path": "", "loop": False, "restart_on_show": False, "clear_on_end": True,
-                "count": 20, "shortest": 5, "longest": 60, "gap": 5, "only_live": True}
+                "count": 20, "shortest": 5, "longest": 60, "gap": 5, "only_live": True,
+                "border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
+                "cover_size": 45}
+    choices = {"cover_at": CORNERS}
+    ranges = {"border_width": (0, 30, 1, ""), "cover_size": (20, 80, 1, "%")}
+    place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, {**settings, "path": "", "loop": False, "clear_on_end": True})
+        globals()["FRAME"] = frame_settings(settings)
         self._clip_path = ""
         self._ended_at: float | None = None
         self._skip = False
@@ -299,6 +317,7 @@ class ClipPlayerSource(MediaSource):
     def update(self, settings: dict[str, Any]) -> None:
         # The garden keeps no file: the clip playing stays when its other settings change.
         super().update({**settings, "path": self._clip_path, "loop": False, "clear_on_end": True})
+        globals()["FRAME"] = frame_settings(settings)
 
     def skip(self) -> None:
         self._skip = True
@@ -392,62 +411,84 @@ class ClipTitleSource(Source):
         return frame
 
 
-# The game's cover art ------------------------------------------------------------------------------------
+# The frame: the clip's border joined with the game's cover art ------------------------------------------
 
 
-def paint_cover(path: str, settings: dict[str, Any], detail: float = 1.0):
-    """The box art in a rounded frame of the accent colour, COVER_W x COVER_H box units."""
+def frame_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    at = str(settings.get("cover_at") or "bottom_right")
+    return {"border": bool(settings.get("border", True)), "border_color": str(settings.get("border_color") or "#a970ff"),
+            "border_width": _number(settings, "border_width", 6, 0, 30),
+            "cover_at": at if at in dict(CORNERS) else "bottom_right",
+            "cover_size": _number(settings, "cover_size", 45, 20, 80)}
+
+
+def cover_rect(at: str, size: float, edge: float) -> tuple[float, float, float, float] | None:
+    """(x, y, w, h) of the cover in the frame's units: size % of the clip's height tall, 3:4, standing out past
+    the clip's corner `at` (as far as the margin lets it), or None (Off)."""
+    if at == "off":
+        return None
+    h = VIDEO_H * size / 100
+    w = h * 3 / 4
+    room = MARGIN - edge / 2 - 2
+    out_x, out_y = min(room, w * 0.35), min(room, h * 0.25)
+    x = MARGIN + VIDEO_W + out_x - w if "right" in at else MARGIN - out_x
+    y = MARGIN + VIDEO_H + out_y - h if "bottom" in at else MARGIN - out_y
+    return x, y, w, h
+
+
+def paint_frame(look: dict[str, Any], cover: str, detail: float = 1.0):
+    """The border around the clip, joined in one outline with the cover in its corner, and the cover's art."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QPainterPath, QPen
 
-    image, p = painted.canvas(COVER_W, COVER_H, detail)
+    image, p = painted.canvas(FRAME_W, FRAME_H, detail)
     try:
-        edge = _number(settings, "edge", 6, 0, 20)
-        radius = _number(settings, "corner_radius", 14, 0, 60)
-        outer = QRectF(edge / 2, edge / 2, COVER_W - edge, COVER_H - edge)
-        shape = QPainterPath()
-        shape.addRoundedRect(outer, radius, radius)
-        art = QImage(path)
-        if not art.isNull():
+        edge = float(look["border_width"]) if look["border"] else 0.0
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(MARGIN, MARGIN, VIDEO_W, VIDEO_H), 12, 12)
+        shape = QPainterPath(clip)
+        box = cover_rect(look["cover_at"], look["cover_size"], edge)
+        art = QImage(cover) if (box and cover) else QImage()
+        art_shape = QPainterPath()
+        if box and not art.isNull():
+            art_shape.addRoundedRect(QRectF(*box), 10, 10)
+            shape = shape.united(art_shape)
             p.save()
-            p.setClipPath(shape)
-            # Fill the frame (Twitch's art is 3:4 already; any other shape is cropped, never stretched)
-            k = max(COVER_W / art.width(), COVER_H / art.height())
+            p.setClipPath(art_shape)
+            k = max(box[2] / art.width(), box[3] / art.height())  # fill it, cropped, never stretched
             w, h = art.width() * k, art.height() * k
-            p.drawImage(QRectF((COVER_W - w) / 2, (COVER_H - h) / 2, w, h), art)
+            p.drawImage(QRectF(box[0] + (box[2] - w) / 2, box[1] + (box[3] - h) / 2, w, h), art)
             p.restore()
         if edge > 0:
-            colour = QColor(str(settings.get("edge_color") or "#a970ff"))
-            p.setPen(QPen(colour if colour.isValid() else QColor("#a970ff"), edge))
+            colour = QColor(look["border_color"])
+            pen = QPen(colour if colour.isValid() else QColor("#a970ff"), edge)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(shape)
+            p.drawPath(shape.simplified())  # one outline round the clip and the cover together
+            if not art_shape.isEmpty():
+                p.drawPath(art_shape)  # and the cover's own edge where it lies over the clip
     finally:
         p.end()
     return image
 
 
-def cover_shows(now: dict[str, Any], show_for: float, clock: float) -> bool:
-    """Is a cover up now: a clip playing with art, for Show for seconds (0: the whole clip)."""
-    if not now.get("cover"):
-        return False
-    shown = now.get("seconds") or 0.0
-    if show_for > 0:
-        shown = min(shown, show_for) if shown else show_for
-    return clock - now["since"] < (shown or 60.0)
+def frame_shows(now: dict[str, Any], clock: float) -> bool:
+    """A clip playing now (its length, or a minute when Twitch didn't say)."""
+    return clock - now["since"] < (now.get("seconds") or 60.0)
 
 
-@register(COVER_KIND)
-class ClipCoverSource(Source):
-    label = "Clip cover art"
-    defaults = {"show_for": 0, "edge_color": "#a970ff", "edge": 6, "corner_radius": 14}
-    ranges = {"show_for": (0, 120, 1, " s (0: the whole clip)"), "edge": (0, 20, 1, ""),
-              "corner_radius": (0, 60, 1, "")}
+@register(FRAME_KIND)
+class ClipFrameSource(Source):
+    """The clip player's frame (its border and cover), on top of it in its sprig. Its look is the clip player's
+    settings (Border, Cover art ...)."""
+
+    label = "Clip frame"
+    menu_hidden = True  # the clip player adds it; it isn't added by itself
+    defaults: dict[str, Any] = {}
     sleeps = True
     keeps_picture = True
     sharp = True
-    own_sprig = (COVER_W, COVER_H)
-    own_sprig_corner = "bottom_right"
-    own_sprig_height = 0.3
     channel_order = painted.Frame.channel_order
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
@@ -459,29 +500,57 @@ class ClipCoverSource(Source):
 
     @property
     def size(self) -> tuple[int, int]:
-        return COVER_W, COVER_H
-
-    def update(self, settings: dict[str, Any]) -> None:
-        super().update(settings)
-        self._hidden = False
-        self._card.forget()
+        return FRAME_W, FRAME_H
 
     def sleep(self) -> None:
         self._frame.release()
 
     def video_frame(self) -> np.ndarray | None:
-        settings, now = self.settings, NOW
-        if not cover_shows(now, _number(settings, "show_for", 0, 0, 600), time.monotonic()):
+        now, look = NOW, FRAME
+        if not frame_shows(now, time.monotonic()) or not (look["border"] or (now.get("cover") and
+                                                                              look["cover_at"] != "off")):
             if self._hidden:
                 return None
             self._hidden = True
             self._card.drop()
             self._frame.release()
-            return painted.clear_frame(COVER_W, COVER_H)
+            return painted.clear_frame(FRAME_W, FRAME_H)
         self._hidden = False
-        key = (now["cover"], now["since"], settings.get("edge_color"), settings.get("edge"),
-               settings.get("corner_radius"), self.detail)
-        return self._card.picture(key, paint_cover, now["cover"], dict(settings), self.detail)
+        key = (now.get("cover", ""), now["since"], tuple(sorted(look.items())), self.detail)
+        return self._card.picture(key, paint_frame, dict(look), now.get("cover", ""), self.detail)
+
+
+def place_clip_player(collection, scene, config) -> None:
+    """A new clip player: a sprig of its own on top of what's being edited, the clip in it with its frame over it,
+    so the clip, its border and its cover move and resize as one."""
+    from sprigcast.core.scene import PART_KIND, Scene, SceneItem, SourceConfig
+
+    frame = SourceConfig(id=collection.new_source_id(FRAME_KIND), kind=FRAME_KIND, name=f"{config.name} frame",
+                         settings={})
+    collection.sources.append(frame)
+
+    def items(canvas_id: str) -> list:
+        canvas = collection.canvas(canvas_id)
+        w = canvas.width * CLIP_SHARE if canvas.width >= canvas.height else canvas.width * 0.86
+        k = w / VIDEO_W
+        h = VIDEO_H * k
+        x, y = (canvas.width - w) / 2, (canvas.height - h) / 2
+        return [SceneItem(source=config.id, x=x, y=y, bounds="fit", bounds_size=(w, h)),
+                SceneItem(source=frame.id, x=x - MARGIN * k, y=y - MARGIN * k, scale=k)]
+
+    blooms = collection.linked_with(scene.id) if scene.kind == "show" else [scene]
+    part = Scene(id=collection.new_id("part"), name=config.name, canvas=scene.canvas, kind="part",
+                 items=items(scene.canvas))
+    collection.scenes.append(part)
+    for bloom in blooms[1:]:
+        if bloom.canvas != scene.canvas:
+            shape = collection.add_shape(part, bloom.canvas, collection.new_id("part"))
+            shape.items = items(bloom.canvas)
+    for bloom in blooms:
+        placement = SourceConfig(id=collection.new_id("part-src"), kind=PART_KIND, name=config.name,
+                                 settings={"scene": part.id})
+        collection.sources.append(placement)
+        bloom.items.append(SceneItem(source=placement.id))  # last is on top
 
 
 # Apps -----------------------------------------------------------------------------------------------------

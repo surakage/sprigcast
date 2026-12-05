@@ -35,6 +35,7 @@ from sprigcast.core.source import Source, register
 log = logging.getLogger(__name__)
 
 PLUGIN = {"id": "socials", "name": "Socials", "version": 1, "adds": "Source",
+          "works_with": "Works on its own",
           "about": "Your handles one at a time, each with its platform's icon, in a small card on stream.",
           "new": "New: your socials, one at a time, with official platform icons."}
 

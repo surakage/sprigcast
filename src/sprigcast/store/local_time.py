@@ -28,6 +28,7 @@ from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 
 PLUGIN = {"id": "local_time", "name": "Local time", "version": 4, "adds": "Source",
+          "works_with": "Works on its own",
           "about": "Your local time, and the date if you like, in a small card on stream.",
           "new": "A Style tab: your own colors, font, text size and corners, and a custom look box."}
 
