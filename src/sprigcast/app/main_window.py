@@ -236,14 +236,45 @@ BUILT_IN_KINDS = {"display_capture", "window_capture", "camera", "color", "image
                   "app_audio", "scene", "browser", "chat", "media"}
 
 
-def _name_from(settings: dict, fallback: str) -> str:
-    """A text source is named after its first line (or the file it reads), so the sources list is readable."""
+def _name_from(settings: dict, fallback: str, kind: str = "text") -> str:
+    """A text source is named after its first line (or the file it reads), so the sources list is readable. Only a
+    Text leaf: a plugin with words of its own keeps its name (user 2026-12-05: a Break & End Guard was "Back in")."""
+    if kind != "text":
+        return fallback
     if "text" in settings and settings.get("read_file", True) and str(settings.get("file", "") or "").strip():
         return Path(str(settings["file"]).strip()).stem or fallback
     first = str(settings.get("text", "")).strip().splitlines()
     if not first:
         return fallback
     return first[0] if len(first[0]) <= 30 else first[0][:29] + "…"
+
+
+def plugin_leaf_name(kind: str, fallback: str = "") -> str:
+    """A new plugin leaf's name: its plugin's own, in Title Case ("Break & End Guard", "Ad Break Countdown")."""
+    from sprigcast.core.lang import title_case
+
+    try:
+        label = str(getattr(source_class(kind), "label", "") or "")
+    except Exception:  # noqa: BLE001 - a kind whose plugin isn't installed now
+        label = ""
+    return title_case(label or fallback or kind.replace("_", " ").capitalize())
+
+
+def name_plugin_leaves(collection) -> int:
+    """Plugin leaves an older SprigCast named after their words (a Break & End Guard called "Back in", a Hydration
+    "Time for a sip") take their plugin's name. A name the streamer typed is kept. Returns how many changed."""
+    changed = 0
+    for source in collection.sources:
+        if source.kind == "text" or "text" not in source.settings:
+            continue
+        words = _name_from(source.settings, "", "text")
+        cls = source_class(source.kind)
+        if words and source.name == words and getattr(cls, "label", ""):  # (a plugin not installed now: left alone)
+            name = plugin_leaf_name(source.kind)
+            if name and name != source.name:
+                source.name = name
+                changed += 1
+    return changed
 
 
 def _toolbar(*entries) -> QWidget:
@@ -521,6 +552,7 @@ class MainWindow(QMainWindow):
     def __init__(self, collection: SceneCollection, scenes_path: Path, plugins_dir: Path | None = None,
                  shelf=None):
         super().__init__()
+        name_plugin_leaves(collection)  # (user 2026-12-05) "Back in" -> "Break & End Guard"
         self.collection = collection
         self.scenes_path = scenes_path
         from sprigcast.app.gardens_menu import GardenControl
@@ -5225,9 +5257,9 @@ class MainWindow(QMainWindow):
                     "chat": "Chat Box",
                 }.get(config.kind, "Source") + " Settings"
             ))
-            from sprigcast.app.build_stage import KIND_TILES
+            from sprigcast.app.build_stage import kind_tile
 
-            pack, shade = KIND_TILES.get(config.kind, (None, "slate"))
+            pack, shade = kind_tile(config.kind) or (None, "slate")
             self.prop_extra.setIcon(icons.tile_icon(pack or "gear", shade, 22))
             self.prop_extra.setIconSize(QSize(22, 22))
             self._show_also(item)
@@ -6800,7 +6832,8 @@ class MainWindow(QMainWindow):
                 form_grab.stop()
         settings = dialog.values()
         scene = self._scene()
-        config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name),
+        name = name if kind in ("text", "browser") else plugin_leaf_name(kind, name)
+        config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name, kind),
                               settings=settings)
         place_new = getattr(cls, "place_new", None)  # a plugin that sets itself up (the clip player and its frame)
         if callable(place_new):
@@ -7840,10 +7873,10 @@ class MainWindow(QMainWindow):
             finally:
                 if leaf_grab is not None:
                     leaf_grab.stop()
-            old_auto = _name_from(config.settings, config.name)
+            old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
             if config.name == old_auto:  # the name followed the text, so keep it following
-                config.name = _name_from(config.settings, config.name)
+                config.name = _name_from(config.settings, config.name, config.kind)
         if blank and config.settings != before:
             self._name_after_pick(config, blank)
         self._changed()
