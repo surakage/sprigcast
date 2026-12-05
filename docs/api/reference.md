@@ -1762,11 +1762,11 @@ Send a shower of one emote across the Emote wall.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `emote` | yes | any | string |
-| `count` | yes | integer | number |
+| `emote` | yes | string | a picture link (https) (https picture link) |
+| `count` | no | integer | how many (default 40) |
 
 ```json
-{"id": "1", "do": "emotes.burst", "emote": "Name", "count": 1}
+{"id": "1", "do": "emotes.burst", "emote": "Name"}
 ```
 
 #### `emotes.clear`
