@@ -918,7 +918,9 @@ class MainWindow(QMainWindow):
         """A chat source on any bloom keeps your chats read, even with the Chat panel closed."""
         panel = getattr(self, "chat_panel", None)
         if panel is not None:
-            panel.hub.want("source", any(s.kind == "chat" for s in self.collection.sources))
+            from sprigcast.chat.feed import CHAT_READERS
+
+            panel.hub.want("source", any(s.kind in CHAT_READERS for s in self.collection.sources))
 
     def _connect_twitch(self) -> None:
         from sprigcast.app.accounts_page import open_accounts
