@@ -27,11 +27,13 @@ def fc(tmp_path, monkeypatch):
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_fan_crown"]
     module.CROWN = module.Crown(tmp_path / "crown.json")
-    module.CROWN.reward_id = "R"
+    module.REWARD.id = "R"
     module._SETTINGS.clear()
     module._SETTINGS.update(module.FanCrownSource.defaults)
     calls = []
-    monkeypatch.setattr(module, "_twitch", lambda job, *args: calls.append((job.__name__, args)))
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "twitch_call", lambda job, *args: calls.append((job.__name__, args)))
     from sprigcast.output import twitch_auth
 
     monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
