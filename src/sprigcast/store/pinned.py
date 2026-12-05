@@ -177,3 +177,12 @@ def _run_hotkey(api, hid):
 
 
 register_hotkeys(_hotkeys, _run_hotkey)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """A pinned chat message: its Preview and its look in Build while nothing is pinned."""
+    return paint_fitted("Welcome in, grab a snack!", "Pinned by a moderator", settings)
+
+
+PinnedSource.sample = classmethod(_sample)

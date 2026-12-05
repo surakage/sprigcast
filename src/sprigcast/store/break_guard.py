@@ -1114,3 +1114,13 @@ def _menu(api, source, add):
 
 
 register_item_menu(_menu)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """A break under way, 3/5 left: its Preview and its look in Build until one is due."""
+    length = max(60.0, float(settings.get("break_minutes", 5) or 5) * 60)
+    return paint_fitted(card_words(settings, "break", length * 0.6, length), settings)
+
+
+BreakGuardSource.sample = classmethod(_sample)

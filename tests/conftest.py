@@ -207,3 +207,33 @@ def _sound_plays_the_windows_way(monkeypatch):
     from sprigcast.audio import monitor
 
     monkeypatch.setattr(monitor, "BACKEND", "wasapi")
+
+
+@pytest.fixture
+def store_imports_undone():
+    """For a test that imports store plugins straight (sprigcast.store.x) to look at them all: everything they
+    register (leaf kinds, effects, actions, hotkeys, menus) is taken back afterwards, and the modules forgotten, so
+    later tests still find a plugin absent until it's added (test_plugin_store, test_pngtuber, test_store_effects)."""
+    from sprigcast import plugin_hooks
+    from sprigcast.control import native
+    from sprigcast.core import filters, source
+
+    dicts = [source._REGISTRY, source._ELSEWHERE, filters._KINDS, native._PLUGIN_ACTIONS,
+             native._PLUGIN_EVENT_GROUPS]
+    sets = [native._PLUGIN_EVENTS, native._PLUGIN_EVENT_NAMES]
+    lists = ["_HOTKEYS", "_ON_SCREENSHOT", "_ITEM_MENUS", "_PLACE_MENUS", "_LEVEL_WATCHERS", "_TOOLS",
+             "_BEFORE_SCREENSHOT", "_CHAT_MENUS", "_EVENT_WATCHERS"]
+    kept = ([dict(d) for d in dicts], [set(s) for s in sets],
+            {name: list(getattr(plugin_hooks, name)) for name in lists}, set(sys.modules))
+    yield
+    for d, was in zip(dicts, kept[0]):
+        d.clear()
+        d.update(was)
+    for s, was in zip(sets, kept[1]):
+        s.clear()
+        s.update(was)
+    for name, was in kept[2].items():
+        getattr(plugin_hooks, name)[:] = was
+    for name in set(sys.modules) - kept[3]:
+        if name.startswith("sprigcast.store."):
+            del sys.modules[name]

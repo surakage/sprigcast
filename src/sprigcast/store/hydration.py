@@ -252,3 +252,12 @@ def _menu(api, source, add):
 
 
 register_item_menu(_menu)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """The sip reminder as it pops up: its Preview and its look in Build between reminders."""
+    return paint_fitted(*words(settings, 3), settings)
+
+
+HydrationSource.sample = classmethod(_sample)

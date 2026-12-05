@@ -370,6 +370,9 @@ class CardDialog(QDialog):
         close.setAccessibleName(tt("Close"))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         theme.make_cross(close, 30, red=True)
+        # Never Enter's button: the × was "auto default" and, first in the card, took Enter from Save, so Enter in a
+        # plugin's boxes closed the form unsaved (user 2026-12-05, Break & End Guard)
+        close.setAutoDefault(False)
         close.clicked.connect(self.reject)
         top.addWidget(close)
         self.body.insertLayout(0, top)
@@ -415,6 +418,9 @@ class CardDialog(QDialog):
         if cancel is not None:
             no = QPushButton(tt(cancel))
             no.setStyleSheet(CANCEL_PILL)  # (user 2026-12-03) slate, Save's size
+            # Never Enter's button: in a dialog every button is "auto default", so with the main button off (no
+            # name typed yet) Enter went to Cancel and threw the name away (user 2026-12-05, New folder)
+            no.setAutoDefault(False)
             no.clicked.connect(self.reject)
             buttons.append(no)
         yes = QPushButton(tt(primary))

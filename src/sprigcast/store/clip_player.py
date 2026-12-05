@@ -601,3 +601,10 @@ def _get(api, data):
 register_action("clips.next", "Skip to the next clip.", {}, _next)
 register_action("clips.get", "The clip playing: its title, who clipped it and its game.", {}, _get)
 
+
+# (user 2026-12-05) Source.sample: the title card as a clip starts, for its Preview and its look in Build
+def _title_sample(cls, settings: dict[str, Any]):
+    return paint_fitted("That Was Close", "Clipped by a viewer", settings)
+
+
+ClipTitleSource.sample = classmethod(_title_sample)

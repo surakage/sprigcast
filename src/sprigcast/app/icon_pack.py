@@ -116,6 +116,55 @@ LEAF_PATHS = {
               '<path d="M5.6 15.3l-2.4 1.2 8.8 4.5 8.8-4.5-2.4-1.2"/>',
     'film': '<rect T_ x="3" y="4.5" width="18" height="15" rx="2.6"/><path S_ d="M10 8.8v6.4l5.2-3.2z"/>',
 }
+# (user 2026-12-05 "each plugins need better icons") the store plugins' leaves, in the same set
+PLUGIN_PATHS = {
+    'cup': '<path T_ d="M4.5 8h12v6.2a4.6 4.6 0 0 1-4.6 4.6H9.1a4.6 4.6 0 0 1-4.6-4.6z"/>'
+           '<path d="M16.5 9.6h1.4a2.4 2.4 0 0 1 0 4.8h-1.6M8.2 3.6v2M11.8 3.6v2M4 21h13"/>',
+    'adbreak': '<rect T_ x="3" y="5" width="18" height="13" rx="2.6"/><path d="M6.8 15l2.2-6.4 2.2 6.4M7.5 13h3"/>'
+               '<path d="M13.6 8.6v6.4h1.4a3.2 3.2 0 0 0 0-6.4z"/><path d="M9 21h6"/>',
+    'hourglass': '<path T_ d="M6.5 3.5h11v2.8a5.5 5.5 0 0 1-3 4.9L13 12l1.5.8a5.5 5.5 0 0 1 3 4.9v2.8h-11v-2.8a5.5 5.5 0 0 1 3-4.9L11 12'
+                 'l-1.5-.8a5.5 5.5 0 0 1-3-4.9z"/><path S_ d="M9 18.8c0-1.6 1.3-2.6 3-3.2 1.7.6 3 1.6 3 3.2z"/>',
+    'stopwatch': '<circle T_ cx="12" cy="13.5" r="7.2"/><path d="M12 13.5V9.6M10 3.5h4M12 3.5v2.8M18 6.6l1.4-1.4"/>'
+                 '<circle S_ cx="12" cy="13.5" r="1.1"/>',
+    'calendar': '<rect T_ x="3.5" y="5" width="17" height="15.5" rx="2.6"/><path d="M3.5 9.8h17M8 3.2v3.6M16 3.2v3.6"/>'
+                '<circle S_ cx="8" cy="13.6" r="1.05"/><circle S_ cx="12" cy="13.6" r="1.05"/><circle S_ cx="16" cy="13.6" r="1.05"/>'
+                '<circle S_ cx="8" cy="17" r="1.05"/><circle S_ cx="12" cy="17" r="1.05"/>',
+    'album': '<rect T_ x="3" y="3" width="18" height="18" rx="2.6"/><circle cx="12" cy="12" r="5"/><circle S_ cx="12" cy="12" r="1.4"/>',
+    'disc': '<circle T_ cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="2.6"/><path d="M12 5.6a6.4 6.4 0 0 1 6.4 6.4"/>',
+    'skull': '<path T_ d="M12 3.2a7.6 7.6 0 0 0-7.6 7.6c0 2.6 1.3 4.6 3.3 5.8V19a1.6 1.6 0 0 0 1.6 1.6h5.4A1.6 1.6 0 0 0 16.3 19v-2.4'
+             'c2-1.2 3.3-3.2 3.3-5.8A7.6 7.6 0 0 0 12 3.2z"/><circle S_ cx="9" cy="11.4" r="1.8"/><circle S_ cx="15" cy="11.4" r="1.8"/>'
+             '<path d="M10.4 20.4v-2.2M13.6 20.4v-2.2"/>',
+    'target': '<circle T_ cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="5"/><circle S_ cx="12" cy="12" r="1.7"/>',
+    'drop': '<path T_ d="M12 3.2c3.2 4 6.3 7.6 6.3 11a6.3 6.3 0 0 1-12.6 0c0-3.4 3.1-7 6.3-11z"/><path d="M9.2 14.6a2.9 2.9 0 0 0 2.4 2.8"/>',
+    'captions': '<rect T_ x="3" y="5" width="18" height="14" rx="2.6"/>'
+                '<path d="M10.4 10.2a2.4 2.4 0 1 0 0 3.6M17 10.2a2.4 2.4 0 1 0 0 3.6"/>',
+    'people': '<circle T_ cx="9" cy="8.6" r="3.2"/><path T_ d="M3.4 19.6a5.6 5.6 0 0 1 11.2 0z"/>'
+              '<path d="M15.2 5.6a3.2 3.2 0 0 1 0 6.1M17.4 13.9a5.6 5.6 0 0 1 3.2 5.7"/>',
+    'nametag': '<rect T_ x="2.8" y="6" width="18.4" height="12" rx="2.6"/><circle S_ cx="7.6" cy="11.2" r="1.7"/>'
+               '<path d="M5.4 15.2a2.4 2.4 0 0 1 4.4 0M12.4 10.2h5.6M12.4 13.8h3.8"/>',
+    'pinmsg': '<path T_ d="M4 5.6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3.6v-3.6H6a2 2 0 0 1-2-2z"/>'
+              '<path d="M8 8.4h8M8 11.6h5"/>',
+    'share': '<circle T_ cx="17.2" cy="5.8" r="2.6"/><circle T_ cx="6.8" cy="12" r="2.6"/><circle T_ cx="17.2" cy="18.2" r="2.6"/>'
+             '<path d="M9.1 10.7l5.8-3.5M9.1 13.3l5.8 3.5"/>',
+    'star': '<path T_ d="M12 3.4l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.8l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/>',
+    'ticker': '<rect T_ x="2.8" y="7" width="18.4" height="10" rx="2.6"/><path d="M6 12h6.5"/>'
+              '<path S_ d="M14.6 9.6v4.8l3.6-2.4z"/>',
+    'counter': '<rect T_ x="3.5" y="4.5" width="17" height="15" rx="2.6"/><path d="M9.6 7.8l-1.2 8.4M15.6 7.8l-1.2 8.4M6.6 10.4h11M6 13.6h11"/>',
+    'bars': '<rect T_ x="3.6" y="11" width="3.4" height="9" rx="1.2"/><rect T_ x="8.6" y="5" width="3.4" height="15" rx="1.2"/>'
+            '<rect T_ x="13.6" y="8.5" width="3.4" height="11.5" rx="1.2"/><rect T_ x="18.6" y="13" width="2.4" height="7" rx="1"/>',
+    'gradient': '<rect T_ x="3" y="3" width="18" height="18" rx="2.6"/><path S_ d="M21 9.5V18.4a2.6 2.6 0 0 1-2.6 2.6H9.5z"/>'
+                '<path d="M15 3.5L3.5 15M21 9.5L9.5 21"/>',
+    'avatar': '<circle T_ cx="12" cy="12" r="8.6"/><circle S_ cx="9.2" cy="10.6" r="1.2"/><circle S_ cx="14.8" cy="10.6" r="1.2"/>'
+              '<path d="M8.6 14.4a4 4 0 0 0 6.8 0"/>',
+    'replay': '<path d="M5 12a7 7 0 1 0 2.1-5"/><path d="M6.6 3.6v3.8h3.8"/><path S_ d="M10.6 9.4v5.2l4.2-2.6z"/>',
+    'clipplay': '<path T_ d="M4 9.5h16v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>'
+                '<path d="M4 9.5l.6-3.2a1.6 1.6 0 0 1 1.9-1.3l12.6 2.4M9 5.6l-1 3.9M14 6.6l-1 2.9"/>'
+                '<path S_ d="M10.4 12.4v5.2l4.2-2.6z"/>',
+    'snap': '<path d="M4 8.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3'
+            'M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3"/><circle T_ cx="12" cy="12" r="3.8"/>',
+    'plugleaf': '<path T_ d="M19.5 4.5C10 4.5 4.5 9 4.5 15.6c0 1.3.3 2.6.8 3.9 7.8.1 14.2-4.6 14.2-15z"/><path d="M5.3 19.5L13 11.8"/>',
+}
+LEAF_PATHS.update(PLUGIN_PATHS)
 PATHS.update(LEAF_PATHS)
 
 # Each icon's own tile colour.
@@ -131,7 +180,12 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "pause": "amber", "play": "green",
         "type": "blue", "picture": "blue", "window": "blue", "gamepad": "violet", "phone": "teal",
         "phonescreen": "green", "capturecard": "violet", "slides": "blue", "globe": "teal", "appsound": "orange",
-        "note": "orange", "film": "orange", "layers": "amber"}
+        "note": "orange", "film": "orange", "layers": "amber",
+        "cup": "amber", "adbreak": "rose", "hourglass": "yellow", "stopwatch": "teal", "calendar": "violet",
+        "album": "magenta", "disc": "cocoa", "skull": "slate", "target": "green", "drop": "blue", "captions": "teal",
+        "people": "rose", "nametag": "yellow", "pinmsg": "orange", "share": "violet", "star": "amber",
+        "ticker": "blue", "counter": "lime", "bars": "orange", "gradient": "magenta", "avatar": "teal",
+        "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",

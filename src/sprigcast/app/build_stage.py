@@ -314,7 +314,39 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "slideshow": ("slides", "blue"), "browser": ("globe", "teal"), "app_audio": ("appsound", "orange"),
     "sound_file": ("note", "orange"), "media": ("film", "orange"),
     "nested": ("layers", "amber"),  # a sprig: stacked layers (user 2026-12-04: not the sprig icon)
+    # (user 2026-12-05 "each plugins need better icons") the store plugins, each its own picture
+    "break_guard": ("cup", "amber"), "ad_break": ("adbreak", "rose"), "countdown": ("hourglass", "yellow"),
+    "countdown_timer": ("hourglass", "yellow"), "stream_timer": ("stopwatch", "teal"), "local_time": ("clock", "blue"),
+    "next_stream": ("calendar", "violet"), "cover_art": ("album", "magenta"), "now_playing": ("disc", "cocoa"),
+    "playing_now": ("gamepad", "lime"), "death_count": ("skull", "slate"), "goal_tracker": ("target", "green"),
+    "hydration": ("drop", "blue"), "live_captions": ("captions", "teal"), "live_count": ("people", "rose"),
+    "name_tag": ("nametag", "yellow"), "pinned": ("pinmsg", "orange"), "socials": ("share", "violet"),
+    "sponsors": ("star", "amber"), "ticker": ("ticker", "blue"), "word_count": ("counter", "lime"),
+    "audio_visualizer": ("bars", "orange"), "gradient": ("gradient", "magenta"), "pngtuber": ("avatar", "teal"),
+    "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
+    "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),
 }
+PLUGIN_TILE = ("plugleaf", "green")  # a plugin that names no icon of its own
+
+
+def kind_tile(kind: str) -> tuple | None:
+    """A kind's tile (pack icon, colour): ours, else a plugin's own `icon = ("name", "colour")` from the pack, else
+    the plugin leaf. Built-in kinds without one keep their drawn chip."""
+    tile = KIND_TILES.get(kind)
+    if tile is not None:
+        return tile
+    from sprigcast.core.source import source_class
+
+    try:
+        cls = source_class(kind)
+    except Exception:  # noqa: BLE001
+        cls = None
+    if cls is None or str(getattr(cls, "__module__", "")).startswith("sprigcast.sources"):
+        return None
+    own = getattr(cls, "icon", None)
+    if isinstance(own, (tuple, list)) and len(own) == 2 and own[0] in icon_pack.PATHS and own[1] in icon_pack.TILE:
+        return str(own[0]), str(own[1])
+    return PLUGIN_TILE
 
 
 def _mix(top: str | QColor, under: str, amount: float) -> QColor:
@@ -361,7 +393,7 @@ def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     tint = QColor(str(colour or "#888888")[:7]) if kind == "color" else QColor(KIND_TINTS.get(kind, "#9fb3a9"))
     under = theme.pick_gray() if selected else theme.PANEL
-    tile = KIND_TILES.get(kind)
+    tile = kind_tile(kind)
     if tile is not None:  # (V1) the icon pack's coloured tile, the same in Dark and Light
         pack, shade = tile
         if pack is not None:

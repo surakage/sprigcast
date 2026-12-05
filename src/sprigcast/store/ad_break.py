@@ -267,3 +267,12 @@ def _get(api, data):
 
 register_action("adbreak.get", "When the next Twitch ad break comes and how long one playing has left (seconds).",
                 {}, _get)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """Ads coming in 0:45: its Preview and its look in Build until an ad break is near."""
+    return paint_fitted(card_words(settings, "before", 45.0, 60.0), settings, False)
+
+
+AdBreakSource.sample = classmethod(_sample)

@@ -286,3 +286,13 @@ register_action("livecount.set", "Add a platform SprigCast doesn't read itself t
                 {"platform": "the platform's name, e.g. Facebook", "viewers": "how many watch there now"}, _set)
 register_action("livecount.get", "The Live count: the total, each platform's number, and whether you're live.",
                 {}, _get)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """A count while live (128 watching): its Preview and its look in Build while off air."""
+    big, small = words(settings, {"waiting": False, "total": 128, "each": [("Twitch", 96), ("YouTube", 32)]})
+    return paint_fitted(big, small, settings, True)
+
+
+LiveCountSource.sample = classmethod(_sample)

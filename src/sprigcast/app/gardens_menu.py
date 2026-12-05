@@ -290,6 +290,9 @@ class GardenControl:
         w.scenes_path = self.shelf.garden_file(entry)
         w.selected_folder_id = None
         w.live_panel.thumbs.clear()
+        from sprigcast.app.main_window import name_plugin_leaves
+
+        name_plugin_leaves(incoming)  # (user 2026-12-05) plugin leaves named after their words take the plugin's name
         text = incoming.to_text()  # written out once: read back, saved and kept for undo from this one text
         w._restore_state(text, saved=False)  # hands it to the renderer, redraws
         w.collection.save(w.scenes_path, text)

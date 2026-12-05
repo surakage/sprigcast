@@ -236,14 +236,66 @@ BUILT_IN_KINDS = {"display_capture", "window_capture", "camera", "color", "image
                   "app_audio", "scene", "browser", "chat", "media"}
 
 
-def _name_from(settings: dict, fallback: str) -> str:
-    """A text source is named after its first line (or the file it reads), so the sources list is readable."""
+def _name_from(settings: dict, fallback: str, kind: str = "text") -> str:
+    """A text source is named after its first line (or the file it reads), so the sources list is readable. Only a
+    Text leaf: a plugin with words of its own keeps its name (user 2026-12-05: a Break & End Guard was "Back in")."""
+    if kind != "text":
+        return fallback
     if "text" in settings and settings.get("read_file", True) and str(settings.get("file", "") or "").strip():
         return Path(str(settings["file"]).strip()).stem or fallback
     first = str(settings.get("text", "")).strip().splitlines()
     if not first:
         return fallback
     return first[0] if len(first[0]) <= 30 else first[0][:29] + "…"
+
+
+def plugin_leaf_name(kind: str, fallback: str = "") -> str:
+    """A new plugin leaf's name: its plugin's own, in Title Case ("Break & End Guard", "Ad Break Countdown")."""
+    from sprigcast.core.lang import title_case
+
+    try:
+        label = str(getattr(source_class(kind), "label", "") or "")
+    except Exception:  # noqa: BLE001 - a kind whose plugin isn't installed now
+        label = ""
+    return title_case(label or fallback or kind.replace("_", " ").capitalize())
+
+
+def sample_image(kind: str, settings: dict):
+    """A plugin's sample (Source.sample) as a QImage, or None when it has none or painting it failed."""
+    try:
+        cls = source_class(kind)
+        frame = cls.sample(dict(getattr(cls, "defaults", {}) or {}) | dict(settings)) if cls is not None else None
+    except Exception:  # noqa: BLE001 - a sample never gets in the way
+        log.exception("sample of %s could not be painted", kind)
+        return None
+    from PySide6.QtGui import QImage
+
+    if isinstance(frame, QImage):
+        return None if frame.isNull() else frame
+    if frame is None or getattr(frame, "ndim", 0) != 3 or not frame.shape[0] or not frame.shape[1]:
+        return None
+
+    h, w = frame.shape[:2]
+    order = getattr(cls, "channel_order", "RGBA")
+    fmt = QImage.Format.Format_ARGB32_Premultiplied if order == "BGRA" else QImage.Format.Format_RGBA8888_Premultiplied
+    return QImage(frame.tobytes(), w, h, w * 4, fmt).copy()
+
+
+def name_plugin_leaves(collection) -> int:
+    """Plugin leaves an older SprigCast named after their words (a Break & End Guard called "Back in", a Hydration
+    "Time for a sip") take their plugin's name. A name the streamer typed is kept. Returns how many changed."""
+    changed = 0
+    for source in collection.sources:
+        if source.kind == "text" or "text" not in source.settings:
+            continue
+        words = _name_from(source.settings, "", "text")
+        cls = source_class(source.kind)
+        if words and source.name == words and getattr(cls, "label", ""):  # (a plugin not installed now: left alone)
+            name = plugin_leaf_name(source.kind)
+            if name and name != source.name:
+                source.name = name
+                changed += 1
+    return changed
 
 
 def _toolbar(*entries) -> QWidget:
@@ -521,6 +573,7 @@ class MainWindow(QMainWindow):
     def __init__(self, collection: SceneCollection, scenes_path: Path, plugins_dir: Path | None = None,
                  shelf=None):
         super().__init__()
+        name_plugin_leaves(collection)  # (user 2026-12-05) "Back in" -> "Break & End Guard"
         self.collection = collection
         self.scenes_path = scenes_path
         from sprigcast.app.gardens_menu import GardenControl
@@ -4398,8 +4451,10 @@ class MainWindow(QMainWindow):
                     self._changed()  # its places moved so the card stays put
                 elif touched:
                     self._settings_changed(touched)  # only the width it's laid out for: the light way
+                samples = self._idle_samples()
                 for preview in [*self.previews.values(), self.part_preview]:
                     preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
+                    preview.samples = samples
                 self._refresh_source_labels()
                 selected = self._item()
                 shown = getattr(self, "_problem_for", None)  # (source, status) the Properties card last showed
@@ -4435,6 +4490,39 @@ class MainWindow(QMainWindow):
     def _send_whole(self) -> None:
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
         self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot())))
+
+    def _idle_samples(self) -> dict[str, tuple]:
+        """Plugins showing nothing right now: (sample picture or None, name) each, for Build's canvas. A sample is
+        painted once per settings and kept; nothing is painted for a leaf that shows something."""
+        idle = {sid for sid, status in self.source_statuses.items() if status == "idle"}
+        kept = getattr(self, "_samples_kept", None)
+        if kept is None:
+            kept = self._samples_kept = {}
+        out: dict[str, tuple] = {}
+        if not idle:
+            kept.clear()
+            return out
+        for source in self.collection.sources:
+            if source.id not in idle:
+                continue
+            key = (source.kind, repr(sorted(source.settings.items(), key=lambda kv: kv[0])))
+            got = kept.get(source.id)
+            if got is None or got[0] != key:
+                got = (key, sample_image(source.kind, source.settings))
+                kept[source.id] = got
+            out[source.id] = (got[1], source.name)
+        for gone in set(kept) - idle:
+            kept.pop(gone, None)
+        return out
+
+    def _form_grab(self, cls, kind: str):
+        """A plugin form's Preview pictures: its own sample (nothing started), a draft in the engine for the plugins
+        that are safe to run twice, or None for no Preview card (app/source_preview.py)."""
+        from sprigcast.app.source_preview import SampleGrab, has_sample, wants_preview
+
+        if has_sample(cls):
+            return SampleGrab(cls)
+        return self._draft_grab(kind) if wants_preview(cls) else None
 
     def _draft_grab(self, kind: str, source_id: str | None = None):
         """The pictures for a leaf pop-up's Preview card (app/source_preview.py), or None without an engine."""
@@ -4992,7 +5080,7 @@ class MainWindow(QMainWindow):
         row.setData(ROLE_KIND, kind)  # a sprig: what it shows (camera, chat...), so it reads at a glance
         row.setData(ROLE_SWATCH, swatch)
         row.setData(ROLE_CHILDREN, [])  # a sprig is one row, its icon and name: what's inside shows when it's open
-        detail = "" if status in ("ok", "") else f"\n{status}"
+        detail = "" if status in ("ok", "", "idle") else f"\n{status}"
         if hidden:
             detail += f"\n{hidden} hidden here"
         if "filters" in tags:
@@ -5225,9 +5313,9 @@ class MainWindow(QMainWindow):
                     "chat": "Chat Box",
                 }.get(config.kind, "Source") + " Settings"
             ))
-            from sprigcast.app.build_stage import KIND_TILES
+            from sprigcast.app.build_stage import kind_tile
 
-            pack, shade = KIND_TILES.get(config.kind, (None, "slate"))
+            pack, shade = kind_tile(config.kind) or (None, "slate")
             self.prop_extra.setIcon(icons.tile_icon(pack or "gear", shade, 22))
             self.prop_extra.setIconSize(QSize(22, 22))
             self._show_also(item)
@@ -6777,7 +6865,7 @@ class MainWindow(QMainWindow):
         if fills and {"width", "height"} <= set(defaults):
             canvas = self.collection.canvas(self._scene().canvas)
             defaults.update(width=canvas.width, height=canvas.height)
-        form_grab = self._draft_grab(kind) if getattr(cls, "preview", False) else None  # its live Preview card
+        form_grab = self._form_grab(cls, kind)  # its live Preview card
         if kind == "browser":
             from sprigcast.app.web_page_dialog import WebPageDialog
 
@@ -6800,7 +6888,8 @@ class MainWindow(QMainWindow):
                 form_grab.stop()
         settings = dialog.values()
         scene = self._scene()
-        config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name),
+        name = name if kind in ("text", "browser") else plugin_leaf_name(kind, name)
+        config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name, kind),
                               settings=settings)
         place_new = getattr(cls, "place_new", None)  # a plugin that sets itself up (the clip player and its frame)
         if callable(place_new):
@@ -7829,8 +7918,7 @@ class MainWindow(QMainWindow):
 
                 dialog = GradientDialog(config.name, config.settings, self)
             else:
-                if getattr(cls, "preview", False):
-                    leaf_grab = self._draft_grab(config.kind)  # its live Preview card: a draft beside the leaf
+                leaf_grab = self._form_grab(cls, config.kind)  # its live Preview card: a sample, or a draft beside it
                 more = {"grab": leaf_grab} if leaf_grab is not None else {}
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
                                         collection=self.collection, **more)
@@ -7840,10 +7928,10 @@ class MainWindow(QMainWindow):
             finally:
                 if leaf_grab is not None:
                     leaf_grab.stop()
-            old_auto = _name_from(config.settings, config.name)
+            old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
             if config.name == old_auto:  # the name followed the text, so keep it following
-                config.name = _name_from(config.settings, config.name)
+                config.name = _name_from(config.settings, config.name, config.kind)
         if blank and config.settings != before:
             self._name_after_pick(config, blank)
         self._changed()
