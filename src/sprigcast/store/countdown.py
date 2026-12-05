@@ -58,7 +58,7 @@ KIND = "countdown"
 OLD_KIND = "countdown_timer"
 KINDS = (KIND, OLD_KIND)
 H = cards.H
-W = 294  # how wide the card starts (its box follows the length: card_width)
+W = 285  # how wide the card starts (its box follows the length: card_width)
 MOST_MINUTES = 24 * 60
 MOST_SECONDS = MOST_MINUTES * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
@@ -280,7 +280,7 @@ except Exception:  # pragma: no cover - no Qt: it still draws, it just can't res
 @register(KIND)
 class CountdownSource(Source):
     label = "Countdown"
-    defaults = {"seconds": 300.0, "label": "Starting in", "done_text": "Starting now",
+    defaults = {"seconds": 300.0, "label": "", "done_text": "Starting now",
                 "restart_on_show": True, "vine": True, "hide_when_stopped": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "custom_look": ""}
