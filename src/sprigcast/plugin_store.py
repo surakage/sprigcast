@@ -39,6 +39,7 @@ class StorePlugin:
     adds: str
     file: Path
     new: str = ""  # what changed in this version, said when it updates
+    works_with: str = ""  # what it works with or needs ("Twitch clips", "Any Leaf or sprig"), shown on its card
 
 
 # Store plugins brought up to date at this start (refresh_installed), for the "updated" note once the window is up.
@@ -111,8 +112,32 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
             continue  # made for other systems: not offered here (user 2026-11-29)
         out.append(StorePlugin(id=str(head["id"]), name=str(head.get("name", head["id"])),
                                version=int(head.get("version", 1)), about=str(head.get("about", "")),
-                               adds=str(head.get("adds", "")), file=path, new=str(head.get("new", ""))))
+                               adds=str(head.get("adds", "")), file=path, new=str(head.get("new", "")),
+                               works_with=works_with(head)))
     return sorted(out, key=lambda p: p.name.lower())
+
+
+def works_with(head: dict) -> str:
+    """What a plugin works with, as its card says it: its own line, and "Windows only" (or Mac, Linux) when it's
+    made for some systems only."""
+    line = str(head.get("works_with", "") or "").strip()
+    systems = head.get("systems") or []
+    names = {"win32": "Windows", "darwin": "Mac", "linux": "Linux"}
+    only = " and ".join(names.get(str(s), str(s)) for s in systems) + " only" if systems else ""
+    if only and only.lower() not in line.lower():
+        line = f"{line} ({only})" if line else only
+    return line
+
+
+def kind_works_with(kind: str) -> str:
+    """What a plugin's source or effect kind works with (its plugin's works_with line), or ""."""
+    import sys
+
+    from sprigcast.core.source import source_class
+
+    cls = source_class(kind)
+    head = getattr(sys.modules.get(getattr(cls, "__module__", "") or ""), "PLUGIN", None)
+    return works_with(head) if isinstance(head, dict) else ""
 
 
 def installed_path(plugins_dir: Path, plugin_id: str) -> Path:

@@ -48,6 +48,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 PLUGIN = {"id": "countdown", "name": "Countdown", "version": 5, "adds": "Source",
+          "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
           "new": "One Time in hours, minutes and seconds (5 minutes is 00:05:00); Until is gone."}
 

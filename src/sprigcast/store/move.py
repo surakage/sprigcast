@@ -37,6 +37,7 @@ from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, out
                                     place_targets, register_hotkeys, register_level_watcher, target_by_id)
 
 PLUGIN = {"id": "move", "name": "Move", "version": 3, "adds": "Effect",
+          "works_with": "Any Leaf or sprig",
           "about": "Slide, grow or turn something in a bloom, slide a setting, bounce to your voice or turn a "
                    "webcam, when you press a key, a Stream Deck button, an app asks or something happens.",
           "new": "One key for there and back (Move there or back), and Also flip it sideways: a facecam box that "

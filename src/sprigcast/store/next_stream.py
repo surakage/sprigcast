@@ -26,6 +26,7 @@ from sprigcast.core.source import Source, register
 log = logging.getLogger(__name__)
 
 PLUGIN = {"id": "next_stream", "name": "Next stream", "version": 1, "adds": "Source",
+          "works_with": "Works on its own",
           "about": "When you're on next (\"Friday 7 PM\", in 2 days), for your Starting and Ending blooms.",
           "new": "New: your next stream's day and time."}
 

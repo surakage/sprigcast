@@ -21,6 +21,7 @@ from sprigcast.core.source import Source, register
 from sprigcast.sources.color import MOST_PIXELS, parse_color
 
 PLUGIN = {"id": "gradient", "name": "Gradient", "version": 1, "adds": "Source",
+          "works_with": "Works on its own",
           "about": "A background that fades between two or three colors, straight at any angle or round."}
 
 KIND = "gradient"

@@ -45,7 +45,8 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "now_playing", "name": "Now playing", "version": 8, "adds": "Source", "systems": ["win32"],
+PLUGIN = {"id": "now_playing", "name": "Now playing", "version": 8, "adds": "Source",
+          "works_with": "Spotify, YouTube Music or a browser (Windows only)", "systems": ["win32"],
           "about": "The song you're playing in Spotify, YouTube Music or a browser, with its cover, a time bar and "
                    "sound bars. No keys needed.",
           "new": "Sound bars move with quiet music too, and Cover glow's dots move at all."}

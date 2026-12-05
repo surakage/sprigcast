@@ -708,3 +708,46 @@ def test_new_source_ids_say_what_they_are_and_both_spellings_find_a_source():
     assert _ok(api, "source.get", source="camera-3")["name"] == "Elgato"
     obs = ControlApi(host)
     assert _obs_ok(obs, "GetInputSettings", {"inputUuid": "camera-4"})["inputKind"]
+
+
+def test_a_second_copy_leaves_the_first_ones_connection_files_alone(tmp_path, monkeypatch, caplog):
+    """PC, 2026-12-03: a second copy moved to 4456 and overwrote connection.json and api.json; StreamBridge
+    followed it for 20 minutes."""
+    import json
+    import os
+
+    from test_control_api import _api as _plain_api
+    from test_control_api import _qt
+
+    from sprigcast.app import control_server
+    from sprigcast.app.control_server import ControlServer
+
+    _qt()
+    api, _ = _plain_api()
+    first = {"app": "SprigCast", "port": 4455, "path": "/sprigcast", "pid": 424242}
+    conn = tmp_path / "SprigCast" / "connection.json"
+    info = tmp_path / "SprigCast" / "api.json"
+    conn.parent.mkdir(parents=True)
+    conn.write_text(json.dumps(first), encoding="utf-8")
+    info.write_text('{"port": 4455}', encoding="utf-8")
+    server = ControlServer(api)
+    server.connection_path, server.info_path = conn, info
+    monkeypatch.setattr(control_server, "_is_sprigcast", lambda pid: pid == 424242)
+    with caplog.at_level("WARNING", logger="sprigcast.app.control_server"):
+        assert server.start(0)
+        try:
+            assert json.loads(conn.read_text(encoding="utf-8")) == first
+            assert info.read_text(encoding="utf-8") == '{"port": 4455}'
+        finally:
+            server.stop()
+    assert conn.exists() and info.exists()  # still the first copy's
+    assert sum("another SprigCast (pid 424242)" in r.getMessage() for r in caplog.records) == 1
+    # The first copy gone (or the pid now another app's): the files are this copy's to write
+    monkeypatch.setattr(control_server, "_is_sprigcast", lambda pid: False)
+    assert server.start(0)
+    try:
+        assert json.loads(conn.read_text(encoding="utf-8"))["pid"] == os.getpid()
+        assert json.loads(info.read_text(encoding="utf-8"))["port"] == server.port
+    finally:
+        server.stop()
+    assert not conn.exists() and not info.exists()

@@ -59,6 +59,7 @@ PAGE_STYLE = (
     f"#storeName {{ {pop_look.NAME} }}"
     f"#storeTag {{ {pop_look.TAG} }}"
     f"#storeNote {{ color: {theme.ACCENT}; font-size: {pop_look.NOTE_PX}px; font-weight: 700; }}"
+    f"#storeWorks {{ color: {theme.TEXT}; font-size: {pop_look.NOTE_PX}px; font-weight: 700; }}"
     f'#storeNote[tone="bad"] {{ color: {theme.BAD}; }}'
     + theme.button_style(17, "8px 20px", selector="QPushButton#storePill",
                          extra=f"font-size: {pop_look.BODY_PX}px; font-weight: 800; min-height: 20px;")
@@ -121,6 +122,12 @@ class StoreRow(QFrame):
         text.addLayout(top)
         self.hint = _hint(tr(plugin.about))
         text.addWidget(self.hint)
+        self.works = None
+        if plugin.works_with:  # what it works with or needs, before it's added (user 2026-12-04)
+            self.works = QLabel(tr("Works with: {what}", what=tr(plugin.works_with)))
+            self.works.setObjectName("storeWorks")
+            self.works.setWordWrap(True)
+            text.addWidget(self.works)
         self.note = QLabel()
         self.note.setObjectName("storeNote")
         self.note.hide()

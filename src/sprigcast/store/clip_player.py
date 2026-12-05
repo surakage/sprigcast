@@ -8,13 +8,19 @@ the next. Shuffled, no repeats until every clip has played. Its sound goes to th
 Add Clip title too (+ → Plugins → Clip title) for the card that names each clip and who clipped it, for a few
 seconds as it starts (Show for).
 
+The clip plays in a sprig of its own with its frame on top: a border around the clip (Border, Border color, Border
+width) joined in one shape with the box art of the game the clip is from (Cover art: which corner, or Off; Cover
+size). Move or resize the sprig and the clip, its border and its cover go together. The border and cover show
+while a clip plays and go between clips.
+
 Where the clips come from: the newest Clips (20) on your Twitch channel, Shortest to Longest seconds (5 to 60),
 read with the Twitch sign-in SprigCast already has. Twitch hands over a clip's video only to the channel's owner
 and with its channel:manage:clips permission: if you connected Twitch before SprigCast asked for it, connect
 Twitch once more in Settings → Stream (its status says so). Each clip is fetched on a worker just before it plays
 and kept a while in SprigCast's clip folder (the newest 30, none older than a day), so nothing waits on the web.
 
-Apps: {"do": "clips.next"} skips to the next clip, {"do": "clips.get"} says what's playing ({"title", "by"}).
+Apps: {"do": "clips.next"} skips to the next clip, {"do": "clips.get"} says what's playing ({"title", "by",
+"game"}).
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -41,12 +47,25 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 1, "adds": "Source",
-          "about": "Your own Twitch clips, played one after another by SprigCast, with a title card.",
-          "new": "New: plays your Twitch clips itself, no browser window."}
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 2, "adds": "Source",
+          "works_with": "Twitch clips (your own channel)",
+          "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
+                   "game's cover art, with a title card.",
+          "new": "New: a border around each clip joined with the game's cover art, in the corner you pick."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
+FRAME_KIND = "clip_frame"
+VIDEO_W, VIDEO_H = 960, 540  # the clip's box inside the frame, in the frame's own units
+MARGIN = 120  # room around it for the cover to stand out past the clip's edge
+FRAME_W, FRAME_H = VIDEO_W + 2 * MARGIN, VIDEO_H + 2 * MARGIN
+CLIP_SHARE = 0.62  # a new clip player: the clip this share of the canvas wide
+COVER_PX = (285, 380)  # the box art asked of Twitch (3:4): sharp at 1080p and 1440p
+CORNERS = (("bottom_right", "Bottom right"), ("bottom_left", "Bottom left"), ("top_right", "Top right"),
+           ("top_left", "Top left"), ("off", "Off"))
+FRAME = {"border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
+         "cover_size": 45}  # the clip player's frame settings, for its frame Leaf (swapped whole)
+KEEP_COVERS = 60
 H = cards.H
 W = 640
 LIST_EVERY_S = 15 * 60.0
@@ -89,10 +108,11 @@ def allowed(url: str) -> bool:
 class Pool:
     def __init__(self):
         self.lock = threading.Lock()
-        self.clips: list[dict] = []  # {"id", "title", "by", "seconds"}
+        self.clips: list[dict] = []  # {"id", "title", "by", "seconds", "game"}
         self.bag: list[str] = []
         self.listed_at = -1e9
-        self.ready: dict | None = None  # {"path", "title", "by"}
+        self.ready: dict | None = None  # {"path", "title", "by", "seconds", "game", "cover"}
+        self.games: dict[str, tuple[str, str]] = {}  # game id -> (name, cover file or "")
         self.busy = False
         self.problem = ""
         self.wish: tuple = (20, 5.0, 60.0)
@@ -137,8 +157,10 @@ class Pool:
             if clip is None:
                 raise LookupError("No clips on your Twitch channel fit Shortest and Longest yet.")
             path = self._fetch(twitch_auth, clip)
+            game, cover = self._game(twitch_auth, clip.get("game", ""))
             with self.lock:
-                self.ready, self.problem = {"path": str(path), "title": clip["title"], "by": clip["by"]}, ""
+                self.ready, self.problem = {"path": str(path), "title": clip["title"], "by": clip["by"],
+                                            "seconds": clip["seconds"], "game": game, "cover": cover}, ""
         except Exception as exc:  # noqa: BLE001 (signed out, offline, no clips: tried again later)
             log.info("clip player: couldn't get a clip ready: %s", type(exc).__name__)
             with self.lock:
@@ -162,7 +184,7 @@ class Pool:
             if row.get("id") and shortest <= seconds <= longest:
                 clips.append({"id": str(row["id"]), "title": str(row.get("title") or "").strip(),
                               "by": str(row.get("creator_name") or "").strip(), "seconds": seconds,
-                              "at": str(row.get("created_at") or "")})
+                              "at": str(row.get("created_at") or ""), "game": str(row.get("game_id") or "")})
         clips.sort(key=lambda c: c["at"], reverse=True)
         with self.lock:
             self.clips, self.listed_at = clips[:count], time.monotonic()
@@ -195,6 +217,56 @@ class Pool:
         return path
 
 
+    def _game(self, twitch_auth, game_id: str) -> tuple[str, str]:
+        """The clip's game: its name and its box art kept in the covers folder (once per game), or ("", "").
+        Never stops the clip: without art it plays without a cover."""
+        if not game_id or not game_id.isdigit():
+            return "", ""
+        known = self.games.get(game_id)
+        if known is not None and (not known[1] or Path(known[1]).exists()):
+            return known
+        name, cover = "", ""
+        try:
+            data = twitch_auth.helix_get(lambda uid: f"/games?id={game_id}")
+            rows = data.get("data") or []
+            row = rows[0] if rows else {}
+            name = str(row.get("name") or "").strip()
+            url = str(row.get("box_art_url") or "").replace("{width}", str(COVER_PX[0])) \
+                .replace("{height}", str(COVER_PX[1]))
+            if allowed(url):
+                folder = cache_dir() / "Covers"
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / f"{game_id}.jpg"
+                if not (path.exists() and path.stat().st_size > 0):
+                    with urllib.request.urlopen(urllib.request.Request(url), timeout=TIMEOUT) as response:
+                        body = response.read(MOST_BYTES // 20 + 1)
+                    if 0 < len(body) <= MOST_BYTES // 20:
+                        part = path.with_suffix(".part")
+                        part.write_bytes(body)
+                        part.replace(path)
+                        tidy_covers(folder)
+                if path.exists():
+                    path.touch()
+                    cover = str(path)
+        except Exception as exc:  # noqa: BLE001 (no art: the clip still plays)
+            log.info("clip player: no cover art for game %s: %s", game_id, type(exc).__name__)
+        self.games[game_id] = (name, cover)
+        return name, cover
+
+
+def tidy_covers(folder: Path) -> None:
+    """Keep the KEEP_COVERS covers used most recently."""
+    try:
+        files = sorted(folder.glob("*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return
+    for f in files[KEEP_COVERS:]:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
 def tidy(folder: Path, now: float | None = None) -> None:
     """Keep the newest KEEP_FILES clips, none older than KEEP_S."""
     now = time.time() if now is None else now
@@ -217,7 +289,8 @@ def tidy(folder: Path, now: float | None = None) -> None:
 
 
 POOL = Pool()
-NOW: dict[str, Any] = {"title": "", "by": "", "since": -1e9}  # the clip playing (swapped whole)
+NOW: dict[str, Any] = {"title": "", "by": "", "since": -1e9, "seconds": 0.0, "game": "", "cover": ""}
+# (the clip playing, swapped whole)
 
 
 # The player: a video file whose file changes clip by clip ---------------------------------------------
@@ -227,10 +300,16 @@ NOW: dict[str, Any] = {"title": "", "by": "", "since": -1e9}  # the clip playing
 class ClipPlayerSource(MediaSource):
     label = "Random clip player"
     defaults = {**MediaSource.defaults, "path": "", "loop": False, "restart_on_show": False, "clear_on_end": True,
-                "count": 20, "shortest": 5, "longest": 60, "gap": 5, "only_live": True}
+                "count": 20, "shortest": 5, "longest": 60, "gap": 5, "only_live": True,
+                "border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
+                "cover_size": 45}
+    choices = {"cover_at": CORNERS}
+    ranges = {"border_width": (0, 30, 1, ""), "cover_size": (20, 80, 1, "%")}
+    place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, {**settings, "path": "", "loop": False, "clear_on_end": True})
+        globals()["FRAME"] = frame_settings(settings)
         self._clip_path = ""
         self._ended_at: float | None = None
         self._skip = False
@@ -238,6 +317,7 @@ class ClipPlayerSource(MediaSource):
     def update(self, settings: dict[str, Any]) -> None:
         # The garden keeps no file: the clip playing stays when its other settings change.
         super().update({**settings, "path": self._clip_path, "loop": False, "clear_on_end": True})
+        globals()["FRAME"] = frame_settings(settings)
 
     def skip(self) -> None:
         self._skip = True
@@ -258,7 +338,9 @@ class ClipPlayerSource(MediaSource):
                     if ready is not None:
                         self._skip, self._ended_at = False, None
                         self._clip_path = ready["path"]
-                        globals()["NOW"] = {"title": ready["title"], "by": ready["by"], "since": now}
+                        globals()["NOW"] = {"title": ready["title"], "by": ready["by"], "since": now,
+                                            "seconds": float(ready.get("seconds") or 0),
+                                            "game": ready.get("game", ""), "cover": ready.get("cover", "")}
                         super().update({**self.settings, "path": self._clip_path})
         self.status = POOL.problem or ("ok" if live else "waits until you're live")
         return super().video_frame()
@@ -329,6 +411,148 @@ class ClipTitleSource(Source):
         return frame
 
 
+# The frame: the clip's border joined with the game's cover art ------------------------------------------
+
+
+def frame_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    at = str(settings.get("cover_at") or "bottom_right")
+    return {"border": bool(settings.get("border", True)), "border_color": str(settings.get("border_color") or "#a970ff"),
+            "border_width": _number(settings, "border_width", 6, 0, 30),
+            "cover_at": at if at in dict(CORNERS) else "bottom_right",
+            "cover_size": _number(settings, "cover_size", 45, 20, 80)}
+
+
+def cover_rect(at: str, size: float, edge: float) -> tuple[float, float, float, float] | None:
+    """(x, y, w, h) of the cover in the frame's units: size % of the clip's height tall, 3:4, standing out past
+    the clip's corner `at` (as far as the margin lets it), or None (Off)."""
+    if at == "off":
+        return None
+    h = VIDEO_H * size / 100
+    w = h * 3 / 4
+    room = MARGIN - edge / 2 - 2
+    out_x, out_y = min(room, w * 0.35), min(room, h * 0.25)
+    x = MARGIN + VIDEO_W + out_x - w if "right" in at else MARGIN - out_x
+    y = MARGIN + VIDEO_H + out_y - h if "bottom" in at else MARGIN - out_y
+    return x, y, w, h
+
+
+def paint_frame(look: dict[str, Any], cover: str, detail: float = 1.0):
+    """The border around the clip, joined in one outline with the cover in its corner, and the cover's art."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainterPath, QPen
+
+    image, p = painted.canvas(FRAME_W, FRAME_H, detail)
+    try:
+        edge = float(look["border_width"]) if look["border"] else 0.0
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(MARGIN, MARGIN, VIDEO_W, VIDEO_H), 12, 12)
+        shape = QPainterPath(clip)
+        box = cover_rect(look["cover_at"], look["cover_size"], edge)
+        art = QImage(cover) if (box and cover) else QImage()
+        art_shape = QPainterPath()
+        if box and not art.isNull():
+            art_shape.addRoundedRect(QRectF(*box), 10, 10)
+            shape = shape.united(art_shape)
+            p.save()
+            p.setClipPath(art_shape)
+            k = max(box[2] / art.width(), box[3] / art.height())  # fill it, cropped, never stretched
+            w, h = art.width() * k, art.height() * k
+            p.drawImage(QRectF(box[0] + (box[2] - w) / 2, box[1] + (box[3] - h) / 2, w, h), art)
+            p.restore()
+        if edge > 0:
+            colour = QColor(look["border_color"])
+            pen = QPen(colour if colour.isValid() else QColor("#a970ff"), edge)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(shape.simplified())  # one outline round the clip and the cover together
+            if not art_shape.isEmpty():
+                p.drawPath(art_shape)  # and the cover's own edge where it lies over the clip
+    finally:
+        p.end()
+    return image
+
+
+def frame_shows(now: dict[str, Any], clock: float) -> bool:
+    """A clip playing now (its length, or a minute when Twitch didn't say)."""
+    return clock - now["since"] < (now.get("seconds") or 60.0)
+
+
+@register(FRAME_KIND)
+class ClipFrameSource(Source):
+    """The clip player's frame (its border and cover), on top of it in its sprig. Its look is the clip player's
+    settings (Border, Cover art ...)."""
+
+    label = "Clip frame"
+    menu_hidden = True  # the clip player adds it; it isn't added by itself
+    defaults: dict[str, Any] = {}
+    sleeps = True
+    keeps_picture = True
+    sharp = True
+    channel_order = painted.Frame.channel_order
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._frame = painted.Frame()
+        self._card = painted.Aside(self._frame)
+        self._hidden = False
+        self.status = "ok"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return FRAME_W, FRAME_H
+
+    def sleep(self) -> None:
+        self._frame.release()
+
+    def video_frame(self) -> np.ndarray | None:
+        now, look = NOW, FRAME
+        if not frame_shows(now, time.monotonic()) or not (look["border"] or (now.get("cover") and
+                                                                              look["cover_at"] != "off")):
+            if self._hidden:
+                return None
+            self._hidden = True
+            self._card.drop()
+            self._frame.release()
+            return painted.clear_frame(FRAME_W, FRAME_H)
+        self._hidden = False
+        key = (now.get("cover", ""), now["since"], tuple(sorted(look.items())), self.detail)
+        return self._card.picture(key, paint_frame, dict(look), now.get("cover", ""), self.detail)
+
+
+def place_clip_player(collection, scene, config) -> None:
+    """A new clip player: a sprig of its own on top of what's being edited, the clip in it with its frame over it,
+    so the clip, its border and its cover move and resize as one."""
+    from sprigcast.core.scene import PART_KIND, Scene, SceneItem, SourceConfig
+
+    frame = SourceConfig(id=collection.new_source_id(FRAME_KIND), kind=FRAME_KIND, name=f"{config.name} frame",
+                         settings={})
+    collection.sources.append(frame)
+
+    def items(canvas_id: str) -> list:
+        canvas = collection.canvas(canvas_id)
+        w = canvas.width * CLIP_SHARE if canvas.width >= canvas.height else canvas.width * 0.86
+        k = w / VIDEO_W
+        h = VIDEO_H * k
+        x, y = (canvas.width - w) / 2, (canvas.height - h) / 2
+        return [SceneItem(source=config.id, x=x, y=y, bounds="fit", bounds_size=(w, h)),
+                SceneItem(source=frame.id, x=x - MARGIN * k, y=y - MARGIN * k, scale=k)]
+
+    blooms = collection.linked_with(scene.id) if scene.kind == "show" else [scene]
+    part = Scene(id=collection.new_id("part"), name=config.name, canvas=scene.canvas, kind="part",
+                 items=items(scene.canvas))
+    collection.scenes.append(part)
+    for bloom in blooms[1:]:
+        if bloom.canvas != scene.canvas:
+            shape = collection.add_shape(part, bloom.canvas, collection.new_id("part"))
+            shape.items = items(bloom.canvas)
+    for bloom in blooms:
+        placement = SourceConfig(id=collection.new_id("part-src"), kind=PART_KIND, name=config.name,
+                                 settings={"scene": part.id})
+        collection.sources.append(placement)
+        bloom.items.append(SceneItem(source=placement.id))  # last is on top
+
+
 # Apps -----------------------------------------------------------------------------------------------------
 
 
@@ -350,9 +574,10 @@ def _get(api, data):
     if not any(s.kind == KIND for s in api.col.sources):
         raise ApiError("not_found", "Add Random clip player first (+ → Plugins → Random clip player).")
     now = NOW
-    return {"title": now["title"] or None, "by": now["by"] or None, "problem": POOL.problem or None}
+    return {"title": now["title"] or None, "by": now["by"] or None, "game": now.get("game") or None,
+            "problem": POOL.problem or None}
 
 
 register_action("clips.next", "Skip to the next clip.", {}, _next)
-register_action("clips.get", "The clip playing: its title and who clipped it.", {}, _get)
+register_action("clips.get", "The clip playing: its title, who clipped it and its game.", {}, _get)
 

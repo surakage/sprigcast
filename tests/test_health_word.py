@@ -89,3 +89,14 @@ def test_a_recordings_first_seconds_are_busy_at_most():
     assert word == "Busy" and "recording" in cause
     word, _ = _feed(judge, [Second(fps=60, target=60, recording=True, record_due=120)] * 2)
     assert word in ("Busy", "Smooth")
+
+
+def test_a_recording_never_misses_more_than_all_of_its_frames():
+    """Frames found missing late, after a freeze, said "missing 123% of its frames" (Ubuntu VM, V1 build 5)."""
+    from sprigcast.app.health_word import Second, _level
+
+    seconds = [Second(fps=30, target=30, recording=True, record_due=30, record_lost=222 if i == 5 else 0)
+               for i in range(6)]
+    level, cause = _level(seconds)
+    assert "nearly all" in cause and "%" not in cause.split("missing")[1].split("of")[0]
+    assert "123" not in cause

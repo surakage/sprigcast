@@ -14,6 +14,7 @@ from __future__ import annotations
 from sprigcast.core.filters import Field, register_filter
 
 PLUGIN = {"id": "tilt", "name": "Tilt", "version": 1, "adds": "Effect",
+          "works_with": "Any Leaf or sprig",
           "about": "Lean, turn and roll a picture in real depth, or keep it turning by itself."}
 
 register_filter("tilt", "Tilt", "video", [

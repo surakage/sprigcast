@@ -43,7 +43,9 @@ export function readInfo(path) {
 
 function freshState() {
 	return {
-		onAir: {}, sounds: {}, volumes: {}, monitors: {}, items: {}, media: {}, filters: {}, sprigs: {},
+		onAir: {}, sounds: {}, volumes: {}, monitors: {}, items: {},
+		moves: {}, // "<bloom or sprig>/<name>" -> "moved" or "home" (Move plugin's move.changed)
+		media: {}, filters: {}, sprigs: {},
 		places: {}, // place id -> "connecting", "live" or "reconnecting" while it's sent to (none: stopped)
 		stream: false, record: false, recordPaused: false, clips: false, camera: false,
 		garden: null, path: null, transition: null, deaths: null, timer: null, countdown: null,
@@ -447,7 +449,8 @@ export class SprigCast extends EventEmitter {
 				st.items[`${holder}/${message.item}|${message.shape}`] = message.visible; // per shape
 				delete st.items[`${holder}/${message.item}|both`]; // "both" keys ask again (shown anywhere)
 			}
-		} else if (event === "sprig.state") st.sprigs[message.sprig] = message.state ?? null;
+		} else if (event === "move.changed") st.moves[`${message.in}/${message.sprig ?? message.source}`] = message.at;
+		else if (event === "sprig.state") st.sprigs[message.sprig] = message.state ?? null;
 		else if (event === "app.closing") this._tries = 0; // look again soon: it's likely a restart
 		this.emit("event", message);
 		this.emit("changed");

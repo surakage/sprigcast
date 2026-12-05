@@ -264,8 +264,31 @@ class MuteSound extends SprigCastAction {
 class ToggleItem extends SprigCastAction {
 	// Shape: both canvases (the default), or only the horizontal or vertical one. The item is a bloom's own,
 	// or a leaf inside one of its sprigs ("Sprig › Leaf").
+	// Press "Go there or come back" plays the item's Move filter (Move plugin): there if it's home, home if it's
+	// there. SprigCast keeps where it is, so the key can't get out of step after a restart. Any flip is the filter's.
 	constructor() { super("item"); }
-	press(s, action) {
+	variant(s) {
+		return s?.mode === "move" ? "move" : this.suffix;
+	}
+	async onKeyDown(ev) {
+		if (ev.payload.settings?.mode !== "move") return super.onKeyDown(ev);
+		try {
+			await this.press(ev.payload.settings, ev.action);
+		} catch (error) {
+			streamDeck.logger.warn(`${this.manifestId}: ${error.message}`);
+			await ev.action.showAlert();
+			const word = error.code === "plugin_missing" || error.code === "unknown_action" ? "Add\nMove"
+				: sprigcast.ready ? "Didn't\nwork" : "Not\nconnected";
+			await flash(ev.action, word);
+		}
+	}
+	async press(s, action) {
+		if (s.mode === "move") {
+			const where = await moveTarget(s);
+			const result = await sprigcast.run("move.toggle", where);
+			if (result?.at) sprigcast.state.moves[moveKey(s)] = result.at;
+			return this.paint(action, s);
+		}
 		const verb = { show: "item.show", hide: "item.hide" }[s.mode] ?? "item.toggle";
 		const shape = itemShape(s);
 		const target = itemTarget(s);
@@ -278,6 +301,9 @@ class ToggleItem extends SprigCastAction {
 		});
 	}
 	async paint(action, s) {
+		if (s.mode === "move") { // lit while it's at the moved spot (unknown until it first plays: home)
+			return action.setState(sprigcast.state.moves[moveKey(s)] === "moved" ? 0 : 1);
+		}
 		const shape = itemShape(s);
 		const target = itemTarget(s);
 		const key = itemKey(target, shape);
@@ -291,6 +317,19 @@ class ToggleItem extends SprigCastAction {
 		const shown = sprigcast.state.items[key];
 		return typeof shown === "boolean" ? action.setState(shown ? 0 : 1) : undefined;
 	}
+}
+
+/** Where a Move key's thing is: "<bloom or sprig>/<name>", as move.changed says it. */
+function moveKey(s) {
+	const target = itemTarget(s);
+	return `${target.sprig ?? target.bloom}/${target.item}`;
+}
+
+/** move.toggle's fields for a key: the source or sprig, only in the key's bloom (or the sprig it sits in). */
+async function moveTarget(s) {
+	const target = itemTarget(s);
+	const isSprig = (await sprigNames()).includes(target.item);
+	return { [isSprig ? "sprig" : "source"]: target.item, in: target.sprig ?? target.bloom };
 }
 
 const SHAPES = new Set(["both", "horizontal", "vertical"]);

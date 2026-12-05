@@ -159,6 +159,7 @@ VARIANTS = {
     "monitor": (("monitor", MINT), ("monitor", DIM)),  # Sound key, Monitor: lit while you hear it
     "ducking": (("ducking", MINT), ("ducking", DIM)),  # Sound key, Ducking: lit while it's on
     "updates": (("updates", MINT), None),  # SprigCast key, Check for updates
+    "move": (("move", MINT), ("move", DIM)),  # Show or hide key, Go there or come back: lit while it's moved
 }
 KEYS.update({"countdown": (("countdown", DIM), ("countdown", MINT)), "app": (("optimize", MINT), None)})
 
@@ -179,7 +180,7 @@ APP = {
     "pngtuber": (("face", "violet"),), "run": (("run", "slate"),), "teleprompter": (("prompter", "orange"),),
     "countdown": (("countdown", None), ("countdown", "amber")), "app": (("health", "green"),),
     "monitor": (("monitor", "blue"), ("monitor", None)), "ducking": (("duck", "green"), ("duck", None)),
-    "updates": (("refresh", "slate"),),
+    "updates": (("refresh", "slate"),), "move": (("move", "teal"), ("move", None)),
 }
 
 
@@ -194,7 +195,7 @@ def pack_lines(name: str) -> str:
 
 # The new keys' glyphs in the older styles come from the V1 icons too.
 GLYPHS.update({"countdown": pack_lines("countdown"), "optimize": pack_lines("health"), "updates": pack_lines("refresh"),
-               "monitor": pack_lines("monitor"), "ducking": pack_lines("duck")})
+               "monitor": pack_lines("monitor"), "ducking": pack_lines("duck"), "move": pack_lines("move")})
 
 # Groups for the Colour style (each kind of key its own colour; pink stays for live and recording).
 GROUP = {"bloom": "scene", "item": "scene", "garden": "scene", "path": "scene", "transition": "scene", "sprig-state": "scene",
@@ -204,7 +205,7 @@ GROUP = {"bloom": "scene", "item": "scene", "garden": "scene", "path": "scene", 
          "filter": "fx", "deaths": "fx", "pngtuber": "fx", "run": "fx",
          "timer": "fx", "timer-reset": "fx", "timer-add": "fx", "replay": "capture", "freeze": "fx",
          "record-pause": "capture", "chapter": "capture", "teleprompter": "sound", "countdown": "fx", "app": "fx",
-         "monitor": "sound", "ducking": "sound", "updates": "fx"}
+         "monitor": "sound", "ducking": "sound", "updates": "fx", "move": "scene"}
 GROUP_TILE = {"scene": ("#1f7a4d", "#0b3322"), "sound": ("#1f6f86", "#0a2b38"), "capture": ("#8a6a1e", "#3a2a08"),
               "fx": ("#5b4a9a", "#221a45"), "live": ("#b4305f", "#4a0f26")}
 
