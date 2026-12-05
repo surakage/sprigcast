@@ -1761,10 +1761,10 @@ Send a critter now (a random one, or the one named).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `critter` | yes | any | string |
+| `critter` | no | string | a critter's name or number (default: a random one) |
 
 ```json
-{"id": "1", "do": "crittercatch.spawn", "critter": "Name"}
+{"id": "1", "do": "crittercatch.spawn"}
 ```
 
 ### Death count

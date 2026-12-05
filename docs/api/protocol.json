@@ -1764,9 +1764,10 @@
       "fields": [
         {
           "name": "critter",
-          "required": true,
-          "about": "string",
-          "type": "any"
+          "required": false,
+          "about": "a critter's name or number (default: a random one)",
+          "type": "string",
+          "accepts": "name or number"
         }
       ],
       "looksOnly": false,
