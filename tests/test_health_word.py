@@ -100,3 +100,22 @@ def test_a_recording_never_misses_more_than_all_of_its_frames():
     level, cause = _level(seconds)
     assert "nearly all" in cause and "%" not in cause.split("missing")[1].split("of")[0]
     assert "123" not in cause
+
+
+def test_a_first_connect_is_not_called_reconnecting():
+    """Mac, V1 build 6: "Struggling (the stream is reconnecting)" 0.5 s before the first connect finished."""
+    import types
+
+    import pytest
+
+    pytest.importorskip("PySide6.QtWidgets")
+    from sprigcast.app.main_window import MainWindow
+
+    def window(streamer):
+        session = types.SimpleNamespace(streamers=[("twitch", streamer)])
+        return types.SimpleNamespace(streaming=session, recording=None, _out_before={})
+
+    first = types.SimpleNamespace(connected=False, _connected_at=0.0, frames=0, dropped=0, delay_left=lambda: 0.0)
+    assert MainWindow._output_second(window(first))["reconnecting"] is False
+    lost = types.SimpleNamespace(connected=False, _connected_at=12.0, frames=900, dropped=0, delay_left=lambda: 0.0)
+    assert MainWindow._output_second(window(lost))["reconnecting"] is True
