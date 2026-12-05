@@ -180,3 +180,16 @@ def test_colours_from_a_logo(app, tmp_path):
     found = style.colours_from_image(tmp_path / "logo.png")
     red, blue = (QColor(c) for c in found[:2])  # most used first; edges blend into a few more
     assert red.red() > 200 and red.blue() < 140 and blue.blue() > 200 and blue.red() < 80
+
+
+def test_just_numbers_draws_the_time_alone():
+    """User 2026-12-05: the numbers by themselves, no card, bar or small words."""
+    from sprigcast.store import countdown
+
+    base = countdown.CountdownSource.defaults
+    settings = style.apply_look(dict(base), style.LOOKS["Just numbers"], base)
+    look = style.resolve(settings, base)
+    assert {"vine", "label"} <= look.hidden
+    image = countdown.paint_fitted("4:37", "", settings, True, 0.5, True)
+    corner = image.pixelColor(2, 2)
+    assert corner.alpha() == 0  # no card behind the numbers
