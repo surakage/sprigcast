@@ -237,3 +237,76 @@ def test_viewers_suggest_raids_with_channel_points(bg, monkeypatch):
     assert looked == [["friend", "pal"]]
     bg.GUARD.tick(bg.BreakGuardSource.defaults, None, 2.0)  # off air: tonight's picks clear
     assert bg.GUARD.picks == [] and bg.GUARD.pickers == set()
+
+
+def _tiktok_api(bg, places):
+    stopped, started = [], []
+
+    def stop(pid):
+        stopped.append(pid)
+        next(p for p in places if p["id"] == pid)["on"] = False
+
+    def start(pid):
+        started.append(pid)
+        next(p for p in places if p["id"] == pid)["on"] = True
+
+    scenes = [SimpleNamespace(id="s1", name="Starting Soon"), SimpleNamespace(id="s2", name="Gameplay"),
+              SimpleNamespace(id="s3", name="BRB")]
+    api = SimpleNamespace(_places_now=lambda: places, host=SimpleNamespace(stop_place=stop, start_place=start),
+                          col=SimpleNamespace(scenes=scenes, active_scenes={"main": "s1"}))
+    return api, stopped, started
+
+
+def test_tiktok_waits_through_starting_soon_stops_for_breaks_and_at_the_ending(bg, monkeypatch):
+    places = [{"id": "tw", "service": "twitch", "on": True}, {"id": "tt", "service": "tiktok", "on": True}]
+    api, stopped, started = _tiktok_api(bg, places)
+    s = {**bg.BreakGuardSource.defaults, "tiktok_after_starting": True}
+    bg._tiktok_off.clear()
+    bg._stream_seen[0] = None
+    monkeypatch.setattr(bg, "output_since", lambda what: 5.0 if what == "stream" else None)
+    bg.look_tiktok_and_clip(api, s)  # live on Starting Soon: TikTok waits
+    assert stopped == ["tt"] and started == []
+    bg.look_tiktok_and_clip(api, s)
+    assert started == []
+    api.col.active_scenes["main"] = "s2"
+    bg.look_tiktok_and_clip(api, s)  # Gameplay: TikTok joins
+    assert started == ["tt"]
+    assert bg.tiktok_off(api, "break") and stopped == ["tt", "tt"]
+    bg.tiktok_back(api, "break")
+    assert started == ["tt", "tt"]
+    places[0]["on"] = False  # TikTok alone: never stopped (it would end the stream)
+    assert not bg.tiktok_off(api, "end") and stopped == ["tt", "tt"]
+
+
+def test_the_raid_clip_plays_once_on_the_ending_bloom_and_holds_your_clips(bg, monkeypatch):
+    import sys
+
+    from sprigcast.output import clip_page
+
+    held = []
+    monkeypatch.setitem(sys.modules, "sprigcast_plugin_clip_player", SimpleNamespace(hold=held.append))
+    monkeypatch.setattr(clip_page, "url", lambda clip: f"http://localhost:1/clip?id={clip}")
+    monkeypatch.setattr(clip_page, "stop", lambda: None)
+    monkeypatch.setattr(bg, "output_since", lambda what: 5.0 if what == "stream" else None)
+    calls = []
+    ending = SimpleNamespace(id="end1", name="Ending")
+
+    def item_show(data):
+        calls.append(("show", data))
+        raise bg.ApiError("not_found", "not there")
+
+    api = SimpleNamespace(col=SimpleNamespace(sources=[], scenes=[ending]),
+                          _bloom=lambda d: ending, _blooms=lambda: [ending],
+                          source_new=lambda d: calls.append(("new", d)) or {"id": "browser-9"},
+                          source_set=lambda d: calls.append(("set", d)),
+                          item_show=item_show, item_add=lambda d: calls.append(("add", d)),
+                          item_hide=lambda d: calls.append(("hide", d)))
+    bg._raid_clip.clear()
+    bg.show_raid_clip(api, bg.BreakGuardSource.defaults, {"id": "Clip1", "seconds": 20.0})
+    assert calls[0][0] == "new" and calls[0][1]["settings"]["url"] == "http://localhost:1/clip?id=Clip1"
+    assert ("add", {"source": "browser-9", "bloom": "end1"}) in calls and held == [True]
+    bg._raid_clip["until"] = 0.0  # its time is up: hidden, your clips go on
+    bg._stream_seen[0] = 5.0
+    bg.look_tiktok_and_clip(api, bg.BreakGuardSource.defaults)
+    assert ("hide", {"item": "browser-9", "bloom": "end1"}) in calls and held == [True, False]
+    assert ("set", {"source": "browser-9", "settings": {"url": "about:blank"}}) in calls

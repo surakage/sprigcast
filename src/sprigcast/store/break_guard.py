@@ -24,6 +24,15 @@ stream):
                             Viewer raid picks on: viewers add channels to the Raid box for the night with a
                             "Suggest a raid" channel point reward SprigCast makes (Raid pick cost, 500)
         offline             every place ends at the same moment
+    Raid clip on: while Twitch counts the raid down, one of the raided channel's most-watched clips plays on your
+    Ending bloom in a browser leaf called Raid clip (made the first time: move and size it as you like), with
+    Twitch's own clip player. Your Random clip player stops for it and goes on after.
+    TikTok by stream key: TikTok stops when the Ending begins (TikTok off at ending, on). Off by default, as TikTok
+    may end a LIVE whose stream stops (its 5-10 minute reconnect window isn't documented), so breaks stay on BRB
+    like every other place (user, 2026-12-05): TikTok breaks stops TikTok for each break and starts it again;
+    TikTok after starting stops it as the stream starts on a Starting soon bloom (Start bloom, else one with
+    "starting" or "soon" in its name) and starts it once another bloom shows. TikTok is never stopped when it's
+    the only place: that would end the stream.
     The note at the limit has Stop: SprigCast stays live and nothing more happens.
     A break that would run into the end warning is skipped. Going off air ends everything (a break too).
     Ads, raids and raid picks need Twitch's channel:edit:commercial, channel:manage:raids, user:read:follows and
@@ -69,7 +78,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 3, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 4, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
           "new": "New: breaks and a stream limit, with no Streamer.bot."}
@@ -303,7 +312,8 @@ class BreakGuardSource(Source):
                 "limit": 240, "end_warn": 15, "end_bloom": "", "auto_end": True, "show_break_in": True,
                 "halfway": False, "break_ads": True, "ad_seconds": 180, "end_ad": True, "no_ad_wait": 90,
                 "raid_to": "", "raid_followed": True, "raid_category": True, "viewer_raid_picks": False,
-                "raid_pick_cost": 500, "go_offline": True,
+                "raid_pick_cost": 500, "raid_clip": True, "go_offline": True,
+                "start_bloom": "", "tiktok_after_starting": False, "tiktok_breaks": False, "tiktok_off_at_ending": True,
                 "text": "Back in", "label": "Be right back",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
@@ -535,6 +545,14 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
                 GUARD.raiding, GUARD.raiding_game = went, str(target.get("game") or "")
             _note_later(api, tr("Raiding {value}", value=went), "Every place ends once the raid goes through.")
             GUARD.finish("raid", RAID_WAIT_S, time.monotonic())
+            if settings.get("raid_clip", True) and target.get("id"):
+                try:
+                    clip = twitch_auth.raid_clip(str(target["id"]))
+                except Exception as exc:  # noqa: BLE001
+                    clip = None
+                    log.info("break guard: no raid clip: %s", _twitch_reason(exc))
+                if clip:
+                    _on_window(lambda: show_raid_clip(api, settings, clip))
             _event(api, "stream.ending", {"step": "raid", "seconds": round(RAID_WAIT_S), "to": went,
                                           "login": str(target.get("login") or ""),
                                           "from": str(target.get("list") or "")})
@@ -543,6 +561,132 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
             GUARD.finish("offline", 0.0, time.monotonic())
 
     _off_thread(job, "raid")
+
+
+# TikTok by stream key: off air through Starting soon, breaks and the Ending ----------------------------------
+# (user 2026-12-05: TikTok strikes static screens; streaming TikTok by key, a break stops TikTok and starts it again)
+
+_tiktok_off: dict[str, str] = {}  # TikTok place id -> why Break & End took it off air ("start", "break", "end")
+
+
+def _places(api) -> list[dict]:
+    try:
+        return api._places_now()
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def tiktok_off(api, why: str) -> bool:
+    """Stop sending to every TikTok place (the others go on). Never the last place: that would end the stream."""
+    places = _places(api)
+    tiktok = [p["id"] for p in places if p.get("on") and p.get("service") == "tiktok"]
+    others = [p for p in places if p.get("on") and p.get("service") != "tiktok"]
+    if not tiktok or not others:
+        return False
+    for place in tiktok:
+        problem = api.host.stop_place(place)
+        if problem:
+            log.info("break guard: TikTok didn't stop (%s): %s", why, problem)
+        else:
+            _tiktok_off[place] = why
+    log.info("break guard: TikTok off air (%s)", why)
+    return True
+
+
+def tiktok_back(api, why: str) -> None:
+    """Start sending to TikTok again, for the places taken off for this reason."""
+    places = [p for p, reason in _tiktok_off.items() if reason == why]
+    for place in places:
+        _tiktok_off.pop(place, None)
+        if output_since("stream") is None:
+            continue
+        problem = api.host.start_place(place)
+        if problem:
+            log.info("break guard: TikTok didn't start again (%s): %s", why, problem)
+            _note(api, tr("TikTok didn't start again"), problem)
+    if places:
+        log.info("break guard: TikTok back on air (after %s)", why)
+
+
+def starting_on(api, settings: dict[str, Any]) -> bool:
+    """Is a Starting soon bloom on air? (Start bloom, or a bloom with "starting" or "soon" in its name.)"""
+    named = str(settings.get("start_bloom", "") or "").strip().lower()
+    names = {s.id: s.name.lower() for s in api.col.scenes}
+    for scene_id in api.col.active_scenes.values():
+        name = names.get(scene_id, "")
+        if (named and name == named) or (not named and ("starting" in name or "soon" in name)):
+            return True
+    return False
+
+
+# The raid clip: one of the raided channel's clips, on the Ending bloom, during Twitch's raid countdown ------------
+
+RAID_CLIP_NAME = "Raid clip"
+_raid_clip: dict[str, Any] = {}  # {"source", "bloom", "until"} while one shows
+_ui_later: list = []  # jobs for the window's thread (look_now), from worker threads
+
+
+def _on_window(job) -> None:
+    with _notes_lock:
+        _ui_later.append(job)
+
+
+def _hold_own_clips(on: bool) -> None:
+    """Tell the Random clip player (a plugin of its own, when added) to stop and wait, or go on."""
+    import sys
+
+    for name in ("sprigcast_plugin_clip_player", "sprigcast.store.clip_player"):
+        player = sys.modules.get(name)
+        if player is not None and hasattr(player, "hold"):
+            player.hold(on)
+
+
+def show_raid_clip(api, settings: dict[str, Any], clip: dict) -> None:
+    """Put the clip on the Ending bloom in a browser leaf called Raid clip (made the first time, so you can move
+    and size it), and stop your own Random clip player while it plays."""
+    from sprigcast.output import clip_page
+
+    bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro"))
+    if bloom is None or output_since("stream") is None:
+        return
+    address = clip_page.url(clip["id"])
+    source = next((s for s in api.col.sources if s.name == RAID_CLIP_NAME and s.kind == "browser"), None)
+    try:
+        if source is None:
+            made = api.source_new({"name": RAID_CLIP_NAME, "kind": "browser",
+                                   "settings": {"url": address, "width": 1280, "height": 720,
+                                                "audio_to_mixer": True}})
+            source_id = str(made.get("id") or made.get("source") or "")
+        else:
+            source_id = source.id
+            api.source_set({"source": source_id, "settings": {"url": address}})
+        try:
+            api.item_show({"item": source_id, "bloom": bloom.id})
+        except ApiError:
+            api.item_add({"source": source_id, "bloom": bloom.id})
+    except ApiError as exc:
+        log.info("break guard: the raid clip didn't show: %s", exc.message)
+        return
+    _hold_own_clips(True)
+    _raid_clip.update({"source": source_id, "bloom": bloom.id,
+                       "until": time.monotonic() + float(clip.get("seconds") or 30) + 3})
+    log.info("break guard: playing a clip of the raided channel")
+
+
+def hide_raid_clip(api) -> None:
+    from sprigcast.output import clip_page
+
+    if not _raid_clip:
+        return
+    shown = dict(_raid_clip)
+    _raid_clip.clear()
+    _hold_own_clips(False)
+    try:
+        api.item_hide({"item": shown["source"], "bloom": shown["bloom"]})
+        api.source_set({"source": shown["source"], "settings": {"url": "about:blank"}})
+    except ApiError as exc:
+        log.info("break guard: the raid clip didn't hide: %s", exc.message)
+    clip_page.stop()
 
 
 def go_offline(api) -> None:
@@ -557,6 +701,7 @@ def go_offline(api) -> None:
 
 
 def stop_ending(api) -> None:
+    hide_raid_clip(api)
     if GUARD.stop_finish():
         log.info("break guard: the ending was stopped by hand; staying live")
         _note(api, tr("Staying live"), "The ending stopped. End the stream yourself when you're ready.")
@@ -574,6 +719,8 @@ def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> 
         _back.update(api.col.active_scenes)
         api.bloom_show({"bloom": bloom.id})
     log.info("break guard: a break started")
+    if settings.get("tiktok_breaks", False):
+        tiktok_off(api, "break")
     _event(api, "break.started", GUARD.answer(now))
     if settings.get("break_ads", True) and _twitch_live(api):
         run_ad(api, settings, "break")
@@ -591,6 +738,7 @@ def finish_break(api, settings: dict[str, Any], put_back: bool = True) -> None:
                     api.col.active_scenes[canvas] = scene_id
             api.host.commit("program")
     _back.clear()
+    tiktok_back(api, "break")
     log.info("break guard: the break ended")
     _event(api, "break.ended", GUARD.answer(time.monotonic()))
 
@@ -722,6 +870,24 @@ class RaidPicks:
 
 
 PICKS = RaidPicks()
+_stream_seen: list = [None]  # the stream start look_tiktok_and_clip last saw
+
+
+def look_tiktok_and_clip(api, settings: dict[str, Any]) -> None:
+    """Each second: TikTok waits through Starting soon (stopped as the stream starts, started once another bloom
+    shows); the raid clip goes when its time is up or the stream ends."""
+    live = output_since("stream")
+    if live != _stream_seen[0]:
+        _stream_seen[0] = live
+        if live is None:
+            _tiktok_off.clear()
+            hide_raid_clip(api)
+        elif settings.get("tiktok_after_starting", False) and starting_on(api, settings):
+            tiktok_off(api, "start")
+    elif "start" in _tiktok_off.values() and not starting_on(api, settings):
+        tiktok_back(api, "start")
+    if _raid_clip and time.monotonic() >= float(_raid_clip.get("until", 0)):
+        hide_raid_clip(api)
 
 
 def look_now(api) -> None:
@@ -734,10 +900,17 @@ def look_now(api) -> None:
         return
     PICKS.look(api, settings)
     with _notes_lock:
-        due = list(_notes_due)
+        due, jobs = list(_notes_due), list(_ui_later)
         _notes_due.clear()
+        _ui_later.clear()
     for title, detail in due:
         _note(api, title, detail)
+    for job in jobs:
+        try:
+            job()
+        except Exception:  # noqa: BLE001
+            log.warning("break guard: a job failed", exc_info=True)
+    look_tiktok_and_clip(api, settings)
     for event in GUARD.tick(settings, output_since("stream"), time.monotonic()):
         what = event[0]
         try:
@@ -763,6 +936,8 @@ def look_now(api) -> None:
                     if settings.get("auto_end", False) else None
                 if bloom is not None:
                     api.bloom_show({"bloom": bloom.id})
+                if settings.get("tiktok_off_at_ending", True):
+                    tiktok_off(api, "end")
                 if settings.get("go_offline", True):
                     _note(api, tr("Your stream is ending"),
                           "An ad, a raid, then every place ends together.", "Stop", lambda: stop_ending(api),

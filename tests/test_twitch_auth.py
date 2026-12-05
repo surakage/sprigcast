@@ -220,3 +220,31 @@ def test_a_reward_redemption_line_carries_its_reward_id():
     line = "@custom-reward-id=abc-123;display-name=Viewer;user-id=10 :viewer!viewer@viewer PRIVMSG #me :somefriend"
     message = message_from_line(line)
     assert message.reward == "abc-123" and message.text == "somefriend"
+
+
+def test_the_raid_clip_is_one_of_the_most_watched_short_ones(monkeypatch):
+    _raid_twitch(monkeypatch, {"/clips?broadcaster_id=5": [
+        {"id": "long", "duration": 90, "view_count": 999}, {"id": "top", "duration": 30, "view_count": 500},
+        {"id": "low", "duration": 20, "view_count": 1}] + [
+        {"id": f"m{i}", "duration": 25, "view_count": 100 + i} for i in range(4)]})
+    picks = {t.raid_clip("5")["id"] for _ in range(40)}
+    assert picks <= {"top", "m0", "m1", "m2", "m3"} and "long" not in picks and "low" not in picks
+
+
+def test_the_clip_page_serves_only_twitchs_player_for_one_clip():
+    import urllib.error
+    import urllib.request
+
+    from sprigcast.output import clip_page
+
+    try:
+        page = clip_page.url("Funny-Clip_1")
+        assert page.startswith("http://localhost:")
+        port = page.split(":")[2].split("/")[0]
+        body = urllib.request.urlopen(f"http://127.0.0.1:{port}/clip?id=Funny-Clip_1", timeout=5).read().decode()
+        assert "clips.twitch.tv/embed?clip=Funny-Clip_1&amp;parent=localhost" in body
+        for bad in ("/clip?id=%3Cscript%3E", "/other"):
+            with pytest.raises(urllib.error.HTTPError):
+                urllib.request.urlopen(f"http://127.0.0.1:{port}{bad}", timeout=5)
+    finally:
+        clip_page.stop()
