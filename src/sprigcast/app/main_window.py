@@ -941,6 +941,8 @@ class MainWindow(QMainWindow):
         self.chat_panel.hub.message.connect(self.activity_panel.add)
         self.chat_panel.hub.activity.connect(self.activity_panel.add)
         self.chat_panel.hub.follow_note.connect(self.activity_panel.set_note)
+        self.chat_panel.hub.message.connect(self._plugin_event)  # subs, cheers... for plugins (a Goal tracker)
+        self.chat_panel.hub.activity.connect(self._plugin_event)
         self.panels.add(Panel(activity_panel.KEY, "Activity", self.activity_panel, on_show=self.chat_panel.activate),
                         shown_in=("live",))
 
@@ -1016,6 +1018,11 @@ class MainWindow(QMainWindow):
         panel = getattr(self, "chat_panel", None)
         if panel is not None:
             panel.hub.want("source", any(s.kind == "chat" for s in self.collection.sources))
+            panel.hub.want("plugin", plugin_hooks.chat_wanted(self.collection))  # a Goal tracker counting subs
+
+    def _plugin_event(self, message) -> None:
+        if message.kind:
+            plugin_hooks.event_heard(self.api, message)
 
     def _connect_twitch(self) -> None:
         from sprigcast.app.accounts_page import open_accounts

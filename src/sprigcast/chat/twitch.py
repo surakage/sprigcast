@@ -82,6 +82,9 @@ TWITCH_KINDS = {"sub": "Sub", "resub": "Sub", "subgift": "Gift Subs", "submyster
                 "anonsubgift": "Gift Subs", "anonsubmysterygift": "Gift Subs", "giftpaidupgrade": "Sub",
                 "primepaidupgrade": "Sub", "raid": "Raid", "announcement": "Announcement",
                 "bitsbadgetier": "Cheer", "communitypayforward": "Gift Subs", "standardpayforward": "Gift Subs"}
+# The notices that are one new sub each. A gift of five comes as "submysterygift" (counted 0) and then five
+# "subgift" lines (1 each), so a Goal tracker counts five, not ten.
+ONE_EACH = {"sub", "resub", "subgift", "anonsubgift", "giftpaidupgrade", "primepaidupgrade"}
 
 
 def message_from_line(line: str) -> ChatMessage | None:
@@ -111,10 +114,12 @@ def message_from_line(line: str) -> ChatMessage | None:
         if not message.text:
             return None
         message.kind = TWITCH_KINDS.get(tags.get("msg-id", ""), "Notice")
+        message.count = 1 if tags.get("msg-id", "") in ONE_EACH else 0
     elif tags.get("bits", "").isdigit():  # a cheer stays a chat line; the Activity tab lists it too
         bits = int(tags["bits"])
         message.kind = "Cheer"
         message.amount = f"{bits} bit{'s' if bits != 1 else ''}"
+        message.count = bits
     return message
 
 

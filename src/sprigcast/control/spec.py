@@ -74,6 +74,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "choices": {"type": "array", "items": "string"},
     "outcomes": {"type": "array", "items": "string"},
     "as": {"type": "string", "values": ["me", "bot"], "default": "me"},
+    "goal": {"type": "integer", "values": [1, 2, 3], "default": 1},  # Goal tracker: which goal
+    "target": {"type": "integer"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
@@ -93,7 +95,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "test", "gifted", "firstTime", "mine")},
     **{name: "array" for name in (
         "blooms", "items", "files", "gardens", "paths", "plugins", "sources", "changes", "added", "renamed",
-        "badges", "rewards")},
+        "badges", "rewards", "goals")},
     **{name: "object" for name in ("levels",)},
 }
 
@@ -224,6 +226,9 @@ EVENTS: dict[str, dict[str, Any]] = {
                           "fields": ["source", "seconds", "running", "done", "text"]},
     "countdown.done": {"group": "plugin", "plugin": "Countdown", "about": "A countdown reached 0 on screen.",
                        "fields": ["source"]},
+    "goal.changed": {"group": "plugin", "plugin": "Goal tracker",
+                     "about": "A goal's count or target changed (a sub, follow or cheer, a hotkey or an app).",
+                     "fields": ["goals"]},
     "deaths.changed": {"group": "plugin", "plugin": "Death count", "about": "The death count changed.",
                        "fields": ["count"]},
     "nowplaying.changed": {"group": "plugin", "plugin": "Now playing",

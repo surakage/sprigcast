@@ -43,6 +43,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
+  - **[Goal tracker](#goal-tracker)**: [`goal.add`](#goaladd), [`goal.get`](#goalget), [`goal.set`](#goalset)
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
   - **[Hide it](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
@@ -1798,6 +1799,43 @@ Freeze a sprig or source until toggled again, or let it go if it's frozen.
 {"id": "1", "do": "freeze.toggle"}
 ```
 
+### Goal tracker
+
+#### `goal.add`
+
+Add to a goal (amount, default 1; below 0 takes off).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `goal` | yes | `1` \| `2` \| `3` | 1, 2 or 3 |
+| `amount` | no | integer | how much (default 1) |
+
+```json
+{"id": "1", "do": "goal.add", "goal": 1}
+```
+
+#### `goal.get`
+
+Every goal's name, count and target. *(looks only)*
+
+```json
+{"id": "1", "do": "goal.get"}
+```
+
+#### `goal.set`
+
+Set a goal's count and/or target.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `goal` | yes | `1` \| `2` \| `3` | 1, 2 or 3 |
+| `count` | no | integer | the count |
+| `target` | no | integer | the target |
+
+```json
+{"id": "1", "do": "goal.set", "goal": 1}
+```
+
 ### Hang
 
 #### `hang.start`
@@ -2495,6 +2533,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `countdown.done` | `source` string | A countdown reached 0 on screen. (Countdown plugin) |
 | `deaths.changed` | `count` integer | The death count changed. (Death count plugin) |
 | `end.changed` | `step` string, `seconds` number, `raid` string, `raidLogin` string, `list` string | The ending moved on a step: ad, wait, raid, offline or stopped. (Break & End Guard plugin) |
+| `goal.changed` | `goals` array | A goal's count or target changed (a sub, follow or cheer, a hotkey or an app). (Goal tracker plugin) |
 | `move.changed` | `source` string, `in` string, `at` string, `sprig` string | Something's Move played: it's away (moved) or home. (Move plugin) |
 | `nowplaying.changed` | `playing` boolean, `title` string, `artist` string, `album` string, `app` string, `length` number, `position` number | The song changed, paused or jumped while the card is on screen. (Now playing plugin) |
 | `plugins.changed` | `plugins` array, `added` array, `removed` boolean | A plugin was added or removed. |

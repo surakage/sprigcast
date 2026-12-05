@@ -149,5 +149,5 @@ class FollowWatch(QObject):
         new = [(i, n) for i, n in rows if i not in seen]
         for user_id, name in reversed(new):  # oldest first, so the newest lands on top
             self.message.emit(ChatMessage(platform=platform, user="", text=f"{name} {'subscribed' if platform == 'youtube' else 'followed'}", notice=True,
-                                          kind=KIND, user_id=user_id))
+                                          kind=KIND, user_id=user_id, count=1))
         self._seen[platform] = (seen + [i for i, _ in new])[-KEEP_SEEN:]
