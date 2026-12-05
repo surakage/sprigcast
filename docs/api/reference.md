@@ -1263,6 +1263,7 @@ Fields that name exactly one thing by its id, never by a name:
 | `filter.removed` | filter | `source`, `id`, `name` | A filter was removed. |
 | `garden.changed` | garden | `garden` | Another garden is in use. |
 | `gardens.changed` | garden | `gardens` | Gardens were added, removed or renamed. |
+| `goal.changed` | plugin | `goals` | A goal's count or target changed (a sub, follow or cheer, a hotkey or an app). (Goal tracker plugin) |
 | `item.changed` | item | `bloom`, `sprig`, `shape`, `item`, `itemId`, `visible`, `blooms` | Something in a bloom or sprig was shown or hidden. |
 | `item.moved` | item | `bloom`, `sprig`, `shape`, `item`, `itemId`, `x`, `y`, `scale_x`, `scale_y`, `rotation`, `align`, `crop`, `bounds` | Something was moved, sized, cropped or turned, by hand or by an app. |
 | `items.changed` | item | `bloom`, `sprig`, `shape`, `items` | Something was added to or taken out of a bloom or sprig. |
