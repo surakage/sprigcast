@@ -28,6 +28,11 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// A titled card, as every area in SprigCast V1 groups its parts (never one flat surface)
+function section(title, ...children) {
+  return el("section", { class: "section" }, el("h2", {}, title), ...children);
+}
+
 function has(mask, num) {
   try {
     return ((BigInt(`0x${mask || "0"}`) >> BigInt(num)) & 1n) === 1n;
@@ -42,12 +47,13 @@ function art(critter, glimmer = false) {
 
 function tabsOn() {
   const on = new Set(state.snapshot.on || []);
-  const tabs = [];
-  if (on.has("critter_catch")) tabs.push(["dex", "Dex"]);
-  if (on.has("chat_walkers")) tabs.push(["walker", "Walker"]);
-  if (BOARDS.some(([id]) => on.has(id))) tabs.push(["boards", "Boards"]);
-  if (on.has("punishments") && state.snapshot.punish) tabs.push(["punish", "Punish"]);
+  const tabs = [["home", "Home"]];
+  // Most wanted first: what's happening on stream now, then what a viewer can do, then what they've collected
   if (on.has("break_guard") && state.snapshot.stream) tabs.push(["stream", "Stream"]);
+  if (on.has("punishments") && state.snapshot.punish) tabs.push(["punish", "Punish"]);
+  if (on.has("chat_walkers")) tabs.push(["walker", "Walker"]);
+  if (on.has("critter_catch")) tabs.push(["dex", "Dex"]);
+  if (BOARDS.some(([id]) => on.has(id))) tabs.push(["boards", "Boards"]);
   return tabs;
 }
 
@@ -84,11 +90,7 @@ function drawDex(view) {
   if (!state.linked) return view.append(shareButton("Share your Twitch ID to see the critters you caught."));
   const journal = state.journal || { v: "", g: "" };
   const caught = state.village.filter((c) => has(journal.v, c.num));
-  view.append(el("p", { class: "lead" }, `${caught.length} of ${state.village.length} caught`,
-    el("span", { class: "quiet" }, ` · ${RARITIES.map((r) => {
-      const all = state.village.filter((c) => c.rarity === r);
-      return `${all.filter((c) => has(journal.v, c.num)).length}/${all.length} ${r}`;
-    }).join(" · ")}`)));
+  view.append(dexHero(journal));
   const grid = el("ul", { class: "grid" });
   for (const critter of state.village) {
     const mine = has(journal.v, critter.num);
@@ -98,7 +100,19 @@ function drawDex(view) {
       el("img", { src: art(critter, shiny), alt: mine ? critter.name : "Not caught yet", loading: "lazy" }),
       el("span", {}, mine ? critter.name : `#${critter.num}`)));
   }
-  view.append(grid);
+  view.append(section("Field Journal", grid));
+}
+
+function dexHero(journal) {
+  const caught = state.village.filter((c) => has(journal.v, c.num));
+  const share = state.village.length ? caught.length / state.village.length : 0;
+  return el("div", { class: "card hero" },
+    el("b", { class: "big" }, `${caught.length}`, el("small", {}, ` of ${state.village.length} caught`)),
+    el("div", { class: "bar" }, el("i", { style: `width:${Math.round(share * 100)}%` })),
+    el("div", { class: "chips" }, RARITIES.map((r) => {
+      const all = state.village.filter((c) => c.rarity === r);
+      return el("span", { class: `chip ${r}` }, `${all.filter((c) => has(journal.v, c.num)).length}/${all.length} ${r}`);
+    })));
 }
 
 async function pick(critter, glimmer) {
@@ -118,8 +132,7 @@ function drawWalker(view) {
   if (!state.linked) return view.append(shareButton("Share your Twitch ID to pick the critter you walk as."));
   const journal = state.journal || { v: "", g: "" };
   const now = state.walker && state.village.find((c) => c.num === state.walker.num);
-  view.append(el("p", { class: "lead" }, now ? `You walk as ${now.name}${state.walker.glimmer ? " Glimmer" : ""}.`
-                                              : "Chat while the stream is live and you'll walk in."));
+  view.append(walkerHero());
   const mine = state.village.filter((c) => has(journal.v, c.num));
   if (!mine.length) {
     view.append(el("p", { class: "quiet" }, "Catch critters in Critter Catch (!catch) to walk as them."));
@@ -135,7 +148,16 @@ function drawWalker(view) {
           el("span", {}, glimmer ? `${critter.name} ✦` : critter.name))));
     }
   }
-  view.append(grid);
+  view.append(section("Pick Your Walker", grid));
+}
+
+function walkerHero() {
+  const now = state.walker && state.village.find((c) => c.num === state.walker.num);
+  return el("div", { class: "card hero" }, now
+    ? el("div", { class: "walking" }, el("img", { src: art(now, state.walker.glimmer), alt: "" }),
+         el("div", {}, el("small", { class: "quiet" }, "You walk as"),
+            el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`)))
+    : el("b", {}, "Chat while the stream is live and you'll walk in."));
 }
 
 function drawBoards(view) {
@@ -151,13 +173,15 @@ function drawBoards(view) {
   if (!title) return;
   const board = boards[state.board] || {};
   const rows = board.rows || [];
-  view.append(el("h2", {}, title, board.resets ? el("span", { class: "quiet" }, ` · starts again ${board.resets}`) : ""));
-  if (!rows.length) {
-    view.append(el("p", { class: "quiet" }, "Nobody yet this month."));
-    return;
-  }
-  view.append(el("ol", { class: "board" },
-    rows.slice(0, 10).map(([name, value]) => el("li", {}, el("span", {}, name), el("b", {}, `${Number(value).toLocaleString()} ${unit}`)))));
+  view.append(section(title, boardList(rows, unit, 10),
+    board.resets ? el("p", { class: "quiet small" }, `Starts again ${board.resets}`) : ""));
+}
+
+function boardList(rows, unit, most) {
+  if (!rows.length) return el("p", { class: "quiet" }, "Nobody yet this month.");
+  return el("ol", { class: "board" }, rows.slice(0, most).map(([name, value], i) => el("li", { class: i < 3 ? `top${i + 1}` : "" },
+    el("i", { class: "rank" }, `${i + 1}`), el("span", {}, name),
+    el("b", {}, `${Number(value).toLocaleString()}`, el("small", {}, ` ${unit}`)))));
 }
 
 // "4:05" or "1:02:03": seconds until a Unix time (seconds), never below 0
@@ -173,7 +197,7 @@ function ticking(before, at, after = "") {
 }
 
 function card(big, small, extra = "") {
-  return el("div", { class: `card ${extra}` }, el("b", { class: "big" }, big),
+  return el("div", { class: `card clock ${extra}` }, el("b", { class: "big" }, big),
             small ? el("span", { class: "quiet" }, small) : "");
 }
 
@@ -186,25 +210,21 @@ function drawPunish(view) {
       : card(`${what} now!`, `from ${p.now.viewer}`, "live"));
   }
   const menu = p.menu || [];
-  view.append(el("h2", {}, "Spend Your Points"));
-  if (!menu.length) view.append(el("p", { class: "quiet" }, "Nothing to buy yet."));
-  else {
-    view.append(el("ul", { class: "menu" }, menu.map(([name, cost, kind]) => el("li", {},
-      el("span", {}, name, el("small", { class: "quiet" }, kind === "effect" ? " · screen effect" : " · exercise")),
-      el("b", {}, `${cost.toLocaleString()} pts`)))));
-    view.append(el("p", { class: "quiet small" }, "Redeem them with channel points under the chat."));
-  }
+  view.append(section("Spend Your Points", menu.length
+    ? el("ul", { class: "menu" }, menu.map(([name, cost, kind]) => el("li", {},
+        el("span", { class: "two" }, name, el("small", { class: "quiet" }, kind === "effect" ? "Screen effect" : "Exercise")),
+        el("b", { class: "points" }, `${cost.toLocaleString()}`))))
+    : el("p", { class: "quiet" }, "Nothing to buy yet."),
+    menu.length ? el("p", { class: "quiet small" }, "Redeem with channel points under the chat.") : ""));
   const owed = p.owed || [];
-  view.append(el("h2", {}, "Owed", el("span", { class: "quiet" }, ` · ${owed.length}`)));
-  view.append(owed.length
-    ? el("ol", { class: "board" }, owed.map(([reps, name, viewer]) => el("li", {}, el("span", {}, `${reps} ${name}`),
-                                                                         el("small", { class: "quiet" }, viewer))))
-    : el("p", { class: "quiet" }, "All paid up."));
+  view.append(section(`Owed · ${owed.length}`, owed.length
+    ? el("ul", { class: "menu" }, owed.map(([reps, name, viewer]) => el("li", {}, el("span", {}, `${reps} ${name}`),
+                                                                       el("small", { class: "quiet" }, viewer))))
+    : el("p", { class: "quiet" }, "All paid up.")));
   const month = p.month || [];
   if (month.length) {
-    view.append(el("h2", {}, "This Month"));
-    view.append(el("ul", { class: "menu" }, month.map(([name, reps]) => el("li", {}, el("span", {}, name),
-                                                                            el("b", {}, `${reps}`)))));
+    view.append(section("This Month", el("ul", { class: "menu" }, month.map(([name, reps]) => el("li", {},
+      el("span", {}, name), el("b", {}, `${reps}`))))));
   }
 }
 
@@ -222,11 +242,65 @@ function drawStream(view) {
   }
   if (st.pick_cost) {
     const picks = st.picks || [];
-    view.append(el("h2", {}, "Raid Suggestions", el("span", { class: "quiet" }, ` · ${picks.length}`)));
-    view.append(el("p", { class: "quiet small" },
-      `Redeem "Suggest a raid" (${st.pick_cost.toLocaleString()} pts) under the chat and type a channel. ` +
-      "At the end, the stream raids whoever's live with the fewest viewers."));
-    if (picks.length) view.append(el("ul", { class: "menu" }, picks.map((name) => el("li", {}, el("span", {}, name)))));
+    view.append(section(`Raid Suggestions · ${picks.length}`,
+      picks.length ? el("ul", { class: "menu" }, picks.map((name) => el("li", {}, el("span", {}, name)))) : "",
+      el("p", { class: "quiet small" }, "Redeem ", el("b", {}, "Suggest a raid"), " ",
+         el("b", { class: "points" }, `${st.pick_cost.toLocaleString()}`),
+         " under the chat and type a channel. At the end, the stream raids whoever's live with the fewest viewers.")));
+  }
+}
+
+// Home: a snippet from each tab; tapping one opens that tab
+function snippet(tab, title, ...children) {
+  return el("button", { type: "button", class: "section snippet", onclick: () => { state.tab = tab; draw(); } },
+    el("h2", {}, title, el("span", { class: "more" }, "›")), ...children);
+}
+
+function drawHome(view, tabs) {
+  const has_ = new Set(tabs.map(([id]) => id));
+  const st = state.snapshot.stream || {};
+  const p = state.snapshot.punish || {};
+  if (has_.has("stream")) {
+    const parts = [];
+    if (st.break_until) parts.push(el("b", { class: "big" }, ticking("Back in ", st.break_until)));
+    else if (st.next_break) parts.push(el("b", { class: "big" }, ticking("Break in ", st.next_break)));
+    if (st.step) parts.push(el("b", { class: "big" }, st.raid ? `Next stop: ${st.raid}` : STEPS[st.step] || "Wrapping up"));
+    else if (st.end_at) parts.push(el("span", { class: "quiet" }, ticking("Ending in ", st.end_at)));
+    if (parts.length) view.append(snippet("stream", "Stream", ...parts));
+  }
+  if (has_.has("punish") && (p.now || (p.owed || []).length)) {
+    view.append(snippet("punish", "Punishments",
+      p.now ? el("b", { class: "big" }, p.now.phase === "grace" && p.now.at
+        ? ticking(`${p.now.reps} ${p.now.name} in `, p.now.at) : `${p.now.reps} ${p.now.name} now!`) : "",
+      el("span", { class: "quiet" }, `${(p.owed || []).length} owed`)));
+  }
+  if (has_.has("walker") && state.walker) {
+    const now = state.village.find((c) => c.num === state.walker.num);
+    if (now) {
+      view.append(snippet("walker", "Your Walker", el("div", { class: "walking" },
+        el("img", { src: art(now, state.walker.glimmer), alt: "" }),
+        el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`))));
+    }
+  }
+  if (has_.has("dex") && state.linked && state.journal) {
+    const caught = state.village.filter((c) => has(state.journal.v, c.num)).length;
+    view.append(snippet("dex", "Your Dex", el("b", { class: "big" }, `${caught}`,
+      el("small", {}, ` of ${state.village.length} caught`)),
+      el("div", { class: "bar" }, el("i", { style: `width:${Math.round(100 * caught / Math.max(1, state.village.length))}%` }))));
+  }
+  if (has_.has("boards")) {
+    const on = new Set(state.snapshot.on || []);
+    const boards = state.snapshot.boards || {};
+    for (const [id, title, unit] of BOARDS) {
+      const rows = (boards[id] || {}).rows || [];
+      if (!on.has(id) || !rows.length) continue;
+      view.append(el("button", { type: "button", class: "section snippet",
+                                 onclick: () => { state.tab = "boards"; state.board = id; draw(); } },
+        el("h2", {}, title, el("span", { class: "more" }, "›")), boardList(rows, unit, 3)));
+    }
+  }
+  if (!state.linked && (has_.has("dex") || has_.has("walker"))) {
+    view.append(shareButton("Share your Twitch ID to see your Dex and pick your walker."));
   }
 }
 
@@ -241,9 +315,10 @@ function draw() {
   const view = $("view");
   view.replaceChildren();
   if (state.note) view.append(el("p", { class: "note" }, state.note));
-  if (!tabs.length) {
+  if (tabs.length === 1) {
     view.append(el("p", { class: "quiet" }, "Nothing to show yet. It fills in while the stream is live."));
-  } else if (state.tab === "dex") drawDex(view);
+  } else if (state.tab === "home") drawHome(view, tabs);
+  else if (state.tab === "dex") drawDex(view);
   else if (state.tab === "walker") drawWalker(view);
   else if (state.tab === "punish") drawPunish(view);
   else if (state.tab === "stream") drawStream(view);

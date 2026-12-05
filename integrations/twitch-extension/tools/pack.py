@@ -27,6 +27,8 @@ def pack(out: Path) -> Path:
         for name in ("panel.html", "video_overlay.html", "config.html", "app.js", "config.js", "style.css"):
             z.write(HERE / "frontend" / name, name)
         z.writestr("village.json", json.dumps(village, separators=(",", ":")))
+        z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / "Nunito.ttf", "fonts/Nunito.ttf")  # SprigCast's font
+        z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / "Nunito-OFL.txt", "fonts/Nunito-OFL.txt")
         for critter in village:
             for suffix in ("", "-glimmer"):
                 source = CRITTERS / f"{critter['name'].lower()}{suffix}.webp"
