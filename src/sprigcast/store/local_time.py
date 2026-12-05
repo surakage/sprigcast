@@ -34,7 +34,7 @@ PLUGIN = {"id": "local_time", "name": "Local time", "version": 4, "adds": "Sourc
 
 KIND = "local_time"
 H = cards.H
-W = 603  # how wide the card starts (its box follows the settings: card_width)
+W = 501  # how wide the card starts (its box follows the settings: card_width)
 OLD_W = 640  # the box before version 3, with the card at its right
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -101,7 +101,7 @@ class LocalTimeSource(Source):
     label = "Local time"
     defaults = {"show_date": True, "hour_24": False, "seconds": False, "time_zone": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
-                "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "corners": "leaf", "custom_look": ""}
     sleeps = True  # hidden, it does nothing; shown again, it draws the time as it is then
     keeps_picture = True  # (only if the time on the card changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown

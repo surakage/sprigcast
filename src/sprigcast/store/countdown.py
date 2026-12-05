@@ -58,7 +58,7 @@ KIND = "countdown"
 OLD_KIND = "countdown_timer"
 KINDS = (KIND, OLD_KIND)
 H = cards.H
-W = 396  # how wide the card starts (its box follows the length: card_width)
+W = 294  # how wide the card starts (its box follows the length: card_width)
 MOST_MINUTES = 24 * 60
 MOST_SECONDS = MOST_MINUTES * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
@@ -283,7 +283,7 @@ class CountdownSource(Source):
     defaults = {"seconds": 300.0, "label": "Starting in", "done_text": "Starting now",
                 "restart_on_show": True, "vine": True, "hide_when_stopped": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
-                "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "corners": "leaf", "custom_look": ""}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
     keeps_picture = True  # (only if the time changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown

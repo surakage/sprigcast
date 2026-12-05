@@ -17,6 +17,23 @@ its own look for that part. It can never crash or freeze a plugin.
     font: Comic Sans MS    size: 120%              corners: leaf      (or a number: 0 to 60)
     border: 3 #ffffff      shadow: on              hide: date, dot    show: dot
 
+More lines (user 2026-12-04: "allow streamers to edit the same extent so they can create their own unique
+version", as far as the Night Canopy CSS went, and "not just for pixels": any look, round, glassy, neon, plain):
+
+    corners: pixel 6       stepped corners, two 6 px steps, like pixel art
+    inner: 6 #0b1a12       a second ring just inside the border
+    glow: 10 #4fc3f7       a soft glow around the card in a colour (shadow stays the dark drop)
+    label: #4fc3f7         the small words' colour (label, date, line)
+    digits-shadow: pixel #0b1a12   a hard outline and drop under the big words (or soft, glow #ff3df2, or off)
+    gradient: #2a1b3d #0b0614      the card's fill from top to bottom (instead of its colour lightened at the top)
+    bar: blocks 18 6       the countdown bar: vine (with its leaf), solid, or blocks W px wide with G px gaps
+    bar-track: #183526     the bar's empty part
+    hide: leaf             keep the vine, drop its leaf tip
+
+A font file (.ttf/.otf) can be used without installing it (font_file, Style tab "Add font file..."): it is
+copied into SprigCast's Fonts folder and loaded for SprigCast only. Looks (LOOKS) are ready-made sets of these;
+"Save as my look" keeps a streamer's own for every plugin (my_looks()).
+
 A plugin reads its look once per settings change (resolve(settings, base) is cached), so styling costs
 nothing per frame: the look is part of the key that decides when the card is drawn again.
 """
@@ -26,6 +43,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Iterable
 
 from sprigcast.core import system_fonts
@@ -44,7 +62,7 @@ OWN_FONT = ["Nunito", *system_fonts.sans()]  # SprigCast's, then this system's o
 
 # The keys that go on the Style tab of a plugin's settings (show_* ones too).
 STYLE_KEYS = ("text_color", "card_color", "accent_color", "bubble_color", "background_color", "outline_color",
-              "font", "text_scale", "corners", "custom_look", "chat_look")
+              "font", "font_file", "text_scale", "corners", "custom_look", "chat_look")
 
 MOST_LOOK = 4000  # characters read from a custom look; the rest is ignored
 MOST_RULES = 64
@@ -68,7 +86,35 @@ ALIASES = {
     "border": "border", "outline": "border",
     "shadow": "shadow", "box-shadow": "shadow",
     "hide": "hide", "show": "show",
+    "inner": "inner", "inner-border": "inner", "ring": "inner",
+    "glow": "glow",
+    "label": "label", "label-color": "label", "label-colour": "label", "small-color": "label", "small-colour": "label",
+    "big-color": "text", "big-colour": "text",
+    "opacity": "opacity",
+    "big-font": "big-font", "small-font": "small-font",
+    "big-weight": "big-weight", "font-weight": "big-weight", "weight": "big-weight", "small-weight": "small-weight",
+    "big-italic": "big-italic", "font-style": "big-italic", "italic": "big-italic", "small-italic": "small-italic",
+    "big-spacing": "big-spacing", "small-spacing": "small-spacing", "letter-spacing": "spacing", "spacing": "spacing",
+    "big-case": "big-case", "small-case": "small-case", "text-transform": "case", "case": "case",
+    "align": "align", "text-align": "align",
+    "big-outline": "big-outline", "text-stroke": "big-outline", "-webkit-text-stroke": "big-outline",
+    "big-shadow": "digits", "big-glow": "big-glow", "text-glow": "big-glow",
+    "badge-position": "badge-side", "badge-side": "badge-side",
+    "small-position": "small-position", "label-position": "small-position",
+    "bar-color": "bar-color", "bar-colour": "bar-color",
+    "bar-ends": "bar-ends", "bar-position": "bar-position",
+    "padding": "padding",
+    "card-image": "card-image", "background-image": "card-image", "image": "card-image", "frame": "card-image",
+    "digits-shadow": "digits", "text-shadow": "digits", "digits": "digits",
+    "badge": "badge",
+    "bar": "bar", "progress": "bar",
+    "bar-track": "track", "track": "track",
+    "gradient": "gradient", "background-gradient": "gradient", "fill": "gradient",
 }
+BADGES = ("round", "square", "off")
+BARS = ("vine", "solid", "line", "thick", "blocks", "dots", "ring")
+WEIGHTS = {"thin": 100, "light": 300, "normal": 400, "regular": 400, "medium": 500, "semibold": 600, "bold": 700,
+           "extrabold": 800, "black": 900, "heavy": 900}
 
 
 @dataclass(frozen=True)
@@ -86,12 +132,63 @@ class Style:
     hidden: frozenset = field(default_factory=frozenset)  # parts a custom look hid
     shown: frozenset = field(default_factory=frozenset)  # parts a custom look showed
     problems: tuple = ()  # custom look lines that were skipped
+    pixel: float = 0.0  # corners "pixel": each step's size
+    inner_width: float = 0.0
+    inner_color: str = "#00000000"
+    glow_radius: float = 0.0
+    glow_color: str = "#00000000"
+    label: str | None = None  # the small words' colour; None = the plugin's own
+    digits: str = "off"  # the big words' shadow: off, soft or pixel
+    digits_color: str = "#000000ff"
+    badge: str = "round"
+    bar: str = "vine"
+    bar_block: float = 18.0
+    bar_gap: float = 6.0
+    bar_track: str | None = None
+    gradient: tuple | None = None  # (from, to, angle) card fill; angle as CSS: 180 = top to bottom
+    font_file: str = ""  # a .ttf/.otf used without installing it
+    corner_each: tuple | None = None  # (top left, top right, bottom right, bottom left) corner sizes
+    border_style: str = "solid"  # solid, dashed, dotted or double
+    border_gradient: tuple | None = None  # (from, to) along the border
+    shadow_spec: tuple | None = None  # (x, y, blur, colour): "shadow: 0 6 12 #000000aa"
+    opacity: float = 1.0
+    big_gradient: tuple | None = None  # (from, to): the big words in a gradient
+    big_font: str = ""
+    small_font: str = ""
+    big_weight: int | None = None
+    small_weight: int | None = None
+    big_italic: bool = False
+    small_italic: bool = False
+    big_spacing: float | None = None
+    small_spacing: float | None = None
+    big_case: str = ""  # upper, lower or "" (as typed)
+    small_case: str = ""
+    align: str = "center"
+    big_outline: tuple | None = None  # (width, colour)
+    badge_side: str = "left"
+    small_position: str = ""  # top, bottom, or "" (the plugin's own)
+    bar_color: str | None = None
+    bar_gradient: tuple | None = None
+    bar_ends: str = ""  # round, square, or "" (the bar's own)
+    bar_position: str = "under"  # under the words, or top (above them)
+    padding: float = 0.0  # extra room each side of the words
+    card_image: str = ""  # a picture inside the card (a frame PNG, a texture)
+    card_image_fit: str = "cover"  # cover, tile or stretch
+    # (cards have no icon: user 2026-12-04 "remove the icons", "dont switch remove")
 
     @property
     def key(self) -> tuple:
         """Everything that changes the picture, for a card's "draw again?" key."""
         return (self.text, self.card, self.accent, self.font, self.scale, self.corners, self.radius,
-                self.border_width, self.border_color, self.shadow, self.hidden, self.shown)
+                self.border_width, self.border_color, self.shadow, self.hidden, self.shown, self.pixel,
+                self.inner_width, self.inner_color, self.glow_radius, self.glow_color, self.label, self.digits,
+                self.digits_color, self.badge, self.bar, self.bar_block, self.bar_gap, self.bar_track,
+                self.gradient, self.font_file, self.corner_each, self.border_style, self.border_gradient,
+                self.shadow_spec, self.opacity, self.big_gradient, self.big_font, self.small_font, self.big_weight,
+                self.small_weight, self.big_italic, self.small_italic, self.big_spacing, self.small_spacing,
+                self.big_case, self.small_case, self.align, self.big_outline, self.badge_side, self.small_position,
+                self.bar_color, self.bar_gradient, self.bar_ends, self.bar_position, self.padding,
+                self.card_image, self.card_image_fit)
 
     def shows(self, part: str, settings: dict[str, Any] | None = None, default: bool = True) -> bool:
         """Whether a part (date, dot, label...) is drawn: the custom look wins, then show_<part>, then default."""
@@ -103,8 +200,17 @@ class Style:
             return bool(settings[f"show_{part}"])
         return default
 
-    def families(self) -> list[str]:
-        return [self.font, *OWN_FONT] if self.font and self.font != "Nunito" else list(OWN_FONT)
+    def families(self, font: str | None = None) -> list[str]:  # noqa: C901
+        """The fonts to draw with, first that's there wins: font (a part's own, big-font/small-font), the look's
+        font file, the look's font, SprigCast's own."""
+        if font:
+            return [brand_font(font) or font, *self.families()]
+        main = brand_font(self.font) or self.font
+        own = [main, *OWN_FONT] if main and main != "Nunito" else list(OWN_FONT)
+        for name in {self.font.lower(), self.big_font.lower(), self.small_font.lower()} & BUNDLED_FONTS.keys():
+            bundled_family(name)  # ships with SprigCast (OFL): loaded the first time it's asked for
+        loaded = file_family(self.font_file) if self.font_file else ""
+        return [loaded, *own] if loaded else own
 
     def px(self, size: float) -> int:
         """A font size in pixels, at the chosen text size."""
@@ -131,6 +237,8 @@ def colour(text: Any) -> str | None:
     text = text.strip().lower()
     if text in NAMED:
         text = NAMED[text]
+    elif text.startswith("brand") or text in _brand_names():
+        text = brand().get("colors", {}).get(text, text)  # the streamer's Brand kit colours, by name
     m = _HEX.fullmatch(text)
     if m:
         h = m.group(1)
@@ -195,17 +303,46 @@ def parse_look(text: str) -> tuple[dict[str, Any], tuple[str, ...]]:
                 skipped.append(f"{name[:30]}: not a look setting")
                 continue
             value = value.removesuffix("!important").strip().strip("'\"")
+            gradient_word = value.lower().startswith(("gradient", "linear-gradient"))
+            if gradient_word and what in ("card", "text", "border", "bar-color"):
+                what = {"card": "gradient", "text": "big-gradient", "border": "border-gradient",
+                        "bar-color": "bar-gradient"}[what]
             got = _rule(what, value)
             if got is None:
                 skipped.append(f"{name[:30]}: {value[:30] or 'empty'} isn't understood")
                 continue
             if what in ("hide", "show"):
                 rules[what] = rules.get(what, frozenset()) | got
+            elif what in ("spacing", "case"):  # both texts at once
+                rules[f"big-{what}"] = rules[f"small-{what}"] = got
             else:
                 rules[what] = got
     except Exception as exc:  # noqa: BLE001 (a look can't break a plugin: use what was read)
         skipped.append(f"stopped reading: {exc.__class__.__name__}")
     return rules, tuple(skipped)
+
+
+def _gradient(v: str, with_width: bool = False, with_angle: bool = False):
+    """ "gradient #a #b [angle]" or CSS's linear-gradient(180deg, #a, #b): (a, b, angle), or (width, a, b) for a
+    border ("gradient 3 #a #b"). None if it isn't one."""
+    text = re.sub(r"linear-gradient\(|gradient|\)", " ", v.lower()).replace(",", " ")
+    text = text.replace("to bottom", "180deg").replace("to right", "90deg").replace("to top", "0deg") \
+        .replace("to left", "270deg")
+    cols, nums = [], []
+    for word in text.split():
+        if colour(word):
+            cols.append(colour(word))
+        elif re.fullmatch(r"-?\d+(?:\.\d+)?(deg|px)?", word):
+            nums.append(float(re.sub(r"(deg|px)$", "", word)))
+        else:
+            return None
+    if len(cols) != 2:
+        return None
+    if with_width:
+        return (min(12.0, nums[0]) if nums else 2.0, *cols)
+    if with_angle:
+        return (*cols, nums[0] % 360 if nums else 180.0)
+    return tuple(cols) if not nums else None
 
 
 def _rule(what: str, value: str) -> Any:
@@ -226,15 +363,23 @@ def _rule(what: str, value: str) -> Any:
         low = v.lower()
         if low in CORNER_NAMES:
             return low
+        m = re.fullmatch(r"(pixel(?:ated)?|cut|angled?)(?:\s+(\d+(?:\.\d+)?)\s*(?:px)?)?", low)
+        if m:
+            kind = "pixel" if m.group(1).startswith("pixel") else "cut"
+            return (kind, min(24.0 if kind == "pixel" else 60.0, max(1.0, float(m.group(2) or (6 if kind == "pixel" else 16)))))
+        words = low.replace("px", " ").split()
+        if len(words) == 4 and all(re.fullmatch(r"\d+(?:\.\d+)?", w) for w in words):
+            return ("each", tuple(min(60.0, float(w)) for w in words))
         m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(px)?", low)
         return min(60.0, float(m.group(1))) if m else None
     if what == "border":
         low = v.lower()
         if low in ("none", "off", "0", "no"):
-            return (0.0, None)
-        width, col = None, None
+            return (0.0, None, "solid")
+        width, col, kind = None, None, "solid"
         for word in low.replace("px", " ").split():
-            if word == "solid":
+            if word in ("solid", "dashed", "dotted", "double"):
+                kind = word
                 continue
             if re.fullmatch(r"\d+(?:\.\d+)?", word) and width is None:
                 width = min(12.0, float(word))
@@ -242,14 +387,140 @@ def _rule(what: str, value: str) -> Any:
                 col = colour(word)
             else:
                 return None
-        return (2.0 if width is None else width, col)
+        return (2.0 if width is None else width, col, kind)
     if what == "shadow":
         low = v.lower()
+        words = low.replace("px", " ").split()
+        if 3 <= len(words) <= 4 and all(re.fullmatch(r"-?\d+(?:\.\d+)?", w) for w in words[:-1]) \
+                and colour(words[-1]):  # X Y [blur] colour
+            nums = [max(-30.0, min(30.0, float(w))) for w in words[:-1]]
+            return (nums[0], nums[1], abs(nums[2]) if len(nums) == 3 else 0.0, colour(words[-1]))
         if low in ("on", "yes", "true", "1"):
             return True
         if low in ("off", "no", "false", "0", "none"):
             return False
         return True if re.fullmatch(r"[\w\s#.,()%-]+", low) else None  # a CSS box-shadow: just "on"
+    if what in ("inner", "glow"):
+        low = v.lower()
+        if low in ("none", "off", "0", "no"):
+            return (0.0, None)
+        width, col = None, None
+        for word in low.replace("px", " ").split():
+            if re.fullmatch(r"\d+(?:\.\d+)?", word) and width is None:
+                width = min(12.0 if what == "inner" else 24.0, float(word))
+            elif colour(word):
+                col = colour(word)
+            else:
+                return None
+        return (width if width is not None else (3.0 if what == "inner" else 10.0), col)
+    if what in ("label", "track"):
+        return colour(v)
+    if what == "digits":
+        words = v.lower().replace("px", " ").split()
+        if len(words) >= 2 and all(re.fullmatch(r"-?\d+(?:\.\d+)?", w) for w in words[:-1]) and colour(words[-1]) \
+                and len(words) in (3, 4):  # CSS: X Y [blur] colour
+            nums = [max(-20.0, min(20.0, float(w))) for w in words[:-1]]
+            x, y, blur = nums[0], nums[1], abs(nums[2]) if len(nums) == 3 else 0.0
+            return (f"drop {x:g} {y:g} {blur:g}", colour(words[-1]))
+        if not words or words[0] not in ("off", "none", "soft", "pixel", "glow"):
+            return None
+        kind = "off" if words[0] == "none" else words[0]
+        col = colour(words[1]) if len(words) > 1 else "#000000ff"
+        return (kind, col) if col and len(words) <= 2 else None
+    if what in ("gradient", "big-gradient", "border-gradient", "bar-gradient"):
+        return _gradient(v, with_width=what == "border-gradient", with_angle=what == "gradient")
+    if what == "padding":
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(px)?(\s.*)?", v.lower())  # CSS's "12px 20px": the first is used
+        return min(80.0, float(m.group(1))) if m else None
+    if what == "card-image":
+        words = re.sub(r"url\(\s*['\"]?|['\"]?\s*\)", " ", v).split()
+        if not words:
+            return None
+        fit = "cover"
+        if words[-1].lower() in ("cover", "tile", "stretch", "repeat"):
+            fit = "tile" if words[-1].lower() == "repeat" else words[-1].lower()
+            words = words[:-1]
+        name = " ".join(words)
+        if name.lower() in ("brand-logo", "brand-frame", "brand-background"):
+            return (name.lower(), fit)
+        if "://" in name or not name.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".svg")):
+            return None  # files on this computer only, never the internet
+        return (name, fit)
+    if what == "opacity":
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(%)?", v)
+        if not m:
+            return None
+        n = float(m.group(1)) / (100 if m.group(2) or float(m.group(1)) > 1 else 1)
+        return n if 0.05 <= n <= 1.0 else None
+    if what in ("big-font", "small-font"):
+        name = v.split(",")[0].strip().strip("'\"")
+        return name if _FONT_NAME.fullmatch(name) else None
+    if what in ("big-weight", "small-weight"):
+        low = v.lower().replace("-", "").replace(" ", "")
+        if low in WEIGHTS:
+            return WEIGHTS[low]
+        return int(low) if re.fullmatch(r"[1-9]00", low) else None
+    if what in ("big-italic", "small-italic"):
+        low = v.lower()
+        return True if low in ("on", "yes", "italic", "oblique", "true") else \
+            False if low in ("off", "no", "normal", "false") else None
+    if what in ("spacing", "big-spacing", "small-spacing"):
+        m = re.fullmatch(r"(-?\d+(?:\.\d+)?)\s*(px|em)?", v.lower())
+        if not m:
+            return 0.0 if v.lower() == "normal" else None
+        n = float(m.group(1)) * (20 if m.group(2) == "em" else 1)
+        return n if -10 <= n <= 40 else None
+    if what in ("case", "big-case", "small-case"):
+        low = v.lower().replace(" ", "")
+        return {"upper": "upper", "uppercase": "upper", "lower": "lower", "lowercase": "lower", "astyped": "",
+                "none": "", "normal": ""}.get(low)
+    if what == "align":
+        low = v.lower()
+        return {"left": "left", "start": "left", "center": "center", "centre": "center", "middle": "center",
+                "right": "right", "end": "right"}.get(low)
+    if what == "big-outline":
+        if v.lower() in ("none", "off", "0"):
+            return (0.0, None)
+        width, col = None, None
+        for word in v.lower().replace("px", " ").split():
+            if re.fullmatch(r"\d+(?:\.\d+)?", word) and width is None:
+                width = min(12.0, float(word))
+            elif colour(word):
+                col = colour(word)
+            else:
+                return None
+        return (width or 2.0, col or "#000000ff")
+    if what == "big-glow":
+        col = colour(v)
+        return ("glow", col) if col else (("off", "#000000ff") if v.lower() in ("off", "none") else None)
+    if what == "badge-side":
+        low = v.lower()
+        return low if low in ("left", "right") else None
+    if what == "small-position":
+        low = {"above": "top", "below": "bottom", "under": "bottom"}.get(v.lower(), v.lower())
+        return low if low in ("top", "bottom") else None
+    if what == "bar-color":
+        return colour(v)
+    if what == "bar-ends":
+        low = v.lower()
+        return low if low in ("round", "square") else None
+    if what == "bar-position":
+        low = {"bottom": "under", "under-text": "under", "below": "under", "above": "top"}.get(v.lower(), v.lower())
+        return low if low in ("under", "top") else None
+    if what == "badge":
+        low = v.lower()
+        low = "off" if low in ("none", "hide", "hidden") else "round" if low == "circle" else low
+        return low if low in BADGES else None
+    if what == "bar":
+        words = v.lower().replace("px", " ").split()
+        if not words or words[0] not in BARS:
+            return None
+        nums = words[1:]
+        if len(nums) > 2 or not all(re.fullmatch(r"\d+(?:\.\d+)?", n) for n in nums):
+            return None
+        block = min(200.0, max(2.0, float(nums[0]))) if nums else 18.0
+        gap = min(100.0, float(nums[1])) if len(nums) > 1 else 6.0
+        return (words[0], block, gap)
     if what in ("hide", "show"):
         parts = {p.strip().lower().replace(" ", "_").removeprefix("show_") for p in v.split(",")}
         parts.discard("")
@@ -270,7 +541,7 @@ def resolve(settings: dict[str, Any], base: dict[str, Any] | None = None) -> Sty
 
 
 def _items(settings: dict[str, Any], base: dict[str, Any]) -> tuple:
-    keys = ("text_color", "card_color", "accent_color", "font", "text_scale", "corners", "custom_look")
+    keys = ("text_color", "card_color", "accent_color", "font", "font_file", "text_scale", "corners", "custom_look")
     return tuple((k, _hashable(settings.get(k, base.get(k)))) for k in keys)
 
 
@@ -292,7 +563,7 @@ def _resolve(items: tuple, base_items: tuple) -> Style:
     except (TypeError, ValueError):
         scale = 1.0
     corners = str(s.get("corners") or b.get("corners") or "round").lower()
-    corners = corners if corners in CORNER_NAMES else "round"
+    corners = corners if corners in CORNER_NAMES or corners in ("pixel", "cut") else "round"
     radius, border_w, border_c, shadow = None, 0.0, own.border_color, False
     hidden: frozenset = frozenset()
     shown: frozenset = frozenset()
@@ -302,21 +573,62 @@ def _resolve(items: tuple, base_items: tuple) -> Style:
     accent = rules.get("accent", accent)
     font = rules.get("font", font)
     scale = rules.get("size", scale)
+    pixel, corner_each = 0.0, None
+    if corners == "pixel":  # a Looks preset's corners setting, before any custom look line
+        corners, pixel = "pixel", 6.0
     if "corners" in rules:
         if isinstance(rules["corners"], str):
             corners = rules["corners"]
+        elif isinstance(rules["corners"], tuple):
+            corners, pixel = rules["corners"]
+            if corners == "each":
+                corner_each, pixel = pixel, 0.0
         else:
             radius = rules["corners"]
             corners = "square" if radius == 0 else "round"
+    border_style = "solid"
     if "border" in rules:
-        border_w, col = rules["border"]
+        border_w, col, border_style = rules["border"]
         border_c = col or text
+    border_gradient = None
+    if "border-gradient" in rules:
+        border_w, *border_gradient = rules["border-gradient"]
+        border_gradient = tuple(border_gradient)
     shadow = rules.get("shadow", shadow)
+    shadow_spec = shadow if isinstance(shadow, tuple) else None
+    shadow = bool(shadow) and shadow_spec is None
     hidden = rules.get("hide", hidden)
+    badge = rules.get("badge", "round")
+    if badge == "off":
+        hidden, badge = hidden | {"badge"}, "round"
     shown = rules.get("show", shown) - hidden
+    inner_w, inner_c = rules.get("inner", (0.0, None))
+    glow_r, glow_c = rules.get("glow", (0.0, None))
+    digits, digits_c = rules.get("digits", rules.get("big-glow", ("off", "#000000ff")))
+    bar, block, gap = rules.get("bar", ("vine", 18.0, 6.0))
+    font_file = str(s.get("font_file") or "").strip()
+    font_file = font_file if font_file.lower().endswith((".ttf", ".otf")) else ""
     return Style(text=text, card=card, accent=accent, font=font, scale=scale, corners=corners, radius=radius,
                  border_width=border_w, border_color=border_c, shadow=shadow, hidden=hidden, shown=shown,
-                 problems=problems)
+                 problems=problems, pixel=pixel, inner_width=inner_w, inner_color=inner_c or card,
+                 glow_radius=glow_r, glow_color=glow_c or accent, label=rules.get("label"), digits=digits,
+                 digits_color=digits_c, badge=badge, bar=bar, bar_block=block, bar_gap=gap,
+                 bar_track=rules.get("track"), gradient=rules.get("gradient"), font_file=font_file,
+                 corner_each=corner_each if corners == "each" else None, border_style=border_style,
+                 border_gradient=border_gradient, shadow_spec=shadow_spec, opacity=rules.get("opacity", 1.0),
+                 big_gradient=rules.get("big-gradient"), big_font=rules.get("big-font", ""),
+                 small_font=rules.get("small-font", ""), big_weight=rules.get("big-weight"),
+                 small_weight=rules.get("small-weight"), big_italic=rules.get("big-italic", False),
+                 small_italic=rules.get("small-italic", False), big_spacing=rules.get("big-spacing"),
+                 small_spacing=rules.get("small-spacing"), big_case=rules.get("big-case", ""),
+                 small_case=rules.get("small-case", ""), align=rules.get("align", "center"),
+                 big_outline=(rules["big-outline"] if rules.get("big-outline", (0, None))[0] else None),
+                 badge_side=rules.get("badge-side", "left"), small_position=rules.get("small-position", ""),
+                 bar_color=rules.get("bar-color"), bar_gradient=rules.get("bar-gradient"),
+                 bar_ends=rules.get("bar-ends", ""), bar_position=rules.get("bar-position", "under"),
+                 padding=rules.get("padding", 0.0),
+                 card_image=brand_file(rules.get("card-image", ("", ""))[0]),
+                 card_image_fit=rules.get("card-image", ("", "cover"))[1] or "cover")
 
 
 def look_problems(text: str) -> list[str]:
@@ -362,6 +674,12 @@ def card_path(rect, radius: float, style: Style):
     from PySide6.QtCore import QPointF, QRectF
     from PySide6.QtGui import QPainterPath
 
+    if style.corners == "pixel":
+        return pixel_path(rect, style.pixel)
+    if style.corners == "cut":
+        return cut_path(rect, style.pixel)
+    if style.corners == "each" and style.corner_each:
+        return each_path(rect, style.corner_each)
     r = style.corner(radius, rect.height())
     path = QPainterPath()
     if style.corners != "leaf" or r <= 0:
@@ -407,3 +725,455 @@ def draw_card(p, rect, radius: float, style: Style, card=None):
         p.drawPath(card_path(rect.adjusted(w, w, -w, -w), max(0.0, radius - w), style))
     p.restore()
     return path
+
+
+def pixel_path(rect, step: float):
+    """A card with stepped corners, two `step` px steps each, like pixel art (the Night Canopy frame's clip-path)."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPainterPath, QPolygonF
+
+    x0, y0, x1, y1 = rect.left(), rect.top(), rect.left() + rect.width(), rect.top() + rect.height()
+    s = max(0.0, min(step, rect.width() / 4, rect.height() / 4))
+    d = 2 * s
+    pts = [(x0, y0 + d), (x0 + s, y0 + d), (x0 + s, y0 + s), (x0 + d, y0 + s), (x0 + d, y0),
+           (x1 - d, y0), (x1 - d, y0 + s), (x1 - s, y0 + s), (x1 - s, y0 + d), (x1, y0 + d),
+           (x1, y1 - d), (x1 - s, y1 - d), (x1 - s, y1 - s), (x1 - d, y1 - s), (x1 - d, y1),
+           (x0 + d, y1), (x0 + d, y1 - s), (x0 + s, y1 - s), (x0 + s, y1 - d), (x0, y1 - d)]
+    path = QPainterPath()
+    path.addPolygon(QPolygonF([QPointF(px, py) for px, py in pts]))
+    path.closeSubpath()
+    return path
+
+
+def cut_path(rect, size: float):
+    """A card with its corners cut off at 45 degrees (corners: cut N)."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPainterPath, QPolygonF
+
+    x0, y0, x1, y1 = rect.left(), rect.top(), rect.left() + rect.width(), rect.top() + rect.height()
+    c = max(0.0, min(size, rect.width() / 2, rect.height() / 2))
+    pts = [(x0 + c, y0), (x1 - c, y0), (x1, y0 + c), (x1, y1 - c), (x1 - c, y1), (x0 + c, y1), (x0, y1 - c),
+           (x0, y0 + c)]
+    path = QPainterPath()
+    path.addPolygon(QPolygonF([QPointF(px, py) for px, py in pts]))
+    path.closeSubpath()
+    return path
+
+
+def each_path(rect, sizes: tuple):
+    """A card with each corner its own size: top left, top right, bottom right, bottom left (like CSS)."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainterPath
+
+    x0, y0, w, h = rect.left(), rect.top(), rect.width(), rect.height()
+    tl, tr, br, bl = (max(0.0, min(r, w / 2, h / 2)) for r in sizes)
+    path = QPainterPath()
+    path.moveTo(x0 + tl, y0)
+    path.lineTo(x0 + w - tr, y0)
+    if tr:
+        path.arcTo(QRectF(x0 + w - 2 * tr, y0, 2 * tr, 2 * tr), 90, -90)
+    path.lineTo(x0 + w, y0 + h - br)
+    if br:
+        path.arcTo(QRectF(x0 + w - 2 * br, y0 + h - 2 * br, 2 * br, 2 * br), 0, -90)
+    path.lineTo(x0 + bl, y0 + h)
+    if bl:
+        path.arcTo(QRectF(x0, y0 + h - 2 * bl, 2 * bl, 2 * bl), 270, -90)
+    path.lineTo(x0, y0 + tl)
+    if tl:
+        path.arcTo(QRectF(x0, y0, 2 * tl, 2 * tl), 180, -90)
+    path.closeSubpath()
+    return path
+
+
+# Font files ----------------------------------------------------------------------------------------------
+
+
+def fonts_folder() -> Path:
+    """Where font files a streamer adds are kept: Documents/SprigCast/Fonts (Linux: ~/.local/state/SprigCast/Fonts)."""
+    import sys
+
+    if sys.platform.startswith("linux"):
+        from sprigcast.core import systems
+
+        return systems.state_dir() / "Fonts"
+    try:
+        from PySide6.QtCore import QStandardPaths
+
+        docs = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    except Exception:  # noqa: BLE001
+        docs = ""
+    return Path(docs or Path.home() / "Documents") / "SprigCast" / "Fonts"
+
+
+def add_font_file(picked: Path | str, folder: Path | None = None) -> Path:
+    """Copy a .ttf/.otf into the Fonts folder (so it's there after the original moves) and return the copy, which
+    goes in the plugin's font_file. Raises ValueError for anything that isn't a font file Qt can read."""
+    import shutil
+
+    picked = Path(picked)
+    if picked.suffix.lower() not in (".ttf", ".otf"):
+        raise ValueError("pick a .ttf or .otf font file")
+    folder = folder or fonts_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / picked.name
+    if picked.resolve() != target.resolve():
+        shutil.copyfile(picked, target)
+    if not file_family(str(target)):
+        target.unlink(missing_ok=True)
+        raise ValueError("that font file can't be read")
+    return target
+
+
+BUNDLED_FONTS = {"pixelify sans": "PixelifySans-Bold.ttf"}  # data/fonts, SIL Open Font License
+
+
+@lru_cache(maxsize=4)
+def bundled_family(name: str) -> str:
+    """A font SprigCast carries for its Looks (Night Canopy pixel's Pixelify Sans), loaded for SprigCast only."""
+    try:
+        from importlib import resources
+
+        from PySide6.QtCore import QByteArray
+        from PySide6.QtGui import QFontDatabase
+
+        data = resources.files("sprigcast.data").joinpath("fonts", BUNDLED_FONTS[name]).read_bytes()
+        found = QFontDatabase.addApplicationFontFromData(QByteArray(data))
+        families = QFontDatabase.applicationFontFamilies(found) if found >= 0 else []
+        return families[0] if families else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+@lru_cache(maxsize=16)
+def file_family(path: str) -> str:
+    """The family name of a font file, loaded for SprigCast only (never installed). "" if it can't be."""
+    try:
+        from PySide6.QtGui import QFontDatabase
+
+        candidate = Path(path)
+        if not candidate.is_file():
+            candidate = fonts_folder() / candidate.name  # a garden from another PC: the same file in our Fonts
+            if not candidate.is_file():
+                return ""
+        found = QFontDatabase.addApplicationFont(str(candidate))
+        families = QFontDatabase.applicationFontFamilies(found) if found >= 0 else []
+        return families[0] if families else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+# Looks: ready-made sets, and the streamer's own ------------------------------------------------------------
+
+_LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "font_file", "corners", "custom_look")
+NIGHT_CANOPY_PIXEL = "\n".join((
+    "label: #4fc3f7", "corners: pixel 6", "border: 6 #d8b24c", "inner: 6 #0b1a12", "glow: 10 #4fc3f7",
+    "digits-shadow: pixel #0b1a12", "bar: blocks 18 6", "bar-track: #183526"))
+LOOKS: dict[str, dict[str, str]] = {
+    "SprigCast leaf": {"text_color": "", "card_color": "", "accent_color": "", "font": "", "font_file": "",
+                       "corners": "", "custom_look": ""},
+    "Night Canopy pixel": {"text_color": "#ffd866", "card_color": "#0b1a12e6", "accent_color": "#d8b24c",
+                           "font": "Pixelify Sans", "font_file": "", "corners": "square",
+                           "custom_look": NIGHT_CANOPY_PIXEL},
+    "Neon": {"text_color": "#ffffff", "card_color": "#0a0014e6", "accent_color": "#ff3df2", "font": "",
+             "font_file": "", "corners": "round",
+             "custom_look": "corners: 28\nborder: 3 #ff3df2\nglow: 14 #ff3df2\ndigits-shadow: glow #ff3df2\n"
+                            "label: #7df9ff\nbar: solid\nbar-track: #ffffff1f"},
+    "Glass": {"text_color": "#ffffff", "card_color": "#ffffff2e", "accent_color": "#ffffff", "font": "",
+              "font_file": "", "corners": "round",
+              "custom_look": "corners: 32\nborder: 1.5 #ffffff80\nshadow: on\ngradient: #ffffff40 #ffffff14\n"
+                             "label: #ffffffd9\ndigits-shadow: soft #00000066\nbar: solid\nbar-track: #ffffff33"},
+    "Plain": {"text_color": "#ffffff", "card_color": "#000000b3", "accent_color": "#ffffff", "font": "",
+              "font_file": "", "corners": "square", "custom_look": "bar: solid"},
+    "Clean": {"text_color": "#1b1f1d", "card_color": "#ffffffeb", "accent_color": "#2f9e6a", "font": "",
+              "font_file": "", "corners": "round",
+              "custom_look": "corners: 18\nshadow: 0 4 10 #00000040\nlabel: #5b6660\nbar: line\nbar-track: #00000014"},
+    "Cozy": {"text_color": "#fff3e0", "card_color": "#5a3a2ae6", "accent_color": "#f2a65a", "font": "",
+             "font_file": "", "corners": "round",
+             "custom_look": "corners: 40 14 40 14\ngradient: #7a4e36 #4a2f22\nborder: 3 #f2a65a dashed\n"
+                            "label: #ffd8a8\ndigits-shadow: 0 3 0 #2e1c13\nbar: dots\nbar-track: #ffffff26"},
+}
+MY_LOOKS_KEY = "style/my_looks"
+MOST_MY_LOOKS = 30
+
+
+def look_settings(settings: dict[str, Any]) -> dict[str, str]:
+    """The parts of a plugin's settings a Look is made of."""
+    return {k: str(settings.get(k) or "") for k in _LOOK_KEYS}
+
+
+def apply_look(settings: dict[str, Any], look: dict[str, str], base: dict[str, Any] | None = None) -> dict[str, Any]:
+    """These settings with a Look put on (a blank value = the plugin's own, from base)."""
+    out = dict(settings)
+    for key in _LOOK_KEYS:
+        if key not in look:
+            continue
+        value = look[key]
+        out[key] = value if value else (base or {}).get(key, "")
+    return out
+
+
+def _qsettings(store=None):
+    if store is not None:
+        return store
+    from PySide6.QtCore import QSettings
+
+    return QSettings()
+
+
+def my_looks(store=None) -> dict[str, dict[str, str]]:
+    """The streamer's own Looks ("Save as my look"), by name, for every plugin's Looks drop-down."""
+    import json
+
+    try:
+        data = json.loads(str(_qsettings(store).value(MY_LOOKS_KEY, "") or "{}"))
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(name)[:40]: {k: str(v) for k, v in look.items() if k in _LOOK_KEYS}
+            for name, look in data.items() if isinstance(look, dict)}
+
+
+def save_my_look(name: str, settings: dict[str, Any], store=None) -> dict[str, dict[str, str]]:
+    """Keep this plugin's look under a name (the same name replaces it). Returns the Looks now kept."""
+    import json
+
+    name = " ".join(str(name).split())[:40]
+    if not name or name in LOOKS:
+        raise ValueError("pick a name that isn't a ready-made look")
+    looks = my_looks(store)
+    if name not in looks and len(looks) >= MOST_MY_LOOKS:
+        raise ValueError(f"up to {MOST_MY_LOOKS} looks can be kept")
+    looks[name] = look_settings(settings)
+    _qsettings(store).setValue(MY_LOOKS_KEY, json.dumps(looks))
+    return looks
+
+
+def forget_my_look(name: str, store=None) -> dict[str, dict[str, str]]:
+    import json
+
+    looks = my_looks(store)
+    looks.pop(name, None)
+    _qsettings(store).setValue(MY_LOOKS_KEY, json.dumps(looks))
+    return looks
+
+
+@lru_cache(maxsize=16)
+def _picture(path: str, stamp: float):
+    from PySide6.QtGui import QImage
+
+    image = QImage(path)
+    if image.isNull():
+        return None
+    if max(image.width(), image.height()) > 2048:  # a frame or logo never needs more; keeps memory small
+        from PySide6.QtCore import Qt
+
+        image = image.scaled(2048, 2048, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    return image.convertToFormat(image.Format.Format_ARGB32_Premultiplied)
+
+
+def picture(path: str):
+    """A card picture (card-image, a logo), read once and kept while the file is unchanged. None if unreadable."""
+    try:
+        file = Path(path)
+        return _picture(str(file), file.stat().st_mtime) if file.is_file() else None
+    except OSError:
+        return None
+
+
+# Brand kit (user 2026-12-04: "something to bring in their own brand") ------------------------------------------
+# Set once (Tools → Brand kit), used by every card by name: "card: brand-2", "big-font: brand-title",
+# "logo: brand-logo", "card-image: brand-frame". Change the kit and every card follows (their looks are worked out
+# again: the caches are cleared).
+
+BRAND_KEY = "style/brand_kit"
+MOST_BRAND_COLOURS = 6
+_brand: dict | None = None
+
+
+def _clean_brand(kit: Any) -> dict:
+    """A kit with only what it may hold: up to 6 named colours, title/body fonts (a name or a .ttf/.otf), and
+    logo/frame/background pictures on this computer."""
+    if not isinstance(kit, dict):
+        return {}
+    out: dict[str, Any] = {"colors": {}}
+    colours = kit.get("colors") if isinstance(kit.get("colors"), dict) else {}
+    for name, value in list(colours.items())[:MOST_BRAND_COLOURS]:
+        name = re.sub(r"[^a-z0-9-]", "-", str(name).strip().lower())[:24].strip("-")
+        hexed = colour(value) if not str(value).lower().startswith("brand") else None
+        if name and hexed and name not in NAMED:
+            out["colors"][name] = hexed
+    for key in ("title_font", "body_font"):
+        value = str(kit.get(key) or "").strip()
+        if value and (_FONT_NAME.fullmatch(value) or value.lower().endswith((".ttf", ".otf"))):
+            out[key] = value
+    for key in ("logo", "frame", "background"):
+        value = str(kit.get(key) or "").strip()
+        if value and "://" not in value and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".svg")):
+            out[key] = value
+    if isinstance(kit.get("name"), str):
+        out["name"] = kit["name"].strip()[:40]
+    return out
+
+
+def brand(store=None) -> dict:
+    """The streamer's Brand kit ({} until one is set)."""
+    global _brand
+    if _brand is None or store is not None:
+        import json
+
+        try:
+            _brand = _clean_brand(json.loads(str(_qsettings(store).value(BRAND_KEY, "") or "{}")))
+        except Exception:  # noqa: BLE001 (no settings yet, or a broken kit: no brand)
+            _brand = {}
+    return _brand
+
+
+def _brand_names() -> frozenset:
+    return frozenset(brand().get("colors", {}))
+
+
+def set_brand(kit: dict, store=None) -> dict:
+    """Keep a Brand kit; every card's look is worked out again with it."""
+    import json
+
+    global _brand
+    _brand = _clean_brand(kit)
+    _qsettings(store).setValue(BRAND_KEY, json.dumps(_brand))
+    parse_look.cache_clear()
+    _resolve.cache_clear()
+    return _brand
+
+
+def brand_font(name: str) -> str:
+    """brand-title / brand-body as a family name (a font file is loaded); "" for anything else."""
+    key = {"brand-title": "title_font", "brand-body": "body_font"}.get((name or "").strip().lower())
+    if not key:
+        return ""
+    value = brand().get(key, "")
+    return file_family(value) if value.lower().endswith((".ttf", ".otf")) else value
+
+
+def brand_file(name: str) -> str:
+    """brand-logo / brand-frame / brand-background as the kit's file; any other name as it is."""
+    key = {"brand-logo": "logo", "brand-frame": "frame", "brand-background": "background"}.get((name or "").lower())
+    return brand().get(key, "") if key else (name or "")
+
+
+def export_brand(path: Path | str, kit: dict | None = None) -> Path:
+    """The kit as one small file (.sprigcast-brand) to share; its pictures and font files go inside it."""
+    return _export(Path(path), "brand", _clean_brand(kit if kit is not None else brand()))
+
+
+def import_brand(path: Path | str, folder: Path | None = None) -> dict:
+    """A shared kit, its pictures and fonts unpacked into SprigCast's Fonts/Brand folders. Raises ValueError."""
+    return _clean_brand(_import(Path(path), "brand", folder))
+
+
+def colours_from_image(path: Path | str, count: int = MOST_BRAND_COLOURS) -> list[str]:
+    """The main colours of a picture (a logo), most used first, for a kit: "#rrggbb" each. See-through, near-white
+    and near-black pixels are skipped unless that's all there is."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    image = QImage(str(path))
+    if image.isNull():
+        return []
+    image = image.scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation) \
+        .convertToFormat(QImage.Format.Format_ARGB32)
+    counts: dict[tuple, int] = {}
+    plain: dict[tuple, int] = {}
+    for yy in range(image.height()):
+        for xx in range(image.width()):
+            c = image.pixelColor(xx, yy)
+            if c.alpha() < 128:
+                continue
+            key = (c.red() // 32, c.green() // 32, c.blue() // 32)
+            light = (c.red() + c.green() + c.blue()) / 3
+            (plain if light > 235 or light < 20 else counts)[key] = \
+                (plain if light > 235 or light < 20 else counts).get(key, 0) + 1
+    ranked = sorted(counts or plain, key=lambda k: -(counts or plain)[k])
+    return ["#{:02x}{:02x}{:02x}".format(*(v * 32 + 16 for v in key)) for key in ranked[:count]]
+
+
+# Sharing Looks and kits as files -------------------------------------------------------------------------------
+
+_FILES_IN = {"brand": ("title_font", "body_font", "logo", "frame", "background"), "look": ("font_file",)}
+MOST_SHARED_BYTES = 8 * 2**20
+
+
+def _export(path: Path, kind: str, data: dict) -> Path:
+    """A zip: what.json plus the files it names (by name only), so it works on another computer."""
+    import json
+    import zipfile
+
+    data = dict(data)
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for key in _FILES_IN[kind]:
+            file = Path(str(data.get(key) or ""))
+            if data.get(key) and file.is_file():
+                z.write(file, f"files/{file.name}")
+                data[key] = file.name
+        z.writestr(f"{kind}.json", json.dumps({"sprigcast": kind, "version": 1, kind: data}, indent=2))
+    return path
+
+
+def _import(path: Path, kind: str, folder: Path | None = None) -> dict:
+    import json
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(path) as z:
+            if sum(i.file_size for i in z.infolist()) > MOST_SHARED_BYTES:
+                raise ValueError("that file is too big to be a look")
+            wrapper = json.loads(z.read(f"{kind}.json").decode("utf-8"))
+            data = wrapper.get(kind) if isinstance(wrapper, dict) and wrapper.get("sprigcast") == kind else None
+            if not isinstance(data, dict):
+                raise ValueError(f"that isn't a SprigCast {kind} file")
+            target = folder or fonts_folder().parent / ("Brand" if kind == "brand" else "Looks")
+            for key in _FILES_IN[kind]:
+                name = Path(str(data.get(key) or "")).name  # a name only: never a path out of the folder
+                if not name:
+                    continue
+                if f"files/{name}" in z.namelist():
+                    target.mkdir(parents=True, exist_ok=True)
+                    (target / name).write_bytes(z.read(f"files/{name}"))
+                    data[key] = str(target / name)
+                elif key in ("title_font", "body_font") and _FONT_NAME.fullmatch(str(data[key])):
+                    continue  # an installed font's name
+                else:
+                    data.pop(key, None)
+            return data
+    except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, json.JSONDecodeError, OSError) as exc:
+        raise ValueError(f"that isn't a SprigCast {kind} file") from exc
+
+
+def export_look(path: Path | str, name: str, look: dict[str, Any]) -> Path:
+    """A Look as a small file (.sprigcast-look) to share; a font file it uses goes inside."""
+    return _export(Path(path), "look", {"name": " ".join(str(name).split())[:40], **look_settings(look)})
+
+
+def import_look(path: Path | str, folder: Path | None = None) -> tuple[str, dict[str, str]]:
+    """A shared Look: (its name, its settings). Raises ValueError for anything else."""
+    data = _import(Path(path), "look", folder)
+    name = " ".join(str(data.get("name") or "Shared look").split())[:40]
+    look = look_settings(data)
+    look["custom_look"] = look["custom_look"][:MOST_LOOK]
+    return name, look
+
+
+def brand_look() -> dict[str, str]:
+    """The "Brand" entry in the Looks list: a card made from the kit (its first colours, fonts, logo, frame)."""
+    kit = brand()
+    names = list(kit.get("colors", {}))
+    lines = []
+    if len(names) > 2:
+        lines.append(f"label: {names[2]}")
+    if kit.get("title_font"):
+        lines.append("big-font: brand-title")
+    if kit.get("body_font"):
+        lines.append("small-font: brand-body")
+    if kit.get("frame"):
+        lines.append("card-image: brand-frame stretch")
+    return {"text_color": "#ffffff", "card_color": names[0] if names else "", "accent_color": names[1] if len(names) > 1
+            else "", "font": "", "font_file": "", "corners": "", "custom_look": "\n".join(lines)}

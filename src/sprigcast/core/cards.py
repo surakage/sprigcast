@@ -10,7 +10,8 @@ its settings (every digit counted as a 0), so a selection in Build hugs the card
 when the settings do, never as the seconds tick. The words sit in the middle of the room they have.
 
 Its Style tab (core/style.py) changes the colours, font, text size, corners (leaf by default), border and
-shadow, and hides the badge, the small words or the vine (show_badge, or "hide: badge" in a custom look).
+shadow, and hides the small words or the vine. Cards have no icon (user 2026-12-04: unnecessary, took up space);
+only Socials keeps its platform logo, which is what the card is about.
 
 Only painted when the words on it change (Aside, on the pictures lane), so it costs nothing between those.
 """
@@ -32,7 +33,7 @@ GAP = 28  # badge to words
 RIGHT = 50  # words to the card's right edge
 WORDS_LEFT = EDGE + BADGE_LEFT + BADGE + GAP
 MOST_W = 1400  # a very long label or Done text is cut to fit this
-LEAST_W = 360
+LEAST_W = 240
 
 ACCENT = "#4fd88f"
 LEAF_DARK = "#07130d"
@@ -56,16 +57,31 @@ def look_of(settings: dict[str, Any]) -> style.Style:
     return style.resolve(settings, LOOK_BASE)
 
 
-def _badge_shown(look: style.Style) -> bool:
-    return look.shows("badge", default=look.shows("dot"))
+def _badge_shown(look: style.Style, art: bool = False) -> bool:
+    """The cards have no icon (user 2026-12-04: "remove the icons they are unnecessary and takes up space", "dont
+    switch remove"). Only a picture that IS the card's subject stays: Socials' platform logo (Words.art)."""
+    return art and "badge" not in look.hidden
 
 
 def _small_shown(look: style.Style) -> bool:
     return not any(part in look.hidden for part in SMALL_PARTS)
 
 
-def _words_left(look: style.Style) -> float:
-    return WORDS_LEFT if _badge_shown(look) else EDGE + RIGHT
+def _badge_side(look: style.Style, art: bool = False) -> str:
+    """Where a Socials logo sits: "left", "right", or "" (no logo)."""
+    return look.badge_side if _badge_shown(look, art) else ""
+
+
+def _words_left(look: style.Style, art: bool = False) -> float:
+    return (WORDS_LEFT if _badge_side(look, art) == "left" else EDGE + RIGHT) + look.padding
+
+
+def _words_right(look: style.Style, art: bool = False) -> float:
+    return (EDGE + BADGE_LEFT + BADGE + GAP if _badge_side(look, art) == "right" else RIGHT + EDGE) + look.padding
+
+
+def cased(text: str, case: str) -> str:
+    return text.upper() if case == "upper" else text.lower() if case == "lower" else text
 BIG_ALONE, BIG_WITH_LINE, SMALL = 100, 86, 34
 
 
@@ -113,12 +129,17 @@ def _fonts(look: style.Style = PLAIN):
     from PySide6.QtGui import QFont
 
     big = QFont()
-    big.setFamilies(look.families())
-    big.setWeight(QFont.Weight.ExtraBold)
-    small = QFont(big)
-    small.setWeight(QFont.Weight.Bold)
+    big.setFamilies(look.families(look.big_font))
+    big.setWeight(QFont.Weight(look.big_weight) if look.big_weight else QFont.Weight.ExtraBold)
+    big.setItalic(look.big_italic)
+    if look.big_spacing is not None:
+        big.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, look.big_spacing)
+    small = QFont()
+    small.setFamilies(look.families(look.small_font))
+    small.setWeight(QFont.Weight(look.small_weight) if look.small_weight else QFont.Weight.Bold)
+    small.setItalic(look.small_italic)
     small.setPixelSize(look.px(SMALL))
-    small.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.5)
+    small.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.5 if look.small_spacing is None else look.small_spacing)
     return big, small
 
 
@@ -144,16 +165,19 @@ def card_width(widest: list[Words], look: style.Style | None = None) -> int:
     need = 0.0
     for words in widest:
         big.setPixelSize(max(1, round(_big_size(words, look) * words.shrink)))
-        need = max(need, QFontMetricsF(big).horizontalAdvance(even(words.big)))
+        need = max(need, QFontMetricsF(big).horizontalAdvance(even(cased(words.big, look.big_case))))
         if words.small and _small_shown(look):
-            need = max(need, QFontMetricsF(small).horizontalAdvance(words.small) + 2)
-    return int(max(LEAST_W, min(MOST_W, round(_words_left(look) + need + RIGHT + EDGE))))
+            need = max(need, QFontMetricsF(small).horizontalAdvance(cased(words.small, look.small_case)) + 2)
+    art = any(words.art for words in widest)
+    return int(max(LEAST_W, min(MOST_W, round(_words_left(look, art) + need + _words_right(look, art)))))
 
 
 def card_path(x: float, y: float, w: float, h: float, look: style.Style):
     """The card's outline in its look: leaf-cut (its own), round, square, or a custom look's corner size."""
     from PySide6.QtCore import QRectF
 
+    if look.corners == "pixel":
+        return style.pixel_path(QRectF(x, y, w, h), look.pixel)
     if look.corners == "leaf" and look.radius is None:
         return leaf_card_path(x, y, w, h)
     return style.card_path(QRectF(x, y, w, h), h * 0.3, look)
@@ -194,11 +218,13 @@ def _leaf(base, tip, bulge: float):
     return path
 
 
-def _badge(p, cx: float, cy: float, kind: str, accent: str = ACCENT, openness: float = 1.0) -> None:
-    """The round badge: a sprig (SprigCast's mark), or a sun by day and a moon by night for the clock."""
+def _badge(p, cx: float, cy: float, kind: str, accent: str = ACCENT, openness: float = 1.0,
+           shape: str = "round") -> None:
+    """The round badge: a sprig (SprigCast's mark), or a sun by day and a moon by night for the clock. A look's
+    "badge: square" draws it square with an accent edge, like the pixel frame's tag."""
     import math
 
-    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QPainterPath, QPen
 
     r = BADGE / 2
@@ -207,7 +233,12 @@ def _badge(p, cx: float, cy: float, kind: str, accent: str = ACCENT, openness: f
         kind = kind[:-6]
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(BADGE_QUIET if quiet else BADGE_FILL))
-    p.drawEllipse(QPointF(cx, cy), r, r)
+    if shape == "square":
+        p.setPen(QPen(QColor(QUIET) if quiet else style.qcolor(accent), 4))
+        p.drawRect(QRectF(cx - r + 2, cy - r + 2, 2 * r - 4, 2 * r - 4))
+        p.setPen(Qt.PenStyle.NoPen)
+    else:
+        p.drawEllipse(QPointF(cx, cy), r, r)
     if kind == "sun":
         p.setBrush(QColor(SUN))
         p.drawEllipse(QPointF(cx, cy), r * 0.3, r * 0.3)
@@ -465,58 +496,73 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     from sprigcast.core import painted
 
     image, p = painted.canvas(width, H, detail)
-    x, y, w, h = EDGE, EDGE, width - 2 * EDGE, H - 2 * EDGE
     if look is None:
         look = PLAIN
         card, ink = colour(card_colour, CARD), colour(text_colour, TEXT)
     else:
         card, ink = style.qcolor(look.card), style.qcolor(look.text)
+    # Room inside the box for what's drawn outside the card: a glow, a shadow.
+    spill = look.glow_radius
+    if look.shadow_spec:
+        sx, sy, blur, _ = look.shadow_spec
+        spill = max(spill, abs(sx) + blur, abs(sy) + blur)
+    m = EDGE + min(16.0, spill)
+    x, y, w, h = m, m, width - 2 * m, H - 2 * m
+    if look.opacity < 1.0:
+        p.setOpacity(look.opacity)
     accent = look.accent
     shape = card_path(x, y, w, h, look)
+    if look.glow_radius and card.alpha():
+        _glow(p, shape, style.qcolor(look.glow_color), min(16.0, look.glow_radius))
+    if look.shadow_spec and card.alpha():
+        _shadow(p, shape, look.shadow_spec)
     if look.shadow and card.alpha():
         for dy, a in ((3, 40), (1.5, 50)):  # a soft shadow in the card's own room (its box hugs it)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, int(a * card.alphaF())))
             p.drawPath(shape.translated(0, dy))
-    if card.alpha():
-        top = QColor(card).lighter(122)
-        top.setAlpha(card.alpha())
-        fill = QLinearGradient(0, y, 0, y + h)
-        fill.setColorAt(0.0, top)
-        fill.setColorAt(1.0, card)
+    if card.alpha() or look.card_image:
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(fill)
+        if look.gradient:  # "card: gradient #a #b [angle]"
+            p.setBrush(_gradient(QRectF(x, y, w, h), look.gradient[0], look.gradient[1], look.gradient[2]))
+        else:
+            top = QColor(card).lighter(122)
+            top.setAlpha(card.alpha())
+            fill = QLinearGradient(0, y, 0, y + h)
+            fill.setColorAt(0.0, top)
+            fill.setColorAt(1.0, card)
+            p.setBrush(fill)
         p.drawPath(shape)
+        if look.card_image:
+            _card_image(p, shape, QRectF(x, y, w, h), look.card_image, look.card_image_fit, detail)
     if look.border_width:
-        p.setPen(QPen(style.qcolor(look.border_color), look.border_width))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(shape)
+        _border(p, x, y, w, h, shape, look)
     elif card.alpha():
         rim = style.qcolor(accent)
         rim.setAlphaF(0.34 * card.alphaF())
         p.setPen(QPen(rim, 2.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(shape)
-    if card.alpha() and _badge_shown(look):
-        if words.art:
-            from pathlib import Path
-
-            side = BADGE * 1.05
-            cx, cy = x + BADGE_LEFT + BADGE / 2, y + h / 2
-            painted.draw(p, Path(words.art), QRectF(cx - side / 2, cy - side / 2, side, side), detail)
-        else:
-            _badge(p, x + BADGE_LEFT + BADGE / 2, y + h / 2, words.badge, accent, words.openness)
     if not _small_shown(look):
         words = replace(words, small="")
     if not look.shows("vine"):
         words = replace(words, vine=None)
+    art = bool(words.art)
+    side = _badge_side(look, art)
+    if (card.alpha() or look.card_image) and side:
+        cx = x + BADGE_LEFT + BADGE / 2 if side == "left" else x + w - BADGE_LEFT - BADGE / 2
+        cy = y + h / 2
+        from pathlib import Path
+
+        size = BADGE * 1.05
+        _art(p, Path(words.art), QRectF(cx - size / 2, cy - size / 2, size, size), detail)
 
     big, small = _fonts(look)
     big.setPixelSize(_big_size(words, look))
-    words_left = _words_left(look)
-    room = max(10.0, width - words_left - RIGHT - EDGE)
+    words_left = _words_left(look, art)
+    room = max(10.0, width - words_left - _words_right(look, art))
     big_m = QFontMetricsF(big)
-    text = words.big
+    text = cased(words.big, look.big_case)
     if big_m.horizontalAdvance(text) > room:  # a long Done text: smaller, then cut with "…"
         big.setPixelSize(max(40, int(big.pixelSize() * room / big_m.horizontalAdvance(text))))
         # A font isn't exactly as wide as its size says: step down until it fits, so "Starting now" isn't cut to
@@ -526,55 +572,286 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
         big_m = QFontMetricsF(big)
         text = big_m.elidedText(text, Qt.TextElideMode.ElideRight, room)
     small_m = QFontMetricsF(small)
-    line = small_m.elidedText(words.small, Qt.TextElideMode.ElideRight, room) if words.small else ""
+    line = small_m.elidedText(cased(words.small, look.small_case), Qt.TextElideMode.ElideRight, room) \
+        if words.small else ""
     big_w = big_m.horizontalAdvance(even(text)) if any(c.isdigit() for c in text) else big_m.horizontalAdvance(text)
-    left = words_left + max(0.0, (room - max(big_w, small_m.horizontalAdvance(line) if line else 0.0)) / 2)
+    block_w = max(big_w, small_m.horizontalAdvance(line) if line else 0.0)
+    spare = max(0.0, room - block_w)
+    left = words_left + (0.0 if look.align == "left" else spare if look.align == "right" else spare / 2)
 
     # Lines from the top: [small] big [vine] or big [small], centred as a block in the card.
+    on_top = words.small_on_top if not look.small_position else look.small_position == "top"
     cap = big_m.capHeight()
     small_h = small_m.capHeight() if line else 0.0
-    vine_h = 12.0 if words.vine is not None else 0.0
+    vine_h = _bar_height(look) if words.vine is not None else 0.0
     gap = 26.0 * min(1.0, look.scale)
     block = cap + (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0)
     top = y + (h - block) / 2
     soft = QColor(SOFT) if look.text == PLAIN.text else QColor(ink)  # their own text colour: the line in it too
     soft.setAlphaF(0.82 * ink.alphaF())
-    if line and words.small_on_top:
+    if look.label:  # "label: #4fc3f7"
+        soft = style.qcolor(look.label)
+    bar = QRectF(words_left + 2, 0, room - 2, vine_h)
+    if vine_h and look.bar_position == "top":
+        _vine(p, bar.translated(0, top), words.vine, ink, accent, look)
+        top += vine_h + gap
+    if line and on_top:
         p.setFont(small)
         p.setPen(soft)
         p.drawText(QPointF(left + 2, top + small_h), line)
         top += small_h + gap
     p.setFont(big)
-    p.setPen(ink)
-    p.drawText(QPointF(left, top + cap), text)
+    at = QPointF(left, top + cap)
+    if look.digits != "off":
+        _digits_shadow(p, at, text, big.pixelSize(), look)
+    if look.big_outline:
+        _outlined(p, at, text, big, look.big_outline)
+    if look.big_gradient:
+        rect = QRectF(left, top, big_w, cap)
+        p.setPen(QPen(_gradient(rect, look.big_gradient[0], look.big_gradient[1], 180.0), 1))
+    else:
+        p.setPen(ink)
+    p.drawText(at, text)
     top += cap + gap
-    if line and not words.small_on_top:
+    if line and not on_top:
         p.setFont(small)
         p.setPen(soft)
         p.drawText(QPointF(left + 2, top + small_h), line)
         top += small_h + gap
-    if words.vine is not None:
-        _vine(p, QRectF(words_left + 2, top, room - 2, vine_h), words.vine, ink, accent)
+    if vine_h and look.bar_position != "top":
+        _vine(p, bar.translated(0, top), words.vine, ink, accent, look)
     p.end()
     return image
 
 
-def _vine(p, rect, share: float, ink, accent: str = ACCENT) -> None:
-    """A countdown's vine: a faint track, the green part as long as the time left, a leaf at its tip."""
+def _gradient(rect, a: str, b: str, angle: float):
+    """A linear gradient across rect at a CSS angle (180: top to bottom, 90: left to right)."""
+    import math
+
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QLinearGradient
+
+    rad = math.radians(angle)
+    dx, dy = math.sin(rad), -math.cos(rad)
+    half = (abs(rect.width() * dx) + abs(rect.height() * dy)) / 2
+    c = rect.center()
+    g = QLinearGradient(QPointF(c.x() - dx * half, c.y() - dy * half), QPointF(c.x() + dx * half, c.y() + dy * half))
+    g.setColorAt(0.0, style.qcolor(a))
+    g.setColorAt(1.0, style.qcolor(b))
+    return g
+
+
+def _shadow(p, shape, spec) -> None:
+    """ "shadow: X Y blur colour": the card's shape moved by X, Y, softened over `blur` with a few layers."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPen
+
+    sx, sy, blur, col = spec
+    c = style.qcolor(col)
+    moved = shape.translated(sx, sy)
+    p.save()
+    if blur <= 0:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        p.drawPath(moved)
+    else:
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        steps = 4
+        for i in range(steps, 0, -1):
+            layer = style.qcolor(col)
+            layer.setAlphaF(c.alphaF() * 0.22 * (steps - i + 1) / steps)
+            p.setPen(QPen(layer, blur * i / steps, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                          Qt.PenJoinStyle.RoundJoin))
+            p.drawPath(moved)
+        p.setPen(Qt.PenStyle.NoPen)
+        c.setAlphaF(c.alphaF() * 0.6)
+        p.setBrush(c)
+        p.drawPath(moved)
+    p.restore()
+
+
+def _border(p, x, y, w, h, shape, look: style.Style) -> None:
+    """The card's border: solid, dashed, dotted or double, in a colour or a gradient, then any inner ring."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QBrush, QPen
+
+    bw = look.border_width / 2  # all of it inside the card, like CSS's border
+    sharp = look.corners in ("pixel", "cut", "square")
+
+    def pen(width: float):
+        brush = QBrush(_gradient(QRectF(x, y, w, h), look.border_gradient[0], look.border_gradient[1], 90.0)) \
+            if look.border_gradient else QBrush(style.qcolor(look.border_color))
+        line = {"dashed": Qt.PenStyle.DashLine, "dotted": Qt.PenStyle.DotLine}.get(look.border_style,
+                                                                                 Qt.PenStyle.SolidLine)
+        return QPen(brush, width, line, Qt.PenCapStyle.SquareCap if sharp or line != Qt.PenStyle.DotLine
+                    else Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.MiterJoin if sharp else Qt.PenJoinStyle.RoundJoin)
+
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if look.border_style == "double":
+        third = look.border_width / 3
+        for d in (third / 2, look.border_width - third / 2):
+            p.setPen(pen(third))
+            p.drawPath(card_path(x + d, y + d, w - 2 * d, h - 2 * d, look))
+    else:
+        p.setPen(pen(look.border_width))
+        p.drawPath(card_path(x + bw, y + bw, w - 2 * bw, h - 2 * bw, look))
+    if look.inner_width:
+        d = look.border_width + look.inner_width / 2
+        p.setPen(QPen(style.qcolor(look.inner_color), look.inner_width, Qt.PenStyle.SolidLine,
+                      Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin))
+        p.drawPath(card_path(x + d, y + d, w - 2 * d, h - 2 * d, look))
+
+
+def _card_image(p, shape, rect, path: str, fit: str, detail: float) -> None:
+    """ "card-image: file [cover|tile|stretch]": a picture inside the card (clipped to its shape)."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QBrush, QTransform
+
+    image = style.picture(path)
+    if image is None:
+        return
+    p.save()
+    p.setClipPath(shape)
+    if fit == "tile":
+        brush = QBrush(image)
+        brush.setTransform(QTransform.fromTranslate(rect.x(), rect.y()).scale(1 / detail, 1 / detail))
+        p.fillRect(rect, brush)
+    elif fit == "stretch":
+        p.drawImage(rect, image)
+    else:  # cover: fill the card, cut what spills over, centred
+        scale = max(rect.width() / image.width(), rect.height() / image.height())
+        sw, sh = rect.width() / scale, rect.height() / scale
+        source = QRectF((image.width() - sw) / 2, (image.height() - sh) / 2, sw, sh)
+        p.setRenderHint(p.RenderHint.SmoothPixmapTransform, True)
+        p.drawImage(rect, image, source)
+    p.restore()
+    del Qt
+
+
+def _art(p, path, rect, detail: float) -> None:
+    """A badge picture: SVG drawn sharp, or a PNG/JPG (a brand logo) fitted in."""
+    from sprigcast.core import painted
+
+    if path.suffix.lower() == ".svg":
+        painted.draw(p, path, rect, detail)
+        return
+    image = style.picture(str(path))
+    if image is None:
+        return
+    from PySide6.QtCore import QRectF
+
+    scale = min(rect.width() / image.width(), rect.height() / image.height())
+    w, h = image.width() * scale, image.height() * scale
+    p.setRenderHint(p.RenderHint.SmoothPixmapTransform, True)
+    p.drawImage(QRectF(rect.center().x() - w / 2, rect.center().y() - h / 2, w, h), image)
+
+
+def _outlined(p, at, text: str, font, outline) -> None:
+    """ "big-outline: W colour": the big words stroked round the outside."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPainterPath, QPen
+
+    width, col = outline
+    path = QPainterPath()
+    path.addText(at, font, text)
+    p.save()
+    p.setPen(QPen(style.qcolor(col), width * 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+    p.restore()
+
+
+def _bar_height(look: style.Style) -> float:
+    return {"line": 6.0, "ring": 6.0, "thick": 22.0, "dots": 14.0, "blocks": 14.0}.get(look.bar, 12.0)
+
+
+def _glow(p, shape, glow, radius: float) -> None:
+    """A soft glow around the card: a few widening see-through strokes (drawn once per change, no blur pass)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPen
+
+    p.save()
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    steps = 5
+    for i in range(steps, 0, -1):
+        c = QColor(glow)
+        c.setAlphaF(glow.alphaF() * 0.16 * (steps - i + 1) / steps)
+        p.setPen(QPen(c, 2 * radius * i / steps, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(shape)
+    p.restore()
+
+
+def _digits_shadow(p, at, text: str, size: int, look: style.Style) -> None:
+    """Under the big words: "pixel" a hard one-step outline and a drop (the pixel frame's text-shadow), "soft" a
+    gentle drop."""
+    from PySide6.QtCore import QPointF
+
+    colour = style.qcolor(look.digits_color)
+    p.setPen(colour)
+    if look.digits == "glow":  # neon: the words haloed in a colour
+        for spread, alpha in ((0.10, 0.12), (0.06, 0.2), (0.03, 0.3)):
+            c = style.qcolor(look.digits_color)
+            c.setAlphaF(c.alphaF() * alpha)
+            p.setPen(c)
+            d = max(1.0, size * spread)
+            for dx, dy in ((d, 0), (-d, 0), (0, d), (0, -d), (d * .7, d * .7), (-d * .7, d * .7), (d * .7, -d * .7),
+                           (-d * .7, -d * .7)):
+                p.drawText(at + QPointF(dx, dy), text)
+        return
+    if look.digits == "soft":
+        colour.setAlphaF(colour.alphaF() * 0.55)
+        p.setPen(colour)
+        p.drawText(at + QPointF(0, max(2.0, size * 0.05)), text)
+        return
+    step = max(2.0, round(size * 0.04))
+    for dx, dy in ((step, 0), (-step, 0), (0, -step), (0, step), (step, step), (-step, step), (0, 2.5 * step)):
+        p.drawText(at + QPointF(dx, dy), text)
+
+
+def _vine(p, rect, share: float, ink, accent: str = ACCENT, look: style.Style | None = None) -> None:
+    """A countdown's vine: a faint track, the green part as long as the time left, a leaf at its tip. A look can
+    make it a plain bar ("bar: solid", "line" or "thick"), chunky blocks ("bar: blocks 18 6") or dots, colour it
+    or its track (a gradient too), square or round its ends, or drop the leaf ("hide: leaf")."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor
 
+    look = look or PLAIN
     share = max(0.0, min(1.0, share))
-    track = QColor(ink)
-    track.setAlphaF(0.14 * ink.alphaF())
-    r = rect.height() / 2
+    if look.bar_track:
+        track = style.qcolor(look.bar_track)
+    else:
+        track = QColor(ink)
+        track.setAlphaF(0.14 * ink.alphaF())
+    square = look.bar_ends == "square" or (look.bar_ends != "round" and (
+        look.bar == "blocks" or look.corners in ("pixel", "square", "cut")))
+    r = 0.0 if square else rect.height() / 2
     p.setPen(Qt.PenStyle.NoPen)
+    if look.bar == "dots":
+        d = rect.height()
+        count = max(1, int((rect.width() + d * 0.6) / (d * 1.6)))
+        lit = round(count * share)
+        fill = _gradient(rect, *look.bar_gradient, 90.0) if look.bar_gradient else style.qcolor(look.bar_color or accent)
+        for i in range(count):
+            p.setBrush(fill if i < lit else track)
+            p.drawEllipse(QRectF(rect.x() + i * d * 1.6, rect.y(), d, d))
+        return
     p.setBrush(track)
     p.drawRoundedRect(rect, r, r)
     if share <= 0:
         return
+    p.setBrush(_gradient(rect, *look.bar_gradient, 90.0) if look.bar_gradient
+               else style.qcolor(look.bar_color or accent))
+    if look.bar == "blocks":
+        end = rect.x() + rect.width() * share
+        bx = rect.x()
+        while bx < end - 0.5:
+            p.drawRect(QRectF(bx, rect.y(), min(look.bar_block, end - bx), rect.height()))
+            bx += look.bar_block + look.bar_gap
+        return
     grown = QRectF(rect.x(), rect.y(), max(rect.height(), rect.width() * share), rect.height())
-    p.setBrush(style.qcolor(accent))
     p.drawRoundedRect(grown, r, r)
-    tip = QPointF(grown.right() - r * 0.4, grown.center().y())
-    p.drawPath(_leaf(tip, QPointF(tip.x() + r * 2.6, tip.y() - r * 2.6), 0.42))
+    if look.bar == "vine" and "leaf" not in look.hidden:
+        tip = QPointF(grown.right() - r * 0.4, grown.center().y())
+        p.drawPath(_leaf(tip, QPointF(tip.x() + r * 2.6, tip.y() - r * 2.6), 0.42))

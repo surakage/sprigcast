@@ -117,7 +117,7 @@ class SocialsSource(Source):
     label = "Socials"
     defaults = {"socials": DEFAULT_LIST, "every": 8, "brand_colors": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
-                "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "text_scale": 100, "corners": "leaf", "custom_look": ""}
     sleeps = True
     keeps_picture = True
     sharp = True
