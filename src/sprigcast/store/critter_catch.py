@@ -706,7 +706,8 @@ def _resume(api, data):
 
 register_action("crittercatch.get", "The critter on screen, when the next one comes and this month's top Keepers.", {},
                 _get)
-register_action("crittercatch.spawn", "Send a critter now (a random one, or the one named).", {"critter": "?a critter's name or number (default: a random one)"},
+register_action("crittercatch.spawn", "Send a critter now (a random one, or the one named).",
+                {"critter": "?a critter's name or number (default: a random one)"},
                 _spawn)
 register_action("crittercatch.end", "The critter on screen wanders off.", {}, _end)
 register_action("crittercatch.pause", "No more visits until resumed.", {}, _pause)
