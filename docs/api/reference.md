@@ -56,6 +56,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
   - **[Pinned message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
   - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
+  - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
 - [Other names](#other-names)
@@ -2359,6 +2360,24 @@ Skip to the next clip.
 
 ```json
 {"id": "1", "do": "clips.next"}
+```
+
+### Roll Call
+
+#### `rollcall.get`
+
+This month's Roll Call check-ins, most first. *(looks only)*
+
+```json
+{"id": "1", "do": "rollcall.get"}
+```
+
+#### `rollcall.resetMonth`
+
+Start this month's Roll Call counts again.
+
+```json
+{"id": "1", "do": "rollcall.resetMonth"}
 ```
 
 ### Stream timer

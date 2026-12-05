@@ -4476,6 +4476,24 @@
       "plugin": "Barrel Roll"
     },
     {
+      "name": "rollcall.get",
+      "group": "rollcall",
+      "about": "This month's Roll Call check-ins, most first.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Roll Call"
+    },
+    {
+      "name": "rollcall.resetMonth",
+      "group": "rollcall",
+      "about": "Start this month's Roll Call counts again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Roll Call"
+    },
+    {
       "name": "screenshot.take",
       "group": "screenshot",
       "about": "A picture of what's on air in each shape, or of one source or bloom.",
