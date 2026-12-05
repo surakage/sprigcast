@@ -2487,12 +2487,14 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 
 | Event | Fields | About |
 | --- | --- | --- |
-| `ad.started` | `seconds` number, `on` boolean | A Twitch ad started, on a break or at the end. (Break & End Guard plugin) |
+| `ad.ended` | `seconds` number, `during` string | The Twitch ad finished. (Break & End Guard plugin) |
+| `ad.started` | `seconds` number, `during` string | A Twitch ad started, during a break or the end. (Break & End Guard plugin) |
 | `break.ended` | `onBreak` boolean, `breakLeft` number, `nextBreakIn` number, `endIn` number | A break ended. (Break & End Guard plugin) |
 | `break.started` | `onBreak` boolean, `breakLeft` number, `nextBreakIn` number, `endIn` number | A break started. (Break & End Guard plugin) |
 | `countdown.changed` | `source` string, `seconds` number, `running` boolean, `done` boolean, `text` string | A countdown changed. (Countdown plugin) |
 | `countdown.done` | `source` string | A countdown reached 0 on screen. (Countdown plugin) |
 | `deaths.changed` | `count` integer | The death count changed. (Death count plugin) |
+| `end.changed` | `step` string, `seconds` number, `raid` string, `raidLogin` string, `list` string | The ending moved on a step: ad, wait, raid, offline or stopped. (Break & End Guard plugin) |
 | `move.changed` | `source` string, `in` string, `at` string, `sprig` string | Something's Move played: it's away (moved) or home. (Move plugin) |
 | `nowplaying.changed` | `playing` boolean, `title` string, `artist` string, `album` string, `app` string, `length` number, `position` number | The song changed, paused or jumped while the card is on screen. (Now playing plugin) |
 | `plugins.changed` | `plugins` array, `added` array, `removed` boolean | A plugin was added or removed. |
@@ -2500,7 +2502,6 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `replay.ended` | `source` string, `sourceId` string, `reason` string | A replay ended. (Instant replay plugin) |
 | `replay.started` | `source` string, `sourceId` string, `seconds` number, `speed` number | A replay started playing. (Instant replay plugin) |
 | `snap.taken` | none | A screenshot became a polaroid on stream. (Snap plugin) |
-| `stream.ending` | `step` string, `seconds` number, `to` string, `login` string, `from` string | The ending moved on a step: ad, wait, raid or offline. (Break & End Guard plugin) |
 | `stream.limit` | none | The stream limit is close. (Break & End Guard plugin) |
 | `timer.changed` | `source` string, `mode` string, `seconds` number, `running` boolean, `done` boolean, `text` string | A stream timer changed. (Stream timer plugin) |
 | `timer.done` | `source` string | A countdown reached 0 on screen. (Stream timer plugin) |

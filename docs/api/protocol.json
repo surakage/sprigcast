@@ -79,17 +79,31 @@
   ],
   "events": [
     {
-      "name": "ad.started",
+      "name": "ad.ended",
       "group": "plugin",
       "plugin": "Break & End Guard",
-      "about": "A Twitch ad started, on a break or at the end.",
+      "about": "The Twitch ad finished.",
       "fields": [
         "seconds",
-        "on"
+        "during"
       ],
       "fieldTypes": {
         "seconds": "number",
-        "on": "boolean"
+        "during": "string"
+      }
+    },
+    {
+      "name": "ad.started",
+      "group": "plugin",
+      "plugin": "Break & End Guard",
+      "about": "A Twitch ad started, during a break or the end.",
+      "fields": [
+        "seconds",
+        "during"
+      ],
+      "fieldTypes": {
+        "seconds": "number",
+        "during": "string"
       }
     },
     {
@@ -264,6 +278,26 @@
         "sourceId": "string",
         "effect": "string",
         "reason": "string"
+      }
+    },
+    {
+      "name": "end.changed",
+      "group": "plugin",
+      "plugin": "Break & End Guard",
+      "about": "The ending moved on a step: ad, wait, raid, offline or stopped.",
+      "fields": [
+        "step",
+        "seconds",
+        "raid",
+        "raidLogin",
+        "list"
+      ],
+      "fieldTypes": {
+        "step": "string",
+        "seconds": "number",
+        "raid": "string",
+        "raidLogin": "string",
+        "list": "string"
       }
     },
     {
@@ -727,26 +761,6 @@
       ],
       "fieldTypes": {
         "on": "boolean"
-      }
-    },
-    {
-      "name": "stream.ending",
-      "group": "plugin",
-      "plugin": "Break & End Guard",
-      "about": "The ending moved on a step: ad, wait, raid or offline.",
-      "fields": [
-        "step",
-        "seconds",
-        "to",
-        "login",
-        "from"
-      ],
-      "fieldTypes": {
-        "step": "string",
-        "seconds": "number",
-        "to": "string",
-        "login": "string",
-        "from": "string"
       }
     },
     {

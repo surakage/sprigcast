@@ -173,11 +173,11 @@ def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg
     monkeypatch.setattr(twitch_auth, "start_raid", lambda t: raided.append(t["id"]) or t["name"])
     settings = {**bg.BreakGuardSource.defaults, "raid_to": "friendone, friendtwo"}
     bg.begin_ending(api, settings)
-    assert bg.GUARD.finish_step == "wait" and ("stream.ending", {"step": "wait", "seconds": 90}) in events
+    assert bg.GUARD.finish_step == "wait" and ("end.changed", {"step": "wait", "seconds": 90}) in events
     bg.begin_raid(api, settings)
     assert looked == [["friendone", "friendtwo"]] and raided == ["22"] and bg.GUARD.finish_step == "raid"
-    assert ("stream.ending", {"step": "raid", "seconds": 95, "to": "FriendTwo", "login": "friendtwo",
-                              "from": "raid box"}) in events
+    assert ("end.changed", {"step": "raid", "seconds": 95, "raid": "FriendTwo", "raidLogin": "friendtwo",
+                             "list": "raid box"}) in events
     shown = bg.GUARD.card(settings, time.monotonic())
     assert shown[0] == "raid"
     words = bg.card_words(settings, *shown, 0.0)
@@ -193,8 +193,20 @@ def test_a_break_runs_a_three_minute_ad(bg, monkeypatch):
     api, events, _stopped = _ending_api(bg, monkeypatch)
     asked = []
     monkeypatch.setattr(twitch_auth, "start_ad", lambda seconds: asked.append(seconds) or seconds)
+    timers = []
+
+    class Timer:  # the ad's end, without waiting three minutes
+        def __init__(self, seconds, fn, args):
+            timers.append(seconds)
+            self.daemon, self.go = False, lambda: fn(*args)
+
+        def start(self):
+            self.go()
+
+    monkeypatch.setattr(bg.threading, "Timer", Timer)
     bg.begin_break(api, {**bg.BreakGuardSource.defaults, "break_minutes": 3}, 3)
-    assert asked == [180] and ("ad.started", {"seconds": 180, "on": "break"}) in events
+    assert asked == [180] and ("ad.started", {"seconds": 180, "during": "break"}) in events
+    assert timers == [180.0] and ("ad.ended", {"seconds": 180, "during": "break"}) in events
 
 
 def test_viewers_suggest_raids_with_channel_points(bg, monkeypatch):
@@ -300,11 +312,21 @@ def test_the_raid_clip_plays_once_on_the_ending_bloom_and_holds_your_clips(bg, m
                           source_new=lambda d: calls.append(("new", d)) or {"id": "browser-9"},
                           source_set=lambda d: calls.append(("set", d)),
                           item_show=item_show, item_add=lambda d: calls.append(("add", d)),
-                          item_hide=lambda d: calls.append(("hide", d)))
+                          item_hide=lambda d: calls.append(("hide", d)),
+                          layout_get=lambda d: {"shapes": {
+                              "horizontal": {"canvas": {"width": 1920, "height": 1080}, "items": [
+                                  {"kind": "clip_player", "box": {"x": 600, "y": 200, "width": 800, "height": 450}}]},
+                              "vertical": {"canvas": {"width": 1080, "height": 1920}, "items": []}}},
+                          item_place=lambda d: calls.append(("place", d)))
     bg._raid_clip.clear()
     bg.show_raid_clip(api, bg.BreakGuardSource.defaults, {"id": "Clip1", "seconds": 20.0})
     assert calls[0][0] == "new" and calls[0][1]["settings"]["url"] == "http://localhost:1/clip?id=Clip1"
     assert ("add", {"source": "browser-9", "bloom": "end1"}) in calls and held == [True]
+    placed = {d["shape"]: d for kind, d in calls if kind == "place"}
+    assert (placed["horizontal"]["x"], placed["horizontal"]["y"], placed["horizontal"]["bounds_width"]) == (600, 200, 800)
+    assert placed["horizontal"]["bounds"] == "fit"  # in the clip player's window
+    v = placed["vertical"]  # no clip player there: 16:9, 60% wide, in the middle
+    assert round(v["bounds_width"]) == 648 and round(v["x"]) == 216 and round(v["y"] + v["bounds_height"] / 2) == 960
     bg._raid_clip["until"] = 0.0  # its time is up: hidden, your clips go on
     bg._stream_seen[0] = 5.0
     bg.look_tiktok_and_clip(api, bg.BreakGuardSource.defaults)
