@@ -2,11 +2,20 @@
 
 One extension for every SprigCast streamer. Viewers open it on the stream (a corner button) or under it (a panel) and see:
 
-- **Critter Dex**: their own Critter Catch Field Journal (after they press Share My Twitch ID).
-- **My Walker**: pick which caught critter walks for them in Chat Walkers.
-- **Boards**: this month's Critter Catch, Fan Crown, Roll Call and First Five leaderboards.
+Tabs, most wanted first (each shows only while its plugin is added):
 
-Only the tabs for plugins the streamer has added show. Nothing is sent while the streamer is off air.
+- **Home**: a snippet of every other tab (the next break, the punishment counting down, their walker, their Dex
+  count, the top three of each leaderboard); a tap opens that tab.
+- **Stream**: Break & End Guard's "Break in" / "Back in" and "Ending in" countdowns (they tick in the viewer's page),
+  the raid ("Next stop: Name") and tonight's raid suggestions with how to add one.
+- **Punish**: Streamer Punishments' screen effects and exercises with their costs, the one counting down now, what's
+  owed and this month's totals.
+- **Walker**: pick which caught critter walks for them in Chat Walkers.
+- **Dex**: their own Critter Catch Field Journal (after they press Share My Twitch ID).
+- **Boards**: this month's Critter Catch, Fan Crown, Roll Call and First Five leaderboards, one sub-tab each.
+
+It wears SprigCast V1's look (Night Canopy colours, titled cards, raised pills, a pearl pick, Nunito, gold for
+channel points). Only the tabs for plugins the streamer has added show. Nothing is sent while the streamer is off air.
 
 ```
 frontend/   the pages Twitch hosts (zipped by tools/pack.py with the critter art)

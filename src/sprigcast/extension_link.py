@@ -2,7 +2,8 @@
 
 Paired once with a code from the extension's setup page (Chat Walkers → Twitch Extension → Connect). After that,
 only while you're live and a Chat Walkers leaf is in your garden:
-    every 5 s   what viewers see (which plugins are on, this month's leaderboards) is sent, if it changed (≤ 4 KB)
+    every 5 s   what viewers see (which plugins are on, this month's leaderboards, Streamer Punishments' list and
+                what's owed, Break & End Guard's next break, end and raid) is sent, if it changed (≤ 4 KB)
                 Twitch viewers' Critter Catch Field Journals that changed are sent (Twitch ids, names, caught bits)
     every 10 s  walker picks viewers made in the extension are collected
 The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). Nothing is sent
@@ -30,7 +31,7 @@ SNAPSHOT_EVERY_S = 5.0
 PICKS_EVERY_S = 10.0
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
-KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five")
+KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard")
 
 
 def _post(path: str, auth: str, body: Any = None, method: str = "POST", timeout: float = 10.0) -> dict:
@@ -85,10 +86,56 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
     return out
 
 
-def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> str:
-    """What every viewer sees, as the JSON sent; trimmed to fit 4 KB."""
-    shown = {"on": sorted(on & set(KINDS)), "boards": boards(on, files, monthly)}
+def wall(at: float | None, now_mono: float, now_wall: float) -> int | None:
+    """A time.monotonic() moment as whole Unix seconds (viewers count down to it themselves)."""
+    return None if at is None else int(round(now_wall + (at - now_mono)))
+
+
+def punish_view(menu: list[list], now: dict | None, owed: list[dict], totals: dict[str, int],
+                now_mono: float, now_wall: float) -> dict:
+    """Streamer Punishments for viewers: what can be bought, the one in progress, what's owed, this month's totals."""
+    out: dict[str, Any] = {"menu": [[str(n)[:45], int(c), str(k)] for n, c, k in menu][:20],
+                           "owed": [[int(o.get("reps", 0)), str(o.get("name", ""))[:38], str(o.get("viewer", ""))[:25]]
+                                    for o in owed][:10],
+                           "month": [[str(n)[:38], int(r)] for n, r in totals.items() if int(r) > 0][:10]}
+    if now:
+        out["now"] = {"reps": int(now.get("reps", 0)), "name": str(now.get("name", ""))[:38],
+                      "viewer": str(now.get("viewer", ""))[:25], "phase": str(now.get("phase", "")),
+                      **({"at": wall(now.get("at"), now_mono, now_wall)} if now.get("phase") == "grace" else {})}
+    return out
+
+
+def stream_view(guard: dict, picks: list[str], pick_cost: int | None, now_mono: float, now_wall: float) -> dict:
+    """Break & End Guard for viewers: when the next break comes (or the break ends), when the stream ends, the raid."""
+    out: dict[str, Any] = {}
+    for key in ("next_break", "break_until", "end_at"):
+        at = wall(guard.get(key), now_mono, now_wall)
+        if at is not None:
+            out[key] = at
+    if guard.get("step") not in (None, "", "stopped"):
+        out["step"] = str(guard["step"])
+    if guard.get("raid"):
+        out["raid"] = str(guard["raid"])[:25]
+    if pick_cost:
+        out["pick_cost"] = int(pick_cost)
+        out["picks"] = [str(p)[:25] for p in picks][:20]
+    return out
+
+
+def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], live: dict | None = None) -> str:
+    """What every viewer sees, as the JSON sent; trimmed to fit 4 KB. `live`: the "punish" and "stream" parts,
+    made on the UI thread from the plugins' own state."""
+    shown: dict[str, Any] = {"on": sorted(on & set(KINDS)), "boards": boards(on, files, monthly)}
+    for key, kind in (("punish", "punishments"), ("stream", "break_guard")):
+        if live and kind in on and live.get(key) is not None:
+            shown[key] = live[key]
     text = json.dumps(shown, separators=(",", ":"))
+    punish = shown.get("punish") or {}
+    while len(text) > MAX_SNAPSHOT and any(punish.get(k) for k in ("menu", "owed", "month")):
+        for k in ("month", "owed", "menu"):
+            if punish.get(k):
+                punish[k].pop()
+        text = json.dumps(shown, separators=(",", ":"))
     while len(text) > MAX_SNAPSHOT and any(b["rows"] for b in shown["boards"].values()):
         for b in shown["boards"].values():
             if b["rows"]:
@@ -164,7 +211,7 @@ class Link:
         self._auth = ""
         self.status = "not connected: get a code from the extension's setup page"
 
-    def tick(self, on: set[str], monthly: dict[str, bool], now: float | None = None) -> None:
+    def tick(self, on: set[str], monthly: dict[str, bool], now: float | None = None, live: dict | None = None) -> None:
         """On the UI thread every few seconds while live: sends what changed, collects picks."""
         auth = self.auth()
         if not auth:
@@ -182,17 +229,18 @@ class Link:
             self._picks_at = now
         from sprigcast.core import workers
 
-        workers.run(lambda: self._round(auth, set(on), dict(monthly), send_snapshot, take_picks),
+        workers.run(lambda: self._round(auth, set(on), dict(monthly), send_snapshot, take_picks, live),
                     name="extension-link")
 
-    def jobs(self, on: set[str], monthly: dict[str, bool], send_snapshot: bool, take_picks: bool) -> list:
+    def jobs(self, on: set[str], monthly: dict[str, bool], send_snapshot: bool, take_picks: bool,
+             live: dict | None = None) -> list:
         """What this round sends: the plugins' files are read here, on the helper thread."""
         jobs: list = []
         if send_snapshot:
             files = {kind: community.load_json(community.data_file(name)) for kind, name in
                      (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
                       ("roll_call", "roll_call.json"), ("first_five", "first_five.json"))}
-            text = snapshot(on, files, monthly)
+            text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text
                 jobs.append(("/v1/snapshot", text.encode(), "POST"))
@@ -207,9 +255,9 @@ class Link:
         return jobs
 
     def _round(self, auth: str, on: set[str], monthly: dict[str, bool], send_snapshot: bool,
-               take_picks: bool) -> None:
+               take_picks: bool, live: dict | None = None) -> None:
         try:
-            for path, body, method in self.jobs(on, monthly, send_snapshot, take_picks):
+            for path, body, method in self.jobs(on, monthly, send_snapshot, take_picks, live):
                 answer = _post(path, auth, body, method)
                 if path == "/v1/picks":
                     self.picks.extend(p for p in answer.get("picks") or [] if isinstance(p, dict))
