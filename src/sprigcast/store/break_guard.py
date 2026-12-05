@@ -23,7 +23,8 @@ stream):
                             for Twitch's raid countdown. Nobody live anywhere: no raid
                             Viewer raid picks on: viewers add channels to the Raid box for the night with a
                             "Suggest a raid" channel point reward SprigCast makes (Raid pick cost, 500)
-        offline             every place ends at the same moment
+        offline             every place ends at the same moment (Stop recording too, off: a recording stops
+                            with it; left off, a recording keeps going)
     Raid clip on: while Twitch counts the raid down, one of the raided channel's most-watched clips plays on your
     Ending bloom in a browser leaf called Raid clip (made the first time, fitted where your Random clip player
     sits on that bloom, else in the middle; move and size it as you like after), with
@@ -325,7 +326,7 @@ class BreakGuardSource(Source):
                 "limit": 240, "end_warn": 15, "end_bloom": "", "auto_end": True, "show_break_in": True,
                 "halfway": False, "break_ads": True, "ad_seconds": 180, "end_ad": True, "no_ad_wait": 90,
                 "raid_to": "", "raid_followed": True, "raid_category": True, "viewer_raid_picks": False,
-                "raid_pick_cost": 500, "raid_clip": True, "go_offline": True,
+                "raid_pick_cost": 500, "raid_clip": True, "go_offline": True, "stop_recording": False,
                 "start_bloom": "", "tiktok_after_starting": False, "tiktok_breaks": False, "tiktok_off_at_ending": True,
                 "text": "Back in", "label": "Be right back",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
@@ -734,7 +735,7 @@ def hide_raid_clip(api) -> None:
     clip_page.stop()
 
 
-def go_offline(api) -> None:
+def go_offline(api, settings: dict[str, Any] | None = None) -> None:
     _event(api, "end.changed", {"step": "offline", "seconds": 0})
     if output_since("stream") is None:
         return
@@ -743,6 +744,13 @@ def go_offline(api) -> None:
         api.host.stop_stream()
     except Exception:  # noqa: BLE001
         log.warning("break guard: couldn't end the stream", exc_info=True)
+    if (settings or {}).get("stop_recording", False):  # (user 2026-12-05) Stop recording too
+        try:
+            if api.host.record_status() is not None:
+                log.info("break guard: the recording stops too")
+                api.host.stop_record()
+        except Exception:  # noqa: BLE001
+            log.warning("break guard: couldn't stop the recording", exc_info=True)
 
 
 def stop_ending(api) -> None:
@@ -998,7 +1006,7 @@ def look_now(api) -> None:
                 if event[1] in ("ad", "wait"):
                     begin_raid(api, settings)
                 elif event[1] in ("raid", "offline"):
-                    go_offline(api)
+                    go_offline(api, settings)
         except ApiError as exc:
             log.info("break guard: %s", exc.message)
 

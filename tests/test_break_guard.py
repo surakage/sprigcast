@@ -342,3 +342,16 @@ def test_end_in_moves_the_limit_sooner(bg):
     assert g.end_in(30, 10 * M)
     assert kinds(g.tick(s, 0.0, 10 * M + 1)) == ["end_soon"]
     assert kinds(g.tick(s, 0.0, 10 * M + 31)) == ["end"]
+
+
+def test_stop_recording_too_is_off_unless_turned_on(bg, monkeypatch):
+    """User 2026-12-05: a switch so the ending also stops a recording (off: the recording keeps going)."""
+    api, _events, stopped = _ending_api(bg, monkeypatch)
+    recording = [{"path": "x.mkv"}]
+    api.host.record_status = lambda: recording[0]
+    api.host.stop_record = lambda: recording.__setitem__(0, None)
+    monkeypatch.setattr(bg, "output_since", lambda what: 0.0)
+    bg.go_offline(api, dict(bg.BreakGuardSource.defaults))
+    assert stopped == [True] and recording[0] is not None
+    bg.go_offline(api, {**bg.BreakGuardSource.defaults, "stop_recording": True})
+    assert recording[0] is None
