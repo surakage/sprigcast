@@ -65,6 +65,7 @@ LABELS = {
     "bubbles": "Show Chat Bubbles",
     "names": "Show Names",
     "only_caught": "Only Caught Critters",
+    "extension_code": "Extension Code",
     "duels": "Duels",
     "stop_recording": "Stop Recording Too",
     "url": "URL",

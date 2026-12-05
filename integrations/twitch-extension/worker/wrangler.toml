@@ -1,0 +1,22 @@
+# Deploy steps: ../README.md.
+name = "sprigcast-extension"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# slothbloom.com's DNS is on Cloudflare: this makes https://extension.slothbloom.com (SprigCast and the extension
+# talk to it). Its address goes in the extension's "Allowlist for URL Fetching Domains" on dev.twitch.tv.
+routes = [{ pattern = "extension.slothbloom.com", custom_domain = true }]
+
+# One small store per channel, and one for pairing codes (SQLite Durable Objects: on the free plan).
+[[durable_objects.bindings]]
+name = "CHANNELS"
+class_name = "Channel"
+
+[[durable_objects.bindings]]
+name = "PAIRING"
+class_name = "Pairing"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Channel", "Pairing"]
