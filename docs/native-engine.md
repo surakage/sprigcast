@@ -515,6 +515,19 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   while the phone turns (`sc_media_set_hold`); Python decides when from those looks. A player that doesn't
   connect, or faults, hands decoding back to Python. `SPRIGCAST_NO_NATIVE_PHONE=1` decodes in Python.
 
+## Mac and Linux (`libsprigcore.dylib` / `libsprigcore.so`)
+
+User 2026-12-05: move Mac and Linux onto the new engine wherever it is better there. Step 1 (this section): the
+parts that need no Direct3D are built off Windows too (`native/core/CMakeLists.txt`, `if(NOT WIN32)`):
+the media player, the sound mixer and its FFmpeg filters, the sound visualizer, and the writers (recordings,
+streams, clips, Twitch Enhanced's sender). `packaging/build_unix.sh` puts the library in `sprigcast/engine`, where
+`sprigcore.parts_path()` finds it. `sprigcore.native_parts()` turns them on (Windows: with the native engine);
+`SPRIGCAST_NO_NATIVE_PARTS=1`, `SPRIGCAST_ENGINE=python` and safe mode keep everything in Python.
+
+Python's compositor still draws, sound devices are still read and played by Python (the engine's capture and
+playback are WASAPI only: `audio/native_mixer.py` hands those back), and FFmpeg is PyAV's (on a Mac in
+`av/.dylibs`). Next: an OpenGL drawing engine for Mac and Linux (step 2), then capture and cameras (step 3).
+
 ## Phases
 
 Ordered by how much heavy-run stalling each removes. The plan: https://claude.ai/artifact/3zTFrUsXtNhCzszAczL7r7
