@@ -2023,7 +2023,7 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
             box = band(min(scale, narrow), floor)
             if not any(_overlaps(box, b) for b in taken):
                 return placed(min(scale, narrow), box[0], box[1])
-        for k in ((1.0,) if not part else (1.0, 0.8, 0.64, 0.5)):  # a crowded small part: a smaller band
+        for k in ((1.0,) if not part else (1.0, 0.8, 0.64, 0.5, 0.4, 0.32)):  # a crowded small part: a smaller band
             y_bottom = floor  # rise above them
             for _ in range(len(taken) + 1):
                 box = band(scale * k, y_bottom)

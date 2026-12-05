@@ -183,7 +183,7 @@ def test_the_cards_start_as_wide_as_they_draw(countdown, added):
                       ("stream_timer", st.StreamTimerSource)):
         source = create_source(kind, "x", dict(cls.defaults))
         source.video_frame()
-        assert abs(source.size[0] - cls.own_sprig[0]) <= 2, kind
+        assert abs(source.size[0] - cls.own_sprig[0]) <= 2, (kind, source.size)
 
 
 def test_countdowns_made_before_are_the_card_too(countdown):

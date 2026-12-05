@@ -202,7 +202,7 @@ class AdBreakSource(Source):
     label = "Ad break countdown"
     defaults = {"lead": 60, "before_text": "Quick break coming", "during_text": "Ads are playing",
                 "last_color": "#f2b84b", "text_color": "#f2f7f3", "card_color": "#151c19e0",
-                "accent_color": "#a970ff", "font": "", "text_scale": 100, "corners": "leaf", "show_badge": True,
+                "accent_color": "#a970ff", "font": "", "text_scale": 100, "corners": "leaf",
                 "custom_look": ""}
     sleeps = True
     keeps_picture = True

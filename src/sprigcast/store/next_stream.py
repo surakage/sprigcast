@@ -98,7 +98,7 @@ class NextStreamSource(Source):
     label = "Next stream"
     defaults = {"when": "Friday 7 PM", "label": "Next stream", "show_soon": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
-                "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "text_scale": 100, "corners": "leaf", "custom_look": ""}
     sleeps = True
     keeps_picture = True
     sharp = True

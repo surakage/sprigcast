@@ -28,7 +28,7 @@ def test_a_custom_look_reads_like_css_and_skips_what_it_doesnt_know():
           hide: date, dot; wobble: 3; just words
         }""")
     assert rules == {"text": "#ffffffff", "card": "#00000080", "font": "Comic Sans MS", "size": 1.2,
-                     "corners": 0.0, "border": (3.0, "#ffffffff"), "hide": frozenset({"date", "dot"})}
+                     "corners": 0.0, "border": (3.0, "#ffffffff", "solid"), "hide": frozenset({"date", "dot"})}
     assert skipped == ("wobble: not a look setting", "just words: needs a colon")
 
 
@@ -173,7 +173,7 @@ def test_clock_cards_take_the_look(app):  # noqa: F811
     plain = cards.card_width([words])
     assert cards.card_width([words], cards.look_of({})) == plain
     assert cards.card_width([words], cards.look_of({"text_scale": 150})) > plain
-    assert cards.card_width([words], cards.look_of({"custom_look": "hide: badge"})) < plain
+    assert cards.card_width([words], cards.look_of({"custom_look": "hide: badge"})) == plain  # no icon to hide
     for settings in ({}, {"corners": "round"}, {"corners": "square", "font": "Georgia", "text_scale": 200},
                      {"custom_look": "card: #fff8e7; border: 3 pink; shadow: on; hide: badge, vine, label"},
                      {"custom_look": "corners: 0; size: 50%"}, {"custom_look": "}}}{{{ nonsense"}):

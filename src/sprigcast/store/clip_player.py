@@ -363,7 +363,7 @@ def title_words(now: dict[str, Any]) -> tuple[str, str]:
 class ClipTitleSource(Source):
     label = "Clip title"
     defaults = {"show_for": 4.5, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff",
-                "font": "", "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "font": "", "text_scale": 100, "corners": "leaf", "custom_look": ""}
     sleeps = True
     keeps_picture = True
     sharp = True

@@ -213,7 +213,7 @@ class BreakGuardSource(Source):
                 "limit": 240, "end_warn": 15, "end_bloom": "", "auto_end": False, "show_break_in": True,
                 "text": "Back in", "label": "Be right back",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
-                "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "text_scale": 100, "corners": "leaf", "custom_look": ""}
     sleeps = True
     keeps_picture = True
     sharp = True
