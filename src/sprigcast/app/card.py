@@ -415,6 +415,9 @@ class CardDialog(QDialog):
         if cancel is not None:
             no = QPushButton(tt(cancel))
             no.setStyleSheet(CANCEL_PILL)  # (user 2026-12-03) slate, Save's size
+            # Never Enter's button: in a dialog every button is "auto default", so with the main button off (no
+            # name typed yet) Enter went to Cancel and threw the name away (user 2026-12-05, New folder)
+            no.setAutoDefault(False)
             no.clicked.connect(self.reject)
             buttons.append(no)
         yes = QPushButton(tt(primary))
