@@ -150,6 +150,31 @@ def dumps(op: int, d: dict[str, Any]) -> str:
     return json.dumps({"op": op, "d": d}, separators=(",", ":"))
 
 
+# Requests that only look: answering them changes nothing, so no look for changes follows (control_server.soon).
+# Each OBS request used to be followed by a full look, which writes every source's settings out for the SprigCast
+# API apps connected too: Streamer.bot asking a few things every 10 s with StreamBridge connected brought "behind"
+# lines every 10 s that stopped the moment Streamer.bot closed (PC, Dew's A/B runs, 2026-12-05).
+LOOKING = ("Get", "Sleep")
+
+
+def requested(op: Any, d: dict[str, Any]) -> list[str]:
+    """The request types in one message (a batch's, in order)."""
+    if op == Op.REQUEST:
+        return [str(d.get("requestType"))]
+    if op == Op.REQUEST_BATCH and isinstance(d.get("requests"), list):
+        return [str(r.get("requestType")) for r in d["requests"] if isinstance(r, dict)]
+    return []
+
+
+def may_change(op: Any, d: dict[str, Any]) -> bool:
+    """Whether running this message could change anything: a request or batch of only looking can't, nor can an
+    Identify or a Reidentify."""
+    if op not in (Op.REQUEST, Op.REQUEST_BATCH):
+        return False
+    types = requested(op, d)
+    return not types or not all(t.startswith(LOOKING) for t in types)
+
+
 @dataclass
 class Session:
     """One connected app.
@@ -167,6 +192,8 @@ class Session:
     subscriptions: int = Sub.ALL
     salt: str = field(default_factory=lambda: base64.b64encode(secrets.token_bytes(32)).decode())
     challenge: str = field(default_factory=lambda: base64.b64encode(secrets.token_bytes(32)).decode())
+    may_change: bool = True  # whether the last message could have changed anything (may_change)
+    asked: list[str] = field(default_factory=list)  # the request types in the last message (the control log)
 
     def hello(self) -> str:
         d: dict[str, Any] = {"obsWebSocketVersion": OBS_WEBSOCKET_VERSION, "rpcVersion": RPC_VERSION}
@@ -201,6 +228,8 @@ class Session:
         if not isinstance(op, int) or not isinstance(d, dict):
             yield Close(CloseCode.INVALID_DATA_FIELD_TYPE, "op must be a number and d an object.")
             return
+        self.asked = requested(op, d)
+        self.may_change = may_change(op, d)
         if op == Op.IDENTIFY:
             yield from self._identify(d)
         elif not self.identified:

@@ -10301,8 +10301,11 @@ class MainWindow(QMainWindow):
             output = self._output_second()
         except Exception:  # noqa: BLE001 (the word goes on from the drawing alone)
             output = {}
+        meter = getattr(self, "meter", None)
+        gpu = getattr(meter, "gpu_pct", None)
         word, cause = judge.feed(Second(fps=float(event.fps), target=float(target), late=late,
-                                        render_ms=float(event.render_ms), **output))
+                                        render_ms=float(event.render_ms),
+                                        gpu=float(gpu) if isinstance(gpu, (int, float)) else None, **output))
         if word != getattr(self, "_render_word", "Smooth"):
             log.info("status word: %s%s", word, f" ({cause})" if cause else "")
         colour = {"Struggling": theme.BAD, "Busy": theme.WARN}.get(word, theme.ACCENT)

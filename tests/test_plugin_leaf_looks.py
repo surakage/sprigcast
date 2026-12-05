@@ -17,7 +17,14 @@ def _plugins() -> set[str]:
     from sprigcast import plugin_store
 
     leaf = re.compile(r"""@register\(\s*["'](\w+)["']""")
-    return {kind for plugin in plugin_store.catalog() for kind in leaf.findall(plugin.file.read_text("utf-8"))}
+    named = re.compile(r"""^KIND = ["'](\w+)["']""", re.M)  # most plugins: @register(KIND)
+    kinds = set()
+    for plugin in plugin_store.catalog():
+        text = plugin.file.read_text("utf-8")
+        kinds |= set(leaf.findall(text))
+        if "@register(KIND)" in text:
+            kinds |= set(named.findall(text))
+    return kinds
 
 
 def test_every_plugin_has_its_own_tile():

@@ -115,6 +115,15 @@ def test_golden_nv12_matches_todays_compositor(python_compositor, shape):
 # ---- the native engine draws the same ----------------------------------------------------------------------------
 
 needs_engine = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
+# Device and Canvas: the engine on Windows, its OpenGL compositor on macOS and Linux (docs/native-engine.md).
+needs_drawing = pytest.mark.skipif(not sprigcore.drawing_available(), reason="libsprigcore isn't built here")
+# Only the OpenGL compositor: Prism's shader files come in a later step.
+GL_ONLY = not sprigcore.available() and sprigcore.drawing_available()
+
+
+def not_on_gl_yet(case):
+    if GL_ONLY and case.name == "prism":
+        pytest.skip("the OpenGL compositor doesn't draw this yet")
 
 
 @pytest.fixture(scope="module")
@@ -123,9 +132,10 @@ def device():
         yield dev
 
 
-@needs_engine
+@needs_drawing
 @pytest.mark.parametrize("case", CASES, ids=IDS)
 def test_native_engine_draws_like_todays_compositor(device, case, tmp_path):
+    not_on_gl_yet(case)
     got = nc.draw_native(device, case)
     stats = nc.compare(got, golden(case))
     if not nc.close_enough(stats):
@@ -133,7 +143,7 @@ def test_native_engine_draws_like_todays_compositor(device, case, tmp_path):
     assert nc.close_enough(stats), f"{case.name}: {stats} (native picture in {tmp_path})"
 
 
-@needs_engine
+@needs_drawing
 @pytest.mark.parametrize("shape", nc.NV12_SHAPES, ids=[n for n, _s, _h in nc.NV12_SHAPES])
 def test_native_nv12_is_what_todays_compositor_gives_encoders(device, shape, tmp_path):
     name, size, how = shape
@@ -166,13 +176,13 @@ def test_a_shader_file_the_card_wont_take_says_why_and_the_picture_is_drawn_as_i
     device.forget("a")
 
 
-@needs_engine
+@needs_drawing
 @pytest.mark.parametrize("kind", [1, 2])
 def test_a_fault_shuts_the_device_off_not_the_app(kind):
     """The crash gate: a C++ exception or an access violation inside the engine becomes an error, the device
     refuses further work, and a new device works."""
     dev = sprigcore.Device(warp=True)
-    lib = sprigcore._lib()
+    lib = sprigcore._lib() or sprigcore._gl_lib()
     assert lib.sc_debug_fault(dev.handle, kind) == -5
     with pytest.raises(sprigcore.NativeError) as e:
         sprigcore.Canvas(dev, 8, 8)
@@ -182,7 +192,7 @@ def test_a_fault_shuts_the_device_off_not_the_app(kind):
         c.clear(0, 1, 0)
 
 
-@needs_engine
+@needs_drawing
 def test_a_sprig_snapshot_is_the_engines_own_copy(device):
     """The engine draws from its copy: the arrays Python built can go right after handing over."""
     pic = nc.picture(16, 16)
@@ -201,7 +211,7 @@ def test_a_sprig_snapshot_is_the_engines_own_copy(device):
     device.forget("a")
 
 
-@needs_engine
+@needs_drawing
 def test_a_held_copy_keeps_the_picture_while_the_source_moves_on(device):
     """Device.hold: a still copy of a source's picture, or of a sprig's drawing, as a source of its own (an item
     frozen on its own is drawn from it). The source itself goes on live."""
@@ -234,7 +244,7 @@ def test_a_held_copy_keeps_the_picture_while_the_source_moves_on(device):
         device.forget(gone)
 
 
-@needs_engine
+@needs_drawing
 def test_a_sprig_laid_over_the_whole_canvas_draws_as_its_items_would(device):
     """A sprig placed at 0, 0 at the canvas's size, untouched (what a nested scene from OBS becomes), is drawn
     straight onto the canvas: no picture of its own. The canvas must come out as if its items were placed there,
@@ -271,7 +281,7 @@ def test_a_sprig_laid_over_the_whole_canvas_draws_as_its_items_would(device):
     assert np.abs(half - (full + bare.astype(int)) // 2).max() <= 3
 
 
-@needs_engine
+@needs_drawing
 def test_a_sprig_that_only_wraps_one_picture_draws_as_that_picture_would(device):
     """OBS gardens wrap each browser page in a nested scene and cut, scale and place that: the sprig holds one
     source of its own size, untouched. Its placement is drawn straight from the source (no picture for the
@@ -309,7 +319,7 @@ def _nv12(i420_rows: np.ndarray, w: int, h: int) -> np.ndarray:
     return np.concatenate([i420_rows[:h], inter])
 
 
-@needs_engine
+@needs_drawing
 def test_an_nv12_picture_draws_exactly_as_its_i420_twin(device):
     """Zero-copy, step 1: an NV12 picture (repacked on the card, or here on a card that can't read NV12)
     lands in the compositor line for line the same as the I420 upload of it."""

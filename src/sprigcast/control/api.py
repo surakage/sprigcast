@@ -1442,18 +1442,26 @@ class ControlApi:
 
     # Events --------------------------------------------------------------------------
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self, full: bool = True) -> dict[str, Any]:
+        """full=False (the half-second watch, when nothing was edited or asked): the bloom list, items, sounds,
+        filters and garden lists are taken from the last look; only what changes by itself is looked at again."""
         col = self.col
-        names = scene_names(col)
-        items: dict[tuple[str, int], bool] = {}
-        for _, scene in names:
-            for i, item in enumerate(scene.items):
-                items[(scene.id, self._item_id(scene, i))] = item.visible
-        sounds = {s.id: (s.name, bool(s.settings.get("muted", False)), float(s.settings.get("volume_db", 0.0)))
-                  for s in self._inputs() if self._has_sound(s)}
+        last = self._last
+        if not full and last is not None:
+            names = None
+            scenes, items, sounds = last["scenes"], last["items"], last["sounds"]
+        else:
+            names = scene_names(col)
+            scenes = [(n, s.id) for n, s in names]
+            items: dict[tuple[str, int], bool] = {}
+            for _, scene in names:
+                for i, item in enumerate(scene.items):
+                    items[(scene.id, self._item_id(scene, i))] = item.visible
+            sounds = {s.id: (s.name, bool(s.settings.get("muted", False)), float(s.settings.get("volume_db", 0.0)))
+                      for s in self._inputs() if self._has_sound(s)}
         return {
             "program": dict(col.active_scenes),
-            "scenes": [(n, s.id) for n, s in names],
+            "scenes": scenes,
             "items": items,
             "sounds": sounds,
             "stream": self.host.stream_status() is not None,
@@ -1465,13 +1473,14 @@ class ControlApi:
             "camera": self._camera_on(),
             "transition": (col.transition.kind, col.transition.duration_ms),
             "states": {p.id: p.state for p in col.parts() if p.states},
-            "filters": {(src.id, f.name): f.enabled for src in col.sources for f in src.filters},
-            "shelf": self._shelf(),
+            "filters": {(src.id, f.name): f.enabled for src in col.sources for f in src.filters}
+            if names is not None else last["filters"],
+            "shelf": self._shelf() if names is not None else last["shelf"],
         }
 
-    def changes(self) -> list[tuple[str, int, dict[str, Any]]]:
-        """Events for what changed since the last call: (eventType, intent, eventData)."""
-        now = self.snapshot()
+    def changes(self, full: bool = True) -> list[tuple[str, int, dict[str, Any]]]:
+        """Events for what changed since the last call: (eventType, intent, eventData). full=False: see snapshot."""
+        now = self.snapshot(full)
         last, self._last = self._last, now
         if last is None:
             return []

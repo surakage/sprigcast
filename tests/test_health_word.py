@@ -176,3 +176,14 @@ def test_busy_lets_go_once_the_late_frames_really_stop():
     judge = HealthJudge()
     assert _feed(judge, [Second(fps=60, target=60, late=2, render_ms=4)] * 10)[0] == "Busy"
     assert _feed(judge, [Second(fps=60, target=60, late=0, render_ms=4)] * 10)[0] == "Smooth"
+
+
+def test_late_frames_on_a_barely_used_card_name_another_app():
+    """PC, 2026-12-05: "graphics card is behind" at about 12% card use once Streamer.bot's pages started."""
+    word, cause = _feed(HealthJudge(), [Second(fps=59, target=60, late=5, render_ms=3, gpu=12)] * 10)
+    assert word == "Busy" and "only 12% used" in cause and "another app" in cause
+    # a card that's really busy, or no reading at all, keeps the plain words
+    _, cause = _feed(HealthJudge(), [Second(fps=59, target=60, late=5, render_ms=3, gpu=90)] * 10)
+    assert cause == "50 frames drawn late in the last 10 s"
+    _, cause = _feed(HealthJudge(), [Second(fps=59, target=60, late=5, render_ms=3)] * 10)
+    assert "another app" not in cause

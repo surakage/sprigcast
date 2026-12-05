@@ -1734,6 +1734,68 @@
       "plugin": "Countdown"
     },
     {
+      "name": "crittercatch.end",
+      "group": "crittercatch",
+      "about": "The critter on screen wanders off.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.get",
+      "group": "crittercatch",
+      "about": "The critter on screen, when the next one comes and this month's top Keepers.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.pause",
+      "group": "crittercatch",
+      "about": "No more visits until resumed.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.resetMonth",
+      "group": "crittercatch",
+      "about": "Start this month's catches again (Field Journals stay).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.resume",
+      "group": "crittercatch",
+      "about": "Visits start again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.spawn",
+      "group": "crittercatch",
+      "about": "Send a critter now (a random one, or the one named).",
+      "fields": [
+        {
+          "name": "critter",
+          "required": false,
+          "about": "a critter's name or number (default: a random one)",
+          "type": "string",
+          "accepts": "name or number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
       "name": "deaths.add",
       "group": "death",
       "about": "One more death (or amount more). The gravestone pops up with the new count.",
@@ -1900,6 +1962,22 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Emote wall"
+    },
+    {
+      "name": "end.in",
+      "group": "end",
+      "about": "The stream limit comes this many minutes from now (sooner or later).",
+      "fields": [
+        {
+          "name": "minutes",
+          "required": false,
+          "about": "how many minutes from now (default 15; 0.5 is 30 seconds)",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
     },
     {
       "name": "end.later",
@@ -2345,6 +2423,33 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "firstfive.get",
+      "group": "firstfive",
+      "about": "This stream's First Five places, the month's leaderboard and past winners.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "First Five"
+    },
+    {
+      "name": "firstfive.reset",
+      "group": "firstfive",
+      "about": "Clear this stream's First Five places (1st opens again while live).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "First Five"
+    },
+    {
+      "name": "firstfive.resetMonth",
+      "group": "firstfive",
+      "about": "Start this month's First Five scores again (no winner is said).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "First Five"
     },
     {
       "name": "freeze.start",
@@ -4387,6 +4492,60 @@
       "plugin": "PNGtuber"
     },
     {
+      "name": "punish.clear",
+      "group": "punish",
+      "about": "Clear the owed list.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.done",
+      "group": "punish",
+      "about": "The exercise in progress is done (switches back to the bloom you were on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.get",
+      "group": "punish",
+      "about": "The exercise in progress, what's owed and this month's totals.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.next",
+      "group": "punish",
+      "about": "Start the next owed exercise.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.off",
+      "group": "punish",
+      "about": "Put the exercise in progress back on the owed list.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.resetMonth",
+      "group": "punish",
+      "about": "Start this month's exercise totals again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
       "name": "record.chapter",
       "group": "record",
       "about": "Add a chapter mark to the recording at this moment (editors and players list them).",
@@ -5674,6 +5833,40 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Audio visualizer"
+    },
+    {
+      "name": "walkers.clear",
+      "group": "walker",
+      "about": "Every walker walks off.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.get",
+      "group": "walker",
+      "about": "Who's walking now, and as which critter.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.test",
+      "group": "walker",
+      "about": "Made-up walkers come in (even off air), to see how it looks.",
+      "fields": [
+        {
+          "name": "count",
+          "required": false,
+          "about": "how many (default 10)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
     },
     {
       "name": "wordcount.add",
