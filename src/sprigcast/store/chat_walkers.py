@@ -598,11 +598,10 @@ def _tell_when_done(dialog, until: float) -> None:
 
 
 def _tell(dialog, text: str) -> None:
-    from PySide6.QtWidgets import QMessageBox
-
+    from sprigcast.app import message
     from sprigcast.core.lang import tr
 
-    QMessageBox.information(dialog, tr("Twitch Extension"), tr(text))
+    message.information(dialog, tr("Twitch Extension"), tr(text))
 
 
 ChatWalkersSource.card_buttons = {"Twitch Extension": (("Connect", connect_extension),
