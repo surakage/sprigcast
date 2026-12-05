@@ -239,7 +239,7 @@ class Strip(QFrame):
         self.mute.setIconSize(QSize(ICON_PX, ICON_PX))  # drawn at the size shown: a stretched icon looked soft
         self.mute.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # the focus ring for the keyboard, not after a click
         self.mute.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mute.setStyleSheet(round_style)
+        self.mute.setStyleSheet(theme.pearl_mute_disc(BUTTON_PX))  # (user 2026-12-04) as Live's Sound card
         # toggled, not clicked: Windows accessibility (UIA Toggle, screen readers, test tools) flips a checkable
         # button without a click, so the sound stayed muted while the button showed unmuted (PC test 2026-11-20).
         self.mute.toggled.connect(self._mute_clicked)
@@ -343,8 +343,8 @@ class Strip(QFrame):
             self.mute.blockSignals(True)  # showing the state, not changing it
             self.mute.setChecked(sound.muted)
             self.mute.blockSignals(False)
-        self.mute.setIcon(icons.icon("speaker-off" if sound.muted else "speaker",
-                                     theme.WARN if sound.muted else theme.DISC_ICON, ICON_PX))
+        self.mute.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, ICON_PX) if sound.muted
+                          else icons.icon("volume-on", theme.MUTE_ON_INK, ICON_PX))
         # Muted: the button and the words in amber (V1 mockup 10)
         self.mute.setStyleSheet(theme.round_button_style(BUTTON_PX) + (
             f"QPushButton {{ border: 1.5px solid {theme.WARN}; }}" if sound.muted else ""))

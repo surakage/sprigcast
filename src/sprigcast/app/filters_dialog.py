@@ -402,18 +402,13 @@ GROUP_TILES = {"Color": "amber", "Cut out": "green", "Look": "violet", "Motion":
 
 
 def paint_filter_tile(p: QPainter, tile: QRectF, kind: str) -> None:
-    """The filter's tile: its group's pack gradient, a soft edge, and the filter's glyph in white."""
-    from PySide6.QtGui import QLinearGradient
-
+    """The filter's tile: its group's colour, a darker rim, and the filter's glyph in white."""
     from sprigcast.app import icon_pack, icons
 
     top, mid, edge = icon_pack.TILE[GROUP_TILES.get(KIND_GROUPS.get(kind, "More"), "slate")]
-    fill = QLinearGradient(tile.topLeft(), tile.bottomLeft())
-    fill.setColorAt(0, QColor(top))
-    fill.setColorAt(1, QColor(mid))
-    p.setBrush(fill)
-    p.setPen(QColor(edge))
-    p.drawRoundedRect(tile.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+    # (user 2026-12-04: no glow on Build or in pop-ups) the button tiles' flat look with the darker rim
+    icons.paint_bubble_tile(p, tile, top, mid, QColor(edge).darker(135).name(), max(1.0, p.device().devicePixelRatioF()),
+                            bold=True, glow=False)
     icons.paint_icon(p, tile.adjusted(6, 6, -6, -6), icon_name(kind), "#ffffff", 1.6)
 
 
