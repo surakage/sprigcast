@@ -183,3 +183,40 @@ def test_follows_need_their_permission_and_lists_can_be_turned_off(monkeypatch):
     found = t.find_raid([], missing=missing)
     assert found["id"] == "30" and missing == [t.FOLLOWS_SCOPE]
     assert t.find_raid([], followed=False, category=False) is None
+
+
+def test_the_raid_suggestion_reward_is_made_once_and_redemptions_settle(monkeypatch):
+    tokens = {"access_token": "tok", "user_id": "1", "expires_at": time.time() + 3600, "scope": [t.REWARDS_SCOPE]}
+    monkeypatch.setattr(t, "_load", lambda: tokens)
+    rewards, sent = [], []
+
+    def get(path, token, cid):
+        if path.startswith("/channel_points/custom_rewards?"):
+            return {"data": rewards}
+        assert path.startswith("/channel_points/custom_rewards/redemptions?broadcaster_id=1&reward_id=rw")
+        return {"data": [{"id": "r1", "user_id": "10"}, {"id": "r2", "user_id": "11"}]}
+
+    def send(method, path, body, token, cid):
+        sent.append((method, path, body))
+        return {"data": [{"id": "rw"}]}
+
+    monkeypatch.setattr(t, "_get", get)
+    monkeypatch.setattr(t, "_send", send)
+    assert t.own_reward("Suggest a raid", 500, "Type a channel") == "rw"
+    method, path, body = sent[0]
+    assert method == "POST" and path == "/channel_points/custom_rewards?broadcaster_id=1"
+    assert body["is_user_input_required"] and body["max_per_user_per_stream"] == 1 and body["cost"] == 500
+    rewards.append({"id": "rw", "title": "Suggest a Raid"})
+    assert t.own_reward("Suggest a raid", 500, "x") == "rw" and len(sent) == 1  # found, not made twice
+    assert t.settle_redemption("rw", "11", keep=False)
+    assert sent[-1] == ("PATCH", "/channel_points/custom_rewards/redemptions?broadcaster_id=1&reward_id=rw&id=r2",
+                        {"status": "CANCELED"})
+    assert not t.settle_redemption("rw", "99", keep=True)
+
+
+def test_a_reward_redemption_line_carries_its_reward_id():
+    from sprigcast.chat.twitch import message_from_line
+
+    line = "@custom-reward-id=abc-123;display-name=Viewer;user-id=10 :viewer!viewer@viewer PRIVMSG #me :somefriend"
+    message = message_from_line(line)
+    assert message.reward == "abc-123" and message.text == "somefriend"

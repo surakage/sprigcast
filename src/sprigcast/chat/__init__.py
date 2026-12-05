@@ -32,6 +32,7 @@ class ChatMessage:
     action: bool = False  # "/me waves"
     notice: bool = False  # subs, raids and other events the platform announces
     at: float = 0.0  # when it arrived here (time.time()), for the Chat panel's times
+    reward: str = ""  # Twitch: the channel point reward this message redeems (one that asks for text)
 
 
 PLATFORMS = {  # key -> (label, colour of its mark in the mixed list)

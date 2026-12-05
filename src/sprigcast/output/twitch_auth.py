@@ -40,11 +40,12 @@ CLIPS_SCOPE = "channel:manage:clips"
 COMMERCIAL_SCOPE = "channel:edit:commercial"
 RAIDS_SCOPE = "channel:manage:raids"
 FOLLOWS_SCOPE = "user:read:follows"  # the raid search looks at live channels you follow
+REWARDS_SCOPE = "channel:manage:redemptions"  # viewers suggest raids with a channel point reward SprigCast makes
 # The Chat panel's mod bar: slow, followers-only, subscribers-only and emote-only modes, and Shield Mode.
 SETTINGS_SCOPE = "moderator:manage:chat_settings"
 SHIELD_SCOPE = "moderator:manage:shield_mode"
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
-          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE} {FOLLOWS_SCOPE}")
+          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE} {FOLLOWS_SCOPE} {REWARDS_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
@@ -414,6 +415,56 @@ def start_raid(target: dict) -> str:
     helix_send("POST", lambda uid: f"/raids?from_broadcaster_id={uid}&to_broadcaster_id={to}", None,
                scope=RAIDS_SCOPE)
     return str(target.get("name") or target.get("login") or "")
+
+
+def twitch_channel(login: str) -> dict | None:
+    """The Twitch channel called login ({"id", "login", "display_name", ...}), or None when there's none."""
+    login = str(login or "").strip().lower().lstrip("@#")
+    if not login:
+        return None
+    rows = helix_get(lambda uid: f"/users?login={urllib.parse.quote(login)}").get("data") or []
+    return rows[0] if rows else None
+
+
+def own_reward(title: str, cost: int, prompt: str) -> str:
+    """The id of your channel point reward called title that SprigCast made (it makes it now if there's none).
+    It asks the viewer for text and allows one redemption per viewer per stream. Twitch lets an app settle
+    (fulfil or refund) only redemptions of rewards that app made."""
+    def mine(uid: str) -> str:
+        return f"/channel_points/custom_rewards?broadcaster_id={uid}"
+
+    for row in helix_get(lambda uid: mine(uid) + "&only_manageable_rewards=true", scope=REWARDS_SCOPE).get("data") or []:
+        if str(row.get("title", "")).strip().lower() == title.strip().lower():
+            return str(row.get("id") or "")
+    reply = helix_send("POST", mine, {"title": title[:45], "cost": max(1, int(cost)), "prompt": prompt[:200],
+                                      "is_user_input_required": True, "is_max_per_user_per_stream_enabled": True,
+                                      "max_per_user_per_stream": 1}, scope=REWARDS_SCOPE)
+    return str((reply.get("data") or [{}])[0].get("id") or "")
+
+
+def pause_reward(reward_id: str, paused: bool, cost: int | None = None) -> None:
+    """Pause (or open) a reward SprigCast made; cost changes its price too."""
+    body: dict = {"is_paused": bool(paused)}
+    if cost is not None:
+        body["cost"] = max(1, int(cost))
+    helix_send("PATCH", lambda uid: f"/channel_points/custom_rewards?broadcaster_id={uid}"
+               f"&id={urllib.parse.quote(reward_id)}", body, scope=REWARDS_SCOPE)
+
+
+def settle_redemption(reward_id: str, user_id: str, keep: bool) -> bool:
+    """Fulfil (keep) or refund the newest waiting redemption of this reward by this viewer. False: none found."""
+    def where(uid: str) -> str:
+        return (f"/channel_points/custom_rewards/redemptions?broadcaster_id={uid}"
+                f"&reward_id={urllib.parse.quote(reward_id)}")
+
+    rows = helix_get(lambda uid: where(uid) + "&status=UNFULFILLED&sort=NEWEST&first=50",
+                     scope=REWARDS_SCOPE).get("data") or []
+    row = next((r for r in rows if str(r.get("user_id", "")) == str(user_id)), None)
+    if row is None:
+        return False
+    helix_send("PATCH", lambda uid: where(uid) + f"&id={urllib.parse.quote(str(row.get('id', '')))}",
+               {"status": "FULFILLED" if keep else "CANCELED"}, scope=REWARDS_SCOPE)
+    return True
 
 
 # Sending chat -----------------------------------------------------------------------------

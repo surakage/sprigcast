@@ -195,3 +195,45 @@ def test_a_break_runs_a_three_minute_ad(bg, monkeypatch):
     monkeypatch.setattr(twitch_auth, "start_ad", lambda seconds: asked.append(seconds) or seconds)
     bg.begin_break(api, {**bg.BreakGuardSource.defaults, "break_minutes": 3}, 3)
     assert asked == [180] and ("ad.started", {"seconds": 180, "on": "break"}) in events
+
+
+def test_viewers_suggest_raids_with_channel_points(bg, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    bg.GUARD.tick(bg.BreakGuardSource.defaults, 1.0, 1.0)  # a stream starts: no picks yet
+    channels = {"pal": {"id": "5", "login": "pal", "display_name": "Pal"},
+                "streamer": {"id": "1", "login": "streamer", "display_name": "Streamer"}}
+    settled, said = [], []
+    monkeypatch.setattr(twitch_auth, "twitch_channel", lambda n: channels.get(n))
+    monkeypatch.setattr(twitch_auth, "settle_redemption", lambda r, v, keep: settled.append((v, keep)) or True)
+    monkeypatch.setattr(twitch_auth, "send_chat", lambda ch, text: said.append(text))
+    picks = bg.RaidPicks()
+    picks.reward, picks.login = "rw", "streamer"
+
+    def redeem(viewer, text, reward="rw"):
+        picks.settle(SimpleNamespace(user_id=viewer, user=f"V{viewer}", text=text, reward=reward))
+
+    redeem("10", "@Pal please")
+    redeem("10", "nobodyhere")  # one each per stream
+    redeem("11", "pal")  # already listed
+    redeem("12", "nobodyhere")
+    redeem("13", "streamer")
+    assert bg.GUARD.picks == ["pal"]
+    assert settled == [("10", True), ("10", False), ("11", False), ("12", False), ("13", False)]
+    assert said[0] == "V10, added Pal to tonight's raid list." and "already suggested" in said[1]
+    assert "couldn't find" in said[3] and "this channel" in said[4]
+
+    seen = []
+    monkeypatch.setattr(bg, "_off_thread", lambda job, name: seen.append(name))
+    picks.heard(None, SimpleNamespace(reward="other"))
+    picks.heard(None, SimpleNamespace(reward="rw"))
+    assert seen == ["pick"]
+
+    looked = []
+    monkeypatch.setattr(bg, "_twitch_live", lambda api: True)
+    monkeypatch.setattr(bg, "_off_thread", lambda job, name: job())
+    monkeypatch.setattr(twitch_auth, "find_raid", lambda names, **kw: looked.append(list(names)))
+    bg.begin_raid(SimpleNamespace(), {**bg.BreakGuardSource.defaults, "raid_to": "friend"})
+    assert looked == [["friend", "pal"]]
+    bg.GUARD.tick(bg.BreakGuardSource.defaults, None, 2.0)  # off air: tonight's picks clear
+    assert bg.GUARD.picks == [] and bg.GUARD.pickers == set()
