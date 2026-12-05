@@ -2,7 +2,13 @@
 
 import sys
 
+import pytest
+
 from sprigcast.core import pacing
+
+# psutil reads the real system once, when it is first imported. Load it now, before a test here pretends to be
+# Windows: imported under a faked "win32" it would remember that and fail on Linux in every later test.
+pytest.importorskip("psutil")
 
 
 def test_thread_census_uses_the_windows_count_when_it_answers(monkeypatch):

@@ -42,6 +42,7 @@ _SANS = system_fonts.sans()  # each system's own (Segoe UI, Helvetica Neue, Noto
 log = logging.getLogger(__name__)
 
 PLUGIN = {"id": "death_count", "name": "Death count", "version": 8, "adds": "Source",
+          "works_with": "Works on its own",
           "about": "A gravestone grows out of the ground, ticks the death count over and sinks back down.",
           "new": "Deaths show at once even while a Snap polaroid is up, and quick deaths each flip in turn."}
 

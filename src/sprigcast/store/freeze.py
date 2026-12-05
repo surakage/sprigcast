@@ -29,6 +29,7 @@ from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, n
                                     place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
 PLUGIN = {"id": "freeze", "name": "Freeze", "version": 2, "adds": "Effect",
+          "works_with": "Any Leaf or sprig",
           "about": "Freeze a sprig, game or camera on one frame for a set time, then it's live again. Great for redeems.",
           "new": "Freezes only the one you right-click, not the same camera everywhere."}
 

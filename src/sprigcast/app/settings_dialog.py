@@ -108,6 +108,12 @@ LABELS = {
     "show_time": "Show time",
     "messages": "Messages",
     "bar_height": "Bar Height",
+    "border": "Border",
+    "border_color": "Border color",
+    "border_width": "Border width",
+    "cover_at": "Cover art",
+    "cover_size": "Cover size",
+    "follow": "Category from",
 }
 
 

@@ -26,9 +26,10 @@ def cp(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "cache_dir", lambda: tmp_path / "clips")
     yield module
     module.NOW = {"title": "", "by": "", "since": -1e9}
+    module.FRAME = module.frame_settings({})
     plugin_hooks.output_changed("stream", None)
     plugin_store.remove(tmp_path / "plugins", "clip_player")
-    assert "clip_player" not in known_kinds() and "clip_title" not in known_kinds()
+    assert not {"clip_player", "clip_title", "clip_frame"} & set(known_kinds())
 
 
 CLIPS = {"data": [{"id": "a", "title": "That jump", "creator_name": "Mikedog151", "duration": 28.0,
@@ -127,3 +128,121 @@ def test_signed_in_before_the_permission(cp, monkeypatch):
     cp.POOL.busy = True
     cp.POOL._work()
     assert "Connect Twitch again" in cp.POOL.problem and not cp.POOL.busy
+
+
+
+def _jpg(colour: str) -> bytes:
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QColor, QImage
+
+    art = QImage(60, 80, QImage.Format.Format_RGB32)
+    art.fill(QColor(colour))
+    data = QByteArray()
+    buf = QBuffer(data)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    art.save(buf, "JPG")
+    return bytes(data.data())
+
+
+def _painted(source):
+    import time as _time
+
+    frame, end = source.video_frame(), _time.monotonic() + 5
+    while frame is None and _time.monotonic() < end:  # painted on the pictures lane
+        _time.sleep(0.02)
+        frame = source.video_frame()
+    return frame
+
+
+def test_the_clip_border_joined_with_the_game_cover_art(cp, monkeypatch):
+    """User, 2026-12-04: the game's cover with each clip, read from its category, in a border round the clip that
+    joins the cover as one shape, its colour changed or the border taken off, the cover in the corner you pick."""
+    from sprigcast.output import twitch_auth
+
+    jpg = _jpg("#3a7bd5")
+    clips = {"data": [dict(CLIPS["data"][0], game_id="1234")]}
+    asked, fetched = [], []
+
+    def helix(path_for, scope=None):
+        path = path_for("42")
+        asked.append(path)
+        if path.startswith("/clips?"):
+            return clips
+        if path.startswith("/games?"):
+            return {"data": [{"id": "1234", "name": "Stream Raiders",
+                              "box_art_url": "https://static-cdn.jtvnw.net/ttv-boxart/1234-{width}x{height}.jpg"}]}
+        return {"data": [{"landscape_download_url": "https://production.assets.clips.twitchcdn.net/a.mp4"}]}
+
+    def urlopen(req, timeout=0):
+        fetched.append(req.full_url)
+        return _Body(jpg if req.full_url.endswith(".jpg") else b"mp4!")
+
+    monkeypatch.setattr(twitch_auth, "helix_get", helix)
+    monkeypatch.setattr(cp.urllib.request, "urlopen", urlopen)
+    cp.POOL.busy = True
+    cp.POOL._work()
+    ready = cp.POOL.take()
+    assert "/games?id=1234" in asked and ready["game"] == "Stream Raiders" and ready["seconds"] == 28.0
+    assert fetched[-1] == "https://static-cdn.jtvnw.net/ttv-boxart/1234-285x380.jpg"
+    assert ready["cover"].endswith("1234.jpg") and open(ready["cover"], "rb").read() == jpg
+    cp.POOL.busy = True
+    cp.POOL._work()  # the next clip of the same game: the art is kept, not asked for again
+    assert asked.count("/games?id=1234") == 1 and fetched.count(fetched[-1]) == 1
+    assert cp.POOL._game(twitch_auth, "") == ("", "")  # no game: the clip plays without a cover
+
+    # The player's settings are its frame's look
+    create_source("clip_player", "p", {"border_color": "#ff3040", "cover_at": "top_left"})
+    assert cp.FRAME["border_color"] == "#ff3040" and cp.FRAME["cover_at"] == "top_left"
+    # The cover stands out past the corner picked, inside the frame
+    for at in ("bottom_right", "bottom_left", "top_right", "top_left"):
+        x, y, w, h = cp.cover_rect(at, 45, 6)
+        assert 0 <= x and x + w <= cp.FRAME_W and 0 <= y and y + h <= cp.FRAME_H
+        assert (x + w > cp.MARGIN + cp.VIDEO_W) == ("right" in at) and (x < cp.MARGIN) == ("left" in at)
+        assert (y + h > cp.MARGIN + cp.VIDEO_H) == ("bottom" in at) and (y < cp.MARGIN) == ("top" in at)
+    assert cp.cover_rect("off", 45, 6) is None
+
+    monkeypatch.setattr(cp.time, "monotonic", lambda: 101.0)
+    cp.NOW = {"title": "t", "by": "b", "since": 100.0, "seconds": 28.0, "game": "Stream Raiders",
+              "cover": ready["cover"]}
+    cp.FRAME = cp.frame_settings({"border_color": "#ff3040", "border_width": 8, "cover_at": "bottom_right"})
+    frame_leaf = create_source("clip_frame", "f", {})
+    frame = _painted(frame_leaf)
+    assert frame is not None and frame.shape[:2] == (cp.FRAME_H, cp.FRAME_W)
+    x, y, w, h = cp.cover_rect("bottom_right", 45, 8)
+    art = frame[int(y + h / 2), int(x + w / 2)]
+    assert art[3] == 255 and art[0] > art[2]  # the cover (blue; B first)
+    edge = frame[cp.MARGIN + cp.VIDEO_H // 2, cp.MARGIN]  # the border on the clip's left side
+    assert edge[3] == 255 and edge[2] > 200 and edge[0] < 120  # red
+    assert frame[cp.MARGIN + cp.VIDEO_H // 2, cp.MARGIN + cp.VIDEO_W // 2, 3] == 0  # the clip shows through
+    assert frame[5, 5, 3] == 0  # outside the shape: see-through
+    # Border off: no border, the cover still shows
+    cp.FRAME = cp.frame_settings({"border": False})
+    frame_leaf = create_source("clip_frame", "f2", {})
+    frame = _painted(frame_leaf)
+    assert frame[cp.MARGIN + cp.VIDEO_H // 2, cp.MARGIN, 3] == 0 and frame[int(y + h / 2), int(x + w / 2), 3] == 255
+    # Between clips: nothing
+    monkeypatch.setattr(cp.time, "monotonic", lambda: 200.0)
+    assert not frame_leaf.video_frame()[..., 3].any()
+    assert cp._get(SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="clip_player")])),
+                   {})["game"] == "Stream Raiders"
+
+
+def test_a_new_clip_player_brings_its_frame_in_one_sprig(cp):
+    from sprigcast.core.scene import PART_KIND, Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random clip player", settings={})
+    col.sources.append(config)
+    cls = type(create_source("clip_player", "x", {}))
+    cls.place_new(col, col.scenes[0], config)
+    part = next(s for s in col.scenes if s.kind == "part")
+    video, frame = part.items
+    assert video.source == "clips-1" and video.bounds == "fit"
+    assert col.source(frame.source).kind == "clip_frame"  # on top, so its cover lies over the clip's corner
+    k = video.bounds_size[0] / cp.VIDEO_W
+    assert abs(frame.scale - k) < 1e-9 and abs(frame.x - (video.x - cp.MARGIN * k)) < 1e-6
+    placed = col.scenes[0].items[-1]
+    assert col.source(placed.source).kind == PART_KIND  # the bloom shows the sprig: it moves as one
+    assert "clip_frame" not in [k for _, k in [("", "")]]  # (the frame isn't offered in + → Plugins: menu_hidden)
+    assert getattr(type(create_source("clip_frame", "y", {})), "menu_hidden", False)
