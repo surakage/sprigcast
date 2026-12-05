@@ -390,7 +390,7 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
 # Colors that are the same in every theme (white icons on job colors, the off-white pearl buttons and their ink and
 # rims): no theme color may equal one, so a new theme painted in place (restyle.py) leaves them alone.
 FIXED_COLORS = frozenset({"#ffffff", "#000000", "#f4f3ee", "#26302b", "#fbfaf6", "#dedcd3", "#6f6c63", "#8f8c82",
-                          "#d6d4cb"})
+                          "#d6d4cb", "#dcdad2", "#d98a00"})
 
 
 def _own(color: str, step: int) -> str:

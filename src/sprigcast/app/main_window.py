@@ -373,10 +373,13 @@ def canvas_tab_text(canvas, short: bool = False, bare: bool = False) -> str:
 def shape_tabs_style(padding: int = 16) -> str:
     """The look of Build's shape tabs; the padding beside the words is the first thing a tight header gives up."""
     return ("#shapeTabs { background: transparent; }"
-            f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 4px 2px; height: 30px; border: none;"
-            f" border-radius: 15px; background: transparent; color: {theme.TEXT}; font-weight: 700; }}"
+            f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 4px 2px; height: 28px;"
+            f" border: 1px solid transparent; border-radius: 15px; background: transparent; color: {theme.SEG_TEXT};"
+            " font-weight: 700; }"
             f"#shapeTabs::tab:hover {{ color: {theme.TEXT}; }}"
-            f"#shapeTabs::tab:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border: none; }}")
+            # (user 2026-12-04) the same silver pick as Live | Build
+            f"#shapeTabs::tab:selected {{ background: {theme.pick_fill()}; color: {theme.PICK_TEXT};"
+            f" border: 1px solid {theme.shade(theme.PICK_FILL, -0.3)}; font-weight: 800; }}")
 
 
 def first_place(size: tuple[int, int], free: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
@@ -3302,7 +3305,8 @@ class MainWindow(QMainWindow):
         self.build_stage.tools_bar.resized.connect(self._fit_tools)
         self._live_only.append(bar.addWidget(self.live_side.header_box))
         self.screenshot_button = QToolButton()
-        self.screenshot_button.setIcon(icons.icon("shutter", theme.TEXT, 18))
+        # (user 2026-12-04) Screenshot's cocoa disc, as under Live's canvases (one colour per job)
+        self.screenshot_button.setIcon(icons.icon("shutter", "#ffffff", 18))
         self.screenshot_button.setIconSize(QSize(18, 18))
         self.screenshot_button.setFixedSize(38, 38)
         self.screenshot_button.setToolTip(tr("Screenshot every canvas, to your Screenshots folder"))
@@ -3310,12 +3314,13 @@ class MainWindow(QMainWindow):
         self.screenshot_button.clicked.connect(lambda: self._screenshot(background=True))
         over.addWidget(self.screenshot_button)  # Live has Screenshot under its canvases
         self.pop_canvas_button = QToolButton()
-        self.pop_canvas_button.setIcon(icons.icon("pop-out", theme.TEXT, 18))
+        self.pop_canvas_button.setIcon(icons.icon("pop-out", theme.PEARL_INK, 18))
         self.pop_canvas_button.setIconSize(QSize(18, 18))
         self.pop_canvas_button.setFixedSize(38, 38)
         self.pop_canvas_button.setCheckable(True)
         self.pop_canvas_button.setToolTip(tr("Edit the canvas in its own window"))
-        self.pop_canvas_button.setStyleSheet(theme.button_style(19, "0", "QToolButton"))
+        # (user 2026-12-04 "these need some love") the off-white pearl of the zoom's buttons, a dark arrow
+        self.pop_canvas_button.setStyleSheet(theme.pearl_mute_disc(38, "QToolButton"))
         self.pop_canvas_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.pop_canvas_button.clicked.connect(
             lambda: self._dock_canvas() if self.canvas_window is not None else self._pop_out_canvas())
@@ -3332,8 +3337,9 @@ class MainWindow(QMainWindow):
         # The first click after start-up opened nothing and logged nothing once (PC 2026-11-26): say when the button
         # itself first hears a press, so the next log tells a lost click from a pop-up that didn't show.
         self.palette_button.pressed.connect(self._palette_first_press)
-        # Over the canvas (V1 mockup 10): raised like the zoom's buttons, not the header's discs.
-        self.screenshot_button.setStyleSheet(self.pop_canvas_button.styleSheet())
+        from sprigcast.app.live_stage import SHOT_HUE
+
+        self.screenshot_button.setStyleSheet(theme.color_disc(38, SHOT_HUE, "QToolButton"))
         bar.addWidget(self.palette_button)
         # Version 1: the menus live behind one round button beside search and settings (the menu bar is gone off
         # a Mac; a Mac keeps its own menu bar too).
