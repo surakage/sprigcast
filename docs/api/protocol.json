@@ -1128,6 +1128,49 @@
       "plugin": "Ad break countdown"
     },
     {
+      "name": "alerts.pause",
+      "group": "alert",
+      "about": "Hold the alerts waiting (the one showing finishes).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.resume",
+      "group": "alert",
+      "about": "Let the waiting alerts show again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.skip",
+      "group": "alert",
+      "about": "End the alert showing now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.test",
+      "group": "alert",
+      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).",
+      "fields": [
+        {
+          "name": "kind",
+          "required": true,
+          "about": "string",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
       "name": "app.actions",
       "group": "app",
       "about": "Every action with what it does and its fields (fields starting with ? are optional).",
@@ -1838,6 +1881,33 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Break & End Guard"
+    },
+    {
+      "name": "fancrown.get",
+      "group": "fancrown",
+      "about": "Who holds the Fan Crown, its price, and this month's leaderboard.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Fan Crown"
+    },
+    {
+      "name": "fancrown.reset",
+      "group": "fancrown",
+      "about": "Take the Fan Crown back and start the price again (scores stay).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Fan Crown"
+    },
+    {
+      "name": "fancrown.resetMonth",
+      "group": "fancrown",
+      "about": "Start the Fan Crown and this month's scores again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Fan Crown"
     },
     {
       "name": "filter.add",

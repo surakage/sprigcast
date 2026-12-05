@@ -36,12 +36,14 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
   - **[Ad break countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget)
+  - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.later`](#endlater), [`end.stop`](#endstop)
   - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
   - **[Hide it](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
@@ -1470,6 +1472,44 @@ When the next Twitch ad break comes and how long one playing has left (seconds).
 {"id": "1", "do": "adbreak.get"}
 ```
 
+### Alerts
+
+#### `alerts.pause`
+
+Hold the alerts waiting (the one showing finishes).
+
+```json
+{"id": "1", "do": "alerts.pause"}
+```
+
+#### `alerts.resume`
+
+Let the waiting alerts show again.
+
+```json
+{"id": "1", "do": "alerts.resume"}
+```
+
+#### `alerts.skip`
+
+End the alert showing now.
+
+```json
+{"id": "1", "do": "alerts.skip"}
+```
+
+#### `alerts.test`
+
+Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `kind` | yes | string | string |
+
+```json
+{"id": "1", "do": "alerts.test", "kind": "Name"}
+```
+
 ### Audio visualizer
 
 #### `visualizer.set`
@@ -1751,6 +1791,32 @@ Pop the gravestone up with the count as it is.
 
 ```json
 {"id": "1", "do": "deaths.show"}
+```
+
+### Fan Crown
+
+#### `fancrown.get`
+
+Who holds the Fan Crown, its price, and this month's leaderboard. *(looks only)*
+
+```json
+{"id": "1", "do": "fancrown.get"}
+```
+
+#### `fancrown.reset`
+
+Take the Fan Crown back and start the price again (scores stay).
+
+```json
+{"id": "1", "do": "fancrown.reset"}
+```
+
+#### `fancrown.resetMonth`
+
+Start the Fan Crown and this month's scores again.
+
+```json
+{"id": "1", "do": "fancrown.resetMonth"}
 ```
 
 ### Freeze
