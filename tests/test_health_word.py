@@ -156,3 +156,23 @@ def test_one_frame_missed_as_a_recording_starts_is_named_by_count_not_a_big_shar
         judge.feed(Second(fps=60, target=60))
     word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=16, record_lost=1))
     assert word == "Busy" and "missed 1 frame " in cause and "%" not in cause
+
+
+def test_busy_does_not_flap_on_a_steady_trickle_of_late_frames():
+    """V1 build 7 on the 2018 MacBook, idle: 4-12 late a 10 s flipped Busy/Smooth ~40 times in 5 minutes."""
+    judge = HealthJudge()
+    words = []
+    import random
+
+    rnd = random.Random(5)
+    for _ in range(300):  # 5 minutes hovering around the Busy line: 4-12 late frames per 10 s
+        late = 1 if rnd.random() < 0.75 else 0
+        words.append(judge.feed(Second(fps=60, target=60, late=late, render_ms=4))[0])
+    flips = sum(1 for a, b in zip(words, words[1:]) if a != b)
+    assert flips <= 2, words
+
+
+def test_busy_lets_go_once_the_late_frames_really_stop():
+    judge = HealthJudge()
+    assert _feed(judge, [Second(fps=60, target=60, late=2, render_ms=4)] * 10)[0] == "Busy"
+    assert _feed(judge, [Second(fps=60, target=60, late=0, render_ms=4)] * 10)[0] == "Smooth"

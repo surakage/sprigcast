@@ -24,6 +24,10 @@ LEAST_S = 3  # seconds needed before the drawing alone can say Struggling (a sta
 SLOW, VERY_SLOW = 0.95, 0.85  # frames drawn a second, as a share of the canvas's rate: Busy, Struggling
 LATE, VERY_LATE = 0.01, 0.05  # late frames as a share of the frames due: Busy, Struggling
 HEAVY = 0.6  # each frame's drawing as a share of its time: Busy
+# Once Busy, it lets go only below these (half the late frames, nearly the full rate, lighter frames). With one bar
+# for both, a 2018 MacBook idling at 4-12 late frames per 10 s flipped Busy/Smooth about 40 times in 5 minutes
+# (V1 build 7, 2026-12-05); the user wants the word judged over several seconds and accurate.
+LATE_CLEAR, SLOW_CLEAR, HEAVY_CLEAR = LATE / 2, 0.97, 0.5
 STREAM_LOSS = 0.01  # a stream dropping this share of its frames (or more) is Struggling; any at all is Busy
 RECORD_LOSS = 0.05  # a recording missing this share of its frames is Struggling; 1% is Busy
 RECORD_SOME = 0.01
@@ -49,7 +53,7 @@ class Second:
     record_start: bool = False  # one of the recording's first START_S seconds (its encoder is starting)
 
 
-def _level(seconds: list[Second], least: int = LEAST_S) -> tuple[int, str]:
+def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False) -> tuple[int, str]:
     """(0 fine, 1 busy, 2 struggling) and the cause, for these seconds taken together."""
     target = max(1.0, seconds[-1].target)
     due = sum(max(1.0, s.target) for s in seconds)
@@ -100,15 +104,15 @@ def _level(seconds: list[Second], least: int = LEAST_S) -> tuple[int, str]:
     worst_drawing = 1 if any(s.live or s.recording for s in seconds) else 2
     if fps < target * VERY_SLOW and enough:
         causes.append((worst_drawing, f"drawing {fps:.0f} of {target:.0f} frames a second"))
-    elif fps < target * SLOW:
+    elif fps < target * (SLOW_CLEAR if holding else SLOW):
         causes.append((1, f"drawing {fps:.0f} of {target:.0f} frames a second"))
     # Late frames alone are hitches, Busy at most, live or not: the user's 2018 MacBook said Struggling 20 s after
     # start-up from "42 frames drawn late in the last 10 s" (7%) while it still drew 57 of 60 a second, idle, with
     # nothing lost (test build 40 / V1 build 4, 2026-12-04). A PC that really can't keep up draws fewer frames a
     # second, and that (above) still says Struggling when nothing is live.
-    if late > max(1.0, due * LATE):  # one hitch isn't "busy"
+    if late > max(1.0, due * (LATE_CLEAR if holding else LATE)):  # one hitch isn't "busy"
         causes.append((1, f"{late} frames drawn late in the last {span}"))
-    if render > budget * HEAVY:
+    if render > budget * (HEAVY_CLEAR if holding else HEAVY):
         causes.append((1, f"each frame takes {render:.1f} ms of its {budget:.1f}"))
     if not causes:
         return 0, ""
@@ -137,6 +141,10 @@ class HealthJudge:
     def feed(self, second: Second) -> tuple[str, str]:
         self.seconds.append(second)
         level, cause = _level(list(self.seconds))
+        if self.word == "Busy" and level == 0:
+            held, why = _level(list(self.seconds), holding=True)
+            if held:
+                return self.word, why  # still more than a hitch: Busy holds, with today's why
         if self.word == "Struggling" and level < 2:
             recent = list(self.seconds)[-CLEAR_S:]
             if len(recent) < CLEAR_S or any(_level([s], least=1)[0] == 2 for s in recent):

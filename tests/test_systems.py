@@ -37,13 +37,15 @@ def test_words_and_folders_per_system(monkeypatch):
     assert systems.not_yet("Virtual camera") == "unavailable: Virtual camera isn't on Linux yet"
     line = systems.start_line()
     assert line == "Linux: not built yet here: Game capture; Virtual camera"  # X11: screens and windows are in
-    monkeypatch.setattr(systems, "has", lambda feature: feature != "screen_capture")  # Wayland
+    monkeypatch.setattr(systems, "has", lambda feature: False)  # Wayland with no screen-sharing portal
     assert systems.start_line() == "Linux: not built yet here: Screen, window and game capture; Virtual camera"
     assert "Microphone" not in line and "Sound from one app" not in line
     assert systems.log_dir() == systems.state_dir() / "Logs"
     monkeypatch.setattr(sys, "platform", "darwin")
     assert systems.not_yet("Virtual camera") == "unavailable: Virtual camera isn't on macOS yet"
     assert systems.start_line().startswith("macOS: not built yet here: ")
+    monkeypatch.setattr(systems, "has", lambda feature: True)  # the Mac's camera extension and ScreenCaptureKit
+    assert systems.start_line() == "macOS: not built yet here: Game capture"  # not "Virtual camera" (V1 build 7)
     assert systems.log_dir() == Path.home() / "Library" / "Logs" / "SprigCast"
     monkeypatch.setattr(sys, "platform", "win32")
     assert systems.log_dir() is None  # Windows: Documents, as ever

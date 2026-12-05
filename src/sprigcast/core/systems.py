@@ -114,8 +114,12 @@ def log_dir() -> Path | None:
 def start_line() -> str:
     """One line for the log at start, so a report from a Linux PC or a Mac says what to expect."""
     left = list(NOT_YET)
-    if is_linux() and has("screen_capture"):  # Linux on X11 or Wayland: screens and windows are in, a game's own capture isn't
+    if has("screen_capture"):  # screens and windows are in (X11, Wayland, ScreenCaptureKit); a game's own capture isn't
         left = ["Game capture" if item == "Screen, window and game capture" else item for item in left]
+    if is_mac() and has("virtual_camera"):  # the Mac's camera extension: the line said "not built yet" and then "virtual camera on"
+        left = [item for item in left if item != "Virtual camera"]  # (V1 build 7, 2026-12-05)
+    if not left:
+        return f"{name()}: everything is built here"
     return f"{name()}: not built yet here: " + "; ".join(sorted(left))
 
 
