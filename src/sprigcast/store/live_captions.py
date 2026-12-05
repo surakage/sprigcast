@@ -60,11 +60,11 @@ NO_SPEECH = 0.6  # above this, Whisper's "nobody is talking" wins and nothing is
 
 # The speech models: whisper.cpp's tiny Whisper, 5-bit (MIT). English-only is sharper for English; the other speaks
 # about a hundred languages. Pinned to one revision and checked by SHA-256, so the file is always the one tested.
-MODEL_REV = "main"  # FILLED FROM CI: the revision the hashes below were checked at
+MODEL_REV = "5359861c739e955e79d9a303bcbc70fb988958b1"  # checked by captions.yml on Windows, Mac and Linux
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/{rev}/{file}"
 MODELS = {
-    "en": ("ggml-tiny.en-q5_1.bin", 0, ""),
-    "multi": ("ggml-tiny-q5_1.bin", 0, ""),
+    "en": ("ggml-tiny.en-q5_1.bin", 32_166_155, "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b"),
+    "multi": ("ggml-tiny-q5_1.bin", 32_152_673, "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"),
 }
 
 LANGUAGES = (("en", "English"), ("auto", "Any (detect)"), ("ar", "Arabic"), ("zh", "Chinese"), ("nl", "Dutch"),
@@ -265,8 +265,33 @@ class Ear:
 
 # The words -------------------------------------------------------------------------------------------------------
 
+def cut_repeats(text: str) -> str:
+    """The words once: a small model can get stuck saying the same sentence (or few words) over and over."""
+    import re
+
+    parts = [p for p in re.split(r"(?<=[.!?])\s+", text) if p]
+    kept: list[str] = []
+    for part in parts:
+        said = " ".join(kept).lower()
+        if not kept or part.strip(" .!?,").lower() not in said:  # said already (whole, or as part of a longer one)
+            kept.append(part)
+    words = " ".join(kept).split()
+    for size in range(1, 6):  # "you can do for you can do for you can do for" → once
+        i = 0
+        out: list[str] = []
+        while i < len(words):
+            chunk = words[i:i + size]
+            out.extend(chunk)
+            j = i + size
+            while words[j:j + size] == chunk and len(chunk) == size:
+                j += size
+            i = j
+        words = out
+    return " ".join(words)
+
+
 def clean(text: str) -> str:
-    text = " ".join(text.split())
+    text = cut_repeats(" ".join(text.split()))
     return "" if text.lower() in HALLUCINATIONS or (text.startswith("[") and text.endswith("]")) else text
 
 
