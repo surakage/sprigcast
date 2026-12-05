@@ -39,7 +39,7 @@ class TwitchConnectDialog(CardDialog):
         layout.addWidget(self.message)
         self.code = QLabel("")
         font = QFont(self.font())
-        font.setPointSizeF(font.pointSizeF() * 2.4)
+        font.setPointSizeF(font.pointSizeF() * 1.5)  # a check, not something to type: Twitch's page has it filled in
         font.setBold(True)
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 4)
         self.code.setFont(font)
@@ -50,10 +50,10 @@ class TwitchConnectDialog(CardDialog):
         layout.addWidget(self.code)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.open_button = QPushButton(tr("Open twitch.tv/activate"))
+        self.open_button = QPushButton(tr("Open Twitch Again"))
         self.open_button.clicked.connect(self._open_browser)
         self.open_button.setEnabled(False)
-        self.copy_button = QPushButton(tr("Copy code"))
+        self.copy_button = QPushButton(tr("Copy Code"))
         self.copy_button.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.code.text()))
         self.copy_button.setEnabled(False)
         for button in (self.open_button, self.copy_button):
@@ -81,6 +81,13 @@ class TwitchConnectDialog(CardDialog):
         if self._code is not None:
             QDesktopServices.openUrl(QUrl(self._code.verification_uri))
 
+    def _come_back(self) -> None:
+        """Approved: SprigCast to the front again, so nobody has to find their way back from the browser."""
+        for window in (self.parentWidget().window() if self.parentWidget() is not None else None, self):
+            if window is not None:
+                window.raise_()
+                window.activateWindow()
+
     def _fail(self, text: str) -> None:
         self.timer.stop()
         self.message.setText(tr(text))
@@ -105,10 +112,12 @@ class TwitchConnectDialog(CardDialog):
                 return
             if isinstance(result, twitch_auth.DeviceCode):
                 self._code = result
-                self.code.setText(tr(result.user_code))
-                self.message.setText(tr("Approve SprigCast on Twitch. If your browser didn't open, "
-                                     "go to twitch.tv/activate and enter:"))
-                self.status.setText(tr("Waiting for you to approve on Twitch…"))
+                self.code.setText(result.user_code)
+                # Twitch's page opens with the code already in it: Activate, then Authorize. The code stays here only to
+                # check it matches (user 2026-12-05: "more seamless instead of code each time").
+                self.message.setText(tr("Twitch is open in your browser with your code filled in. "
+                                     "Click Activate, then Authorize, and SprigCast carries on by itself."))
+                self.status.setText(tr("Waiting for you to approve on Twitch… The code on Twitch should match this one."))
                 self.open_button.setEnabled(True)
                 self.copy_button.setEnabled(True)
                 self._open_browser()
@@ -116,6 +125,7 @@ class TwitchConnectDialog(CardDialog):
                 return
             if isinstance(result, dict):
                 self.account = result["login"]
+                self._come_back()
                 self.status.setText(tr("Connected as {account}. Fetching your stream key…", account=self.account))
                 self._job = self._pool.submit(twitch_auth.fetch_stream_key)
                 return

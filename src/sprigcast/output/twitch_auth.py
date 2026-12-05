@@ -119,6 +119,14 @@ class DeviceCode:
     expires_at: float
 
 
+def _with_code(uri: str, user_code: str) -> str:
+    """Twitch's activate page with the code filled in (device-code=...), so approving is two clicks with nothing typed.
+    Twitch's answer already carries it; added here if it ever doesn't."""
+    if "device-code=" in uri or not user_code:
+        return uri
+    return f"{uri}{'&' if '?' in uri else '?'}device-code={urllib.parse.quote(user_code)}"
+
+
 def start_device_flow(cid: str | None = None) -> DeviceCode:
     cid = cid or client_id()
     if not cid:
@@ -129,7 +137,7 @@ def start_device_flow(cid: str | None = None) -> DeviceCode:
     return DeviceCode(
         device_code=reply["device_code"],
         user_code=reply["user_code"],
-        verification_uri=reply["verification_uri"],
+        verification_uri=_with_code(reply["verification_uri"], reply["user_code"]),
         interval=int(reply.get("interval", 5)),
         expires_at=time.time() + int(reply.get("expires_in", 1800)),
     )
