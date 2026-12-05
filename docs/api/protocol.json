@@ -1128,6 +1128,49 @@
       "plugin": "Ad break countdown"
     },
     {
+      "name": "alerts.pause",
+      "group": "alert",
+      "about": "Hold the alerts waiting (the one showing finishes).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.resume",
+      "group": "alert",
+      "about": "Let the waiting alerts show again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.skip",
+      "group": "alert",
+      "about": "End the alert showing now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
+      "name": "alerts.test",
+      "group": "alert",
+      "about": "Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).",
+      "fields": [
+        {
+          "name": "kind",
+          "required": true,
+          "about": "string",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Alerts"
+    },
+    {
       "name": "app.actions",
       "group": "app",
       "about": "Every action with what it does and its fields (fields starting with ? are optional).",
