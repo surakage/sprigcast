@@ -2485,12 +2485,13 @@ class Engine:
             return None if data is None else Frame(target_id, size[0], size[1], data, drawn, canvas_size=canvas_size)
         return Frame(target_id, size[0], size[1], compositor.read_scaled(target_id, size), now, canvas_size=canvas_size)
 
-    def _preview_due(self, key: str, now: float) -> bool:
-        """True when the UI shows this preview and its last copy is at least 1/preview_fps old."""
+    def _preview_due(self, key: str, now: float, early: float = 0.0) -> bool:
+        """True when the UI shows this preview and its last copy is at least 1/preview_fps old (or will be within
+        `early` seconds: taken with a frame that is drawn anyway)."""
         wanted = self.previews
         if wanted is not None and key not in wanted:
             return False
-        due = self._preview_at.get(key, -1.0) + 1.0 / self.preview_fps - 0.002
+        due = self._preview_at.get(key, -1.0) + 1.0 / self.preview_fps - 0.002 - early
         if now < due:
             self._next_preview = min(self._next_preview, due)
             return False
@@ -2979,6 +2980,7 @@ class Engine:
                 if not (hidden and self._render_shot(compositor, canvas, held, extra, sizes, now, shots, hidden)):
                     outputs = (*outputs, *shots)  # the canvas as it is: shares its copy
             preview = self._preview_due(canvas.id, now)
+            engine_preview = False  # the native engine makes this canvas's preview
             if native is not None:
                 # While a switch waits for a camera the engine draws the bloom held (sync's held), so its outputs
                 # go on: dropping them each switch made new texture pools every time, and the writer on the card
@@ -2989,6 +2991,7 @@ class Engine:
                 wanted = self.previews is None or canvas.id in self.previews
                 size = self._preview_size(canvas.id, (canvas.width, canvas.height)) or (canvas.width, canvas.height)
                 native.watch(canvas.id, size if native_shows and wanted else None, self.preview_fps)
+                engine_preview = native_shows
                 if native_shows and preview:
                     preview = False  # the native engine drew it: Python's compositor needn't
                     got = native.take(canvas.id)
@@ -3013,6 +3016,12 @@ class Engine:
             if not self._engine_staged(native, canvas, now):
                 self._render_staged(compositor, canvas, sizes, now)
             self._render_clean(compositor, canvas, sizes, now, taps.get(f"clean:{canvas.id}", ()), native)
+            # Only the outputs that take this frame: the Mac's virtual camera takes every other 60 fps frame (tap_fps),
+            # and counting it every tick drew and copied the canvas 60 times a second for a 30 fps camera and a 30
+            # fps preview that fell on the frames between (83-92% of a core at rest, Mac build 42).
+            outputs = [tap for tap in outputs if self._tap_due(tap[0], canvas.fps, now)]
+            if outputs and not preview and not engine_preview:  # a frame drawn anyway: a preview due within the next frame comes with it
+                preview = self._preview_due(canvas.id, now, early=1.0 / max(1, canvas.fps))
             if not outputs and not preview:
                 continue  # nobody is watching or recording this canvas right now
             self._mark("canvases")  # the late-frame line splits the canvases into these steps
@@ -3030,8 +3039,6 @@ class Engine:
                     self.frames[canvas.id].put(shown)
                 self._mark(f"{canvas.id} preview copy")
             for callback, nv12_size in outputs:
-                if not self._tap_due(callback, canvas.fps, now):
-                    continue
                 frame = self._output_frame(compositor, canvas, callback, nv12_size, now, frames)
                 self._mark(f"{canvas.id} read back")
                 if frame is None:
