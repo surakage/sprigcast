@@ -1246,6 +1246,7 @@ Fields that name exactly one thing by its id, never by a name:
 
 | Event | Group | Fields | About |
 | --- | --- | --- | --- |
+| `ad.started` | plugin | `seconds`, `on` | A Twitch ad started, on a break or at the end. (Break & End Guard plugin) |
 | `app.closing` | every app | none | SprigCast is closing or turning its API off; every app gets it. The connection closes next: look again in a second or two, it's often a restart. |
 | `bloom.shown` | bloom | `bloom`, `bloomId`, `shape` | A bloom went on air. |
 | `blooms.changed` | bloom | `blooms` | Blooms were added, removed or renamed. |
@@ -1287,6 +1288,7 @@ Fields that name exactly one thing by its id, never by a name:
 | `sources.changed` | source | `sources`, `added`, `removed`, `renamed` | Sources were added, removed or renamed. |
 | `sprig.state` | sprig | `sprig`, `sprigId`, `state` | A sprig switched Live state. |
 | `stream.changed` | output | `on` | The stream started or ended. |
+| `stream.ending` | plugin | `step`, `seconds`, `to` | The ending moved on a step: ad, wait, raid or offline. (Break & End Guard plugin) |
 | `stream.limit` | plugin | none | The stream limit is close. (Break & End Guard plugin) |
 | `timer.changed` | plugin | `source`, `mode`, `seconds`, `running`, `done`, `text` | A stream timer changed. (Stream timer plugin) |
 | `timer.done` | plugin | `source` | A countdown reached 0 on screen. (Stream timer plugin) |
