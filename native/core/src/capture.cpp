@@ -37,8 +37,8 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 constexpr int RATE = 48000;
-constexpr auto RETRY = std::chrono::seconds(2);
-constexpr auto DEFAULT_CHECK = std::chrono::seconds(2);
+[[maybe_unused]] constexpr auto RETRY = std::chrono::seconds(2);
+[[maybe_unused]] constexpr auto DEFAULT_CHECK = std::chrono::seconds(2);
 const std::wstring TEST_TONE = L"sprigcast-test-tone";
 
 // "Stop Windows turning other apps down when a mic opens" (sc_audio_windows_ducking): on by default.
