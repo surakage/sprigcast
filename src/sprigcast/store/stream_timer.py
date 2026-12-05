@@ -60,7 +60,7 @@ PLUGIN = {"id": "stream_timer", "name": "Stream timer", "version": 4, "adds": "S
 
 KIND = "stream_timer"
 H = cards.H
-W = 416  # how wide the card starts (its box follows the words: timer_width)
+W = 314  # how wide the card starts (its box follows the words: timer_width)
 OLD_W = 640  # the box before version 3, with the card at its left
 MOST_MINUTES = 24 * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
@@ -329,7 +329,7 @@ class StreamTimerSource(Source):
     defaults = {"mode": "uptime", "count_from": "stream", "minutes": 5.0, "until": "", "label": "",
                 "done_text": "", "restart_on_show": True, "hide_when_stopped": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
-                "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "corners": "leaf", "custom_look": ""}
     choices = {"mode": MODES, "count_from": COUNT_FROM}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
     keeps_picture = True  # (only if the time changed meanwhile: its texture stays while it sleeps)

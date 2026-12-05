@@ -200,7 +200,7 @@ class LiveCountSource(Source):
     defaults = {"label": "watching", "each_platform": False, "youtube": True, "twitch": True, "kick": True,
                 "other_apps": True, "hide_when_offline": True, "blink": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
-                "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "text_scale": 100, "corners": "leaf", "custom_look": ""}
     sleeps = True  # off screen it does nothing
     keeps_picture = True  # back on screen, drawn again only if the words changed meanwhile
     sharp = True  # drawn at the size it's shown
@@ -246,17 +246,7 @@ class LiveCountSource(Source):
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
         big, small = words(settings, count)
-        open_ = 1.0
-        if not count["waiting"] and count["total"] == 0:
-            open_ = 0.0  # nobody watching: the eye stays shut
-        elif count["live"] and settings.get("blink", True):
-            now = time.monotonic()
-            since = now - self._blink_at
-            if since >= BLINK_LONG:  # done: the next one some seconds from now (or a quick second one)
-                again = 0.15 if random.random() < TWICE and since < BLINK_LONG + 0.05 else random.uniform(*BLINK_EVERY)
-                self._blink_at = now + again
-            elif since >= 0:
-                open_ = openness(since)
+        open_ = 1.0  # the card has no eye any more (user 2026-12-04: icons removed), so nothing blinks or redraws
         key = (big, small, count["live"], open_, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), count["live"], self.detail, open_)
         if frame is not None:

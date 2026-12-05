@@ -149,7 +149,7 @@ class PlayingNowSource(Source):
     label = "Playing now"
     defaults = {"from": "twitch", "text": "", "label": "Playing now",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
-                "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "text_scale": 100, "corners": "leaf", "custom_look": ""}
     choices = {"from": FROM}
     sleeps = True
     keeps_picture = True
