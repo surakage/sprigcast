@@ -28,6 +28,7 @@ from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, n
                                     place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
 PLUGIN = {"id": "hang", "name": "Hang", "version": 1, "adds": "Effect",
+          "works_with": "Any Leaf or sprig",
           "about": "Flip a game sideways or hang it upside down for a viewer redeem, then it flips back by itself."}
 
 USUAL = 30.0

@@ -6689,6 +6689,13 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name),
                               settings=settings)
+        place_new = getattr(cls, "place_new", None)  # a plugin that sets itself up (the clip player and its frame)
+        if callable(place_new):
+            self.collection.sources.append(config)
+            place_new(self.collection, scene, config)
+            self._changed()
+            self._refresh_all()
+            return
         size = getattr(cls, "own_sprig", None)  # overlays like Snap: a sprig of their own, filling the canvas
         if size:  # on top of what you're editing: the bloom, or the sprig you have open
             self.collection.sources.append(config)
@@ -6750,13 +6757,20 @@ class MainWindow(QMainWindow):
             # A kind with its own + Add entry (Phone Screen) isn't listed again here (Dew's row 103).
             if kind not in BUILT_IN_KINDS and kind not in BLANK_KINDS.values()
             and getattr(source_class(kind), "label", None)
+            and not getattr(source_class(kind), "menu_hidden", False)  # a part another plugin adds (Clip frame)
         )
         if self.more_menu.actions() and getattr(self.more_menu, "_entries", None) == entries:
             return  # rebuilding a menu as it opens swaps the entries under the pointer: the first click was lost
         self.more_menu._entries = entries
         self.more_menu.clear()
+        from sprigcast.plugin_store import kind_works_with as plugin_works_with
+
+        self.more_menu.setToolTipsVisible(True)
         for label, kind in entries:
             action = self.more_menu.addAction(tr(label))
+            works = plugin_works_with(kind)
+            if works:  # what it works with or needs (user 2026-12-04)
+                action.setToolTip(tr("Works with: {what}", what=tr(works)))
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
             action.triggered.connect(
                 lambda _=False, k=kind, n=label: QTimer.singleShot(0, lambda: self._add_from_class(k, n)))

@@ -13,6 +13,9 @@ builds from 2026-11-25 on.
 
 ### Added
 
+- News ticker (store plugin): a thin bar along the bottom that scrolls your own messages, like a TV news crawl,
+  with a label, speed, bar height, colours and three looks. Apps and the Stream Deck can show, hide, add or swap
+  messages (`ticker.*`).
 - Phone Camera: any phone's camera over Wi-Fi, with a QR code and a pairing code, nothing to install. It has a
   live view and a full-screen view on the phone, follows the phone's shape as it turns, sends the phone's mic
   (on by default), goes blank 2 s after the phone stops and reconnects by itself after a restart (#952, #955,

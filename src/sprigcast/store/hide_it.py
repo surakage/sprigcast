@@ -25,6 +25,7 @@ from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, n
                                     place_targets, register_hotkeys, register_place_menu, target_by_id)
 
 PLUGIN = {"id": "hide_it", "name": "Hide it", "version": 4, "adds": "Effect",
+          "works_with": "Any Leaf or sprig",
           "about": "Pixelate a camera, game or screen, or black it out, for a set time. Great for redeems.",
           "new": "Hides only the one you right-click, not the same camera everywhere."}
 

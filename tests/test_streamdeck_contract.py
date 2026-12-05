@@ -17,7 +17,8 @@ PLUGIN_ACTIONS = {"deaths.add", "deaths.remove", "deaths.reset", "deaths.show", 
                   "freeze.start", "freeze.stop", "freeze.toggle",  # Freeze plugin
                   "pngtuber.expression", "pngtuber.expressions", "pngtuber.next", "pngtuber.reset",  # PNGtuber
                   "countdown.toggle", "countdown.start", "countdown.pause", "countdown.reset", "countdown.add",
-                  "countdown.get"}  # Countdown plugin
+                  "countdown.get",  # Countdown plugin
+                  "move.toggle"}  # Move plugin (Show or hide key, Go there or come back)
 
 
 def _api(wrapped=False):
