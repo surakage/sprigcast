@@ -300,11 +300,21 @@ def test_the_raid_clip_plays_once_on_the_ending_bloom_and_holds_your_clips(bg, m
                           source_new=lambda d: calls.append(("new", d)) or {"id": "browser-9"},
                           source_set=lambda d: calls.append(("set", d)),
                           item_show=item_show, item_add=lambda d: calls.append(("add", d)),
-                          item_hide=lambda d: calls.append(("hide", d)))
+                          item_hide=lambda d: calls.append(("hide", d)),
+                          layout_get=lambda d: {"shapes": {
+                              "horizontal": {"canvas": {"width": 1920, "height": 1080}, "items": [
+                                  {"kind": "clip_player", "box": {"x": 600, "y": 200, "width": 800, "height": 450}}]},
+                              "vertical": {"canvas": {"width": 1080, "height": 1920}, "items": []}}},
+                          item_place=lambda d: calls.append(("place", d)))
     bg._raid_clip.clear()
     bg.show_raid_clip(api, bg.BreakGuardSource.defaults, {"id": "Clip1", "seconds": 20.0})
     assert calls[0][0] == "new" and calls[0][1]["settings"]["url"] == "http://localhost:1/clip?id=Clip1"
     assert ("add", {"source": "browser-9", "bloom": "end1"}) in calls and held == [True]
+    placed = {d["shape"]: d for kind, d in calls if kind == "place"}
+    assert (placed["horizontal"]["x"], placed["horizontal"]["y"], placed["horizontal"]["bounds_width"]) == (600, 200, 800)
+    assert placed["horizontal"]["bounds"] == "fit"  # in the clip player's window
+    v = placed["vertical"]  # no clip player there: 16:9, 60% wide, in the middle
+    assert round(v["bounds_width"]) == 648 and round(v["x"]) == 216 and round(v["y"] + v["bounds_height"] / 2) == 960
     bg._raid_clip["until"] = 0.0  # its time is up: hidden, your clips go on
     bg._stream_seen[0] = 5.0
     bg.look_tiktok_and_clip(api, bg.BreakGuardSource.defaults)
