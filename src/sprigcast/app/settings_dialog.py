@@ -151,6 +151,8 @@ LABELS = {
     "already_words": "Already words",
     "say_winner": "Say the winner",
     "names_on_card": "Names on the card",
+    "monthly_reset": "Reset Each Month",
+    "places": "Places",
     "holder_title": "Holder title",
     "base_cost": "Base cost",
     "each_capture_adds": "Each capture adds",

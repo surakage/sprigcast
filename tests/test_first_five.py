@@ -50,7 +50,7 @@ def claim(place, user="Fern", uid="1", ref="x"):
 def test_going_live_opens_only_first(ff):
     ff.heard(StreamEvent("online", "twitch"), MAY)
     changes = [c[1] for c in ff.calls if c[0] == "change_reward"]
-    assert changes[0] == ("R1", "First Five: Claim 1st Place", None, False)
+    assert changes[0] == ("R1", "First Five: Claim 1st Place", None, False, True)
     assert all(c[3] is True for c in changes[1:]) and len(changes) == 5
     ff.calls.clear()
     ff.heard(StreamEvent("offline", "twitch"), MAY + 9000)
@@ -106,3 +106,50 @@ def test_card_and_apps(ff, monkeypatch):
     got = ff._get(api, {})
     assert got["places"] == [{"place": "1st", "name": "Fern"}, {"place": "2nd", "name": "Moss"}]
     assert ff._reset(api, {})["places"] == []
+
+
+def test_one_to_five_places(ff):
+    """User 2026-12-05: "if they just want 1 redeem they can set it up for that"."""
+    ff._SETTINGS["places"] = 1
+    ff.heard(StreamEvent("online", "twitch"), MAY)
+    changes = [c[1] for c in ff.calls if c[0] == "change_reward"]
+    assert changes[0] == ("R1", "First Five: Claim 1st Place", None, False, True)
+    assert all(c == (f"R{i + 2}", None, None, True, False) for i, c in enumerate(changes[1:]))  # hidden
+    ff.calls.clear()
+    assert ff.heard(claim(1), MAY + 1) == "taken"
+    assert not any(c[1][0] == "R2" for c in ff.calls if c[0] == "change_reward")  # nothing opens after 1st
+    assert ff.heard(claim(1, "Moss", "2", "z"), MAY + 2) == "1st place is taken"
+    ff._SETTINGS["places"] = 3
+    ff.heard(StreamEvent("online", "twitch"), MAY + 86400)
+    ff.heard(claim(1, "Moss", "2"), MAY + 86401)
+    ff.heard(claim(2, "Fern", "1"), MAY + 86402)
+    ff.heard(claim(3, "Pal", "3"), MAY + 86403)
+    assert ff.heard(claim(4, "Sky", "4"), MAY + 86404) == "every place is taken"
+
+
+def test_what_each_viewer_did_is_kept(ff):
+    ff.heard(StreamEvent("online", "twitch"), MAY)
+    ff.heard(claim(1), MAY + 1)
+    ff.heard(StreamEvent("online", "twitch"), MAY + 86400)
+    ff.heard(claim(1, "Moss", "2"), MAY + 86401)
+    ff.heard(claim(2), MAY + 86402)
+    fern = ff.BOARD.leaders()[0]
+    assert fern == {"name": "Fern", "points": 9, "firsts": 1, "claims": 2, "taken": [1, 1, 0, 0, 0]}
+    again = ff.Board(ff.BOARD.path)  # kept in its file
+    assert again.rows["1"]["taken"] == [1, 1, 0, 0, 0] and again.rows["1"]["last"] == MAY + 86402
+
+
+def test_reset_each_month_and_by_hand(ff):
+    ff._SETTINGS["monthly_reset"] = False
+    ff.heard(StreamEvent("online", "twitch"), MAY)
+    ff.heard(claim(1), MAY + 1)
+    ff.calls.clear()
+    ff.heard(StreamEvent("online", "twitch"), JUNE)
+    assert ff.BOARD.rows["1"]["points"] == 5 and not any(c[0] == "send_chat" for c in ff.calls)  # keeps adding up
+    ff.BOARD.reset_month(JUNE + 5)
+    assert ff.BOARD.rows == {} and ff.BOARD.month == "2026-06"
+    added = []
+    ff._menu(None, SimpleNamespace(kind="first_five"), lambda label, job: added.append(label))
+    assert added == ["Reset This Month"]
+    collection = SimpleNamespace(sources=[SimpleNamespace(kind="first_five")])
+    assert ff._hotkeys(collection) == [("first_five:reset_month", "First Five: Reset This Month")]
