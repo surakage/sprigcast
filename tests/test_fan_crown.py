@@ -139,3 +139,18 @@ def test_apps(fc):
     assert got["leaders"] == [{"name": "Fern", "points": 500, "captures": 1, "longestMinutes": 0}]
     assert fc._reset(api, {})["holder"] is None
     assert fc._reset_month(api, {})["leaders"] == []
+
+
+def test_reset_each_month_off_and_by_hand(fc):
+    fc._SETTINGS["monthly_reset"] = False
+    fc.heard(claim("Fern", "1"), MAY)
+    fc.calls.clear()
+    fc.heard(claim("Moss", "2"), JUNE)
+    assert not any("won the" in str(c) for c in fc.calls) and set(fc.CROWN.board) == {"1", "2"}  # adds up
+    collection = SimpleNamespace(sources=[SimpleNamespace(kind="fan_crown")])
+    assert fc._hotkeys(collection) == [("fan_crown:reset_month", "Fan Crown: Reset This Month")]
+    added = []
+    fc._menu(None, SimpleNamespace(kind="fan_crown"), lambda label, job: added.append(label))
+    assert added == ["Reset This Month"]
+    fc.CROWN.reset(month_too=True)
+    assert fc.CROWN.board == {} and fc.CROWN.holder is None
