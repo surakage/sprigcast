@@ -118,7 +118,11 @@ def test_send_report_from_the_help_menu_and_fall_back_to_the_desktop(app, logs, 
     w = MainWindow(col, tmp_path / "scenes.json")
     try:
         help_menu = [a.menu() for a in w.menuBar().actions() if a.text() == "&Help"][0]
-        assert "Report a Problem…" in [a.text() for a in help_menu.actions()]
+        assert "Send Feedback…" in [a.text() for a in help_menu.actions()]
+        from sprigcast.app import feedback_card
+
+        w.report_problem()  # Help → Send Feedback opens "Help SprigCast Grow"
+        assert any(isinstance(c, feedback_card.FeedbackCard) and c.isVisible() for c in app.topLevelWidgets())
         sent = []
         card = problem_report.ask(w, sender=lambda path, kind, cause: sent.append((kind, path)) or "SC-ABC234",
                                   show_result=False)

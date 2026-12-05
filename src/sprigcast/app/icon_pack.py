@@ -34,6 +34,11 @@ PATHS = {
     'plug': '<path T_ d="M7 9h10v3a5 5 0 0 1-10 0z"/><path d="M9.5 9V4.5M14.5 9V4.5M12 17v3.5"/>',
     'home': '<path T_ d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="M10 20.5v-5h4v5"/>',
     'filters': '<circle T_ cx="9" cy="9.5" r="5"/><circle T_ cx="15" cy="9.5" r="5"/><circle T_ cx="12" cy="14.5" r="5"/>',
+    # (user 2026-12-04, Send Feedback) Something Broke and An Idea
+    'bug': '<ellipse T_ cx="12" cy="13.5" rx="5" ry="6.2"/><path d="M12 7.3v12.4M7 13.5H3.5M20.5 13.5H17M7.6 9.6 4.8 7.4'
+           'M16.4 9.6l2.8-2.2M7.6 17.4l-2.8 2.2M16.4 17.4l2.8 2.2"/><path T_ d="M9.2 7.6a2.8 2.8 0 0 1 5.6 0z"/>',
+    'bulb': '<path T_ d="M12 3.2a6.2 6.2 0 0 0-3.6 11.3c.7.5 1.1 1.3 1.1 2.1v.6h5v-.6c0-.8.4-1.6 1.1-2.1A6.2 6.2 0 0 0 12 3.2z"/>'
+            '<path d="M9.8 20.3h4.4"/>',
     # (user 2026-12-04 "change icon") a sound's filters: a funnel, read at a glance on the 16 px strip button
     'funnel': '<path S_ d="M3.2 4.2h17.6l-6.6 7.9v5.9l-4.4 2.6v-8.5z"/>',  # solid: no outline (user: "remove stroke")
     'shapes': '<rect T_ x="3.5" y="3.5" width="10" height="10" rx="2"/><circle T_ cx="15" cy="15" r="5.5"/>',
@@ -118,7 +123,7 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "shot": "blue", "vcam": "teal", "sound": "orange", "mute": "slate", "mic": "green", "add": "green",
         "edit": "yellow", "bloom": "green", "sprig": "green", "leaf": "green", "garden": "green", "dest": "blue",
         "chat": "violet", "hotkey": "slate", "palette": "violet", "mixer": "orange", "monitor": "blue",
-        "plug": "teal", "home": "green", "filters": "violet", "funnel": "violet", "shapes": "blue", "eye": "teal", "fade": "blue",
+        "plug": "teal", "home": "green", "filters": "violet", "funnel": "violet", "bug": "rose", "bulb": "yellow", "shapes": "blue", "eye": "teal", "fade": "blue",
         "health": "green", "lock": "amber", "folder": "amber", "trash": "slate", "pin": "orange",
         "grip": "slate", "reply": "blue", "hide": "slate", "copy": "slate", "clock": "amber", "ban": "rose", "block": "rose",
         "wrench": "violet", "info": "blue", "out": "slate", "in": "slate", "power": "slate", "undo": "slate",
@@ -135,7 +140,7 @@ APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "reco
              "chat": "chat", "keyboard": "hotkey", "monitor": "monitor", "plug": "plug", "eye": "eye",
              "lock": "lock", "folder": "folder", "trash": "trash", "reply": "reply", "eye-off": "hide",
              "copy": "copy", "clock": "clock", "ban": "ban", "block": "block", "grip": "grip",
-             "filters": "funnel"}
+             "filters": "funnel", "bug": "bug", "bulb": "bulb", "info": "info"}
 
 
 def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000", bold: bool = False) -> bytes:
