@@ -206,3 +206,16 @@ def test_the_app_made_again_is_named_again(monkeypatch):
     remade = source.index("refit = systems.shrink_after_start")
     after = source[remade:source.index("app.setApplicationName", remade)]
     assert "linux_desktop.name_app()" in after
+
+
+def test_a_preview_on_a_retina_screen_is_copied_at_most_720p_worth():
+    """2018 MacBook Pro, V1 build 7 (2026-12-05): the 1080p canvas copied whole 30 times a second for a Retina
+    preview, graphics card at 100% with nothing live."""
+    from sprigcast.app.main_window import SHARP_PREVIEW_PIXELS, sharp_screen_cap
+
+    cap = sharp_screen_cap(900, 506, 2.0, "darwin")  # a 900x506 preview on a Retina screen: 1800x1012 pixels
+    assert cap < 1.0 and (900 * 2 * cap) * (506 * 2 * cap) <= SHARP_PREVIEW_PIXELS * 1.01
+    assert 900 * 2 * cap >= 900  # never under one pixel a point
+    assert sharp_screen_cap(900, 506, 2.0, "win32") == 1.0  # Windows: the native engine copies on the card
+    assert sharp_screen_cap(900, 506, 1.0, "darwin") == 1.0  # an ordinary screen: as before
+    assert sharp_screen_cap(400, 225, 2.0, "linux") == 1.0  # a small preview: all its pixels

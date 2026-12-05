@@ -133,6 +133,42 @@ def test_engine_renders_parts_once_and_feeds_the_part_editor(compositor):
     compositor.parts = {}
 
 
+def test_sprigs_are_drawn_only_on_ticks_that_draw_something(compositor):
+    """Mac, V1 build 7 (2026-12-05): Python's engine drew every sprig 60 times a second while nothing was live and
+    the previews were copied 15-30 times: the 2018 MacBook Pro's graphics card sat at 100% at rest."""
+    import types
+
+    from sprigcast.render.engine import Engine
+
+    col = _collection()
+    engine = Engine(col)
+    engine.wait_free = False
+    engine.preview_fps = 15
+    engine._sync_sources(compositor)
+    calls = []
+    original = compositor.render_part
+    compositor.render_part = lambda *a, **k: calls.append(a[0]) or original(*a, **k)
+    try:
+        for n in range(60):  # one second at 60 a second, previews at 15
+            engine._tick(compositor, 1.0 + n / 60)
+        assert 15 <= calls.count("p-cam") <= 17, calls.count("p-cam")
+        calls.clear()
+        engine.previews = set()  # no preview shown, nothing live: no sprig drawn
+        for n in range(60):
+            engine._tick(compositor, 3.0 + n / 60)
+        assert calls == []
+        cam = types.SimpleNamespace(tap_fps=30)
+        engine._taps["h"] = [(types.SimpleNamespace(__self__=cam), None)]  # a 30 fps tap on a 60 fps canvas
+        for n in range(60):
+            engine._tick(compositor, 5.0 + n / 60)
+        assert 29 <= calls.count("p-cam") <= 31, calls.count("p-cam")
+    finally:
+        compositor.render_part = original
+        for source in engine._sources.values():
+            source.stop()
+        compositor.parts = {}
+
+
 def test_part_shapes_model():
     col = _collection()
     part = col.scene("p-cam")
