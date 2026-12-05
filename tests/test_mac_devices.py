@@ -190,3 +190,36 @@ def test_phone_screen_shows_an_iphone(monkeypatch):
     assert asked == ["Sam's iPhone"] and Container.closed
     assert leaf._waiting and leaf._waiting[-1][4] == (592, 1280)  # fit into Size on its long side, shape kept
     assert "iPhone" in leaf.sound_note
+
+
+def test_a_quiet_mac_mic_is_waited_on_not_reopened(monkeypatch):
+    """Mac, V1 build 6: over 5 s with no sound, the mic was closed and opened again ("microphone stopped", Stream
+    Doctor's "lost, retrying") though it worked, and the reopen held the window 1.45 s."""
+    import errno
+
+    from sprigcast.sources import audio
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    clock = [0.0]
+    monkeypatch.setattr(avfoundation.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(avfoundation.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + 1.0))
+    opened = []
+
+    class Container:
+        streams = type("S", (), {"audio": [object()]})()
+
+        def demux(self, stream):
+            if clock[0] >= 12.0:  # 12 s of quiet, then the sound is back
+                yield type("P", (), {"decode": lambda self: src._stop.set() or []})()
+                yield type("P", (), {"decode": lambda self: []})()
+                return
+            raise OSError(errno.EAGAIN, "Resource temporarily unavailable")
+            yield
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(avfoundation, "open_microphone", lambda name: opened.append(name) or Container())
+    src = audio.MicSource("mic", {"device": "default"})
+    src._run()
+    assert opened == ["default"]  # kept open through the quiet, not closed and opened again
