@@ -20,6 +20,10 @@ and with its channel:manage:clips permission: if you connected Twitch before Spr
 Twitch once more in Settings → Stream (its status says so). Each clip is fetched on a worker just before it plays
 and kept a while in SprigCast's clip folder (the newest 30, none older than a day), so nothing waits on the web.
 
+Raider's clip (on): when someone raids you while the clip player is on air, one of the raider's most-watched clips
+plays in the same frame, in Twitch's own clip player (Twitch hands other channels' clip files to nobody), with
+"Raid from …" on the title card; your own clips stop for it and go on after.
+
 Apps: {"do": "clips.next"} skips to the next clip, {"do": "clips.get"} says what's playing ({"title", "by",
 "game"}).
 
@@ -48,11 +52,11 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 3, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 4, "adds": "Source",
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "New: a border around each clip joined with the game's cover art, in the corner you pick."}
+          "new": "New: when someone raids you, one of the raider's clips plays in the same frame (Raider's clip)."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -310,7 +314,7 @@ class ClipPlayerSource(MediaSource):
     defaults = {**MediaSource.defaults, "path": "", "loop": False, "restart_on_show": False, "clear_on_end": True,
                 "count": 20, "shortest": 5, "longest": 60, "gap": 5, "only_live": True,
                 "border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
-                "cover_size": 45}
+                "cover_size": 45, "raid_clips": True}
     choices = {"cover_at": CORNERS}
     ranges = {"border_width": (0, 30, 1, ""), "cover_size": (20, 80, 1, "%")}
     place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
@@ -376,6 +380,8 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 
 
 def title_words(now: dict[str, Any]) -> tuple[str, str]:
+    if now.get("raid"):
+        return now["title"] or "A clip", f"Raid from {now['by']}"
     return now["title"] or "A clip", f"Clipped by {now['by']}" if now["by"] else ""
 
 
@@ -600,6 +606,231 @@ def _get(api, data):
 
 register_action("clips.next", "Skip to the next clip.", {}, _next)
 register_action("clips.get", "The clip playing: its title, who clipped it and its game.", {}, _get)
+
+
+
+# A raider's clip: someone raids you, one of their clips plays in the clip player's frame ----------------------
+# (user 2026-12-05: SprigCast's clip player to take over from StreamBridge's Raid Scout)
+
+RAIDER_CLIP_NAME = "Raider's clip"
+LOOK_EVERY_MS = 1000
+_raider: dict[str, Any] = {}  # {"source", "blooms", "until"} while a raider's clip shows
+_later: list = []  # jobs for the window's thread, from the worker that finds the clip
+_later_lock = threading.Lock()
+
+
+def raid_from(message) -> tuple[str, str] | None:
+    """(raider's channel id, name) when a chat message is Twitch announcing a raid on you, else None."""
+    if getattr(message, "platform", "") != "twitch" or not getattr(message, "notice", False):
+        return None
+    if getattr(message, "event", "") != "raid" or not getattr(message, "user_id", ""):
+        return None
+    return str(message.user_id), str(message.user or "")
+
+
+def _wanting(api) -> list:
+    """The clip players with Raider's clip on that are on air now."""
+    from sprigcast.plugin_hooks import on_air_sources
+
+    shown = on_air_sources(api.col)
+    return [s for s in api.col.sources
+            if s.kind == KIND and s.id in shown and (s.settings or {}).get("raid_clips", True)]
+
+
+def heard(api, message) -> None:
+    """A chat message on the window's thread: a raid while a clip player is on air fetches one of the raider's
+    clips on a worker, then shows it."""
+    raid = raid_from(message)
+    if raid is None or api is None or not _wanting(api):
+        return
+    if output_since("stream") is None:
+        return
+    user_id, name = raid
+
+    def job() -> None:
+        from sprigcast.output import twitch_auth
+
+        try:
+            clip = twitch_auth.raid_clip(user_id)
+        except Exception as exc:  # noqa: BLE001 (no clip: your own clips go on)
+            log.info("clip player: no clip of the raider: %s", exc)
+            return
+        if not clip:
+            log.info("clip player: the raider has no clips of 60 s or less")
+            return
+        with _later_lock:
+            _later.append(lambda: show_raider_clip(api, clip, name))
+
+    threading.Thread(target=job, name="sprigcast-raider-clip", daemon=True).start()
+
+
+def _player_blooms(api) -> list:
+    """The blooms on air now that hold a clip player with Raider's clip on (in a sprig too), by their layout."""
+    wanted = {s.id for s in _wanting(api)}
+    out = []
+    for bloom_id in {b for b in (api.col.active_scenes or {}).values() if b}:
+        try:
+            shapes = api.layout_get({"bloom": bloom_id, "flat": True}).get("shapes") or {}
+        except ApiError:
+            continue
+        if any(row.get("kind") == KIND and (row.get("source") in wanted or not row.get("source"))
+               for info in shapes.values() for row in info.get("items") or []):
+            out.append(bloom_id)
+    return out
+
+
+def show_raider_clip(api, clip: dict, name: str) -> None:
+    """The raider's clip in a browser leaf called Raider's clip, fitted where the clip player sits, while your own
+    clips wait; the title card says who raided."""
+    from sprigcast.output import clip_page
+
+    blooms = _player_blooms(api)
+    if not blooms:
+        return
+    address = clip_page.url(clip["id"])
+    source = next((s for s in api.col.sources if s.name == RAIDER_CLIP_NAME and s.kind == "browser"), None)
+    try:
+        if source is None:
+            made = api.source_new({"name": RAIDER_CLIP_NAME, "kind": "browser",
+                                   "settings": {"url": address, "width": 1280, "height": 720,
+                                                "audio_to_mixer": True}})
+            source_id = str(made.get("id") or made.get("source") or "")
+        else:
+            source_id = source.id
+            api.source_set({"source": source_id, "settings": {"url": address}})
+        for bloom_id in blooms:
+            try:
+                api.item_show({"item": source_id, "bloom": bloom_id})
+            except ApiError:
+                api.item_add({"source": source_id, "bloom": bloom_id})
+            fit_to_player(api, bloom_id, source_id)
+    except ApiError as exc:
+        log.info("clip player: the raider's clip didn't show: %s", exc.message)
+        return
+    hold(True)
+    globals()["NOW"] = {"title": str(clip.get("title") or ""), "by": name, "since": time.monotonic(),
+                        "seconds": float(clip.get("seconds") or 30), "game": "", "cover": "", "raid": True}
+    _raider.update({"source": source_id, "blooms": blooms,
+                    "until": time.monotonic() + float(clip.get("seconds") or 30) + 3})
+    log.info("clip player: playing a clip of the raider (%.0f s)", float(clip.get("seconds") or 30))
+
+
+def fit_to_player(api, bloom_id: str, source_id: str) -> None:
+    """Put the leaf on the clip player's clip window, on each shape of the bloom (and on top of it)."""
+    try:
+        shapes = api.layout_get({"bloom": bloom_id, "flat": True}).get("shapes") or {}
+    except ApiError:
+        return
+    for shape, info in shapes.items():
+        box = next((row["box"] for row in info.get("items") or []
+                    if row.get("kind") == KIND and row.get("box")), None)
+        if box is None:
+            continue
+        try:
+            api.item_place({"item": source_id, "bloom": bloom_id, "shape": shape, "x": box["x"], "y": box["y"],
+                            "scale": 1.0, "bounds": "fit", "bounds_width": max(1.0, box["width"]),
+                            "bounds_height": max(1.0, box["height"]), "bounds_align": "center"})
+        except ApiError as exc:
+            log.info("clip player: couldn't fit the raider's clip: %s", exc.message)
+
+
+def hide_raider_clip(api) -> None:
+    from sprigcast.output import clip_page
+
+    if not _raider:
+        return
+    shown = dict(_raider)
+    _raider.clear()
+    hold(False)
+    globals()["NOW"] = {**NOW, "since": -1e9, "raid": False}
+    try:
+        for bloom_id in shown["blooms"]:
+            api.item_hide({"item": shown["source"], "bloom": bloom_id})
+        api.source_set({"source": shown["source"], "settings": {"url": "about:blank"}})
+    except ApiError as exc:
+        log.info("clip player: the raider's clip didn't hide: %s", exc.message)
+    clip_page.stop()
+
+
+class RaidWatch:
+    """Reads your Twitch chat (no sign-in needed to read) while a clip player with Raider's clip on exists."""
+
+    def __init__(self):
+        self.reader = None
+        self.login = ""
+
+    def look(self, api) -> None:
+        login = ""
+        if any(s.kind == KIND and (s.settings or {}).get("raid_clips", True) for s in api.col.sources):
+            try:
+                from sprigcast.output import twitch_auth
+
+                login = str(twitch_auth.remembered_login() or "")
+            except Exception:  # noqa: BLE001
+                login = ""
+        if login and login != self.login:
+            from sprigcast.chat.twitch import TwitchChat
+
+            if self.reader is None:
+                self.reader = TwitchChat()
+                self.reader.message.connect(lambda m: heard(_window_api(), m))
+            self.reader.start(login)
+            self.login = login
+        elif not login and self.login:
+            self.reader.stop()
+            self.login = ""
+
+
+WATCH = RaidWatch()
+
+
+def look_now(api) -> None:
+    if api is None:
+        return
+    WATCH.look(api)
+    with _later_lock:
+        jobs = list(_later)
+        _later.clear()
+    for job in jobs:
+        try:
+            job()
+        except Exception:  # noqa: BLE001
+            log.warning("clip player: a raid job failed", exc_info=True)
+    if _raider and (time.monotonic() >= float(_raider.get("until", 0)) or output_since("stream") is None):
+        hide_raider_clip(api)
+
+
+def _window_api():
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    for widget in app.topLevelWidgets() if app is not None else []:
+        if isinstance(getattr(type(widget), "api", None), property) and getattr(widget, "control", None) is not None:
+            try:
+                return widget.api
+            except Exception:  # noqa: BLE001
+                return None
+    return None
+
+
+def _make_timer():
+    from PySide6.QtCore import QTimer
+
+    timer = QTimer()
+    timer.setInterval(LOOK_EVERY_MS)
+    timer.timeout.connect(lambda: look_now(_window_api()))
+    timer.start()
+    return timer
+
+
+_TIMER = None
+try:  # made now, on the window's thread (plugins load there)
+    from PySide6.QtWidgets import QApplication as _App
+
+    if _App.instance() is not None:
+        _TIMER = _make_timer()
+except Exception:  # pragma: no cover
+    log.debug("clip player: no raid timer", exc_info=True)
 
 
 # (user 2026-12-05) Source.sample: the title card as a clip starts, for its Preview and its look in Build

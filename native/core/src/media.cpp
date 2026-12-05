@@ -24,6 +24,7 @@ extern "C" {
 #else
 #  include <dlfcn.h>
 #  include <sys/resource.h>
+#  include <time.h>
 #endif
 
 #include <algorithm>
@@ -1488,10 +1489,9 @@ double thread_cpu_s() {  // CPU time of the calling thread
     };
     return seconds(kernel) + seconds(user);
 #else
-    rusage r{};
-    if (getrusage(RUSAGE_THREAD, &r) != 0) return 0;
-    return static_cast<double>(r.ru_utime.tv_sec + r.ru_stime.tv_sec) +
-           static_cast<double>(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6;
+    timespec t{};  // Linux and macOS alike (macOS has no RUSAGE_THREAD)
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) != 0) return 0;
+    return static_cast<double>(t.tv_sec) + static_cast<double>(t.tv_nsec) / 1e9;
 #endif
 }
 

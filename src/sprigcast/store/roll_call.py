@@ -1,0 +1,255 @@
+"""Roll Call: a daily check-in for your viewers with a channel point reward, and a monthly leaderboard.
+
+Add Roll Call (+ → Plugins → Roll Call) and connect Twitch (Settings → Stream): SprigCast makes the "Roll Call"
+reward on your channel. Each viewer checks in once a day (your PC's calendar). A check-in is kept (chat says their
+count and rank, and a card shows who checked in and the top names); a second one the same day is refunded and,
+with Say already, chat tells them. At the turn of the month the viewer with the most check-ins wins (a tie goes to
+whoever checked in first that month), chat hears it, and the counts start again.
+
+    Cost (100), Checked-in words {name} {checkins} {count} {rank} {month}, Say already (on) + Already words {name},
+    Say the winner (on) + Winner words {name} {checkins} {count} {month}, Names on the card (5), Card seconds (20), Style tab
+
+Light: nothing runs between check-ins; Twitch calls go on a helper thread; the month's counts are a small file
+beside your settings (Twitch ids, names and counts only).
+
+Apps: {"do": "rollcall.get"} (month, leaders), rollcall.resetMonth.
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+import numpy as np
+
+from sprigcast import community
+from sprigcast.community import number
+from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import cards, painted
+from sprigcast.core.source import Source, register
+from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
+
+log = logging.getLogger(__name__)
+
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 1, "adds": "Source",
+          "works_with": "Twitch channel points",
+          "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
+          "new": "New: Roll Call, a daily check-in for your Twitch viewers."}
+
+KIND = "roll_call"
+EVENT_READERS.add(KIND)
+H = cards.H
+W = 900
+TITLE = "Roll Call"
+CHECKED = "{name} checked in! You have {checkins} for {month} and rank #{rank}."
+ALREADY = "{name}, you already checked in today. Your points are back."
+WINNER = "{name} won the {month} Roll Call with {checkins}!"
+
+
+class Book:
+    """This month's check-ins: user id -> {"name", "count", "first", "day"}. Changed on the UI thread only."""
+
+    def __init__(self, path=None):
+        self.path = path
+        data = community.load_json(path)
+        self.month = str(data.get("month") or "")
+        self.rows: dict[str, dict] = dict(data.get("rows") or {})
+        self.winners: list[dict] = list(data.get("winners") or [])[-24:]
+        self.shown_until = 0.0
+        self.last_name = ""
+
+    def save(self) -> None:
+        community.save_json(self.path, {"month": self.month, "rows": self.rows, "winners": self.winners[-24:]})
+
+    def turn_month(self, now: float) -> dict | None:
+        month = community.month_of(now)
+        if not self.month:
+            self.month = month
+            return None
+        if month == self.month:
+            return None
+        winner = None
+        if self.rows:
+            uid, row = min(self.rows.items(), key=lambda kv: (-kv[1].get("count", 0), kv[1].get("first", 0)))
+            winner = {"month": self.month, "id": uid, "name": row.get("name", ""), "count": row.get("count", 0)}
+            self.winners.append(winner)
+        self.month, self.rows = month, {}
+        self.save()
+        return winner
+
+    def check_in(self, uid: str, name: str, now: float) -> bool:
+        """False when they checked in today already."""
+        day = community.day_of(now)
+        row = self.rows.get(uid)
+        if row is not None and row.get("day") == day:
+            return False
+        if row is None:
+            row = self.rows[uid] = {"name": name, "count": 0, "first": now}
+        row.update(name=name, count=int(row.get("count", 0)) + 1, day=day)
+        self.save()
+        return True
+
+    def ranked(self) -> list[tuple[str, dict]]:
+        return sorted(self.rows.items(), key=lambda kv: (-kv[1].get("count", 0), kv[1].get("first", 0)))
+
+    def rank(self, uid: str) -> int:
+        return next((i for i, (u, _) in enumerate(self.ranked(), 1) if u == uid), 0)
+
+
+BOOK = Book(community.data_file("roll_call.json"))
+REWARD = community.OwnReward(TITLE, 100, "Check in for today!")
+_SETTINGS: dict[str, Any] = {}
+
+
+def _checkins(count: int) -> str:
+    return f"{count:,} check-in{'' if count == 1 else 's'}"
+
+
+def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
+    if winner and settings.get("say_winner", True):
+        community.say(community.words(str(settings.get("winner_words") or WINNER), name=winner["name"],
+                                      count=winner["count"], checkins=_checkins(winner["count"]),
+                                      month=community.month_name(winner["month"])))
+
+
+def heard(event: StreamEvent, now: float | None = None) -> str | None:
+    """"in", "already" or None (not ours)."""
+    settings = dict(_SETTINGS)
+    if not settings:
+        return None
+    now = time.time() if now is None else now
+    if event.kind == "online" and event.platform == "twitch":
+        _winner(BOOK.turn_month(now), settings)
+        return None
+    if event.kind != "redeem" or event.platform != "twitch" or not REWARD.id or event.reward_id != REWARD.id:
+        return None
+    _winner(BOOK.turn_month(now), settings)
+    if not BOOK.check_in(event.user_id, event.user, now):
+        REWARD.settle(event.ref, False)
+        if settings.get("say_already", True):
+            community.say(community.words(str(settings.get("already_words") or ALREADY), name=event.user))
+        return "already"
+    REWARD.settle(event.ref, True)
+    row = BOOK.rows[event.user_id]
+    community.say(community.words(str(settings.get("checked_words") or CHECKED), name=event.user,
+                                  count=int(row["count"]), checkins=_checkins(int(row["count"])),
+                                  rank=BOOK.rank(event.user_id),
+                                  month=community.month_name(BOOK.month)))
+    BOOK.last_name = event.user
+    BOOK.shown_until = time.monotonic() + number(settings, "card_seconds", 20, 0, 300)
+    return "in"
+
+
+def _heard(event: StreamEvent) -> None:
+    heard(event)
+
+
+EVENTS.listen(_heard)
+
+
+def look_now(api) -> None:
+    settings = community.settings_of(api, KIND, RollCallSource.defaults)
+    _SETTINGS.clear()
+    if settings is None:
+        return
+    _SETTINGS.update(settings)
+    _winner(BOOK.turn_month(time.time()), settings)
+    REWARD.ensure(str(settings.get("title") or TITLE), int(number(settings, "cost", 100, 1, 1_000_000)))
+
+
+_TIMER = community.every(5000, look_now)
+
+
+def card_words(settings: dict[str, Any]) -> tuple[str, str]:
+    most = int(number(settings, "names_on_card", 5, 1, 10))
+    top = " · ".join(f"{i}. {row.get('name', '')} {row.get('count', 0)}"
+                     for i, (_, row) in enumerate(BOOK.ranked()[:most], 1))
+    return f"{BOOK.last_name} checked in!", top
+
+
+def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
+    look = cards.look_of(settings)
+    shown = cards.Words(big, small)
+    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+
+
+@register(KIND)
+class RollCallSource(Source):
+    label = "Roll Call"
+    defaults = {"title": TITLE, "cost": 100, "checked_words": CHECKED, "say_already": True, "already_words": ALREADY,
+                "say_winner": True, "winner_words": WINNER, "names_on_card": 5, "card_seconds": 20,
+                "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#7ed87a", "font": "",
+                "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
+    ranges = {"cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s")}
+    sleeps = True
+    keeps_picture = True
+    sharp = True
+    own_sprig = (W, H)
+    own_sprig_corner = "top_left"
+    own_sprig_height = 0.14
+    channel_order = painted.Frame.channel_order
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._frame = painted.Frame()
+        self._card = painted.Aside(self._frame)
+        self._hidden_key: tuple | None = None
+        self._w = W
+        self.status = "waiting for check-ins"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self._w, H
+
+    def update(self, settings: dict[str, Any]) -> None:
+        super().update(settings)
+        self._hidden_key = None
+        self._card.forget()
+
+    def sleep(self) -> None:
+        self._frame.release()
+
+    def video_frame(self) -> np.ndarray | None:
+        settings = self.settings
+        self.status = (f"{len(BOOK.rows)} checked in this month" if REWARD.id
+                       else "connect Twitch to make its reward")
+        if not BOOK.last_name or time.monotonic() >= BOOK.shown_until:
+            key = ("hidden", self._w)
+            if key == self._hidden_key:
+                return None
+            self._hidden_key = key
+            self._card.drop()
+            self._frame.release()
+            return painted.clear_frame(self._w, H)
+        self._hidden_key = None
+        big, small = card_words(settings)
+        key = (big, small, cards.look_of(settings).key, self.detail)
+        frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
+        if frame is not None:
+            self._w = int(frame.shape[1])
+        return frame
+
+
+def _check(api) -> None:
+    if community.settings_of(api, KIND, {}) is None:
+        raise ApiError("not_found", "Add Roll Call first (+ → Plugins → Roll Call).")
+
+
+def _get(api, data):
+    _check(api)
+    return {"month": BOOK.month, "reward": bool(REWARD.id),
+            "leaders": [{"name": r.get("name", ""), "count": r.get("count", 0)} for _, r in BOOK.ranked()[:10]]}
+
+
+def _reset_month(api, data):
+    _check(api)
+    BOOK.rows = {}
+    BOOK.save()
+    return _get(api, data)
+
+
+register_action("rollcall.get", "This month's Roll Call check-ins, most first.", {}, _get)
+register_action("rollcall.resetMonth", "Start this month's Roll Call counts again.", {}, _reset_month)

@@ -23,6 +23,7 @@ from pathlib import Path
 
 from sprigcast.core import privacy
 from sprigcast.output.autopilot import Autopilot
+from sprigcast.output.live_clock import LiveClock
 from sprigcast.output.recorder import measured_kbps, rate_limits
 from sprigcast.output.replay import ReplayBuffer, _Packet
 from sprigcast.output.shared import FileTap
@@ -314,7 +315,7 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         super()._write_video(container, stream, frame, pts)
 
 
-class StreamLink:
+class StreamLink(LiveClock):
     """One destination of a SharedStreamEncoder: a connection with its own sender, reconnects and health.
 
     Looks like a Streamer to the rest of the app (status, health(), summary(), stats()...).
@@ -534,6 +535,7 @@ class StreamLink:
                 f"longest stall {self.longest_stall:.1f} s")
         if self.reconnects:
             line += f"; {self.reconnects} reconnects"
+        line += self.short_note()
         if loss > 0.01 and waiting > 0.5:
             line += ". Your upload can't keep up: lower this output's bitrate"
         return line + "."

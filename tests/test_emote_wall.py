@@ -1,0 +1,127 @@
+"""The Emote wall store plugin: emotes from chat float across the stream, drawn by SprigCast (no web page)."""
+
+import random
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from sprigcast import plugin_store
+from sprigcast.chat import ChatMessage
+from sprigcast.chat.feed import CHAT_READERS, FEED
+from sprigcast.core import drawn
+from sprigcast.core.source import create_source, known_kinds
+
+pytest.importorskip("PySide6.QtWidgets")
+
+URL = "https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0"
+
+
+@pytest.fixture
+def ew(tmp_path):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    plugin = next(p for p in plugin_store.catalog() if p.id == "emote_wall")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    FEED.clear()
+    yield sys.modules["sprigcast_plugin_emote_wall"]
+    FEED.clear()
+    plugin_store.remove(tmp_path / "plugins", "emote_wall")
+    assert "emote_wall" not in known_kinds()
+
+
+def _message(**kw):
+    base = {"platform": "twitch", "user": "a", "text": "Kappa Kappa hi", "emotes": [(0, 4, "25"), (6, 10, "25")]}
+    base.update(kw)
+    return ChatMessage(**base)
+
+
+def test_a_wall_keeps_chat_read(ew):
+    assert "emote_wall" in CHAT_READERS
+
+
+def test_emote_links_from_a_message(ew):
+    assert ew.emote_urls(_message(), {}) == [URL, URL]
+    assert ew.emote_urls(_message(), {"per_message": 1}) == [URL]
+    assert ew.emote_urls(_message(), {"platform_twitch": False}) == []
+    assert ew.emote_urls(_message(notice=True), {}) == []
+
+
+def test_every_move_starts_and_fades_out(ew):
+    rnd = random.Random(3)
+    for move in ew.MOVES:
+        settings = {f"move_{m}": m == move for m in ew.MOVES}
+        f = ew.spawn(URL, 100.0, settings, (1920, 1080), rnd)
+        assert f.move == move and f.life == 10
+        _x, _y, scale, _turn, opacity = ew.place(f, 100.0, 6, (1920, 1080))
+        assert opacity == 0 and scale > 0
+        assert ew.place(f, 105.0, 6, (1920, 1080))[4] == 1
+        assert ew.place(f, 110.0, 6, (1920, 1080))[4] == 0
+    bounce = ew.spawn(URL, 0.0, {f"move_{m}": m == "bounce" for m in ew.MOVES}, (1920, 1080), rnd)
+    for t in range(10):
+        x, y, *_ = ew.place(bounce, float(t), 30, (1920, 1080))
+        assert 0 <= x <= 1920 and 0 <= y <= 1080  # bounces stay on the canvas
+
+
+def test_no_move_picked_still_floats(ew):
+    assert ew.chosen_moves({f"move_{m}": False for m in ew.MOVES}) == ("float",)
+
+
+def _picture(ew, monkeypatch):
+    from PIL import Image
+
+    from sprigcast.sources import chat
+
+    monkeypatch.setattr(chat.EMOTES, "get", lambda url: Image.new("RGBA", (56, 56), (255, 0, 0, 255)))
+
+
+def test_chat_emotes_fly_then_the_wall_is_clear_again(ew, monkeypatch):
+    _picture(ew, monkeypatch)
+    clock = [5000.0]
+    monkeypatch.setattr(ew.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(sys.modules["sprigcast.chat.feed"].time, "monotonic", lambda: clock[0])
+    source = create_source("emote_wall", "e", {"show_for": 3, "on_screen": 3})
+    clear = source.video_frame()
+    assert clear is not None and not clear[..., 3].any()
+    assert source.video_frame() is None  # nothing on screen: nothing drawn
+    clock[0] += 1
+    FEED.push(_message())
+    FEED.push(_message())
+    clock[0] += 1
+    monkeypatch.setattr(drawn, "wanted", lambda: True)
+    source.video_frame()  # they come in (fading in from nothing)
+    assert len(source._flying) == 3  # 4 sent, at most 3 on screen
+    clock[0] += 0.2
+    d = source.video_frame()
+    assert isinstance(d, drawn.Drawn) and len(d.places) == 3
+    assert source.video_frame() is None  # 30 a second at most
+    clock[0] += 0.5
+    monkeypatch.setattr(drawn, "wanted", lambda: False)
+    picture = source.video_frame()
+    assert picture.shape[:2] == (1080, 1920) and picture[..., 3].any()
+    clock[0] += 4
+    gone = source.video_frame()
+    assert gone is not None and not gone[..., 3].any()
+
+
+def test_apps_send_a_burst_and_clear(ew, monkeypatch):
+    from sprigcast.control.native import ApiError
+
+    _picture(ew, monkeypatch)
+    source = create_source("emote_wall", "e", {})
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="emote_wall")]))
+    with pytest.raises(ApiError):
+        ew._burst(api, {"emote": "http://x"})
+    with pytest.raises(ApiError):
+        ew._burst(SimpleNamespace(col=SimpleNamespace(sources=[])), {"emote": URL})
+    assert ew._burst(api, {"emote": URL, "count": 7}) == {"sent": 7}
+    source.video_frame()
+    assert len(source._flying) == 7
+    ew._clear_all(api, {})
+    source._next_look = 0
+    source.video_frame()
+    assert source._flying == []
+    later = create_source("emote_wall", "f", {})
+    later.video_frame()
+    assert later._flying == []  # a wall added later doesn't replay old bursts

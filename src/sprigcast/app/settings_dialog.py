@@ -10,6 +10,12 @@ A source class can also give:
     secrets = {"api_key": "myplugin/api_key"}  # a hidden box whose value is kept DPAPI-encrypted in
               SprigCast's settings under that name, never in the garden file (so it isn't shared or exported);
     secrets_after = "language"  # where those boxes go in the form (at the end without it)
+    cards = (("Voice", ("engine", "voice")), ("What Gets Read", ("chat_on",)))  # the fields on titled cards,
+              in this order (a secret's key too); fields no card names go on the last one
+    shows_when = {"voice": ("engine", ("system",))}  # a row shows only while that drop-down (or switch) has one
+              of those values; a card whose rows are all hidden hides too
+    follows = {"voice": ("engine", fn)}  # a drop-down filled by fn(that field's value), again when it changes
+    card_buttons = {"Voice": (("Test Voice", fn),)}  # buttons under a card: fn(values, secrets typed, dialog)
 """
 
 from __future__ import annotations
@@ -58,6 +64,7 @@ FORM_WIDTH = 440
 
 
 PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
+SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
 
 LABELS = {
     "youtube": "YouTube",
@@ -126,6 +133,100 @@ LABELS = {
     "cover_at": "Cover art",
     "cover_size": "Cover size",
     "follow": "Category from",
+    "at_zero_bloom": "At zero, go to",
+    "at_zero_wait": "Wait before switching",
+    "at_zero_live_only": "Only while live",
+    "cost": "Cost",
+    "checked_words": "Checked-in words",
+    "say_already": "Say already",
+    "already_words": "Already words",
+    "say_winner": "Say the winner",
+    "names_on_card": "Names on the card",
+    "per_message": "Per message",
+    "on_screen": "On screen",
+    "show_for": "Show for",
+    "animate": "Moving emotes",
+    "move_float": "Float",
+    "move_slide": "Slide",
+    "move_zoom": "Zoom",
+    "move_bounce": "Bounce",
+    "move_spiral": "Spiral",
+    "move_wobble": "Wobble",
+    "platform_twitch": "Twitch",
+    "platform_youtube": "YouTube",
+    "platform_kick": "Kick",
+    "engine": "Voice Service",
+    "voice": "Voice",
+    "speed": "Speed",
+    "piper_program": "Piper Program",
+    "piper_voice_file": "Piper Voice File",
+    "elevenlabs_key": "ElevenLabs Key",
+    "polly_key_id": "Access Key ID",
+    "polly_secret": "Secret Access Key",
+    "polly_region": "Region",
+    "azure_key": "Speech Key",
+    "azure_region": "Region",
+    "google_key": "API Key",
+    "watson_key": "API Key",
+    "watson_url": "Service URL",
+    "gemini_key": "API Key",
+    "acapela_email": "Email",
+    "acapela_password": "Password",
+    "cereproc_account": "Account ID",
+    "cereproc_password": "Password",
+    "ttsmonster_key": "API Token",
+    "backup_on": "Backup Voice",
+    "backup_voice": "Backup Uses",
+    "chat_on": "Read Chat",
+    "chat_who": "Who",
+    "chat_mode": "Which Messages",
+    "chat_command": "Command",
+    "say_name": "Say Who",
+    "reward_on": "Read a Reward",
+    "reward": "Reward",
+    "alerts_on": "Read Cheers and Resubs",
+    "skip_links": "Skip Links",
+    "max_letters": "Longest Message",
+    "viewer_wait": "Wait per Viewer",
+    "blocked_words": "Never Read",
+    "holder_title": "Holder title",
+    "base_cost": "Base cost",
+    "each_capture_adds": "Each capture adds",
+    "multiply_by": "Multiply by",
+    "highest_cost": "Highest cost",
+    "round_to": "Round up to",
+    "holder_challenged": "Holder must be challenged",
+    "cooldown": "Cooldown per viewer",
+    "you_may_take_it": "You may take it",
+    "new_each_stream": "New crown each stream",
+    "chat_says": "Chat says",
+    "capture_words": "Capture words",
+    "refund_words": "Refund words",
+    "winner_words": "Winner words",
+    "card_seconds": "Card seconds",
+    "follow_on": "Follow alerts",
+    "follow_text": "Follow words",
+    "follow_sound": "Follow sound",
+    "sub_on": "Sub alerts",
+    "sub_text": "Sub words",
+    "sub_sound": "Sub sound",
+    "resub_on": "Resub alerts",
+    "resub_text": "Resub words",
+    "resub_sound": "Resub sound",
+    "gift_on": "Gift alerts",
+    "gift_text": "Gift words",
+    "gift_sound": "Gift sound",
+    "cheer_on": "Cheer alerts",
+    "cheer_text": "Cheer words",
+    "cheer_sound": "Cheer sound",
+    "raid_on": "Raid alerts",
+    "raid_text": "Raid words",
+    "raid_sound": "Raid sound",
+    "redeem_on": "Redeem alerts",
+    "redeem_text": "Redeem words",
+    "redeem_sound": "Redeem sound",
+    "min_bits": "Fewest Bits",
+    "min_raid": "Fewest Raiders",
 }
 
 
@@ -392,65 +493,72 @@ class SettingsDialog(CardDialog):
         styled = [k for k in style.style_keys(defaults) if k not in self.secrets]
         if len(styled) < 2 or len(styled) == len(defaults):  # a colour or two alone stays on one page
             styled = []
-        self.styled = styled
-        self.extras = None
-        if card_plugin and styled:  # Looks, Before and After, Font File (app/card_style.py)
-            from sprigcast.app.card_style import StyleExtras
-
-            self.extras = StyleExtras(self, settings)
-
-        groups: dict[str, list[tuple[str, QWidget]]] = {g: [] for g in ("timer", "main", "platforms", "options",
-                                                                        "colors", "shape", "rules")}
-        for key, default in defaults.items():
-            value = settings.get(key, default)
-            if key == "seconds" and isinstance(default, float) and "seconds" not in settings and "minutes" in settings:
-                try:  # a countdown saved before kept minutes
-                    value = float(settings["minutes"]) * 60
-                except (TypeError, ValueError):
-                    value = default
-            widget = self._field(key, default, value)
-            if key in TIPS:
-                (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
-            groups[self._group(key, default)].append((key, widget))
-            if key == secrets_after:
-                groups["main"].extend(self._secret_rows())
-        if secrets_after not in defaults:
-            groups["main"].extend(self._secret_rows())
-
-        if styled:  # (mockup 54) the pill picks the page; the tabs' own bar stays hidden
-            self.page_picker = crisp_pill(Choice(((0, "Settings"), (1, "Style")), 0, pill=True))
-            for chip in self.page_picker.group.buttons():
-                chip.setMinimumHeight(30)
-            self.page_picker.group.idClicked.connect(self._show_page)
-            self.body.addWidget(self.page_picker)
-            self.tabs = _FitTabs()
-            self.tabs.setObjectName("formTabs")
-            self.tabs.tabBar().hide()
-            page, self._settings_box = _page()
-            style_page, style_box = _page()
-            self.tabs.addTab(page, tt("Settings"))
-            self.tabs.addTab(style_page, tt("Style"))
-            self.body.addWidget(self.tabs)
+        self.rows: dict[str, QWidget] = {}  # key -> its row, shown or hidden (`shows_when`)
+        self.card_frames: dict[str, tuple[QWidget, list[str]]] = {}
+        cards = tuple(getattr(cls, "cards", None) or ())
+        if cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
+            self.styled, self.extras = styled, None
+            self._carded(cls, cards, defaults, settings)
         else:
-            self._settings_box = style_box = self.body
-        self._build_main(self._settings_box, groups["timer"], groups["main"])
-        self._build_platforms(self._settings_box, groups["platforms"])
-        if styled:
-            self._build_options(self._settings_box, groups["options"])
-        self._build_colors(style_box, groups["colors"])
-        self._build_shape(style_box, groups["shape"])
-        if not styled:
-            self._build_options(self._settings_box, groups["options"])
-        self._build_rules(style_box, groups["rules"])
-        if self.extras is not None:
-            style_box.insertWidget(0, self.extras.looks_card())
-            style_box.insertWidget(1, self.extras.before_after_card())
-        if styled:
-            self._settings_box.addStretch(1)
-            style_box.addStretch(1)
-            self._show_page(0, fit=False)
-        if self.looks:
-            self._add_looks()
+            self.styled = styled
+            self.extras = None
+            if card_plugin and styled:  # Looks, Before and After, Font File (app/card_style.py)
+                from sprigcast.app.card_style import StyleExtras
+
+                self.extras = StyleExtras(self, settings)
+
+            groups: dict[str, list[tuple[str, QWidget]]] = {g: [] for g in ("timer", "main", "platforms", "options",
+                                                                            "colors", "shape", "rules")}
+            for key, default in defaults.items():
+                value = settings.get(key, default)
+                if key == "seconds" and isinstance(default, float) and "seconds" not in settings and "minutes" in settings:
+                    try:  # a countdown saved before kept minutes
+                        value = float(settings["minutes"]) * 60
+                    except (TypeError, ValueError):
+                        value = default
+                widget = self._field(key, default, value)
+                if key in TIPS:
+                    (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
+                groups[self._group(key, default)].append((key, widget))
+                if key == secrets_after:
+                    groups["main"].extend(self._secret_rows())
+            if secrets_after not in defaults:
+                groups["main"].extend(self._secret_rows())
+
+            if styled:  # (mockup 54) the pill picks the page; the tabs' own bar stays hidden
+                self.page_picker = crisp_pill(Choice(((0, "Settings"), (1, "Style")), 0, pill=True))
+                for chip in self.page_picker.group.buttons():
+                    chip.setMinimumHeight(30)
+                self.page_picker.group.idClicked.connect(self._show_page)
+                self.body.addWidget(self.page_picker)
+                self.tabs = _FitTabs()
+                self.tabs.setObjectName("formTabs")
+                self.tabs.tabBar().hide()
+                page, self._settings_box = _page()
+                style_page, style_box = _page()
+                self.tabs.addTab(page, tt("Settings"))
+                self.tabs.addTab(style_page, tt("Style"))
+                self.body.addWidget(self.tabs)
+            else:
+                self._settings_box = style_box = self.body
+            self._build_main(self._settings_box, groups["timer"], groups["main"])
+            self._build_platforms(self._settings_box, groups["platforms"])
+            if styled:
+                self._build_options(self._settings_box, groups["options"])
+            self._build_colors(style_box, groups["colors"])
+            self._build_shape(style_box, groups["shape"])
+            if not styled:
+                self._build_options(self._settings_box, groups["options"])
+            self._build_rules(style_box, groups["rules"])
+            if self.extras is not None:
+                style_box.insertWidget(0, self.extras.looks_card())
+                style_box.insertWidget(1, self.extras.before_after_card())
+            if styled:
+                self._settings_box.addStretch(1)
+                style_box.addStretch(1)
+                self._show_page(0, fit=False)
+            if self.looks:
+                self._add_looks()
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
         self.ok = self.add_buttons(tr("Save"))
@@ -732,6 +840,128 @@ class SettingsDialog(CardDialog):
         else:
             widget.setText(str(value))
 
+    # A plugin's own cards (`cards`, Text to Speech): titled cards in its order, rows that show only for a pick
+    # (`shows_when`), drop-downs that follow another (`follows`), buttons under a card (`card_buttons`) ----------
+
+    def _carded(self, cls: type, cards: tuple, defaults: dict[str, Any], settings: dict[str, Any]) -> None:
+        """(mockup 54, user 2026-12-05 "updated to fit the current layout for version 1") each card titled, names
+        above their boxes, on/offs as switch lines, a card's buttons at its foot in Apply's sky blue."""
+        named = {key for _title, keys in cards for key in keys}
+        leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
+        buttons = dict(getattr(cls, "card_buttons", None) or {})
+        self.follows: dict[str, tuple[str, Any]] = dict(getattr(cls, "follows", None) or {})
+        self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
+        for key in self.follows:  # a drop-down you can also type in (a voice id of your own)
+            self.choices.setdefault(key, ())
+        for index, (title, keys) in enumerate(cards):
+            keys = list(keys) + (leftover if index == len(cards) - 1 else [])
+            frame, box = card_section(tt(title), 10)
+            for key in keys:
+                row = self._card_row(key, defaults, settings)
+                if row is None:
+                    continue
+                box.addWidget(row)
+                self.rows[key] = row
+            for text, job in buttons.get(title, ()):
+                button = QPushButton(tt(text))
+                button.setStyleSheet(theme.button_style(16, "7px 18px") + theme.APPLY_COLORS)  # Apply/Test: sky blue
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setAutoDefault(False)  # Enter means Save
+                button.clicked.connect(lambda _=False, j=job: j(self.values(), self.typed_secrets(), self))
+                box.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+            self.body.addWidget(frame)
+            self.card_frames[title] = (frame, [k for k in keys if k in self.rows])
+        for key, (source, fill) in self.follows.items():
+            self._refill(key, fill, self._value_of(source))
+        self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
+        for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()}:
+            widget = self.fields.get(source)
+            if isinstance(widget, QComboBox):
+                widget.currentIndexChanged.connect(lambda _=0: self._follow())
+            elif isinstance(widget, QCheckBox):
+                widget.toggled.connect(lambda _=False: self._follow())
+        self._show_rows()
+
+    def _card_row(self, key: str, defaults: dict[str, Any], settings: dict[str, Any]) -> QWidget | None:
+        """One row: an on/off as its name and switch, anything else its name above its box."""
+        if key in self.secrets:
+            widget: QWidget = QLineEdit(read_secret(self.secrets[key]))
+            widget.setStyleSheet(FIELD_STYLE)
+            widget.setEchoMode(QLineEdit.EchoMode.Password)
+            if key in self.placeholders:
+                widget.setPlaceholderText(tr(self.placeholders[key]))
+            self.secret_fields[key] = widget
+        elif key in defaults:
+            widget = self._field(key, defaults[key], settings.get(key, defaults[key]))
+            if key in TIPS:
+                (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
+            if key in self.follows and isinstance(widget, QComboBox):
+                widget.setEditable(True)
+                if key in self.placeholders and widget.lineEdit() is not None:
+                    widget.lineEdit().setPlaceholderText(tr(self.placeholders[key]))
+            if isinstance(widget, QComboBox):
+                widget.setStyleSheet(widget.styleSheet() + BOLD_COMBO)
+        else:
+            return None
+        row = QWidget()
+        row.setStyleSheet("background: transparent;")
+        lines = QVBoxLayout(row)
+        lines.setContentsMargins(0, 0, 0, 0)
+        if isinstance(defaults.get(key), bool) and key not in self.secrets:
+            _switch_line(lines, _title_label(key), widget)
+        else:
+            lines.addLayout(_above(_title_label(key), widget))
+        return row
+
+    def _value_of(self, key: str) -> Any:
+        return self.values().get(key)
+
+    def _refill(self, key: str, fill, value: Any, keep: bool = True) -> None:
+        """Fill a `follows` drop-down for that value. keep: the one picked stays (the form opening); a new value
+        (another voice service) starts at its first choice."""
+        box = self.fields.get(key)
+        if not isinstance(box, QComboBox):
+            return
+        current = self.values().get(key) if keep else None
+        try:
+            options = list(fill(value))
+        except Exception:  # noqa: BLE001 (a list that can't be read now: the one there stays)
+            log.info("settings: a list couldn't be filled", exc_info=True)
+            return
+        box.blockSignals(True)
+        box.clear()
+        for data, label in options:
+            box.addItem(str(label), data)
+        index = box.findData(current)
+        if index < 0 and current not in (None, "") and box.isEditable():
+            box.setEditText(str(current))
+        else:
+            box.setCurrentIndex(max(0, index))
+        box.blockSignals(False)
+
+    def _follow(self) -> None:
+        values = self.values()
+        for key, (source, fill) in self.follows.items():
+            if self._filled_for.get(key) != values.get(source):
+                self._refill(key, fill, values.get(source), keep=False)
+        self._filled_for = {key: values.get(source) for key, (source, _) in self.follows.items()}
+        self._show_rows()
+
+    def _show_rows(self) -> None:
+        values = self.values()
+        shown: dict[str, bool] = {}
+        for key, row in self.rows.items():
+            rule = self.shows_when.get(key)
+            shown[key] = rule is None or values.get(rule[0]) in rule[1]
+            row.setVisible(shown[key])
+        for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
+            frame.setVisible(any(shown.get(k, True) for k in keys) or not keys)
+        if self.isVisible():
+            self.adjustSize()
+
+    def typed_secrets(self) -> dict[str, str]:
+        return {key: edit.text().strip() for key, edit in self.secret_fields.items()}
+
     def _secret_rows(self) -> list[tuple[str, QWidget]]:
         rows = []
         for key in self.secrets:
@@ -803,7 +1033,7 @@ class SettingsDialog(CardDialog):
             return box
         if isinstance(default, int) and key in self.ranges:  # a slider to drag, the number beside it to type
             least, most, step, suffix = self.ranges[key]
-            box = _number(default, int(least), int(most), suffix)
+            box = _number(default, int(least), int(most))  # (user 2026-12-03) the unit beside the box, not in it
             box.setSingleStep(int(step))
             slider = QSlider(Qt.Orientation.Horizontal)
             slider.setRange(int(least), int(most))
@@ -823,6 +1053,10 @@ class SettingsDialog(CardDialog):
             layout.setSpacing(12)
             layout.addWidget(slider, 1)
             layout.addWidget(box)
+            unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line
+            unit.setStyleSheet(NAME_CSS.replace("font-weight: 800", "font-weight: 700"))
+            unit.setMinimumWidth(22)
+            layout.addWidget(unit)
             return row
         if isinstance(default, int):
             box = QSpinBox()
@@ -862,6 +1096,8 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit))
         if key.endswith("_picture"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, PICTURE_FILES))
+        if key.endswith("_sound"):
+            return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
         if key == "folder":
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_folder(edit))
         return edit

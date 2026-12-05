@@ -1,0 +1,195 @@
+"""What community plugins (Fan Crown, Roll Call, First Five, Viewer Spotlight...) share: a channel point reward
+SprigCast made itself, a chat line, Twitch calls off the UI thread, a monthly leaderboard kept in a small file, and
+the few-seconds look that finds the plugin's leaf.
+
+Twitch lets only the app that made a reward fulfil or refund its redemptions, so each plugin makes its own reward
+(OwnReward) the first time Twitch is connected while the plugin is added, and finds it again by title after that.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+TRY_AGAIN_S = 120.0
+
+
+def number(settings: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
+    try:
+        value = float(settings.get(key, default))
+    except (TypeError, ValueError):
+        return default
+    return min(high, max(low, value)) if math.isfinite(value) else default
+
+
+def words(template: str, **fill) -> str:
+    """template with {name}-style fill-ins; numbers get thousands commas, unknown ones stay as typed."""
+    class Missing(dict):
+        def __missing__(self, key):
+            return "{" + key + "}"
+
+    try:
+        return template.format_map(Missing({k: (f"{v:,}" if isinstance(v, int) and not isinstance(v, bool) else v)
+                                            for k, v in fill.items()}))
+    except (ValueError, IndexError):
+        return template
+
+
+def month_of(when: float) -> str:
+    return datetime.fromtimestamp(when).strftime("%Y-%m")
+
+
+def day_of(when: float) -> str:
+    return datetime.fromtimestamp(when).strftime("%Y-%m-%d")
+
+
+def month_name(month: str) -> str:
+    try:
+        return datetime.strptime(month, "%Y-%m").strftime("%B %Y")
+    except ValueError:
+        return month
+
+
+def data_file(name: str) -> Path | None:
+    """Where a plugin keeps its small file (beside SprigCast's settings), or None without Qt (tests)."""
+    try:
+        from PySide6.QtCore import QStandardPaths
+
+        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+        return Path(base) / "plugins-data" / name if base else None
+    except Exception:
+        return None
+
+
+def load_json(path: Path | None) -> dict:
+    if path is None or not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        log.info("community plugin: a saved file couldn't be read; starting fresh")
+        return {}
+
+
+def save_json(path: Path | None, data: dict) -> None:
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data), "utf-8")
+        tmp.replace(path)
+    except OSError:
+        log.info("community plugin: couldn't save", exc_info=True)
+
+
+# Twitch ------------------------------------------------------------------------------------------------------
+
+def twitch_call(job: Callable, *args) -> None:
+    """A Twitch call on a helper thread; a failure is logged (no names), never raised at the UI."""
+    from sprigcast.core import workers
+
+    def run():
+        try:
+            job(*args)
+        except Exception as exc:
+            log.info("community plugin: %s didn't go through (%s)", getattr(job, "__name__", "a Twitch call"), exc)
+
+    workers.run(run, name="community")
+
+
+def say(text: str) -> None:
+    """A line in your own Twitch chat, as your account (on a helper thread)."""
+    from sprigcast.output import twitch_auth
+
+    login = twitch_auth.connected_account() if text else None
+    if login:
+        twitch_call(twitch_auth.send_chat, login, text)
+
+
+def own_id() -> str:
+    from sprigcast.output import twitch_auth
+
+    return str((twitch_auth._load() or {}).get("user_id") or "")
+
+
+class OwnReward:
+    """A channel point reward SprigCast made for one plugin: ensure() makes or finds it (once, on a helper thread)."""
+
+    def __init__(self, title: str, cost: int, prompt: str = ""):
+        self.title, self.cost, self.prompt = title, cost, prompt
+        self.id = ""
+        self._tried = -TRY_AGAIN_S
+
+    def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = ()) -> None:
+        from sprigcast.output import twitch_auth
+
+        if self.id or time.monotonic() - self._tried < TRY_AGAIN_S or not twitch_auth.remembered_login():
+            return
+        self._tried = time.monotonic()
+        title, cost = title or self.title, cost or self.cost
+
+        def make():
+            self.id = twitch_auth.make_reward(title, cost, self.prompt, also=also)
+
+        twitch_call(make)
+
+    def settle(self, redemption_id: str, keep: bool) -> None:
+        from sprigcast.output import twitch_auth
+
+        if self.id and redemption_id:
+            twitch_call(twitch_auth.settle, self.id, redemption_id, keep)
+
+    def change(self, title: str | None = None, cost: int | None = None) -> None:
+        from sprigcast.output import twitch_auth
+
+        if self.id:
+            twitch_call(twitch_auth.change_reward, self.id, None if title is None else title[:45], cost)
+
+
+# Finding the plugin's leaf every few seconds ------------------------------------------------------------------
+
+def window_api():
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    for widget in app.topLevelWidgets() if app is not None else []:
+        if isinstance(getattr(type(widget), "api", None), property) and getattr(widget, "control", None) is not None:
+            try:
+                return widget.api
+            except Exception:
+                return None
+    return None
+
+
+def every(ms: int, look: Callable[[Any], None]):
+    """A QTimer calling look(api) every ms on the UI thread, made now if the app is running (plugins load there)."""
+    try:
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+
+        if QApplication.instance() is None:
+            return None
+        timer = QTimer()
+        timer.setInterval(ms)
+        timer.timeout.connect(lambda: look(window_api()))
+        timer.start()
+        return timer
+    except Exception:
+        log.debug("community plugin: no timer", exc_info=True)
+        return None
+
+
+def settings_of(api, kind: str, defaults: dict[str, Any]) -> dict[str, Any] | None:
+    """The first leaf of this kind's settings (with its defaults), or None when none is added."""
+    found = [s for s in api.col.sources if s.kind == kind] if api is not None else []
+    return {**defaults, **found[0].settings} if found else None

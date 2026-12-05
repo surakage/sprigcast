@@ -258,3 +258,39 @@ def test_the_server_each_place_goes_to_is_logged_without_the_key():
     line = s.log_server("Kick", "rtmps://fa72.global-contribute.live-video.net/app/sk_secret",
                         measure=lambda h, p: asked.append((h, p)))
     assert asked == [("fa72.global-contribute.live-video.net", 443)] and "secret" not in line and "away" not in line
+
+
+def test_summary_counts_frames_never_ready_while_live(monkeypatch):
+    """SC-2MHNVN: a 4 GB PC froze for 38 s at the end and the summary said "0 of 117774 frames dropped"."""
+    from sprigcast.output import live_clock
+
+    now = [1000.0]
+    monkeypatch.setattr(live_clock.time, "monotonic", lambda: now[0])
+    st = Streamer("Twitch (horizontal)", "rtmp://x/app", "k", 16, 16, 30, 1000, "libx264", 0.0)
+    st.connected = True
+    now[0] += 100  # 100 s live at 30 fps: 2940 due after the 2 s keyframe wait
+    st.frames = 2940
+    assert st.frames_short() == 0 and "never ready" not in st.summary()
+    st.frames = 2940 - 30 * 38  # the last 38 s barely moved
+    assert st.frames_short() == 1140
+    assert "about 1140 more frames (38 s of picture) were never ready to send" in st.summary()
+    # A reconnect's offline time isn't due: only the live seconds are
+    st.connected = False
+    now[0] += 60
+    assert st.frames_short() == 1140
+    st.connected = True
+    now[0] += 10
+    st.frames += 30 * 8  # 10 s, less the second connection's keyframe wait
+    assert st.live_seconds() == 110 and st.frames_short() == 1140
+
+
+def test_a_short_shortfall_is_not_said(monkeypatch):
+    from sprigcast.output import live_clock
+
+    now = [50.0]
+    monkeypatch.setattr(live_clock.time, "monotonic", lambda: now[0])
+    st = Streamer("Kick", "rtmp://x/app", "k", 16, 16, 30, 1000, "libx264", 0.0)
+    st.connected = True
+    now[0] += 60
+    st.frames = 58 * 30 - 30 * 4  # 4 s short: a hiccup, under SAY_SHORT_S
+    assert st.frames_short() == 120 and st.short_note() == ""

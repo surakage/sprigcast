@@ -36,12 +36,15 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
   - **[Ad break countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget)
+  - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.later`](#endlater), [`end.stop`](#endstop)
   - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Emote wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
+  - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
   - **[Goal tracker](#goal-tracker)**: [`goal.add`](#goaladd), [`goal.get`](#goalget), [`goal.set`](#goalset)
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
@@ -55,7 +58,9 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
   - **[Pinned message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
   - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
+  - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
+  - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
 - [Other names](#other-names)
 - [Events](#events)
@@ -1471,6 +1476,44 @@ When the next Twitch ad break comes and how long one playing has left (seconds).
 {"id": "1", "do": "adbreak.get"}
 ```
 
+### Alerts
+
+#### `alerts.pause`
+
+Hold the alerts waiting (the one showing finishes).
+
+```json
+{"id": "1", "do": "alerts.pause"}
+```
+
+#### `alerts.resume`
+
+Let the waiting alerts show again.
+
+```json
+{"id": "1", "do": "alerts.resume"}
+```
+
+#### `alerts.skip`
+
+End the alert showing now.
+
+```json
+{"id": "1", "do": "alerts.skip"}
+```
+
+#### `alerts.test`
+
+Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `kind` | yes | string | string |
+
+```json
+{"id": "1", "do": "alerts.test", "kind": "Name"}
+```
+
 ### Audio visualizer
 
 #### `visualizer.set`
@@ -1752,6 +1795,55 @@ Pop the gravestone up with the count as it is.
 
 ```json
 {"id": "1", "do": "deaths.show"}
+```
+
+### Emote wall
+
+#### `emotes.burst`
+
+Send a shower of one emote across the Emote wall.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `emote` | yes | string | a picture link (https) (https picture link) |
+| `count` | no | integer | how many (default 40) |
+
+```json
+{"id": "1", "do": "emotes.burst", "emote": "Name"}
+```
+
+#### `emotes.clear`
+
+Take every emote off the Emote wall.
+
+```json
+{"id": "1", "do": "emotes.clear"}
+```
+
+### Fan Crown
+
+#### `fancrown.get`
+
+Who holds the Fan Crown, its price, and this month's leaderboard. *(looks only)*
+
+```json
+{"id": "1", "do": "fancrown.get"}
+```
+
+#### `fancrown.reset`
+
+Take the Fan Crown back and start the price again (scores stay).
+
+```json
+{"id": "1", "do": "fancrown.reset"}
+```
+
+#### `fancrown.resetMonth`
+
+Start the Fan Crown and this month's scores again.
+
+```json
+{"id": "1", "do": "fancrown.resetMonth"}
 ```
 
 ### Freeze
@@ -2333,6 +2425,24 @@ Skip to the next clip.
 {"id": "1", "do": "clips.next"}
 ```
 
+### Roll Call
+
+#### `rollcall.get`
+
+This month's Roll Call check-ins, most first. *(looks only)*
+
+```json
+{"id": "1", "do": "rollcall.get"}
+```
+
+#### `rollcall.resetMonth`
+
+Start this month's Roll Call counts again.
+
+```json
+{"id": "1", "do": "rollcall.resetMonth"}
+```
+
 ### Stream timer
 
 #### `timer.add`
@@ -2407,6 +2517,52 @@ Start the stream timer, or pause it if it's going.
 
 ```json
 {"id": "1", "do": "timer.toggle"}
+```
+
+### Text to Speech
+
+#### `tts.clear`
+
+Drop every line waiting to be said.
+
+```json
+{"id": "1", "do": "tts.clear"}
+```
+
+#### `tts.pause`
+
+Hold the lines waiting (the one speaking finishes).
+
+```json
+{"id": "1", "do": "tts.pause"}
+```
+
+#### `tts.resume`
+
+Let the waiting lines be said again.
+
+```json
+{"id": "1", "do": "tts.resume"}
+```
+
+#### `tts.say`
+
+Say something out loud with Text to Speech.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | string |
+
+```json
+{"id": "1", "do": "tts.say", "text": "Name"}
+```
+
+#### `tts.skip`
+
+Stop the line being said now.
+
+```json
+{"id": "1", "do": "tts.skip"}
 ```
 
 ### now_playing

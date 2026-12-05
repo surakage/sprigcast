@@ -484,3 +484,11 @@ def test_the_stream_reports_writer_waiting_for_a_line_is_not_called_busy():
     from sprigcast.core import pacing
 
     assert "_write_lines" in pacing._IDLE_CALLS
+
+
+def test_a_helpers_processes_are_found_without_psutils_walk():
+    """PC, build 43: psutil's children() held Python's lock 155-168 ms every 10 minutes and the engine woke that
+    late. The processes under a helper come from a parent -> children map now (Windows' snapshot)."""
+    parents = {10: [11, 12], 11: [13], 13: [10], 99: [100]}  # 13 -> 10: a reused pid never loops
+    assert sorted(pacing.descendants(10, parents)) == [11, 12, 13]
+    assert pacing.descendants(42, parents) == []

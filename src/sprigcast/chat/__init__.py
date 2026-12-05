@@ -36,6 +36,7 @@ class ChatMessage:
     count: int = 0  # how much it adds to a Goal tracker: 1 a sub or follow, 5 for five gifted subs, 100 for 100 bits
     at: float = 0.0  # when it arrived here (time.time()), for the Chat panel's times
     reward: str = ""  # Twitch: the channel point reward this message redeems (one that asks for text)
+    event: str = ""  # Twitch: what an announced event is ("raid", "sub", "subgift"...: its msg-id)
 
 
 PLATFORMS = {  # key -> (label, colour of its mark in the mixed list)

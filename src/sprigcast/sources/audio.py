@@ -650,6 +650,16 @@ class DesktopAudioSource(_WasapiSource):
         """To or from the Windows default: a new source opens in the other way of capturing."""
         return leaves_out_sprigcast(settings) != self.leaves_out_sprigcast
 
+    def native_capture(self) -> tuple[str, bool | int]:
+        """Leaving SprigCast out on Windows: the engine reads everything but SprigCast's own sound itself
+        (sprigcore.OTHERS). Python's reader of it took 60-75% of a core on a 4 GB PC whenever a pop-up opened while
+        live (Mikedog151, 2026-12-04, report SC-2MHNVN)."""
+        if self.leaves_out_sprigcast and sys.platform == "win32":
+            from sprigcast.sprigcore import OTHERS
+
+            return ("", OTHERS)
+        return super().native_capture()
+
     def _run(self) -> None:
         if not self.leaves_out_sprigcast:
             super()._run()
@@ -667,6 +677,14 @@ class DesktopAudioSource(_WasapiSource):
         wait = RETRY_SECONDS
         try:
             while not self._stop.is_set():
+                if self._engine_has_it:  # the engine reads it: nothing open here until it hands it back
+                    others, self._others = self._others, None
+                    if others is not None:
+                        others.close()
+                    self._restart.clear()
+                    if self._engine_has_it:
+                        self._restart.wait()
+                    continue
                 others = self._others
                 if others is None or not others.alive:
                     if others is not None:
@@ -682,7 +700,8 @@ class DesktopAudioSource(_WasapiSource):
                         self.leaves_out_sprigcast = False
                         super()._run()
                         return
-                self._stop.wait(wait)
+                self._restart.wait(wait)  # stop and an engine hand-over set it too
+                self._restart.clear()
         finally:
             others, self._others = self._others, None
             if others is not None:

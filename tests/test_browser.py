@@ -69,6 +69,31 @@ def test_sleep_closes_the_page_unless_kept_running():
         browser.set_host(None)
 
 
+def test_a_page_kept_running_is_loaded_at_start_even_before_its_bloom_is_on():
+    """PC, build 44 (2026-12-05): the BRB pages, kept running, were loaded only when BRB first came on: black on
+    both canvases for 4 s. Keep running switched on later (Control API) loaded nothing until a restart."""
+    host = FakeHost()
+    browser.set_host(host)
+    try:
+        kept = BrowserSource("b", {"url": "https://a.com", "keep_running": True})
+        kept.sleep()  # not on screen at start: the engine sleeps it without starting it
+        assert host.calls == [("open", "https://a.com"), ("pause", True)]
+        host.calls.clear()
+        kept.wake()
+        assert host.calls == [("pause", False)]  # already there: no load on the switch
+        host.calls.clear()
+        plain = BrowserSource("c", {"url": "https://c.com"})
+        plain.sleep()
+        assert host.calls == []  # sleeping pages still cost nothing until shown
+        plain.update({"url": "https://c.com", "keep_running": True})
+        assert host.calls == [("open", "https://c.com"), ("pause", True)]
+        host.calls.clear()
+        BrowserSource("d", {"url": "", "keep_running": True}).sleep()
+        assert host.calls == []  # no page set: nothing opened
+    finally:
+        browser.set_host(None)
+
+
 def _skip_if_offscreen_windows(app):
     """Chromium paints nothing under Qt's offscreen platform on Windows (it does in the app, with real
     windows: checked on a Windows 11 PC), so these drawing checks only run on Linux CI."""

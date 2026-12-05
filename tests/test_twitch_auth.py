@@ -248,3 +248,14 @@ def test_the_clip_page_serves_only_twitchs_player_for_one_clip():
                 urllib.request.urlopen(f"http://127.0.0.1:{port}{bad}", timeout=5)
     finally:
         clip_page.stop()
+
+
+def test_the_activate_page_opens_with_the_code_filled_in():
+    """User 2026-12-05: "more seamless instead of code each time": Twitch's page takes the code, nothing to type."""
+    from sprigcast.output.twitch_auth import _with_code
+
+    full = "https://www.twitch.tv/activate?public=true&device-code=ABCDEFGH"
+    assert _with_code(full, "ABCDEFGH") == full
+    assert _with_code("https://www.twitch.tv/activate", "ABCDEFGH") == "https://www.twitch.tv/activate?device-code=ABCDEFGH"
+    assert _with_code("https://www.twitch.tv/activate?public=true", "AB") == \
+        "https://www.twitch.tv/activate?public=true&device-code=AB"
