@@ -56,7 +56,58 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "crop": {"type": "object", "keys": ["left", "top", "right", "bottom"]},
     "settings": {"type": "object"},
     "places": {"type": "array", "items": "string"},
+    # Store plugins' fields.
+    "back": {"type": "boolean"},
+    "number": {"type": "integer"},
+    "messages": {"type": ["array", "string"], "items": "string"},
+    **{name: {"type": "string"} for name in ("outfit", "text", "user", "title", "prompt", "message", "command",
+                                             "timer", "folder")},
+    "reaction": {"type": "string", "values": ["hop", "sparkle", "shake"]},
+    "viewers": {"type": "integer"},
+    # The Events reader, Alerts, Rewards, Chat bot and Polls (names agreed 2026-12-05, before they're built).
+    "platform": {"type": "string"},
+    **{name: {"type": "string", "accepts": "name or id"} for name in ("reward", "outcome")},
+    **{name: {"type": "string", "accepts": "id"} for name in ("rewardId", "outcomeId", "redemption", "userId")},
+    **{name: {"type": "integer"} for name in ("cost", "cooldownSeconds", "maxPerStream", "maxPerViewer",
+                                              "pointsPerVote")},
+    **{name: {"type": "boolean"} for name in ("needsInput", "skipQueue", "liveOnly", "paused", "show")},
+    "choices": {"type": "array", "items": "string"},
+    "outcomes": {"type": "array", "items": "string"},
+    "as": {"type": "string", "values": ["me", "bot"], "default": "me"},
 }
+
+# Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
+EVENT_FIELD_TYPES: dict[str, Any] = {
+    **{name: "string" for name in (
+        "album", "app", "artist", "bloomId", "effect", "file", "id", "itemId", "login", "mode", "monitor", "reason",
+        "service", "sourceId", "sprigId", "step", "text", "title", "was", "from", "at", "event", "raid", "raidLogin",
+        "list", "during", "userLogin", "tier", "currency", "amountText", "giftName", "messageId", "redemptionId",
+        "status", "choice", "choiceId", "winner", "args")},
+    **{name: "number" for name in (
+        "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
+    **{name: "integer" for name in (
+        "reconnects", "months", "streakMonths", "totalGifted", "level", "progress", "goal", "total", "votes",
+        "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued")},
+    **{name: "boolean" for name in (
+        "applied", "done", "dropped", "loop", "onBreak", "paused", "playing", "restart", "running", "removed",
+        "test", "gifted", "firstTime", "mine")},
+    **{name: "array" for name in (
+        "blooms", "items", "files", "gardens", "paths", "plugins", "sources", "changes", "added", "renamed",
+        "badges", "rewards")},
+    **{name: "object" for name in ("levels",)},
+}
+
+
+def event_field_type(name: str) -> Any:
+    """An event field's type: EVENT_FIELD_TYPES, else what actions say for the same field, else "any"."""
+    if name in EVENT_FIELD_TYPES:
+        return EVENT_FIELD_TYPES[name]
+    known = FIELD_TYPES.get(name) or FIELD_TYPES.get(_snake(name))
+    return known["type"] if known else "any"
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), name)
 
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
@@ -191,6 +242,75 @@ EVENTS: dict[str, dict[str, Any]] = {
 }
 
 
+# What the looking actions answer: field, type, about (the obs-websocket "response fields" for each). A test runs
+# each one and checks its answer has exactly these fields at the top, so this can't drift from the code.
+ANSWERS: dict[str, list[tuple[str, str, str]]] = {
+    "app.actions": [("actions", "array", "{do, about, fields} for every action, plugins' too")],
+    "app.info": [("app", "string", "SprigCast"), ("version", "string", "e.g. 0.5.0"),
+                 ("build", "string", "the name people see, e.g. Beta 0.5 test build 42"),
+                 ("api", "integer", "the API version"), ("preview", "boolean", "true until the API settles"),
+                 ("shapes", "array", "the shapes that are on: horizontal, vertical"),
+                 ("canvases", "array", "{id, width, height, fps, enabled} for each shape"),
+                 ("events", "array", "the event groups"), ("features", "array", "every feature name (see Features)")],
+    "app.protocol": [("app", "string", "SprigCast"), ("actions", "array", "this page, for programs (and more keys: "
+                      "see protocol.json)")],
+    "app.stats": [("activeFps", "number", "frames per second now"),
+                  ("averageFrameRenderTime", "number", "ms to draw a frame"),
+                  ("renderSkippedFrames", "integer", "frames the drawing missed"),
+                  ("memoryUsage", "number", "MB SprigCast uses"), ("cpuUsage", "number", "% of the whole PC"),
+                  ("availableDiskSpace", "number", "MB free where recordings go"),
+                  ("recordDirectory", "string", "where recordings go")],
+    "bloom.current": [("onAir", "object", "for each shape, {id, name} of the bloom on air, or null")],
+    "blooms.list": [("blooms", "array", "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live}"),
+                    ("onAir", "object", "for each shape, the id of the bloom on air")],
+    "camera.status": [("on", "boolean", "SprigCast Camera is on")],
+    "clips.status": [("on", "boolean", "clips are kept ready"), ("seconds", "integer", "how long a clip is"),
+                     ("shapes", "string", "which shapes clips take"), ("last", "array", "the last clip's files")],
+    "filters.kinds": [("kinds", "array", "{kind, label, media, settings: [{key, label, type, default, min, max}]}")],
+    "filters.list": [("filters", "array", "{id, name, kind, on, settings}, in order")],
+    "gardens.list": [("garden", "string", "the one in use"), ("gardens", "array", "every garden's name")],
+    "hotkey.list": [("hotkeys", "array", "{id, about}: ids for hotkey.run")],
+    "item.status": [("visible", "boolean", "shown")],
+    "items.list": [("shapes", "object", "for each shape, [{id, name, visible, locked, sprig}], top first")],
+    "layout.get": [("bloom", "string", "its name"), ("id", "string", "its id"),
+                   ("shapes", "object", "for each shape, {canvas: {width, height}, items: [{id, name, kind, sprig, "
+                    "visible, shown, locked, x, y, scale_x, scale_y, rotation, align, crop, bounds, source_size, "
+                    "size, corners, box}]}")],
+    "media.list": [("media", "array", "what media.status says, for every video or sound file")],
+    "media.status": [("media", "string", "its name"), ("id", "string", "its id"), ("file", "string", "the file"),
+                     ("loop", "boolean", "loops"),
+                     ("state", "string", "playing, paused, stopped, ended, or unloaded (its bloom hasn't been on "
+                      "screen yet)"), ("position", "number", "seconds in (when loaded)"),
+                     ("duration", "number", "seconds long (when loaded)"), ("video", "boolean", "has pictures")],
+    "paths.list": [("path", "string", "the one in use"), ("paths", "array", "every path's name")],
+    "places.list": [("places", "array", "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, "
+                     "fps}, plus enhanced and bandwidth_test where the service has them")],
+    "plugins.list": [("plugins", "array", "{id, plugin, name, version, enabled, actions}")],
+    "record.status": [("on", "boolean", "recording"), ("seconds", "number", "for how long (when on)"),
+                      ("path", "string", "the file (when on)"), ("paused", "boolean", "paused (when on)")],
+    "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor}"),
+                    ("ducking", "boolean", "Ducking is on")],
+    "source.get": [("id", "string", "its id"), ("name", "string", "its name"), ("kind", "string", "its kind"),
+                   ("settings", "object", "its settings, as source.set takes them"),
+                   ("loaded", "boolean", "running now"),
+                   ("state", "string", "what it's doing, e.g. capturing 1920x1080 (when loaded)"),
+                   ("size", "array", "[width, height] it draws at (when loaded)"),
+                   ("cameraSize", "array", "[width, height] the camera sends (a camera, when loaded)"),
+                   ("asleep", "boolean", "resting while off screen (when loaded)")],
+    "sources.list": [("sources", "array", "{id, name, kind, filters (how many)}")],
+    "sprigs.list": [("sprigs", "array", "{id, name, state, states, shapes}")],
+    "stream.status": [("on", "boolean", "live"), ("seconds", "number", "for how long (when on)"),
+                      ("frames", "integer", "frames sent (when on)"), ("skipped", "integer", "frames skipped (when on)"),
+                      ("bytes", "integer", "bytes sent (when on)"),
+                      ("reconnecting", "boolean", "a place is trying again (when on)"),
+                      ("places", "array", "each place on its own: {place, name, service, shape, state, ...}")],
+    "transition.get": [("kind", "string", "the usual transition"), ("ms", "integer", "how long"),
+                       ("easing", "string", "its easing"), ("unmatched", "string", "what a Move does with "
+                       "something only one bloom has"), ("kinds", "array", "every kind"),
+                       ("easings", "array", "every easing"), ("unmatched_choices", "array", "every unmatched word")],
+}
+
+
 def known_event(name: str) -> bool:
     """Whether an app may ask for this event by name: one SprigCast sends, or one from a plugin that's added
     (its first word is a plugin's actions' or events' first word)."""
@@ -225,6 +345,9 @@ ERROR_REASONS: dict[str, str] = {
     "already_exists": "Something already has that name.",
     "already_running": "It's already going (live, recording).",
     "conflict": "Two spellings of one field (bloom and bloomId) name different things.",
+    "not_mine": "Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one.",
+    "needs_affiliate": "The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions).",
+    "missing_scope": "The sign-in is missing a permission; scope names it, and Settings → Stream reconnects.",
 }
 
 CLOSE_CODES: dict[int, str] = {
@@ -236,20 +359,50 @@ CLOSE_CODES: dict[int, str] = {
 }
 
 
-def _actions(include_plugins: bool) -> list[tuple[str, str, dict[str, str], str | None]]:
+def _actions(include_plugins: bool, store: list[tuple[str, str, dict[str, str], str]] | None = None,
+             ) -> list[tuple[str, str, dict[str, str], str | None]]:
     from sprigcast.control import native
 
     found = [getattr(getattr(native.NativeApi, attr), "_action", None) for attr in dir(native.NativeApi)]
     out = [(name, about, fields, None) for name, about, fields in (f for f in found if f)]
-    if include_plugins:
-        built_in = {a[0] for a in out}
+    built_in = {a[0] for a in out}
+    if store is not None:
+        out += [a for a in store if a[0] not in built_in]
+    elif include_plugins:
         out += [(a.name, a.about, a.fields, a.module.removeprefix("sprigcast_plugin_") or None)
                 for a in native._PLUGIN_ACTIONS.values() if a.name not in built_in]
     return sorted(out, key=lambda a: a[0])
 
 
-def protocol(include_plugins: bool = True, app_version: bool = True) -> dict[str, Any]:
-    """Everything about the API in one object (docs/api/protocol.json is this without plugins or the version)."""
+_STORE_SCRIPT = """
+import importlib, json, pkgutil, sys
+import sprigcast.store as store
+from sprigcast.control import native
+for m in pkgutil.iter_modules(store.__path__):
+    importlib.import_module("sprigcast.store." + m.name)
+names = native._store_action_plugins()
+json.dump([[a.name, a.about, a.fields, names.get(a.name) or a.module.rsplit(".", 1)[-1]]
+           for a in native._PLUGIN_ACTIONS.values()], sys.stdout)
+"""
+
+
+def store_plugin_actions() -> list[tuple[str, str, dict[str, str], str]]:
+    """Every store plugin's actions, with the plugin's name ("Barrel Roll"). The plugins are loaded in a separate
+    Python, so loading them here doesn't add their actions, hotkeys or menus to this one."""
+    import os
+    import subprocess
+
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen",
+           "PYTHONPATH": os.pathsep.join([str(Path(__file__).resolve().parents[2]), os.environ.get("PYTHONPATH", "")])}
+    done = subprocess.run([sys.executable, "-c", _STORE_SCRIPT], capture_output=True, text=True, env=env,
+                          timeout=300, check=True)
+    return [(name, about, fields, plugin) for name, about, fields, plugin in json.loads(done.stdout)]
+
+
+def protocol(include_plugins: bool = True, app_version: bool = True,
+             store: list[tuple[str, str, dict[str, str], str]] | None = None) -> dict[str, Any]:
+    """Everything about the API in one object. docs/api/protocol.json is this without the version, with every
+    store plugin's actions (store); a running SprigCast's has the plugins that are added."""
     from sprigcast.control import native
 
     out: dict[str, Any] = {"app": "SprigCast"}
@@ -262,7 +415,8 @@ def protocol(include_plugins: bool = True, app_version: bool = True) -> dict[str
         "connect": {"path": "/sprigcast", "defaultPort": 4455, "webLinks": "/api/<action>"},
         "eventGroups": [{"group": g, "highVolume": g in native.HIGH_VOLUME}
                         for g in (*native.EVENT_GROUPS, *native.HIGH_VOLUME)],
-        "events": [{"name": name, **{k: v for k, v in info.items() if k != "fields"}, "fields": info["fields"]}
+        "events": [{"name": name, **{k: v for k, v in info.items() if k != "fields"}, "fields": info["fields"],
+                    "fieldTypes": {f: event_field_type(f) for f in info["fields"]}}
                    for name, info in sorted(EVENTS.items())],
         "errorCodes": [{"code": c, "about": a} for c, a in ERROR_CODES.items()],
         "errorReasons": [{"reason": r, "about": a} for r, a in ERROR_REASONS.items()],
@@ -276,11 +430,13 @@ def protocol(include_plugins: bool = True, app_version: bool = True) -> dict[str
         "idFields": [{"field": f, "for": base} for f, base in native.ID_FIELDS.items()],
         "actions": [],
     })
-    for name, about, fields, plugin in _actions(include_plugins):
+    for name, about, fields, plugin in _actions(include_plugins, store):
         entry: dict[str, Any] = {"name": name, "group": action_group(name), "about": about,
                                  "fields": [field_spec(name, f, words) for f, words in fields.items()],
                                  "looksOnly": name.endswith(native.LOOKING_SUFFIXES),
                                  "oneStep": name in native.BATCH_ACTIONS}
+        if name in ANSWERS:
+            entry["answers"] = [{"name": f, "type": t, "about": a} for f, t, a in ANSWERS[name]]
         if plugin:
             entry["plugin"] = plugin
         out["actions"].append(entry)
@@ -303,56 +459,114 @@ def _field_cell(spec: dict[str, Any]) -> str:
     return ", ".join(bits)
 
 
+def _anchor(name: str) -> str:
+    """The link GitHub gives a heading: `bloom.show` -> bloomshow, Barrel Roll -> barrel-roll."""
+    return re.sub(r"[^a-z0-9_ -]", "", name.lower()).replace(" ", "-")
+
+
+def _link(name: str) -> str:
+    return f"[`{name}`](#{_anchor(name)})"
+
+
+def _action_lines(entry: dict[str, Any]) -> list[str]:
+    tags = [t for t, on in (("looks only", entry["looksOnly"]), ("can be in one_step", entry["oneStep"])) if on]
+    lines = [f"#### `{entry['name']}`", "", entry["about"] + (f" *({', '.join(tags)})*" if tags else ""), ""]
+    if entry["fields"]:
+        lines += ["| Field | Needed | Type | About |", "| --- | --- | --- | --- |"]
+        for f in entry["fields"]:
+            about = f["about"] + (f" ({f['accepts']})" if "accepts" in f and f["accepts"] not in f["about"] else "")
+            named = f"`{f['name']}`" + (f" or `{f['camelCase']}`" if "camelCase" in f else "")
+            lines.append(f"| {named} | {'yes' if f['required'] else 'no'} | {_field_cell(f)} | {_cell(about)} |")
+        lines.append("")
+    if entry.get("answers"):
+        lines += ["| Answer | Type | About |", "| --- | --- | --- |"]
+        lines += [f"| `{f['name']}` | {f['type']} | {_cell(f['about'])} |" for f in entry["answers"]]
+        lines.append("")
+    example = {"id": "1", "do": entry["name"]}
+    example.update({f["name"]: _example(f) for f in entry["fields"] if f["required"]})
+    return lines + ["```json", json.dumps(example), "```", ""]
+
+
 def reference_markdown(spec: dict[str, Any]) -> str:
     """docs/api/reference.md: every action, event, error and close code, written from protocol()."""
+    from sprigcast.control import native
+
+    own = [a for a in spec["actions"] if "plugin" not in a]
+    store = [a for a in spec["actions"] if "plugin" in a]
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for entry in own:
+        groups.setdefault(entry["group"], []).append(entry)
+    plugins: dict[str, list[dict[str, Any]]] = {}
+    for entry in store:
+        plugins.setdefault(entry["plugin"], []).append(entry)
+    event_groups: dict[str, list[dict[str, Any]]] = {}
+    for event in spec["events"]:
+        event_groups.setdefault(event["group"] or "every app", []).append(event)
+    group_order = [g for g in ("every app", *native.EVENT_GROUPS, *native.HIGH_VOLUME) if g in event_groups]
+
     lines = [
         "# SprigCast API reference",
         "",
         "<!-- Written by `python -m sprigcast.control.spec` from the actions in the code. Don't edit by hand:",
         "     tests/test_control_spec.py fails when this page is behind. -->",
         "",
-        "Every action, field, event and error, as SprigCast itself describes them. The same description, for "
+        "Every action, field, answer, event and error, as SprigCast itself describes them. The same description, for "
         "programs, is [protocol.json](protocol.json); a running SprigCast also answers it as `app.protocol` and at "
         "`http://127.0.0.1:<port>/api/protocol.json`. How to connect and how messages look: "
         "[the control API](../control-api.md). Naming, versions and errors: [conventions](conventions.md).",
         "",
-        f"API version {spec['api']}{' (preview)' if spec['preview'] else ''}. Store plugins' actions are listed in "
-        "[the control API](../control-api.md#store-plugins).",
+        f"API version {spec['api']}{' (preview)' if spec['preview'] else ''}.",
         "",
-        "## Actions",
+        "Each action lists its fields (what you send) and, where it looks something up, its answer (what comes back "
+        "in `result`). An action that changes something answers with what it changed. Field names are shown as "
+        "SprigCast declares them; a snake_case field also takes its camelCase spelling.",
         "",
+        "## Contents",
+        "",
+        "- [Actions](#actions)",
     ]
-    groups: dict[str, list[dict[str, Any]]] = {}
-    for entry in spec["actions"]:
-        groups.setdefault(entry["group"], []).append(entry)
+    lines += [f"  - **{g}**: " + ", ".join(_link(e["name"]) for e in groups[g]) for g in sorted(groups)]
+    if plugins:
+        lines.append("- [Store plugin actions](#store-plugin-actions)")
+        lines += [f"  - **[{p}](#{_anchor(p)})**: " + ", ".join(_link(e["name"]) for e in plugins[p])
+                  for p in sorted(plugins)]
+    lines += ["- [Other names](#other-names)", "- [Events](#events)"]
+    lines += [f"  - [{g}](#{_anchor(g + ' events')})" for g in group_order]
+    lines += ["- [Error codes](#error-codes)", "- [Error reasons](#error-reasons)", "- [Close codes](#close-codes)",
+              "", "## Actions", ""]
     for group in sorted(groups):
         lines += [f"### {group}", ""]
         for entry in groups[group]:
-            tags = [t for t, on in (("looks only", entry["looksOnly"]), ("can be in one_step", entry["oneStep"])) if on]
-            lines += [f"#### `{entry['name']}`", "", entry["about"] + (f" *({', '.join(tags)})*" if tags else ""), ""]
-            if entry["fields"]:
-                lines += ["| Field | Needed | Type | About |", "| --- | --- | --- | --- |"]
-                for f in entry["fields"]:
-                    about = f["about"] + (f" ({f['accepts']})" if "accepts" in f and f["accepts"] not in f["about"]
-                                          else "")
-                    named = f"`{f['name']}`" + (f" or `{f['camelCase']}`" if "camelCase" in f else "")
-                    lines.append(f"| {named} | {'yes' if f['required'] else 'no'} | {_field_cell(f)} | "
-                                 f"{_cell(about)} |")
-                lines.append("")
-            example = {"id": "1", "do": entry["name"]}
-            example.update({f["name"]: _example(f) for f in entry["fields"] if f["required"]})
-            lines += ["```json", json.dumps(example), "```", ""]
+            lines += _action_lines(entry)
+    if plugins:
+        lines += ["## Store plugin actions", "",
+                  "These come with a store plugin. While it isn't added, the action answers `plugin_missing` naming "
+                  "the plugin to add. `plugins.list` says which are added.", ""]
+        for plugin in sorted(plugins):
+            lines += [f"### {plugin}", ""]
+            for entry in plugins[plugin]:
+                lines += _action_lines(entry)
     lines += ["## Other names", "", "Newer names for older actions (both work):", ""]
     lines += [f"- `{a['name']}` is `{a['sameAs']}`" for a in spec["actionAliases"]]
     lines += ["", "Fields that name exactly one thing by its id, never by a name:", ""]
     lines += [f"- `{f['field']}` in place of `{f['for']}`" for f in spec["idFields"]]
-    lines += ["", "## Events", "", "| Event | Group | Fields | About |", "| --- | --- | --- | --- |"]
-    for event in spec["events"]:
-        group = event["group"] or "every app"
-        fields = ", ".join(f"`{f}`" for f in event["fields"]) or "none"
-        about = event["about"] + (f" ({event['plugin']} plugin)" if "plugin" in event else "")
-        lines.append(f"| `{event['name']}` | {group} | {fields} | {_cell(about)} |")
-    lines += ["", "## Error codes", "", "| Code | About |", "| --- | --- |"]
+    lines += ["", "## Events", "",
+              "Ask for groups (`\"bloom\"`) or single events by name (`\"place.changed\"`) in `events`. With API 0 "
+              "an event comes as `{\"event\": name, ...fields}`; with API 1 as `{\"event\", \"group\", \"data\", "
+              "\"at\"}`, its fields under `data` in camelCase. High-volume groups come only when asked for by name.",
+              ""]
+    for group in group_order:
+        high = " (high volume: only when asked for by name)" if group in native.HIGH_VOLUME else ""
+        lines += [f"### {group} events", ""]
+        if high:
+            lines += [high.strip(" ()").capitalize() + ".", ""]
+        lines += ["| Event | Fields | About |", "| --- | --- | --- |"]
+        for event in event_groups[group]:
+            fields = ", ".join(f"`{f}` {event['fieldTypes'][f]}" for f in event["fields"]) or "none"
+            about = event["about"] + (f" ({event['plugin']} plugin)" if "plugin" in event else "")
+            lines.append(f"| `{event['name']}` | {fields} | {_cell(about)} |")
+        lines.append("")
+    lines += ["## Error codes", "", "| Code | About |", "| --- | --- |"]
     lines += [f"| `{e['code']}` | {_cell(e['about'])} |" for e in spec["errorCodes"]]
     lines += ["", "## Error reasons", "", "| Reason | About |", "| --- | --- |"]
     lines += [f"| `{e['reason']}` | {_cell(e['about'])} |" for e in spec["errorReasons"]]
@@ -375,7 +589,7 @@ DOCS = Path(__file__).resolve().parents[3] / "docs" / "api"
 
 def written_files() -> dict[Path, str]:
     """The files `python -m sprigcast.control.spec` writes, and what goes in them."""
-    spec = protocol(include_plugins=False, app_version=False)
+    spec = protocol(include_plugins=False, app_version=False, store=store_plugin_actions())
     return {DOCS / "protocol.json": json.dumps(spec, indent=2) + "\n", DOCS / "reference.md": reference_markdown(spec)}
 
 
