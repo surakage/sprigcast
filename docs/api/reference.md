@@ -1246,7 +1246,8 @@ Fields that name exactly one thing by its id, never by a name:
 
 | Event | Group | Fields | About |
 | --- | --- | --- | --- |
-| `ad.started` | plugin | `seconds`, `on` | A Twitch ad started, on a break or at the end. (Break & End Guard plugin) |
+| `ad.ended` | plugin | `seconds`, `during` | The Twitch ad finished. (Break & End Guard plugin) |
+| `ad.started` | plugin | `seconds`, `during` | A Twitch ad started, during a break or the end. (Break & End Guard plugin) |
 | `app.closing` | every app | none | SprigCast is closing or turning its API off; every app gets it. The connection closes next: look again in a second or two, it's often a restart. |
 | `bloom.shown` | bloom | `bloom`, `bloomId`, `shape` | A bloom went on air. |
 | `blooms.changed` | bloom | `blooms` | Blooms were added, removed or renamed. |
@@ -1260,6 +1261,7 @@ Fields that name exactly one thing by its id, never by a name:
 | `custom` | custom | `data` | Sent by another app with app.broadcast. |
 | `deaths.changed` | plugin | `count` | The death count changed. (Death count plugin) |
 | `effect.ended` | filter | `source`, `sourceId`, `effect`, `reason` | A timed effect (Hide it, Barrel Roll, Freeze) ended. |
+| `end.changed` | plugin | `step`, `seconds`, `raid`, `raidLogin`, `list` | The ending moved on a step: ad, wait, raid, offline or stopped. (Break & End Guard plugin) |
 | `filter.changed` | filter | `source`, `id`, `name`, `kind`, `on`, `settings`, `added` | A filter was added, switched or changed. |
 | `filter.removed` | filter | `source`, `id`, `name` | A filter was removed. |
 | `garden.changed` | garden | `garden` | Another garden is in use. |
@@ -1288,7 +1290,6 @@ Fields that name exactly one thing by its id, never by a name:
 | `sources.changed` | source | `sources`, `added`, `removed`, `renamed` | Sources were added, removed or renamed. |
 | `sprig.state` | sprig | `sprig`, `sprigId`, `state` | A sprig switched Live state. |
 | `stream.changed` | output | `on` | The stream started or ended. |
-| `stream.ending` | plugin | `step`, `seconds`, `to`, `login`, `from` | The ending moved on a step: ad, wait, raid or offline. (Break & End Guard plugin) |
 | `stream.limit` | plugin | none | The stream limit is close. (Break & End Guard plugin) |
 | `timer.changed` | plugin | `source`, `mode`, `seconds`, `running`, `done`, `text` | A stream timer changed. (Stream timer plugin) |
 | `timer.done` | plugin | `source` | A countdown reached 0 on screen. (Stream timer plugin) |

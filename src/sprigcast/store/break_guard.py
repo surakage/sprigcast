@@ -50,8 +50,8 @@ From a hotkey (Tools → Hotkeys → Plugins), a right-click on it, the Stream D
     {"do": "end.later", "minutes": 60}        the limit later
     {"do": "break.get"}                       {"onBreak", "breakLeft", "nextBreakIn", "endIn"} (seconds or null)
     {"do": "end.stop"}                        stop the ending: stay live
-Apps hear "break.started", "break.ended", "stream.limit", "ad.started" ({"seconds", "on": "break" or "end"})
-and "stream.ending" ({"step": "ad", "wait", "raid" or "offline", "seconds"}; a raid adds "to", "login" and
+Apps hear "break.started", "break.ended", "stream.limit", "ad.started" and "ad.ended" ({"seconds", "during": "break"
+or "end"}) and "end.changed" ({"step": "ad", "wait", "raid" or "offline", "seconds"}; a raid adds "raid", "raidLogin" and
 "from": "raid box", "followed" or "category"). StreamBridge follows these (TikTok
 pauses on a break and ends at the Ending bloom) instead of keeping a clock of its own.
 
@@ -458,7 +458,10 @@ def run_ad(api, settings: dict[str, Any], on: str, then=None) -> None:
         try:
             ran = twitch_auth.start_ad(seconds)
             log.info("break guard: a %d s Twitch ad started (%s)", ran, on)
-            _event(api, "ad.started", {"seconds": ran, "on": on})
+            _event(api, "ad.started", {"seconds": ran, "during": on})
+            ended = threading.Timer(float(ran), _event, (api, "ad.ended", {"seconds": ran, "during": on}))
+            ended.daemon = True
+            ended.start()
         except twitch_auth.MissingScope:
             if "ads" not in _said_missing:
                 _said_missing.add("ads")
@@ -489,17 +492,17 @@ def begin_ending(api, settings: dict[str, Any]) -> None:
     now = time.monotonic()
     if not settings.get("end_ad", True) or not _twitch_live(api):
         GUARD.finish("wait", no_ad_wait_s(settings), now)
-        _event(api, "stream.ending", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
+        _event(api, "end.changed", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
         return
     GUARD.finish("starting", None, now)
 
     def after(ran) -> None:
         if ran:
             GUARD.finish("ad", float(ran), time.monotonic())
-            _event(api, "stream.ending", {"step": "ad", "seconds": ran})
+            _event(api, "end.changed", {"step": "ad", "seconds": ran})
         else:
             GUARD.finish("wait", no_ad_wait_s(settings), time.monotonic())
-            _event(api, "stream.ending", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
+            _event(api, "end.changed", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
 
     run_ad(api, settings, "end", after)
 
@@ -554,9 +557,9 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
                     log.info("break guard: no raid clip: %s", _twitch_reason(exc))
                 if clip:
                     _on_window(lambda: show_raid_clip(api, settings, clip))
-            _event(api, "stream.ending", {"step": "raid", "seconds": round(RAID_WAIT_S), "to": went,
-                                          "login": str(target.get("login") or ""),
-                                          "from": str(target.get("list") or "")})
+            _event(api, "end.changed", {"step": "raid", "seconds": round(RAID_WAIT_S), "raid": went,
+                                        "raidLogin": str(target.get("login") or ""),
+                                        "list": str(target.get("list") or "")})
         else:
             log.info("break guard: no raid (nobody live on the raid lists, or Twitch said no)")
             GUARD.finish("offline", 0.0, time.monotonic())
@@ -720,7 +723,7 @@ def hide_raid_clip(api) -> None:
 
 
 def go_offline(api) -> None:
-    _event(api, "stream.ending", {"step": "offline", "seconds": 0})
+    _event(api, "end.changed", {"step": "offline", "seconds": 0})
     if output_since("stream") is None:
         return
     log.info("break guard: the stream ends now (every place)")
@@ -735,7 +738,7 @@ def stop_ending(api) -> None:
     if GUARD.stop_finish():
         log.info("break guard: the ending was stopped by hand; staying live")
         _note(api, tr("Staying live"), "The ending stopped. End the stream yourself when you're ready.")
-        _event(api, "stream.ending", {"step": "stopped", "seconds": 0})
+        _event(api, "end.changed", {"step": "stopped", "seconds": 0})
 
 
 def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> None:

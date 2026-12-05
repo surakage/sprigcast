@@ -173,11 +173,11 @@ def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg
     monkeypatch.setattr(twitch_auth, "start_raid", lambda t: raided.append(t["id"]) or t["name"])
     settings = {**bg.BreakGuardSource.defaults, "raid_to": "friendone, friendtwo"}
     bg.begin_ending(api, settings)
-    assert bg.GUARD.finish_step == "wait" and ("stream.ending", {"step": "wait", "seconds": 90}) in events
+    assert bg.GUARD.finish_step == "wait" and ("end.changed", {"step": "wait", "seconds": 90}) in events
     bg.begin_raid(api, settings)
     assert looked == [["friendone", "friendtwo"]] and raided == ["22"] and bg.GUARD.finish_step == "raid"
-    assert ("stream.ending", {"step": "raid", "seconds": 95, "to": "FriendTwo", "login": "friendtwo",
-                              "from": "raid box"}) in events
+    assert ("end.changed", {"step": "raid", "seconds": 95, "raid": "FriendTwo", "raidLogin": "friendtwo",
+                             "list": "raid box"}) in events
     shown = bg.GUARD.card(settings, time.monotonic())
     assert shown[0] == "raid"
     words = bg.card_words(settings, *shown, 0.0)
@@ -193,8 +193,20 @@ def test_a_break_runs_a_three_minute_ad(bg, monkeypatch):
     api, events, _stopped = _ending_api(bg, monkeypatch)
     asked = []
     monkeypatch.setattr(twitch_auth, "start_ad", lambda seconds: asked.append(seconds) or seconds)
+    timers = []
+
+    class Timer:  # the ad's end, without waiting three minutes
+        def __init__(self, seconds, fn, args):
+            timers.append(seconds)
+            self.daemon, self.go = False, lambda: fn(*args)
+
+        def start(self):
+            self.go()
+
+    monkeypatch.setattr(bg.threading, "Timer", Timer)
     bg.begin_break(api, {**bg.BreakGuardSource.defaults, "break_minutes": 3}, 3)
-    assert asked == [180] and ("ad.started", {"seconds": 180, "on": "break"}) in events
+    assert asked == [180] and ("ad.started", {"seconds": 180, "during": "break"}) in events
+    assert timers == [180.0] and ("ad.ended", {"seconds": 180, "during": "break"}) in events
 
 
 def test_viewers_suggest_raids_with_channel_points(bg, monkeypatch):
