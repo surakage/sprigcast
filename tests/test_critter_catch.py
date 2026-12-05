@@ -180,7 +180,8 @@ def test_chat_commands(cc, monkeypatch):
     cc.read_chat(s, 3.0)
     assert "kick:4" in cc.STATE.visit.last_throw
     assert cc.command("!catch journal", "Pal", "kick:9", False, s, 4.0) == "journal"
-    assert said(cc)[-1] == "Pal's Field Journal: 0 of 151 critters, 0 Glimmer. 0 caught this month."
+    assert said(cc)[-1] == ("Pal's Field Journal: 0 of 151 critters (0/52 Common, 0/55 Uncommon, 0/40 Rare, "
+                            "0/4 Guardian), 0 Glimmer. 0 caught this month.")
     assert cc.command("!catch top", "Pal", "kick:9", False, s, 4.0) == "top"
     assert cc.command("!catch info Moplet", "Pal", "kick:9", False, s, 4.0) == "not caught"
     cc.JOURNAL.record("kick:9", "Pal", cc.find("Moplet"), False, 1.0)
@@ -217,3 +218,25 @@ def test_the_card_paints_the_critter_over_its_words(cc):
     assert np.asarray(frame)[cc.ART + cc.H // 2, cc.W // 2, 3] > 0  # the card
     assert source.video_frame() is None  # unchanged: nothing painted again
     assert source.status == "Moplet is here"
+
+
+def test_the_critter_dex_and_ones_already_caught(cc):
+    """User 2026-12-05: guide entries, a critter dex of what each viewer caught, and say when they have it."""
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0])) == "caught"
+    assert said(cc)[-1].startswith("Field Journal #001 Moplet: ")  # its guide entry, new to Fern
+    cc.end(s, 2.0)
+    cc.tick(s, 30.0)
+    cc.spawn(s, 40.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 41.0, paid=False, rng=Rolls([0.0])) == "have it"
+    assert said(cc)[-1] == "Fern, Moplet is already in your Field Journal (#001). Let someone else catch it!"
+    event = StreamEvent("redeem", "twitch", user="Fern", user_id="1", reward_id="jar", ref="r9")
+    assert cc.heard(event, now=42.0) == "have it" and ("settle", ("jar", "r9", False)) in cc.calls
+    assert said(cc)[-1] == "Fern, your Jar wasn't thrown: Moplet is already in your Field Journal. Your points are back."
+    s["catch_again"] = True
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 80.0, paid=False, rng=Rolls([0.0])) == "caught"
+    assert said(cc)[-1] == "Fern caught Moplet again with a Jar! It's already in their Field Journal (1 of 151)."
+    assert cc.command("!catch dex", "Fern", "twitch:1", False, s, 81.0) == "journal"
+    assert said(cc)[-1].startswith("Fern's Field Journal: 1 of 151 critters (0/")
+    assert "1/" in said(cc)[-1] and "Uncommon" in said(cc)[-1]

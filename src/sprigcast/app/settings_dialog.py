@@ -143,6 +143,7 @@ LABELS = {
     "guardian_share": "Guardian visits",
     "guardians_per_month": "Guardian visits per month",
     "journal_entry": "Say the Field Journal entry",
+    "catch_again": "Catch Again (Already Caught)",
     "say_misses": "Say misses",
     "claim_title": "Claim title",
     "claimed_title": "Claimed title",

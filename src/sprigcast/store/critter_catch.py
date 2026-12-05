@@ -14,7 +14,9 @@ Everyone whose Jar lands adds it to their Field Journal (or only the first, then
 most 3 Guardians a month, and about 1 in 200 is a shiny Glimmer (a little harder to catch). Field Journals never
 reset; monthly catches start again on the 1st, and the month's top Keeper is kept.
 
-Chat: !catch, !catch journal, !catch top, !catch info Moplet. Moderators and you: !catch spawn [name], !catch end,
+Chat: !catch, !catch journal (or !catch dex: the Critter Dex, by rarity), !catch top, !catch info Moplet (its
+guide entry, once caught). A critter already in someone's Field Journal is said and not thrown at (their Jar's
+points come back), unless Catch Again is on; a Glimmer of one they have is still new. Moderators and you: !catch spawn [name], !catch end,
 !catch pause, !catch resume. Replies go to your Twitch chat.
 
 The 151 Village Critters and their art come from THSV StreamBridge's Critter Catch (same artist, same rules), drawn
@@ -87,9 +89,12 @@ FLED = "{critter} broke out of {name}'s {jar} and scurried off into the woods."
 LEFT = "{critter} wandered off. Watch for the next visitor!"
 NONE_HERE = "{name}, no critter is wandering about right now. Watch the stream!"
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
+HAVE_IT = "{name}, {critter} is already in your Field Journal (#{number}). Let someone else catch it!"
+CAUGHT_AGAIN = "{name} caught {critter} again with a {jar}! It's already in their Field Journal ({count} of {total})."
+DEX = ("{name}'s Field Journal: {count} of {total} critters ({common} Common, {uncommon} Uncommon, {rare} Rare, "
+       "{guardian} Guardian), {glimmers} Glimmer. {month} caught this month.")
 COOLDOWN = "{name}, catch your breath. You can throw again in {seconds}s."
 REFUNDED = "{name}, your {jar} wasn't thrown: {reason}. Your points are back."
-JOURNAL_SAID = "{name}'s Field Journal: {count} of {total} critters, {glimmers} Glimmer. {month} caught this month."
 TOP = "Top Keepers this month: {top}"
 NO_CATCHES = "Nobody has caught a critter yet this month."
 INFO = "#{number} {critter} ({rarity} {type}): {entry}"
@@ -256,6 +261,7 @@ class Visit:
     keys: set[str] = field(default_factory=set)
     last_throw: dict[str, float] = field(default_factory=dict)
     status: str = "wild"  # "wild", then "caught", "fled" or "left"
+    entry_said: bool = False  # the Field Journal entry is said once a visit, to the first Keeper it's new to
     line: str = ""  # the newest throw's result, on the card until line_until
     line_until: float = 0.0
     ended: float = 0.0
@@ -351,6 +357,12 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         if not paid:
             _say(settings, community.words(ALREADY, name=name, critter=critter.name))
         return "already"
+    keeper = JOURNAL.keepers.get(key) or {}
+    have = _has(keeper.get("v", ""), critter.num) and (not visit.glimmer or _has(keeper.get("g", ""), critter.num))
+    if have and not settings.get("catch_again", False):  # in their Field Journal already: said, not thrown
+        if not paid:  # a paid Jar is refunded with the reason (heard)
+            _say(settings, community.words(HAVE_IT, name=name, critter=critter.name, number=critter.number))
+        return "have it"
     gap = number(settings, "chat_cooldown", 30, 0, 3600)
     last = visit.last_throw.get(key)
     if not paid and last is not None and now - last < gap:
@@ -361,13 +373,13 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     words = {"name": name, "critter": critter.name, "jar": jar_name}
     if rng.random() * 100 < chance(critter, jar, visit.glimmer, settings):
         count = JOURNAL.record(key, name, critter, visit.glimmer, time.time())
-        first = not visit.caught_by
         visit.caught_by.append(name)
         visit.keys.add(key)
         visit.line, visit.line_until = f"{name} caught it!", now + RESULT_S
-        _say(settings, community.words(GLIMMER_CAUGHT if visit.glimmer else CAUGHT, count=count,
-                                       total=len(village()), **words))
-        if first and settings.get("journal_entry", True):
+        said = CAUGHT_AGAIN if have else GLIMMER_CAUGHT if visit.glimmer else CAUGHT
+        _say(settings, community.words(said, count=count, total=len(village()), **words))
+        if not have and not visit.entry_said and settings.get("journal_entry", True):  # new to their journal
+            visit.entry_said = True
             _say(settings, community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
         if settings.get("first_only", False):
             end(settings, now, "caught")
@@ -402,7 +414,9 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     thrown = result in ("caught", "missed", "fled")
     REWARDS[jar].settle(event.ref, thrown)
     if not thrown:
-        reason = "you caught it already" if result == "already" else "no critter is here right now"
+        reason = {"already": "you caught it already",
+                  "have it": f"{STATE.visit.critter.name if STATE.visit else 'it'} is already in your Field Journal"
+                  }.get(result, "no critter is here right now")
         _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason))
     return result
 
@@ -425,10 +439,13 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
     if not words or words[0].lower() != word:
         return ""
     sub = words[1].lower() if len(words) > 1 else ""
-    if sub == "journal":
+    if sub in ("journal", "dex"):  # the Critter Dex: what they've caught, by rarity
         keeper = JOURNAL.keepers.get(key) or {"v": "", "g": "", "month": 0}
-        _say(settings, community.words(JOURNAL_SAID, name=name, count=Journal.count(keeper), total=len(village()),
-                                       glimmers=Journal.count(keeper, glimmers=True), month=int(keeper.get("month", 0))))
+        by = {r: f"{sum(_has(keeper.get('v', ''), c.num) for c in village() if c.rarity == r)}/"
+                 f"{sum(c.rarity == r for c in village())}" for r in ("common", "uncommon", "rare", "guardian")}
+        _say(settings, community.words(DEX, name=name, count=Journal.count(keeper), total=len(village()),
+                                       glimmers=Journal.count(keeper, glimmers=True),
+                                       month=int(keeper.get("month", 0)), **by))
         return "journal"
     if sub == "top":
         JOURNAL.turn_month(time.time())
@@ -600,7 +617,7 @@ class CritterCatchSource(Source):
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "wait_min": 6, "wait_max": 12,
                 "first_only": False, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
                 "common_share": 55, "uncommon_share": 30, "rare_share": 12, "guardian_share": 3,
-                "guardians_per_month": 3, "chat_replies": True, "journal_entry": True, "say_misses": False,
+                "guardians_per_month": 3, "chat_replies": True, "journal_entry": True, "catch_again": False, "say_misses": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"chat_cooldown": (0, 3600, 5, "s"), "jar_cost": (1, 1_000_000, 100, ""),
