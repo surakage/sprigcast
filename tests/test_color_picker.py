@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtCore import QCoreApplication, QSettings
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QSlider
+from PySide6.QtWidgets import QApplication, QLabel, QSlider
 
 
 @pytest.fixture()
@@ -102,7 +102,8 @@ def test_settings_form_swatches_slider_looks_and_preview(app, monkeypatch):
     assert grab.shown[-1]["angle"] == 90 and grab.shown[-1]["volume"] == 0.5  # what the form doesn't show rides along
     slider = dlg.findChild(QSlider)
     slider.setValue(200)
-    assert dlg.values()["angle"] == 200 and dlg.fields["angle"].suffix() == "°"
+    assert dlg.values()["angle"] == 200 and dlg.fields["angle"].suffix() == ""  # (user 2026-12-03) unit beside it
+    assert any(label.text() == "°" for label in dlg.findChildren(QLabel))
     dlg.fields["angle"].setValue(30)
     assert slider.value() == 30
     dlg.look_buttons["Dusk"].click()
