@@ -8,6 +8,10 @@
 // then captures in Python instead (audio/native_mixer.py).
 //
 // The device name "sprigcast-test-tone" makes a 440 Hz tone with no sound card, on any system (checks).
+//
+// loopback 2: everything the PC plays except SprigCast's own sound (Windows' process loopback, 10 2004 and newer),
+// the desktop sound that leaves SprigCast out. Python read it packet by packet before, and on a 4 GB PC that reader
+// took 60-75% of a core whenever a pop-up opened while live (Mikedog151, 2026-12-04, report SC-2MHNVN).
 #include "base.h"
 #include "capture_drift.h"
 
@@ -103,6 +107,7 @@ struct sc_capture {
     int source = 0;
     std::wstring device;  // empty: the Windows default
     bool loopback = false;
+    bool others = false;  // loopback 2: every process's sound but this one's
     std::atomic<bool> stop{false};
     std::thread thread;
     std::mutex lock;  // guards the stats below
@@ -356,9 +361,185 @@ struct sc_capture {
         return going;
     }
 
+    // Windows hands a process-loopback client over asynchronously: this waits for it (up to 5 s). Windows keeps
+    // its own reference, so a late answer after giving up is harmless.
+    class Activated final : public IActivateAudioInterfaceCompletionHandler, public IAgileObject {
+    public:
+        Activated() : done(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
+        HANDLE done;
+        HRESULT result = E_FAIL;
+        ComPtr<IAudioClient> client;
+
+        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **out) override {
+            if (!out) return E_POINTER;
+            if (riid == __uuidof(IUnknown) || riid == __uuidof(IActivateAudioInterfaceCompletionHandler)) {
+                *out = static_cast<IActivateAudioInterfaceCompletionHandler *>(this);
+            } else if (riid == __uuidof(IAgileObject)) {
+                *out = static_cast<IAgileObject *>(this);
+            } else {
+                *out = nullptr;
+                return E_NOINTERFACE;
+            }
+            AddRef();
+            return S_OK;
+        }
+        ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+        ULONG STDMETHODCALLTYPE Release() override {
+            const ULONG left = --refs;
+            if (left == 0) delete this;
+            return left;
+        }
+        HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation *operation) override {
+            HRESULT activated = E_FAIL;
+            ComPtr<IUnknown> unknown;
+            const HRESULT hr = operation ? operation->GetActivateResult(&activated, unknown.GetAddressOf()) : E_POINTER;
+            if (FAILED(hr)) {
+                result = hr;
+            } else if (FAILED(activated)) {
+                result = activated;
+            } else {
+                result = unknown ? unknown.As(&client) : E_NOINTERFACE;
+            }
+            SetEvent(done);
+            return S_OK;
+        }
+
+    private:
+        ~Activated() {
+            if (done) CloseHandle(done);
+        }
+        std::atomic<ULONG> refs{1};
+    };
+
+    // AUDIOCLIENT_ACTIVATION_PARAMS for process loopback, as audioclientactivationparams.h lays it out (that header
+    // needs a newer Windows SDK than the rest of the engine).
+    struct LoopbackParams {
+        int type;     // AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK = 1
+        DWORD pid;    // the process tree
+        int mode;     // PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE = 1
+    };
+
+    ComPtr<IAudioClient> activate_others(std::string *error) {
+        using Activate = HRESULT(WINAPI *)(LPCWSTR, REFIID, PROPVARIANT *, IActivateAudioInterfaceCompletionHandler *,
+                                           IActivateAudioInterfaceAsyncOperation **);
+        static const Activate activate = [] {
+            HMODULE dll = LoadLibraryW(L"mmdevapi.dll");  // kept loaded: Windows' sound lives there anyway
+            return dll ? reinterpret_cast<Activate>(reinterpret_cast<void *>(GetProcAddress(dll, "ActivateAudioInterfaceAsync")))
+                       : nullptr;
+        }();
+        if (!activate) {
+            *error = "this Windows can't leave SprigCast out of the desktop sound";
+            return {};
+        }
+        LoopbackParams params{1, GetCurrentProcessId(), 1};
+        PROPVARIANT prop{};
+        prop.vt = VT_BLOB;
+        prop.blob.cbSize = sizeof(params);
+        prop.blob.pBlobData = reinterpret_cast<BYTE *>(&params);
+        auto *handler = new Activated();
+        ComPtr<IActivateAudioInterfaceAsyncOperation> operation;
+        HRESULT hr = activate(L"VAD\\Process_Loopback", __uuidof(IAudioClient), &prop, handler,
+                              operation.GetAddressOf());
+        ComPtr<IAudioClient> client;
+        if (FAILED(hr)) {
+            *error = "Windows refused the desktop sound without SprigCast (" + std::to_string(hr) + ")";
+        } else if (WaitForSingleObject(handler->done, 5000) != WAIT_OBJECT_0) {
+            *error = "Windows didn't hand over the desktop sound without SprigCast";
+        } else if (FAILED(handler->result)) {
+            *error = "Windows refused the desktop sound without SprigCast (" + std::to_string(handler->result) + ")";
+        } else {
+            client = handler->client;
+        }
+        handler->Release();
+        return client;
+    }
+
+    // One session of everything but SprigCast's own sound, until it fails or stop. False when it couldn't start.
+    bool others_session() {
+        static const std::wstring name = L"everything but SprigCast";
+        std::string error;
+        ComPtr<IAudioClient> client = activate_others(&error);
+        if (!client) {  // "failed": with nothing captured for a while, Python's reader takes over (native_mixer.py)
+            set_state(SC_CAPTURE_FAILED, error, name);
+            return false;
+        }
+        WAVEFORMATEX want{};
+        want.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+        want.nChannels = 2;
+        want.nSamplesPerSec = RATE;
+        want.wBitsPerSample = 32;
+        want.nBlockAlign = 8;
+        want.nAvgBytesPerSec = RATE * 8;
+        // A process-loopback client has no mix format to fall back to: Windows converts to this itself. 1 s of
+        // room, as Python's reader had, for a PC that stalls.
+        HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                        AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
+                                            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                                        10000000, 0, &want, nullptr);
+        if (FAILED(hr)) {
+            set_state(SC_CAPTURE_FAILED,
+                      "starting the desktop sound without SprigCast failed (" + std::to_string(hr) + ")", name);
+            return false;
+        }
+        HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        ComPtr<IAudioCaptureClient> reader;
+        if (!ready || FAILED(client->SetEventHandle(ready)) ||
+            FAILED(client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void **>(reader.GetAddressOf()))) ||
+            FAILED(client->Start())) {
+            if (ready) CloseHandle(ready);
+            set_state(SC_CAPTURE_LOST, "starting the desktop sound without SprigCast failed", name);
+            return false;
+        }
+        set_state(SC_CAPTURE_CAPTURING, "", name);
+        drift.reset();
+        converter.ratio = 1.0;
+        drift_name = narrow(name);
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            stats.channels = 2;
+            stats.rate = RATE;
+        }
+        std::vector<float> block;
+        bool going = true;
+        while (!stop && going) {
+            WaitForSingleObject(ready, 100);
+            UINT32 waiting = 0;
+            hr = reader->GetNextPacketSize(&waiting);
+            while (SUCCEEDED(hr) && waiting && !stop) {
+                BYTE *data = nullptr;
+                UINT32 frames = 0;
+                DWORD got = 0;
+                hr = reader->GetBuffer(&data, &frames, &got, nullptr, nullptr);
+                if (FAILED(hr)) break;
+                block.assign(static_cast<size_t>(frames) * 2, 0.0f);
+                if (!(got & AUDCLNT_BUFFERFLAGS_SILENT) && data)
+                    std::memcpy(block.data(), data, block.size() * sizeof(float));
+                if (got & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) {
+                    std::lock_guard<std::mutex> hold(lock);
+                    ++stats.gaps;
+                }
+                reader->ReleaseBuffer(frames);
+                push(block.data(), frames, 2, RATE);
+                hr = reader->GetNextPacketSize(&waiting);
+            }
+            if (FAILED(hr)) {
+                set_state(SC_CAPTURE_LOST, "the desktop sound without SprigCast stopped (" + std::to_string(hr) +
+                                               "), retrying", name);
+                going = false;
+            }
+        }
+        client->Stop();
+        CloseHandle(ready);
+        return going;
+    }
+
     void capture() {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        {
+        if (others) {
+            while (!stop) {
+                if (!others_session()) wait(RETRY);
+            }
+        } else {
             ComPtr<IMMDeviceEnumerator> devices;
             if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
                                         __uuidof(IMMDeviceEnumerator),
@@ -401,6 +582,7 @@ SC_API int sc_capture_open(sc_mixer *mixer, int source, const wchar_t *device, i
         c->source = source;
         c->device = device ? device : L"";
         c->loopback = loopback != 0;
+        c->others = loopback == 2;
         c->stats.state = SC_CAPTURE_STARTING;
         c->thread = std::thread([p = c.get()] { p->run(); });
         *out = c.release();

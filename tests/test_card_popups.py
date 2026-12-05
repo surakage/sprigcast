@@ -155,3 +155,27 @@ def test_a_scroll_bar_only_when_the_screen_is_too_small(app, monkeypatch):
     assert tall._scroll.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
     assert tall._scroll.verticalScrollBar().maximum() > 0
     tall.close()
+
+
+def test_a_pop_ups_body_is_measured_once_until_it_changes(app):
+    """SC-2MHNVN: every layout pass measured the whole body three ways; a 4 GB PC took 8-12 s to open a card."""
+    from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+    from sprigcast.app.card import FitScroll
+
+    scroll = FitScroll(40)
+    body = QWidget()
+    lay = QVBoxLayout(body)
+    lay.addWidget(QLabel("one"))
+    scroll.setWidget(body)
+    calls = []
+    real = scroll._measure
+    scroll._measure = lambda: calls.append(1) or real()
+    first = scroll._need()
+    scroll.sizeHint()
+    scroll.minimumSizeHint()
+    assert len(calls) == 1
+    for _ in range(5):
+        lay.addWidget(QLabel("more"))
+    app.processEvents()  # the body's LayoutRequest: measured again, and taller
+    assert scroll._need() > first and len(calls) == 2

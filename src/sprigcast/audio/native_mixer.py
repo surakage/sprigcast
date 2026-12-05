@@ -415,6 +415,13 @@ def _python_chain(source, sound) -> object | None:
     return None if sound.filters is not None else getattr(source, "audio_chain", None)
 
 
+def _capture_name(key: tuple) -> str:
+    """How the log names what the engine captures for a (device, loopback) key."""
+    if key[1] == 2:  # sprigcore.OTHERS
+        return "everything but SprigCast's own sound"
+    return key[0] or "the default device"
+
+
 class _Sound:
     """One sound as the engine knows it."""
 
@@ -784,7 +791,7 @@ class NativeMixer:
             why = "it has filters only Python has (" + ", ".join(_python_only(source)) + ")"
         elif sid in heard:
             why = "a plugin listens to it"
-        elif getattr(source, "leaves_out_sprigcast", False):
+        elif getattr(source, "leaves_out_sprigcast", False) and sys.platform != "win32":
             why = "it leaves out SprigCast's own sound"
         elif not getattr(source, "engine_reads_here", True):
             why = "the engine reads sound devices only on Windows"
@@ -796,7 +803,7 @@ class NativeMixer:
                 why = f"its device couldn't be read ({exc})"
         if key is not None and key == sound.refused:
             key, why = None, "the engine couldn't capture its device"
-        self._say_capture(sid, sound, f"the engine captures {key[0] or 'the default device'}" if key is not None
+        self._say_capture(sid, sound, f"the engine captures {_capture_name(key)}" if key is not None
                           else f"Python captures it: {why}")
         if key == sound.capture_key:
             return

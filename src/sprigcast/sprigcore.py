@@ -1642,6 +1642,9 @@ def _media_sigs() -> dict:
     }
 
 
+OTHERS = 2  # sc_capture_open's loopback: every sound on the PC but this process's own
+
+
 @functools.cache
 def _media_lib():
     """The library with the media player: sprigcore.dll on Windows. Elsewhere the player alone can be built for
@@ -2669,14 +2672,15 @@ class SoundMixer:
             lv = self._level
             return lv.peak_db, lv.rms_db, lv.level, int(lv.underruns)
 
-    def capture(self, source: int, device: str = "", loopback: bool = False) -> SoundCapture:
-        """Read a microphone or desktop sound (by name; "" = the Windows default) straight into this sound."""
+    def capture(self, source: int, device: str = "", loopback: bool | int = False) -> SoundCapture:
+        """Read a microphone or desktop sound (by name; "" = the Windows default) straight into this sound.
+        loopback 2 (OTHERS): everything the PC plays but SprigCast's own sound (device ignored)."""
         with self._lock:
             handle = self._handle
             if not handle:
                 raise NativeError(-1, "the mixer is closed")
             out = ctypes.c_void_p()
-            _check(self._lib.sc_capture_open(handle, int(source), device or "", int(bool(loopback)),
+            _check(self._lib.sc_capture_open(handle, int(source), device or "", int(loopback) if loopback == OTHERS else int(bool(loopback)),
                                              ctypes.byref(out)))
             made = SoundCapture(self._lib, out, self)
             self.__dict__.setdefault("_captures", []).append(made)
