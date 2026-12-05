@@ -42,6 +42,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.later`](#endlater), [`end.stop`](#endstop)
   - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
+  - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
   - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
   - **[Emote wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
@@ -1718,6 +1719,52 @@ Start the countdown, or pause it if it's going.
 
 ```json
 {"id": "1", "do": "countdown.toggle"}
+```
+
+### Critter Catch
+
+#### `crittercatch.end`
+
+The critter on screen wanders off.
+
+```json
+{"id": "1", "do": "crittercatch.end"}
+```
+
+#### `crittercatch.get`
+
+The critter on screen, when the next one comes and this month's top Keepers. *(looks only)*
+
+```json
+{"id": "1", "do": "crittercatch.get"}
+```
+
+#### `crittercatch.pause`
+
+No more visits until resumed.
+
+```json
+{"id": "1", "do": "crittercatch.pause"}
+```
+
+#### `crittercatch.resume`
+
+Visits start again.
+
+```json
+{"id": "1", "do": "crittercatch.resume"}
+```
+
+#### `crittercatch.spawn`
+
+Send a critter now (a random one, or the one named).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `critter` | yes | any | string |
+
+```json
+{"id": "1", "do": "crittercatch.spawn", "critter": "Name"}
 ```
 
 ### Death count

@@ -1722,6 +1722,58 @@
       "plugin": "Countdown"
     },
     {
+      "name": "crittercatch.end",
+      "group": "crittercatch",
+      "about": "The critter on screen wanders off.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.get",
+      "group": "crittercatch",
+      "about": "The critter on screen, when the next one comes and this month's top Keepers.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.pause",
+      "group": "crittercatch",
+      "about": "No more visits until resumed.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.resume",
+      "group": "crittercatch",
+      "about": "Visits start again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.spawn",
+      "group": "crittercatch",
+      "about": "Send a critter now (a random one, or the one named).",
+      "fields": [
+        {
+          "name": "critter",
+          "required": true,
+          "about": "string",
+          "type": "any"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
       "name": "deaths.add",
       "group": "death",
       "about": "One more death (or amount more). The gravestone pops up with the new count.",
