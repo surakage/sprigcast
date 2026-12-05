@@ -1,0 +1,107 @@
+"""Goal tracker (store/goal_tracker.py): up to three goals, counted from chat events, in one small card."""
+
+import sys
+import types
+
+import pytest
+
+from sprigcast import plugin_hooks, plugin_store
+from sprigcast.chat import ChatMessage
+from sprigcast.core import painted
+from sprigcast.core.source import create_source
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+@pytest.fixture
+def gt(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    plugin = next(p for p in plugin_store.catalog() if p.id == "goal_tracker")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    yield sys.modules["sprigcast_plugin_goal_tracker"]
+    plugin_store.remove(tmp_path / "plugins", "goal_tracker")
+
+
+class Host:
+    def __init__(self):
+        self.saved = []
+
+    def commit_settings(self, sources):
+        self.saved.append([dict(s.settings) for s in sources])
+
+
+def api_with(source):
+    return types.SimpleNamespace(col=types.SimpleNamespace(sources=[source]), host=Host())
+
+
+class Config:
+    def __init__(self, settings, kind="goal_tracker"):
+        self.kind, self.settings, self.id, self.name = kind, settings, "g1", "Goals"
+
+
+def test_goals_off_one_leaves_its_line_out(gt):
+    rows = gt.goals({"goal_1": "follows", "goal_1_target": 50, "goal_1_count": 12, "goal_2": "", "goal_3": "own",
+                     "goal_3_name": "Push-ups", "goal_3_count": 30, "goal_3_target": 20})
+    assert [r["n"] for r in rows] == [1, 3]
+    assert rows[0]["name"] == "Follows" and rows[0]["share"] == pytest.approx(0.24)
+    assert rows[1]["name"] == "Push-ups" and rows[1]["done"] and rows[1]["share"] == 1.0
+    assert gt.line_text(rows[0]) == "12 / 50"
+
+
+def test_events_count_for_the_right_goals(gt):
+    settings = {"goal_1": "follows", "goal_1_from": "all", "goal_2": "subs", "goal_2_from": "twitch",
+                "goal_3": "bits", "goal_3_from": "all"}
+    after = gt.heard(settings, "Follow", "kick", 1)
+    assert after["goal_1_count"] == 1 and "goal_2_count" not in after
+    assert gt.heard(settings, "Gift Subs", "youtube", 5) is None  # goal 2 is Twitch's subs only
+    after = gt.heard(after, "Gift Subs", "twitch", 5)
+    assert after["goal_2_count"] == 5  # five gifted subs count five
+    assert gt.heard(after, "Cheer", "twitch", 100)["goal_3_count"] == 100
+    assert gt.heard(after, "Raid", "twitch", 1) is None
+    assert gt.heard(after, "Sub", "twitch", 0) is None  # a "gifting 5" summary: the five lines after it count
+
+
+def test_a_chat_event_saves_the_new_count(gt):
+    source = Config({"goal_1": "subs", "goal_1_from": "all", "goal_1_count": 3, "goal_1_target": 10})
+    api = api_with(source)
+    plugin_hooks.event_heard(api, ChatMessage(platform="kick", user="", text="x gifted 2 subs", notice=True,
+                                              kind="Gift Subs", count=2))
+    assert source.settings["goal_1_count"] == 5 and api.host.saved
+    plugin_hooks.event_heard(api, ChatMessage(platform="kick", user="a", text="hi"))  # plain chat: nothing
+    assert len(api.host.saved) == 1
+
+
+def test_chats_are_read_only_for_goals_chats_tell(gt):
+    own = types.SimpleNamespace(sources=[Config({"goal_1": "own", "goal_2": "", "goal_3": ""})])
+    follows = types.SimpleNamespace(sources=[Config({"goal_1": "follows"})])
+    assert not plugin_hooks.chat_wanted(own)
+    assert plugin_hooks.chat_wanted(follows)
+    assert not plugin_hooks.chat_wanted(types.SimpleNamespace(sources=[]))
+
+
+def test_apps_and_hotkeys_change_a_goal(gt):
+    source = Config({"goal_1": "own", "goal_1_count": 0, "goal_1_target": 10, "goal_2": "", "goal_3": ""})
+    api = api_with(source)
+    assert gt._add(api, {"goal": 1, "amount": 4})["goals"][0]["count"] == 4
+    assert gt._set(api, {"goal": 1, "count": "7", "target": 8})["goals"][0] == {
+        "goal": 1, "name": "My own", "tracks": "own", "from": "all", "count": 7, "target": 8, "done": False}
+    gt._run_hotkey(api, "goal:1:add")
+    assert source.settings["goal_1_count"] == 8
+    gt._add(api, {"goal": 1, "amount": -20})
+    assert source.settings["goal_1_count"] == 0  # never below 0
+    with pytest.raises(Exception):
+        gt._add(api, {"goal": 4})
+
+
+def test_the_card_grows_with_its_goals_and_stays_small(gt):
+    one = create_source("goal_tracker", "g1", {"goal_1": "follows", "goal_2": "", "goal_3": ""})
+    three = create_source("goal_tracker", "g3", {"goal_1": "follows", "goal_2": "subs", "goal_3": "bits"})
+    f1, f3 = one.video_frame(), three.video_frame()
+    assert f1 is not None and f3 is not None
+    assert f1.shape[1] == f3.shape[1] == gt.W
+    assert f1.shape[0] == gt.card_height(1) < f3.shape[0] == gt.card_height(3) <= 280  # three goals: about one clock card and a bit
+    assert f3[:, :, 3].any()
+    assert three.video_frame() is None  # nothing changed: nothing drawn

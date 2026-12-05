@@ -92,7 +92,7 @@ def message_from_event(event: str, data: dict) -> ChatMessage | None:
         text = f"{_name(data.get('subscriber'))} subscribed" + (f" for {months} months" if months else " again")
     elif event == "channel.followed":
         follower = data.get("follower") or {}
-        return ChatMessage(platform="kick", user="", text=f"{_name(follower)} followed", notice=True, kind="Follow",
+        return ChatMessage(platform="kick", user="", text=f"{_name(follower)} followed", notice=True, kind="Follow", count=1,
                            user_id=str(follower.get("user_id", "")) if isinstance(follower, dict) else "")
     elif event == "channel.subscription.gifts":
         gifted = data.get("giftees") or []
@@ -100,8 +100,9 @@ def message_from_event(event: str, data: dict) -> ChatMessage | None:
         text = f"{who} gifted {len(gifted)} sub{'s' if len(gifted) != 1 else ''}"
     else:
         return None
-    kind = "Gift Subs" if event == "channel.subscription.gifts" else "Sub"
-    return ChatMessage(platform="kick", user="", text=text, notice=True, kind=kind)
+    gifts = event == "channel.subscription.gifts"
+    return ChatMessage(platform="kick", user="", text=text, notice=True, kind="Gift Subs" if gifts else "Sub",
+                       count=len(data.get("giftees") or []) if gifts else 1)
 
 
 class KickChat(QObject):
