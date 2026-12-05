@@ -39,7 +39,6 @@ namespace sc::gl {
     X(glTexParameteri, PFNGLTEXPARAMETERIPROC)                               \
     X(glTexParameteriv, PFNGLTEXPARAMETERIVPROC)                             \
     X(glTexParameterfv, PFNGLTEXPARAMETERFVPROC)                             \
-    X(glCopyImageSubData, PFNGLCOPYIMAGESUBDATAPROC)                         \
     X(glGenFramebuffers, PFNGLGENFRAMEBUFFERSPROC)                           \
     X(glDeleteFramebuffers, PFNGLDELETEFRAMEBUFFERSPROC)                     \
     X(glBindFramebuffer, PFNGLBINDFRAMEBUFFERPROC)                           \
