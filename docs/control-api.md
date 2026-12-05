@@ -210,6 +210,7 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 | `path` | `path.changed` (path), `paths.changed` (paths) |
 | `custom` | `custom` (data), sent by another app with `app.broadcast` |
 | `plugin` | `plugins.changed` (plugins, added, removed: plugin ids) when a plugin is added or removed, and events sent by added plugins (`<plugin>.<what>`, see below) |
+| `alert` | Your Twitch channel's events, while a plugin that reacts to them is added and Twitch is connected: `alert.follow`, `alert.sub`, `alert.resub`, `alert.gift`, `alert.cheer`, `alert.raid`, `alert.redeem`, `alert.online`, `alert.offline` (kind, platform, user, userId, amount: bits, raid viewers, subs given, months or points, text, reward, rewardId, tier: 1, 2, 3 or prime, test, id). `events.test` {kind} sends a made-up one to try your alerts. Follows, subs and bits need Twitch connected again once after updating |
 | `meters` | `meters` (levels per sound: peakDb, rmsDb), about 15 a second, only when asked for by name |
 
 Every app also gets `app.closing` just before SprigCast closes (or turns its API off), whatever groups it asked

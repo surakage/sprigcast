@@ -44,9 +44,11 @@ REWARDS_SCOPE = "channel:manage:redemptions"  # viewers suggest raids with a cha
 # The Chat panel's mod bar: slow, followers-only, subscribers-only and emote-only modes, and Shield Mode.
 SETTINGS_SCOPE = "moderator:manage:chat_settings"
 SHIELD_SCOPE = "moderator:manage:shield_mode"
+# Stream events for plugins (alerts, the Emote wall's showers): follows, subs and gifts, and cheers.
+EVENT_SCOPES = ("moderator:read:followers", "channel:read:subscriptions", "bits:read")
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
           + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
-          + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE}")
+          + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} " + " ".join(EVENT_SCOPES))
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
