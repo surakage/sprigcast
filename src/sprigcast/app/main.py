@@ -617,8 +617,8 @@ def run() -> None:
 
             if safe_mode.unattended():  # nobody answered the safe mode question: no card waiting over the window
                 logging.info("report: crash card not shown: nobody answered the safe mode question (it's in the "
-                             "log; Help → Report a problem sends it)")
-                window.statusBar().showMessage(tr("SprigCast closed unexpectedly last time. Help → Report a problem "
+                             "log; Help → Send Feedback sends it)")
+                window.statusBar().showMessage(tr("SprigCast closed unexpectedly last time. Help → Send Feedback "
                                                "sends a report."), 60_000)
             elif share_reports.covers("crash"):  # Share logs automatically: send it, no card (user 2026-11-27)
                 logging.info("report: crash report sent automatically (Share logs automatically is on)")

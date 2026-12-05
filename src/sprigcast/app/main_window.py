@@ -3826,7 +3826,7 @@ class MainWindow(QMainWindow):
         entry(help_menu, "hotkey", tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
         entry(help_menu, "chat", tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
         help_menu.heading(tt("Problems"))
-        entry(help_menu, "flag", tt("Report a problem…")).triggered.connect(lambda: self.report_problem())
+        entry(help_menu, "flag", tt("Send Feedback…")).triggered.connect(lambda: self.report_problem())
         entry(help_menu, "out", tt("Export report")).triggered.connect(lambda: self.export_report())
         entry(help_menu, "folder", tt("Open logs folder")).triggered.connect(lambda: self._open_logs())
         help_menu.addSeparator()
@@ -3966,10 +3966,11 @@ class MainWindow(QMainWindow):
             open_folder(target.parent)
 
     def report_problem(self):
-        """Help → Report a problem: what happened, then send it with the log (app/problem_report.py)."""
-        from sprigcast.app import problem_report
+        """Help → Send feedback: "Help SprigCast Grow" (app/feedback_card.py): a bug, an idea or a question, with
+        pictures, a screenshot or a short clip, sent with the log (app/problem_report.py)."""
+        from sprigcast.app import feedback_card
 
-        return problem_report.ask(self)
+        return feedback_card.ask(self)
 
     def _ask_repot(self) -> None:
         """File → Repot as MP4: pick recordings (MKV, FLV, MOV, TS) and copy each into an MP4 beside it."""

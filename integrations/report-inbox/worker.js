@@ -21,7 +21,7 @@
 // Optional: a Discord webhook (secret DISCORD_WEBHOOK) gets one line per new report.
 
 export const MAX_BYTES = 8 * 1024 * 1024;
-const KINDS = ["crash", "problem", "stream", "import"];
+const KINDS = ["crash", "problem", "stream", "import", "bug", "idea", "question"];  // the last three: Send Feedback (V1)
 const LIST_DAYS = 31; // reports live 30 days
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // no 0/O or 1/I: easy to read out loud
 
