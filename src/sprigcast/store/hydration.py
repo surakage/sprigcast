@@ -133,7 +133,7 @@ class HydrationSource(Source):
     label = "Hydration"
     defaults = {"every": 45, "show_for": 10, "text": "Time for a sip", "count_sips": True,
                 "label": "Hydration check", "text_color": "#f2f7f3", "card_color": "#151c19e0",
-                "accent_color": "#5cc8f0", "font": "", "text_scale": 100, "corners": "leaf", "show_badge": True,
+                "accent_color": "#5cc8f0", "font": "", "text_scale": 100, "corners": "leaf",
                 "custom_look": ""}
     sleeps = True  # off screen it does nothing
     keeps_picture = True

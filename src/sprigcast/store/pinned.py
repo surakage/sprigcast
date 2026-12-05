@@ -75,7 +75,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 class PinnedSource(Source):
     label = "Pinned message"
     defaults = {"unpin_after": 0, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f",
-                "font": "", "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "font": "", "text_scale": 100, "corners": "leaf", "custom_look": ""}
     sleeps = True
     keeps_picture = True
     sharp = True

@@ -330,7 +330,7 @@ class BreakGuardSource(Source):
                 "start_bloom": "", "tiktok_after_starting": False, "tiktok_breaks": False, "tiktok_off_at_ending": True,
                 "text": "Back in", "label": "Be right back",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
-                "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
+                "text_scale": 100, "corners": "leaf", "custom_look": ""}
     choices = {"ad_seconds": AD_LENGTHS}
     ranges = {"no_ad_wait": (0, 600, 5, " s"), "raid_pick_cost": (1, 100000, 50, " points")}
     sleeps = True
