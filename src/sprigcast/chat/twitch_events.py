@@ -1,0 +1,230 @@
+"""Your Twitch channel's events (follows, subs, gifts, cheers, raids, channel point redemptions, live/offline),
+live, over Twitch EventSub's WebSocket, into the shared stream events (sprigcast.events.EVENTS).
+
+One connection, opened only while something wants events and Twitch is connected; it runs on Qt's event loop (no
+thread of its own) and Twitch only says something when something happens, plus a keepalive about every 30 s. The
+subscriptions are asked for once per connection on a short helper thread, as your own account (Connect Twitch).
+Kinds whose permission your sign-in predates are left out and the status says to connect Twitch again once.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+
+from sprigcast.events import EVENTS, from_twitch
+
+log = logging.getLogger(__name__)
+
+URL = "wss://eventsub.wss.twitch.tv/ws?keepalive_timeout_seconds=30"
+BACKOFF = (2, 4, 8, 15, 30, 60)
+READ_FOLLOWERS = "moderator:read:followers"
+READ_SUBS = "channel:read:subscriptions"
+READ_BITS = "bits:read"
+REDEMPTIONS = ("channel:read:redemptions", "channel:manage:redemptions")  # either one reads redemptions
+
+# (type, version, condition key -> "uid", the permission it needs: None, a scope, or a tuple of any-of scopes)
+WANTED = (
+    ("channel.follow", "2", ("broadcaster_user_id", "moderator_user_id"), READ_FOLLOWERS),
+    ("channel.subscribe", "1", ("broadcaster_user_id",), READ_SUBS),
+    ("channel.subscription.message", "1", ("broadcaster_user_id",), READ_SUBS),
+    ("channel.subscription.gift", "1", ("broadcaster_user_id",), READ_SUBS),
+    ("channel.cheer", "1", ("broadcaster_user_id",), READ_BITS),
+    ("channel.raid", "1", ("to_broadcaster_user_id",), None),
+    ("channel.channel_points_custom_reward_redemption.add", "1", ("broadcaster_user_id",), REDEMPTIONS),
+    ("stream.online", "1", ("broadcaster_user_id",), None),
+    ("stream.offline", "1", ("broadcaster_user_id",), None),
+)
+
+
+def allowed(need, scopes: set[str]) -> bool:
+    if need is None:
+        return True
+    return any(s in scopes for s in ((need,) if isinstance(need, str) else need))
+
+
+def subscriptions(user_id: str, scopes: set[str]) -> tuple[list[dict], list[str]]:
+    """(the subscription bodies to ask for, the kinds left out because the sign-in lacks their permission)."""
+    bodies, missing = [], []
+    for kind, version, keys, need in WANTED:
+        if not allowed(need, scopes):
+            missing.append(kind)
+            continue
+        bodies.append({"type": kind, "version": version, "condition": {k: user_id for k in keys}})
+    return bodies, missing
+
+
+def missing_words(missing: list[str]) -> str:
+    words = []
+    for kind, word in (("channel.follow", "follows"), ("channel.subscribe", "subs"), ("channel.cheer", "bits"),
+                       ("channel.channel_points_custom_reward_redemption.add", "redemptions")):
+        if kind in missing:
+            words.append(word)
+    return ", ".join(words[:-1]) + (" and " if len(words) > 1 else "") + words[-1] if words else "everything"
+
+
+def _subscribe(session_id: str, done) -> None:
+    """On a helper thread: ask Twitch for every event your sign-in allows, on this session. done(missing, error)."""
+    from sprigcast.output import twitch_auth
+
+    try:
+        tokens = twitch_auth._load() or {}
+        scopes = set(tokens.get("scope") or [])
+        bodies, missing = subscriptions(str(tokens.get("user_id") or ""), scopes)
+        failed = []
+        for body in bodies:
+            sent = {**body, "transport": {"method": "websocket", "session_id": session_id}}
+            try:
+                twitch_auth.helix_send("POST", lambda uid: "/eventsub/subscriptions", sent)
+            except twitch_auth.TwitchAuthError as exc:
+                log.info("twitch events: %s not followed (%s)", body["type"], exc)
+                failed.append(body["type"])
+        done(missing, "" if len(failed) < len(bodies) or not bodies else "Twitch turned the events down")
+    except Exception as exc:  # noqa: BLE001 (signed out meanwhile, no network...)
+        log.info("twitch events: subscribing failed (%s)", exc)
+        done([], str(exc) or "couldn't ask Twitch")
+
+
+class TwitchEvents(QObject):
+    """`start()` / `stop()`. Pushes each event to EVENTS on the UI thread."""
+
+    status = Signal(str)  # "connecting", "live", "live (connect Twitch again for ...)", "offline: why"
+    _subscribed = Signal(list, str)  # from the helper thread
+
+    def __init__(self, parent: QObject | None = None):
+        super().__init__(parent)
+        self.socket = None
+        self.state = "off"
+        self.missing: list[str] = []
+        self._wanted = False
+        self._tries = 0
+        self._url = URL
+        self._retry = QTimer(self)
+        self._retry.setSingleShot(True)
+        self._retry.timeout.connect(self._open)
+        self._quiet = QTimer(self)  # no keepalive for a while: the link is dead
+        self._quiet.setSingleShot(True)
+        self._quiet.setInterval(45 * 1000)
+        self._quiet.timeout.connect(lambda: self._dropped("no word from Twitch"))
+        self._subscribed.connect(self._on_subscribed)
+        self._old = None  # the socket being replaced on a session_reconnect
+
+    def start(self) -> None:
+        if self._wanted:
+            return
+        self._wanted, self._tries, self._url = True, 0, URL
+        self._open()
+
+    def stop(self) -> None:
+        self._wanted = False
+        self._retry.stop()
+        self._quiet.stop()
+        for socket in (self.socket, self._old):
+            self._close(socket)
+        self.socket = self._old = None
+        self._say("off")
+
+    def _say(self, state: str) -> None:
+        if state != self.state:
+            self.state = state
+            self.status.emit(state)
+
+    @staticmethod
+    def _close(socket) -> None:
+        if socket is None:
+            return
+        try:
+            socket.disconnected.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        socket.close()
+        socket.deleteLater()
+
+    def _open(self) -> None:
+        from PySide6.QtWebSockets import QWebSocket
+
+        if not self._wanted:
+            return
+        self._say("connecting")
+        socket = QWebSocket()
+        socket.disconnected.connect(lambda s=socket: self._dropped("disconnected") if s is self.socket else None)
+        socket.textMessageReceived.connect(lambda text, s=socket: self._on_text(s, text))
+        self.socket = socket
+        socket.open(QUrl(self._url))
+        self._quiet.start()
+
+    def _dropped(self, why: str) -> None:
+        self._close(self._old)
+        self._old = None
+        socket, self.socket = self.socket, None
+        if socket is not None:
+            try:
+                socket.disconnected.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            socket.abort()
+            socket.deleteLater()
+        self._quiet.stop()
+        self._url = URL
+        if not self._wanted:
+            return
+        wait = BACKOFF[min(self._tries, len(BACKOFF) - 1)]
+        self._tries += 1
+        log.info("twitch events (%s); retrying in %d s", why, wait)
+        self._say(f"offline: {why}")
+        self._retry.start(wait * 1000)
+
+    def _on_text(self, socket, text: str) -> None:
+        try:
+            message = json.loads(text)
+        except ValueError:
+            return
+        self.handle(message, socket)
+
+    def handle(self, message: dict, socket=None) -> None:
+        meta = message.get("metadata") or {}
+        payload = message.get("payload") or {}
+        kind = meta.get("message_type")
+        if socket is not None and socket is not self.socket:
+            if socket is self._old and kind == "notification":
+                pass  # the old link may still hand over a last event before it closes
+            else:
+                return
+        self._quiet.start()
+        if kind == "session_welcome":
+            session = payload.get("session") or {}
+            if self._old is not None:  # a reconnect: Twitch moved the subscriptions over itself
+                self._close(self._old)
+                self._old = None
+                self._say("live" if not self.missing else self.state)
+                return
+            self._tries = 0
+            threading.Thread(target=_subscribe, args=(str(session.get("id") or ""), self._subscribed.emit),
+                             name="twitch-events", daemon=True).start()
+        elif kind == "session_reconnect":  # Twitch is moving us: open the new link, keep the old until it welcomes
+            url = str((payload.get("session") or {}).get("reconnect_url") or "")
+            if url.startswith("wss://"):
+                self._old, self.socket, self._url = self.socket, None, url
+                self._open()
+                self._url = URL
+        elif kind == "notification":
+            sub = payload.get("subscription") or {}
+            event = from_twitch(str(sub.get("type") or ""), payload.get("event") or {}, str(meta.get("message_id") or ""))
+            if event is not None:
+                EVENTS.push(event)
+        elif kind == "revocation":
+            log.info("twitch events: Twitch stopped %s (%s)", (payload.get("subscription") or {}).get("type"),
+                     (payload.get("subscription") or {}).get("status"))
+
+    def _on_subscribed(self, missing: list, error: str) -> None:
+        self.missing = list(missing)
+        if error:
+            self._say(f"offline: {error}")
+            return
+        if missing:
+            self._say(f"live (connect Twitch again once for {missing_words(missing)})")
+        else:
+            self._say("live")
