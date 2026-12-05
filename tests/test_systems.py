@@ -208,6 +208,50 @@ def test_the_app_made_again_is_named_again(monkeypatch):
     assert "linux_desktop.name_app()" in after
 
 
+def test_mac_and_linux_run_the_engines_parts_that_need_no_direct3d(monkeypatch, tmp_path):
+    """User 2026-12-05: "transfer ... whatever needs to move over" to the new engine. Off Windows the engine's player,
+    mixer, sound filters and writers run (libsprigcore.dylib / .so); Python still draws."""
+    from sprigcast import sprigcore
+
+    for name in ("SPRIGCAST_ENGINE", "SPRIGCAST_NO_NATIVE_PARTS", "SPRIGCAST_MEDIA_LIB"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(sprigcore, "_python_only", False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert sprigcore.native_parts() and sprigcore.engine_choice() == "python"  # parts yes, drawing still Python
+    assert sprigcore.parts_path().name == "libsprigcore.dylib" and sprigcore.parts_path().parent.name == "engine"
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert sprigcore.parts_path().name == "libsprigcore.so"
+    monkeypatch.setenv("SPRIGCAST_MEDIA_LIB", str(tmp_path / "mine.so"))
+    assert sprigcore.parts_path() == tmp_path / "mine.so"
+    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_PARTS", "1")  # the off switch
+    assert not sprigcore.native_parts()
+    monkeypatch.delenv("SPRIGCAST_NO_NATIVE_PARTS")
+    monkeypatch.setenv("SPRIGCAST_ENGINE", "python")
+    assert not sprigcore.native_parts()
+    monkeypatch.delenv("SPRIGCAST_ENGINE")
+    monkeypatch.setattr(sprigcore, "_python_only", True)  # safe mode
+    assert not sprigcore.native_parts()
+
+
+def test_the_macs_ffmpeg_libraries_are_found_where_its_wheel_keeps_them(tmp_path):
+    """PyAV's Mac wheels keep FFmpeg in av/.dylibs: without looking there the Mac's engine parts never started."""
+    import types
+
+    from sprigcast import sprigcore
+
+    package = tmp_path / "av"
+    (package / ".dylibs").mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (package / ".dylibs" / "libavcodec.61.19.100.dylib").write_bytes(b"")
+    fake = types.ModuleType("av")
+    fake.__file__ = str(package / "__init__.py")
+    sprigcore._ffmpeg_file.cache_clear()
+    try:
+        assert sprigcore._ffmpeg_file(fake, "avcodec").endswith("libavcodec.61.19.100.dylib")
+    finally:
+        sprigcore._ffmpeg_file.cache_clear()
+
+
 def test_a_preview_on_a_retina_screen_is_copied_at_most_720p_worth():
     """2018 MacBook Pro, V1 build 7 (2026-12-05): the 1080p canvas copied whole 30 times a second for a Retina
     preview, graphics card at 100% with nothing live."""
