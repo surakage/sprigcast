@@ -880,9 +880,14 @@ class MainWindow(QMainWindow):
         menu.addMenu(apps)
         self._fill_app_sound_menu(apps)  # the names + Add uses (user, 2026-11-20)
         menu.addAction(line_icon("note"), tt("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
-        menu.addAction(line_icon("mic"), tt("Audio Input…")).triggered.connect(lambda: self._add_audio("audio_input"))
-        menu.addAction(line_icon("speaker"), tt("Audio Output…")).triggered.connect(
-            lambda: self._add_audio("audio_output"))
+        # (user 2026-12-05) Audio Input / Audio Output open a list of devices, like Application Audio: one click
+        # adds it, no picker window
+        for kind, words, icon in (("audio_input", "Audio Input", "mic"), ("audio_output", "Audio Output", "speaker")):
+            devices = V1Menu(tt(words), menu)
+            devices.setIcon(line_icon(icon))
+            devices.setToolTipsVisible(True)
+            devices.aboutToShow.connect(lambda m=devices, k=kind: self._fill_device_menu(m, k))
+            menu.addMenu(devices)
 
     def _sound_strip_menu(self, source_id: str | None, at) -> None:
         """Right-click a sound strip (or the + beside Sound)."""
@@ -2829,6 +2834,8 @@ class MainWindow(QMainWindow):
         self.live_side.sound.on_settings = lambda: self._open_settings("Audio/Sounds")
         self.live_side.sound.on_rename = self._rename_sound
         self.live_side.sound.on_apps = self._change_sound_source
+        self.live_side.sound.devices = self._sound_devices
+        self.live_side.sound.on_device = self._set_sound_device
         self.live_side.on_health = lambda: self._open_health()
         self._show_last_stream()
         self.live_side.on_screenshot = lambda: self._screenshot(background=True)
@@ -5367,6 +5374,8 @@ class MainWindow(QMainWindow):
             can_monitor=config.kind != "audio_output",  # desktop audio already plays on your speakers
             tracks=planned_tracks(config),  # Just me shows where it goes once it is back
             apps=self._sound_source_text(config),
+            device=(str(config.settings.get("device", "default") or "default")
+                    if config.kind in ("audio_input", "audio_output") else None),
             desktop=config.kind == "browser" and self.source_statuses.get(config.id) == DESKTOP_SOUND,
         )
 
@@ -5517,8 +5526,11 @@ class MainWindow(QMainWindow):
             self._changed()
             self._refresh_audio()
 
-    def _pick_audio_device(self, kind: str, current: str = "default", title: str = "",
-                           primary: str = "OK") -> str | None:
+    def _audio_device_choices(self, kind: str, current: str = "default",
+                              quiet: bool = False) -> tuple[list[str], list[str]] | None:
+        """Every mic (or every output) this computer has, Default first: (names, labels). Never pre-picked by
+        a name (a Wave Link channel is listed like any other). quiet: no message when there's nothing to list
+        (a drop-down filling itself); Default and the sound's own device still show."""
         if systems.is_mac():  # the listing a sound's controls asked for on showing: a fresh one held the window
             # 710 ms at Change (Mac build 29, row 137)
             devices = list_audio_devices(loopback=(kind == "audio_output"), rescan=False, max_age=MAC_PICKER_AGE_S)
@@ -5531,27 +5543,79 @@ class MainWindow(QMainWindow):
             rescan_in_background()
         else:
             devices = list_audio_devices(loopback=(kind == "audio_output"))
-        if not devices and systems.is_linux():
+        if not devices and not quiet and systems.is_linux():
             from sprigcast.sources import pulse
 
             if not pulse.available():  # Default still works once they're in; nothing to pick without them
                 msgbox.information(self, tr("SprigCast"), tr("Sound needs PipeWire's tools (the pipewire-bin "
                                                              "package) or pulseaudio-utils."))
                 return None
-        elif not devices and not (systems.is_mac() and kind == "audio_output"):  # a Mac's default needs no list
+        elif not devices and not quiet and not systems.is_linux() and not (systems.is_mac() and kind == "audio_output"):
             msgbox.information(self, tr("SprigCast"), tr("Audio capture is only available on Windows."))
             return None
         names = ["default"] + [d.name for d in devices]
-        log.info("sound picker (%s): %d listed: %s", "outputs" if kind == "audio_output" else "inputs", len(devices),
+        log.info("sound list (%s): %d listed: %s", "outputs" if kind == "audio_output" else "inputs", len(devices),
                  "; ".join(names[1:]))
         if current not in names:  # not plugged in right now: still listed, and picked
             names.append(current)
         labels = [systems.default_device_label(kind)] + [sound_label(n) for n in names[1:]]
+        return names, labels
+
+    def _pick_audio_device(self, kind: str, current: str = "default", title: str = "",
+                           primary: str = "OK") -> str | None:
+        choices = self._audio_device_choices(kind, current)
+        if choices is None:
+            return None
+        names, labels = choices
         start = names.index(current) if current in names else 0
         from sprigcast.app.sound_pickers import ask_device
 
         at = ask_device(self, kind, labels, start, primary)  # (V1 mockup 44: Audio Input / Audio Output)
         return None if at is None else names[at]
+
+    def _sound_devices(self, source_id: str) -> tuple[list[str], list[str]] | None:
+        """A sound's Source drop-down (user 2026-12-05 "a drop down would be better… save space and time"):
+        every device of its kind, its own included."""
+        config = self.collection.source(source_id)
+        if config is None or config.kind not in ("audio_input", "audio_output"):
+            return None
+        current = str(config.settings.get("device", "default") or "default")
+        return self._audio_device_choices(config.kind, current, quiet=True)
+
+    def _set_sound_device(self, source_id: str, device: str) -> None:
+        """A device picked in a sound's Source drop-down. It keeps its volume, filters and where it plays; a
+        name SprigCast made follows the device, a name you chose stays."""
+        config = self.collection.source(source_id)
+        if config is None or config.kind not in ("audio_input", "audio_output"):
+            return
+        old = str(config.settings.get("device", "default") or "default")
+        if device == old:
+            return
+        if sound_name_is_ours(config.name, config.kind, old):
+            config.name = sound_name(config.kind, device)
+        config.settings = {**config.settings, "device": device}
+        self._changed()
+        self._refresh_audio()
+        self._refresh_scenes()
+        pop = getattr(self, "_sound_pop", None)
+        if pop is not None and pop.sound.id == source_id:  # Build's pop-up: its name may follow the device
+            pop.show_sound(self._sound_item(config))
+
+    def _fill_device_menu(self, menu: QMenu, kind: str) -> None:
+        """+ → Audio Input / Audio Output (user 2026-12-05): every device right in the menu, so one click adds
+        it, with no picker window after. Filled each time it opens, for what's plugged in now."""
+        menu.clear()
+        choices = self._audio_device_choices(kind, quiet=True)
+        names, labels = choices if choices is not None else (["default"], [systems.default_device_label(kind)])
+        here = {str(c.settings.get("device", "default") or "default") for c in self.collection.sources
+                if c.kind == kind and not self.collection.device_off(c)}
+        for name, label in zip(names, labels):
+            action = menu.addAction(label)
+            if name in here:  # already in Sound: picking it shows it (it plays everywhere, once)
+                action.setCheckable(True)
+                action.setChecked(True)
+                action.setToolTip(tr("Already in Sound"))
+            action.triggered.connect(lambda _c=False, n=name: self._add_audio(kind, n))
 
     def _add_audio(self, kind: str, device: str | None = None) -> None:
         """Add a mic or desktop sound. Sound belongs to no bloom or shape: it plays everywhere, once."""
@@ -5568,8 +5632,7 @@ class MainWindow(QMainWindow):
                 self._open_build_sound(same.id)
                 self._refresh_scenes()
             return
-        base = "Desktop audio" if kind == "audio_output" else "Mic"
-        name = base if device == "default" else ask_name(self, short_name(device, base), f"{base} ({device})")
+        name = sound_name(kind, device)  # (user 2026-12-05 "save time") no name window: rename in place any time
         self.collection.sources.append(
             SourceConfig(
                 id=self.collection.new_id("desktop" if kind == "audio_output" else "mic"),
@@ -5946,6 +6009,7 @@ class MainWindow(QMainWindow):
         self._sound_pop = SoundPop(self._sound_item(config), self._build_tune_changed,
                                    lambda sid: self._open_filters(sid, "audio"), self._rename_sound, self,
                                    self._change_sound_source, on_blooms=self._plays_in_popup,
+                                   devices=self._sound_devices, on_device=self._set_sound_device,
                                    plays_in=lambda: self._sound_plays_in(source_id))
         try:
             modal(self._sound_pop)

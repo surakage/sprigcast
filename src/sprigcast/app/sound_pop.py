@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -117,15 +118,75 @@ def read_number(text: str, least: int, most: int) -> int | None:
     return max(least, min(most, value))
 
 
+class DeviceBox(QComboBox):
+    """A mic's or desktop sound's Source drop-down (user 2026-12-05: "a drop down would be better… save space
+    and time"): every device of its kind, filled again each time it opens for what's plugged in now. Picking one
+    switches the sound to it at once, as every other change in this pop-up does."""
+
+    def __init__(self, refill: Callable[[], tuple[list[str], list[str]] | None], picked: Callable[[str], None]):
+        super().__init__()
+        from sprigcast.app.starter import combo_style
+
+        self.refill, self.picked = refill, picked
+        self.names: list[str] = []
+        self.setObjectName("soundDevice")
+        self.setStyleSheet(combo_style())
+        self.setFixedHeight(card.BOX_HEIGHT)
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(12)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMaxVisibleItems(14)
+        self.view().setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.setToolTip(tr("Where this sound comes from"))
+        self.setAccessibleName(tr("Source"))
+        self.activated.connect(self._activated)
+
+    def show_device(self, device: str, fresh: bool = False) -> None:
+        """Pick `device` in the list (listing the devices first when there are none yet, or `fresh`)."""
+        if fresh or not self.names or device not in self.names:
+            self._fill(device)
+        self.blockSignals(True)
+        self.setCurrentIndex(self.names.index(device) if device in self.names else 0)
+        self.blockSignals(False)
+        self.setToolTip(self.currentText())
+
+    def _fill(self, device: str) -> None:
+        choices = self.refill() or (["default"], [tr("Default")])
+        names, labels = list(choices[0]), list(choices[1])
+        if device not in names:  # not plugged in now: still shown, and picked
+            names.append(device)
+            labels.append(device)
+        self.names = names
+        self.blockSignals(True)
+        self.clear()
+        self.addItems(labels)
+        self.blockSignals(False)
+
+    def showPopup(self) -> None:
+        current = self.names[self.currentIndex()] if 0 <= self.currentIndex() < len(self.names) else "default"
+        self.show_device(current, fresh=True)
+        super().showPopup()
+
+    def _activated(self, at: int) -> None:
+        if 0 <= at < len(self.names):
+            self.setToolTip(self.currentText())
+            self.picked(self.names[at])
+
+
 class SoundPop(CardDialog):
     """modal(SoundPop(sound, on_change, on_filters, on_rename)): one sound's settings."""
 
     def __init__(self, sound: Sound, on_change: Callable[[str, dict], None], on_filters: Callable[[str], None],
                  on_rename: Callable[[str], None] | None = None, parent: QWidget | None = None,
                  on_apps: Callable[[str], None] | None = None,
-                 on_blooms: Callable[[str], None] | None = None, plays_in: Callable[[], str] | None = None):
+                 on_blooms: Callable[[str], None] | None = None, plays_in: Callable[[], str] | None = None,
+                 devices: Callable[[str], tuple[list[str], list[str]] | None] | None = None,
+                 on_device: Callable[[str, str], None] | None = None):
         """on_blooms and plays_in (Build): the blooms the sound plays in, shown under its source with Change
-        (mockup 41); on_blooms opens the Blooms picker, then plays_in() gives the words to show again."""
+        (mockup 41); on_blooms opens the Blooms picker, then plays_in() gives the words to show again.
+        devices and on_device: a mic's or desktop sound's Source is a drop-down of its devices, in place of
+        its name and Change (devices(sound id) lists them; on_device(sound id, device) switches it)."""
         from sprigcast.app.between_blooms import _room
 
         super().__init__(sound.name, parent, width=min(WIDTH, _room(parent)))
@@ -190,8 +251,13 @@ class SoundPop(CardDialog):
         self.source_icon.setStyleSheet("background: transparent;")
         source.addWidget(self.source_icon)
         source.addWidget(tune.apps, 1)
+        self.device = None
+        if devices is not None and on_device is not None:
+            self.device = DeviceBox(lambda: devices(self.sound.id), lambda d: on_device(self.sound.id, d))
+            source.addWidget(self.device, 1)
+        self.change = None
         if on_apps is not None:
-            change = QPushButton(tt("Change"))
+            change = self.change = QPushButton(tt("Change"))
             change.setStyleSheet(theme.button_style(12, "4px 12px") + "QPushButton { font-weight: 700; }")
             change.setCursor(Qt.CursorShape.PointingHandCursor)
             change.setToolTip(tr("Change where this sound comes from"))
@@ -403,6 +469,14 @@ class SoundPop(CardDialog):
         self.sound = sound
         self.tune.show_sound(sound)
         self.where.setVisible(sound.apps is not None)
+        drop = self.device is not None and sound.device is not None  # a mic or desktop sound: its devices
+        if self.device is not None:
+            self.device.setVisible(drop)
+            if drop:
+                self.device.show_device(sound.device)
+        self.tune.apps.setVisible(not drop)
+        if self.change is not None:
+            self.change.setVisible(not drop)
         colour = theme.ink_on(GROUP_COLOURS.get(sound.group, theme.MUTED), theme.PANEL, theme.INK_DOT)
         self.source_icon.setPixmap(icons.icon("mic" if sound.group == "Voice" else "speaker", colour, 16).pixmap(16, 16))
         self.mono.blockSignals(True)

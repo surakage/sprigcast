@@ -16,7 +16,9 @@ def test_the_mac_picker_reuses_the_listing_made_on_showing(monkeypatch):
     monkeypatch.setattr(main_window, "list_audio_devices", lambda loopback, rescan=True, max_age=None:
                         asked.append((rescan, max_age)) or [SimpleNamespace(name="MacBook Pro Microphone")])
     monkeypatch.setattr("sprigcast.app.sound_pickers.ask_device", lambda *a: 1)
-    picked = main_window.MainWindow._pick_audio_device(SimpleNamespace(), "audio_input")
+    window = SimpleNamespace()
+    window._audio_device_choices = lambda *a, **k: main_window.MainWindow._audio_device_choices(window, *a, **k)
+    picked = main_window.MainWindow._pick_audio_device(window, "audio_input")
     assert picked == "MacBook Pro Microphone"
     assert asked == [(False, main_window.MAC_PICKER_AGE_S)]
 
