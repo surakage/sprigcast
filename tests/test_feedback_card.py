@@ -89,3 +89,78 @@ def test_long_chips_never_widen_the_card(card):
     card.show()
     QApplication.processEvents()
     assert card._scroll.widget().width() <= card._scroll.viewport().width()
+
+
+def _settle(card, until, seconds=3.0):
+    import time
+
+    end = time.time() + seconds
+    while time.time() < end and not until():
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert until()
+
+
+def test_my_reports_hides_until_the_backend_is_there(card):
+    if not feedback_card.has_reports():
+        assert card.tabs.isHidden()
+
+
+@pytest.fixture
+def reports(app, monkeypatch):
+    sent = []
+    listed = [{"id": "SC-A", "kind": "bug", "title": "Camera goes black", "status": "answered",
+               "date": "2026-12-04T09:12:00", "unread": True},
+              {"id": "SC-B", "kind": "idea", "title": "Chat on the phone screen", "status": "in_review",
+               "date": "2026-12-02T08:00:00", "unread": False}]
+    thread = {"status": "answered", "messages": [{"from": "you", "text": "It goes black", "at": "2026-12-04T09:12:00"},
+                                                 {"from": "slothbloom", "text": "Fixed in the next build",
+                                                  "at": "2026-12-04T11:05:00"}]}
+    monkeypatch.setattr(problem_report, "my_reports", lambda: [dict(r) for r in listed], raising=False)
+    monkeypatch.setattr(problem_report, "report_thread", lambda i: thread, raising=False)
+    monkeypatch.setattr(problem_report, "reply", lambda i, t: sent.append((i, t)), raising=False)
+    monkeypatch.setattr(problem_report, "auto_summary", lambda window=None: [])
+    return sent
+
+
+def test_my_reports_lists_opens_and_replies(app, reports):
+    card = feedback_card.FeedbackCard(None, "bug")
+    try:
+        assert not card.tabs.isHidden()
+        _settle(card, lambda: card.reports is not None)  # fetched once, as the card opened
+        assert card.reports_tab.text().endswith("1 New")
+        card.reports_tab.click()
+        assert card.reports_page.isVisibleTo(card) and not card.send_page.isVisibleTo(card)
+        assert not card.send_button.parentWidget().isVisibleTo(card)  # Send to SlothBloom is the other page's
+        assert card.rows.count() == 2
+        card.open_report(card.reports[0])
+        assert card.reports_tab.text() == "My Reports"  # read now
+        _settle(card, lambda: card.bubbles.count() == 2)
+        assert not card.reply_button.isEnabled()
+        card.reply_box.setPlainText("Thanks, works now")
+        card.reply_button.click()
+        _settle(card, lambda: reports == [("SC-A", "Thanks, works now")] and not card.reply_box.toPlainText())
+        card.show_list()
+        assert card.list_card.isVisibleTo(card) and card.chat_card.isHidden()
+    finally:
+        card.deleteLater()
+
+
+def test_no_reports_yet(app, reports, monkeypatch):
+    monkeypatch.setattr(problem_report, "my_reports", lambda: [], raising=False)
+    card = feedback_card.FeedbackCard(None, "bug")
+    try:
+        _settle(card, lambda: card.reports == [])
+        card.reports_tab.click()
+        assert card.rows.count() == 1  # the napping sloth's "No Reports Yet"
+    finally:
+        card.deleteLater()
+
+
+def test_when_reads_kindly():
+    from datetime import datetime
+
+    now = datetime.now().replace(hour=9, minute=5, second=0, microsecond=0)
+    assert feedback_card.when(now.isoformat()) == "Today, 9:05 AM"
+    assert feedback_card.when("not a date") == "not a date"
+    assert feedback_card.status_word("in_review") == "in review"
