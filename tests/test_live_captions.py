@@ -190,3 +190,13 @@ def test_the_card_draws_the_words(cap):
     assert image.pixelColor(image.width() // 2, image.height() - 10).alpha() > 0
     empty = cap.paint("", dict(cap.LiveCaptionsSource.defaults), 0.5)
     assert empty.pixelColor(empty.width() // 2, empty.height() - 10).alpha() == 0
+
+
+def test_a_model_stuck_repeating_itself_is_said_once(cap):
+    looped = ("And so my fellow Americans ask not what your country can do for you, ask what you can do for your "
+              "country. And so my fellow Americans ask not what your country can do for you, ask what you can do for "
+              "your country. Ask what you can do for your country. Ask what you can do for your country. Ask what you")
+    assert cap.clean(looped) == ("And so my fellow Americans ask not what your country can do for you, ask what you "
+                                 "can do for your country.")
+    assert cap.clean("go go go team") == "go team"
+    assert cap.clean("Hello chat, how are you") == "Hello chat, how are you"

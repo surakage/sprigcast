@@ -191,7 +191,8 @@ int run(int argc, char **argv) {
         params.suppress_blank = true;
         params.suppress_nst = true;      // no "[music]" or "(laughs)"
         params.temperature_inc = 0.0f;   // one pass: never a slow retry while live
-        params.max_tokens = 96;
+        // About as many words as fit in what was said (a few a second): a model stuck repeating itself stops there.
+        params.max_tokens = std::min(96, static_cast<int>(audio.size() / 16000.0 * 5.0) + 10);
         // Only as much of the 30-second window as was said (50 steps a second, a little extra): a short line costs
         // a fraction of a full window.
         int ctx_steps = static_cast<int>(std::ceil(audio.size() / 320.0)) + 64;
