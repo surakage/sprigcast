@@ -73,6 +73,8 @@ struct Target {
 // Makes `out` a width x height RGBA8 picture to draw into (see-through), sampled repeating at its edges as the
 // Python engine's are. SC_ERR_DEVICE when the driver refuses.
 int make_target(int width, int height, Target &out);
+// The same with another texture format (an NV12 output's R8 Y plane, its RG8 CbCr plane).
+int make_target(int width, int height, GLenum internal, GLenum format, Target &out);
 
 struct Source {
     Texture texture;
@@ -124,6 +126,7 @@ struct Program {
 
 struct Compositor {
     Program program;
+    Program transition, nv12;                            // NV12_VERTEX with TRANSITION_FRAGMENT / NV12_FRAGMENT
     std::unordered_map<uint64_t, Source> sources;
     std::unordered_map<uint64_t, Look> looks;
     std::unordered_map<uint64_t, Mask> masks;
@@ -142,6 +145,7 @@ struct sc_device {
     std::atomic<bool> faulted{false};
     sc::gl::Compositor comp;
     int prepare_compositor();
+    int prepare_outputs();  // the transition and NV12 programs (gl_transition.cpp)
     ~sc_device();
 };
 
@@ -149,6 +153,8 @@ struct sc_canvas {
     sc_device *device = nullptr;
     int width = 0, height = 0;
     sc::gl::Target target;
+    sc::gl::Target outgoing, incoming;  // a transition's two blooms, made on its first frame
+    sc::gl::Target y_plane, uv_plane;   // sc_canvas_read_nv12's planes, at the last size asked for
 };
 
 namespace sc::gl {

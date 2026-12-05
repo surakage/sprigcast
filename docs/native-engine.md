@@ -533,7 +533,7 @@ Step 2 is the compositor in OpenGL (`gl.cpp`, `gl_compositor.cpp`), in four part
 | Part | What | State |
 | --- | --- | --- |
 | 2a | Devices, canvases, sources, looks, masks, snapshots and the bloom drawing (every effect, sprigs, held copies) | Done: draws the golden pictures exactly (`tests/test_native_compositor.py`, Linux job in `core.yml` on Mesa's software OpenGL). Nothing in the app uses it yet |
-| 2b | Transitions, NV12 and scaled outputs for the encoders, Prism | Next |
+| 2b | Transitions (fade, slide, swipe, wipe, leaf, bloom, stinger) and NV12 for the encoders (every scaling choice) | Done (`gl_transition.cpp`): every transition and NV12 golden picture exact. Still to come: the Move transition, Prism's shader files, previews' scaled copies |
 | 2c | The frame loop, wired in but off by default | |
 | 2d | On by default, after a test on the user's Mac | |
 

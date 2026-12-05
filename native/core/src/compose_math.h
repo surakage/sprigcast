@@ -168,4 +168,33 @@ inline float share_of(uint64_t bits) {
     return static_cast<float>(bits % 10007) / 10007.0f;
 }
 
+// render/compositor.py shape_reach: how big the leaf or bloom transition must grow to cover the canvas (its level
+// at the furthest of 64 points on each edge, centred, height 1), plus 2%.
+inline float shape_reach(int mode, int width, int height, float progress) {
+    constexpr double LEAF_TURN = 0.785, LEAF_SPIN = 0.5, BLOOM_SPIN = 1.2;
+    const double hx = static_cast<double>(width) / std::max(1, height) / 2.0, hy = 0.5;
+    double best = 0;
+    for (int side = 0; side < 4; ++side) {
+        for (int i = 0; i < 64; ++i) {
+            const double t = i / 64.0;
+            double qx, qy;
+            if (side == 0) { qx = hx * (2 * t - 1); qy = -hy; }
+            else if (side == 1) { qx = hx * (2 * t - 1); qy = hy; }
+            else if (side == 2) { qx = -hx; qy = hy * (2 * t - 1); }
+            else { qx = hx; qy = hy * (2 * t - 1); }
+            double level;
+            if (mode == SC_TRANSITION_LEAF) {
+                const double angle = LEAF_TURN + LEAF_SPIN * progress, c = std::cos(angle), s = std::sin(angle);
+                const double u = c * qx + s * qy, v = -s * qx + c * qy;
+                level = std::abs(v) + std::hypot(u, v);
+            } else {
+                const double a = std::atan2(qy, qx);
+                level = std::hypot(qx, qy) / (0.72 + 0.28 * std::cos(5 * a + BLOOM_SPIN * progress));
+            }
+            best = std::max(best, level);
+        }
+    }
+    return static_cast<float>(best * 1.02);
+}
+
 }  // namespace sc
