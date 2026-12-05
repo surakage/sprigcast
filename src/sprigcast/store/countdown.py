@@ -19,7 +19,7 @@ With more than one Countdown, those (and the hotkeys) are for the ones on air no
 air; "source": "name" picks one. Each answer says which: "source" (the one the numbers are about) and "sources".
 Apps hear "countdown.changed" after each of those, and "countdown.done" when it reaches 0 on screen.
 
-Settings: Time (kept as "seconds"), Label (small words above the time), Done text (shown when it ends), Restart when shown,
+Settings: Time (kept as "seconds"), Done text (the only words: shown when it ends), Restart when shown,
 Vine, Hide when stopped, Text colour and Card colour (a colour ending in 00 is see-through).
 
 It's light: off screen it does nothing at all, and on screen the card is drawn again only when the time on it
@@ -280,7 +280,7 @@ except Exception:  # pragma: no cover - no Qt: it still draws, it just can't res
 @register(KIND)
 class CountdownSource(Source):
     label = "Countdown"
-    defaults = {"seconds": 300.0, "label": "", "done_text": "Starting now",
+    defaults = {"seconds": 300.0, "done_text": "Starting now",
                 "restart_on_show": True, "vine": True, "hide_when_stopped": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "custom_look": ""}
@@ -338,9 +338,7 @@ class CountdownSource(Source):
         if self._was_done is False and read["done"] and _UI is not None:
             _UI.finished.emit(self.id)
         self._was_done = read["done"]
-        label = str(settings.get("label", "") or "").strip()
-        if read["done"] and read["text"] != clock_text(0):
-            label = ""  # the Done text says it all ("Starting in" over "Starting now" read twice)
+        label = ""  # just the number (and its bar): the only words are the Done text (user 2026-12-05)
         vine = read["vine"] if settings.get("vine", True) and not read["done"] else None
         gone = hidden(settings, read)
         has_vine = read["vine"] is not None and bool(settings.get("vine", True))
