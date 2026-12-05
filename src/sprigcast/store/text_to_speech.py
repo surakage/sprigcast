@@ -48,8 +48,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast.chat import CHAT_READERS
-from sprigcast.chat.feed import FEED
+from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
@@ -678,7 +677,6 @@ class TextToSpeechSource(Source):
                     "voice": "Pick one, or type a voice id"}
     listed_sound = True  # its own strip in Sound: fader, mute, ducking
     sleeps = True
-    channel_order = "bgra"
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -831,11 +829,14 @@ def _tick(_api=None) -> None:
         source._next()
 
 
+_TIMER: list = [None]
+
+
 def _start_timer() -> None:
     try:
         from sprigcast import community
 
-        community.every(250, _tick)
+        _TIMER[0] = community.every(250, _tick)  # kept here: a QTimer nothing holds is collected
     except Exception:  # noqa: BLE001 (no app: tests call _tick themselves)
         log.debug("text to speech: no timer", exc_info=True)
 

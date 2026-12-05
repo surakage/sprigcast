@@ -64,6 +64,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
                                              "timer", "folder")},
     "reaction": {"type": "string", "values": ["hop", "sparkle", "shake"]},
     "viewers": {"type": "integer"},
+    "emote": {"type": "string", "accepts": "https picture link"},
+    "critter": {"type": "string", "accepts": "name or number"},
     # The Events reader, Alerts, Rewards, Chat bot and Polls (names agreed 2026-12-05, before they're built).
     "platform": {"type": "string"},
     **{name: {"type": "string", "accepts": "name or id"} for name in ("reward", "outcome")},

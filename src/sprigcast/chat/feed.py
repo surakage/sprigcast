@@ -16,6 +16,9 @@ from sprigcast.chat import ChatMessage
 
 KEEP = 60  # more than any chat box shows
 
+# Source kinds that read chat: any of them on a bloom keeps your chats read with the Chat panel closed.
+CHAT_READERS: set[str] = {"chat"}
+
 
 @dataclass(frozen=True)
 class Line:
