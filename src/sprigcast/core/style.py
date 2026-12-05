@@ -891,6 +891,11 @@ LOOKS: dict[str, dict[str, str]] = {
              "font_file": "", "corners": "round",
              "custom_look": "corners: 40 14 40 14\ngradient: #7a4e36 #4a2f22\nborder: 3 #f2a65a dashed\n"
                             "label: #ffd8a8\ndigits-shadow: 0 3 0 #2e1c13\nbar: dots\nbar-track: #ffffff26"},
+    # The numbers by themselves (user 2026-12-05): no card, no bar, no small words; a soft shadow keeps them readable.
+    "Just numbers": {"text_color": "#ffffff", "card_color": "#00000000", "accent_color": "", "font": "",
+                     "font_file": "", "corners": "square",
+                     "custom_look": "border: none\nshadow: off\nhide: vine, label, date, line\n"
+                                    "digits-shadow: 0 3 8 #000000b3\npadding: 8"},
 }
 MY_LOOKS_KEY = "style/my_looks"
 MOST_MY_LOOKS = 30
