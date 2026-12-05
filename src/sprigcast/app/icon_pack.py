@@ -132,7 +132,8 @@ APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "reco
              "mic": "mic", "pencil": "edit", "bloom": "bloom", "leaf": "leaf", "tree": "garden",
              "chat": "chat", "keyboard": "hotkey", "monitor": "monitor", "plug": "plug", "eye": "eye",
              "lock": "lock", "folder": "folder", "trash": "trash", "reply": "reply", "eye-off": "hide",
-             "copy": "copy", "clock": "clock", "ban": "ban", "block": "block", "grip": "grip"}
+             "copy": "copy", "clock": "clock", "ban": "ban", "block": "block", "grip": "grip",
+             "filters": "filters"}
 
 
 def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000", bold: bool = False) -> bytes:

@@ -448,8 +448,8 @@ class Library(QFrame):
             f"#libraryTabs QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 11px;"
             f" padding: 0 {pad}px; min-height: 30px; max-height: 30px; color: {theme.SEG_TEXT}; font-weight: 700; }}"
             f"#libraryTabs QPushButton:hover {{ color: {theme.TEXT}; }}"
-            f"#libraryTabs QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-            f" border-color: {theme.SELECT_EDGE}; }}")
+            # (user 2026-12-04) the same silver pick as Live | Build
+            + theme.pick_checked("#libraryTabs QPushButton"))
 
     def set_tab(self, key: str) -> None:
         """Show Blooms ("") or Sprigs (PART_ROOT)."""

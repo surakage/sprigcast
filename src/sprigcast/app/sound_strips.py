@@ -218,6 +218,17 @@ class Strip(QFrame):
         self.tag_text: str | None = None  # set_tag fills it
         self.tag.setFixedHeight(QFontMetrics(self.tag.font()).height())  # kept when empty, so strips line up
         col.addWidget(self.tag)
+        # (user 2026-12-04 "place the db up the slider to show instead of being bare") the level in a small chip
+        # over the slider
+        self.db = QLabel()
+        self.db.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.db.setStyleSheet(_db_chip(False))
+        chip_row = QHBoxLayout()
+        chip_row.setContentsMargins(0, 2, 0, 0)
+        chip_row.addStretch(1)
+        chip_row.addWidget(self.db)
+        chip_row.addStretch(1)
+        col.addLayout(chip_row)
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
         middle.addStretch(1)
@@ -226,13 +237,8 @@ class Strip(QFrame):
         middle.addWidget(self.fader)
         middle.addStretch(1)
         col.addLayout(middle, 1)
-        self.db = QLabel()
-        self.db.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.db.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; background: transparent;")
-        col.addWidget(self.db)
         buttons = QHBoxLayout()
         buttons.setSpacing(6)
-        round_style = theme.round_button_style(BUTTON_PX)
         self.mute = QPushButton()
         self.mute.setCheckable(True)
         self.mute.setFixedSize(BUTTON_PX, BUTTON_PX)
@@ -249,17 +255,19 @@ class Strip(QFrame):
         self.filters.setFixedSize(BUTTON_PX, BUTTON_PX)
         self.filters.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.filters.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.filters.setStyleSheet(round_style)
+        # (user 2026-12-04 "clean these up") the pearl of the mute beside it; the icon goes green with filters on
+        self.filters.setStyleSheet(theme.pearl_mute_disc(BUTTON_PX))
         self.filters.clicked.connect(lambda: (self.on_filters or self.on_open)(self.sound_id))
         more = self.more = QPushButton()
-        more.setIcon(icons.icon("gear", theme.DISC_ICON, ICON_PX))
-        more.setIconSize(QSize(ICON_PX, ICON_PX))
+        # Settings' own orange gear tile, as on Live's Sound card (one colour per job)
+        more.setIcon(icons.tile_icon("gear", theme.TOOL_TILES["settings"], BUTTON_PX - 2))
+        more.setIconSize(QSize(BUTTON_PX - 2, BUTTON_PX - 2))
         more.setFixedSize(BUTTON_PX, BUTTON_PX)
         more.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         more.setCursor(Qt.CursorShape.PointingHandCursor)
         more.setToolTip(tr("Volume, listeners, filters and tracks"))
         more.setAccessibleName(tr("Settings for {name}", name=sound.name))
-        more.setStyleSheet(round_style)
+        more.setStyleSheet(theme.bare_icon_style(BUTTON_PX - 2))
         more.clicked.connect(lambda: self.on_open(self.sound_id))
         buttons.addStretch(1)
         buttons.addWidget(self.mute)
@@ -346,15 +354,21 @@ class Strip(QFrame):
         self.mute.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, ICON_PX) if sound.muted
                           else icons.icon("volume-on", theme.MUTE_ON_INK, ICON_PX))
         # Muted: the words in amber (V1 mockup 10); the button is the pearl, its speaker red (user 2026-12-04)
-        self.db.setStyleSheet(f"color: {theme.WARN if sound.muted else theme.LABEL}; font-size: 11px;"
-                              f" font-weight: {700 if sound.muted else 600}; background: transparent;")
+        self.db.setStyleSheet(_db_chip(sound.muted))
         has = bool(getattr(sound, "filters", None))
-        self.filters.setIcon(icons.icon("tune", theme.ACCENT if has else theme.DISC_ICON, ICON_PX))
+        self.filters.setIcon(icons.icon("filters", theme.MUTE_ON_INK if has else theme.PEARL_INK, ICON_PX))
         self.filters.setToolTip(tr("Filters: {names}", names=", ".join(sound.filters)) if has else tr("Filters"))
         self.filters.setAccessibleName(tr("Filters for {name}", name=sound.name))
         self.mute.setToolTip((tr("Unmute") if sound.muted else tr("Mute")))
         self.mute.setAccessibleName(tr("{value} {name}", value='Unmute' if sound.muted else 'Mute', name=sound.name))
         self.more.setAccessibleName(tr("Settings for {name}", name=sound.name))
+
+
+def _db_chip(muted: bool) -> str:
+    """The level over the slider in a small chip; muted, its words amber (V1 mockup 10)."""
+    return (f"QLabel {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 9px;"
+            f" padding: 1px 8px; color: {theme.WARN if muted else theme.TEXT_BRIGHT}; font-size: 11px;"
+            " font-weight: 700; }")
 
 
 def _dot(colour: str):
@@ -481,9 +495,11 @@ class SoundStrips(QFrame):
         pill.setStyleSheet(
             f"#soundShow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 15px; }}"
             f"#soundShow QPushButton {{ background: transparent; border: none; border-radius: 12px; padding: 0 10px;"
-            f" min-height: 24px; max-height: 24px; color: {theme.TEXT}; font-weight: 600; font-size: 12px; }}"
-            f"#soundShow QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}"
-            f"#soundShow QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}")
+            f" min-height: 24px; max-height: 24px; color: {theme.SEG_TEXT}; font-weight: 700; font-size: 12px;"
+            " border: 1px solid transparent; }"
+            f"#soundShow QPushButton:hover {{ color: {theme.TEXT}; }}"
+            # (user 2026-12-04) the same silver pick as Live | Build
+            + theme.pick_checked("#soundShow QPushButton"))
         pill.setFixedHeight(30)
         pills = QHBoxLayout(pill)
         pills.setContentsMargins(2, 2, 2, 2)
