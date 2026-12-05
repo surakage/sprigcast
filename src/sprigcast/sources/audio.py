@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 SAMPLE_RATE = 48_000
 CHANNELS = 2
 MAX_BUFFER = SAMPLE_RATE // 5  # keep at most 200 ms queued, so latency never builds up
+MIC_QUIET_GIVE_UP_S = 30.0  # a Mac mic with no sound this long is taken as gone (avfoundation.packets)
 RETRY_SECONDS = 2.0
 DEFAULT_CHECK_S = 2.0  # how often a "Default" sound asks Windows whether its default device changed
 DEFAULT = "default"  # follow the Windows default device
@@ -521,7 +522,10 @@ class _WasapiSource(Source):
             try:
                 stream = container.streams.audio[0]
                 stopped = lambda: self._stop.is_set() or self._restart.is_set()  # noqa: E731
-                for packet in avfoundation.packets(container, stream, stopped):  # "nothing yet" isn't the end
+                # A quiet spell isn't a lost mic: macOS paused the mic's sound for over 5 s while live (Mac, V1 build 6), and
+                # closing and opening it again said "device lost" for a mic that worked, and the reopen held the
+                # window 1.45 s. It's kept open and waited on for MIC_QUIET_GIVE_UP_S before it's taken as gone.
+                for packet in avfoundation.packets(container, stream, stopped, give_up_s=MIC_QUIET_GIVE_UP_S):
                     if stopped():
                         break
                     for frame in packet.decode():
