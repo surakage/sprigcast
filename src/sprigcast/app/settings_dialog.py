@@ -10,6 +10,12 @@ A source class can also give:
     secrets = {"api_key": "myplugin/api_key"}  # a hidden box whose value is kept DPAPI-encrypted in
               SprigCast's settings under that name, never in the garden file (so it isn't shared or exported);
     secrets_after = "language"  # where those boxes go in the form (at the end without it)
+    cards = (("Voice", ("engine", "voice")), ("What Gets Read", ("chat_on",)))  # the fields on titled cards,
+              in this order (a secret's key too); fields no card names go on the last one
+    shows_when = {"voice": ("engine", ("system",))}  # a row shows only while that drop-down (or switch) has one
+              of those values; a card whose rows are all hidden hides too
+    follows = {"voice": ("engine", fn)}  # a drop-down filled by fn(that field's value), again when it changes
+    card_buttons = {"Voice": (("Test Voice", fn),)}  # buttons under a card: fn(values, secrets typed, dialog)
 """
 
 from __future__ import annotations
@@ -172,6 +178,40 @@ LABELS = {
     "already_words": "Already words",
     "say_winner": "Say the winner",
     "names_on_card": "Names on the card",
+    "engine": "Voice Service",
+    "voice": "Voice",
+    "speed": "Speed",
+    "piper_program": "Piper Program",
+    "piper_voice_file": "Piper Voice File",
+    "elevenlabs_key": "ElevenLabs Key",
+    "polly_key_id": "Access Key ID",
+    "polly_secret": "Secret Access Key",
+    "polly_region": "Region",
+    "azure_key": "Speech Key",
+    "azure_region": "Region",
+    "google_key": "API Key",
+    "watson_key": "API Key",
+    "watson_url": "Service URL",
+    "gemini_key": "API Key",
+    "acapela_email": "Email",
+    "acapela_password": "Password",
+    "cereproc_account": "Account ID",
+    "cereproc_password": "Password",
+    "ttsmonster_key": "API Token",
+    "backup_on": "Backup Voice",
+    "backup_voice": "Backup Uses",
+    "chat_on": "Read Chat",
+    "chat_who": "Who",
+    "chat_mode": "Which Messages",
+    "chat_command": "Command",
+    "say_name": "Say Who",
+    "reward_on": "Read a Reward",
+    "reward": "Reward",
+    "alerts_on": "Read Cheers and Resubs",
+    "skip_links": "Skip Links",
+    "max_letters": "Longest Message",
+    "viewer_wait": "Wait per Viewer",
+    "blocked_words": "Never Read",
     "monthly_reset": "Reset Each Month",
     "places": "Places",
     "holder_title": "Holder title",
@@ -210,8 +250,8 @@ LABELS = {
     "redeem_on": "Redeem alerts",
     "redeem_text": "Redeem words",
     "redeem_sound": "Redeem sound",
-    "min_bits": "Fewest bits",
-    "min_raid": "Fewest raiders",
+    "min_bits": "Fewest Bits",
+    "min_raid": "Fewest Raiders",
 }
 
 
@@ -290,6 +330,13 @@ class SettingsDialog(CardDialog):
         if len(styled) < 2 or len(styled) == len(defaults):  # a colour or two alone stays on one page
             styled = []
         outer = self.body
+        self.rows: dict[str, tuple[QFormLayout, QWidget]] = {}  # key -> (its form, its widget): shown or hidden
+        self.card_frames: dict[str, tuple[Any, list[str]]] = {}
+        cards = tuple(getattr(cls, "cards", None) or ())
+        if cards and not styled:  # titled cards of their own (a plugin with many fields: grouped, not one long list)
+            self._carded(cls, cards, defaults, settings)
+            self.ok = self.add_buttons(tr("Save"))
+            return
         if styled:  # each page's fields on a section card of their own (user 2026-11-25: no flat areas)
             tabs = QTabWidget()
             tabs.setObjectName("formTabs")
@@ -359,6 +406,112 @@ class SettingsDialog(CardDialog):
         if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
             text.selectAll()
             text.setFocus()
+
+    def _carded(self, cls: type, cards: tuple, defaults: dict[str, Any], settings: dict[str, Any]) -> None:
+        """The fields on titled cards (`cards`), rows shown by `shows_when`, drop-downs filled by `follows`."""
+        named = {key for _title, keys in cards for key in keys}
+        leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
+        buttons = dict(getattr(cls, "card_buttons", None) or {})
+        self.follows: dict[str, tuple[str, Any]] = dict(getattr(cls, "follows", None) or {})
+        self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
+        for key, (source, fill) in self.follows.items():  # a drop-down you can also type in (a voice id of your own)
+            self.choices.setdefault(key, ())
+        for index, (title, keys) in enumerate(cards):
+            keys = list(keys) + (leftover if index == len(cards) - 1 else [])
+            frame, box = card_section(tr(title))
+            form = _form()
+            box.addLayout(form)
+            for key in keys:
+                if key in self.secrets:
+                    edit = QLineEdit(read_secret(self.secrets[key]))
+                    edit.setEchoMode(QLineEdit.EchoMode.Password)
+                    if key in self.placeholders:
+                        edit.setPlaceholderText(tr(self.placeholders[key]))
+                    self.secret_fields[key] = edit
+                    widget: QWidget = edit
+                elif key in defaults:
+                    widget = self._field(key, defaults[key], settings.get(key, defaults[key]))
+                    if key in self.follows and isinstance(widget, QComboBox):
+                        widget.setEditable(True)
+                        if key in self.placeholders and widget.lineEdit() is not None:
+                            widget.lineEdit().setPlaceholderText(tr(self.placeholders[key]))
+                else:
+                    continue
+                form.addRow(_name(_label(key)), widget)
+                self.rows[key] = (form, widget)
+            for text, job in buttons.get(title, ()):
+                button = QPushButton(tr(text))
+                button.setStyleSheet(theme.button_style(16, "7px 16px"))
+                button.setAutoDefault(False)  # Enter means Save
+                button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                button.clicked.connect(lambda _=False, j=job: j(self.values(), self.typed_secrets(), self))
+                form.addRow("", button)
+            self.body.addWidget(frame)
+            self.card_frames[title] = (frame, [k for k in keys if k in self.rows])
+        names = [form.labelForField(widget) for form, widget in self.rows.values()]
+        widest = max((n.sizeHint().width() for n in names if n is not None), default=0)
+        for name in names:  # one column for the names on every card: the boxes line up down the form
+            if name is not None:
+                name.setMinimumWidth(widest)
+        for key, (source, fill) in self.follows.items():
+            self._refill(key, fill, self._value_of(source))
+        self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
+        watched = {source for source, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()}
+        for source in watched:
+            widget = self.fields.get(source)
+            if isinstance(widget, QComboBox):
+                widget.currentIndexChanged.connect(lambda _=0: self._follow())
+            elif isinstance(widget, QCheckBox):
+                widget.toggled.connect(lambda _=False: self._follow())
+        self._show_rows()
+
+    def _value_of(self, key: str) -> Any:
+        return self.values().get(key)
+
+    def _refill(self, key: str, fill, value: Any, keep: bool = True) -> None:
+        """Fill a `follows` drop-down for that value. keep: the one picked stays (the form opening); a new value
+        (another voice service) starts at its first choice."""
+        box = self.fields.get(key)
+        if not isinstance(box, QComboBox):
+            return
+        current = self.values().get(key) if keep else None
+        try:
+            options = list(fill(value))
+        except Exception:  # noqa: BLE001 (a list that can't be read now: the one there stays)
+            log.info("settings: a list couldn't be filled", exc_info=True)
+            return
+        box.blockSignals(True)
+        box.clear()
+        for data, label in options:
+            box.addItem(str(label), data)
+        index = box.findData(current)
+        if index < 0 and current not in (None, "") and box.isEditable():
+            box.setEditText(str(current))
+        else:
+            box.setCurrentIndex(max(0, index))
+        box.blockSignals(False)
+
+    def _follow(self) -> None:
+        values = self.values()
+        for key, (source, fill) in self.follows.items():
+            if self._filled_for.get(key) != values.get(source):
+                self._refill(key, fill, values.get(source), keep=False)
+        self._filled_for = {key: values.get(source) for key, (source, _) in self.follows.items()}
+        self._show_rows()
+
+    def _show_rows(self) -> None:
+        values = self.values()
+        shown: dict[str, bool] = {}
+        for key, (form, widget) in self.rows.items():
+            rule = self.shows_when.get(key)
+            visible = rule is None or values.get(rule[0]) in rule[1]
+            form.setRowVisible(widget, visible)
+            shown[key] = visible
+        for frame, keys in self.card_frames.values():
+            frame.setVisible(any(shown.get(k, True) for k in keys) or not keys)
+
+    def typed_secrets(self) -> dict[str, str]:
+        return {key: edit.text().strip() for key, edit in self.secret_fields.items()}
 
     def _add_looks(self) -> None:
         """Ready-made choices on a card of their own, above the settings: a click fills the form in."""

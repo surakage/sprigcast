@@ -5644,6 +5644,58 @@
       "oneStep": false
     },
     {
+      "name": "tts.clear",
+      "group": "tt",
+      "about": "Drop every line waiting to be said.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Text to Speech"
+    },
+    {
+      "name": "tts.pause",
+      "group": "tt",
+      "about": "Hold the lines waiting (the one speaking finishes).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Text to Speech"
+    },
+    {
+      "name": "tts.resume",
+      "group": "tt",
+      "about": "Let the waiting lines be said again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Text to Speech"
+    },
+    {
+      "name": "tts.say",
+      "group": "tt",
+      "about": "Say something out loud with Text to Speech.",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "string",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Text to Speech"
+    },
+    {
+      "name": "tts.skip",
+      "group": "tt",
+      "about": "Stop the line being said now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Text to Speech"
+    },
+    {
       "name": "viewers.counts",
       "group": "viewers",
       "about": "While live: how many watch on each platform (YouTube, Twitch, Kick), read at most once a minute; never waits. A platform not live: live false; viewers null: no number yet.",
