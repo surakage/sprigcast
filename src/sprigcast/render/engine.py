@@ -2485,6 +2485,37 @@ class Engine:
             return None if data is None else Frame(target_id, size[0], size[1], data, drawn, canvas_size=canvas_size)
         return Frame(target_id, size[0], size[1], compositor.read_scaled(target_id, size), now, canvas_size=canvas_size)
 
+    def _preview_peek(self, key: str, now: float) -> bool:
+        """_preview_due without taking it: whether this tick copies that preview."""
+        wanted = self.previews
+        if wanted is not None and key not in wanted:
+            return False
+        return now >= self._preview_at.get(key, -1.0) + 1.0 / self.preview_fps - 0.002
+
+    def _tap_peek(self, callback, canvas_fps: int, now: float) -> bool:
+        """_tap_due without taking it."""
+        cap = _tap_fps(callback)
+        if not cap or canvas_fps <= cap:
+            return True
+        return now - self._tap_last.get(id(callback), -1.0) >= 1.0 / cap - 0.25 / canvas_fps
+
+    def _draws_now(self, taps: dict, now: float) -> bool:
+        """Whether Python's compositor draws anything this tick that can show a sprig. On the Mac (Python's engine)
+        every sprig was drawn 60 times a second while the previews were copied 15-30 times and nothing was live or
+        recording: the 2018 MacBook Pro's graphics card sat at 100% at rest (sprigs up to 36.6 ms a frame, V1
+        build 7, 2026-12-05). Anything unusual (a switch, a fade, a screenshot, the sprig editor) draws as before."""
+        if self._grabs or self._transitions or self._state_fades or self._waking or self.editing_part:
+            return True
+        canvases = {c.id: c for c in self._collection.canvases if c.enabled}
+        for key, callbacks in taps.items():
+            canvas = canvases.get(key)
+            if canvas is None or any(self._tap_peek(cb, canvas.fps, now) for cb, _size in callbacks):
+                return True  # a view, screenshot or clean copy, or an output taking this frame
+        for cid, canvas in canvases.items():
+            if self._preview_peek(cid, now) or (self.staged.get(cid) and self._preview_peek(f"next:{cid}", now)):
+                return True
+        return False
+
     def _preview_due(self, key: str, now: float, early: float = 0.0) -> bool:
         """True when the UI shows this preview and its last copy is at least 1/preview_fps old (or will be within
         `early` seconds: taken with a frame that is drawn anyway)."""
@@ -2960,6 +2991,8 @@ class Engine:
         self._sprigs_held = frozenset()
         if not self._python_drew:
             self._part_textures, self._parts_used = {}, set()  # nothing Python draws this tick shows a sprig
+        elif self._collection.parts() and not self._draws_now(taps, now):
+            self._mark("sprigs kept")  # nothing is drawn this tick: the sprigs wait for the next frame that is
         elif self._collection.parts():
             self._render_parts(compositor, sizes, now)
         else:

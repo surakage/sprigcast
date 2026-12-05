@@ -612,11 +612,63 @@ def watch_memory(now: float | None = None) -> str | None:
     _memory_was = _committed_mb()
     line = f"memory now{f' ({reason})' if reason else ''}: {memory_line()}; kept aside {gc.get_freeze_count():,}"
     log.info(line)
+    traced = python_memory_growth()
+    if traced:
+        log.info("%s", traced)
     from sprigcast.core.memory_map import log_memory_map
 
     log_memory_map(reason)  # and what holds the committed memory, from a thread of its own
     log_helper_memory(reason)
     return line
+
+
+# SPRIGCAST_TRACE_MEMORY=1 (a test PC only: it slows every allocation a little): Python counts what it allocates
+# (numpy pictures too), and each memory line says how much that is and where it grew since the last one. Build 44
+# on the PC (2026-12-05): 50 switches between two blooms left the heaps 90 MB bigger with no way to tell whether
+# Python or the engine kept it.
+TRACE_TOP = 10
+_trace_before = None
+
+
+def start_memory_trace() -> bool:
+    """At start-up: begin tracing Python's allocations when SPRIGCAST_TRACE_MEMORY is set."""
+    import os
+    import tracemalloc
+
+    if not os.environ.get("SPRIGCAST_TRACE_MEMORY") or tracemalloc.is_tracing():
+        return False
+    tracemalloc.start(int(os.environ.get("SPRIGCAST_TRACE_FRAMES") or 1))
+    log.info("memory trace on: Python's allocations are counted (SPRIGCAST_TRACE_MEMORY)")
+    return True
+
+
+def python_memory_growth() -> str:
+    """"python allocations 412 MB (+88 since the last line): +60 MB engine.py:2210, ..." while tracing, else ""."""
+    import tracemalloc
+
+    global _trace_before
+    if not tracemalloc.is_tracing():
+        return ""
+    snap = tracemalloc.take_snapshot().filter_traces((tracemalloc.Filter(False, tracemalloc.__file__),))
+    total = sum(stat.size for stat in snap.statistics("filename"))
+    text = f"python allocations {total / 2**20:.0f} MB"
+    if _trace_before is not None:
+        before_snap, before_total = _trace_before
+        diff = [d for d in snap.compare_to(before_snap, "lineno") if d.size_diff]
+        diff.sort(key=lambda d: -abs(d.size_diff))
+        text += f" ({(total - before_total) / 2**20:+.1f} MB since the last line)"
+        top = [f"{d.size_diff / 2**20:+.1f} MB in {d.count_diff:+,} at {_traced_at(d.traceback)}"
+               for d in diff[:TRACE_TOP] if abs(d.size_diff) >= 2**18]
+        if top:
+            text += ": " + "; ".join(top)
+    _trace_before = (snap, total)
+    return text
+
+
+def _traced_at(traceback) -> str:
+    frame = traceback[0]
+    parts = frame.filename.replace("\\", "/").split("/")
+    return f"{'/'.join(parts[-2:])}:{frame.lineno}"
 
 
 # Programs SprigCast runs beside itself, name -> a call giving the process id (None when it isn't running): their
