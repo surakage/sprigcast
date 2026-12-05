@@ -521,6 +521,7 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `break.end` | Break & End Guard | End the break now and put back what was on air. | |
 | `break.later` | Break & End Guard | Put the next break off. | `minutes` (optional, default 30) |
 | `end.later` | Break & End Guard | Move the stream limit later. | `minutes` (optional, default 60) |
+| `end.in` | Break & End Guard | The stream limit this many minutes from now, sooner or later (0.5 is 30 seconds); `not_allowed` while no limit runs. | `minutes` (optional, default 15) |
 | `break.get` | Break & End Guard | `{"onBreak", "breakLeft", "nextBreakIn", "endIn"}` (seconds or null). | |
 | `adbreak.get` | Ad break countdown | `{"nextAdIn", "adLeft", "duration"}` (seconds or null). | |
 | `clips.next` | Random clip player | Skip to the next clip. | |

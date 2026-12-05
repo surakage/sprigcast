@@ -1890,6 +1890,22 @@
       "plugin": "Emote wall"
     },
     {
+      "name": "end.in",
+      "group": "end",
+      "about": "The stream limit comes this many minutes from now (sooner or later).",
+      "fields": [
+        {
+          "name": "minutes",
+          "required": false,
+          "about": "how many minutes from now (default 15; 0.5 is 30 seconds)",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
+    },
+    {
       "name": "end.later",
       "group": "end",
       "about": "Move the stream limit later.",
