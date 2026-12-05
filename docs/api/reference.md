@@ -44,6 +44,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
+  - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset)
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
   - **[Hide it](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
@@ -1818,6 +1819,24 @@ Start the Fan Crown and this month's scores again.
 
 ```json
 {"id": "1", "do": "fancrown.resetMonth"}
+```
+
+### First Five
+
+#### `firstfive.get`
+
+This stream's First Five places and the month's leaderboard. *(looks only)*
+
+```json
+{"id": "1", "do": "firstfive.get"}
+```
+
+#### `firstfive.reset`
+
+Clear this stream's First Five places (1st opens again while live).
+
+```json
+{"id": "1", "do": "firstfive.reset"}
 ```
 
 ### Freeze
