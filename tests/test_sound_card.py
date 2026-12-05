@@ -110,7 +110,7 @@ def test_groups_show_only_what_is_playing(app, monkeypatch):
         assert ("mic", {"balance": -0.5}) in changes and ("mic", {"mono": True}) in changes
         assert ("mic", {"delay_ms": 120}) in changes and ("mic", {"monitor": "only"}) in changes
         assert ("mic", {"group": "Other"}) in changes
-        assert tune.balance_label.text() == "50% left"
+        assert tune.balance_label.text() == "-50"  # (user 2026-12-05) Balance: minus is left
         assert tune.hear["only"].isChecked() and not tune.hear[True].isChecked()
         assert not tune.goes["stream"].isEnabled()  # "just me" goes nowhere else
         pop.mute.click()  # the top's Mute mutes the sound
