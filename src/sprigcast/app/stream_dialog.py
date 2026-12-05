@@ -84,7 +84,7 @@ def _heading(text: str, size: int) -> QLabel:
 
 
 # A place's account (user 2026-12-02): connected is a green chip with the name, not connected the red button.
-CONNECTED_CHIP = ("QLabel { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7cebaa, stop:1 #43cf84);"
+CONNECTED_CHIP = ("QLabel { background: " + theme.pearl_fill("#5fdd97") + ";"  # (user 2026-12-04: no glow)
                   " color: #0c2b1a; border: 1px solid #2a9a5c; border-radius: 15px; padding: 5px 14px; }")
 _GO_PILL = ("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 800; }"
             + theme.SAVE_COLORS)

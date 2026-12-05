@@ -66,8 +66,7 @@ UNMATCHED = [("fade", "Fade"), ("scale", "Scale"), ("slide", "Slide")]  # what o
 # The panel sits on a PANEL card (Live's side column, Build's left column, or its own window), so its
 # pills use the shared button look and boxes are one step lighter (RAISED), to read as things you can press or type in.
 # A soft fall of light from the top, so the pills read as raised (user 2026-11-19: "the buttons feel flat").
-LIFT = (f"background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {theme.BUTTON_HOVER}, stop:0.55 {theme.BUTTON},"
-        f" stop:1 {theme.BUTTON_PRESSED});")
+LIFT = f"background: {theme.pearl_fill(theme.BUTTON)};"  # (user 2026-12-04: no glow on any button)
 PILL_STYLE = theme.button_style(13, "6px 8px")
 CHOICE_STYLE = PILL_STYLE
 
