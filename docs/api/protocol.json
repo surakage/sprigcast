@@ -1749,6 +1749,15 @@
       "plugin": "Critter Catch"
     },
     {
+      "name": "crittercatch.resetMonth",
+      "group": "crittercatch",
+      "about": "Start this month's catches again (Field Journals stay).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
       "name": "crittercatch.resume",
       "group": "crittercatch",
       "about": "Visits start again.",
@@ -4416,6 +4425,15 @@
       "name": "punish.off",
       "group": "punish",
       "about": "Put the exercise in progress back on the owed list.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.resetMonth",
+      "group": "punish",
+      "about": "Start this month's exercise totals again.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,

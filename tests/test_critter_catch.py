@@ -240,3 +240,27 @@ def test_the_critter_dex_and_ones_already_caught(cc):
     assert cc.command("!catch dex", "Fern", "twitch:1", False, s, 81.0) == "journal"
     assert said(cc)[-1].startswith("Fern's Field Journal: 1 of 151 critters (0/")
     assert "1/" in said(cc)[-1] and "Uncommon" in said(cc)[-1]
+
+
+def test_reset_each_month_and_by_hand(cc):
+    """User 2026-12-05: leaderboard plugins get the monthly reset, and a reset by hand; Field Journals stay."""
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    june = datetime(2026, 6, 2).timestamp()  # noqa: DTZ001
+    cc.JOURNAL.month = "2026-05"
+    cc.JOURNAL.keepers["1"] = {"name": "Fern", "v": "1", "g": "", "catches": 3, "month": 3, "at": 1}
+    cc._SETTINGS["monthly_reset"] = False
+    cc.JOURNAL.turn_month(june)
+    assert cc.JOURNAL.keepers["1"]["month"] == 3 and cc.JOURNAL.month == "2026-05"
+    cc._SETTINGS["monthly_reset"] = True
+    cc.JOURNAL.turn_month(june)
+    assert cc.JOURNAL.keepers["1"]["month"] == 0 and cc.JOURNAL.hall[-1]["name"] == "Fern"
+    cc.JOURNAL.keepers["1"]["month"] = 2
+    cc.JOURNAL.reset_month(june)
+    assert cc.JOURNAL.keepers["1"]["month"] == 0 and cc.JOURNAL.keepers["1"]["v"] == "1"  # journal kept
+    added = []
+    cc._menu(None, SimpleNamespace(kind="critter_catch"), lambda label, job: added.append(label))
+    assert added == ["Reset This Month"]
+    assert cc._hotkeys(SimpleNamespace(sources=[SimpleNamespace(kind="critter_catch")])) == [
+        ("critter_catch:reset_month", "Critter Catch: Reset This Month")]

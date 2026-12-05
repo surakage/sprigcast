@@ -18,11 +18,13 @@ it switches back (Switch back when done, unless you've moved on). !punish next s
 puts the one in progress back on the list, !punish clear clears the list, and anyone may type !punishments for this
 month's totals and what's owed. Most exercises per stream (5, all exercises together; 0 for no limit): more are
 refunded. Ending the stream puts an exercise in progress back on the list; the list and the month's totals are kept.
+The totals start again each month (Reset Each Month, on; off, they keep adding up); right-click the leaf → Reset
+This Month (or its hotkey) starts them again by hand.
 
 Light: a one-second look on the UI thread only while it's added, the card painted only when its words change, chat
 read from the Chat panel's own reader, Twitch calls on a helper thread.
 
-Apps: punish.get, punish.done, punish.next, punish.off, punish.clear.
+Apps: punish.get, punish.done, punish.next, punish.off, punish.clear, punish.resetMonth.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -44,7 +46,7 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
-from sprigcast.plugin_hooks import output_since
+from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
@@ -142,9 +144,14 @@ class Tracker:
 
     def turn_month(self, now: float) -> None:
         month = community.month_of(now)
-        if month != self.month:
+        if month != self.month and (not self.month or _SETTINGS.get("monthly_reset", True)):
             self.month, self.totals = month, {} if self.month else self.totals
             self.save()
+
+    def reset_month(self, now: float) -> None:
+        """This month's totals start again now (by hand); what's owed stays."""
+        self.month, self.totals = community.month_of(now), {}
+        self.save()
 
 
 TRACK = Tracker(community.data_file("punishments.json"))
@@ -406,7 +413,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 class PunishmentsSource(Source):
     label = "Streamer Punishments"
     defaults = {"effects": SAMPLE_EFFECTS, "exercises": SAMPLE_EXERCISES, "grace": 30, "exercise_bloom": "",
-                "switch_back": True, "most_exercises": 5, "waiting_effects": 5, "effect_gap": 1, "chat_replies": True,
+                "switch_back": True, "monthly_reset": True, "most_exercises": 5, "waiting_effects": 5, "effect_gap": 1, "chat_replies": True,
                 "show_tracker": True, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#ff7a6b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
@@ -498,8 +505,34 @@ def _clear(api, data):
     return _get(api, data)
 
 
+def _reset_month(api, data):
+    _settings(api)
+    TRACK.reset_month(time.time())
+    return _get(api, data)
+
+
+def _menu(api, source, add):
+    if source is not None and source.kind == KIND:
+        add("Reset This Month", lambda: TRACK.reset_month(time.time()))
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [("punishments:reset_month", "Streamer Punishments: Reset This Month")]
+
+
+def _run_hotkey(api, hid):
+    if hid == "punishments:reset_month":
+        TRACK.reset_month(time.time())
+    return None
+
+
+register_item_menu(_menu)
+register_hotkeys(_hotkeys, _run_hotkey)
 register_action("punish.get", "The exercise in progress, what's owed and this month's totals.", {}, _get)
 register_action("punish.done", "The exercise in progress is done (switches back to the bloom you were on).", {}, _done)
 register_action("punish.next", "Start the next owed exercise.", {}, _next)
 register_action("punish.off", "Put the exercise in progress back on the owed list.", {}, _off)
 register_action("punish.clear", "Clear the owed list.", {}, _clear)
+register_action("punish.resetMonth", "Start this month's exercise totals again.", {}, _reset_month)

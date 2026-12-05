@@ -12,7 +12,8 @@ Each throw is rolled: the critter's catch rate times the Jar, at most Highest ca
 Everyone whose Jar lands adds it to their Field Journal (or only the first, then it leaves). A miss can scare it off
 (Common 5%, Uncommon 10%, Rare 15%, Guardian 20%). Visits are shared Common 55, Uncommon 30, Rare 12, Guardian 3, at
 most 3 Guardians a month, and about 1 in 200 is a shiny Glimmer (a little harder to catch). Field Journals never
-reset; monthly catches start again on the 1st, and the month's top Keeper is kept.
+reset; monthly catches start again on the 1st (Reset Each Month, on; off, they keep adding up), and the month's top
+Keeper is kept. Right-click the leaf → Reset This Month (or its hotkey) starts them again by hand.
 
 Chat: !catch, !catch journal (or !catch dex: the Critter Dex, by rarity), !catch top, !catch info Moplet (its
 guide entry, once caught). A critter already in someone's Field Journal is said and not thrown at (their Jar's
@@ -27,7 +28,7 @@ Light: a one-second look on the UI thread only while it's added; the card is pai
 helper thread; the Field Journals are a small file beside your settings.
 
 Apps: crittercatch.get, crittercatch.spawn {"critter": "Moplet"}, crittercatch.end, crittercatch.pause,
-crittercatch.resume.
+crittercatch.resume, crittercatch.resetMonth.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -51,7 +52,7 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
-from sprigcast.plugin_hooks import output_since
+from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
@@ -208,7 +209,7 @@ class Journal:
         if not self.month:
             self.month = month
             return
-        if month == self.month:
+        if month == self.month or not _SETTINGS.get("monthly_reset", True):
             return
         top = self.top(1)
         if top:
@@ -216,6 +217,13 @@ class Journal:
         for keeper in self.keepers.values():
             keeper["month"] = 0
         self.month, self.guardians = month, 0
+        self.save()
+
+    def reset_month(self, now: float) -> None:
+        """This month's catches start again now (by hand): Field Journals stay, no top Keeper is kept."""
+        for keeper in self.keepers.values():
+            keeper["month"] = 0
+        self.month, self.guardians = community.month_of(now), 0
         self.save()
 
     def keeper(self, key: str, name: str) -> dict:
@@ -617,7 +625,7 @@ class CritterCatchSource(Source):
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "wait_min": 6, "wait_max": 12,
                 "first_only": False, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
                 "common_share": 55, "uncommon_share": 30, "rare_share": 12, "guardian_share": 3,
-                "guardians_per_month": 3, "chat_replies": True, "journal_entry": True, "catch_again": False, "say_misses": False,
+                "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "say_misses": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"chat_cooldown": (0, 3600, 5, "s"), "jar_cost": (1, 1_000_000, 100, ""),
@@ -729,3 +737,31 @@ register_action("crittercatch.spawn", "Send a critter now (a random one, or the 
 register_action("crittercatch.end", "The critter on screen wanders off.", {}, _end)
 register_action("crittercatch.pause", "No more visits until resumed.", {}, _pause)
 register_action("crittercatch.resume", "Visits start again.", {}, _resume)
+
+
+def _reset_month(api, data):
+    _settings(api)
+    JOURNAL.reset_month(time.time())
+    return _get(api, data)
+
+
+def _menu(api, source, add):
+    if source is not None and source.kind == KIND:
+        add("Reset This Month", lambda: JOURNAL.reset_month(time.time()))
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [("critter_catch:reset_month", "Critter Catch: Reset This Month")]
+
+
+def _run_hotkey(api, hid):
+    if hid == "critter_catch:reset_month":
+        JOURNAL.reset_month(time.time())
+    return None
+
+
+register_item_menu(_menu)
+register_hotkeys(_hotkeys, _run_hotkey)
+register_action("crittercatch.resetMonth", "Start this month's catches again (Field Journals stay).", {}, _reset_month)
