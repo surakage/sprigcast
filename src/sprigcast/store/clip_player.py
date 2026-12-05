@@ -2,8 +2,9 @@
 no black box), with a small title card.
 
 Add Random clip player (+ → Plugins → Random clip player) to the blooms it should play on, your Break and Ending
-blooms say: it plays while its bloom is on screen and you're live (Only while live), a clip, a short gap (Gap),
-the next. Shuffled, no repeats until every clip has played. Its sound goes to the mixer like any video.
+blooms say: it plays while its bloom is on screen and you're live or recording (Only while live), a clip, a
+short gap (Gap), the next; it stops when the stream and recording end. Shuffled, no repeats until every clip
+has played. Its sound goes to the mixer like any video.
 
 Add Clip title too (+ → Plugins → Clip title) for the card that names each clip and who clipped it, for a few
 seconds as it starts (Show for).
@@ -47,7 +48,7 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 2, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 3, "adds": "Source",
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
@@ -290,6 +291,13 @@ def tidy(folder: Path, now: float | None = None) -> None:
 
 POOL = Pool()
 NOW: dict[str, Any] = {"title": "", "by": "", "since": -1e9, "seconds": 0.0, "game": "", "cover": ""}
+HOLD = False  # Break & End Guard plays a raid clip: your own clips stop and wait until it's done
+
+
+def hold(on: bool) -> None:
+    """Stop your own clips while another clip plays (Break & End Guard's raid clip), so two never overlap."""
+    global HOLD
+    HOLD = bool(on)
 # (the clip playing, swapped whole)
 
 
@@ -324,8 +332,20 @@ class ClipPlayerSource(MediaSource):
 
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
-        live = output_since("stream") is not None or not settings.get("only_live", True)
+        live = (output_since("stream") is not None or output_since("record") is not None
+                or not settings.get("only_live", True))
         now = time.monotonic()
+        if not live and self._clip_path:  # the stream (and recording) ended: the clip stops with it
+            self.stop_playing()
+            self._clip_path, self._ended_at = "", now
+            globals()["NOW"] = {**NOW, "since": -1e9}
+        if HOLD:
+            if self._clip_path:
+                self.stop_playing()
+                self._clip_path, self._ended_at = "", now
+                globals()["NOW"] = {**NOW, "since": -1e9}  # the border, cover and title go too
+            self.status = "waits while the raid clip plays"
+            return super().video_frame()
         playing = bool(self._clip_path) and self.recent_state() in ("playing", "paused") and not self._skip
         if not playing:
             if self._ended_at is None:
@@ -342,7 +362,7 @@ class ClipPlayerSource(MediaSource):
                                             "seconds": float(ready.get("seconds") or 0),
                                             "game": ready.get("game", ""), "cover": ready.get("cover", "")}
                         super().update({**self.settings, "path": self._clip_path})
-        self.status = POOL.problem or ("ok" if live else "waits until you're live")
+        self.status = POOL.problem or ("ok" if live else "waits until you're live or recording")
         return super().video_frame()
 
 
