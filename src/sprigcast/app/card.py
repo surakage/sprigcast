@@ -370,6 +370,9 @@ class CardDialog(QDialog):
         close.setAccessibleName(tt("Close"))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         theme.make_cross(close, 30, red=True)
+        # Never Enter's button: the × was "auto default" and, first in the card, took Enter from Save, so Enter in a
+        # plugin's boxes closed the form unsaved (user 2026-12-05, Break & End Guard)
+        close.setAutoDefault(False)
         close.clicked.connect(self.reject)
         top.addWidget(close)
         self.body.insertLayout(0, top)

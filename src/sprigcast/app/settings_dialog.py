@@ -164,8 +164,11 @@ FIELD_STYLE = (  # on each box itself: the card's own style would win over the d
 )
 NUMBER_ANY = NUMBER_STYLE.replace("QSpinBox", "QAbstractSpinBox")  # whole numbers and decimals alike
 TIME_STYLE = (NUMBER_STYLE.replace("font-size: 15px", "font-size: 18px")  # (user 2026-12-03) the digits dead centre:
-              .replace("padding: 6px 4px", "padding: 6px 0px"))
-LEAN = "\u200a"
+              .replace("padding: 6px 4px", "padding: 6px 0px 6px 2px"))
+# Qt draws a spin box's text a little left of centre: a hair more room on the left puts it dead centre. Never a
+# hidden prefix character for that (user 2026-12-05): on Windows a click or drag could select just that character,
+# so Delete did nothing (the box refuses to lose its prefix) and typed digits went in front ("20" became "3020").
+CENTRED = NUMBER_ANY.replace("padding: 6px 4px", "padding: 6px 4px 6px 6px")
 COLOR_PILL_STYLE = (
     f"#colorPill {{ background: {theme.RAISED}; border: 1px solid {theme.BUTTON_EDGE}; border-radius: 19px; }}"
     "#colorPill QLineEdit { background: transparent; border: none; padding: 0; min-height: 0;"
@@ -210,7 +213,6 @@ class TimeBoxes(QWidget):
             box.setRange(0, most)
             box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)  # no room kept for arrows: dead centre
             box.setStyleSheet(TIME_STYLE)
-            box.setPrefix(LEAN)  # Qt draws a spin box's text a little left of centre: a hair of room before it
             box.setFixedSize(64, 40)
             box.setAlignment(Qt.AlignmentFlag.AlignCenter)
             box.setAccessibleName(tt(name))
@@ -247,9 +249,8 @@ def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
     bold.setPixelSize(15)
     bold.setWeight(QFont.Weight.Bold)
     widest = max(QFontMetrics(bold).horizontalAdvance(text) for text in (*samples, "0000"))
-    box.setStyleSheet(NUMBER_ANY)
+    box.setStyleSheet(CENTRED)  # (user 2026-12-03) dead centre
     box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-    box.setPrefix(LEAN)  # (user 2026-12-03) dead centre: Qt draws a spin box's text a little left
     box.setFixedSize(max(72, widest + 30), 36)
     box.setAlignment(Qt.AlignmentFlag.AlignCenter)
     return box
