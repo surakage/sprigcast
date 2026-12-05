@@ -1,0 +1,156 @@
+"""Stream events shared by plugins (sprigcast/events.py) and the Twitch EventSub link (chat/twitch_events.py)."""
+
+import pytest
+
+from sprigcast import events
+from sprigcast.events import StreamEvent, from_twitch, sample
+
+
+@pytest.fixture
+def bus(monkeypatch):
+    fresh = events.Events()
+    monkeypatch.setattr(events, "EVENTS", fresh)
+    return fresh
+
+
+def test_each_twitch_kind_becomes_an_event():
+    f = from_twitch("channel.follow", {"user_name": "Leafy", "user_id": "7"}, "m1")
+    assert (f.kind, f.user, f.user_id, f.id, f.platform) == ("follow", "Leafy", "7", "m1", "twitch")
+    assert from_twitch("channel.subscribe", {"user_name": "A", "tier": "1000", "is_gift": False}).tier == "1"
+    assert from_twitch("channel.subscribe", {"user_name": "A", "tier": "1000", "is_gift": True}) is None
+    r = from_twitch("channel.subscription.message", {"user_name": "A", "tier": "2000", "cumulative_months": 9,
+                                                     "message": {"text": "hi"}})
+    assert (r.kind, r.tier, r.amount, r.text) == ("resub", "2", 9, "hi")
+    g = from_twitch("channel.subscription.gift", {"user_name": "A", "user_id": "1", "total": 5, "tier": "1000",
+                                                  "is_anonymous": True})
+    assert (g.kind, g.user, g.user_id, g.amount) == ("gift", "", "", 5)
+    c = from_twitch("channel.cheer", {"user_name": "B", "bits": 250, "message": "Cheer250 gg"})
+    assert (c.kind, c.amount, c.text) == ("cheer", 250, "Cheer250 gg")
+    raid = from_twitch("channel.raid", {"from_broadcaster_user_name": "Sloth", "from_broadcaster_user_id": "3",
+                                        "viewers": 42})
+    assert (raid.kind, raid.user, raid.amount) == ("raid", "Sloth", 42)
+    red = from_twitch("channel.channel_points_custom_reward_redemption.add",
+                      {"id": "x9", "user_name": "C", "user_input": "pick me",
+                       "reward": {"title": "Hydrate", "id": "r1", "cost": 500}})
+    assert red.ref == "x9"
+    assert (red.kind, red.reward, red.reward_id, red.amount, red.text) == ("redeem", "Hydrate", "r1", 500, "pick me")
+    assert from_twitch("stream.online", {}).kind == "online"
+    assert from_twitch("stream.offline", {}).kind == "offline"
+    assert from_twitch("channel.update", {}) is None
+
+
+def test_listeners_hear_each_event_once_and_one_failing_doesnt_stop_others(bus):
+    heard = []
+
+    def bad(event):
+        raise RuntimeError("oops")
+
+    bus.listen(bad)
+    bus.listen(heard.append)
+    assert bus.push(StreamEvent("follow", "twitch", user="A", id="x"))
+    assert not bus.push(StreamEvent("follow", "twitch", user="A", id="x"))  # a reconnect sent it again
+    assert [e.user for e in heard] == ["A"]
+    version, recent = bus.snapshot()
+    assert version == 1 and recent[0].at > 0
+
+
+def test_wanting_events_asks_the_app_to_look_again(bus):
+    looks = []
+    bus.on_want_changed = lambda: looks.append(bus.wanted())
+    bus.want("alerts", True)
+    bus.want("emotes", True)
+    bus.want("alerts", False)
+    bus.want("emotes", False)
+    assert looks == [True, False]
+
+
+def test_test_events(bus, monkeypatch):
+    from sprigcast.control.native import ApiError
+
+    monkeypatch.setattr(events, "EVENTS", bus)
+    assert events.test_action(None, {"kind": "raid"}) == {"sent": "raid"}
+    assert bus.snapshot()[1][-1].test
+    with pytest.raises(ApiError):
+        events.test_action(None, {"kind": "nope"})
+    for kind in events.KINDS:
+        assert sample(kind).kind == kind
+
+
+def test_only_what_the_sign_in_allows_is_asked_for():
+    from sprigcast.chat import twitch_events as te
+
+    bodies, missing = te.subscriptions("42", {"channel:manage:redemptions"})
+    kinds = [b["type"] for b in bodies]
+    assert "channel.raid" in kinds and "stream.online" in kinds
+    assert "channel.channel_points_custom_reward_redemption.add" in kinds
+    assert "channel.follow" in missing and "channel.cheer" in missing
+    follow = te.subscriptions("42", {"moderator:read:followers"})[0]
+    assert {"type": "channel.follow", "version": "2",
+            "condition": {"broadcaster_user_id": "42", "moderator_user_id": "42"}} in follow
+    raid = next(b for b in bodies if b["type"] == "channel.raid")
+    assert raid["condition"] == {"to_broadcaster_user_id": "42"}
+    assert te.missing_words(missing) == "follows, subs and bits"
+    assert te.missing_words(["channel.cheer"]) == "bits"
+
+
+def test_the_new_permissions_are_asked_for_at_connect():
+    from sprigcast.output import twitch_auth
+
+    assert set(twitch_auth.EVENT_SCOPES) <= set(twitch_auth.SCOPES.split())
+
+
+@pytest.fixture
+def link(monkeypatch, bus):
+    pytest.importorskip("PySide6.QtWebSockets")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.chat import twitch_events as te
+
+    monkeypatch.setattr(te, "EVENTS", bus)
+    asked = []
+    monkeypatch.setattr(te, "_subscribe", lambda session, done: (asked.append(session), done(["channel.cheer"], "")))
+    t = te.TwitchEvents()
+    t.asked = asked
+    t._wanted = True
+    t.socket = object()
+    yield t
+    t._wanted = False
+    t.socket = None
+    t._quiet.stop()
+
+
+def test_welcome_subscribes_and_notifications_are_pushed(link, bus):
+    import time
+
+    from PySide6.QtCore import QCoreApplication
+
+    link.handle({"metadata": {"message_type": "session_welcome"}, "payload": {"session": {"id": "S1"}}}, link.socket)
+    for _ in range(50):
+        QCoreApplication.processEvents()
+        if link.state.startswith("live"):
+            break
+        time.sleep(0.01)
+    assert link.asked == ["S1"] and link.state == "live (connect Twitch again once for bits)"
+    note = {"metadata": {"message_type": "notification", "message_id": "n1"},
+            "payload": {"subscription": {"type": "channel.follow"}, "event": {"user_name": "Fern"}}}
+    link.handle(note, link.socket)
+    link.handle(note, link.socket)
+    assert [e.user for e in bus.snapshot()[1]] == ["Fern"]
+    link.handle(note, object())  # a socket that isn't ours any more: ignored
+    assert len(bus.snapshot()[1]) == 1
+
+
+def test_a_reconnect_keeps_the_subscriptions(link, monkeypatch):
+    opened = []
+    monkeypatch.setattr(link, "_open", lambda: opened.append(link._url))
+    closed = []
+    monkeypatch.setattr(link, "_close", lambda s: closed.append(s))
+    old = link.socket
+    link.handle({"metadata": {"message_type": "session_reconnect"},
+                 "payload": {"session": {"reconnect_url": "wss://eventsub.wss.twitch.tv/ws?x=1"}}}, old)
+    assert opened == ["wss://eventsub.wss.twitch.tv/ws?x=1"] and link._old is old
+    new = object()
+    link.socket = new
+    link.handle({"metadata": {"message_type": "session_welcome"}, "payload": {"session": {"id": "S2"}}}, new)
+    assert link.asked == [] and closed == [old] and link._old is None  # no new subscriptions

@@ -51,6 +51,7 @@ LOOKS_ACROSS = 3  # ready-made looks a row
 
 
 PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
+SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
 
 LABELS = {
     "url": "URL",
@@ -127,6 +128,29 @@ LABELS = {
     "platform_twitch": "Twitch",
     "platform_youtube": "YouTube",
     "platform_kick": "Kick",
+    "follow_on": "Follow alerts",
+    "follow_text": "Follow words",
+    "follow_sound": "Follow sound",
+    "sub_on": "Sub alerts",
+    "sub_text": "Sub words",
+    "sub_sound": "Sub sound",
+    "resub_on": "Resub alerts",
+    "resub_text": "Resub words",
+    "resub_sound": "Resub sound",
+    "gift_on": "Gift alerts",
+    "gift_text": "Gift words",
+    "gift_sound": "Gift sound",
+    "cheer_on": "Cheer alerts",
+    "cheer_text": "Cheer words",
+    "cheer_sound": "Cheer sound",
+    "raid_on": "Raid alerts",
+    "raid_text": "Raid words",
+    "raid_sound": "Raid sound",
+    "redeem_on": "Redeem alerts",
+    "redeem_text": "Redeem words",
+    "redeem_sound": "Redeem sound",
+    "min_bits": "Fewest bits",
+    "min_raid": "Fewest raiders",
 }
 
 
@@ -441,6 +465,8 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit))
         if key.endswith("_picture"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, PICTURE_FILES))
+        if key.endswith("_sound"):
+            return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
         if key == "folder":
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_folder(edit))
         return edit

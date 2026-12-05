@@ -921,6 +921,46 @@ class MainWindow(QMainWindow):
             from sprigcast.chat.feed import CHAT_READERS
 
             panel.hub.want("source", any(s.kind in CHAT_READERS for s in self.collection.sources))
+        self._events_wanted()
+
+    def _events_wanted(self) -> None:
+        """Your Twitch events (follows, subs, cheers, raids, redemptions) are read while a bloom has a source that
+        reacts to them or a plugin wants them, and Twitch is connected. Nothing wants them: no connection."""
+        from sprigcast.events import EVENT_READERS, EVENTS
+        from sprigcast.output import twitch_auth
+
+        if EVENTS.on_want_changed is None:
+            EVENTS.on_want_changed = self._events_wanted
+            EVENTS.listen(self._event_to_apps)
+            from sprigcast.control.native import register_action
+            from sprigcast.events import test_action
+
+            register_action("events.test", "Send a made-up stream event (follow, sub, resub, gift, cheer, raid, redeem,"
+                            " online, offline) to try alerts.", {"kind": "string", "platform": "string"}, test_action)
+            twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
+        login = twitch_auth.remembered_login()
+        if login is None:  # older installs never recorded it
+            login = twitch_auth.connected_account() or ""
+        want = bool(login) and (EVENTS.wanted() or any(s.kind in EVENT_READERS for s in self.collection.sources))
+        link = getattr(self, "twitch_events", None)
+        if want and link is None:
+            from sprigcast.chat.twitch_events import TwitchEvents
+
+            link = self.twitch_events = TwitchEvents(self)
+            link.status.connect(lambda state: log.info("twitch events: %s", state))
+        if link is not None:
+            link.start() if want else link.stop()
+
+    def _event_to_apps(self, event) -> None:
+        """Each stream event goes to apps too (Control API group "alert"): Stream Deck, StreamBridge, bots."""
+        from sprigcast.control.native import send_event
+
+        control = getattr(self, "control", None)
+        if control is not None:
+            try:
+                send_event(self.api, f"alert.{event.kind}", event.data(), group="alert")
+            except Exception:
+                log.debug("alert event not sent", exc_info=True)
 
     def _connect_twitch(self) -> None:
         from sprigcast.app.accounts_page import open_accounts
