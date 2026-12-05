@@ -43,6 +43,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Emote wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset)
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
@@ -1793,6 +1794,29 @@ Pop the gravestone up with the count as it is.
 
 ```json
 {"id": "1", "do": "deaths.show"}
+```
+
+### Emote wall
+
+#### `emotes.burst`
+
+Send a shower of one emote across the Emote wall.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `emote` | yes | string | a picture link (https) (https picture link) |
+| `count` | no | integer | how many (default 40) |
+
+```json
+{"id": "1", "do": "emotes.burst", "emote": "Name"}
+```
+
+#### `emotes.clear`
+
+Take every emote off the Emote wall.
+
+```json
+{"id": "1", "do": "emotes.clear"}
 ```
 
 ### Fan Crown

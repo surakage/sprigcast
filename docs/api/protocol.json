@@ -1858,6 +1858,38 @@
       "oneStep": false
     },
     {
+      "name": "emotes.burst",
+      "group": "emote",
+      "about": "Send a shower of one emote across the Emote wall.",
+      "fields": [
+        {
+          "name": "emote",
+          "required": true,
+          "about": "a picture link (https)",
+          "type": "string",
+          "accepts": "https picture link"
+        },
+        {
+          "name": "count",
+          "required": false,
+          "about": "how many (default 40)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Emote wall"
+    },
+    {
+      "name": "emotes.clear",
+      "group": "emote",
+      "about": "Take every emote off the Emote wall.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Emote wall"
+    },
+    {
       "name": "end.later",
       "group": "end",
       "about": "Move the stream limit later.",
