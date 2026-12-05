@@ -1042,9 +1042,9 @@ class ChatPanel(QWidget):
         top.addStretch(1)
         self.more = QPushButton("⋯")
         self.more.setToolTip(tr("Change where chat comes from"))
-        chip = (CHIP_STYLE.replace("padding: 7px 16px", "padding: 3px 12px")
-                .replace("border-radius: 15px", "border-radius: 10px"))
-        self.more.setStyleSheet(theme.disc_style(28, extra="font-size: 15px; font-weight: 800;"))
+        # (user 2026-12-04) More menus are violet on the colour sheet, white dots
+        self.more.setStyleSheet(theme.hue_disc_style(28, theme.HEADER_HUES["menu"], "QPushButton")
+                                + "QPushButton { color: #ffffff; font-size: 15px; font-weight: 800; }")
         self.more.setFixedSize(28, 28)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self._open_menu)
@@ -1053,7 +1053,13 @@ class ChatPanel(QWidget):
         self.mod_toggle.setCheckable(True)
         self.mod_toggle.setToolTip(tr("Show the mod bar: chat modes, Shield Mode and Clear chat (Twitch)"))
         self.mod_toggle.setAccessibleName(tr("Mod bar"))
-        self.mod_toggle.setStyleSheet(chip)
+        # (user 2026-12-04) a pearl pill like Build's Fit; on, it wears the silver "where you are" pick
+        pearl = theme.pearl_fill(theme.PEARL, depth=2.2)
+        self.mod_toggle.setStyleSheet(
+            f"QPushButton {{ background: {pearl}; border: 1px solid #6f6c63; border-radius: 13px; padding: 0 12px;"
+            f" min-height: 24px; max-height: 24px; color: {theme.PEARL_INK}; font-weight: 800; }}"
+            f"QPushButton:hover {{ background: {theme.pearl_fill('#fbfaf6', depth=2.2)}; }}"
+            + theme.pick_checked("QPushButton"))
         self.mod_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mod_toggle.setChecked(QSettings().value(MOD_BAR, False, type=bool))
         self.mod_toggle.toggled.connect(self._mod_toggled)

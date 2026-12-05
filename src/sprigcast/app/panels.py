@@ -18,7 +18,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QObject, QSettings, Qt, Signal
+from PySide6.QtCore import QObject, QSettings, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import theme
+from sprigcast.app import icons, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.core.lang import tr, tt
 
@@ -39,10 +39,11 @@ MODES = ("live", "build")
 WHERE = {"live": "Live: right column", "build": "Build: left rail"}
 
 TAB_STYLE = (
-    f"QPushButton {{ background: transparent; color: {theme.SEG_TEXT}; border: none; border-radius: 12px;"
-    f" padding: 5px 12px; font-weight: 600; }}"
-    f"QPushButton:hover {{ color: {theme.TEXT}; background: {theme.RAISED}; }}"
-    f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
+    f"QPushButton {{ background: transparent; color: {theme.SEG_TEXT}; border: 1px solid transparent;"
+    f" border-radius: 12px; padding: 5px 12px; font-weight: 700; }}"
+    f"QPushButton:hover {{ color: {theme.TEXT}; }}"
+    # (user 2026-12-04) the same silver pick as Live | Build
+    + theme.pick_checked("QPushButton")
 )
 TIGHT_TAB = "QPushButton { padding: 5px 8px; }"
 
@@ -114,9 +115,13 @@ class PanelCard(QFrame):
         self.add.clicked.connect(self._open_add)
         pill_row.addWidget(self.add)
         top.addWidget(pill, 1)
-        self.pop = QPushButton("↗")
+        self.pop = QPushButton()
         self.pop.setToolTip(tr("Pop out to its own window"))
-        self.pop.setStyleSheet(theme.disc_style(30, extra="font-size: 14px;"))
+        self.pop.setAccessibleName(tr("Pop out"))
+        # (user 2026-12-04) the pearl pop-out of Build's canvas, a dark arrow
+        self.pop.setIcon(icons.icon("pop-out", theme.PEARL_INK, 15))
+        self.pop.setIconSize(QSize(15, 15))
+        self.pop.setStyleSheet(theme.pearl_mute_disc(30))
         self.pop.setFixedSize(30, 30)  # round, the same size as the × beside it
         self.pop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_button = theme.make_cross(QPushButton(), 30)
