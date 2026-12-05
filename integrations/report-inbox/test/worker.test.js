@@ -81,7 +81,33 @@ function readable(objects) {
         o.customMetadata = options.customMetadata;
         o.rewrites = (o.rewrites || 0) + 1;
       },
-      delete: async (key) => { objects.splice(objects.findIndex((x) => x.key === key), 1); },
+      delete: async (key) => {
+        const at = objects.findIndex((x) => x.key === key);
+        if (at >= 0) objects.splice(at, 1);
+      },
+    },
+  };
+}
+
+// A whole little bucket, for My Reports: keeps bodies and metadata, lists by prefix.
+function bucket() {
+  const objects = new Map();
+  return {
+    READ_TOKEN: "a-long-read-token-1234",
+    objects,
+    REPORTS: {
+      put: async (key, body, options) => {
+        const text = typeof body === "string" ? body : "";
+        objects.set(key, { key, text, size: text.length || body.byteLength || 0, customMetadata: options.customMetadata });
+      },
+      get: async (key) => {
+        const o = objects.get(key);
+        return o ? { body: o.text, customMetadata: o.customMetadata, text: async () => o.text,
+                     arrayBuffer: async () => new TextEncoder().encode(o.text).buffer } : null;
+      },
+      list: async ({ prefix }) => ({ objects: [...objects.values()].filter((o) => o.key.startsWith(prefix)),
+                                     truncated: false }),
+      delete: async (key) => { objects.delete(key); },
     },
   };
 }
@@ -154,4 +180,86 @@ test("a list without since shows today's reports", async () => {
   const r = await worker.fetch(new Request("https://reports.example/v1/reports",
                                            { headers: { authorization: `Bearer ${e.READ_TOKEN}` } }), e, ctx);
   assert.equal((await r.json()).length, 1);
+});
+
+const KEY = "0123456789abcdef0123456789abcdef";
+const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+const call = (path, { method = "GET", key, token, body } = {}) => new Request(`https://reports.example${path}`, {
+  method,
+  body: body === undefined ? undefined : JSON.stringify(body),
+  headers: { ...(key ? { "x-sprigcast-key": key } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}),
+             ...(body === undefined ? {} : { "content-type": "application/json" }) },
+});
+
+async function sendFeedback(e, { key = KEY, kind = "bug", note = "The mic cuts out — ça coupe", title = "Mic cuts out" } = {}) {
+  const response = await worker.fetch(post(zip(), { "x-sprigcast-kind": kind, "x-sprigcast-cause": "Mic cuts out",
+                                                    "x-sprigcast-key": key, "x-sprigcast-note": b64(note),
+                                                    "x-sprigcast-title": b64(title),
+                                                    "x-sprigcast-attached": "2 pictures, clip" }), e, ctx);
+  return (await response.json()).id;
+}
+
+test("My Reports: only the PC that sent a report reads its conversation", async () => {
+  const e = bucket();
+  const id = await sendFeedback(e);
+  const stored = e.objects.get(`threads/${id}.json`);
+  assert.ok(stored, "a conversation is kept beside the zip");
+  assert.ok(!stored.text.includes(KEY), "never the key itself");
+  const rows = await (await worker.fetch(call("/v1/mine", { key: KEY }), e, ctx)).json();
+  assert.deepEqual(rows.map((r) => [r.id, r.title, r.kind, r.status, r.unread]), [[id, "Mic cuts out", "bug", "sent", false]]);
+  const thread = await (await worker.fetch(call(`/v1/mine/${id}`, { key: KEY }), e, ctx)).json();
+  assert.equal(thread.messages[0].from, "you");
+  assert.equal(thread.messages[0].text, "The mic cuts out — ça coupe");
+  assert.equal(thread.attachments, "2 pictures, clip");
+  assert.equal(thread.owner, undefined);
+  const other = "fedcba9876543210fedcba9876543210";
+  assert.deepEqual(await (await worker.fetch(call("/v1/mine", { key: other }), e, ctx)).json(), []);
+  assert.equal((await worker.fetch(call(`/v1/mine/${id}`, { key: other }), e, ctx)).status, 404);
+  assert.equal((await worker.fetch(call("/v1/mine"), e, ctx)).status, 404);
+});
+
+test("My Reports: stream summaries and reports without a key start no conversation", async () => {
+  const e = bucket();
+  await sendFeedback(e, { kind: "stream" });
+  await worker.fetch(post(zip(), { "x-sprigcast-kind": "bug" }), e, ctx);
+  assert.equal([...e.objects.keys()].filter((k) => k.startsWith("threads/")).length, 0);
+});
+
+test("My Reports: the team answers, the streamer sees it, writes back, and it opens again", async () => {
+  const e = bucket();
+  const id = await sendFeedback(e);
+  const token = e.READ_TOKEN;
+  assert.equal((await worker.fetch(call(`/v1/threads/${id}`, { method: "POST", body: { text: "hi" } }), e, ctx)).status, 404);
+  let waiting = await (await worker.fetch(call("/v1/threads?waiting=1", { token }), e, ctx)).json();
+  assert.deepEqual(waiting.map((r) => r.id), [id]);
+  assert.equal(waiting[0].owner, undefined);
+  let answer = await worker.fetch(call(`/v1/threads/${id}`, { method: "POST", token,
+                                                              body: { text: "Thanks! Looking at it.", status: "in review" } }), e, ctx);
+  assert.equal((await answer.json()).status, "in_review");
+  let rows = await (await worker.fetch(call("/v1/mine", { key: KEY }), e, ctx)).json();
+  assert.equal(rows[0].unread, true);
+  await worker.fetch(call(`/v1/mine/${id}`, { key: KEY }), e, ctx);  // opened: read
+  rows = await (await worker.fetch(call("/v1/mine", { key: KEY }), e, ctx)).json();
+  assert.equal(rows[0].unread, false);
+  answer = await (await worker.fetch(call(`/v1/threads/${id}`, { method: "POST", token,
+      body: { text: "Fixed in 0.5 test build 43: update and it's gone.", fixed_in: "0.5 test build 43" } }), e, ctx)).json();
+  assert.equal(answer.status, "fixed");
+  assert.match(answer.solved, /^\d{4}-\d{2}-\d{2}T/);
+  waiting = await (await worker.fetch(call("/v1/threads?waiting=1", { token }), e, ctx)).json();
+  assert.equal(waiting.length, 0);
+  const back = await (await worker.fetch(call(`/v1/mine/${id}`, { method: "POST", key: KEY,
+                                                                  body: { text: "Still happens" } }), e, ctx)).json();
+  assert.equal(back.status, "in_review");
+  assert.deepEqual(back.messages.map((m) => m.from), ["you", "slothbloom", "slothbloom", "you"]);
+  const all = await (await worker.fetch(call("/v1/threads", { token }), e, ctx)).json();
+  assert.equal(all[0].solved, "");
+  assert.equal(all[0].waiting, true);
+  assert.equal((await worker.fetch(call(`/v1/threads/${id}`, { method: "POST", token, body: { status: "done" } }), e, ctx)).status, 400);
+});
+
+test("My Reports: deleting a report deletes its conversation", async () => {
+  const e = bucket();
+  const id = await sendFeedback(e);
+  await worker.fetch(call(`/v1/reports/${id}`, { method: "DELETE", token: e.READ_TOKEN }), e, ctx);
+  assert.equal(e.objects.size, 0);
 });
