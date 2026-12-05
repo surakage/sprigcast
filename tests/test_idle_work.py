@@ -85,3 +85,25 @@ def test_outputs_of_one_size_share_one_nv12_conversion():
     assert fake.converted == [(32, 18), (16, 8)] and a[0] is b[0] and a[0].fmt == "nv12"
     engine.remove_frame_tap("h", b.append)
     assert len(engine._taps["h"]) == 2
+
+
+def test_a_30_fps_camera_and_a_30_fps_preview_share_one_drawing_of_a_60_fps_canvas():
+    """Mac build 42 at rest: the canvas was drawn 60 times a second, every tick for the camera (which takes every
+    other frame) and the preview falling on the frames between. Now each drawing serves both: 30 a second."""
+    engine, fake = _engine(), FakeCompositor()
+    engine.previews = frozenset({"h"})
+    for c in engine._collection.canvases:
+        c.fps = 60
+    got = []
+
+    class Camera:
+        tap_fps = 30
+
+        def take(self, frame):
+            got.append(frame)
+
+    engine.add_frame_tap("h", Camera().take)
+    _run(engine, fake)
+    assert 29 <= len(got) <= 31
+    assert 29 <= fake.rendered.count("h") <= 32  # not 60
+    assert engine.frames["h"].take() is not None
