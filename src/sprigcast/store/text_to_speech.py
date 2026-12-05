@@ -17,7 +17,7 @@ made on a helper, never on the render or mixer thread; nothing runs while it's o
 came before it went on air.
 
 Apps: {"do": "tts.say", "text": "hello"} says something; tts.skip stops the one speaking; tts.clear drops all
-waiting; tts.pause / tts.resume hold the queue. Hotkeys: Skip and Pause in Settings → Hotkeys.
+waiting; tts.pause / tts.resume hold the queue. Hotkeys (Settings → Hotkeys): Skip, Pause or Resume, Clear Waiting.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -52,6 +52,7 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
+from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
@@ -936,3 +937,36 @@ register_action("tts.skip", "Stop the line being said now.", {}, _skip)
 register_action("tts.clear", "Drop every line waiting to be said.", {}, _clear)
 register_action("tts.pause", "Hold the lines waiting (the one speaking finishes).", {}, _pause)
 register_action("tts.resume", "Let the waiting lines be said again.", {}, _resume)
+
+
+# Hotkeys (Settings → Hotkeys) -------------------------------------------------------------------------------------
+
+def _toggle_pause(api, data):
+    return (_resume if _PAUSED[0] else _pause)(api, data)
+
+
+HOTKEYS = {
+    "tts:skip": ("Text to Speech: Skip", _skip),
+    "tts:pause": ("Text to Speech: Pause or Resume", _toggle_pause),
+    "tts:clear": ("Text to Speech: Clear Waiting", _clear),
+}
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [(hid, label) for hid, (label, _fn) in HOTKEYS.items()]
+
+
+def _run_hotkey(api, hid):
+    entry = HOTKEYS.get(hid)
+    if entry is None:
+        return None
+    try:
+        entry[1](api, {})
+    except ApiError as exc:
+        return exc.message
+    return None
+
+
+register_hotkeys(_hotkeys, _run_hotkey)
