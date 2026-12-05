@@ -207,7 +207,8 @@ class Style:
             return [brand_font(font) or font, *self.families()]
         main = brand_font(self.font) or self.font
         own = [main, *OWN_FONT] if main and main != "Nunito" else list(OWN_FONT)
-        for name in {self.font.lower(), self.big_font.lower(), self.small_font.lower()} & BUNDLED_FONTS.keys():
+        asked = {(brand_font(f) or f).lower() for f in (self.font, self.big_font, self.small_font)}
+        for name in asked & BUNDLED_FONTS.keys():  # a brand's title font can be a bundled one too
             bundled_family(name)  # ships with SprigCast (OFL): loaded the first time it's asked for
         loaded = file_family(self.font_file) if self.font_file else ""
         return [loaded, *own] if loaded else own
@@ -1006,7 +1007,9 @@ def _clean_brand(kit: Any) -> dict:
     for name, value in list(colours.items())[:MOST_BRAND_COLOURS]:
         name = re.sub(r"[^a-z0-9-]", "-", str(name).strip().lower())[:24].strip("-")
         hexed = colour(value) if not str(value).lower().startswith("brand") else None
-        if name and hexed and name not in NAMED:
+        if name in NAMED:  # "gold" would read as the colour gold in a look: kept as "gold-brand"
+            name = f"{name}-brand"
+        if name and hexed:
             out["colors"][name] = hexed
     for key in ("title_font", "body_font"):
         value = str(kit.get(key) or "").strip()
