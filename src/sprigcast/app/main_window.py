@@ -9399,17 +9399,6 @@ class MainWindow(QMainWindow):
         log_with_memory(log, "stream stopped; memory: %s")
         self._rest_soon()
         QTimer.singleShot(2000, self, self._new_look_after_stream)
-
-    def _new_look_after_stream(self) -> None:
-        """(user 2026-12-04) a theme or colors picked while live wait for the stream's end: painted in place now."""
-        if self.streaming is not None:
-            return
-        from PySide6.QtWidgets import QApplication
-
-        from sprigcast.app import restyle
-
-        if restyle.look_waiting():
-            restyle.apply_new_look(QApplication.instance())
         report, self._stream_report = getattr(self, "_stream_report", None), None
         if report is not None:
             report.finish(lines)
@@ -9425,6 +9414,17 @@ class MainWindow(QMainWindow):
         if health is not None and seconds >= 10:  # not for a start that never got going
             health.finish(QSettings())
         self._show_last_stream()
+
+    def _new_look_after_stream(self) -> None:
+        """(user 2026-12-04) a theme or colors picked while live wait for the stream's end: painted in place now."""
+        if self.streaming is not None:
+            return
+        from PySide6.QtWidgets import QApplication
+
+        from sprigcast.app import restyle
+
+        if restyle.look_waiting():
+            restyle.apply_new_look(QApplication.instance())
 
     def _ask_to_share(self, seconds: float, tries: int = 0) -> None:
         """The one-time "Help improve SprigCast?" card, once SprigCast has settled after the stream and the person
