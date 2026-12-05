@@ -3814,6 +3814,7 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "hotkey", tt("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
         entry(tools_menu, "plug", tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
         entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
+        entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
         tools_menu.addSeparator()
         entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
@@ -9488,6 +9489,13 @@ class MainWindow(QMainWindow):
         window.changed.connect(self._send_whole)
         modal(window)
         self._plugin_updates()  # an Update pressed while on air waits until the stream and recording stop
+
+    def open_brand_kit(self) -> None:
+        """Tools → Brand Kit: colours, fonts and pictures every card's Style can use by name (app/card_style.py)."""
+        from sprigcast.app.card_style import open_brand_kit
+
+        open_brand_kit(self)
+        self._refresh_all()  # cards using brand-… names follow the kit
 
     def open_seeds(self) -> None:
         """Tools → Seeds."""
