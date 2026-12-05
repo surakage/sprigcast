@@ -3,9 +3,79 @@
 <!-- Written by `python -m sprigcast.control.spec` from the actions in the code. Don't edit by hand:
      tests/test_control_spec.py fails when this page is behind. -->
 
-Every action, field, event and error, as SprigCast itself describes them. The same description, for programs, is [protocol.json](protocol.json); a running SprigCast also answers it as `app.protocol` and at `http://127.0.0.1:<port>/api/protocol.json`. How to connect and how messages look: [the control API](../control-api.md). Naming, versions and errors: [conventions](conventions.md).
+Every action, field, answer, event and error, as SprigCast itself describes them. The same description, for programs, is [protocol.json](protocol.json); a running SprigCast also answers it as `app.protocol` and at `http://127.0.0.1:<port>/api/protocol.json`. How to connect and how messages look: [the control API](../control-api.md). Naming, versions and errors: [conventions](conventions.md).
 
-API version 0 (preview). Store plugins' actions are listed in [the control API](../control-api.md#store-plugins).
+API version 0 (preview).
+
+Each action lists its fields (what you send) and, where it looks something up, its answer (what comes back in `result`). An action that changes something answers with what it changed. Field names are shown as SprigCast declares them; a snake_case field also takes its camelCase spelling.
+
+## Contents
+
+- [Actions](#actions)
+  - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist)
+  - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
+  - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
+  - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
+  - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
+  - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
+  - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
+  - **hotkey**: [`hotkey.list`](#hotkeylist), [`hotkey.run`](#hotkeyrun)
+  - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`items.list`](#itemslist)
+  - **layout**: [`layout.get`](#layoutget)
+  - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
+  - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
+  - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
+  - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
+  - **screenshot**: [`screenshot.take`](#screenshottake)
+  - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
+  - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`sources.list`](#sourceslist)
+  - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
+  - **stream**: [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
+  - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
+  - **viewers**: [`viewers.counts`](#viewerscounts)
+  - **youtube**: [`youtube.viewers`](#youtubeviewers)
+- [Store plugin actions](#store-plugin-actions)
+  - **[Ad break countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget)
+  - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
+  - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
+  - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.later`](#endlater), [`end.stop`](#endstop)
+  - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
+  - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
+  - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
+  - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
+  - **[Hide it](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
+  - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
+  - **[Instant replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.stop`](#replaystop)
+  - **[Live count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
+  - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
+  - **[Name tag](#name-tag)**: [`nametag.show`](#nametagshow)
+  - **[News ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
+  - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
+  - **[Pinned message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
+  - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
+  - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
+  - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
+- [Other names](#other-names)
+- [Events](#events)
+  - [every app](#every-app-events)
+  - [bloom](#bloom-events)
+  - [item](#item-events)
+  - [sprig](#sprig-events)
+  - [sound](#sound-events)
+  - [filter](#filter-events)
+  - [source](#source-events)
+  - [output](#output-events)
+  - [transition](#transition-events)
+  - [media](#media-events)
+  - [custom](#custom-events)
+  - [plugin](#plugin-events)
+  - [garden](#garden-events)
+  - [path](#path-events)
+  - [meters](#meters-events)
+- [Error codes](#error-codes)
+- [Error reasons](#error-reasons)
+- [Close codes](#close-codes)
 
 ## Actions
 
@@ -14,6 +84,10 @@ API version 0 (preview). Store plugins' actions are listed in [the control API](
 #### `app.actions`
 
 Every action with what it does and its fields (fields starting with ? are optional). *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `actions` | array | {do, about, fields} for every action, plugins' too |
 
 ```json
 {"id": "1", "do": "app.actions"}
@@ -43,6 +117,18 @@ Look for a newer SprigCast now, as Check for updates does. Answers available, ve
 
 Version, API version, the shapes that are on, each canvas's size, event groups and features. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `app` | string | SprigCast |
+| `version` | string | e.g. 0.5.0 |
+| `build` | string | the name people see, e.g. Beta 0.5 test build 42 |
+| `api` | integer | the API version |
+| `preview` | boolean | true until the API settles |
+| `shapes` | array | the shapes that are on: horizontal, vertical |
+| `canvases` | array | {id, width, height, fps, enabled} for each shape |
+| `events` | array | the event groups |
+| `features` | array | every feature name (see Features) |
+
 ```json
 {"id": "1", "do": "app.info"}
 ```
@@ -59,6 +145,11 @@ Open Optimize for this PC, as its button does: it checks the PC, then you pick w
 
 The whole API described for programs: every action with typed fields (type, needed, default, range, words it takes), every event, error code, error reason and close code. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `app` | string | SprigCast |
+| `actions` | array | this page, for programs (and more keys: see protocol.json) |
+
 ```json
 {"id": "1", "do": "app.protocol"}
 ```
@@ -67,6 +158,16 @@ The whole API described for programs: every action with typed fields (type, need
 
 Frames per second, render time and memory. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `activeFps` | number | frames per second now |
+| `averageFrameRenderTime` | number | ms to draw a frame |
+| `renderSkippedFrames` | integer | frames the drawing missed |
+| `memoryUsage` | number | MB SprigCast uses |
+| `cpuUsage` | number | % of the whole PC |
+| `availableDiskSpace` | number | MB free where recordings go |
+| `recordDirectory` | string | where recordings go |
+
 ```json
 {"id": "1", "do": "app.stats"}
 ```
@@ -74,6 +175,10 @@ Frames per second, render time and memory. *(looks only)*
 #### `plugins.list`
 
 The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `plugins` | array | {id, plugin, name, version, enabled, actions} |
 
 ```json
 {"id": "1", "do": "plugins.list"}
@@ -84,6 +189,10 @@ The plugins that are added (enabled) and the store's others (not enabled), each 
 #### `bloom.current`
 
 The bloom on air in each shape. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `onAir` | object | for each shape, {id, name} of the bloom on air, or null |
 
 ```json
 {"id": "1", "do": "bloom.current"}
@@ -131,6 +240,11 @@ Put a bloom on air.
 
 Every bloom, its shapes and which shapes it's on air in. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `blooms` | array | {id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live} |
+| `onAir` | object | for each shape, the id of the bloom on air |
+
 ```json
 {"id": "1", "do": "blooms.list"}
 ```
@@ -152,6 +266,10 @@ Turn SprigCast Camera on or off (no on: toggle).
 #### `camera.status`
 
 Whether SprigCast Camera (the virtual camera) is on. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | SprigCast Camera is on |
 
 ```json
 {"id": "1", "do": "camera.status"}
@@ -190,6 +308,13 @@ Keep clips ready (on) or stop (off).
 #### `clips.status`
 
 Whether clips are ready and how long a clip is. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | clips are kept ready |
+| `seconds` | integer | how long a clip is |
+| `shapes` | string | which shapes clips take |
+| `last` | array | the last clip's files |
 
 ```json
 {"id": "1", "do": "clips.status"}
@@ -305,6 +430,10 @@ Turn a filter on if off, off if on.
 
 Filter kinds you can add, with their settings and limits. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `kinds` | array | {kind, label, media, settings: [{key, label, type, default, min, max}]} |
+
 ```json
 {"id": "1", "do": "filters.kinds"}
 ```
@@ -319,6 +448,10 @@ A source's or a placed sprig's filters, top to bottom. *(looks only)*
 | `sprig` | no | string | a sprig instead: its filters where it's placed (name or id) |
 | `in` | no | string | with sprig: only where it's placed in this bloom or sprig (both canvases) (name or id) |
 | `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | with sprig: both (default), horizontal or vertical: only its placements on that canvas (while it keeps the same filters on both, filters.share, the other canvas follows) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `filters` | array | {id, name, kind, on, settings}, in order |
 
 ```json
 {"id": "1", "do": "filters.list"}
@@ -371,6 +504,11 @@ Switch to another garden.
 
 Every garden (a whole set of blooms) A-Z, and the one in use. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `garden` | string | the one in use |
+| `gardens` | array | every garden's name |
+
 ```json
 {"id": "1", "do": "gardens.list"}
 ```
@@ -380,6 +518,10 @@ Every garden (a whole set of blooms) A-Z, and the one in use. *(looks only)*
 #### `hotkey.list`
 
 Hotkey actions and what they do. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `hotkeys` | array | {id, about}: ids for hotkey.run |
 
 ```json
 {"id": "1", "do": "hotkey.list"}
@@ -548,6 +690,10 @@ Whether something inside a bloom or sprig is shown. *(looks only)*
 | `sprig` | no | string | sprig it's in (name or id) |
 | `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | both (default), horizontal or vertical |
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `visible` | boolean | shown |
+
 ```json
 {"id": "1", "do": "item.status", "item": "Name"}
 ```
@@ -591,6 +737,10 @@ What's inside a bloom or sprig, per shape. *(looks only, can be in one_step)*
 | `bloom` | no | string | name or id |
 | `sprig` | no | string | name or id |
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `shapes` | object | for each shape, [{id, name, visible, locked, sprig}], top first |
+
 ```json
 {"id": "1", "do": "items.list"}
 ```
@@ -609,6 +759,12 @@ Where everything in a bloom or sprig sits, per shape, top of the stack first: ea
 | `flat` | no | boolean | true: only the things themselves (no sprigs), as they end up on the canvas |
 | `overlaps` | no | boolean | true: also the pairs of shown things whose boxes overlap |
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `bloom` | string | its name |
+| `id` | string | its id |
+| `shapes` | object | for each shape, {canvas: {width, height}, items: [{id, name, kind, sprig, visible, shown, locked, x, y, scale_x, scale_y, rotation, align, crop, bounds, source_size, size, corners, box}]} |
+
 ```json
 {"id": "1", "do": "layout.get"}
 ```
@@ -618,6 +774,10 @@ Where everything in a bloom or sprig sits, per shape, top of the stack first: ea
 #### `media.list`
 
 Every video and sound file, with what it's doing (playing, paused, stopped, ended). *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `media` | array | what media.status says, for every video or sound file |
 
 ```json
 {"id": "1", "do": "media.list"}
@@ -694,6 +854,17 @@ What a video or sound file is doing, where it is and how long it is. *(looks onl
 | --- | --- | --- | --- |
 | `media` | yes | string | name or id |
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `media` | string | its name |
+| `id` | string | its id |
+| `file` | string | the file |
+| `loop` | boolean | loops |
+| `state` | string | playing, paused, stopped, ended, or unloaded (its bloom hasn't been on screen yet) |
+| `position` | number | seconds in (when loaded) |
+| `duration` | number | seconds long (when loaded) |
+| `video` | boolean | has pictures |
+
 ```json
 {"id": "1", "do": "media.status", "media": "Name"}
 ```
@@ -765,6 +936,11 @@ Switch to another path (not while live or recording).
 
 Every path (where and how you go out: places, encoder, recording) A-Z, and the one in use. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `path` | string | the one in use |
+| `paths` | array | every path's name |
+
 ```json
 {"id": "1", "do": "paths.list"}
 ```
@@ -813,6 +989,10 @@ While live: stop sending to one place (the others keep going; the last one ends 
 #### `places.list`
 
 Where the stream goes (Twitch, YouTube...), each one's shape and if it's on. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `places` | array | {id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced and bandwidth_test where the service has them |
 
 ```json
 {"id": "1", "do": "places.list"}
@@ -863,6 +1043,13 @@ Start recording. If the drive is nearly full, nothing starts: doctor_warnings sa
 #### `record.status`
 
 Recording or not, for how long, the file, and whether it's paused. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | recording |
+| `seconds` | number | for how long (when on) |
+| `path` | string | the file (when on) |
+| `paused` | boolean | paused (when on) |
 
 ```json
 {"id": "1", "do": "record.status"}
@@ -998,6 +1185,11 @@ Set a sound's volume in dB, or change it by some dB. *(can be in one_step)*
 
 Every sound in the mixer with its volume, mute and monitor, and whether ducking is on. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `sounds` | array | {id, name, kind, muted, volumeDb, balance, monitor} |
+| `ducking` | boolean | Ducking is on |
+
 ```json
 {"id": "1", "do": "sounds.list"}
 ```
@@ -1011,6 +1203,18 @@ A source's settings. *(looks only)*
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `source` | yes | string | name or id |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `id` | string | its id |
+| `name` | string | its name |
+| `kind` | string | its kind |
+| `settings` | object | its settings, as source.set takes them |
+| `loaded` | boolean | running now |
+| `state` | string | what it's doing, e.g. capturing 1920x1080 (when loaded) |
+| `size` | array | [width, height] it draws at (when loaded) |
+| `cameraSize` | array | [width, height] the camera sends (a camera, when loaded) |
+| `asleep` | boolean | resting while off screen (when loaded) |
 
 ```json
 {"id": "1", "do": "source.get", "source": "Name"}
@@ -1097,6 +1301,10 @@ Change some of a source's settings: text, a browser page's url, an image file, a
 
 Every source (cameras, text, browser pages, images, sounds...). *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `sources` | array | {id, name, kind, filters (how many)} |
+
 ```json
 {"id": "1", "do": "sources.list"}
 ```
@@ -1132,6 +1340,10 @@ Switch a sprig to one of its Live states (null: as built).
 
 Every sprig, its Live states and the state showing. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `sprigs` | array | {id, name, state, states, shapes} |
+
 ```json
 {"id": "1", "do": "sprigs.list"}
 ```
@@ -1154,6 +1366,16 @@ Go live to every place that's switched on; the answer lists them (places). If th
 #### `stream.status`
 
 Live or not, for how long, dropped frames, and each place on its own. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | live |
+| `seconds` | number | for how long (when on) |
+| `frames` | integer | frames sent (when on) |
+| `skipped` | integer | frames skipped (when on) |
+| `bytes` | integer | bytes sent (when on) |
+| `reconnecting` | boolean | a place is trying again (when on) |
+| `places` | array | each place on its own: {place, name, service, shape, state, ...} |
 
 ```json
 {"id": "1", "do": "stream.status"}
@@ -1184,6 +1406,16 @@ Go live, or end the stream (going live answers like stream.start).
 #### `transition.get`
 
 The usual transition, its length and (Move) how it moves. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `kind` | string | the usual transition |
+| `ms` | integer | how long |
+| `easing` | string | its easing |
+| `unmatched` | string | what a Move does with something only one bloom has |
+| `kinds` | array | every kind |
+| `easings` | array | every easing |
+| `unmatched_choices` | array | every unmatched word |
 
 ```json
 {"id": "1", "do": "transition.get"}
@@ -1224,6 +1456,931 @@ While live on YouTube: how many watch, in all and on each YouTube stream (read f
 {"id": "1", "do": "youtube.viewers"}
 ```
 
+## Store plugin actions
+
+These come with a store plugin. While it isn't added, the action answers `plugin_missing` naming the plugin to add. `plugins.list` says which are added.
+
+### Ad break countdown
+
+#### `adbreak.get`
+
+When the next Twitch ad break comes and how long one playing has left (seconds). *(looks only)*
+
+```json
+{"id": "1", "do": "adbreak.get"}
+```
+
+### Audio visualizer
+
+#### `visualizer.set`
+
+Change an audio visualizer's look (no source: every one).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Audio visualizer (default: all of them) (name or id) |
+| `style` | no | `bars` \| `wave` \| `circle` \| `line` | bars, wave, circle or line |
+| `color` | no | string | color like #4fd88f |
+| `peak_color` or `peakColor` | no | string | color the tips light up to |
+| `sensitivity` | no | number, 0.05 to 10.0 | 0.05 to 10 (1 is normal) |
+
+```json
+{"id": "1", "do": "visualizer.set"}
+```
+
+### Barrel Roll
+
+#### `roll.spin`
+
+Barrel roll a sprig (every place it's shown) or one thing in a bloom.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+| `seconds` | no | number | how long |
+| `turns` | no | integer | whole turns (default: one a second) |
+| `direction` | no | string | clockwise or anticlockwise |
+
+```json
+{"id": "1", "do": "roll.spin"}
+```
+
+### Break & End Guard
+
+#### `break.end`
+
+End the break now and put back what was on air.
+
+```json
+{"id": "1", "do": "break.end"}
+```
+
+#### `break.get`
+
+Whether you're on a break, and when the next break and the limit come (seconds). *(looks only)*
+
+```json
+{"id": "1", "do": "break.get"}
+```
+
+#### `break.later`
+
+Put the next break off.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `minutes` | no | number | how many minutes (default 30) |
+
+```json
+{"id": "1", "do": "break.later"}
+```
+
+#### `break.start`
+
+Start a break now: your Break bloom goes on air.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `minutes` | no | number | how long (default: Break minutes) |
+
+```json
+{"id": "1", "do": "break.start"}
+```
+
+#### `end.later`
+
+Move the stream limit later.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `minutes` | no | number | how many minutes (default 60) |
+
+```json
+{"id": "1", "do": "end.later"}
+```
+
+#### `end.stop`
+
+Stop the ending (ad, raid, offline): stay live.
+
+```json
+{"id": "1", "do": "end.stop"}
+```
+
+### Chat word counter
+
+#### `wordcount.add`
+
+Add to the chat word count (negative takes some off).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `amount` | no | integer | how many (default 1) |
+
+```json
+{"id": "1", "do": "wordcount.add"}
+```
+
+#### `wordcount.get`
+
+How many times chat said the word this stream. *(looks only)*
+
+```json
+{"id": "1", "do": "wordcount.get"}
+```
+
+#### `wordcount.reset`
+
+The chat word count back to 0.
+
+```json
+{"id": "1", "do": "wordcount.reset"}
+```
+
+### Countdown
+
+#### `countdown.add`
+
+Add seconds to the countdown; negative takes time off.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `seconds` | yes | number | how many seconds |
+| `source` | no | string | which Countdown (default: the ones on air; with none on air, every one) (name or id) |
+
+```json
+{"id": "1", "do": "countdown.add", "seconds": 1}
+```
+
+#### `countdown.get`
+
+Where the countdown is, without changing it. *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Countdown (default: the one on air, else the first) (name or id) |
+
+```json
+{"id": "1", "do": "countdown.get"}
+```
+
+#### `countdown.pause`
+
+Pause the countdown.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Countdown (default: the ones on air; with none on air, every one) (name or id) |
+
+```json
+{"id": "1", "do": "countdown.pause"}
+```
+
+#### `countdown.reset`
+
+The countdown back to the start, stopped.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Countdown (default: the ones on air; with none on air, every one) (name or id) |
+
+```json
+{"id": "1", "do": "countdown.reset"}
+```
+
+#### `countdown.start`
+
+Start the countdown, or carry on after a pause. seconds or minutes starts a fresh one.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `seconds` | no | number | a countdown of this many seconds, from the start |
+| `minutes` | no | number | the same in minutes |
+| `source` | no | string | which Countdown (default: the ones on air; with none on air, every one) (name or id) |
+
+```json
+{"id": "1", "do": "countdown.start"}
+```
+
+#### `countdown.toggle`
+
+Start the countdown, or pause it if it's going.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Countdown (default: the ones on air; with none on air, every one) (name or id) |
+
+```json
+{"id": "1", "do": "countdown.toggle"}
+```
+
+### Death count
+
+#### `deaths.add`
+
+One more death (or amount more). The gravestone pops up with the new count.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `amount` | no | integer | how many (default 1) |
+| `source` | no | string | which Death count (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "deaths.add"}
+```
+
+#### `deaths.get`
+
+The death count, without showing it. *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Death count (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "deaths.get"}
+```
+
+#### `deaths.remove`
+
+One less death (or amount less), never below 0.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `amount` | no | integer | how many (default 1) |
+| `source` | no | string | which Death count (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "deaths.remove"}
+```
+
+#### `deaths.reset`
+
+Back to 0 deaths.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Death count (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "deaths.reset"}
+```
+
+#### `deaths.set`
+
+Set the death count to a number.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `count` | yes | integer | the new count |
+| `source` | no | string | which Death count (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "deaths.set", "count": 1}
+```
+
+#### `deaths.show`
+
+Pop the gravestone up with the count as it is.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Death count (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "deaths.show"}
+```
+
+### Freeze
+
+#### `freeze.start`
+
+Freeze a sprig (every place it's shown) or one thing in a bloom on its current frame for a while (no seconds: its usual time; 0: until freeze.stop).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number | how long |
+
+```json
+{"id": "1", "do": "freeze.start"}
+```
+
+#### `freeze.stop`
+
+Let a frozen sprig or source move again.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+
+```json
+{"id": "1", "do": "freeze.stop"}
+```
+
+#### `freeze.toggle`
+
+Freeze a sprig or source until toggled again, or let it go if it's frozen.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+
+```json
+{"id": "1", "do": "freeze.toggle"}
+```
+
+### Hang
+
+#### `hang.start`
+
+Flip a sprig (every place it's shown) or one thing in a bloom sideways or upside down for a while (no seconds: its usual time; 0: until hang.stop).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `how` | no | `pixelate` \| `blackout` | sideways, upside_down or both (no how: its usual) |
+| `seconds` | no | number | how long |
+
+```json
+{"id": "1", "do": "hang.start"}
+```
+
+#### `hang.stop`
+
+Flip a hanging sprig or source back.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+
+```json
+{"id": "1", "do": "hang.stop"}
+```
+
+#### `hang.toggle`
+
+Flip a sprig or source until toggled again, or flip it back if it's hanging.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | no | string | name or id |
+| `source` | no | string | name or id (instead of sprig) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `how` | no | `pixelate` \| `blackout` | sideways, upside_down or both |
+
+```json
+{"id": "1", "do": "hang.toggle"}
+```
+
+### Hide it
+
+#### `hide.blackout`
+
+Black out a source for a while (no seconds: its usual time; 0: until hide.show).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | with in: that sprig placed in there (name or id) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `seconds` | no | number | how long |
+
+```json
+{"id": "1", "do": "hide.blackout"}
+```
+
+#### `hide.pixelate`
+
+Pixelate a source for a while (no seconds: its usual time; 0: until hide.show).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | with in: that sprig placed in there (name or id) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `seconds` | no | number | how long |
+| `size` | no | integer | block size in pixels |
+
+```json
+{"id": "1", "do": "hide.pixelate"}
+```
+
+#### `hide.show`
+
+Show a hidden source again.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | with in: that sprig placed in there (name or id) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+
+```json
+{"id": "1", "do": "hide.show"}
+```
+
+#### `hide.toggle`
+
+Hide a source until toggled again, or show it if it's hidden.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | with in: that sprig placed in there (name or id) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: the source everywhere) (name or id) |
+| `how` | no | `pixelate` \| `blackout` | pixelate (default) or blackout |
+
+```json
+{"id": "1", "do": "hide.toggle"}
+```
+
+### Hydration
+
+#### `hydrate.get`
+
+How many sips this stream, whether it's showing, and when the next one is. *(looks only)*
+
+```json
+{"id": "1", "do": "hydrate.get"}
+```
+
+#### `hydrate.show`
+
+Show the Hydration card now (and count a sip).
+
+```json
+{"id": "1", "do": "hydrate.show"}
+```
+
+#### `hydrate.snooze`
+
+Put the next Hydration reminder off (10 minutes, or minutes).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `minutes` | no | number | how many minutes (default 10) |
+
+```json
+{"id": "1", "do": "hydrate.snooze"}
+```
+
+### Instant replay
+
+#### `replay.play`
+
+Play the last seconds back on stream (every Instant replay, or one).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id of an Instant replay (default: all) |
+| `seconds` | no | number | how far back, 1-120 |
+| `speed` | no | number | 1 normal, 0.5 slow motion (0.25-1) |
+
+```json
+{"id": "1", "do": "replay.play"}
+```
+
+#### `replay.stop`
+
+End a replay that's playing (it wipes out).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id of an Instant replay (default: all) |
+
+```json
+{"id": "1", "do": "replay.stop"}
+```
+
+### Live count
+
+#### `livecount.get`
+
+The Live count: the total, each platform's number, and whether you're live. *(looks only)*
+
+```json
+{"id": "1", "do": "livecount.get"}
+```
+
+#### `livecount.set`
+
+Add a platform SprigCast doesn't read itself to the Live count (Facebook...). Send it again at least every 3 minutes; viewers below 0 takes it off.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | the platform's name, e.g. Facebook |
+| `viewers` | yes | integer | how many watch there now |
+
+```json
+{"id": "1", "do": "livecount.set", "platform": "Name", "viewers": 1}
+```
+
+### Move
+
+#### `move.camera`
+
+Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+| `back` | no | boolean | true: back to where it was before it moved |
+
+```json
+{"id": "1", "do": "move.camera"}
+```
+
+#### `move.play`
+
+Move something in a bloom the way its Move filter says (or back where it was).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+| `back` | no | boolean | true: back to where it was before it moved |
+
+```json
+{"id": "1", "do": "move.play"}
+```
+
+#### `move.toggle`
+
+Move something there if it's home, or back home if it's there (one key for both). Answers at: moved or home.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+
+```json
+{"id": "1", "do": "move.toggle"}
+```
+
+#### `move.value`
+
+Slide a setting the way the thing's Move value filter says (or back).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | a sprig's name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (name or id) |
+| `back` | no | boolean | true: back to where it was before it moved |
+
+```json
+{"id": "1", "do": "move.value"}
+```
+
+### Name tag
+
+#### `nametag.show`
+
+Slide the name tag in again.
+
+```json
+{"id": "1", "do": "nametag.show"}
+```
+
+### News ticker
+
+#### `ticker.add`
+
+Add a message to the end of the News ticker.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | the message |
+| `source` | no | string | which News ticker (default: every one) (name or id) |
+
+```json
+{"id": "1", "do": "ticker.add", "text": "Name"}
+```
+
+#### `ticker.get`
+
+Every News ticker message, its number and whether it's on. *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which News ticker (default: the first) (name or id) |
+
+```json
+{"id": "1", "do": "ticker.get"}
+```
+
+#### `ticker.hide`
+
+Stop showing a News ticker message (it stays in Messages).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `number` | no | integer | which message: 1 is the first |
+| `text` | no | string | or its words |
+| `source` | no | string | which News ticker (default: every one) (name or id) |
+
+```json
+{"id": "1", "do": "ticker.hide"}
+```
+
+#### `ticker.remove`
+
+Take a message out of the News ticker.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `number` | no | integer | which message: 1 is the first |
+| `text` | no | string | or its words |
+| `source` | no | string | which News ticker (default: every one) (name or id) |
+
+```json
+{"id": "1", "do": "ticker.remove"}
+```
+
+#### `ticker.set`
+
+Every News ticker message at once.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `messages` | yes | array or string | the messages, one a line (or a list) |
+| `source` | no | string | which News ticker (default: every one) (name or id) |
+
+```json
+{"id": "1", "do": "ticker.set", "messages": []}
+```
+
+#### `ticker.show`
+
+Show a News ticker message again.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `number` | no | integer | which message: 1 is the first |
+| `text` | no | string | or its words |
+| `source` | no | string | which News ticker (default: every one) (name or id) |
+
+```json
+{"id": "1", "do": "ticker.show"}
+```
+
+#### `ticker.toggle`
+
+Show a News ticker message if it's off, hide it if it's on.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `number` | no | integer | which message: 1 is the first |
+| `text` | no | string | or its words |
+| `source` | no | string | which News ticker (default: every one) (name or id) |
+
+```json
+{"id": "1", "do": "ticker.toggle"}
+```
+
+### PNGtuber
+
+#### `pngtuber.expression`
+
+Show one of the PNGtuber's expressions.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `expression` | yes | string | the expression's name |
+| `seconds` | no | number | only for this many seconds, then back (default: until changed) |
+| `source` | no | string | which PNGtuber (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "pngtuber.expression", "expression": "Name"}
+```
+
+#### `pngtuber.expressions`
+
+The PNGtuber's expressions and the one showing.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which PNGtuber (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "pngtuber.expressions"}
+```
+
+#### `pngtuber.next`
+
+The PNGtuber's next expression (A-Z, after default).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `seconds` | no | number | only for this many seconds, then back (default: until changed) |
+| `source` | no | string | which PNGtuber (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "pngtuber.next"}
+```
+
+#### `pngtuber.outfit`
+
+Put on one of the PNGtuber's saved outfits.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `outfit` | yes | string | the outfit's name |
+| `source` | no | string | which PNGtuber (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "pngtuber.outfit", "outfit": "Name"}
+```
+
+#### `pngtuber.outfits`
+
+The PNGtuber's saved outfits and the one it's wearing.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which PNGtuber (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "pngtuber.outfits"}
+```
+
+#### `pngtuber.react`
+
+A quick PNGtuber reaction, for a follow, a sub or a raid: hop, sparkle or shake.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `reaction` | yes | `hop` \| `sparkle` \| `shake` | hop, sparkle or shake |
+| `source` | no | string | which PNGtuber (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "pngtuber.react", "reaction": "hop"}
+```
+
+#### `pngtuber.reset`
+
+Back to the PNGtuber's default expression.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which PNGtuber (default: all of them) (name or id) |
+
+```json
+{"id": "1", "do": "pngtuber.reset"}
+```
+
+### Pinned message
+
+#### `pin.clear`
+
+Take the pinned message down.
+
+```json
+{"id": "1", "do": "pin.clear"}
+```
+
+#### `pin.get`
+
+The pinned message, if any. *(looks only)*
+
+```json
+{"id": "1", "do": "pin.get"}
+```
+
+#### `pin.set`
+
+Pin a message on stream (Pinned message).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | the message |
+| `user` | no | string | who said it |
+
+```json
+{"id": "1", "do": "pin.set", "text": "Name"}
+```
+
+### Random clip player
+
+#### `clips.get`
+
+The clip playing: its title, who clipped it and its game. *(looks only)*
+
+```json
+{"id": "1", "do": "clips.get"}
+```
+
+#### `clips.next`
+
+Skip to the next clip.
+
+```json
+{"id": "1", "do": "clips.next"}
+```
+
+### Stream timer
+
+#### `timer.add`
+
+Add seconds to a countdown (or a stopwatch); negative takes time off.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `seconds` | yes | number | how many seconds |
+| `source` | no | string | which Stream timer (default: every stopwatch and countdown) (name or id) |
+
+```json
+{"id": "1", "do": "timer.add", "seconds": 1}
+```
+
+#### `timer.get`
+
+Where the stream timer is, without changing it. *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Stream timer (default: the first) (name or id) |
+
+```json
+{"id": "1", "do": "timer.get"}
+```
+
+#### `timer.pause`
+
+Pause the stream timer.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Stream timer (default: every stopwatch and countdown) (name or id) |
+
+```json
+{"id": "1", "do": "timer.pause"}
+```
+
+#### `timer.reset`
+
+The stream timer back to the start, stopped.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Stream timer (default: every stopwatch and countdown) (name or id) |
+
+```json
+{"id": "1", "do": "timer.reset"}
+```
+
+#### `timer.start`
+
+Start the stream timer, or carry on after a pause. minutes starts a fresh countdown.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `minutes` | no | number | a countdown of this many minutes, from the start |
+| `source` | no | string | which Stream timer (default: every stopwatch and countdown) (name or id) |
+
+```json
+{"id": "1", "do": "timer.start"}
+```
+
+#### `timer.toggle`
+
+Start the stream timer, or pause it if it's going.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | which Stream timer (default: every stopwatch and countdown) (name or id) |
+
+```json
+{"id": "1", "do": "timer.toggle"}
+```
+
+### now_playing
+
+#### `nowplaying.get`
+
+The song Now playing shows (while its card is on screen). *(looks only)*
+
+```json
+{"id": "1", "do": "nowplaying.get"}
+```
+
 ## Other names
 
 Newer names for older actions (both work):
@@ -1244,56 +2401,132 @@ Fields that name exactly one thing by its id, never by a name:
 
 ## Events
 
-| Event | Group | Fields | About |
-| --- | --- | --- | --- |
-| `ad.ended` | plugin | `seconds`, `during` | The Twitch ad finished. (Break & End Guard plugin) |
-| `ad.started` | plugin | `seconds`, `during` | A Twitch ad started, during a break or the end. (Break & End Guard plugin) |
-| `app.closing` | every app | none | SprigCast is closing or turning its API off; every app gets it. The connection closes next: look again in a second or two, it's often a restart. |
-| `bloom.shown` | bloom | `bloom`, `bloomId`, `shape` | A bloom went on air. |
-| `blooms.changed` | bloom | `blooms` | Blooms were added, removed or renamed. |
-| `break.ended` | plugin | `onBreak`, `breakLeft`, `nextBreakIn`, `endIn` | A break ended. (Break & End Guard plugin) |
-| `break.started` | plugin | `onBreak`, `breakLeft`, `nextBreakIn`, `endIn` | A break started. (Break & End Guard plugin) |
-| `camera.changed` | output | `on` | SprigCast Camera was turned on or off. |
-| `clip.saved` | output | `files` | A clip's files are written. |
-| `clips.changed` | output | `on` | Clips were made ready or stopped. |
-| `countdown.changed` | plugin | `source`, `seconds`, `running`, `done`, `text` | A countdown changed. (Countdown plugin) |
-| `countdown.done` | plugin | `source` | A countdown reached 0 on screen. (Countdown plugin) |
-| `custom` | custom | `data` | Sent by another app with app.broadcast. |
-| `deaths.changed` | plugin | `count` | The death count changed. (Death count plugin) |
-| `effect.ended` | filter | `source`, `sourceId`, `effect`, `reason` | A timed effect (Hide it, Barrel Roll, Freeze) ended. |
-| `end.changed` | plugin | `step`, `seconds`, `raid`, `raidLogin`, `list` | The ending moved on a step: ad, wait, raid, offline or stopped. (Break & End Guard plugin) |
-| `filter.changed` | filter | `source`, `id`, `name`, `kind`, `on`, `settings`, `added` | A filter was added, switched or changed. |
-| `filter.removed` | filter | `source`, `id`, `name` | A filter was removed. |
-| `garden.changed` | garden | `garden` | Another garden is in use. |
-| `gardens.changed` | garden | `gardens` | Gardens were added, removed or renamed. |
-| `item.changed` | item | `bloom`, `sprig`, `shape`, `item`, `itemId`, `visible`, `blooms` | Something in a bloom or sprig was shown or hidden. |
-| `item.moved` | item | `bloom`, `sprig`, `shape`, `item`, `itemId`, `x`, `y`, `scale_x`, `scale_y`, `rotation`, `align`, `crop`, `bounds` | Something was moved, sized, cropped or turned, by hand or by an app. |
-| `items.changed` | item | `bloom`, `sprig`, `shape`, `items` | Something was added to or taken out of a bloom or sprig. |
-| `media.changed` | media | `media`, `id`, `file`, `loop`, `state`, `position`, `duration` | A video or sound file played, paused, stopped or ended. |
-| `meters` | meters | `levels` | Sound levels, about 15 a second; only when asked for by name. |
-| `move.changed` | plugin | `source`, `in`, `at`, `sprig` | Something's Move played: it's away (moved) or home. (Move plugin) |
-| `nowplaying.changed` | plugin | `playing`, `title`, `artist`, `album`, `app`, `length`, `position` | The song changed, paused or jumped while the card is on screen. (Now playing plugin) |
-| `optimize.finished` | output | `applied`, `changes`, `restart` | Optimize for this PC closed: applied says if anything was, changes names each change, restart says the canvas waits for the next start. |
-| `path.changed` | path | `path` | Another path is in use. |
-| `paths.changed` | path | `paths` | Paths were added, removed or renamed. |
-| `place.changed` | output | `place`, `name`, `service`, `shape`, `state`, `was`, `reconnects`, `dropped` | One place started, dropped, is trying again, came back or stopped. |
-| `plugins.changed` | plugin | `plugins`, `added`, `removed` | A plugin was added or removed. |
-| `pngtuber.expression` | plugin | `expression` | The expression changed. (PNGtuber plugin) |
-| `record.changed` | output | `on` | Recording started or stopped. |
-| `record.paused` | output | `paused` | The recording was paused or carried on. |
-| `replay.ended` | plugin | `source`, `sourceId`, `reason` | A replay ended. (Instant replay plugin) |
-| `replay.started` | plugin | `source`, `sourceId`, `seconds`, `speed` | A replay started playing. (Instant replay plugin) |
-| `snap.taken` | plugin | none | A screenshot became a polaroid on stream. (Snap plugin) |
-| `sound.changed` | sound | `id`, `name`, `muted`, `volumeDb`, `balance`, `monitor` | A sound's mute, volume, balance or monitor (off, on, only) changed. |
-| `sound.ducking` | sound | `on` | Ducking (lower everything else while your mic talks) was turned on or off. |
-| `source.changed` | source | `source`, `sourceId`, `settings` | A source's settings changed. |
-| `sources.changed` | source | `sources`, `added`, `removed`, `renamed` | Sources were added, removed or renamed. |
-| `sprig.state` | sprig | `sprig`, `sprigId`, `state` | A sprig switched Live state. |
-| `stream.changed` | output | `on` | The stream started or ended. |
-| `stream.limit` | plugin | none | The stream limit is close. (Break & End Guard plugin) |
-| `timer.changed` | plugin | `source`, `mode`, `seconds`, `running`, `done`, `text` | A stream timer changed. (Stream timer plugin) |
-| `timer.done` | plugin | `source` | A countdown reached 0 on screen. (Stream timer plugin) |
-| `transition.changed` | transition | `kind`, `ms` | The usual transition changed. |
+Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `events`. With API 0 an event comes as `{"event": name, ...fields}`; with API 1 as `{"event", "group", "data", "at"}`, its fields under `data` in camelCase. High-volume groups come only when asked for by name.
+
+### every app events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `app.closing` | none | SprigCast is closing or turning its API off; every app gets it. The connection closes next: look again in a second or two, it's often a restart. |
+
+### bloom events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `bloom.shown` | `bloom` string, `bloomId` string, `shape` string | A bloom went on air. |
+| `blooms.changed` | `blooms` array | Blooms were added, removed or renamed. |
+
+### item events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `item.changed` | `bloom` string, `sprig` string, `shape` string, `item` string, `itemId` string, `visible` boolean, `blooms` array | Something in a bloom or sprig was shown or hidden. |
+| `item.moved` | `bloom` string, `sprig` string, `shape` string, `item` string, `itemId` string, `x` number, `y` number, `scale_x` number, `scale_y` number, `rotation` number, `align` string, `crop` object, `bounds` string | Something was moved, sized, cropped or turned, by hand or by an app. |
+| `items.changed` | `bloom` string, `sprig` string, `shape` string, `items` array | Something was added to or taken out of a bloom or sprig. |
+
+### sprig events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `sprig.state` | `sprig` string, `sprigId` string, `state` ['string', 'null'] | A sprig switched Live state. |
+
+### sound events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `sound.changed` | `id` string, `name` string, `muted` boolean, `volumeDb` number, `balance` number, `monitor` string | A sound's mute, volume, balance or monitor (off, on, only) changed. |
+| `sound.ducking` | `on` boolean | Ducking (lower everything else while your mic talks) was turned on or off. |
+
+### filter events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `effect.ended` | `source` string, `sourceId` string, `effect` string, `reason` string | A timed effect (Hide it, Barrel Roll, Freeze) ended. |
+| `filter.changed` | `source` string, `id` string, `name` string, `kind` string, `on` boolean, `settings` object, `added` array | A filter was added, switched or changed. |
+| `filter.removed` | `source` string, `id` string, `name` string | A filter was removed. |
+
+### source events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `source.changed` | `source` string, `sourceId` string, `settings` object | A source's settings changed. |
+| `sources.changed` | `sources` array, `added` array, `removed` boolean, `renamed` array | Sources were added, removed or renamed. |
+
+### output events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `camera.changed` | `on` boolean | SprigCast Camera was turned on or off. |
+| `clip.saved` | `files` array | A clip's files are written. |
+| `clips.changed` | `on` boolean | Clips were made ready or stopped. |
+| `optimize.finished` | `applied` boolean, `changes` array, `restart` boolean | Optimize for this PC closed: applied says if anything was, changes names each change, restart says the canvas waits for the next start. |
+| `place.changed` | `place` string, `name` string, `service` string, `shape` string, `state` ['string', 'null'], `was` string, `reconnects` integer, `dropped` boolean | One place started, dropped, is trying again, came back or stopped. |
+| `record.changed` | `on` boolean | Recording started or stopped. |
+| `record.paused` | `paused` boolean | The recording was paused or carried on. |
+| `stream.changed` | `on` boolean | The stream started or ended. |
+
+### transition events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `transition.changed` | `kind` string, `ms` integer | The usual transition changed. |
+
+### media events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `media.changed` | `media` string, `id` string, `file` string, `loop` boolean, `state` ['string', 'null'], `position` number, `duration` number | A video or sound file played, paused, stopped or ended. |
+
+### custom events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `custom` | `data` boolean | Sent by another app with app.broadcast. |
+
+### plugin events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `ad.ended` | `seconds` number, `during` string | The Twitch ad finished. (Break & End Guard plugin) |
+| `ad.started` | `seconds` number, `during` string | A Twitch ad started, during a break or the end. (Break & End Guard plugin) |
+| `break.ended` | `onBreak` boolean, `breakLeft` number, `nextBreakIn` number, `endIn` number | A break ended. (Break & End Guard plugin) |
+| `break.started` | `onBreak` boolean, `breakLeft` number, `nextBreakIn` number, `endIn` number | A break started. (Break & End Guard plugin) |
+| `countdown.changed` | `source` string, `seconds` number, `running` boolean, `done` boolean, `text` string | A countdown changed. (Countdown plugin) |
+| `countdown.done` | `source` string | A countdown reached 0 on screen. (Countdown plugin) |
+| `deaths.changed` | `count` integer | The death count changed. (Death count plugin) |
+| `end.changed` | `step` string, `seconds` number, `raid` string, `raidLogin` string, `list` string | The ending moved on a step: ad, wait, raid, offline or stopped. (Break & End Guard plugin) |
+| `move.changed` | `source` string, `in` string, `at` string, `sprig` string | Something's Move played: it's away (moved) or home. (Move plugin) |
+| `nowplaying.changed` | `playing` boolean, `title` string, `artist` string, `album` string, `app` string, `length` number, `position` number | The song changed, paused or jumped while the card is on screen. (Now playing plugin) |
+| `plugins.changed` | `plugins` array, `added` array, `removed` boolean | A plugin was added or removed. |
+| `pngtuber.expression` | `expression` string | The expression changed. (PNGtuber plugin) |
+| `replay.ended` | `source` string, `sourceId` string, `reason` string | A replay ended. (Instant replay plugin) |
+| `replay.started` | `source` string, `sourceId` string, `seconds` number, `speed` number | A replay started playing. (Instant replay plugin) |
+| `snap.taken` | none | A screenshot became a polaroid on stream. (Snap plugin) |
+| `stream.limit` | none | The stream limit is close. (Break & End Guard plugin) |
+| `timer.changed` | `source` string, `mode` string, `seconds` number, `running` boolean, `done` boolean, `text` string | A stream timer changed. (Stream timer plugin) |
+| `timer.done` | `source` string | A countdown reached 0 on screen. (Stream timer plugin) |
+
+### garden events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `garden.changed` | `garden` string | Another garden is in use. |
+| `gardens.changed` | `gardens` array | Gardens were added, removed or renamed. |
+
+### path events
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `path.changed` | `path` string | Another path is in use. |
+| `paths.changed` | `paths` array | Paths were added, removed or renamed. |
+
+### meters events
+
+High volume: only when asked for by name.
+
+| Event | Fields | About |
+| --- | --- | --- |
+| `meters` | `levels` object | Sound levels, about 15 a second; only when asked for by name. |
 
 ## Error codes
 
@@ -1321,6 +2554,9 @@ Fields that name exactly one thing by its id, never by a name:
 | `already_exists` | Something already has that name. |
 | `already_running` | It's already going (live, recording). |
 | `conflict` | Two spellings of one field (bloom and bloomId) name different things. |
+| `not_mine` | Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one. |
+| `needs_affiliate` | The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions). |
+| `missing_scope` | The sign-in is missing a permission; scope names it, and Settings → Stream reconnects. |
 
 ## Close codes
 
