@@ -46,6 +46,8 @@ test("a stream summary keeps its kind, and a test build's whole version label", 
   assert.deepEqual(e.stored[0].options.customMetadata, { version, kind: "stream", cause: "stream of 148 min" });
   await worker.fetch(post(zip(), { "x-sprigcast-kind": "anything" }), e, ctx);
   assert.equal(e.stored[1].options.customMetadata.kind, "problem");
+  await worker.fetch(post(zip(), { "x-sprigcast-kind": "idea" }), e, ctx);  // Send Feedback's kinds are kept
+  assert.equal(e.stored[2].options.customMetadata.kind, "idea");
 });
 
 test("not a zip, too big, too many or the wrong method is refused and nothing is kept", async () => {

@@ -46,6 +46,16 @@ log = logging.getLogger(__name__)
 REPORT_URL = "https://reports.slothbloom.com/v1/report"
 TIMEOUT_S = 30
 NOTE_MAX = 4000
+TITLE_MAX = 120
+# Send Feedback (V1): what the report is about. The inbox files anything else under "problem".
+KINDS = ("bug", "idea", "question", "crash", "problem")
+PICTURES_MAX = 10
+PICTURE_SIDE = 1920  # a picture's longest side; bigger ones are made smaller (text stays readable)
+PICTURE_PNG_MAX = 1_500_000  # a PNG bigger than this goes as a JPG instead
+INBOX_MAX = 8 * 2**20  # the report inbox takes up to 8 MB (integrations/report-inbox MAX_BYTES)
+ROOM_KEPT = 256 * 1024  # left free under INBOX_MAX for the summary, note and zip records
+CLIP_SECONDS = 15
+CLIP_KBPS = 2500
 
 
 def report_url() -> str:
@@ -64,10 +74,14 @@ def crash_line(crash) -> str:
     return crash.summary() + when
 
 
-def _summary(kind: str, crash) -> str:
+def _summary(kind: str, crash, title: str = "", left_out: list[str] | None = None) -> str:
     from sprigcast.app.logbook import _version
 
     lines = [f"SprigCast {_version()}", f"{tester_report._system_word()}: {tester_report._windows()}", f"Report: {kind}"]
+    if title:
+        lines.append(f"Title: {title}")
+    if left_out:
+        lines.append("Left out (over the 8 MB a report can be): " + ", ".join(left_out))
     if crash is not None:
         lines.append(f"Crash: {crash.summary()}" + (f" (at {crash.where})" if crash.where else ""))
         if crash.started:
@@ -75,9 +89,15 @@ def _summary(kind: str, crash) -> str:
     return "\n".join(lines) + "\n"
 
 
-def make(target: Path, note: str, include: bool, crash=None, window=None, scrub=None) -> Path:
-    """Write the report zip: the note and what crashed, and with `include` the whole export report."""
-    kind = "crash" if crash is not None else "problem"
+def make(target: Path, note: str, include: bool, crash=None, window=None, scrub=None, *, kind: str | None = None,
+         title: str = "", images=(), clip: Path | None = None) -> Path:
+    """Write the report zip: the note and what crashed, and with `include` the whole export report.
+
+    Send Feedback adds its kind (bug, idea, question), a title, up to 10 pictures (attachments/picture N.png or .jpg,
+    redrawn so nothing but the picture goes: no camera or place details) and a screen clip (attachments/clip.mp4).
+    Pictures and clip go in while the report stays under the inbox's 8 MB; any that don't fit are named in
+    summary.txt instead."""
+    kind = kind if kind in KINDS else ("crash" if crash is not None else "problem")
     if include:
         collection = getattr(window, "collection", None)
         settings = None
@@ -96,11 +116,79 @@ def make(target: Path, note: str, include: bool, crash=None, window=None, scrub=
         target.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED):
             pass
+    title = " ".join(title.split())[:TITLE_MAX]
+    left_out: list[str] = []
     with zipfile.ZipFile(target, "a", compression=zipfile.ZIP_DEFLATED) as z:
-        z.writestr("summary.txt", scrub(_summary(kind, crash)))
+        _attach(z, target, list(images)[:PICTURES_MAX], clip, left_out)
+        z.writestr("summary.txt", scrub(_summary(kind, crash, scrub(title), left_out)))
         if note.strip():
             z.writestr("note.txt", scrub(note.strip()[:NOTE_MAX]) + "\n")
     return target
+
+
+def picture_bytes(path: Path) -> tuple[bytes, str] | None:
+    """A picture made ready to send: redrawn (so a photo's camera and place details stay behind), its longest side
+    at most PICTURE_SIDE, as PNG, or JPG when the PNG would be big (a photo). None if it isn't a picture."""
+    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QImage
+
+    image = QImage(str(path))
+    if image.isNull():
+        log.info("report: %s isn't a picture SprigCast can read; left out", Path(path).suffix or "a file")
+        return None
+    if max(image.width(), image.height()) > PICTURE_SIDE:
+        image = image.scaled(PICTURE_SIDE, PICTURE_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+    # Redrawn onto a fresh picture: a copy keeps the file's text (a PNG's or photo's place and camera words).
+    from PySide6.QtGui import QPainter
+
+    clean = QImage(image.size(), QImage.Format.Format_ARGB32 if image.hasAlphaChannel() else QImage.Format.Format_RGB32)
+    clean.fill(Qt.GlobalColor.transparent if image.hasAlphaChannel() else Qt.GlobalColor.black)
+    painter = QPainter(clean)
+    painter.drawImage(0, 0, image)
+    painter.end()
+    image = clean
+
+    def encoded(fmt: str, quality: int = -1) -> bytes:
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, fmt, quality)
+        return bytes(buffer.data())
+
+    data = encoded("PNG")
+    if len(data) <= PICTURE_PNG_MAX:
+        return data, "png"
+    if image.hasAlphaChannel():
+        image = image.convertToFormat(image.Format.Format_RGB32)
+    return encoded("JPG", 85), "jpg"
+
+
+def _attach(z: zipfile.ZipFile, target: Path, images: list, clip: Path | None, left_out: list[str]) -> None:
+    """Pictures, then the clip, each only while the report stays under the inbox's limit."""
+    used = target.stat().st_size if target.exists() else 0  # nothing written in this append yet
+    room = INBOX_MAX - ROOM_KEPT - used
+    for number, path in enumerate(images, 1):
+        try:
+            made = picture_bytes(Path(path))
+        except OSError:
+            made = None
+        if made is None:
+            continue
+        data, ext = made
+        if len(data) > room:
+            left_out.append(f"picture {number}")
+            continue
+        z.writestr(f"attachments/picture {number}.{ext}", data, compress_type=zipfile.ZIP_STORED)
+        room -= len(data) + 200
+    if clip is not None:
+        try:
+            size = Path(clip).stat().st_size
+        except OSError:
+            return
+        if size > room:
+            left_out.append("the clip")
+            return
+        z.write(clip, "attachments/clip.mp4", compress_type=zipfile.ZIP_STORED)
 
 
 def _install() -> str:
@@ -209,6 +297,10 @@ def contents(path: Path) -> list[tuple[str, str]]:
             name, size = info.filename, f"{max(1, round(info.file_size / 1024))} KB"
             if name == "note.txt":
                 rows.insert(0, ("Your note", f"{info.file_size} characters"))
+            elif name.startswith("attachments/picture "):
+                rows.append(("Picture " + name.removeprefix("attachments/picture ").split(".")[0], size))
+            elif name == "attachments/clip.mp4":
+                rows.append(("Clip", f"Screen clip, {size}"))
             elif name == "summary.txt":
                 rows.append(("summary.txt", "Version, Windows build, what crashed"))
             elif name == "about.txt":
@@ -336,12 +428,15 @@ def ask(window, crash=None, *, sender=send, show_result: bool = True) -> ReportC
     return _pop(card)
 
 
-def send_report(window, note: str, include: bool, crash=None, *, sender=send,
-                show_result: bool = True) -> threading.Thread:
-    """Build the report and send it, both on a thread of its own; then say how it went."""
+def send_report(window, note: str, include: bool, crash=None, *, sender=send, show_result: bool = True,
+                kind: str | None = None, title: str = "", images=(), clip: Path | None = None) -> threading.Thread:
+    """Build the report and send it, both on a thread of its own; then say how it went. Send Feedback passes its
+    kind (bug, idea, question), title, pictures and clip; the title is the line the inbox lists it by."""
     from types import SimpleNamespace
 
-    kind, cause = ("crash" if crash is not None else "problem"), crash.summary() if crash is not None else ""
+    kind = kind if kind in KINDS else ("crash" if crash is not None else "problem")
+    cause = crash.summary() if crash is not None else " ".join(title.split())[:TITLE_MAX]
+    images = list(images)
     # The thread reads a copy: the window may change the garden meanwhile.
     collection = getattr(window, "collection", None)
     source = SimpleNamespace(collection=collection.model_copy(deep=True) if collection is not None else None,
@@ -382,7 +477,8 @@ def send_report(window, note: str, include: bool, crash=None, *, sender=send,
     def upload() -> None:
         folder = Path(tempfile.mkdtemp(prefix="sprigcast-report-"))
         try:
-            path = made["path"] = make(folder / tester_report.default_name(), note, include, crash, source)
+            path = made["path"] = make(folder / tester_report.default_name(), note, include, crash, source,
+                                       kind=kind, title=title, images=images, clip=clip)
         except OSError as exc:
             log.warning("report: couldn't make it: %s", exc)
             carrier.done.emit("", str(exc))
@@ -396,3 +492,177 @@ def send_report(window, note: str, include: bool, crash=None, *, sender=send,
     thread = threading.Thread(target=upload, name="report-upload", daemon=True)
     thread.start()
     return thread
+
+
+# Send Feedback (V1): what the card shows and attaches ---------------------------------------------------
+
+
+def _system_short() -> str:
+    """'Windows 11', 'macOS 15.8' or 'Ubuntu 24.04': the system in two words, for a chip."""
+    import platform
+
+    if sys.platform == "win32":
+        try:
+            return "Windows 11" if sys.getwindowsversion().build >= 22000 else "Windows 10"
+        except AttributeError:
+            return "Windows"
+    if sys.platform == "darwin":
+        return "macOS " + ".".join(platform.mac_ver()[0].split(".")[:2])
+    try:
+        release = platform.freedesktop_os_release()
+        return " ".join(p for p in (release.get("NAME", ""), release.get("VERSION_ID", "")) if p) or "Linux"
+    except OSError:
+        return "Linux"
+
+
+def _screen_size() -> str:
+    screen = QGuiApplication.primaryScreen()
+    if screen is None:
+        return ""
+    size, ratio = screen.size(), screen.devicePixelRatio() or 1.0
+    return f"{round(size.width() * ratio)}×{round(size.height() * ratio)}"
+
+
+def _devices(collection) -> str:
+    """Up to two cameras or capture cards in the garden, by name ('Facecam MK.2 · HD60 X')."""
+    names: list[str] = []
+    for source in getattr(collection, "sources", None) or ():
+        if getattr(source, "kind", "") != "camera":
+            continue
+        name = str((source.settings or {}).get("name") or source.name or "").strip()
+        if name and name not in names:
+            names.append(name)
+    return " · ".join(names[:2])
+
+
+def auto_summary(window=None) -> list[str]:
+    """The 'Included automatically' chips: log warnings, system and screen, version, cameras. Cheap: no file reads
+    (warnings are counted as they're logged, see logbook.warnings_seen)."""
+    from sprigcast.app import logbook
+
+    warnings = logbook.warnings_seen()
+    chips = [f"Log · {warnings} Warning" + ("" if warnings == 1 else "s") if warnings else "Log · No Warnings"]
+    screen = _screen_size()
+    chips.append(_system_short() + (f" · {screen}" if screen else ""))
+    chips.append(logbook._version())
+    devices = _devices(getattr(window, "collection", None))
+    if devices:
+        chips.append(devices)
+    return chips
+
+
+def _temp_file(name: str) -> Path:
+    return Path(tempfile.mkdtemp(prefix="sprigcast-feedback-")) / name
+
+
+def grab_screenshot(window, which: str = "window") -> Path | None:
+    """A PNG for the report: the SprigCast window as it looks now (the feedback card is a window of its own, so
+    it isn't in it), or what's on air in the first shape ("canvas"). In a temporary folder; None if no picture."""
+    if which == "canvas":
+        from sprigcast.app import screenshot
+        from sprigcast.core import workers
+
+        collection = getattr(window, "collection", None)
+        canvases = [c for c in getattr(collection, "canvases", None) or () if c.enabled]
+        engine = getattr(window, "engine", None)
+        if not canvases or engine is None:
+            return None
+        # On a worker, the window answering meanwhile (a frame can take up to 2 s on a busy PC).
+        images = workers.wait_answering(screenshot.grab, engine, [canvases[0].id])
+        image = images.get(canvases[0].id)
+    else:
+        image = window.grab().toImage() if window is not None else None
+    if image is None or image.isNull():
+        return None
+    path = _temp_file(f"SprigCast {which} {datetime.now():%Y-%m-%d %H-%M-%S}.png")
+    if not image.save(str(path), "PNG"):
+        log.warning("feedback: couldn't save the %s picture", which)
+        return None
+    return path
+
+
+class _ClipDone(QObject):
+    done = Signal(object)  # Path, or None when it failed
+
+
+class ScreenClip:
+    """A short MP4 of what's on air in the first shape, with the recording's sound, made whether or not anything
+    is live. Encoded as streams are (the graphics card's H.264 when there is one); with only the CPU it is 480p
+    so an older PC keeps up. stop() ends it early; done(path or None) runs on the window's thread."""
+
+    def __init__(self, window, seconds: float = CLIP_SECONDS, done=None):
+        from PySide6.QtCore import QTimer
+
+        from sprigcast.output.recorder import Recorder, resolve_codec, shrink_to
+
+        self.window, self.done, self.path = window, done, None
+        self.recorder = None
+        collection = getattr(window, "collection", None)
+        canvases = [c for c in getattr(collection, "canvases", None) or () if c.enabled]
+        self.engine = getattr(window, "engine", None)
+        self._carrier = _ClipDone(window if isinstance(window, QObject) else None)
+        self._carrier.done.connect(self._finished, Qt.ConnectionType.QueuedConnection)
+        if not canvases or self.engine is None:
+            QTimer.singleShot(0, lambda: self._finished(None))
+            return
+        canvas = self.canvas = canvases[0]
+        codec = resolve_codec(None, streaming=True)
+        size = shrink_to(canvas.width, canvas.height, 480 if codec == "libx264" else 720)
+        self.path = _temp_file(f"SprigCast clip {datetime.now():%Y-%m-%d %H-%M-%S}.mp4")
+        import time
+
+        try:
+            self.recorder = Recorder(self.path, canvas.width, canvas.height, min(int(canvas.fps or 30), 30),
+                                     CLIP_KBPS, codec, time.perf_counter(), "mp4", size, tracks=("recording",))
+            self.recorder.start()
+            self.engine.add_frame_tap(canvas.id, self.recorder.push_frame, self.recorder.gpu_size)
+            self.engine.mixer.add_tap(self.recorder.push_audio, self.recorder.tracks)
+        except Exception as exc:  # noqa: BLE001 - no clip is a smaller problem than the one being reported
+            log.warning("feedback: no screen clip: %s", exc)
+            self._untap(self.recorder)
+            self.recorder = None
+            QTimer.singleShot(0, lambda: self._finished(None))
+            return
+        log.info("feedback: screen clip started (%s, %d s)", codec, seconds)
+        self._timer = QTimer(window if isinstance(window, QObject) else None)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self.stop)
+        self._timer.start(int(seconds * 1000))
+
+    def _untap(self, rec) -> None:
+        if rec is None or self.engine is None:
+            return
+        try:
+            self.engine.remove_frame_tap(self.canvas.id, rec.push_frame)
+            self.engine.mixer.remove_tap(rec.push_audio)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def stop(self) -> None:
+        """Finish now: the file is closed on a thread of its own, then done(path) on the window's thread."""
+        rec, self.recorder = self.recorder, None
+        if rec is None:
+            return
+        self._timer.stop()
+        self._untap(rec)
+
+        def finish() -> None:
+            rec.stop()
+            ok = rec.error is None and rec.frames > 0 and self.path.exists()
+            if not ok:
+                log.warning("feedback: the screen clip didn't work (%s)", rec.error or "no frames")
+            self._carrier.done.emit(self.path if ok else None)
+
+        threading.Thread(target=finish, name="feedback-clip", daemon=True).start()
+
+    def _finished(self, path) -> None:
+        self._carrier.deleteLater()
+        if path is not None:
+            log.info("feedback: screen clip ready (%d KB)", max(1, path.stat().st_size // 1024))
+        if self.done is not None:
+            self.done(path)
+
+
+def start_clip(window, seconds: float = CLIP_SECONDS, done=None) -> ScreenClip:
+    """Record `seconds` of the screen for the report (Record on the card); done(path or None) when it ends."""
+    return ScreenClip(window, seconds, done)

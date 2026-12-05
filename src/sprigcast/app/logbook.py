@@ -121,6 +121,8 @@ def setup(now: datetime | None = None) -> Path | None:
         root.removeHandler(_handler)
         _handler.close()
     root.addHandler(handler)
+    if _warnings not in root.handlers:
+        root.addHandler(_warnings)
     privacy.guard_root()  # the console too
     if root.level > logging.INFO or root.level == logging.NOTSET:
         root.setLevel(logging.INFO)
@@ -140,6 +142,25 @@ def setup(now: datetime | None = None) -> Path | None:
     logging.getLogger("sprigcast").info("SprigCast %s started; logs in %s%s", _version(), folder,
                                         f" ({removed} older than {keep_days()} days removed)" if removed else "")
     return path
+
+
+class _Warnings(logging.Handler):
+    """Counts warnings and errors as they're logged, for Send Feedback's "Log · 2 Warnings" (no file read)."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.count = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.count += 1
+
+
+_warnings = _Warnings()
+
+
+def warnings_seen() -> int:
+    """Warnings and errors logged since SprigCast started."""
+    return _warnings.count
 
 
 def flush() -> None:
