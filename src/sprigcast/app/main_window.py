@@ -4759,7 +4759,10 @@ class MainWindow(QMainWindow):
             from sprigcast.sources.android_screen import sound_on
 
             return sound_on(config.settings)
-        return False
+        try:  # a plugin whose sound gets its own strip (Text to Speech: its fader, mute and ducking)
+            return bool(getattr(source_class(config.kind), "listed_sound", False))
+        except Exception:  # noqa: BLE001 (a plugin removed since)
+            return False
 
     def _refresh_audio_soon(self) -> None:
         """A sound changed: refresh the Sound card and strips once things settle (100 ms). Muting a group, a
