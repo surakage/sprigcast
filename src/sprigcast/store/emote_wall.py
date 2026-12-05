@@ -1,0 +1,332 @@
+"""Emote wall: every emote your chat posts floats across your stream, drawn by SprigCast itself (no web page).
+
+Add Emote wall (+ → Plugins → Emote wall) to the blooms it should show on: it gets its own sprig filling the canvas,
+on top of everything else, and stays see-through. Each emote in a chat message (Twitch, YouTube and Kick, plus 7TV,
+BetterTTV and FrankerFaceZ when the Chat panel shows them) comes in, moves for a while and fades out.
+
+    Per message     how many of a message's emotes come in (10, 1 to 30)
+    On screen       the most at once (50, 1 to 200): past it, the oldest go first
+    Show for        how long each one stays (10 s, 2 to 60)
+    Size            how big, in canvas pixels (100, 20 to 400)
+    Speed           how fast they move (6, 1 to 30)
+    Moves           which ways they move, picked at random for each: Float, Slide, Zoom, Bounce, Spiral, Wobble
+    Moving emotes   animated emotes animate (on)
+    Twitch, YouTube, Kick   which chats it shows
+
+Light on purpose: chat is read once for the Chat panel and every chat leaf alike, each emote's picture is fetched
+once and kept small, nothing is drawn while no emote is on screen, and with the new engine the emotes are a list the
+engine draws (no picture painted in Python). Off screen it does nothing.
+
+Apps: {"do": "emotes.burst", "emote": "<picture link>", "count": 40} sends a shower of one emote (a test, or your own
+events), {"do": "emotes.clear"} takes every emote off.
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+import bisect
+import logging
+import math
+import random
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from sprigcast.chat.feed import CHAT_READERS, FEED
+from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import drawn, painted
+from sprigcast.core.source import Source, register
+
+log = logging.getLogger(__name__)
+
+PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 1, "adds": "Source",
+          "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
+          "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
+          "new": ""}
+
+KIND = "emote_wall"
+CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does
+W, H = 1920, 1080
+MOVES = ("float", "slide", "zoom", "bounce", "spiral", "wobble")
+MOST_FPS = 30  # moving pictures: 30 a second is smooth, and half the work of 60
+LOOK_EVERY = 0.1  # seconds between looks at chat
+FADE_S = 1.0
+
+
+@dataclass
+class Flying:
+    url: str
+    born: float
+    life: float
+    size: float
+    move: str
+    x: float  # where it starts, in the box's units
+    y: float
+    dx: float  # its direction (unit vector) or the side it leaves by
+    dy: float
+    turn: float  # a little random per emote, so a burst doesn't move as one
+
+
+def _n(settings: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
+    try:
+        return min(high, max(low, float(settings.get(key, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def chosen_moves(settings: dict[str, Any]) -> tuple[str, ...]:
+    picked = tuple(m for m in MOVES if settings.get(f"move_{m}", True))
+    return picked or ("float",)
+
+
+def spawn(url: str, now: float, settings: dict[str, Any], size: tuple[int, int], rnd=random) -> Flying:
+    """One emote coming in: where from, which way, for how long."""
+    w, h = size
+    side = _n(settings, "size", 100, 20, 400) * rnd.uniform(0.85, 1.15)
+    move = rnd.choice(chosen_moves(settings))
+    angle = rnd.uniform(0, 2 * math.pi)
+    if move == "float":  # up from the bottom edge
+        x, y, dx, dy = rnd.uniform(0.05, 0.95) * w, h + side / 2, 0.0, -1.0
+    elif move == "slide":  # across from one side
+        left = rnd.random() < 0.5
+        x, y = (-side / 2 if left else w + side / 2), rnd.uniform(0.1, 0.9) * h
+        dx, dy = (1.0 if left else -1.0), 0.0
+    else:  # somewhere on the canvas
+        x, y, dx, dy = rnd.uniform(0.1, 0.9) * w, rnd.uniform(0.1, 0.9) * h, math.cos(angle), math.sin(angle)
+    return Flying(url, now, _n(settings, "show_for", 10, 2, 60), side, move, x, y, dx, dy, rnd.uniform(-1, 1))
+
+
+def place(f: Flying, now: float, speed: float, size: tuple[int, int]) -> tuple[float, float, float, float, float]:
+    """(centre x, centre y, scale, turn in degrees, opacity) of an emote at this moment."""
+    w, h = size
+    t = now - f.born
+    v = 40.0 * speed  # canvas pixels a second
+    x, y, scale, turn = f.x, f.y, 1.0, 0.0
+    if f.move == "float":
+        x += math.sin(t * 2.0 + f.turn * 3) * f.size * 0.25
+        y -= v * t
+    elif f.move == "slide":
+        x += f.dx * v * 1.5 * t
+        y += math.sin(t * 1.5 + f.turn * 3) * f.size * 0.15
+    elif f.move == "zoom":
+        grow = min(1.0, t / 0.35)
+        scale = 0.2 + 1.3 * grow * (2 - grow)  # pops up, settles a little over its size
+        x += f.dx * v * 0.3 * t
+        y += f.dy * v * 0.3 * t
+    elif f.move == "bounce":  # bounces off the edges
+        span_x, span_y = max(1.0, w - f.size), max(1.0, h - f.size)
+        px = (f.x - f.size / 2 + f.dx * v * 1.5 * t) % (2 * span_x)
+        py = (f.y - f.size / 2 + f.dy * v * 1.5 * t) % (2 * span_y)
+        x = f.size / 2 + (px if px <= span_x else 2 * span_x - px)
+        y = f.size / 2 + (py if py <= span_y else 2 * span_y - py)
+    elif f.move == "spiral":
+        r = v * 0.6 * t
+        a = t * 2.5 * (1 if f.turn >= 0 else -1) + f.turn * math.pi
+        x += math.cos(a) * r
+        y += math.sin(a) * r
+        turn = math.degrees(a) % 360
+    elif f.move == "wobble":
+        x += f.dx * v * 0.5 * t
+        y += f.dy * v * 0.5 * t
+        turn = math.sin(t * 6 + f.turn) * 18
+        scale = 1.0 + 0.08 * math.sin(t * 9)
+    opacity = 1.0
+    if t < 0.15:
+        opacity = t / 0.15
+    elif f.life - t < FADE_S:
+        opacity = max(0.0, (f.life - t) / FADE_S)
+    return x, y, scale, turn, opacity
+
+
+def emote_urls(message, settings: dict[str, Any]) -> list[str]:
+    """The pictures of a chat message's emotes, in order, at most Per message of them."""
+    from sprigcast.sources.chat import emote_url
+
+    if message.notice or not settings.get(f"platform_{message.platform}", True):
+        return []
+    most = int(_n(settings, "per_message", 10, 1, 30))
+    out = []
+    for _start, _end, key in message.emotes:
+        url = emote_url(message, key)
+        if url:
+            out.append(url)
+        if len(out) >= most:
+            break
+    return out
+
+
+class _Pictures:
+    """url -> QImage(s) of an emote, made once from the chat leaf's emote cache (fetched off the render thread)."""
+
+    def __init__(self):
+        self._made: dict[tuple[str, bool], tuple[list, object]] = {}  # (url, animate) -> (QImages, Moving or None)
+
+    def get(self, url: str, animate: bool):
+        from sprigcast.sources.chat import EMOTES, Moving
+
+        key = (url, animate)
+        made = self._made.get(key)
+        if made is not None:
+            return made
+        picture = EMOTES.get(url)
+        if picture is None:
+            return None
+        frames = picture if isinstance(picture, Moving) else None
+        images = [_qimage(p) for p in (frames.frames if frames and animate else
+                                      [frames.frames[0] if frames else picture])]
+        out = (images, frames if animate else None)
+        self._made[key] = out
+        if len(self._made) > 300:
+            self._made.pop(next(iter(self._made)))
+        return out
+
+
+def _qimage(pil):
+    from PySide6.QtGui import QImage
+
+    rgba = pil.convert("RGBA")
+    return QImage(rgba.tobytes(), rgba.width, rgba.height, rgba.width * 4, QImage.Format.Format_RGBA8888).copy()
+
+
+PICTURES = _Pictures()
+_bursts: list[tuple[int, str, int]] = []  # (number, picture link, how many) asked for by apps, the last few kept
+_bursts_lock = threading.Lock()
+_burst_count = [0]
+_clear = [0]
+
+
+@register(KIND)
+class EmoteWallSource(Source):
+    label = "Emote wall"
+    defaults = {"per_message": 10, "on_screen": 50, "show_for": 10, "size": 100, "speed": 6, "animate": True,
+                **{f"move_{m}": True for m in MOVES},
+                "platform_twitch": True, "platform_youtube": True, "platform_kick": True}
+    ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, ""), "show_for": (2, 60, 1, "s"),
+              "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
+    sleeps = True
+    own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
+    channel_order = painted.Frame.channel_order
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._flying: list[Flying] = []
+        self._seen_at = time.monotonic()  # chat lines from before this aren't shown
+        self._version = -1
+        self._next_look = 0.0
+        self._last = 0.0
+        self._empty_sent = False
+        self._bursts_seen = _burst_count[0]
+        self._clear_seen = _clear[0]
+        self.status = "waiting for emotes in chat"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return W, H
+
+    def wake(self) -> None:
+        self._seen_at = time.monotonic()  # what chat said while it was off screen stays unsaid
+        self._flying.clear()
+        self._empty_sent = False
+        self._bursts_seen = _burst_count[0]
+
+    def sleep(self) -> None:
+        self._flying.clear()
+
+    def _take_chat(self, now: float) -> None:
+        if now < self._next_look:
+            return
+        self._next_look = now + LOOK_EVERY
+        if _clear[0] != self._clear_seen:
+            self._clear_seen = _clear[0]
+            self._flying.clear()
+        with _bursts_lock:
+            asked = [(url, count) for n, url, count in _bursts if n > self._bursts_seen]
+            self._bursts_seen = _burst_count[0]
+        for url, count in asked:
+            for _ in range(count):
+                self._flying.append(spawn(url, now, self.settings, self.size))
+        if FEED.version != self._version:
+            self._version, lines = FEED.snapshot()
+            for line in lines:
+                if line.at <= self._seen_at:
+                    continue
+                for url in emote_urls(line.message, self.settings):
+                    self._flying.append(spawn(url, now, self.settings, self.size))
+            if lines:
+                self._seen_at = max(self._seen_at, lines[-1].at)
+        most = int(_n(self.settings, "on_screen", 50, 1, 200))
+        self._flying = [f for f in self._flying if now - f.born < f.life][-most:]  # the oldest go first
+
+    def video_frame(self) -> np.ndarray | drawn.Drawn | None:
+        now = time.monotonic()
+        self._take_chat(now)
+        if not self._flying:
+            self.status = "waiting for emotes in chat"
+            if self._empty_sent:
+                return None
+            self._empty_sent = True
+            return painted.clear_frame(*self.size)
+        if now - self._last < 1.0 / MOST_FPS - 0.002:
+            return None
+        self._last, self._empty_sent = now, False
+        self.status = f"{len(self._flying)} on screen"
+        d = drawn.Drawn(*self.size)
+        speed = _n(self.settings, "speed", 6, 1, 30)
+        animate = bool(self.settings.get("animate", True))
+        for f in self._flying:
+            got = PICTURES.get(f.url, animate)
+            if got is None:
+                continue
+            images, moving = got
+            index = 0
+            if moving is not None and len(images) > 1:
+                index = min(len(images) - 1, bisect.bisect_right(moving.ends, now % moving.total))
+            image = images[min(index, len(images) - 1)]
+            x, y, scale, turn, opacity = place(f, now, speed, self.size)
+            if opacity <= 0:
+                continue
+            ih, iw = image.height(), image.width()
+            side = f.size * scale
+            w, h = (side * iw / ih, side) if ih >= iw else (side, side * ih / iw)
+            d.save()
+            d.translate(x, y)
+            if turn:
+                d.rotate(turn)
+            d.opacity(opacity)
+            d.image(f"emote:{f.url}:{index}", image, -w / 2, -h / 2, w, h)
+            d.restore()
+        return d if drawn.wanted() else d.picture()
+
+
+# Apps ----------------------------------------------------------------------------------------------------------
+
+
+def _burst(api, data):
+    url = str(data.get("emote") or "")
+    if not url.startswith("https://"):
+        raise ApiError("bad_request", "emote: a picture link starting with https://")
+    try:
+        count = max(1, min(150, int(data.get("count", 40))))
+    except (TypeError, ValueError):
+        count = 40
+    if not any(s.kind == KIND for s in api.col.sources):
+        raise ApiError("not_found", "Add Emote wall first (+ → Plugins → Emote wall).")
+    with _bursts_lock:
+        _burst_count[0] += 1
+        _bursts.append((_burst_count[0], url, count))
+        del _bursts[:-20]
+    return {"sent": count}
+
+
+def _clear_all(api, data):
+    _clear[0] += 1
+    return {}
+
+
+register_action("emotes.burst", "Send a shower of one emote across the Emote wall.",
+                {"emote": "string", "count": "number"}, _burst)
+register_action("emotes.clear", "Take every emote off the Emote wall.", {}, _clear_all)

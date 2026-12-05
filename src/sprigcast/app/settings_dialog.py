@@ -163,6 +163,19 @@ LABELS = {
     "redeem_sound": "Redeem sound",
     "min_bits": "Fewest bits",
     "min_raid": "Fewest raiders",
+    "per_message": "Per message",
+    "on_screen": "On screen",
+    "show_for": "Show for",
+    "animate": "Moving emotes",
+    "move_float": "Float",
+    "move_slide": "Slide",
+    "move_zoom": "Zoom",
+    "move_bounce": "Bounce",
+    "move_spiral": "Spiral",
+    "move_wobble": "Wobble",
+    "platform_twitch": "Twitch",
+    "platform_youtube": "YouTube",
+    "platform_kick": "Kick",
 }
 
 
