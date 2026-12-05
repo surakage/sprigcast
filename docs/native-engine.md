@@ -547,3 +547,12 @@ user's PC, streaming and recording with a bloom switch every 15 s, sent every fr
 | 7 | Capture and camera inside the engine | Done: cameras in the engine; display, window and game capture in the capture helper (the engine itself when the helper can't); PC-tested |
 | 8 | Old Python engine kept only for PCs without a graphics card | Decided by the user 2026-11-19: the old engine stays so older systems (software renderer only) can run SprigCast. On a PC whose graphics card could run the new engine, the window warns when the old one draws (`app/engine_warning.py`: safe mode, `SPRIGCAST_ENGINE=python`, `sprigcore.dll` missing, or the engine stopped) |
 | 9 | Only if needed: Control API into the engine, screens to Qt C++ | On hold |
+
+### GPU priority (Windows)
+
+Once the first device is made, the engine asks Windows for the "High" GPU scheduling class for SprigCast
+(`D3DKMTSetProcessSchedulingPriorityClass`; "Realtime" would need admin). On the user's PC (2026-12-05) the card
+was "behind" 5-6 times a minute at about 12% use once Streamer.bot and its WebView2 pages started: SprigCast's small
+frames waited behind their work. The log says `device: GPU priority High` (or why not).
+`SPRIGCAST_NO_GPU_PRIORITY=1` leaves it as Windows set it. Late frames on a card under 40% use now say so in the
+status word's cause ("another app's work may be going first") instead of "drawn late" alone.
