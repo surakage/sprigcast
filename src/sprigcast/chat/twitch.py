@@ -104,7 +104,7 @@ def message_from_line(line: str) -> ChatMessage | None:
     message = ChatMessage(
         platform="twitch", user=user, text=text, color=tags.get("color", ""), id=tags.get("id", ""),
         user_id=tags.get("user-id", ""), badges=badges, emotes=[] if action else _emotes(tags.get("emotes", "")),
-        action=action,
+        action=action, reward=tags.get("custom-reward-id", ""),
     )
     if command == "USERNOTICE":  # subs, gift subs, raids: Twitch writes the sentence for us
         message.notice = True

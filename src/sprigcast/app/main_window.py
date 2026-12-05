@@ -3821,6 +3821,7 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "hotkey", tt("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
         entry(tools_menu, "plug", tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
         entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
+        entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
         tools_menu.addSeparator()
         entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
@@ -9496,6 +9497,13 @@ class MainWindow(QMainWindow):
         modal(window)
         self._plugin_updates()  # an Update pressed while on air waits until the stream and recording stop
 
+    def open_brand_kit(self) -> None:
+        """Tools → Brand Kit: colours, fonts and pictures every card's Style can use by name (app/card_style.py)."""
+        from sprigcast.app.card_style import open_brand_kit
+
+        open_brand_kit(self)
+        self._refresh_all()  # cards using brand-… names follow the kit
+
     def open_seeds(self) -> None:
         """Tools → Seeds."""
         if self.seeds is None:
@@ -10002,7 +10010,10 @@ class MainWindow(QMainWindow):
             out.update(live=True,
                        stream_frames=max(0, now["sent"] - before.get("sent", now["sent"])),
                        stream_dropped=max(0, now["dropped"] - before.get("dropped", now["dropped"])),
+                       # Only a place that was live once is reconnecting: the first connect said "Struggling (the
+                       # stream is reconnecting)" 0.5 s before it finished, with no reconnect all run (Mac, V1 build 6).
                        reconnecting=any(not getattr(st, "connected", True)
+                                        and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
                                         and not getattr(st, "delay_left", lambda: 0.0)() for st in streamers))
         rec = self.recording
         if rec is not None and not getattr(rec, "paused", False):

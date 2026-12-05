@@ -65,16 +65,53 @@
       "highVolume": false
     },
     {
+      "group": "alert",
+      "highVolume": false
+    },
+    {
       "group": "meters",
+      "highVolume": true
+    },
+    {
+      "group": "chat",
       "highVolume": true
     }
   ],
   "events": [
     {
+      "name": "ad.ended",
+      "group": "plugin",
+      "plugin": "Break & End Guard",
+      "about": "The Twitch ad finished.",
+      "fields": [
+        "seconds",
+        "during"
+      ],
+      "fieldTypes": {
+        "seconds": "number",
+        "during": "string"
+      }
+    },
+    {
+      "name": "ad.started",
+      "group": "plugin",
+      "plugin": "Break & End Guard",
+      "about": "A Twitch ad started, during a break or the end.",
+      "fields": [
+        "seconds",
+        "during"
+      ],
+      "fieldTypes": {
+        "seconds": "number",
+        "during": "string"
+      }
+    },
+    {
       "name": "app.closing",
       "group": null,
       "about": "SprigCast is closing or turning its API off; every app gets it. The connection closes next: look again in a second or two, it's often a restart.",
-      "fields": []
+      "fields": [],
+      "fieldTypes": {}
     },
     {
       "name": "bloom.shown",
@@ -84,7 +121,12 @@
         "bloom",
         "bloomId",
         "shape"
-      ]
+      ],
+      "fieldTypes": {
+        "bloom": "string",
+        "bloomId": "string",
+        "shape": "string"
+      }
     },
     {
       "name": "blooms.changed",
@@ -92,7 +134,10 @@
       "about": "Blooms were added, removed or renamed.",
       "fields": [
         "blooms"
-      ]
+      ],
+      "fieldTypes": {
+        "blooms": "array"
+      }
     },
     {
       "name": "break.ended",
@@ -104,7 +149,13 @@
         "breakLeft",
         "nextBreakIn",
         "endIn"
-      ]
+      ],
+      "fieldTypes": {
+        "onBreak": "boolean",
+        "breakLeft": "number",
+        "nextBreakIn": "number",
+        "endIn": "number"
+      }
     },
     {
       "name": "break.started",
@@ -116,7 +167,13 @@
         "breakLeft",
         "nextBreakIn",
         "endIn"
-      ]
+      ],
+      "fieldTypes": {
+        "onBreak": "boolean",
+        "breakLeft": "number",
+        "nextBreakIn": "number",
+        "endIn": "number"
+      }
     },
     {
       "name": "camera.changed",
@@ -124,7 +181,10 @@
       "about": "SprigCast Camera was turned on or off.",
       "fields": [
         "on"
-      ]
+      ],
+      "fieldTypes": {
+        "on": "boolean"
+      }
     },
     {
       "name": "clip.saved",
@@ -132,7 +192,10 @@
       "about": "A clip's files are written.",
       "fields": [
         "files"
-      ]
+      ],
+      "fieldTypes": {
+        "files": "array"
+      }
     },
     {
       "name": "clips.changed",
@@ -140,7 +203,10 @@
       "about": "Clips were made ready or stopped.",
       "fields": [
         "on"
-      ]
+      ],
+      "fieldTypes": {
+        "on": "boolean"
+      }
     },
     {
       "name": "countdown.changed",
@@ -153,7 +219,14 @@
         "running",
         "done",
         "text"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "seconds": "number",
+        "running": "boolean",
+        "done": "boolean",
+        "text": "string"
+      }
     },
     {
       "name": "countdown.done",
@@ -162,7 +235,10 @@
       "about": "A countdown reached 0 on screen.",
       "fields": [
         "source"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string"
+      }
     },
     {
       "name": "custom",
@@ -170,7 +246,10 @@
       "about": "Sent by another app with app.broadcast.",
       "fields": [
         "data"
-      ]
+      ],
+      "fieldTypes": {
+        "data": "boolean"
+      }
     },
     {
       "name": "deaths.changed",
@@ -179,7 +258,10 @@
       "about": "The death count changed.",
       "fields": [
         "count"
-      ]
+      ],
+      "fieldTypes": {
+        "count": "integer"
+      }
     },
     {
       "name": "effect.ended",
@@ -190,7 +272,33 @@
         "sourceId",
         "effect",
         "reason"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "sourceId": "string",
+        "effect": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "name": "end.changed",
+      "group": "plugin",
+      "plugin": "Break & End Guard",
+      "about": "The ending moved on a step: ad, wait, raid, offline or stopped.",
+      "fields": [
+        "step",
+        "seconds",
+        "raid",
+        "raidLogin",
+        "list"
+      ],
+      "fieldTypes": {
+        "step": "string",
+        "seconds": "number",
+        "raid": "string",
+        "raidLogin": "string",
+        "list": "string"
+      }
     },
     {
       "name": "filter.changed",
@@ -204,7 +312,16 @@
         "on",
         "settings",
         "added"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "id": "string",
+        "name": "string",
+        "kind": "string",
+        "on": "boolean",
+        "settings": "object",
+        "added": "array"
+      }
     },
     {
       "name": "filter.removed",
@@ -214,7 +331,12 @@
         "source",
         "id",
         "name"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "id": "string",
+        "name": "string"
+      }
     },
     {
       "name": "garden.changed",
@@ -222,7 +344,10 @@
       "about": "Another garden is in use.",
       "fields": [
         "garden"
-      ]
+      ],
+      "fieldTypes": {
+        "garden": "string"
+      }
     },
     {
       "name": "gardens.changed",
@@ -230,7 +355,10 @@
       "about": "Gardens were added, removed or renamed.",
       "fields": [
         "gardens"
-      ]
+      ],
+      "fieldTypes": {
+        "gardens": "array"
+      }
     },
     {
       "name": "goal.changed",
@@ -239,7 +367,10 @@
       "about": "A goal's count or target changed (a sub, follow or cheer, a hotkey or an app).",
       "fields": [
         "goals"
-      ]
+      ],
+      "fieldTypes": {
+        "goals": "array"
+      }
     },
     {
       "name": "item.changed",
@@ -253,7 +384,16 @@
         "itemId",
         "visible",
         "blooms"
-      ]
+      ],
+      "fieldTypes": {
+        "bloom": "string",
+        "sprig": "string",
+        "shape": "string",
+        "item": "string",
+        "itemId": "string",
+        "visible": "boolean",
+        "blooms": "array"
+      }
     },
     {
       "name": "item.moved",
@@ -273,7 +413,22 @@
         "align",
         "crop",
         "bounds"
-      ]
+      ],
+      "fieldTypes": {
+        "bloom": "string",
+        "sprig": "string",
+        "shape": "string",
+        "item": "string",
+        "itemId": "string",
+        "x": "number",
+        "y": "number",
+        "scale_x": "number",
+        "scale_y": "number",
+        "rotation": "number",
+        "align": "string",
+        "crop": "object",
+        "bounds": "string"
+      }
     },
     {
       "name": "items.changed",
@@ -284,7 +439,13 @@
         "sprig",
         "shape",
         "items"
-      ]
+      ],
+      "fieldTypes": {
+        "bloom": "string",
+        "sprig": "string",
+        "shape": "string",
+        "items": "array"
+      }
     },
     {
       "name": "media.changed",
@@ -298,7 +459,19 @@
         "state",
         "position",
         "duration"
-      ]
+      ],
+      "fieldTypes": {
+        "media": "string",
+        "id": "string",
+        "file": "string",
+        "loop": "boolean",
+        "state": [
+          "string",
+          "null"
+        ],
+        "position": "number",
+        "duration": "number"
+      }
     },
     {
       "name": "meters",
@@ -306,7 +479,10 @@
       "about": "Sound levels, about 15 a second; only when asked for by name.",
       "fields": [
         "levels"
-      ]
+      ],
+      "fieldTypes": {
+        "levels": "object"
+      }
     },
     {
       "name": "move.changed",
@@ -318,7 +494,13 @@
         "in",
         "at",
         "sprig"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "in": "string",
+        "at": "string",
+        "sprig": "string"
+      }
     },
     {
       "name": "nowplaying.changed",
@@ -333,7 +515,16 @@
         "app",
         "length",
         "position"
-      ]
+      ],
+      "fieldTypes": {
+        "playing": "boolean",
+        "title": "string",
+        "artist": "string",
+        "album": "string",
+        "app": "string",
+        "length": "number",
+        "position": "number"
+      }
     },
     {
       "name": "optimize.finished",
@@ -343,7 +534,12 @@
         "applied",
         "changes",
         "restart"
-      ]
+      ],
+      "fieldTypes": {
+        "applied": "boolean",
+        "changes": "array",
+        "restart": "boolean"
+      }
     },
     {
       "name": "path.changed",
@@ -351,7 +547,10 @@
       "about": "Another path is in use.",
       "fields": [
         "path"
-      ]
+      ],
+      "fieldTypes": {
+        "path": "string"
+      }
     },
     {
       "name": "paths.changed",
@@ -359,7 +558,10 @@
       "about": "Paths were added, removed or renamed.",
       "fields": [
         "paths"
-      ]
+      ],
+      "fieldTypes": {
+        "paths": "array"
+      }
     },
     {
       "name": "place.changed",
@@ -374,7 +576,20 @@
         "was",
         "reconnects",
         "dropped"
-      ]
+      ],
+      "fieldTypes": {
+        "place": "string",
+        "name": "string",
+        "service": "string",
+        "shape": "string",
+        "state": [
+          "string",
+          "null"
+        ],
+        "was": "string",
+        "reconnects": "integer",
+        "dropped": "boolean"
+      }
     },
     {
       "name": "plugins.changed",
@@ -384,7 +599,12 @@
         "plugins",
         "added",
         "removed"
-      ]
+      ],
+      "fieldTypes": {
+        "plugins": "array",
+        "added": "array",
+        "removed": "boolean"
+      }
     },
     {
       "name": "pngtuber.expression",
@@ -393,7 +613,10 @@
       "about": "The expression changed.",
       "fields": [
         "expression"
-      ]
+      ],
+      "fieldTypes": {
+        "expression": "string"
+      }
     },
     {
       "name": "record.changed",
@@ -401,7 +624,10 @@
       "about": "Recording started or stopped.",
       "fields": [
         "on"
-      ]
+      ],
+      "fieldTypes": {
+        "on": "boolean"
+      }
     },
     {
       "name": "record.paused",
@@ -409,7 +635,10 @@
       "about": "The recording was paused or carried on.",
       "fields": [
         "paused"
-      ]
+      ],
+      "fieldTypes": {
+        "paused": "boolean"
+      }
     },
     {
       "name": "replay.ended",
@@ -420,7 +649,12 @@
         "source",
         "sourceId",
         "reason"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "sourceId": "string",
+        "reason": "string"
+      }
     },
     {
       "name": "replay.started",
@@ -432,14 +666,21 @@
         "sourceId",
         "seconds",
         "speed"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "sourceId": "string",
+        "seconds": "number",
+        "speed": "number"
+      }
     },
     {
       "name": "snap.taken",
       "group": "plugin",
       "plugin": "Snap",
       "about": "A screenshot became a polaroid on stream.",
-      "fields": []
+      "fields": [],
+      "fieldTypes": {}
     },
     {
       "name": "sound.changed",
@@ -452,7 +693,15 @@
         "volumeDb",
         "balance",
         "monitor"
-      ]
+      ],
+      "fieldTypes": {
+        "id": "string",
+        "name": "string",
+        "muted": "boolean",
+        "volumeDb": "number",
+        "balance": "number",
+        "monitor": "string"
+      }
     },
     {
       "name": "sound.ducking",
@@ -460,7 +709,10 @@
       "about": "Ducking (lower everything else while your mic talks) was turned on or off.",
       "fields": [
         "on"
-      ]
+      ],
+      "fieldTypes": {
+        "on": "boolean"
+      }
     },
     {
       "name": "source.changed",
@@ -470,7 +722,12 @@
         "source",
         "sourceId",
         "settings"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "sourceId": "string",
+        "settings": "object"
+      }
     },
     {
       "name": "sources.changed",
@@ -481,7 +738,13 @@
         "added",
         "removed",
         "renamed"
-      ]
+      ],
+      "fieldTypes": {
+        "sources": "array",
+        "added": "array",
+        "removed": "boolean",
+        "renamed": "array"
+      }
     },
     {
       "name": "sprig.state",
@@ -491,7 +754,15 @@
         "sprig",
         "sprigId",
         "state"
-      ]
+      ],
+      "fieldTypes": {
+        "sprig": "string",
+        "sprigId": "string",
+        "state": [
+          "string",
+          "null"
+        ]
+      }
     },
     {
       "name": "stream.changed",
@@ -499,14 +770,18 @@
       "about": "The stream started or ended.",
       "fields": [
         "on"
-      ]
+      ],
+      "fieldTypes": {
+        "on": "boolean"
+      }
     },
     {
       "name": "stream.limit",
       "group": "plugin",
       "plugin": "Break & End Guard",
       "about": "The stream limit is close.",
-      "fields": []
+      "fields": [],
+      "fieldTypes": {}
     },
     {
       "name": "timer.changed",
@@ -520,7 +795,15 @@
         "running",
         "done",
         "text"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string",
+        "mode": "string",
+        "seconds": "number",
+        "running": "boolean",
+        "done": "boolean",
+        "text": "string"
+      }
     },
     {
       "name": "timer.done",
@@ -529,7 +812,10 @@
       "about": "A countdown reached 0 on screen.",
       "fields": [
         "source"
-      ]
+      ],
+      "fieldTypes": {
+        "source": "string"
+      }
     },
     {
       "name": "transition.changed",
@@ -538,7 +824,11 @@
       "fields": [
         "kind",
         "ms"
-      ]
+      ],
+      "fieldTypes": {
+        "kind": "string",
+        "ms": "integer"
+      }
     }
   ],
   "errorCodes": [
@@ -611,6 +901,18 @@
     {
       "reason": "conflict",
       "about": "Two spellings of one field (bloom and bloomId) name different things."
+    },
+    {
+      "reason": "not_mine",
+      "about": "Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one."
+    },
+    {
+      "reason": "needs_affiliate",
+      "about": "The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions)."
+    },
+    {
+      "reason": "missing_scope",
+      "about": "The sign-in is missing a permission; scope names it, and Settings \u2192 Stream reconnects."
     }
   ],
   "closeCodes": [
@@ -689,7 +991,8 @@
     "app.optimize",
     "app.checkUpdates",
     "sound.ducking",
-    "filters.shape"
+    "filters.shape",
+    "events.alert"
   ],
   "limits": {
     "steps": 100,
@@ -828,12 +1131,28 @@
   ],
   "actions": [
     {
+      "name": "adbreak.get",
+      "group": "adbreak",
+      "about": "When the next Twitch ad break comes and how long one playing has left (seconds).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Ad break countdown"
+    },
+    {
       "name": "app.actions",
       "group": "app",
       "about": "Every action with what it does and its fields (fields starting with ? are optional).",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "actions",
+          "type": "array",
+          "about": "{do, about, fields} for every action, plugins' too"
+        }
+      ]
     },
     {
       "name": "app.broadcast",
@@ -864,7 +1183,54 @@
       "about": "Version, API version, the shapes that are on, each canvas's size, event groups and features.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "app",
+          "type": "string",
+          "about": "SprigCast"
+        },
+        {
+          "name": "version",
+          "type": "string",
+          "about": "e.g. 0.5.0"
+        },
+        {
+          "name": "build",
+          "type": "string",
+          "about": "the name people see, e.g. Beta 0.5 test build 42"
+        },
+        {
+          "name": "api",
+          "type": "integer",
+          "about": "the API version"
+        },
+        {
+          "name": "preview",
+          "type": "boolean",
+          "about": "true until the API settles"
+        },
+        {
+          "name": "shapes",
+          "type": "array",
+          "about": "the shapes that are on: horizontal, vertical"
+        },
+        {
+          "name": "canvases",
+          "type": "array",
+          "about": "{id, width, height, fps, enabled} for each shape"
+        },
+        {
+          "name": "events",
+          "type": "array",
+          "about": "the event groups"
+        },
+        {
+          "name": "features",
+          "type": "array",
+          "about": "every feature name (see Features)"
+        }
+      ]
     },
     {
       "name": "app.optimize",
@@ -880,7 +1246,19 @@
       "about": "The whole API described for programs: every action with typed fields (type, needed, default, range, words it takes), every event, error code, error reason and close code.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "app",
+          "type": "string",
+          "about": "SprigCast"
+        },
+        {
+          "name": "actions",
+          "type": "array",
+          "about": "this page, for programs (and more keys: see protocol.json)"
+        }
+      ]
     },
     {
       "name": "app.stats",
@@ -888,7 +1266,44 @@
       "about": "Frames per second, render time and memory.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "activeFps",
+          "type": "number",
+          "about": "frames per second now"
+        },
+        {
+          "name": "averageFrameRenderTime",
+          "type": "number",
+          "about": "ms to draw a frame"
+        },
+        {
+          "name": "renderSkippedFrames",
+          "type": "integer",
+          "about": "frames the drawing missed"
+        },
+        {
+          "name": "memoryUsage",
+          "type": "number",
+          "about": "MB SprigCast uses"
+        },
+        {
+          "name": "cpuUsage",
+          "type": "number",
+          "about": "% of the whole PC"
+        },
+        {
+          "name": "availableDiskSpace",
+          "type": "number",
+          "about": "MB free where recordings go"
+        },
+        {
+          "name": "recordDirectory",
+          "type": "string",
+          "about": "where recordings go"
+        }
+      ]
     },
     {
       "name": "bloom.current",
@@ -896,7 +1311,14 @@
       "about": "The bloom on air in each shape.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "onAir",
+          "type": "object",
+          "about": "for each shape, {id, name} of the bloom on air, or null"
+        }
+      ]
     },
     {
       "name": "bloom.new",
@@ -975,7 +1397,69 @@
       "about": "Every bloom, its shapes and which shapes it's on air in.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "blooms",
+          "type": "array",
+          "about": "{id, name, shapes: {horizontal: id, vertical: id}, onAir, folder, live}"
+        },
+        {
+          "name": "onAir",
+          "type": "object",
+          "about": "for each shape, the id of the bloom on air"
+        }
+      ]
+    },
+    {
+      "name": "break.end",
+      "group": "break",
+      "about": "End the break now and put back what was on air.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
+    },
+    {
+      "name": "break.get",
+      "group": "break",
+      "about": "Whether you're on a break, and when the next break and the limit come (seconds).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
+    },
+    {
+      "name": "break.later",
+      "group": "break",
+      "about": "Put the next break off.",
+      "fields": [
+        {
+          "name": "minutes",
+          "required": false,
+          "about": "how many minutes (default 30)",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
+    },
+    {
+      "name": "break.start",
+      "group": "break",
+      "about": "Start a break now: your Break bloom goes on air.",
+      "fields": [
+        {
+          "name": "minutes",
+          "required": false,
+          "about": "how long (default: Break minutes)",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
     },
     {
       "name": "camera.set",
@@ -998,7 +1482,14 @@
       "about": "Whether SprigCast Camera (the virtual camera) is on.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "SprigCast Camera is on"
+        }
+      ]
     },
     {
       "name": "camera.toggle",
@@ -1015,6 +1506,24 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "clips.get",
+      "group": "clip",
+      "about": "The clip playing: its title, who clipped it and its game.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Random clip player"
+    },
+    {
+      "name": "clips.next",
+      "group": "clip",
+      "about": "Skip to the next clip.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Random clip player"
     },
     {
       "name": "clips.set",
@@ -1037,7 +1546,269 @@
       "about": "Whether clips are ready and how long a clip is.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "clips are kept ready"
+        },
+        {
+          "name": "seconds",
+          "type": "integer",
+          "about": "how long a clip is"
+        },
+        {
+          "name": "shapes",
+          "type": "string",
+          "about": "which shapes clips take"
+        },
+        {
+          "name": "last",
+          "type": "array",
+          "about": "the last clip's files"
+        }
+      ]
+    },
+    {
+      "name": "countdown.add",
+      "group": "countdown",
+      "about": "Add seconds to the countdown; negative takes time off.",
+      "fields": [
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how many seconds",
+          "type": "number"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Countdown (default: the ones on air; with none on air, every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Countdown"
+    },
+    {
+      "name": "countdown.get",
+      "group": "countdown",
+      "about": "Where the countdown is, without changing it.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Countdown (default: the one on air, else the first)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Countdown"
+    },
+    {
+      "name": "countdown.pause",
+      "group": "countdown",
+      "about": "Pause the countdown.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Countdown (default: the ones on air; with none on air, every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Countdown"
+    },
+    {
+      "name": "countdown.reset",
+      "group": "countdown",
+      "about": "The countdown back to the start, stopped.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Countdown (default: the ones on air; with none on air, every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Countdown"
+    },
+    {
+      "name": "countdown.start",
+      "group": "countdown",
+      "about": "Start the countdown, or carry on after a pause. seconds or minutes starts a fresh one.",
+      "fields": [
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "a countdown of this many seconds, from the start",
+          "type": "number"
+        },
+        {
+          "name": "minutes",
+          "required": false,
+          "about": "the same in minutes",
+          "type": "number"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Countdown (default: the ones on air; with none on air, every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Countdown"
+    },
+    {
+      "name": "countdown.toggle",
+      "group": "countdown",
+      "about": "Start the countdown, or pause it if it's going.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Countdown (default: the ones on air; with none on air, every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Countdown"
+    },
+    {
+      "name": "deaths.add",
+      "group": "death",
+      "about": "One more death (or amount more). The gravestone pops up with the new count.",
+      "fields": [
+        {
+          "name": "amount",
+          "required": false,
+          "about": "how many (default 1)",
+          "type": "integer"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Death count (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Death count"
+    },
+    {
+      "name": "deaths.get",
+      "group": "death",
+      "about": "The death count, without showing it.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Death count (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Death count"
+    },
+    {
+      "name": "deaths.remove",
+      "group": "death",
+      "about": "One less death (or amount less), never below 0.",
+      "fields": [
+        {
+          "name": "amount",
+          "required": false,
+          "about": "how many (default 1)",
+          "type": "integer"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Death count (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Death count"
+    },
+    {
+      "name": "deaths.reset",
+      "group": "death",
+      "about": "Back to 0 deaths.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Death count (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Death count"
+    },
+    {
+      "name": "deaths.set",
+      "group": "death",
+      "about": "Set the death count to a number.",
+      "fields": [
+        {
+          "name": "count",
+          "required": true,
+          "about": "the new count",
+          "type": "integer"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Death count (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Death count"
+    },
+    {
+      "name": "deaths.show",
+      "group": "death",
+      "about": "Pop the gravestone up with the count as it is.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Death count (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Death count"
     },
     {
       "name": "edit.redo",
@@ -1054,6 +1825,31 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "end.later",
+      "group": "end",
+      "about": "Move the stream limit later.",
+      "fields": [
+        {
+          "name": "minutes",
+          "required": false,
+          "about": "how many minutes (default 60)",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
+    },
+    {
+      "name": "end.stop",
+      "group": "end",
+      "about": "Stop the ending (ad, raid, offline): stay live.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
     },
     {
       "name": "filter.add",
@@ -1342,7 +2138,14 @@
       "about": "Filter kinds you can add, with their settings and limits.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "kinds",
+          "type": "array",
+          "about": "{kind, label, media, settings: [{key, label, type, default, min, max}]}"
+        }
+      ]
     },
     {
       "name": "filters.list",
@@ -1384,7 +2187,14 @@
         }
       ],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "filters",
+          "type": "array",
+          "about": "{id, name, kind, on, settings}, in order"
+        }
+      ]
     },
     {
       "name": "filters.share",
@@ -1435,6 +2245,105 @@
       "oneStep": false
     },
     {
+      "name": "freeze.start",
+      "group": "freeze",
+      "about": "Freeze a sprig (every place it's shown) or one thing in a bloom on its current frame for a while (no seconds: its usual time; 0: until freeze.stop).",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id (instead of sprig)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Freeze"
+    },
+    {
+      "name": "freeze.stop",
+      "group": "freeze",
+      "about": "Let a frozen sprig or source move again.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id (instead of sprig)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Freeze"
+    },
+    {
+      "name": "freeze.toggle",
+      "group": "freeze",
+      "about": "Freeze a sprig or source until toggled again, or let it go if it's frozen.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id (instead of sprig)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Freeze"
+    },
+    {
       "name": "garden.new",
       "group": "garden",
       "about": "Make a garden and switch to it: empty, or a copy of one.",
@@ -1478,7 +2387,359 @@
       "about": "Every garden (a whole set of blooms) A-Z, and the one in use.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "garden",
+          "type": "string",
+          "about": "the one in use"
+        },
+        {
+          "name": "gardens",
+          "type": "array",
+          "about": "every garden's name"
+        }
+      ]
+    },
+    {
+      "name": "goal.add",
+      "group": "goal",
+      "about": "Add to a goal (amount, default 1; below 0 takes off).",
+      "fields": [
+        {
+          "name": "goal",
+          "required": true,
+          "about": "1, 2 or 3",
+          "type": "integer",
+          "values": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "name": "amount",
+          "required": false,
+          "about": "how much (default 1)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Goal tracker"
+    },
+    {
+      "name": "goal.get",
+      "group": "goal",
+      "about": "Every goal's name, count and target.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Goal tracker"
+    },
+    {
+      "name": "goal.set",
+      "group": "goal",
+      "about": "Set a goal's count and/or target.",
+      "fields": [
+        {
+          "name": "goal",
+          "required": true,
+          "about": "1, 2 or 3",
+          "type": "integer",
+          "values": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "name": "count",
+          "required": false,
+          "about": "the count",
+          "type": "integer"
+        },
+        {
+          "name": "target",
+          "required": false,
+          "about": "the target",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Goal tracker"
+    },
+    {
+      "name": "hang.start",
+      "group": "hang",
+      "about": "Flip a sprig (every place it's shown) or one thing in a bloom sideways or upside down for a while (no seconds: its usual time; 0: until hang.stop).",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id (instead of sprig)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "how",
+          "required": false,
+          "about": "sideways, upside_down or both (no how: its usual)",
+          "type": "string",
+          "values": [
+            "pixelate",
+            "blackout"
+          ]
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Hang"
+    },
+    {
+      "name": "hang.stop",
+      "group": "hang",
+      "about": "Flip a hanging sprig or source back.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id (instead of sprig)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Hang"
+    },
+    {
+      "name": "hang.toggle",
+      "group": "hang",
+      "about": "Flip a sprig or source until toggled again, or flip it back if it's hanging.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id (instead of sprig)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "how",
+          "required": false,
+          "about": "sideways, upside_down or both",
+          "type": "string",
+          "values": [
+            "pixelate",
+            "blackout"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Hang"
+    },
+    {
+      "name": "hide.blackout",
+      "group": "hide",
+      "about": "Black out a source for a while (no seconds: its usual time; 0: until hide.show).",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "with in: that sprig placed in there",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Hide it"
+    },
+    {
+      "name": "hide.pixelate",
+      "group": "hide",
+      "about": "Pixelate a source for a while (no seconds: its usual time; 0: until hide.show).",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "with in: that sprig placed in there",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long",
+          "type": "number"
+        },
+        {
+          "name": "size",
+          "required": false,
+          "about": "block size in pixels",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Hide it"
+    },
+    {
+      "name": "hide.show",
+      "group": "hide",
+      "about": "Show a hidden source again.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "with in: that sprig placed in there",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Hide it"
+    },
+    {
+      "name": "hide.toggle",
+      "group": "hide",
+      "about": "Hide a source until toggled again, or show it if it's hidden.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "with in: that sprig placed in there",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: the source everywhere)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "how",
+          "required": false,
+          "about": "pixelate (default) or blackout",
+          "type": "string",
+          "values": [
+            "pixelate",
+            "blackout"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Hide it"
     },
     {
       "name": "hotkey.list",
@@ -1486,7 +2747,14 @@
       "about": "Hotkey actions and what they do.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "hotkeys",
+          "type": "array",
+          "about": "{id, about}: ids for hotkey.run"
+        }
+      ]
     },
     {
       "name": "hotkey.run",
@@ -1503,6 +2771,40 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "hydrate.get",
+      "group": "hydrate",
+      "about": "How many sips this stream, whether it's showing, and when the next one is.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Hydration"
+    },
+    {
+      "name": "hydrate.show",
+      "group": "hydrate",
+      "about": "Show the Hydration card now (and count a sip).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Hydration"
+    },
+    {
+      "name": "hydrate.snooze",
+      "group": "hydrate",
+      "about": "Put the next Hydration reminder off (10 minutes, or minutes).",
+      "fields": [
+        {
+          "name": "minutes",
+          "required": false,
+          "about": "how many minutes (default 10)",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Hydration"
     },
     {
       "name": "item.add",
@@ -2034,7 +3336,14 @@
         }
       ],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "visible",
+          "type": "boolean",
+          "about": "shown"
+        }
+      ]
     },
     {
       "name": "item.toggle",
@@ -2141,7 +3450,14 @@
         }
       ],
       "looksOnly": true,
-      "oneStep": true
+      "oneStep": true,
+      "answers": [
+        {
+          "name": "shapes",
+          "type": "object",
+          "about": "for each shape, [{id, name, visible, locked, sprig}], top first"
+        }
+      ]
     },
     {
       "name": "layout.get",
@@ -2188,7 +3504,55 @@
         }
       ],
       "looksOnly": true,
-      "oneStep": true
+      "oneStep": true,
+      "answers": [
+        {
+          "name": "bloom",
+          "type": "string",
+          "about": "its name"
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "about": "its id"
+        },
+        {
+          "name": "shapes",
+          "type": "object",
+          "about": "for each shape, {canvas: {width, height}, items: [{id, name, kind, sprig, visible, shown, locked, x, y, scale_x, scale_y, rotation, align, crop, bounds, source_size, size, corners, box}]}"
+        }
+      ]
+    },
+    {
+      "name": "livecount.get",
+      "group": "livecount",
+      "about": "The Live count: the total, each platform's number, and whether you're live.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Live count"
+    },
+    {
+      "name": "livecount.set",
+      "group": "livecount",
+      "about": "Add a platform SprigCast doesn't read itself to the Live count (Facebook...). Send it again at least every 3 minutes; viewers below 0 takes it off.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "the platform's name, e.g. Facebook",
+          "type": "string"
+        },
+        {
+          "name": "viewers",
+          "required": true,
+          "about": "how many watch there now",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Live count"
     },
     {
       "name": "media.list",
@@ -2196,7 +3560,14 @@
       "about": "Every video and sound file, with what it's doing (playing, paused, stopped, ended).",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "media",
+          "type": "array",
+          "about": "what media.status says, for every video or sound file"
+        }
+      ]
     },
     {
       "name": "media.loop",
@@ -2310,7 +3681,49 @@
         }
       ],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "media",
+          "type": "string",
+          "about": "its name"
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "about": "its id"
+        },
+        {
+          "name": "file",
+          "type": "string",
+          "about": "the file"
+        },
+        {
+          "name": "loop",
+          "type": "boolean",
+          "about": "loops"
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "about": "playing, paused, stopped, ended, or unloaded (its bloom hasn't been on screen yet)"
+        },
+        {
+          "name": "position",
+          "type": "number",
+          "about": "seconds in (when loaded)"
+        },
+        {
+          "name": "duration",
+          "type": "number",
+          "about": "seconds long (when loaded)"
+        },
+        {
+          "name": "video",
+          "type": "boolean",
+          "about": "has pictures"
+        }
+      ]
     },
     {
       "name": "media.stop",
@@ -2361,6 +3774,166 @@
       "oneStep": false
     },
     {
+      "name": "move.camera",
+      "group": "move",
+      "about": "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "a sprig's name or id (instead of source)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "back",
+          "required": false,
+          "about": "true: back to where it was before it moved",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Move"
+    },
+    {
+      "name": "move.play",
+      "group": "move",
+      "about": "Move something in a bloom the way its Move filter says (or back where it was).",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "a sprig's name or id (instead of source)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "back",
+          "required": false,
+          "about": "true: back to where it was before it moved",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Move"
+    },
+    {
+      "name": "move.toggle",
+      "group": "move",
+      "about": "Move something there if it's home, or back home if it's there (one key for both). Answers at: moved or home.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "a sprig's name or id (instead of source)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Move"
+    },
+    {
+      "name": "move.value",
+      "group": "move",
+      "about": "Slide a setting the way the thing's Move value filter says (or back).",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "a sprig's name or id (instead of source)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "back",
+          "required": false,
+          "about": "true: back to where it was before it moved",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Move"
+    },
+    {
+      "name": "nametag.show",
+      "group": "nametag",
+      "about": "Slide the name tag in again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Name tag"
+    },
+    {
+      "name": "nowplaying.get",
+      "group": "nowplaying",
+      "about": "The song Now playing shows (while its card is on screen).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "now_playing"
+    },
+    {
       "name": "path.new",
       "group": "path",
       "about": "Make a path and switch to it: empty, or a copy of one.",
@@ -2404,7 +3977,59 @@
       "about": "Every path (where and how you go out: places, encoder, recording) A-Z, and the one in use.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "path",
+          "type": "string",
+          "about": "the one in use"
+        },
+        {
+          "name": "paths",
+          "type": "array",
+          "about": "every path's name"
+        }
+      ]
+    },
+    {
+      "name": "pin.clear",
+      "group": "pin",
+      "about": "Take the pinned message down.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pinned message"
+    },
+    {
+      "name": "pin.get",
+      "group": "pin",
+      "about": "The pinned message, if any.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Pinned message"
+    },
+    {
+      "name": "pin.set",
+      "group": "pin",
+      "about": "Pin a message on stream (Pinned message).",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "the message",
+          "type": "string"
+        },
+        {
+          "name": "user",
+          "required": false,
+          "about": "who said it",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pinned message"
     },
     {
       "name": "place.set",
@@ -2481,7 +4106,14 @@
       "about": "Where the stream goes (Twitch, YouTube...), each one's shape and if it's on.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "places",
+          "type": "array",
+          "about": "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, fps}, plus enhanced and bandwidth_test where the service has them"
+        }
+      ]
     },
     {
       "name": "plugins.list",
@@ -2489,7 +4121,168 @@
       "about": "The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "plugins",
+          "type": "array",
+          "about": "{id, plugin, name, version, enabled, actions}"
+        }
+      ]
+    },
+    {
+      "name": "pngtuber.expression",
+      "group": "pngtuber",
+      "about": "Show one of the PNGtuber's expressions.",
+      "fields": [
+        {
+          "name": "expression",
+          "required": true,
+          "about": "the expression's name",
+          "type": "string"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "only for this many seconds, then back (default: until changed)",
+          "type": "number"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which PNGtuber (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "PNGtuber"
+    },
+    {
+      "name": "pngtuber.expressions",
+      "group": "pngtuber",
+      "about": "The PNGtuber's expressions and the one showing.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which PNGtuber (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "PNGtuber"
+    },
+    {
+      "name": "pngtuber.next",
+      "group": "pngtuber",
+      "about": "The PNGtuber's next expression (A-Z, after default).",
+      "fields": [
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "only for this many seconds, then back (default: until changed)",
+          "type": "number"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which PNGtuber (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "PNGtuber"
+    },
+    {
+      "name": "pngtuber.outfit",
+      "group": "pngtuber",
+      "about": "Put on one of the PNGtuber's saved outfits.",
+      "fields": [
+        {
+          "name": "outfit",
+          "required": true,
+          "about": "the outfit's name",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which PNGtuber (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "PNGtuber"
+    },
+    {
+      "name": "pngtuber.outfits",
+      "group": "pngtuber",
+      "about": "The PNGtuber's saved outfits and the one it's wearing.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which PNGtuber (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "PNGtuber"
+    },
+    {
+      "name": "pngtuber.react",
+      "group": "pngtuber",
+      "about": "A quick PNGtuber reaction, for a follow, a sub or a raid: hop, sparkle or shake.",
+      "fields": [
+        {
+          "name": "reaction",
+          "required": true,
+          "about": "hop, sparkle or shake",
+          "type": "string",
+          "values": [
+            "hop",
+            "sparkle",
+            "shake"
+          ]
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which PNGtuber (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "PNGtuber"
+    },
+    {
+      "name": "pngtuber.reset",
+      "group": "pngtuber",
+      "about": "Back to the PNGtuber's default expression.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which PNGtuber (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "PNGtuber"
     },
     {
       "name": "record.chapter",
@@ -2543,7 +4336,29 @@
       "about": "Recording or not, for how long, the file, and whether it's paused.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "recording"
+        },
+        {
+          "name": "seconds",
+          "type": "number",
+          "about": "for how long (when on)"
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "about": "the file (when on)"
+        },
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "paused (when on)"
+        }
+      ]
     },
     {
       "name": "record.stop",
@@ -2575,6 +4390,101 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "replay.play",
+      "group": "replay",
+      "about": "Play the last seconds back on stream (every Instant replay, or one).",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id of an Instant replay (default: all)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how far back, 1-120",
+          "type": "number"
+        },
+        {
+          "name": "speed",
+          "required": false,
+          "about": "1 normal, 0.5 slow motion (0.25-1)",
+          "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Instant replay"
+    },
+    {
+      "name": "replay.stop",
+      "group": "replay",
+      "about": "End a replay that's playing (it wipes out).",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id of an Instant replay (default: all)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Instant replay"
+    },
+    {
+      "name": "roll.spin",
+      "group": "roll",
+      "about": "Barrel roll a sprig (every place it's shown) or one thing in a bloom.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id (instead of sprig)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long",
+          "type": "number"
+        },
+        {
+          "name": "turns",
+          "required": false,
+          "about": "whole turns (default: one a second)",
+          "type": "integer"
+        },
+        {
+          "name": "direction",
+          "required": false,
+          "about": "clockwise or anticlockwise",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Barrel Roll"
     },
     {
       "name": "screenshot.take",
@@ -2770,7 +4680,19 @@
       "about": "Every sound in the mixer with its volume, mute and monitor, and whether ducking is on.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "sounds",
+          "type": "array",
+          "about": "{id, name, kind, muted, volumeDb, balance, monitor}"
+        },
+        {
+          "name": "ducking",
+          "type": "boolean",
+          "about": "Ducking is on"
+        }
+      ]
     },
     {
       "name": "source.get",
@@ -2786,7 +4708,54 @@
         }
       ],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "id",
+          "type": "string",
+          "about": "its id"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "about": "its name"
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "about": "its kind"
+        },
+        {
+          "name": "settings",
+          "type": "object",
+          "about": "its settings, as source.set takes them"
+        },
+        {
+          "name": "loaded",
+          "type": "boolean",
+          "about": "running now"
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "about": "what it's doing, e.g. capturing 1920x1080 (when loaded)"
+        },
+        {
+          "name": "size",
+          "type": "array",
+          "about": "[width, height] it draws at (when loaded)"
+        },
+        {
+          "name": "cameraSize",
+          "type": "array",
+          "about": "[width, height] the camera sends (a camera, when loaded)"
+        },
+        {
+          "name": "asleep",
+          "type": "boolean",
+          "about": "resting while off screen (when loaded)"
+        }
+      ]
     },
     {
       "name": "source.new",
@@ -2921,7 +4890,14 @@
       "about": "Every source (cameras, text, browser pages, images, sounds...).",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "sources",
+          "type": "array",
+          "about": "{id, name, kind, filters (how many)}"
+        }
+      ]
     },
     {
       "name": "sprig.remove",
@@ -2970,7 +4946,14 @@
       "about": "Every sprig, its Live states and the state showing.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "sprigs",
+          "type": "array",
+          "about": "{id, name, state, states, shapes}"
+        }
+      ]
     },
     {
       "name": "stream.start",
@@ -3000,7 +4983,44 @@
       "about": "Live or not, for how long, dropped frames, and each place on its own.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "live"
+        },
+        {
+          "name": "seconds",
+          "type": "number",
+          "about": "for how long (when on)"
+        },
+        {
+          "name": "frames",
+          "type": "integer",
+          "about": "frames sent (when on)"
+        },
+        {
+          "name": "skipped",
+          "type": "integer",
+          "about": "frames skipped (when on)"
+        },
+        {
+          "name": "bytes",
+          "type": "integer",
+          "about": "bytes sent (when on)"
+        },
+        {
+          "name": "reconnecting",
+          "type": "boolean",
+          "about": "a place is trying again (when on)"
+        },
+        {
+          "name": "places",
+          "type": "array",
+          "about": "each place on its own: {place, name, service, shape, state, ...}"
+        }
+      ]
     },
     {
       "name": "stream.stop",
@@ -3026,12 +5046,346 @@
       "oneStep": false
     },
     {
+      "name": "ticker.add",
+      "group": "ticker",
+      "about": "Add a message to the end of the News ticker.",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "the message",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which News ticker (default: every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "News ticker"
+    },
+    {
+      "name": "ticker.get",
+      "group": "ticker",
+      "about": "Every News ticker message, its number and whether it's on.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which News ticker (default: the first)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "News ticker"
+    },
+    {
+      "name": "ticker.hide",
+      "group": "ticker",
+      "about": "Stop showing a News ticker message (it stays in Messages).",
+      "fields": [
+        {
+          "name": "number",
+          "required": false,
+          "about": "which message: 1 is the first",
+          "type": "integer"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "about": "or its words",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which News ticker (default: every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "News ticker"
+    },
+    {
+      "name": "ticker.remove",
+      "group": "ticker",
+      "about": "Take a message out of the News ticker.",
+      "fields": [
+        {
+          "name": "number",
+          "required": false,
+          "about": "which message: 1 is the first",
+          "type": "integer"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "about": "or its words",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which News ticker (default: every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "News ticker"
+    },
+    {
+      "name": "ticker.set",
+      "group": "ticker",
+      "about": "Every News ticker message at once.",
+      "fields": [
+        {
+          "name": "messages",
+          "required": true,
+          "about": "the messages, one a line (or a list)",
+          "type": [
+            "array",
+            "string"
+          ],
+          "items": "string"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which News ticker (default: every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "News ticker"
+    },
+    {
+      "name": "ticker.show",
+      "group": "ticker",
+      "about": "Show a News ticker message again.",
+      "fields": [
+        {
+          "name": "number",
+          "required": false,
+          "about": "which message: 1 is the first",
+          "type": "integer"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "about": "or its words",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which News ticker (default: every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "News ticker"
+    },
+    {
+      "name": "ticker.toggle",
+      "group": "ticker",
+      "about": "Show a News ticker message if it's off, hide it if it's on.",
+      "fields": [
+        {
+          "name": "number",
+          "required": false,
+          "about": "which message: 1 is the first",
+          "type": "integer"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "about": "or its words",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which News ticker (default: every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "News ticker"
+    },
+    {
+      "name": "timer.add",
+      "group": "timer",
+      "about": "Add seconds to a countdown (or a stopwatch); negative takes time off.",
+      "fields": [
+        {
+          "name": "seconds",
+          "required": true,
+          "about": "how many seconds",
+          "type": "number"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Stream timer (default: every stopwatch and countdown)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Stream timer"
+    },
+    {
+      "name": "timer.get",
+      "group": "timer",
+      "about": "Where the stream timer is, without changing it.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Stream timer (default: the first)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Stream timer"
+    },
+    {
+      "name": "timer.pause",
+      "group": "timer",
+      "about": "Pause the stream timer.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Stream timer (default: every stopwatch and countdown)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Stream timer"
+    },
+    {
+      "name": "timer.reset",
+      "group": "timer",
+      "about": "The stream timer back to the start, stopped.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Stream timer (default: every stopwatch and countdown)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Stream timer"
+    },
+    {
+      "name": "timer.start",
+      "group": "timer",
+      "about": "Start the stream timer, or carry on after a pause. minutes starts a fresh countdown.",
+      "fields": [
+        {
+          "name": "minutes",
+          "required": false,
+          "about": "a countdown of this many minutes, from the start",
+          "type": "number"
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Stream timer (default: every stopwatch and countdown)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Stream timer"
+    },
+    {
+      "name": "timer.toggle",
+      "group": "timer",
+      "about": "Start the stream timer, or pause it if it's going.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Stream timer (default: every stopwatch and countdown)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Stream timer"
+    },
+    {
       "name": "transition.get",
       "group": "transition",
       "about": "The usual transition, its length and (Move) how it moves.",
       "fields": [],
       "looksOnly": true,
-      "oneStep": false
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "kind",
+          "type": "string",
+          "about": "the usual transition"
+        },
+        {
+          "name": "ms",
+          "type": "integer",
+          "about": "how long"
+        },
+        {
+          "name": "easing",
+          "type": "string",
+          "about": "its easing"
+        },
+        {
+          "name": "unmatched",
+          "type": "string",
+          "about": "what a Move does with something only one bloom has"
+        },
+        {
+          "name": "kinds",
+          "type": "array",
+          "about": "every kind"
+        },
+        {
+          "name": "easings",
+          "type": "array",
+          "about": "every easing"
+        },
+        {
+          "name": "unmatched_choices",
+          "type": "array",
+          "about": "every unmatched word"
+        }
+      ]
     },
     {
       "name": "transition.set",
@@ -3098,6 +5452,90 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "visualizer.set",
+      "group": "visualizer",
+      "about": "Change an audio visualizer's look (no source: every one).",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "which Audio visualizer (default: all of them)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "style",
+          "required": false,
+          "about": "bars, wave, circle or line",
+          "type": "string",
+          "values": [
+            "bars",
+            "wave",
+            "circle",
+            "line"
+          ]
+        },
+        {
+          "name": "color",
+          "required": false,
+          "about": "color like #4fd88f",
+          "type": "string"
+        },
+        {
+          "name": "peak_color",
+          "required": false,
+          "about": "color the tips light up to",
+          "camelCase": "peakColor",
+          "type": "string"
+        },
+        {
+          "name": "sensitivity",
+          "required": false,
+          "about": "0.05 to 10 (1 is normal)",
+          "type": "number",
+          "min": 0.05,
+          "max": 10.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Audio visualizer"
+    },
+    {
+      "name": "wordcount.add",
+      "group": "wordcount",
+      "about": "Add to the chat word count (negative takes some off).",
+      "fields": [
+        {
+          "name": "amount",
+          "required": false,
+          "about": "how many (default 1)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat word counter"
+    },
+    {
+      "name": "wordcount.get",
+      "group": "wordcount",
+      "about": "How many times chat said the word this stream.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Chat word counter"
+    },
+    {
+      "name": "wordcount.reset",
+      "group": "wordcount",
+      "about": "The chat word count back to 0.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat word counter"
     },
     {
       "name": "youtube.viewers",

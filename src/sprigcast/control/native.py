@@ -102,6 +102,7 @@ FEATURES = (
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
     "filters.shape",       # filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements
+    "events.alert",        # event groups "alert" (follows, subs, cheers, raids, redemptions) and "chat" (by name)
 )
 
 
@@ -158,8 +159,8 @@ def flat(message: Any) -> Any:
         out["steps"] = [flat(step) for step in out["steps"]]
     return out
 EVENT_GROUPS = ("bloom", "item", "sprig", "sound", "filter", "source", "output", "transition", "media", "custom",
-                "plugin", "garden", "path")
-HIGH_VOLUME = ("meters",)  # only when asked for by name: about 15 a second
+                "plugin", "garden", "path", "alert")
+HIGH_VOLUME = ("meters", "chat")  # only when asked for by name: meters about 15 a second, chat a line each
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio", "media")
 MAX_STEPS = 100  # in one {"steps": [...]} list
 MAX_WAIT_MS = 10 * 60 * 1000  # all its waits together
@@ -376,18 +377,26 @@ _PLUGIN_ACTIONS: dict[str, Action] = {}
 ALWAYS_SENT = "app.closing"  # sent just before SprigCast closes (or its server stops): look again soon
 _PLUGIN_EVENTS: set[str] = set()  # the first word of events plugins send ("snap" for snap.taken): group "plugin"
 _PLUGIN_EVENT_NAMES: set[str] = set()  # the whole names, for a plugin event whose first word is SprigCast's own
+_PLUGIN_EVENT_GROUPS: dict[str, str] = {}  # a plugin event sent to a group other than "plugin" ("channel.followed": "alert")
+PLUGIN_GROUPS = ("plugin", "alert", "chat")  # the groups a plugin may send to
 
 
-def send_event(api, name: str, data: dict[str, Any]) -> None:
+def send_event(api, name: str, data: dict[str, Any], group: str = "plugin") -> None:
     """For plugins: tell connected apps something happened, e.g. send_event(api, "snap.taken", {...}).
 
-    Apps get it in the "plugin" event group as {"event": name, ...data}. Call it on the UI thread
-    (an action, hotkey or right-click entry is).
+    Apps get it in the "plugin" event group as {"event": name, ...data}. A platform happening (a follow, a sub,
+    a raid, a redemption) goes to group="alert" instead, and a chat line to group="chat" (only for apps that ask
+    for it by name). Call it on the UI thread (an action, hotkey or right-click entry is).
     """
     if "." not in name:
         raise ValueError("plugin events are named '<plugin>.<what>'")
-    _PLUGIN_EVENTS.add(name.split(".", 1)[0])
-    _PLUGIN_EVENT_NAMES.add(name)
+    if group not in PLUGIN_GROUPS:
+        raise ValueError(f"plugin events go to one of {', '.join(PLUGIN_GROUPS)}")
+    if group == "plugin":
+        _PLUGIN_EVENTS.add(name.split(".", 1)[0])
+        _PLUGIN_EVENT_NAMES.add(name)
+    else:
+        _PLUGIN_EVENT_GROUPS[name] = group
     api.plugin_event(name, data)
 
 
@@ -2453,6 +2462,8 @@ class NativeApi:
 def event_group(name: str) -> str:
     """bloom.shown -> bloom; stream.changed -> output; meters -> meters."""
     head = name.split(".", 1)[0]
+    if name in _PLUGIN_EVENT_GROUPS:
+        return _PLUGIN_EVENT_GROUPS[name]
     if name in _PLUGIN_EVENT_NAMES:
         return "plugin"
     own = _OWN_EVENT_HEADS.get(head)

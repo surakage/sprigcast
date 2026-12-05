@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import logging
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -38,7 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, problem_report, theme
-from sprigcast.app.card import CardDialog
+from sprigcast.app.card import CardDialog, section
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,59 @@ KINDS = {
                  "Ask away. A real person on the SlothBloom team reads every note."),
 }
 CHIP_MARKS = ("🌿", "🖥", "🌱", "🎥")  # log, system, version, cameras
+# My Reports' status chips: each status its own colour (theme attribute names, read when drawn)
+BUBBLE_TEXT_MAX = 300  # a message bubble's words at most this wide
+STATUS_HUES = {"sent": "MUTED", "in review": "WARN", "answered": "INFO", "fixed": "ACCENT"}
+
+
+def has_reports() -> bool:
+    """My Reports shows once problem_report can list what this install sent (Root's backend)."""
+    return all(hasattr(problem_report, name) for name in ("my_reports", "report_thread", "reply"))
+
+
+def status_word(status) -> str:
+    return str(status or "sent").replace("_", " ").replace("-", " ").strip().lower()
+
+
+def when(value) -> str:
+    """'Today, 9:12 AM', 'Dec 2' or 'Nov 28, 2025' from an ISO time (or a datetime); anything else as it is."""
+    try:
+        at = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return str(value or "")
+    if at.tzinfo is not None:
+        at = at.astimezone().replace(tzinfo=None)
+    now = datetime.now()
+    clock = at.strftime("%I:%M %p").lstrip("0")
+    if at.date() == now.date():
+        return tr("Today, {time}", time=clock)
+    if at.year == now.year:
+        return f"{at:%b} {at.day}"
+    return f"{at:%b} {at.day}, {at.year}"
+
+
+def _status_chip(status) -> QLabel:
+    word = status_word(status)
+    hue = getattr(theme, STATUS_HUES.get(word, "MUTED"))
+    chip = QLabel(tt(word.title()))
+    chip.setObjectName("fbStatus")
+    chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    chip.setStyleSheet(f"#fbStatus {{ color: {hue}; border: 1.5px solid {hue}; border-radius: 10px;"
+                       " padding: 2px 9px; font-size: 11px; font-weight: 800; background: transparent; }")
+    return chip
+
+
+def _sloth(art: str, height: int, ratio: float) -> QLabel:
+    from sprigcast.app import empty
+
+    label = QLabel()
+    label.setStyleSheet("background: transparent;")
+    picture = QPixmap(str(empty._file(art)))
+    if not picture.isNull():
+        picture = picture.scaledToHeight(round(height * ratio), Qt.TransformationMode.SmoothTransformation)
+        picture.setDevicePixelRatio(ratio)
+        label.setPixmap(picture)
+    return label
 
 
 def _tile_style() -> str:
@@ -104,7 +158,22 @@ class _Drop(QFrame):
         event.acceptProposedAction()
 
 
+class _Row(QFrame):
+    """One report in My Reports: the whole row opens it."""
+
+    def __init__(self, opened):
+        super().__init__()
+        self.opened = opened
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.opened()
+
+
 class FeedbackCard(CardDialog):
+    fetched = Signal(str, object)  # (what: "list" / "thread" / "reply", the answer or an Exception), from a worker
+
     def __init__(self, window, kind: str = "bug"):
         super().__init__("Help SprigCast Grow", window, width=520)
         self.window_ = window
@@ -112,7 +181,44 @@ class FeedbackCard(CardDialog):
         self.clip: Path | None = None
         self.recording = None
         self.sent = None
+        self.reports: list[dict] | None = None
+        self.open_id = None
         self.add_close()
+        self.fetched.connect(self._fetched)
+        # Send Feedback | My Reports (the silver pick), once there's a backend to list them
+        self.tabs = QFrame()
+        self.tabs.setObjectName("segmented")
+        from sprigcast.app.segmented import segmented_style
+
+        self.tabs.setStyleSheet(segmented_style() + theme.pick_checked("QFrame#segmented QPushButton"))
+        tab_row = QHBoxLayout(self.tabs)
+        tab_row.setContentsMargins(3, 3, 3, 3)
+        tab_row.setSpacing(2)
+        self.tab_group = QButtonGroup(self)
+        self.send_tab = QPushButton(tt("Send Feedback"))
+        self.reports_tab = QPushButton(tt("My Reports"))
+        for tab in (self.send_tab, self.reports_tab):
+            tab.setCheckable(True)
+            tab.setCursor(Qt.CursorShape.PointingHandCursor)
+            tab.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            self.tab_group.addButton(tab)
+            tab_row.addWidget(tab)
+        self.send_tab.setChecked(True)
+        self.send_tab.clicked.connect(lambda: self.show_page("send"))
+        self.reports_tab.clicked.connect(lambda: self.show_page("reports"))
+        self.body.addWidget(self.tabs)
+        self.tabs.setVisible(has_reports())
+        self.send_page = QWidget()
+        self.send_page.setStyleSheet("background: transparent;")
+        page = QVBoxLayout(self.send_page)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(14)
+        self.body.addWidget(self.send_page)
+
+        def card(title: str, spacing: int) -> QVBoxLayout:
+            frame, box = section(tr(title), spacing)
+            page.addWidget(frame)
+            return box
         # The sloth and a friendly line, both following the picked kind
         hello = QHBoxLayout()
         hello.setSpacing(14)
@@ -124,9 +230,9 @@ class FeedbackCard(CardDialog):
         self.hello.setWordWrap(True)
         self.hello.setStyleSheet(f"color: {theme.TEXT}; font-size: 13px; background: transparent;")
         hello.addWidget(self.hello, 1)
-        self.body.addLayout(hello)
+        page.addLayout(hello)
         # What's on your mind: three tiles
-        box = self.section("What's On Your Mind?", 8)
+        box = card("What's On Your Mind?", 8)
         tiles = QHBoxLayout()
         tiles.setSpacing(8)
         self.kinds = QButtonGroup(self)
@@ -148,7 +254,7 @@ class FeedbackCard(CardDialog):
             tiles.addWidget(tile, 1)
         box.addLayout(tiles)
         # Tell us
-        tell = self.section("Tell Us", 8)
+        tell = card("Tell Us", 8)
         self.title_box = QLineEdit()
         self.title_box.setMaxLength(problem_report.TITLE_MAX)
         self.title_box.setPlaceholderText(tr("A few words, like “Camera goes black”"))
@@ -159,7 +265,7 @@ class FeedbackCard(CardDialog):
         self.note.textChanged.connect(self._ready)
         tell.addWidget(self.note)
         # Show us: pictures, Screenshot, Record
-        show = self.section("Show Us", 8)
+        show = card("Show Us", 8)
         self.drop = _Drop(self)
         row = QHBoxLayout(self.drop)
         row.setContentsMargins(12, 10, 12, 10)
@@ -199,7 +305,7 @@ class FeedbackCard(CardDialog):
         wrap.addLayout(self.attached)
         show.addWidget(self.attached_box)
         # We'll add for you
-        add = self.section("We'll Add For You", 8)
+        add = card("We'll Add For You", 8)
         chips = None
         try:
             words = problem_report.auto_summary(window)
@@ -234,11 +340,319 @@ class FeedbackCard(CardDialog):
         self.send_button.setStyleSheet("QPushButton { border-radius: 16px; padding: 12px; font-size: 15px;"
                                        " font-weight: 900; }" + theme.SAVE_COLORS)
         self.finished.connect(self._closed)
+        self._build_reports()
         self.set_kind(kind if kind in KINDS else "bug")
         self._show_attached()
         self._record_look()
         self._ready()
         self.title_box.setFocus()
+        if has_reports():  # once, as the card opens: never on a timer (Root's plan, user 2026-12-04)
+            self._fetch("list", problem_report.my_reports)
+
+    # my reports -----------------------------------------------------------------------------------------------
+
+    def _build_reports(self) -> None:
+        """My Reports: the list of what this install sent, and one report's conversation with a reply box."""
+        self.reports_page = QWidget()
+        self.reports_page.setStyleSheet("background: transparent;")
+        page = QVBoxLayout(self.reports_page)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(14)
+        # the list
+        self.list_card, box = section(tr("Sent From This Computer"), 6)
+        self.rows = QVBoxLayout()
+        self.rows.setSpacing(6)
+        box.addLayout(self.rows)
+        self.list_note = QLabel()
+        self.list_note.setWordWrap(True)
+        self.list_note.setStyleSheet(f"background: transparent; color: {theme.LABEL}; font-size: 12px;")
+        box.addWidget(self.list_note)
+        page.addWidget(self.list_card)
+        # one report
+        self.chat_head = QWidget()
+        self.chat_head.setStyleSheet("background: transparent;")
+        top = QHBoxLayout(self.chat_head)
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(10)
+        back = QPushButton()
+        back.setToolTip(tr("Back to My Reports"))
+        back.setAccessibleName(tr("Back"))
+        back.setIcon(icons.icon("chevron-left", theme.PEARL_INK, 18))
+        back.setIconSize(QSize(18, 18))
+        back.setStyleSheet(theme.pearl_disc(32))
+        back.setFixedSize(32, 32)
+        back.setCursor(Qt.CursorShape.PointingHandCursor)
+        back.clicked.connect(self.show_list)
+        top.addWidget(back)
+        self.chat_icon = QLabel()
+        self.chat_icon.setStyleSheet("background: transparent;")
+        top.addWidget(self.chat_icon)
+        self.chat_title = QLabel()
+        self.chat_title.setWordWrap(True)
+        self.chat_title.setStyleSheet(f"background: transparent; color: {theme.TEXT_BRIGHT}; font-weight: 900;"
+                                      " font-size: 14px;")
+        top.addWidget(self.chat_title, 1)
+        self.chat_status = QHBoxLayout()
+        top.addLayout(self.chat_status)
+        page.addWidget(self.chat_head)
+        self.chat_card, chat = section(tr("Conversation"), 10)
+        self.bubbles = QVBoxLayout()
+        self.bubbles.setSpacing(10)
+        chat.addLayout(self.bubbles)
+        page.addWidget(self.chat_card)
+        self.reply_card, reply = section(tr("Reply"), 8)
+        self.reply_box = QPlainTextEdit()
+        self.reply_box.setPlaceholderText(tr("Write back to the SlothBloom team…"))
+        self.reply_box.setFixedHeight(60)
+        self.reply_box.textChanged.connect(self._reply_ready)
+        reply.addWidget(self.reply_box)
+        send_row = QHBoxLayout()
+        self.reply_note = QLabel()
+        self.reply_note.setStyleSheet(f"background: transparent; color: {theme.LABEL}; font-size: 12px;")
+        send_row.addWidget(self.reply_note, 1)
+        self.reply_button = QPushButton(tt("Send Reply"))
+        self.reply_button.setIcon(icons.icon("leaf", "#0c2b1a", 16))
+        self.reply_button.setIconSize(QSize(16, 16))
+        self.reply_button.setStyleSheet("QPushButton { border-radius: 16px; padding: 9px 20px; font-weight: 900; }"
+                                        + theme.SAVE_COLORS)
+        self.reply_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reply_button.clicked.connect(self._send_reply)
+        send_row.addWidget(self.reply_button)
+        reply.addLayout(send_row)
+        page.addWidget(self.reply_card)
+        self.body.addWidget(self.reports_page)
+        self.reports_page.hide()
+
+    def show_page(self, which: str) -> None:
+        reports = which == "reports"
+        (self.reports_tab if reports else self.send_tab).setChecked(True)
+        self.send_page.setVisible(not reports)
+        self.reports_page.setVisible(reports)
+        self.send_button.parentWidget().setVisible(not reports)  # Send to SlothBloom's bar
+        if reports:
+            self.show_list()
+
+    def show_list(self) -> None:
+        self.open_id = None
+        for part in (self.chat_head, self.chat_card, self.reply_card):
+            part.hide()
+        self.list_card.show()
+        self._fill_list()
+
+    def _fetch(self, what: str, job, *args) -> None:
+        from sprigcast.core import workers
+
+        def work():
+            try:
+                answer = job(*args)
+            except Exception as exc:  # noqa: BLE001  (offline, or the inbox said no: worded on the card)
+                log.warning("feedback: my reports %s: %s", what, exc)
+                answer = exc
+            try:
+                self.fetched.emit(what, answer)
+            except RuntimeError:  # the card closed meanwhile
+                pass
+
+        workers.run(work, name=f"feedback-{what}")
+
+    def _fetched(self, what: str, answer) -> None:
+        failed = isinstance(answer, Exception)
+        if what == "list":
+            self.reports = None if failed else list(answer or [])
+            self._list_problem = failed
+            self._show_unread()
+            if self.reports_page.isVisible() and self.open_id is None:
+                self._fill_list()
+        elif what == "thread":
+            if self.open_id is not None:
+                self._fill_thread(None if failed else answer)
+        elif what == "reply":
+            self.reply_button.setEnabled(True)
+            if failed:
+                self.reply_note.setText(tr("Couldn't send it. Try again in a moment."))
+            else:
+                self.reply_box.clear()
+                self.reply_note.setText(tr("Sent"))
+                if self.open_id is not None:
+                    self._fetch("thread", problem_report.report_thread, self.open_id)
+
+    def _show_unread(self) -> None:
+        new = sum(1 for report in self.reports or [] if report.get("unread"))
+        self.reports_tab.setText(tt("My Reports") + (f"  ·  {tr('{n} New', n=new)}" if new else ""))
+
+    def _clear(self, layout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+            elif item.layout() is not None:
+                self._clear(item.layout())
+
+    def _fill_list(self) -> None:
+        self._clear(self.rows)
+        if self.reports is None:
+            self.list_note.setText(tr("Couldn't reach SlothBloom. Try again later.")
+                                   if getattr(self, "_list_problem", False) else tr("Looking for replies…"))
+            return
+        if not self.reports:
+            self.rows.addWidget(self._empty())
+            self.list_note.setText("")
+            return
+        for report in self.reports:
+            self.rows.addWidget(self._row(report))
+        self.list_note.setText(tr("Replies show up here when SprigCast opens. Kept for 90 days."))
+
+    def _empty(self) -> QWidget:
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        col = QVBoxLayout(holder)
+        col.setSpacing(6)
+        art = _sloth("napping", 110, self.devicePixelRatioF() or 1.0)
+        art.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        col.addWidget(art)
+        for words, look in ((tt("No Reports Yet"), f"color:{theme.TEXT_BRIGHT}; font-size:16px; font-weight:900;"),
+                            (tr("Anything you send lands here, with our replies."),
+                             f"color:{theme.LABEL}; font-size:13px;")):
+            line = QLabel(words)
+            line.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            line.setWordWrap(True)
+            line.setStyleSheet("background: transparent;" + look)
+            col.addWidget(line)
+        go = QPushButton(tt("Send Feedback"))
+        go.setStyleSheet("QPushButton { border-radius: 14px; padding: 8px 18px; font-weight: 800; }"
+                         + theme.SAVE_COLORS)
+        go.setCursor(Qt.CursorShape.PointingHandCursor)
+        go.clicked.connect(lambda: self.show_page("send"))
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(go)
+        row.addStretch(1)
+        col.addLayout(row)
+        return holder
+
+    def _row(self, report: dict) -> QWidget:
+        from sprigcast.app.live_stage import Elided
+
+        unread = bool(report.get("unread"))
+        _words, glyph, hue, _art, _line = KINDS.get(report.get("kind"), KINDS["bug"])
+        row = _Row(lambda: self.open_report(report))
+        row.setObjectName("fbReport")
+        row.setStyleSheet(f"#fbReport {{ background: {theme.RAISED}; border: 1px solid"
+                          f" {theme.CARD_EDGE if unread else theme.EDGE}; border-radius: 14px; }}"
+                          f"#fbReport:hover {{ border-color: {theme.EDGE_STRONG}; }}")
+        row.setMinimumHeight(62)
+        line = QHBoxLayout(row)
+        line.setContentsMargins(10, 8, 12, 8)
+        line.setSpacing(10)
+        icon = QLabel()
+        icon.setPixmap(icons.tile_icon(glyph, hue, 32).pixmap(32, 32))
+        icon.setStyleSheet("background: transparent;")
+        line.addWidget(icon)
+        col = QVBoxLayout()
+        col.setSpacing(1)
+        title = Elided(report.get("title") or tt(KINDS.get(report.get("kind"), KINDS["bug"])[0]))
+        title.setStyleSheet(f"background: transparent; color: {theme.TEXT_BRIGHT}; font-size: 13px;"
+                            f" font-weight: {900 if unread else 700};")
+        col.addWidget(title)
+        sub = QLabel((f"<b style='color:{theme.INFO}'>● {tt('New Reply')}</b>  ·  " if unread else "")
+                     + when(report.get("date")))
+        sub.setStyleSheet(f"background: transparent; color: {theme.LABEL}; font-size: 11px;")
+        col.addWidget(sub)
+        line.addLayout(col, 1)
+        line.addWidget(_status_chip(report.get("status")), 0, Qt.AlignmentFlag.AlignVCenter)
+        return row
+
+    def open_report(self, report: dict) -> None:
+        self.open_id = report.get("id")
+        report["unread"] = False  # read now (the inbox marks it as it hands the conversation over)
+        self._show_unread()
+        self.list_card.hide()
+        _words, glyph, hue, _art, _line = KINDS.get(report.get("kind"), KINDS["bug"])
+        self.chat_icon.setPixmap(icons.tile_icon(glyph, hue, 30).pixmap(30, 30))
+        self.chat_title.setText(report.get("title") or "")
+        self._set_status(report.get("status"))
+        self._clear(self.bubbles)
+        waiting = QLabel(tr("Opening the conversation…"))
+        waiting.setStyleSheet(f"background: transparent; color: {theme.LABEL};")
+        self.bubbles.addWidget(waiting)
+        self.reply_note.setText("")
+        self._reply_ready()
+        for part in (self.chat_head, self.chat_card, self.reply_card):
+            part.show()
+        self._fetch("thread", problem_report.report_thread, self.open_id)
+
+    def _set_status(self, status) -> None:
+        self._clear(self.chat_status)
+        self.chat_status.addWidget(_status_chip(status), 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def _fill_thread(self, thread) -> None:
+        self._clear(self.bubbles)
+        if thread is None:
+            problem = QLabel(tr("Couldn't open it. Try again later."))
+            problem.setStyleSheet(f"background: transparent; color: {theme.LABEL};")
+            self.bubbles.addWidget(problem)
+            return
+        if thread.get("status"):
+            self._set_status(thread["status"])
+            for report in self.reports or []:
+                if report.get("id") == self.open_id:
+                    report["status"] = thread["status"]
+        for message in thread.get("messages") or []:
+            self.bubbles.addLayout(self._bubble(message))
+
+    def _bubble(self, message: dict) -> QHBoxLayout:
+        mine = message.get("from") != "slothbloom"
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        bubble = QFrame()
+        bubble.setObjectName("fbBubble")
+        corner = "border-bottom-right-radius: 4px;" if mine else "border-bottom-left-radius: 4px;"
+        bubble.setStyleSheet(f"#fbBubble {{ background: {theme.SELECT_SOFT if mine else theme.RAISED};"
+                             f" border: 1px solid {theme.SELECT_EDGE if mine else theme.EDGE}; border-radius: 14px;"
+                             f" {corner} }}")
+        col = QVBoxLayout(bubble)
+        col.setContentsMargins(12, 8, 12, 8)
+        col.setSpacing(3)
+        name = QLabel(tt("You") if mine else tt("SlothBloom Team"))
+        name.setStyleSheet(f"background: transparent; color: {theme.TEXT_BRIGHT if mine else theme.ACCENT};"
+                           " font-size: 11px; font-weight: 900;")
+        col.addWidget(name)
+        text = QLabel(str(message.get("text") or ""))
+        text.setWordWrap(True)
+        text.setTextFormat(Qt.TextFormat.PlainText)
+        text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        text.setStyleSheet(f"background: transparent; color: {theme.TEXT_BRIGHT}; font-size: 13px;")
+        # a wrapped label shrinks to a narrow column unless told how wide its words want to be
+        font = text.font()
+        font.setPixelSize(13)
+        from PySide6.QtGui import QFontMetrics
+
+        text.setMinimumWidth(min(BUBBLE_TEXT_MAX, QFontMetrics(font).horizontalAdvance(text.text()) + 4))
+        col.addWidget(text)
+        extra = message.get("attachments")
+        meta = QLabel(when(message.get("at")) + (f"  ·  📎 {extra}" if extra else ""))
+        meta.setStyleSheet(f"background: transparent; color: {theme.LABEL}; font-size: 10px;")
+        col.addWidget(meta)
+        bubble.setMaximumWidth(BUBBLE_TEXT_MAX + 26)
+        if mine:
+            row.addStretch(1)
+            row.addWidget(bubble)
+        else:
+            row.addWidget(_sloth("welcome", 30, self.devicePixelRatioF() or 1.0), 0, Qt.AlignmentFlag.AlignBottom)
+            row.addWidget(bubble)
+            row.addStretch(1)
+        return row
+
+    def _reply_ready(self) -> None:
+        self.reply_button.setEnabled(bool(self.reply_box.toPlainText().strip()))
+
+    def _send_reply(self) -> None:
+        text = self.reply_box.toPlainText().strip()
+        if not text or self.open_id is None:
+            return
+        self.reply_button.setEnabled(False)
+        self.reply_note.setText(tr("Sending…"))
+        self._fetch("reply", problem_report.reply, self.open_id, text)
 
     # kind ---------------------------------------------------------------------------------------------------
 

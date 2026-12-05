@@ -200,20 +200,65 @@ def _install() -> str:
         return ""
 
 
-def send(path: Path, kind: str, cause: str = "", url: str | None = None, opener=urllib.request.urlopen) -> str:
-    """Upload the zip; returns the report number. Raises OSError when it can't be sent."""
+# My Reports (V1): this PC's private key ---------------------------------------------------------------------
+
+MY_KEY = "reports/my_key"  # QSettings: a random key made on this PC; only its hash is kept by the inbox
+THREAD_KINDS = ("bug", "idea", "question", "crash", "problem")  # reports that start a conversation
+NOTE_MAX = 4000
+
+
+def my_key(settings=None) -> str:
+    """This PC's private My Reports key (64 random hex letters), made the first time it's needed. It is sent only
+    to the report inbox, over HTTPS, and never shown: whoever has it can read this PC's conversations."""
+    import secrets
+
+    try:
+        if settings is None:
+            from PySide6.QtCore import QSettings
+
+            settings = QSettings()
+        value = str(settings.value(MY_KEY, "") or "")
+        if len(value) != 64:
+            value = secrets.token_hex(32)
+            settings.setValue(MY_KEY, value)
+        return value
+    except Exception:  # noqa: BLE001 - no settings (the crash helper): no conversation for this one
+        return ""
+
+
+def _b64(text: str) -> str:
+    import base64
+
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def send(path: Path, kind: str, cause: str = "", url: str | None = None, opener=urllib.request.urlopen, *,
+         note: str = "", title: str = "", attached: str = "", key: str | None = None) -> str:
+    """Upload the zip; returns the report number. Raises OSError when it can't be sent. Feedback and crash reports
+    also send this PC's key and the note (scrubbed), so the conversation shows under My Reports."""
     from sprigcast.app.logbook import _version
 
     data = path.read_bytes()
-    request = urllib.request.Request(url or report_url(), data=data, method="POST", headers={
+    scrub = tester_report.Scrubber.for_this_pc()
+    headers = {
         "Content-Type": "application/zip",
         "User-Agent": f"SprigCast/{_version()}",
         "X-SprigCast-Version": _version(),
         "X-SprigCast-Kind": kind,
         "X-SprigCast-Install": _install(),
-        "X-SprigCast-Cause": tester_report.Scrubber.for_this_pc()(cause)
-        .encode("ascii", "ignore").decode()[:160],
-    })
+        "X-SprigCast-Cause": scrub(cause).encode("ascii", "ignore").decode()[:160],
+    }
+    if kind in THREAD_KINDS:
+        key = my_key() if key is None else key
+        if key:
+            headers["X-SprigCast-Key"] = key
+            if note.strip():
+                headers["X-SprigCast-Note"] = _b64(scrub(note.strip())[:NOTE_MAX])
+            if title.strip():
+                headers["X-SprigCast-Title"] = _b64(scrub(" ".join(title.split()))[:TITLE_MAX])
+            if attached:
+                headers["X-SprigCast-Attached"] = attached.encode("ascii", "ignore").decode()[:80]
+    request = urllib.request.Request(url or report_url(), data=data, method="POST", headers=headers)
     try:
         with opener(request, timeout=TIMEOUT_S) as response:
             answer = json.loads(response.read().decode("utf-8") or "{}")
@@ -225,6 +270,59 @@ def send(path: Path, kind: str, cause: str = "", url: str | None = None, opener=
     if not report_id:
         raise OSError("the report inbox gave no number")
     return report_id
+
+
+def _inbox(path: str, method: str = "GET", body: dict | None = None, opener=urllib.request.urlopen, key: str | None = None):
+    """Talk to the inbox's My Reports side with this PC's key. Raises OSError when it can't."""
+    from sprigcast.app.logbook import _version
+
+    key = my_key() if key is None else key
+    if not key:
+        raise OSError("no key on this PC")
+    base = report_url().rsplit("/v1/", 1)[0]
+    headers = {"X-SprigCast-Key": key, "User-Agent": f"SprigCast/{_version()}"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(f"{base}/v1/{path}", data=data, method=method, headers=headers)
+    try:
+        with opener(request, timeout=TIMEOUT_S) as response:
+            return json.loads(response.read().decode("utf-8") or "null")
+    except urllib.error.HTTPError as exc:
+        raise OSError(f"the report inbox said {exc.code}") from exc
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        raise OSError(str(getattr(exc, "reason", exc))) from exc
+
+
+def _report_id(report_id: str) -> str:
+    import re
+
+    report_id = str(report_id or "").strip().upper()
+    if not re.fullmatch(r"SC-[2-9A-HJ-NP-Z]{6}", report_id):
+        raise OSError("not a report number")
+    return report_id
+
+
+def my_reports(opener=urllib.request.urlopen, key: str | None = None) -> list[dict]:
+    """This PC's reports, newest first: [{id, title, kind, status, date, unread}] (status: sent, in_review, answered,
+    fixed). Asked only when the Send Feedback card opens; raises OSError when the inbox can't be reached."""
+    rows = _inbox("mine", opener=opener, key=key)
+    return [row for row in rows or [] if isinstance(row, dict)]
+
+
+def report_thread(report_id: str, opener=urllib.request.urlopen, key: str | None = None) -> dict:
+    """One report's conversation: {id, title, kind, status, date, attachments, messages: [{from: "you"|"slothbloom",
+    text, at}]}. Reading it marks the team's answers read."""
+    return _inbox(f"mine/{_report_id(report_id)}", opener=opener, key=key) or {}
+
+
+def reply(report_id: str, text: str, opener=urllib.request.urlopen, key: str | None = None) -> dict:
+    """Write back on a report (scrubbed like the report itself); returns the conversation after it."""
+    text = tester_report.Scrubber.for_this_pc()(str(text or "").strip())[:NOTE_MAX]
+    if not text:
+        raise OSError("nothing to send")
+    return _inbox(f"mine/{_report_id(report_id)}", method="POST", body={"text": text}, opener=opener, key=key) or {}
 
 
 # Cards ---------------------------------------------------------------------------------------------------
@@ -484,7 +582,14 @@ def send_report(window, note: str, include: bool, crash=None, *, sender=send, sh
             carrier.done.emit("", str(exc))
             return
         try:
-            report_id, why = sender(path, kind, cause), ""
+            if sender is send:
+                parts = [f"{len(images)} picture{'s' if len(images) != 1 else ''}"] if images else []
+                if clip is not None:
+                    parts.append("clip")
+                report_id = sender(path, kind, cause, note=note, title=title, attached=", ".join(parts))
+            else:
+                report_id = sender(path, kind, cause)
+            why = ""
         except OSError as exc:
             report_id, why = "", str(exc) or exc.__class__.__name__
         carrier.done.emit(report_id, why)
