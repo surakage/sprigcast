@@ -157,3 +157,27 @@ def test_the_card_and_apps(pu):
     assert pu._done(api, {})["month"] == {"Pushups": 10}
     with pytest.raises(ApiError):
         pu._done(api, {})
+
+
+def test_reset_each_month_and_by_hand(pu):
+    """User 2026-12-05: leaderboard plugins get the monthly reset, and a reset by hand."""
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    may, june = datetime(2026, 5, 10).timestamp(), datetime(2026, 6, 2).timestamp()  # noqa: DTZ001
+    pu.TRACK.month, pu.TRACK.totals = "2026-05", {"Pushups": 10}
+    pu._SETTINGS["monthly_reset"] = False
+    pu.TRACK.turn_month(june)
+    assert pu.TRACK.totals == {"Pushups": 10}  # keeps adding up
+    pu._SETTINGS["monthly_reset"] = True
+    pu.TRACK.turn_month(june)
+    assert pu.TRACK.totals == {} and pu.TRACK.month == "2026-06"
+    pu.TRACK.totals = {"Squats": 20}
+    pu.TRACK.owed = [{"name": "Squats", "reps": 20, "viewer": "Fern"}]
+    pu.TRACK.reset_month(may)
+    assert pu.TRACK.totals == {} and pu.TRACK.owed  # what's owed stays
+    added = []
+    pu._menu(None, SimpleNamespace(kind="punishments"), lambda label, job: added.append(label))
+    assert added == ["Reset This Month"]
+    assert pu._hotkeys(SimpleNamespace(sources=[SimpleNamespace(kind="punishments")])) == [
+        ("punishments:reset_month", "Streamer Punishments: Reset This Month")]

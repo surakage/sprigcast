@@ -1,0 +1,266 @@
+"""The Critter Catch store plugin: Village Critters visit while live, viewers throw Jars, Field Journals fill."""
+
+import random
+import sys
+
+import numpy as np
+import pytest
+
+from sprigcast import community, plugin_hooks, plugin_store
+from sprigcast.chat import ChatMessage
+from sprigcast.chat.feed import FEED
+from sprigcast.core import painted
+from sprigcast.core.source import create_source, known_kinds
+from sprigcast.events import StreamEvent
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+class Rolls(random.Random):
+    """random with chosen catch rolls: each random() call takes the next of `rolls` (0..1)."""
+
+    def __init__(self, rolls=(), flee=99):
+        super().__init__(7)
+        self.rolls = list(rolls)
+        self.flee = flee
+
+    def random(self):
+        return self.rolls.pop(0) if self.rolls else super().random()
+
+    def randrange(self, *args, **kwargs):
+        if args and args[0] == 100:
+            return self.flee
+        return super().randrange(*args, **kwargs)
+
+
+@pytest.fixture
+def cc(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    plugin = next(p for p in plugin_store.catalog() if p.id == "critter_catch")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    module = sys.modules["sprigcast_plugin_critter_catch"]
+    module.JOURNAL = module.Journal(tmp_path / "cc.json")
+    module.STATE = module.State()
+    module.REWARDS.clear()
+    module._OPEN.clear()
+    for jar in module.JARS:
+        module.REWARDS[jar] = community.OwnReward(jar, 100)
+        module.REWARDS[jar].id = jar
+    module._SETTINGS.clear()
+    module._SETTINGS.update(module.CritterCatchSource.defaults)
+    module._SEEN[:] = [-1, None]
+    FEED.clear()
+    calls = []
+    monkeypatch.setattr(community, "twitch_call", lambda job, *args: calls.append((job.__name__, args)))
+    from sprigcast.output import twitch_auth
+
+    monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
+    module.calls = calls
+    yield module
+    module._SETTINGS.clear()
+    plugin_hooks.output_changed("stream", None)
+    FEED.clear()
+    plugin_store.remove(tmp_path / "plugins", "critter_catch")
+    assert "critter_catch" not in known_kinds()
+
+
+def said(cc):
+    return [c[1][1] for c in cc.calls if c[0] == "send_chat"]
+
+
+def test_all_151_critters_and_their_pictures_are_there(cc):
+    village = cc.village()
+    assert len(village) == 151 and village[0].name == "Moplet" and village[-1].rarity == "guardian"
+    from PySide6.QtGui import QImage
+
+    for critter in village:
+        for glimmer in (False, True):
+            assert cc._picture(critter.art, glimmer) is not None, critter.name
+    assert isinstance(QImage(str(cc._assets() / "moplet.webp")), QImage)
+
+
+def test_catch_chance_and_rarity_picks(cc):
+    s = cc._SETTINGS
+    moplet = cc.find("moplet")
+    assert moplet.rate == 35 and cc.find("#1") is moplet and cc.find("nobody") is None
+    assert cc.chance(moplet, "jar", False, s) == 35
+    assert cc.chance(moplet, "moon", False, s) == 87.5
+    assert cc.chance(moplet, "moon", True, s) == 70  # a Glimmer is a little harder
+    wispurr = cc.find("Wispurr")
+    assert cc.chance(wispurr, "moon", False, s) == 10 and cc.chance(cc.find("Moplet"), "moon", False,
+                                                                     {**s, "catch_cap": 50}) == 50
+    rng = random.Random(3)
+    picks = [cc.pick({**s, "common_share": 0, "uncommon_share": 0, "rare_share": 0}, 0, rng) for _ in range(5)]
+    assert {c.rarity for c in picks} == {"guardian"}
+    # after the month's Guardians only the others come
+    picks = [cc.pick({**s, "common_share": 0, "uncommon_share": 0, "rare_share": 1}, 3, rng) for _ in range(20)]
+    assert {c.rarity for c in picks} == {"rare"}
+
+
+def test_a_visit_comes_while_live_and_leaves(cc):
+    s = cc._SETTINGS
+    cc.tick(s, 0.0)
+    assert cc.STATE.next_at is None  # offline: nothing planned
+    plugin_hooks.output_changed("stream", 1.0)
+    cc.tick(s, 10.0)
+    assert 10 + 6 * 60 <= cc.STATE.next_at <= 10 + 12 * 60
+    assert ("change_reward", ("jar", None, None, True)) in cc.calls  # a new reward starts open: closed till a visit
+    cc.calls.clear()
+    cc.tick(s, cc.STATE.next_at)
+    visit = cc.STATE.visit
+    assert visit is not None and visit.status == "wild"
+    assert said(cc)[-1].startswith("A wild ") or said(cc)[-1].startswith("A shimmering")
+    assert ("change_reward", ("jar", None, None, False)) in cc.calls  # the Jars open with a critter on screen
+    big, small = cc.STATE.card[2:4]
+    assert big.startswith("A wild") and small == "Uncommon · !catch or a Jar reward" or "!catch or a Jar reward" in small
+    cc.tick(s, visit.ends + 0.1)
+    assert visit.status == "left" and said(cc)[-1].endswith("Watch for the next visitor!")
+    assert ("change_reward", ("jar", None, None, True)) in cc.calls
+    assert cc.STATE.card[2].endswith("wandered off")
+    cc.tick(s, visit.ends + 10)
+    assert cc.STATE.card == () and cc.STATE.visit is None
+
+
+def test_throws_catch_miss_cooldown_and_journal(cc):
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.9])) == "missed"
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 5.0, paid=False, rng=Rolls([0.0])) == "cooldown"
+    assert said(cc)[-1] == "Fern, catch your breath. You can throw again in 26s."
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 31.0, paid=False, rng=Rolls([0.0])) == "caught"
+    assert said(cc)[-2] == "Fern caught Moplet with a Jar! Field Journal: 1 of 151."
+    assert said(cc)[-1].startswith("Field Journal #001 Moplet: ")
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 62.0, paid=False) == "already"
+    assert cc.throw(s, "kick:9", "Pal", "jar", 63.0, paid=False, rng=Rolls([0.0])) == "caught"
+    assert not said(cc)[-1].startswith("Field Journal")  # the entry is said once a visit
+    cc.end(s, 64.0)
+    assert cc.card_now(s, 65.0)[2] == "2 Keepers caught Moplet!"
+    assert cc.JOURNAL.top(3)[0]["name"] == "Fern"
+    # the journal is kept in its file
+    again = cc.Journal(cc.JOURNAL.path)
+    assert cc.Journal.count(again.keepers["twitch:1"]) == 1 and again.keepers["kick:9"]["month"] == 1
+
+
+def test_a_miss_can_scare_it_off(cc):
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.99], flee=0)) == "fled"
+    assert cc.STATE.visit.status == "fled" and said(cc)[-1].endswith("scurried off into the woods.")
+    assert cc.card_now(s, 2.0)[2] == "Moplet ran off!"
+
+
+def test_jar_rewards_throw_and_refund(cc):
+    s = cc._SETTINGS
+    event = StreamEvent("redeem", "twitch", user="Fern", user_id="1", reward_id="honey", ref="r1")
+    assert cc.heard(event, now=0.0) == "none"
+    assert ("settle", ("honey", "r1", False)) in cc.calls
+    assert said(cc)[-1] == "Fern, your Honey Jar wasn't thrown: no critter is here right now. Your points are back."
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    random.seed(1)
+    result = cc.heard(StreamEvent("redeem", "twitch", user="Fern", user_id="1", reward_id="honey", ref="r2"), now=1.0)
+    assert result in ("caught", "missed", "fled") and ("settle", ("honey", "r2", True)) in cc.calls
+    assert cc.heard(StreamEvent("redeem", "twitch", user="Fern", user_id="1", reward_id="other"), now=2.0) is None
+
+
+def test_chat_commands(cc, monkeypatch):
+    s = cc._SETTINGS
+    monkeypatch.setitem(cc.FLEE, "guardian", 0)  # Pal's throw below never scares it off
+    FEED.push(ChatMessage("twitch", "Fern", "!catch", user_id="1"))
+    cc.read_chat(s, 0.0)  # the first look only notes where chat is
+    FEED.push(ChatMessage("twitch", "Viewer", "!catch spawn", user_id="2"))
+    cc.read_chat(s, 1.0)
+    assert cc.STATE.visit is None  # viewers can't send one
+    FEED.push(ChatMessage("youtube", "Mod", "!catch spawn Wispurr", user_id="3", badges=("moderator",)))
+    cc.read_chat(s, 2.0)
+    assert cc.STATE.visit.critter.name == "Wispurr"
+    FEED.push(ChatMessage("kick", "Pal", "!catch", user_id="4"))
+    cc.read_chat(s, 3.0)
+    assert "kick:4" in cc.STATE.visit.last_throw
+    assert cc.command("!catch journal", "Pal", "kick:9", False, s, 4.0) == "journal"
+    assert said(cc)[-1] == ("Pal's Field Journal: 0 of 151 critters (0/52 Common, 0/55 Uncommon, 0/40 Rare, "
+                            "0/4 Guardian), 0 Glimmer. 0 caught this month.")
+    assert cc.command("!catch top", "Pal", "kick:9", False, s, 4.0) == "top"
+    assert cc.command("!catch info Moplet", "Pal", "kick:9", False, s, 4.0) == "not caught"
+    cc.JOURNAL.record("kick:9", "Pal", cc.find("Moplet"), False, 1.0)
+    assert cc.command("!catch info moplet", "Pal", "kick:9", False, s, 4.0) == "info"
+    assert said(cc)[-1].startswith("#001 Moplet (Uncommon Moss): ")
+    assert cc.command("!catch pause", "Mod", "youtube:3", True, s, 5.0) == "pause" and cc.STATE.paused
+    assert cc.command("!catch end", "Mod", "youtube:3", True, s, 5.0) == "end"
+    assert cc.command("hello", "Pal", "kick:9", False, s, 5.0) == ""
+
+
+def test_the_stream_ending_sends_it_away_quietly(cc):
+    s = cc._SETTINGS
+    plugin_hooks.output_changed("stream", 1.0)
+    cc.tick(s, 0.0)
+    cc.spawn(s, 1.0, cc.find("Moplet"), rng=Rolls())
+    before = len(said(cc))
+    plugin_hooks.output_changed("stream", None)
+    cc.tick(s, 2.0)
+    assert cc.STATE.visit.status == "left" and len(said(cc)) == before and cc.STATE.next_at is None
+
+
+def test_the_card_paints_the_critter_over_its_words(cc):
+    s = cc._SETTINGS
+    source = create_source("critter_catch", "cc-1", dict(s))
+    assert source.size == (cc.W, cc.TALL)
+    frame = source.video_frame()
+    assert frame is not None and not frame.any()  # nothing on screen: clear, once
+    assert source.video_frame() is None
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.card = cc.card_now(s, 1.0)
+    frame = source.video_frame()
+    assert frame.shape == (cc.TALL, cc.W, 4)
+    assert np.asarray(frame)[cc.ART // 2, cc.W // 2, 3] > 0  # the critter
+    assert np.asarray(frame)[cc.ART + cc.H // 2, cc.W // 2, 3] > 0  # the card
+    assert source.video_frame() is None  # unchanged: nothing painted again
+    assert source.status == "Moplet is here"
+
+
+def test_the_critter_dex_and_ones_already_caught(cc):
+    """User 2026-12-05: guide entries, a critter dex of what each viewer caught, and say when they have it."""
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0])) == "caught"
+    assert said(cc)[-1].startswith("Field Journal #001 Moplet: ")  # its guide entry, new to Fern
+    cc.end(s, 2.0)
+    cc.tick(s, 30.0)
+    cc.spawn(s, 40.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 41.0, paid=False, rng=Rolls([0.0])) == "have it"
+    assert said(cc)[-1] == "Fern, Moplet is already in your Field Journal (#001). Let someone else catch it!"
+    event = StreamEvent("redeem", "twitch", user="Fern", user_id="1", reward_id="jar", ref="r9")
+    assert cc.heard(event, now=42.0) == "have it" and ("settle", ("jar", "r9", False)) in cc.calls
+    assert said(cc)[-1] == "Fern, your Jar wasn't thrown: Moplet is already in your Field Journal. Your points are back."
+    s["catch_again"] = True
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 80.0, paid=False, rng=Rolls([0.0])) == "caught"
+    assert said(cc)[-1] == "Fern caught Moplet again with a Jar! It's already in their Field Journal (1 of 151)."
+    assert cc.command("!catch dex", "Fern", "twitch:1", False, s, 81.0) == "journal"
+    assert said(cc)[-1].startswith("Fern's Field Journal: 1 of 151 critters (0/")
+    assert "1/" in said(cc)[-1] and "Uncommon" in said(cc)[-1]
+
+
+def test_reset_each_month_and_by_hand(cc):
+    """User 2026-12-05: leaderboard plugins get the monthly reset, and a reset by hand; Field Journals stay."""
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    june = datetime(2026, 6, 2).timestamp()  # noqa: DTZ001
+    cc.JOURNAL.month = "2026-05"
+    cc.JOURNAL.keepers["1"] = {"name": "Fern", "v": "1", "g": "", "catches": 3, "month": 3, "at": 1}
+    cc._SETTINGS["monthly_reset"] = False
+    cc.JOURNAL.turn_month(june)
+    assert cc.JOURNAL.keepers["1"]["month"] == 3 and cc.JOURNAL.month == "2026-05"
+    cc._SETTINGS["monthly_reset"] = True
+    cc.JOURNAL.turn_month(june)
+    assert cc.JOURNAL.keepers["1"]["month"] == 0 and cc.JOURNAL.hall[-1]["name"] == "Fern"
+    cc.JOURNAL.keepers["1"]["month"] = 2
+    cc.JOURNAL.reset_month(june)
+    assert cc.JOURNAL.keepers["1"]["month"] == 0 and cc.JOURNAL.keepers["1"]["v"] == "1"  # journal kept
+    added = []
+    cc._menu(None, SimpleNamespace(kind="critter_catch"), lambda label, job: added.append(label))
+    assert added == ["Reset This Month"]
+    assert cc._hotkeys(SimpleNamespace(sources=[SimpleNamespace(kind="critter_catch")])) == [
+        ("critter_catch:reset_month", "Critter Catch: Reset This Month")]

@@ -1722,6 +1722,68 @@
       "plugin": "Countdown"
     },
     {
+      "name": "crittercatch.end",
+      "group": "crittercatch",
+      "about": "The critter on screen wanders off.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.get",
+      "group": "crittercatch",
+      "about": "The critter on screen, when the next one comes and this month's top Keepers.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.pause",
+      "group": "crittercatch",
+      "about": "No more visits until resumed.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.resetMonth",
+      "group": "crittercatch",
+      "about": "Start this month's catches again (Field Journals stay).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.resume",
+      "group": "crittercatch",
+      "about": "Visits start again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.spawn",
+      "group": "crittercatch",
+      "about": "Send a critter now (a random one, or the one named).",
+      "fields": [
+        {
+          "name": "critter",
+          "required": false,
+          "about": "a critter's name or number (default: a random one)",
+          "type": "string",
+          "accepts": "name or number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
       "name": "deaths.add",
       "group": "death",
       "about": "One more death (or amount more). The gravestone pops up with the new count.",
@@ -4388,6 +4450,15 @@
       "name": "punish.off",
       "group": "punish",
       "about": "Put the exercise in progress back on the owed list.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
+      "name": "punish.resetMonth",
+      "group": "punish",
+      "about": "Start this month's exercise totals again.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
