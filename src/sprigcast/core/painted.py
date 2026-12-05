@@ -213,5 +213,10 @@ class _Kept:
         return memoryview(self.image.constBits())
 
 
+class Clear(np.ndarray):
+    """A picture with nothing in it: a plugin with nothing to show right now (no break due, no song playing). The
+    engine notes it (Source.idle), so Build can show the leaf's sample where it sits; viewers see nothing."""
+
+
 def clear_frame(w: int, h: int) -> np.ndarray:
-    return np.zeros((h, w, 4), dtype=np.uint8)
+    return np.zeros((h, w, 4), dtype=np.uint8).view(Clear)

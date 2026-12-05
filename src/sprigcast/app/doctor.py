@@ -46,7 +46,7 @@ CLIPPING_DB = -1.0
 LOW_DISK_GB = 10.0
 # Statuses that are fine, by how they start (any case). paused: asleep while off screen (#87); listening,
 # loading, getting: a plugin listening, or getting what it needs ready.
-OK_STATUSES = ("ok", "starting", "capturing", "waiting", "paused", "listening", "loading", "getting")
+OK_STATUSES = ("ok", "idle", "starting", "capturing", "waiting", "paused", "listening", "loading", "getting")
 
 
 @dataclass

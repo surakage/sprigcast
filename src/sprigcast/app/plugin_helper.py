@@ -592,8 +592,10 @@ def serve() -> None:
                     sizes[source_id] = size
                     emit({"kind": "size", "id": source_id, "w": size[0], "h": size[1]})
                 if frame is not None:
+                    source.idle = type(frame).__name__ == "Clear"  # nothing to show now: Build shows its sample
                     store(source_id, _to_rgba(frame, getattr(source, "channel_order", "RGBA")))
-                say_status(source_id, str(getattr(source, "status", "ok")))  # drew without error: its own word
+                word = str(getattr(source, "status", "ok"))  # drew without error: its own word
+                say_status(source_id, "idle" if word == "ok" and getattr(source, "idle", False) else word)
             except Exception as exc:  # noqa: BLE001
                 log.warning("plugin source %s: drawing failed: %s", source_id, exc)
                 say_status(source_id, f"error: {exc}")

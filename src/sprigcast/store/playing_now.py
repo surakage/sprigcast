@@ -197,3 +197,12 @@ class PlayingNowSource(Source):
         if frame is not None:
             self._w = int(frame.shape[1])
         return frame
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """The game being played: its Preview and its look in Build before the category is known."""
+    return paint_fitted(str(settings.get("text", "") or "").strip() or "Stardew Valley", "Playing now", settings)
+
+
+PlayingNowSource.sample = classmethod(_sample)

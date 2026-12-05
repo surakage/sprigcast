@@ -41,6 +41,16 @@ class Source(ABC):
     # come back quickly set `sleeps = True`. A sleeping source may never have been started.
     sleeps = False
 
+    # (user 2026-12-05 "see it in the canvas so you can move it around") a plugin that shows nothing until something
+    # happens: True while its last picture was painted.clear_frame (set by the engine). Build then shows its sample.
+    idle = False
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any]) -> Any:
+        """What it looks like when it shows (a premultiplied QImage, or an array in its channel_order), for its form's Preview and for Build while it is
+        idle: painted on the window's thread, never sent to the stream. None: Build shows a plain stand-in."""
+        return None
+
     def sleep(self) -> None:
         """Stop working and let go of frames. Must not block: called on the render thread."""
 

@@ -106,7 +106,7 @@ def _res(w: int, h: int, fps: str | None) -> str:
 def short_status(status: str) -> str:
     """The quiet tag for a row: '' when it's working, else one or two words."""
     s = (status or "").lower()
-    if not s or s == "ok" or s.startswith(("capturing", "monitoring", "listening", "sound plays on desktop")):
+    if not s or s in ("ok", "idle") or s.startswith(("capturing", "monitoring", "listening", "sound plays on desktop")):
         return ""
     if s.startswith("video can't play"):  # the page works; one video on it doesn't (sources/browser.py)
         return "no video"

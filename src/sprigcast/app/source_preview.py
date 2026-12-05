@@ -183,6 +183,81 @@ class LeafGrab:
             log.exception("pop-up preview: the view of %s could not be let go", self.source_id)
 
 
+# (user 2026-12-05 "a preview feature to see the plugin while editing") plugins whose picture comes from their
+# settings alone and that start nothing else: a draft of one in the engine is safe while the form is open. One that
+# acts on the stream (Break & End Guard ends it), listens to chat or opens a device never gets a draft: it shows
+# its sample (Source.sample) instead, painted here, with no engine at all.
+DRAFT_KINDS = frozenset({"gradient", "local_time", "stream_timer", "countdown", "socials", "ticker", "goal_tracker",
+                         "next_stream", "name_tag"})
+
+
+def has_sample(cls) -> bool:
+    from sprigcast.core.source import Source
+
+    return cls is not None and getattr(cls, "sample", None) is not None and \
+        getattr(cls.sample, "__func__", None) is not Source.sample.__func__
+
+
+def wants_preview(cls) -> bool:
+    """A Preview card in its form: its own sample, a safe draft, or a plugin that asks for one (preview = True)."""
+    if cls is None:
+        return False
+    return has_sample(cls) or getattr(cls, "kind", "") in DRAFT_KINDS or bool(getattr(cls, "preview", False))
+
+
+class SampleGrab:
+    """The Preview card's picture from the form's choices through the plugin's own sample: painted on this thread
+    only when the choices change, nothing started anywhere."""
+
+    every_ms = EVERY_MS
+
+    def __init__(self, cls):
+        self.cls = cls
+        self._settings: dict | None = None
+        self._key: str | None = None
+        self._frame = None
+
+    def show(self, settings: dict) -> None:
+        self._settings = dict(settings)
+
+    def __call__(self, _source_id: str, back: Callable, raw: bool, limit: int, **_more) -> None:
+        settings = self._settings
+        if settings is None:
+            back(None)
+            return
+        key = repr(sorted(settings.items(), key=lambda kv: kv[0]))
+        if key != self._key:
+            self._key, self._frame = key, _as_rgba(self.cls, settings)
+        back(self._frame)
+
+    def stop(self) -> None:
+        self._settings = self._frame = None
+
+
+def _as_rgba(cls, settings: dict):
+    """The sample as a premultiplied RGBA array, or None."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    try:
+        made = cls.sample({**dict(getattr(cls, "defaults", {}) or {}), **settings})
+    except Exception:  # a sample never gets in the form's way
+        log.exception("pop-up preview: the %s sample could not be painted", getattr(cls, "kind", "?"))
+        return None
+    if isinstance(made, QImage):
+        if made.isNull():
+            return None
+        image = made.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+        w, h = image.width(), image.height()
+        return np.frombuffer(image.constBits(), np.uint8, count=image.bytesPerLine() * h) \
+            .reshape(h, image.bytesPerLine() // 4, 4)[:, :w].copy()
+    if made is None or getattr(made, "ndim", 0) != 3:
+        return None
+    if getattr(cls, "channel_order", "RGBA") == "BGRA":
+        made = made[..., [2, 1, 0, 3]]
+    return np.ascontiguousarray(made)
+
+
 def with_draft(collection, draft):
     """The garden as the engine gets it while a pop-up previews: the draft added, or (a leaf being edited) its
     settings in place of that leaf's."""

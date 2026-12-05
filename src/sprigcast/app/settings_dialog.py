@@ -454,7 +454,9 @@ class SettingsDialog(CardDialog):
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
         self.ok = self.add_buttons(tr("Save"))
-        if grab is not None and getattr(cls, "preview", False):
+        from sprigcast.app.source_preview import wants_preview
+
+        if grab is not None and wants_preview(cls):
             from sprigcast.app.source_preview import add_preview
 
             add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
