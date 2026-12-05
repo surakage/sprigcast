@@ -98,6 +98,7 @@ def message_from_line(line: str) -> ChatMessage | None:
     )
     if command == "USERNOTICE":  # subs, gift subs, raids: Twitch writes the sentence for us
         message.notice = True
+        message.event = tags.get("msg-id", "")  # a raid's user-id is the raider's channel
         message.emotes = []
         system = tags.get("system-msg", "")
         message.text = f"{system}  {text}".strip() if text else system

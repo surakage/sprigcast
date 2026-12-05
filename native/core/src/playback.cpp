@@ -35,8 +35,8 @@ namespace {
 
 constexpr int RATE = 48000;
 constexpr double LATENCY_S = 0.12;
-constexpr auto RETRY = std::chrono::seconds(2);
-constexpr auto DEFAULT_CHECK = std::chrono::seconds(2);
+[[maybe_unused]] constexpr auto RETRY = std::chrono::seconds(2);
+[[maybe_unused]] constexpr auto DEFAULT_CHECK = std::chrono::seconds(2);
 const std::wstring TEST_SINK = L"sprigcast-test-sink";
 
 using sc::sound::narrow;
