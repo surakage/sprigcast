@@ -328,5 +328,5 @@ def _clear_all(api, data):
 
 
 register_action("emotes.burst", "Send a shower of one emote across the Emote wall.",
-                {"emote": "string", "count": "number"}, _burst)
+                {"emote": "a picture link (https)", "count": "?how many (default 40)"}, _burst)
 register_action("emotes.clear", "Take every emote off the Emote wall.", {}, _clear_all)
