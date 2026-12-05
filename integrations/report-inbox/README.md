@@ -37,6 +37,22 @@ npx wrangler secret put DISCORD_WEBHOOK
 
 and paste the URL.
 
+## My Reports (V1): one update
+
+Send Feedback's My Reports keeps a small conversation per report at `threads/SC-XXXXXX.json`, readable only from the
+PC that sent it (by a private key whose hash alone is stored) and by the team with the read token. To switch it on,
+deploy the Worker again, and make the 30-day rule cover only the dated zips, so a conversation lasts until the
+clean-up deletes it 3 days after it's solved:
+
+```
+cd integrations\report-inbox
+npx wrangler deploy
+npx wrangler r2 bucket lifecycle add sprigcast-reports zips-after-30-days 20 --expire-days 30
+npx wrangler r2 bucket lifecycle remove sprigcast-reports --name delete-after-30-days
+```
+
+(`20` is the start of every zip's dated name, 2026-..., so `threads/` is left alone.)
+
 ## Reading reports
 
 Cloudflare dashboard → R2 → `sprigcast-reports`: one folder per day, one zip per report. Download it and
