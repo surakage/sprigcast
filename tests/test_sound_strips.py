@@ -260,3 +260,33 @@ def test_a_half_screen_card_moves_the_type_up_and_never_squashes_the_pills(monke
     strips.setFixedSize(900, 320)
     QApplication.processEvents()
     assert not strips.wrapped and strips.finder.layout().indexOf(strips.kind) >= 0  # and back
+
+
+def test_the_card_holds_its_height_whatever_shows(monkeypatch):
+    """(user 2026-12-04) "empty it grows, when it has a sound it shrinks": "No sound matches." was a line of its own
+    under the strips. Now it sits over the strip area, and the card is one height for all, none and no sounds."""
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SHOW_KEY, TYPE_KEY, SoundStrips
+
+    QSettings().setValue(SHOW_KEY, "all")
+    QSettings().setValue(TYPE_KEY, "")
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.resize(800, 300)
+    strips.show()
+    kinds = {"mic": "audio_input"}
+    strips.show_sound([Sound(id="mic", name="Mic", group="Mic")], kinds)
+    app.processEvents()
+    with_strip = strips.sizeHint().height()
+    strips.search.setText("nothing like this")  # filtered to none
+    app.processEvents()
+    assert strips.none_found.isVisible()
+    assert strips.sizeHint().height() == with_strip
+    strips.search.clear()
+    strips.show_sound([], {})  # no sounds at all
+    app.processEvents()
+    assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip
+    strips.deleteLater()
