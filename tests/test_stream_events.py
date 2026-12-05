@@ -30,7 +30,9 @@ def test_each_twitch_kind_becomes_an_event():
                                         "viewers": 42})
     assert (raid.kind, raid.user, raid.amount) == ("raid", "Sloth", 42)
     red = from_twitch("channel.channel_points_custom_reward_redemption.add",
-                      {"user_name": "C", "user_input": "pick me", "reward": {"title": "Hydrate", "id": "r1", "cost": 500}})
+                      {"id": "x9", "user_name": "C", "user_input": "pick me",
+                       "reward": {"title": "Hydrate", "id": "r1", "cost": 500}})
+    assert red.ref == "x9"
     assert (red.kind, red.reward, red.reward_id, red.amount, red.text) == ("redeem", "Hydrate", "r1", 500, "pick me")
     assert from_twitch("stream.online", {}).kind == "online"
     assert from_twitch("stream.offline", {}).kind == "offline"
