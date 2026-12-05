@@ -38,6 +38,7 @@ class StreamEvent:
     tier: str = ""  # "1", "2", "3" or "prime" (sub, resub, gift)
     test: bool = False  # sent by "events.test", not the platform
     id: str = ""  # the platform's id, so the same event twice (a reconnect) shows once
+    ref: str = ""  # the platform's id of the thing itself: a redemption's, to fulfil or refund it
     at: float = 0.0  # time.monotonic() when it arrived here
 
     def data(self) -> dict:
@@ -167,7 +168,7 @@ def from_twitch(kind: str, event: dict, message_id: str = "") -> StreamEvent | N
         reward = event.get("reward") or {}
         return StreamEvent("redeem", user=name, user_id=uid, text=str(event.get("user_input") or ""),
                            reward=str(reward.get("title") or ""), reward_id=str(reward.get("id") or ""),
-                           amount=int(reward.get("cost") or 0), **common)
+                           amount=int(reward.get("cost") or 0), ref=str(event.get("id") or ""), **common)
     if kind == "stream.online":
         return StreamEvent("online", **common)
     if kind == "stream.offline":
