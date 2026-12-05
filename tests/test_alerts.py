@@ -1,0 +1,135 @@
+"""The Alerts store plugin: a card and a sound on stream for each Twitch event, one at a time."""
+
+import sys
+import wave
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from sprigcast import plugin_store
+from sprigcast.core import painted
+from sprigcast.core.source import create_source, known_kinds
+from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+@pytest.fixture
+def al(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    plugin = next(p for p in plugin_store.catalog() if p.id == "alerts")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    module = sys.modules["sprigcast_plugin_alerts"]
+    module._PAUSED[0] = False
+    yield module
+    module._WALLS.clear()
+    plugin_store.remove(tmp_path / "plugins", "alerts")
+    assert "alerts" not in known_kinds()
+
+
+def ev(kind, **kw):
+    return StreamEvent(kind, "twitch", **{"user": "Fern", "user_id": "1", **kw})
+
+
+def test_alerts_keep_events_read(al):
+    assert "alerts" in EVENT_READERS
+
+
+def test_words_for_each_kind(al):
+    s = al.AlertsSource.defaults
+    assert al.words(ev("follow"), s) == ("Fern followed!", "")
+    assert al.words(ev("gift", amount=1), s)[0] == "Fern gifted a sub!"
+    assert al.words(ev("gift", amount=10, user=""), s)[0] == "Someone gifted 10 subs!"
+    assert al.words(ev("cheer", amount=1500, text="gg"), s) == ("Fern cheered 1,500 bits!", "gg")
+    assert al.words(ev("raid", amount=1), s)[0] == "Fern is raiding with a viewer!"
+    assert al.words(ev("resub", amount=6), s)[0] == "Fern subscribed for 6 months!"
+    assert al.words(ev("redeem", reward="Hydrate"), s)[0] == "Fern redeemed Hydrate"
+    assert al.words(ev("follow"), {"follow_text": "Hi {name} {oops} {"})[0] == "Hi {name} {oops} {"
+    assert al.words(ev("follow"), {"follow_text": "Hi {name} ({tier})"})[0] == "Hi Fern (Tier 1)"
+
+
+def test_which_events_get_an_alert(al):
+    s = dict(al.AlertsSource.defaults)
+    assert al.wanted(ev("follow"), s)
+    assert not al.wanted(ev("online"), s)
+    assert not al.wanted(ev("follow"), {**s, "follow_on": False})
+    assert not al.wanted(ev("cheer", amount=50), {**s, "min_bits": 100})
+    assert al.wanted(ev("cheer", amount=100), {**s, "min_bits": 100})
+    assert not al.wanted(ev("raid", amount=2), {**s, "min_raid": 5})
+
+
+def test_one_card_at_a_time_then_hidden(al, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
+    source = create_source("alerts", "a", {"show_for": 4})
+    clear = source.video_frame()
+    assert clear is not None and not clear[..., 3].any()
+    assert source.video_frame() is None  # nothing new: nothing drawn
+    EVENTS.push(ev("follow", id="f1"))
+    EVENTS.push(ev("gift", amount=5, id="g1"))
+    EVENTS.push(ev("gift", amount=3, id="g2"))  # the same viewer while waiting: one card
+    EVENTS.push(ev("cheer", amount=100, id="c1"))
+    assert len(source._waiting) == 3 and source._waiting[1].event.amount == 8
+    card = source.video_frame()
+    assert card is not None and card.shape[0] == al.H and card[..., 3].any()
+    assert source._now.event.kind == "follow"
+    clock[0] += 4
+    gone = source.video_frame()
+    assert gone is not None and not gone[..., 3].any()  # a short gap between two
+    clock[0] += 1
+    source.video_frame()
+    assert source._now.event.kind == "gift" and al.words(source._now.event, source.settings)[0] == "Fern gifted 8 subs!"
+    source.skip()
+    clock[0] += 0.1
+    source.video_frame()
+    assert source._now is None
+    source.sleep()
+    assert not source._waiting
+    EVENTS.push(ev("follow", id="f2"))
+    assert not source._waiting  # off air: nothing saved up
+
+
+def test_the_kinds_sound_plays_once_through_the_mixer(al, tmp_path, monkeypatch):
+    path = tmp_path / "ding.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(48000)
+        w.writeframes((np.full(4800, 16000, dtype=np.int16)).tobytes())  # 0.1 s
+    samples = al.read_sound(str(path))
+    assert samples.shape == (4800, 2) and samples.dtype == np.float32 and samples.max() > 0.3
+    monkeypatch.setattr(al.SOUNDS, "get", lambda p: samples if p == str(path) else None)
+    source = create_source("alerts", "a", {"follow_sound": str(path), "sound_level": 50})
+    assert not source.read_block(1024).any()
+    source.offer(ev("follow"))
+    source.video_frame()
+    first = source.read_block(4096)
+    assert abs(first.max() - samples.max() / 2) < 1e-4
+    tail = source.read_block(1024)
+    assert tail[:704].any() and not tail[704:].any()
+    assert not source.read_block(1024).any()
+
+
+def test_apps_test_skip_pause_and_resume(al):
+    from sprigcast.control.native import ApiError
+
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="alerts")]))
+    with pytest.raises(ApiError):
+        al._test(SimpleNamespace(col=SimpleNamespace(sources=[])), {"kind": "follow"})
+    source = create_source("alerts", "a", {"follow_on": False})
+    assert al._test(api, {"kind": "follow"}) == {"sent": "follow"}  # a test shows even when the kind is off
+    with pytest.raises(ApiError):
+        al._test(api, {"kind": "nope"})
+    al._pause(api, {})
+    source.video_frame()
+    assert source._now is None and len(source._waiting) == 1
+    al._resume(api, {})
+    source.video_frame()
+    assert source._now is not None
+    al._skip(api, {})
+    source.video_frame()
+    assert source._now is None
