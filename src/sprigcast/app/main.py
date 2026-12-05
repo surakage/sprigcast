@@ -299,6 +299,7 @@ def run() -> None:
     from sprigcast.core import pacing as _gc_rule
 
     _gc_rule.collect_only_on_main_thread()  # before any thread starts: a worker's collection crashed start-up
+    _gc_rule.start_memory_trace()  # SPRIGCAST_TRACE_MEMORY=1 only (a test PC): where Python's memory goes
     began = time.perf_counter()
     QCoreApplication.setApplicationName("SprigCast")
     QCoreApplication.setOrganizationName("Slothbloom")
