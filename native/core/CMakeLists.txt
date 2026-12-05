@@ -17,6 +17,25 @@ if(MSVC)
   endif()
 endif()
 
+if(NOT WIN32)
+  # macOS and Linux: the engine's parts that need no Direct3D (docs/native-engine.md "Mac and Linux"): the media
+  # player, sound mixer, sound filters, writers (recordings, streams, clips) and their senders. Python still draws.
+  # packaging/build_unix.sh puts libsprigcore.dylib / libsprigcore.so in sprigcast/engine.
+  add_library(sprigcore SHARED src/base.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/mixer.cpp
+              src/capture.cpp src/playback.cpp src/visual.cpp)
+  target_include_directories(sprigcore PUBLIC include)
+  target_include_directories(sprigcore SYSTEM PRIVATE ../third_party/ffmpeg/include)
+  target_compile_options(sprigcore PRIVATE -Wall -Wextra -Werror)
+  find_package(Threads REQUIRED)
+  target_link_libraries(sprigcore PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+  if(APPLE)
+    set_target_properties(sprigcore PROPERTIES INSTALL_NAME_DIR "@loader_path")
+  else()
+    target_link_options(sprigcore PRIVATE -static-libstdc++ -static-libgcc)
+  endif()
+  return()
+endif()
+
 add_library(sprigcore SHARED src/base.cpp src/sprigcore.cpp src/compositor.cpp src/engine.cpp src/transition.cpp
             src/nv12.cpp src/nv12_source.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/page_texture.cpp
             src/mixer.cpp src/capture.cpp src/playback.cpp src/visual.cpp src/capture_wgc.cpp src/move.cpp
