@@ -5754,6 +5754,40 @@
       "plugin": "Audio visualizer"
     },
     {
+      "name": "walkers.clear",
+      "group": "walker",
+      "about": "Every walker walks off.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.get",
+      "group": "walker",
+      "about": "Who's walking now, and as which critter.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.test",
+      "group": "walker",
+      "about": "Made-up walkers come in (even off air), to see how it looks.",
+      "fields": [
+        {
+          "name": "count",
+          "required": false,
+          "about": "how many (default 10)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
       "name": "wordcount.add",
       "group": "wordcount",
       "about": "Add to the chat word count (negative takes some off).",
