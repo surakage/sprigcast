@@ -9280,7 +9280,10 @@ class MainWindow(QMainWindow):
             out.update(live=True,
                        stream_frames=max(0, now["sent"] - before.get("sent", now["sent"])),
                        stream_dropped=max(0, now["dropped"] - before.get("dropped", now["dropped"])),
+                       # Only a place that was live once is reconnecting: the first connect said "Struggling (the
+                       # stream is reconnecting)" 0.5 s before it finished, with no reconnect all run (Mac, V1 build 6).
                        reconnecting=any(not getattr(st, "connected", True)
+                                        and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
                                         and not getattr(st, "delay_left", lambda: 0.0)() for st in streamers))
         rec = self.recording
         if rec is not None and not getattr(rec, "paused", False):
