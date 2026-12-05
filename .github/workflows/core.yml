@@ -154,8 +154,12 @@ jobs:
         run: |
           uv sync --frozen
           set -o pipefail
-          if ! uv run --frozen python -c "from sprigcast import sprigcore; assert sprigcore.drawing_available(), 'not loaded'; d = sprigcore.Device(); print(d.info()); d.close()"; then
-            if [ "$RUNNER_OS" = "macOS" ]; then echo "::warning::this Mac runner gives no OpenGL context: built only"; exit 0; fi
+          if ! uv run --frozen python -c "from sprigcast import sprigcore; assert sprigcore.drawing_available(), 'not loaded'; d = sprigcore.Device(); print(d.info()); d.close()" 2>&1 | tee device.txt; then
+            # A runner with no OpenGL at all is let off on the Mac; a missing function is a real fault (Macs stop
+            # at OpenGL 4.1: run 2026-12-05 found glCopyImageSubData, 4.3, asked for).
+            if [ "$RUNNER_OS" = "macOS" ] && ! grep -q "has no" device.txt; then
+              echo "::warning::this Mac runner gives no OpenGL context: built only"; exit 0
+            fi
             exit 1
           fi
           uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_gl.py -rs 2>&1 | tee pytest.txt
