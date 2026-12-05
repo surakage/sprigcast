@@ -1,7 +1,7 @@
 """Emote wall: every emote your chat posts floats across your stream, drawn by SprigCast itself (no web page).
 
-Add Emote wall (+ → Plugins → Emote wall) to the blooms it should show on: it covers the whole canvas and stays see
-through, so it sits on top of everything else. Each emote in a chat message (Twitch, YouTube and Kick, plus 7TV,
+Add Emote wall (+ → Plugins → Emote wall) to the blooms it should show on: it gets its own sprig filling the canvas,
+on top of everything else, and stays see-through. Each emote in a chat message (Twitch, YouTube and Kick, plus 7TV,
 BetterTTV and FrankerFaceZ when the Chat panel shows them) comes in, moves for a while and fades out.
 
     Per message     how many of a message's emotes come in (10, 1 to 30)
@@ -208,6 +208,7 @@ class EmoteWallSource(Source):
     ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, ""), "show_for": (2, 60, 1, "s"),
               "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
     sleeps = True
+    own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     channel_order = painted.Frame.channel_order
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
