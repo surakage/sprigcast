@@ -36,6 +36,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
   - **[Ad break countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget)
+  - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.later`](#endlater), [`end.stop`](#endstop)
@@ -1468,6 +1469,44 @@ When the next Twitch ad break comes and how long one playing has left (seconds).
 
 ```json
 {"id": "1", "do": "adbreak.get"}
+```
+
+### Alerts
+
+#### `alerts.pause`
+
+Hold the alerts waiting (the one showing finishes).
+
+```json
+{"id": "1", "do": "alerts.pause"}
+```
+
+#### `alerts.resume`
+
+Let the waiting alerts show again.
+
+```json
+{"id": "1", "do": "alerts.resume"}
+```
+
+#### `alerts.skip`
+
+End the alert showing now.
+
+```json
+{"id": "1", "do": "alerts.skip"}
+```
+
+#### `alerts.test`
+
+Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `kind` | yes | string | string |
+
+```json
+{"id": "1", "do": "alerts.test", "kind": "Name"}
 ```
 
 ### Audio visualizer
