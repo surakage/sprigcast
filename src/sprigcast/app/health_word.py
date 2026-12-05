@@ -28,6 +28,7 @@ STREAM_LOSS = 0.01  # a stream dropping this share of its frames (or more) is St
 RECORD_LOSS = 0.05  # a recording missing this share of its frames is Struggling; 1% is Busy
 RECORD_SOME = 0.01
 FEW_LOST = 10  # fewer missed frames than this are named by count
+START_S = 3.0  # a recording's first seconds: frames missed while its encoder starts say Busy at most
 
 
 @dataclass
@@ -45,6 +46,7 @@ class Second:
     recording: bool = False
     record_due: float = 0.0
     record_lost: int = 0
+    record_start: bool = False  # one of the recording's first START_S seconds (its encoder is starting)
 
 
 def _level(seconds: list[Second], least: int = LEAST_S) -> tuple[int, str]:
@@ -57,33 +59,40 @@ def _level(seconds: list[Second], least: int = LEAST_S) -> tuple[int, str]:
     budget = 1000 / target
     span = f"{len(seconds)} s"
     causes: list[tuple[int, str]] = []
-    if any(s.reconnecting for s in seconds[-2:]):
+    # What the stream and recording lost counts only while they still run: after a recording stopped, the word
+    # said "the recording missed 7 frames" for up to 10 s more (PC, build 43, 2026-12-05).
+    live, recording = seconds[-1].live, seconds[-1].recording
+    if live and any(s.reconnecting for s in seconds[-2:]):
         causes.append((2, "the stream is reconnecting"))
     sent = sum(s.stream_frames for s in seconds)
     dropped = sum(s.stream_dropped for s in seconds)
-    if dropped:
+    if live and dropped:
         share = dropped / max(1, sent + dropped)
         causes.append((2 if share >= STREAM_LOSS else 1,
                        f"the stream dropped {dropped} frames in the last {span} (the connection or the encoder)"))
     record_due = sum(s.record_due for s in seconds)
     lost = sum(s.record_lost for s in seconds)
-    if record_due and lost:
+    if recording and record_due and lost:
         # Frames found missing are counted when they're found: after a 2.6 s freeze they came all at once and the
         # line said "missing 123% of its frames" (Ubuntu VM, V1 build 5, 2026-12-04). Never more than were due.
         # Counted against at least one second of frames: a recording a third of a second old with 1 frame not
         # drawn in time said "missing 6%" (PC, build 42, 2026-12-05, 1 of 601 frames over that start).
         share = min(1.0, lost / max(record_due, target))
-        # A recording's first seconds are Busy at most: a few frames not drawn in time while its encoder starts were
-        # most of a short first second, and the word said Struggling for 1-2 s with 0 dropped over the whole
-        # recording (PC, build 40 and V1 build 4, 2026-12-04). Past LEAST_S seconds, loss counts in full.
-        settled = sum(1 for s in seconds if s.recording) >= LEAST_S
+        # Frames missed while the recording's encoder starts (its first START_S seconds) say Busy at most, for as
+        # long as they're in the window: they said Struggling for the first 10 s of every recording on the PC with
+        # 0 dropped over the whole 2 minutes (build 43, 2026-12-05). Only loss after the start says Struggling.
+        after_due = sum(s.record_due for s in seconds if not s.record_start)
+        after_lost = sum(s.record_lost for s in seconds if not s.record_start)
+        after_share = min(1.0, after_lost / max(after_due, target)) if after_due else 0.0
+        at_start = after_lost == 0
         if share >= RECORD_SOME:
+            when = "as it started" if at_start else f"in the last {span}"
             if lost < FEW_LOST:  # a handful is said as it is, not as a share of a few frames
-                said = f"the recording missed {lost} frame{'s' if lost != 1 else ''} in the last {span}"
+                said = f"the recording missed {lost} frame{'s' if lost != 1 else ''} {when}"
             else:
                 said = (f"the recording is missing {'nearly all' if share >= 0.995 else f'{share:.0%}'} of its "
-                        f"frames in the last {span}")
-            causes.append((2 if share >= RECORD_LOSS and settled else 1, said))
+                        f"frames {when}")
+            causes.append((2 if after_share >= RECORD_LOSS else 1, said))
     enough = len(seconds) >= least
     # While live or recording, only what viewers or the file lose says Struggling (user 2026-12-03, accurate
     # information): the drawing alone is Busy at most. Mikedog151's build 39 said Struggling with 0 of 46,525 stream

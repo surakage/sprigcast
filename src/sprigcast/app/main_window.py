@@ -69,7 +69,7 @@ from sprigcast.app import custom_docks, doctor, icons, safe_zones, theme
 # Imported with the window, not at the first engine second: the first start after an install froze the window for
 # 4.1-4.3 s on that import line, its thread idle (2-4% of a core) while it waited (PC, build 40 and V1 build 4,
 # 2026-12-04). Loading it here does any such wait before the window is up.
-from sprigcast.app.health_word import HealthJudge, Second
+from sprigcast.app.health_word import START_S, HealthJudge, Second
 from sprigcast.app.camera_dialog import CameraDialog
 from sprigcast.app.destinations import live_line
 from sprigcast.app.ducking_dialog import DuckingDialog, is_voice
@@ -9295,7 +9295,8 @@ class MainWindow(QMainWindow):
                            + int(getattr(rec, "missed", 0) or 0) * len(rates))
             out.update(recording=True,
                        record_due=max(0.0, now["rec_s"] - before.get("rec_s", now["rec_s"])) * sum(rates),
-                       record_lost=max(0, now["lost"] - before.get("lost", now["lost"])))
+                       record_lost=max(0, now["lost"] - before.get("lost", now["lost"])),
+                       record_start=now["rec_s"] <= START_S)
         self._out_before = now
         return out
 

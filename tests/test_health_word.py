@@ -85,10 +85,36 @@ def test_a_recordings_first_seconds_are_busy_at_most():
     encoder started and 0 dropped over 124 s."""
     judge = HealthJudge()
     _feed(judge, [Second(fps=60, target=60)] * 5)
-    word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=36, record_lost=8))
+    word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=36, record_lost=8,
+                                    record_start=True))
     assert word == "Busy" and "recording" in cause
     word, _ = _feed(judge, [Second(fps=60, target=60, recording=True, record_due=120)] * 2)
     assert word in ("Busy", "Smooth")
+
+
+def test_frames_missed_as_a_recording_starts_never_say_struggling():
+    """PC, build 43 (2026-12-05): every recording's first 10 s said Struggling/Busy at 5-11% missing, with 0
+    dropped over the whole 2 minutes: the loss was all in the encoder's start."""
+    from sprigcast.app.health_word import _level
+
+    start = [Second(fps=60, target=60, recording=True, record_due=60, record_lost=30, record_start=True)] * 2
+    after = [Second(fps=60, target=60, recording=True, record_due=60)] * 8
+    level, cause = _level(start + after)
+    assert level == 1 and "as it started" in cause
+    later = [Second(fps=60, target=60, recording=True, record_due=60, record_lost=20)] * 8
+    assert _level(start + later)[0] == 2  # loss past the start still says Struggling
+
+
+def test_a_stopped_recording_says_nothing_of_what_it_missed():
+    """PC, build 43: "the recording missed N frames" stayed up to 10 s after the recording stopped."""
+    from sprigcast.app.health_word import _level
+
+    seconds = [Second(fps=60, target=60, recording=True, record_due=60, record_lost=5)] * 3
+    assert "recording" in _level(seconds)[1]
+    stopped = seconds + [Second(fps=60, target=60)]
+    assert "recording" not in _level(stopped)[1]
+    live = [Second(fps=60, target=60, live=True, stream_frames=60, stream_dropped=5)] * 3
+    assert "stream" in _level(live)[1] and "stream" not in _level(live + [Second(fps=60, target=60)])[1]
 
 
 def test_a_recording_never_misses_more_than_all_of_its_frames():
