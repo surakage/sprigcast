@@ -181,6 +181,8 @@ LABELS = {
     "max_letters": "Longest Message",
     "viewer_wait": "Wait per Viewer",
     "blocked_words": "Never Read",
+    "monthly_reset": "Reset Each Month",
+    "places": "Places",
     "holder_title": "Holder title",
     "base_cost": "Base cost",
     "each_capture_adds": "Each capture adds",

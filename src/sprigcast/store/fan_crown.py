@@ -12,6 +12,7 @@ captures, then longest reign) wins the season, chat hears it, and the crown and 
     Base cost (500), Each capture adds (250) or Multiply by (1.25 when above 1), Highest cost (10,000), Round up to (50)
     Holder must be challenged (on), Cooldown per viewer (0 minutes), You may take it (on)
     New crown each stream (off): the crown and price start again when you go live (the month's scores stay)
+    Reset Each Month (on): the season ends on the 1st; off, scores keep adding up. Right-click → Reset This Month
     Chat says (on): Capture words, Refund words, Winner words, with {name} {cost} {next} {captures} {reason}
     Card seconds (20) and the Style tab
 
@@ -42,10 +43,11 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
+from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 1, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 2, "adds": "Source",
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
           "new": "New: Fan Crown, a king of the hill crown for your Twitch viewers."}
@@ -115,7 +117,7 @@ class Crown:
         if not self.month:
             self.month = month
             return None
-        if month == self.month:
+        if month == self.month or not settings.get("monthly_reset", True):  # off: the scores keep adding up
             return None
         self._end_reign(now)
         winner = None
@@ -158,7 +160,7 @@ class Crown:
     def reset(self, month_too: bool = False) -> None:
         self.holder, self.cost, self.last_claim = None, 0, {}
         if month_too:
-            self.board = {}
+            self.board, self.month = {}, month_of(time.time())
         self.save()
 
     def leaders(self, most: int = 10) -> list[dict]:
@@ -263,7 +265,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 @register(KIND)
 class FanCrownSource(Source):
     label = "Fan Crown"
-    defaults = {"title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250,
+    defaults = {"monthly_reset": True, "title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250,
                 "multiply_by": 1.0, "highest_cost": 10000, "round_to": 50, "holder_challenged": True, "cooldown": 0,
                 "you_may_take_it": True, "new_each_stream": False, "chat_says": True, "capture_words": CAPTURE,
                 "refund_words": REFUND, "winner_words": WINNER, "card_seconds": 20,
@@ -352,6 +354,29 @@ def _reset_month(api, data):
     return _get(api, data)
 
 
+def _menu(api, source, add):
+    if source is not None and source.kind == KIND:
+        add("Reset This Month", lambda: _reset_month(api, {}))
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [("fan_crown:reset_month", "Fan Crown: Reset This Month")]
+
+
+def _run_hotkey(api, hid):
+    if hid != "fan_crown:reset_month":
+        return None
+    try:
+        _reset_month(api, {})
+    except ApiError as exc:
+        return exc.message
+    return None
+
+
+register_item_menu(_menu)
+register_hotkeys(_hotkeys, _run_hotkey)
 register_action("fancrown.get", "Who holds the Fan Crown, its price, and this month's leaderboard.", {}, _get)
 register_action("fancrown.reset", "Take the Fan Crown back and start the price again (scores stay).", {}, _reset)
 register_action("fancrown.resetMonth", "Start the Fan Crown and this month's scores again.", {}, _reset_month)
