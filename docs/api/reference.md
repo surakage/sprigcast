@@ -60,6 +60,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
+  - **[Streamer Punishments](#streamer-punishments)**: [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
 - [Other names](#other-names)
 - [Events](#events)
@@ -2505,6 +2506,48 @@ Start the stream timer, or pause it if it's going.
 
 ```json
 {"id": "1", "do": "timer.toggle"}
+```
+
+### Streamer Punishments
+
+#### `punish.clear`
+
+Clear the owed list.
+
+```json
+{"id": "1", "do": "punish.clear"}
+```
+
+#### `punish.done`
+
+The exercise in progress is done (switches back to the bloom you were on).
+
+```json
+{"id": "1", "do": "punish.done"}
+```
+
+#### `punish.get`
+
+The exercise in progress, what's owed and this month's totals. *(looks only)*
+
+```json
+{"id": "1", "do": "punish.get"}
+```
+
+#### `punish.next`
+
+Start the next owed exercise.
+
+```json
+{"id": "1", "do": "punish.next"}
+```
+
+#### `punish.off`
+
+Put the exercise in progress back on the owed list.
+
+```json
+{"id": "1", "do": "punish.off"}
 ```
 
 ### now_playing

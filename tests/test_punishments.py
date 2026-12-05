@@ -1,0 +1,159 @@
+"""The Streamer Punishments store plugin: screen effects and exercises bought with SprigCast-made rewards."""
+
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from sprigcast import community, plugin_hooks, plugin_store
+from sprigcast.chat import ChatMessage
+from sprigcast.chat.feed import FEED
+from sprigcast.control.native import ApiError
+from sprigcast.core import painted
+from sprigcast.core.source import create_source, known_kinds
+from sprigcast.events import StreamEvent
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+class Api:
+    def __init__(self, missing=()):
+        self.ran = []
+        self.missing = set(missing)
+        self.on_air = {"horizontal": {"id": "scene-1", "name": "Game"}}
+
+    def run(self, name, data):
+        self.ran.append((name, data))
+        if name == "bloom.current":
+            return {"onAir": self.on_air}
+        if name == "bloom.show":
+            self.on_air = {"horizontal": {"id": data["bloom"], "name": data["bloom"]}}
+            return {}
+        if data.get("source") in self.missing or data.get("sprig") in self.missing:
+            raise ApiError("not_found", "No such thing.")
+        return {}
+
+
+@pytest.fixture
+def pu(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    plugin = next(p for p in plugin_store.catalog() if p.id == "punishments")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    module = sys.modules["sprigcast_plugin_punishments"]
+    module.TRACK = module.Tracker(tmp_path / "pu.json")
+    module.REWARDS.clear()
+    for title in ("Blackout", "10 Pushups", "20 Squats"):
+        module.REWARDS[title] = community.OwnReward(title, 100)
+        module.REWARDS[title].id = title
+    module._SETTINGS.clear()
+    module._SETTINGS.update({**module.PunishmentsSource.defaults, "exercise_bloom": "Chatting", "grace": 30,
+                             "most_exercises": 2})
+    module._SEEN[:] = [-1, None]
+    FEED.clear()
+    calls = []
+    monkeypatch.setattr(community, "twitch_call", lambda job, *args: calls.append((job.__name__, args)))
+    from sprigcast.output import twitch_auth
+
+    monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
+    module.calls = calls
+    yield module
+    module._SETTINGS.clear()
+    plugin_hooks.output_changed("stream", None)
+    FEED.clear()
+    plugin_store.remove(tmp_path / "plugins", "punishments")
+    assert "punishments" not in known_kinds()
+
+
+def buy(title, user="Fern", ref="x"):
+    return StreamEvent("redeem", "twitch", user=user, user_id="1", reward_id=title, ref=ref)
+
+
+def said(pu):
+    return [c[1][1] for c in pu.calls if c[0] == "send_chat"]
+
+
+def test_lines_are_read(pu):
+    assert pu.parse_effects("Blackout | blackout | Game | 10 | 500\nbad line\nX | nope | Game") == [
+        pu.Effect("Blackout", "blackout", "Game", 10, 500)]
+    assert pu.parse_exercises("Pushups | 10 | 1000\nSquats") == [pu.Exercise("Pushups", 10, 1000),
+                                                                pu.Exercise("Squats", 10, 1000)]
+
+
+def test_an_effect_runs_then_waits_its_turn(pu):
+    api = Api()
+    assert pu.heard(buy("Blackout")) == "effect"
+    assert pu.heard(buy("Blackout", ref="y")) == "effect"
+    pu.tick(api, pu._SETTINGS, 100.0)
+    assert api.ran[0] == ("hide.blackout", {"seconds": 10, "source": "Game"})
+    assert ("settle", ("Blackout", "x", True)) in pu.calls
+    assert said(pu) == ["Fern hit the stream with Blackout for 10s!"]
+    pu.tick(api, pu._SETTINGS, 105.0)
+    assert len([r for r in api.ran if r[0] == "hide.blackout"]) == 1  # still running
+    pu.tick(api, pu._SETTINGS, 111.0)
+    assert len([r for r in api.ran if r[0] == "hide.blackout"]) == 2
+
+
+def test_an_effect_that_cant_run_is_refunded(pu):
+    api = Api(missing={"Game"})
+    pu.heard(buy("Blackout"))
+    pu.tick(api, pu._SETTINGS, 100.0)
+    assert ("settle", ("Blackout", "x", False)) in pu.calls
+    assert said(pu) == ["Fern, Blackout couldn't run: there's no Game. Your points are back."]
+
+
+def test_an_exercise_counts_down_switches_and_comes_back_on_done(pu):
+    api = Api()
+    assert pu.heard(buy("10 Pushups"), now=100.0) == "owed"
+    assert pu.TRACK.now["phase"] == "grace"
+    assert pu.card_words(pu._SETTINGS, 100.0) == ("10 Pushups in 0:30", "from Fern")
+    pu.tick(api, pu._SETTINGS, 131.0)
+    assert ("bloom.show", {"bloom": "Chatting"}) in api.ran and pu.TRACK.now["phase"] == "doing"
+    assert pu.TRACK.card == ("10 Pushups!", "from Fern · a mod types !done")
+    assert pu.command("!done", boss=False, settings=pu._SETTINGS, api=api) == ""  # viewers can't
+    FEED.push(ChatMessage("twitch", "Mod", "!done", badges=("moderator",)))
+    pu.read_chat(api, pu._SETTINGS)  # the first look only notes where chat is
+    FEED.push(ChatMessage("twitch", "Mod", "!done", badges=("moderator",)))
+    pu.read_chat(api, pu._SETTINGS)
+    assert pu.TRACK.now is None and pu.TRACK.totals == {"Pushups": 10}
+    assert api.ran[-1] == ("bloom.show", {"bloom": "scene-1"})
+
+
+def test_the_stream_limit_refunds(pu):
+    pu.heard(buy("10 Pushups"), now=1.0)
+    pu.heard(buy("20 Squats", ref="b"), now=2.0)
+    assert pu.heard(buy("10 Pushups", ref="c"), now=3.0) == "none left"
+    assert ("settle", ("10 Pushups", "c", False)) in pu.calls
+    assert [o["name"] for o in pu.TRACK.owed] == ["Squats"]
+
+
+def test_mod_commands_and_stream_end(pu):
+    pu.heard(buy("10 Pushups"), now=1.0)
+    pu.heard(buy("20 Squats", ref="b"), now=2.0)
+    assert pu.command("!punish off", True, pu._SETTINGS) == "off"
+    assert [o["name"] for o in pu.TRACK.owed] == ["Pushups", "Squats"]
+    assert pu.command("!punish next", True, pu._SETTINGS) == "next" and pu.TRACK.now["name"] == "Pushups"
+    pu.live(True, pu._SETTINGS)
+    pu.live(False, pu._SETTINGS)  # the stream ends: back on the list
+    assert pu.TRACK.now is None and [o["name"] for o in pu.TRACK.owed] == ["Pushups", "Squats"]
+    pu.command("!punishments", False, pu._SETTINGS)
+    assert said(pu)[-1] == "Owed: 10 Pushups, 20 Squats. This month: none yet."
+    assert pu.command("!punish clear", True, pu._SETTINGS) == "clear" and pu.TRACK.owed == []
+
+
+def test_the_card_and_apps(pu):
+    source = create_source("punishments", "p", {})
+    assert not source.video_frame()[..., 3].any()
+    pu.heard(buy("10 Pushups"), now=1.0)
+    pu.TRACK.card = pu.card_words(pu._SETTINGS, 1.0)
+    assert source.video_frame()[..., 3].any()
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="punishments", settings={})]),
+                          run=Api().run)
+    with pytest.raises(ApiError):
+        pu._get(SimpleNamespace(col=SimpleNamespace(sources=[])), {})
+    assert pu._get(api, {})["now"]["name"] == "Pushups"
+    assert pu._done(api, {})["month"] == {"Pushups": 10}
+    with pytest.raises(ApiError):
+        pu._done(api, {})
