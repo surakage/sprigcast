@@ -1,0 +1,202 @@
+"""Live captions (store/live_captions.py): hearing, the words, captions files, the helper's talk, staying quiet."""
+
+import sys
+import textwrap
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from sprigcast import plugin_hooks, plugin_store
+from sprigcast.core.source import create_source
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+@pytest.fixture
+def cap(tmp_path):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    plugin = next(p for p in plugin_store.catalog() if p.id == "live_captions")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    yield sys.modules["sprigcast_plugin_live_captions"]
+    plugin_store.remove(tmp_path / "plugins", "live_captions")
+
+
+def tone(seconds: float, loud: float = 0.2, rate: int = 16_000) -> np.ndarray:
+    t = np.arange(int(seconds * rate)) / rate
+    return (np.sin(2 * np.pi * 220 * t) * loud).astype(np.float32)
+
+
+def test_it_is_offered_again_in_the_store():
+    assert "live_captions" not in plugin_store.RETIRED
+    assert any(p.id == "live_captions" for p in plugin_store.catalog())
+
+
+def test_a_line_is_handed_on_when_you_pause(cap):
+    seg = cap.Segmenter(partial_every=0)
+    events = seg.feed(np.zeros(8000, np.float32)) + seg.feed(tone(1.2)) + seg.feed(np.zeros(16_000, np.float32))
+    finals = [a for kind, a in events if kind == "final"]
+    assert len(finals) == 1 and 1.0 < len(finals[0]) / 16_000 < 2.0
+
+
+def test_a_click_is_not_a_line(cap):
+    seg = cap.Segmenter(partial_every=0)
+    events = seg.feed(tone(0.1)) + seg.feed(np.zeros(16_000, np.float32))
+    assert events == []
+
+
+def test_muted_mid_sentence_writes_what_was_said(cap):
+    seg = cap.Segmenter(partial_every=0)
+    assert seg.feed(tone(1.0)) == []
+    assert seg.talking
+    finals = seg.flush()
+    assert [k for k, _ in finals] == ["final"] and not seg.talking
+
+
+def test_the_mix_becomes_speech_rate(cap):
+    block = np.ones((1024 * 3, 2), np.float32) * 0.5
+    out = cap.to_speech_rate(block)
+    assert out.shape == (1024,) and np.allclose(out, 0.5)
+
+
+def test_a_muted_sound_is_not_kept(cap):
+    ear = cap.Ear()
+    ear.on_block(np.zeros((1024, 2), np.float32))
+    assert ear.muted and ear.take() is None
+    ear.on_block(np.full((1024, 2), 0.1, np.float32))
+    assert not ear.muted and ear.take().shape == (1024, 2)
+
+
+def test_the_board_keeps_the_newest_and_drops_made_up_words(cap):
+    board = cap.Board()
+    board.say("Hello there", True, 1.0)
+    board.say("Thanks for watching!", True, 2.0)  # what Whisper says to silence
+    board.say("how are", False, 3.0)
+    assert board.text(3.5, 4.0) == "Hello there how are"
+    board.say("how are you", True, 4.0)
+    assert board.text(9.0, 4.0) == ""  # quiet for a while: the card clears
+
+
+def test_wrap_keeps_the_last_lines(cap):
+    lines = cap.wrap("one two three four five six", lambda s: len(s) <= 9, 2)
+    assert lines == ["four five", "six"]
+
+
+def test_captions_file_beside_the_recording(cap, tmp_path):
+    video = tmp_path / "SprigCast 2026-12-05 10-00-00 horizontal.mkv"
+    writer = cap.SrtWriter([video])
+    writer.add(1.25, 3.5, "Hello chat")
+    writer.add(3.0, 3.2, "welcome in")  # overlaps the last: starts after it, and lasts long enough to read
+    text = video.with_suffix(".srt").read_text(encoding="utf-8")
+    assert text.startswith("1\n00:00:01,250 --> 00:00:03,500\nHello chat\n\n2\n00:00:03,500 --> 00:00:04,300\n")
+    assert cap.srt_time(3723.5) == "01:02:03,500"
+
+
+def test_only_each_pictures_first_file_gets_one(cap, tmp_path):
+    session = SimpleNamespace(paths=[tmp_path / "a horizontal.mkv", tmp_path / "a horizontal part 2.mkv",
+                                     tmp_path / "a vertical.mkv"])
+    assert [p.name for p in cap.first_files(session)] == ["a horizontal.mkv", "a vertical.mkv"]
+
+
+def test_recordings_are_handed_to_plugins():
+    session = SimpleNamespace(paths=[], elapsed=3.0)
+    plugin_hooks.output_changed("record", time.monotonic(), session)
+    assert plugin_hooks.output_session("record") is session
+    plugin_hooks.output_changed("record", None)
+    assert plugin_hooks.output_session("record") is None
+
+
+FAKE = textwrap.dedent('''
+    import json, struct, sys
+    out = sys.stdout.buffer
+    out.write(json.dumps({"ready": True, "load_ms": 5, "system": "fake"}).encode() + b"\\n"); out.flush()
+    inp = sys.stdin.buffer
+    while True:
+        head = inp.read(8)
+        if len(head) < 8 or head[:4] != b"SCAU":
+            break
+        n = struct.unpack("<I", head[4:])[0]
+        if n == 0:
+            break
+        inp.read(n * 4)
+        out.write(json.dumps({"text": " heard %d" % n, "ms": 12, "no_speech": 0.01}).encode() + b"\\n"); out.flush()
+''')
+
+
+def fake_helper(tmp_path: Path) -> Path:
+    script = tmp_path / "fake_helper.py"
+    script.write_text(FAKE)
+    if sys.platform == "win32":
+        exe = tmp_path / "fake.cmd"
+        exe.write_text(f'@"{sys.executable}" -I "{script}" %*\n')
+    else:
+        exe = tmp_path / "fake"
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{script}" "$@"\n')
+        exe.chmod(0o755)
+    return exe
+
+
+def test_the_helper_talk(cap, tmp_path):
+    helper = cap.Helper(fake_helper(tmp_path), tmp_path / "model.bin", "en")
+    try:
+        assert helper.alive() and helper.system == "fake"
+        text, ms, no_speech = helper.transcribe(np.zeros(16_000, np.float32))
+        assert text == " heard 16000" and ms == 12 and no_speech == pytest.approx(0.01)
+    finally:
+        helper.close()
+    assert not helper.alive()
+
+
+def test_it_listens_only_on_air_and_hears_speech_into_words(cap, tmp_path, monkeypatch):
+    from sprigcast.audio import listen
+
+    monkeypatch.setenv(cap.ENV_EXE, str(fake_helper(tmp_path)))
+    model = tmp_path / "model.bin"
+    model.write_bytes(b"x")
+    monkeypatch.setenv(cap.ENV_MODEL, str(model))
+    monkeypatch.setattr(listen, "SOUNDS", [("mic-1", "Mic")])
+    source = create_source("live_captions", "cc", {})
+    assert not listen.LISTENERS.get("mic-1")
+    source.start()
+    try:
+        assert source.ear.on_block in listen.LISTENERS.get("mic-1", ())  # "My mic": the first mic mixed
+        speech = np.repeat(tone(1.2, rate=48_000)[:, None], 2, axis=1)
+        for i in range(0, len(speech), 1024):
+            source.ear.on_block(speech[i:i + 1024])
+        for _ in range(40):
+            source.ear.on_block(np.full((1024, 2), 1e-5, np.float32))  # a quiet room
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not source.board.done:
+            time.sleep(0.05)
+        assert source.board.done and source.board.done[0].startswith("heard")
+    finally:
+        source.sleep()
+    assert not listen.LISTENERS.get("mic-1")  # off air: not listening
+    source.stop()
+
+
+def test_without_the_helper_it_says_so(cap, monkeypatch, tmp_path):
+    monkeypatch.setenv(cap.ENV_EXE, str(tmp_path / "missing"))
+    assert cap.helper_path() is None
+
+
+def test_the_card_draws_the_words(cap):
+    image = cap.paint("Hello chat, welcome in", dict(cap.LiveCaptionsSource.defaults), 0.5)
+    assert image.width() == cap.W // 2
+    assert image.pixelColor(image.width() // 2, image.height() - 10).alpha() > 0
+    empty = cap.paint("", dict(cap.LiveCaptionsSource.defaults), 0.5)
+    assert empty.pixelColor(empty.width() // 2, empty.height() - 10).alpha() == 0
+
+
+def test_a_model_stuck_repeating_itself_is_said_once(cap):
+    looped = ("And so my fellow Americans ask not what your country can do for you, ask what you can do for your "
+              "country. And so my fellow Americans ask not what your country can do for you, ask what you can do for "
+              "your country. Ask what you can do for your country. Ask what you can do for your country. Ask what you")
+    assert cap.clean(looped) == ("And so my fellow Americans ask not what your country can do for you, ask what you "
+                                 "can do for your country.")
+    assert cap.clean("go go go team") == "go team"
+    assert cap.clean("Hello chat, how are you") == "Hello chat, how are you"

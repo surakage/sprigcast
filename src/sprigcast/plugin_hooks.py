@@ -424,15 +424,25 @@ def filter_off(api, source, kind: str) -> bool:
 # Live and recording: when they started ------------------------------------------------------------
 
 _OUTPUT_SINCE: dict[str, float] = {}  # "stream" / "record" -> time.monotonic() when it started
+_OUTPUT_SESSION: dict[str, Any] = {}  # "stream" / "record" -> the session running now (its paths, elapsed...)
 
 
-def output_changed(what: str, started_at: float | None) -> None:
+def output_changed(what: str, started_at: float | None, session: Any = None) -> None:
     """The main window: going live / recording ("stream" / "record") started at started_at (time.monotonic()),
-    or stopped (None)."""
+    or stopped (None). session: the recording running (Live captions times its captions file to it)."""
     if started_at is None:
         _OUTPUT_SINCE.pop(what, None)
+        _OUTPUT_SESSION.pop(what, None)
     else:
         _OUTPUT_SINCE[what] = float(started_at)
+        if session is not None:
+            _OUTPUT_SESSION[what] = session
+
+
+def output_session(what: str) -> Any:
+    """The recording ("record") running now, or None: .paths (its files) and .elapsed (seconds of it written,
+    paused time left out). A plain read, safe from any thread."""
+    return _OUTPUT_SESSION.get(what)
 
 
 def output_since(what: str) -> float | None:

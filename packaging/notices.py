@@ -50,6 +50,11 @@ EXTRA = [
      "VST3-SDK-LICENSE.txt, next to the helper in SprigCast's engine folder. Source: "
      "https://github.com/steinbergmedia/vst3sdk . VST is a registered trademark of Steinberg Media Technologies "
      "GmbH."),
+    ("whisper.cpp and ggml (inside SprigCastCaptions)", "MIT",
+     "Live captions' helper, which turns speech into words on your own PC, is built with whisper.cpp and ggml "
+     "(Copyright (c) 2023-2026 The ggml authors). Its license is WHISPER-CPP-LICENSE.txt, in the captions folder of "
+     "SprigCast's engine folder. Source: https://github.com/ggml-org/whisper.cpp . The speech model it downloads, "
+     "Whisper tiny (OpenAI, MIT), comes from https://huggingface.co/ggerganov/whisper.cpp ."),
     ("Qt WebEngine with H.264/AAC", "LGPL 3.0",
      "An unmodified Qt WebEngine source release built with proprietary_codecs on, so web pages can play MP4 "
      "clips (packaging/webengine_codecs.py says how). H.264 and AAC may be covered by patents in some "
