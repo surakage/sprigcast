@@ -50,22 +50,38 @@ from sprigcast.core.lang import tr, tt
 # they're kept in the garden (AudioSettings.sound_types). These lists change in place, so every importer sees it.
 TYPE_COLORS = theme.type_colors()  # by key; the color-blind preset has its own set (see theme.TYPE_COLOR_SETS)
 GROUPS: list[str] = ["Browser", "Game", "Music", "Other", "SFX", "TTS", "Voice"]  # always A to Z
-GROUP_COLOURS: dict[str, str] = {name: TYPE_COLORS[key] for name, key in
-                                 zip(GROUPS, ("teal", "blue", "violet", "gray", "yellow", "orange", "green"),
-                                     strict=True)}
+_GROUP_KEYS: dict[str, str] = dict(zip(GROUPS, ("teal", "blue", "violet", "gray", "yellow", "orange", "green"),
+                                     strict=True))  # each type's color by key, so a new theme can draw it again
+GROUP_COLOURS: dict[str, str] = {name: TYPE_COLORS[key] for name, key in _GROUP_KEYS.items()}
+
+
+def restyle_refresh() -> None:
+    """A new theme on Apply (restyle.py): each type's color worked out again for it. Its colors can't be mapped
+    one for one (Dark's blue type is also its info blue; Light gives the two different blues)."""
+    TYPE_COLORS.clear()
+    TYPE_COLORS.update(theme.type_colors())
+    GROUP_COLOURS.update({name: TYPE_COLORS.get(key, TYPE_COLORS["gray"]) for name, key in _GROUP_KEYS.items()
+                          if name in GROUP_COLOURS})
+
+
+def group_dot_colour(group: str) -> str:
+    return theme.ink_on(GROUP_COLOURS.get(group, TYPE_COLORS["gray"]), theme.CARD, theme.INK_DOT)
 
 
 def use_types(types: list[dict] | None) -> bool:
     """Take the garden's sound types ({"name", "color"} each, in order). True when they changed."""
-    names, colours = [], {}
+    names, colours, keys = [], {}, {}
     for t in types or ():
         name = str(t.get("name", "")).strip()
         if name and name not in colours:
             names.append(name)
-            colours[name] = TYPE_COLORS.get(str(t.get("color", "")), TYPE_COLORS["gray"])
+            key = str(t.get("color", ""))
+            keys[name] = key if key in TYPE_COLORS else "gray"
+            colours[name] = TYPE_COLORS[keys[name]]
     if not names:
         return False  # a garden with none keeps what's shown
     names.sort(key=str.casefold)  # listed A to Z everywhere
+    _GROUP_KEYS.update(keys)
     if names == GROUPS and colours == GROUP_COLOURS:
         return False
     GROUPS[:] = names
@@ -614,6 +630,7 @@ class SoundCard(QWidget):
         dot = QLabel()
         dot.setStyleSheet("background: transparent;")
         dot.colour = colour
+        dot.recolour = lambda g=group: group_dot_colour(g)  # (a new theme on Apply, restyle.py)
         _set_dot(dot, False)
         name = QLabel(tr(group))
         font = name.font()
@@ -696,6 +713,7 @@ class SoundCard(QWidget):
             row.note.setText(tr(note))
         meter = row.meter
         meter.db, meter.colour = sound.volume_db, colour
+        meter.recolour = lambda g=type_of(sound.group): group_dot_colour(g)  # (a new theme on Apply)
         meter.set_db(-60.0)  # the last sound's level isn't this one's
         meter.update()
         self.rows[sound.id], self.names[sound.id], self.notes[sound.id] = row, row.name, row.note
@@ -1208,6 +1226,9 @@ def _set_dot(label: QLabel, opened: bool) -> None:
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QPainter, QPixmap, QPolygonF
 
+    label.dot_opened = opened
+    if not hasattr(label, "restyle_redraw"):  # (a new theme on Apply: drawn again in its mapped colour, restyle.py)
+        label.restyle_redraw = lambda: _set_dot(label, label.dot_opened)
     ratio = label.devicePixelRatioF() or 1.0
     size = 12
     pic = QPixmap(round(size * ratio), round(size * ratio))

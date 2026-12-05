@@ -384,6 +384,37 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     out["SELECT_TEXT"] = out["TEXT_BRIGHT"]
     # the tint behind a chat line that mentions you: the same gray in Dark, a paler one in Light
     out["SELECT_SOFT"] = out["SELECT_BG"] if mode_of(theme_name) != "light" else _gray_off(out["PANEL"], 0.11, 0.05)
+    return _distinct(out)
+
+
+# Colors that are the same in every theme (white icons on job colors, the off-white pearl buttons and their ink and
+# rims): no theme color may equal one, so a new theme painted in place (restyle.py) leaves them alone.
+FIXED_COLORS = frozenset({"#ffffff", "#000000", "#f4f3ee", "#26302b", "#fbfaf6", "#dedcd3", "#6f6c63", "#8f8c82",
+                          "#d6d4cb"})
+
+
+def _own(color: str, step: int) -> str:
+    """`color` a hair off (its blue `step` levels away, never seen): a name that borrows another's color keeps a
+    value of its own, so a new theme painted in place (restyle.py) can tell the two apart."""
+    r, g, b = int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
+    b = b + step if b + step <= 255 else b - step - 1  # (from 255: 254 is the first step, never 255 itself)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _distinct(colors: dict[str, str]) -> dict[str, str]:
+    """Every name its own value (the first keeps it, a later twin goes a hair off): see _own. Pure white and black
+    are left to the fixed colors (white icons on job colors), so no theme color is either."""
+    seen: set[str] = set(FIXED_COLORS)
+    out = {}
+    for name, value in colors.items():
+        c = value.lower()
+        if len(c) == 7 and c.startswith("#"):
+            step = 1
+            while c in seen:
+                c = _own(value.lower(), step)
+                step += 1
+            seen.add(c)
+        out[name] = c if len(c) == 7 and c.startswith("#") else value
     return out
 
 
@@ -598,8 +629,8 @@ def rim(color: str) -> str:
 # (user 2026-12-04, V1 build 3: "the dark button in light looks misplaced along with the dark that blends") Dark: a
 # step lighter than the cards it sits on, so it stands off them; Light: a raised light disc like Light's other
 # buttons, the icon in deep ink.
-DISC = tint("#3a4a42", THEME_LOOKS[theme_in_use]) if mode_in_use != "light" else RAISED
-DISC_ICON = "#eef5f0" if mode_in_use != "light" else TEXT_BRIGHT
+DISC = tint("#3a4a42", THEME_LOOKS[theme_in_use]) if mode_in_use != "light" else _own(RAISED, 2)
+DISC_ICON = "#eef5f0" if mode_in_use != "light" else _own(TEXT_BRIGHT, 3)
 
 
 def mix(a: str, b: str, share: float) -> str:
@@ -614,7 +645,7 @@ def mix(a: str, b: str, share: float) -> str:
 HEADER_HUES = {"search": "#5560e8", "menu": "#8a55d6", "settings": "#e8702e"}
 # "Where you are" (the picked side of Live | Build): silver in Dark, charcoal in Light, never a job colour.
 PICK_FILL = "#e3ebe6" if mode_in_use != "light" else "#3c4a44"
-PICK_TEXT = "#14201a" if mode_in_use != "light" else "#ffffff"
+PICK_TEXT = "#14201a" if mode_in_use != "light" else "#fffffb"  # (a hair off white: see _own)
 
 
 def pick_fill() -> str:
@@ -794,7 +825,7 @@ PRIMARY_STYLE = (  # the one big "do it" button on a panel, such as Go
 )
 # The unpicked words of a pick-one switch (Live | Build, Both | Horizontal | Vertical, a card's tabs): soft in Dark;
 # in Light the label ink, or they melt into the pale strip (user 2026-12-02: "these text should be darker").
-SEG_TEXT = LABEL if mode_in_use == "light" else MUTED
+SEG_TEXT = _own(LABEL if mode_in_use == "light" else MUTED, 5)
 GO_FILL, GO_FILL_HOVER, GO_RIM = raised(ACCENT, 0.12, -0.06), raised(ACCENT_HOVER, 0.10, -0.05), shade(ACCENT, -0.25)
 LIVE_FILL, LIVE_FILL_HOVER = raised(LIVE, 0.10, -0.06), raised(LIVE_HOVER, 0.08, -0.05)
 # (Every "go" and on-air button is raised like the rest: these replace the flat ones defined above the helpers.)
@@ -814,9 +845,9 @@ MUTED_STYLE = f"color: {MUTED}"
 _LIGHT_BUTTON = mode_in_use == "light"
 # (user 2026-12-02: "make buttons and others a shade darker so that they do not blend in": a soft grey-green, not
 # white, inside a firm edge.)
-_FILL = tint("#dbe4df", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON
-_FILL_HOVER = tint("#e6ede9", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON_HOVER
-_FILL_PRESSED = tint("#cbd6d0", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else BUTTON_PRESSED
+_FILL = tint("#dbe4df", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON, 6)
+_FILL_HOVER = tint("#e6ede9", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON_HOVER, 7)
+_FILL_PRESSED = tint("#cbd6d0", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON_PRESSED, 8)
 _RIM = tint("#6f867a", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else rim(BUTTON)
 BUTTON_FILL, BUTTON_RIM = _FILL, _RIM  # for pills that draw themselves (the header's status pill)
 
@@ -964,7 +995,7 @@ def paint_button(p: QPainter, rect: QRectF, radius: float, hover: bool = False) 
 
 
 # Live screen (see live_stage.py) and pop-ups: round pill buttons in the shared button look.
-TRACK = _themed("TRACK", "#3a4841")  # the empty part of thin level bars: 1.7:1 on a card, so an idle bar still shows
+TRACK = _themed("TRACK", "#3a4842")  # the empty part of thin level bars: 1.7:1 on a card, so an idle bar still shows
 STAGE_EMPTY = _themed("STAGE_EMPTY", "#1d3428")  # a bloom tile before it has a picture
 LIVE_TEXT = ink_on("#ff8fb4", PANEL)  # pink text for the on-air clock (a deeper pink in light themes: light reads)
 PILL_STYLE = button_style(19, "10px 14px")
@@ -2054,3 +2085,9 @@ def spare_holder():
     _spare_holder.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     _spare_holder.hide()
     return _spare_holder
+
+
+# (restyle.py, user 2026-12-04) what each helper is asked for is kept, so a new theme can be painted in place
+from sprigcast.app import style_calls as _style_calls  # noqa: E402
+
+_style_calls.wrap_module(sys.modules[__name__])

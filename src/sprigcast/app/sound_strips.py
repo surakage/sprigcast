@@ -345,9 +345,7 @@ class Strip(QFrame):
             self.mute.blockSignals(False)
         self.mute.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, ICON_PX) if sound.muted
                           else icons.icon("volume-on", theme.MUTE_ON_INK, ICON_PX))
-        # Muted: the button and the words in amber (V1 mockup 10)
-        self.mute.setStyleSheet(theme.round_button_style(BUTTON_PX) + (
-            f"QPushButton {{ border: 1.5px solid {theme.WARN}; }}" if sound.muted else ""))
+        # Muted: the words in amber (V1 mockup 10); the button is the pearl, its speaker red (user 2026-12-04)
         self.db.setStyleSheet(f"color: {theme.WARN if sound.muted else theme.LABEL}; font-size: 11px;"
                               f" font-weight: {700 if sound.muted else 600}; background: transparent;")
         has = bool(getattr(sound, "filters", None))

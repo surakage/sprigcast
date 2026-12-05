@@ -13,6 +13,7 @@ BRITISH = re.compile(r"(?i)\b(centre[sd]?|centring|colour(s|ed|ful|ing)?|behavio
 KEEP = {
     "output/nvenc_d3d11.py:417",  # a log line
     "core/style.py:62",  # custom looks also accept "colour" when people type it
+    "app/restyle.py:207",  # the `colour` attribute sound dots and meters keep (an attribute name, never shown)
 }
 
 
