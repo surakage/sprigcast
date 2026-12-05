@@ -145,6 +145,7 @@ class Sound:
     tracks: tuple[str, ...] = ("stream", "recording", "clips")  # the named tracks it goes to
     apps: str | None = None  # where it comes from: its apps, device or file; None when there's nothing to change
     desktop: bool = False  # a page whose sound plays on desktop audio: SprigCast can't mix or measure it
+    device: str | None = None  # a mic's or desktop sound's device ("default" or its name); None for other sounds
 
 
 def note_text(sound: Sound) -> str:
@@ -288,6 +289,9 @@ class SoundCard(QWidget):
         self.on_settings: Callable[[], None] | None = None  # opens Settings → Audio → Sounds
         self.on_rename: Callable[[str], None] | None = None  # renames a sound (the pop-up's pencil)
         self.on_apps: Callable[[str], None] | None = None  # changes where a sound comes from (Source → Change)
+        # a mic's or desktop sound's Source drop-down: its devices (names, labels), and the one picked
+        self.devices: Callable[[str], tuple[list[str], list[str]] | None] | None = None
+        self.on_device: Callable[[str, str], None] | None = None
         self.sounds: dict[str, Sound] = {}
         self.editing = False
         self.heard: dict[str, float] = {}
@@ -872,7 +876,8 @@ class SoundCard(QWidget):
             return
         self.tuning = sound_id
         self.pop = SoundPop(self.sounds[sound_id], self._tune_changed, lambda sid: self.on_filters(sid),
-                            self.on_rename, self.window(), self.on_apps)
+                            self.on_rename, self.window(), self.on_apps,
+                            devices=self.devices, on_device=self.on_device)
         try:
             modal(self.pop)
         finally:

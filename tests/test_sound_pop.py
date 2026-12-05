@@ -64,3 +64,39 @@ def test_monitor_changes_and_desktop_sound_says_why_it_cant(app):
         assert pop.no_monitor.isVisible() and not pop.tune.hear[True].isEnabled()
     finally:
         pop.deleteLater()
+
+
+def test_a_mics_source_is_a_drop_down_of_every_device(app):
+    """(user 2026-12-05) "a drop down would be better… save space and time": every device listed, picking one
+    switches the sound at once; no Change button, no picker window."""
+    names = ["default", "USB Microphone", "Wave Link Stream", "Headset"]
+    labels = ["Default (USB Microphone)", "USB Microphone", "Wave Link Stream", "Headset"]
+    picked = []
+    sound = Sound(id="mic", name="Mic", group="Voice", apps="USB Microphone", device="USB Microphone")
+    pop = sound_pop.SoundPop(sound, lambda *a: None, lambda sid: None, None, None, lambda sid: None,
+                             devices=lambda sid: (names, labels), on_device=lambda sid, d: picked.append((sid, d)))
+    pop.show()
+    QApplication.processEvents()
+    try:
+        box = pop.device
+        assert box.isVisible() and not pop.change.isVisible() and not pop.tune.apps.isVisible()
+        assert [box.itemText(i) for i in range(box.count())] == labels  # all of them, none left out
+        assert box.currentText() == "USB Microphone"
+        box.activated.emit(2)
+        assert picked == [("mic", "Wave Link Stream")]
+        pop.show_sound(Sound(id="mic", name="Mic", group="Voice", apps="x", device="Unplugged Mic"))
+        assert box.currentText() == "Unplugged Mic"  # not plugged in: still shown, and picked
+    finally:
+        pop.close()
+
+
+def test_an_app_sound_keeps_change(app):
+    sound = Sound(id="app", name="Game", group="Game", apps="Game.exe")
+    pop = sound_pop.SoundPop(sound, lambda *a: None, lambda sid: None, None, None, lambda sid: None,
+                             devices=lambda sid: None, on_device=lambda *a: None)
+    pop.show()
+    QApplication.processEvents()
+    try:
+        assert not pop.device.isVisible() and pop.change.isVisible() and pop.tune.apps.isVisible()
+    finally:
+        pop.close()
