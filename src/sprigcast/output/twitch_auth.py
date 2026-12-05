@@ -460,17 +460,53 @@ def own_reward(title: str, cost: int, prompt: str) -> str:
     """The id of your channel point reward called title that SprigCast made (it makes it now if there's none).
     It asks the viewer for text and allows one redemption per viewer per stream. Twitch lets an app settle
     (fulfil or refund) only redemptions of rewards that app made."""
+    return make_reward(title, cost, prompt, ask_text=True, per_viewer_per_stream=1)
+
+
+def make_reward(title: str, cost: int, prompt: str = "", ask_text: bool = False, per_viewer_per_stream: int = 0,
+                also: tuple[str, ...] = ()) -> str:
+    """The id of a reward SprigCast made, found by its title (or one of the `also` titles it may have now, such as
+    "Pal holds the Fan Crown"), or made now. Only rewards SprigCast made are looked at: their redemptions are the
+    ones it may fulfil or refund."""
     def mine(uid: str) -> str:
         return f"/channel_points/custom_rewards?broadcaster_id={uid}"
 
+    names = {t.strip().lower() for t in (title, *also) if t}
     rows = helix_get(lambda uid: mine(uid) + "&only_manageable_rewards=true", scope=REWARDS_SCOPE).get("data") or []
     for row in rows:
-        if str(row.get("title", "")).strip().lower() == title.strip().lower():
+        if str(row.get("title", "")).strip().lower() in names:
             return str(row.get("id") or "")
-    reply = helix_send("POST", mine, {"title": title[:45], "cost": max(1, int(cost)), "prompt": prompt[:200],
-                                      "is_user_input_required": True, "is_max_per_user_per_stream_enabled": True,
-                                      "max_per_user_per_stream": 1}, scope=REWARDS_SCOPE)
+    body: dict = {"title": title[:45], "cost": max(1, int(cost))}
+    if prompt:
+        body["prompt"] = prompt[:200]
+    if ask_text:
+        body["is_user_input_required"] = True
+    if per_viewer_per_stream:
+        body.update(is_max_per_user_per_stream_enabled=True, max_per_user_per_stream=int(per_viewer_per_stream))
+    reply = helix_send("POST", mine, body, scope=REWARDS_SCOPE)
     return str((reply.get("data") or [{}])[0].get("id") or "")
+
+
+def change_reward(reward_id: str, title: str | None = None, cost: int | None = None,
+                  paused: bool | None = None) -> None:
+    """Rename, reprice or pause (open) a reward SprigCast made."""
+    body: dict = {}
+    if title is not None:
+        body["title"] = title[:45]
+    if cost is not None:
+        body["cost"] = max(1, int(cost))
+    if paused is not None:
+        body["is_paused"] = bool(paused)
+    if body:
+        helix_send("PATCH", lambda uid: f"/channel_points/custom_rewards?broadcaster_id={uid}"
+                   f"&id={urllib.parse.quote(reward_id)}", body, scope=REWARDS_SCOPE)
+
+
+def settle(reward_id: str, redemption_id: str, keep: bool) -> None:
+    """Fulfil (keep the points) or refund one redemption of a reward SprigCast made."""
+    helix_send("PATCH", lambda uid: f"/channel_points/custom_rewards/redemptions?broadcaster_id={uid}"
+               f"&reward_id={urllib.parse.quote(reward_id)}&id={urllib.parse.quote(redemption_id)}",
+               {"status": "FULFILLED" if keep else "CANCELED"}, scope=REWARDS_SCOPE)
 
 
 def pause_reward(reward_id: str, paused: bool, cost: int | None = None) -> None:
