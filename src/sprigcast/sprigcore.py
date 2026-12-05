@@ -1676,6 +1676,8 @@ def _media_lib():
         return lib
     path = str(parts_path())
     if not Path(path).is_file():
+        if native_parts():
+            log.info("engine parts: %s isn't there; Python plays files, mixes sound and writes", path)
         return None
     try:
         lib = ctypes.CDLL(path)
@@ -1687,7 +1689,13 @@ def _media_lib():
     except (OSError, AttributeError) as e:
         log.warning("native media: couldn't load %s (%s)", path, e)
         return None
-    return lib if lib.sc_interface_version() == INTERFACE_VERSION else None
+    if lib.sc_interface_version() != INTERFACE_VERSION:
+        log.warning("native media: %s is interface %d, not %d; Python plays files, mixes sound and writes", path,
+                    lib.sc_interface_version(), INTERFACE_VERSION)
+        return None
+    log.info("engine parts: %s loaded (files, sound mixing and writers on the engine's threads; Python draws)",
+             Path(path).name)
+    return lib
 
 
 def ffmpeg_libraries() -> list[str] | None:
