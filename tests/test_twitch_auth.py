@@ -125,3 +125,61 @@ def test_refresh_keeps_the_old_refresh_token_when_the_answer_leaves_it_out(twitc
     tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
     monkeypatch.setattr(t, "_post", lambda url, fields: {"access_token": "new", "expires_in": 100})
     assert t._refresh(tokens, "cid")["refresh_token"] == "ref1"
+
+
+def _raid_twitch(monkeypatch, pages, scopes=(t.FOLLOWS_SCOPE, t.RAIDS_SCOPE)):
+    """find_raid against a fake Helix: pages maps a path's start to its rows (or a list of pages)."""
+    tokens = {"access_token": "tok", "user_id": "1", "expires_at": time.time() + 3600, "scope": list(scopes)}
+    monkeypatch.setattr(t, "_load", lambda: tokens)
+    asked = []
+
+    def get(path, token, cid):
+        asked.append(path)
+        for start, rows in pages.items():
+            if path.startswith(start):
+                if rows and isinstance(rows[0], list):
+                    n = int(path.rsplit("after=", 1)[1]) if "after=" in path else 0
+                    more = {"cursor": str(n + 1)} if n + 1 < len(rows) else {}
+                    return {"data": rows[n], "pagination": more}
+                return {"data": rows}
+        return {"data": []}
+
+    monkeypatch.setattr(t, "_get", get)
+    return asked
+
+
+def _row(uid, viewers, login=None, game="Slime Rancher"):
+    login = login or f"chan{uid}"
+    return {"user_id": uid, "user_login": login, "user_name": login.title(), "viewer_count": viewers,
+            "game_name": game, "game_id": "77"}
+
+
+def test_raid_box_first_and_the_fewest_viewers_there(monkeypatch):
+    asked = _raid_twitch(monkeypatch, {"/streams?first=100&user_login=": [_row("5", 40, "pal"), _row("6", 9, "bud")],
+                                       "/streams/followed": [_row("7", 2)]})
+    found = t.find_raid(["Pal", "@bud"])
+    assert found["login"] == "bud" and found["list"] == "raid box" and found["viewers"] == 9
+    assert not any(p.startswith("/streams/followed") for p in asked)  # stops at the first list with anyone
+
+
+def test_empty_raid_box_falls_to_follows_then_category(monkeypatch):
+    _raid_twitch(monkeypatch, {"/streams/followed": [_row("7", 0), _row("8", 12), _row("1", 1)]})
+    found = t.find_raid([])
+    assert found["id"] == "8" and found["list"] == "followed"  # 0 viewers and your own channel are skipped
+
+    asked = _raid_twitch(monkeypatch, {"/streams/followed": [],
+                                       "/streams?user_id=1": [_row("1", 30)],
+                                       "/streams?first=100&game_id=77": [[_row("20", 500), _row("21", 80)],
+                                                                         [_row("22", 4), _row("23", 3)]]})
+    found = t.find_raid(["offlinefriend"])
+    assert found["id"] == "23" and found["list"] == "category" and found["game"] == "Slime Rancher"
+    assert sum(p.startswith("/streams?first=100&game_id=77") for p in asked) == 2  # looked past the busiest page
+
+
+def test_follows_need_their_permission_and_lists_can_be_turned_off(monkeypatch):
+    _raid_twitch(monkeypatch, {"/streams/followed": [_row("7", 3)], "/streams?user_id=1": [_row("1", 30)],
+                               "/streams?first=100&game_id=77": [_row("30", 6)]}, scopes=(t.RAIDS_SCOPE,))
+    missing = []
+    found = t.find_raid([], missing=missing)
+    assert found["id"] == "30" and missing == [t.FOLLOWS_SCOPE]
+    assert t.find_raid([], followed=False, category=False) is None

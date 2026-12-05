@@ -164,7 +164,7 @@ EVENTS: dict[str, dict[str, Any]] = {
                    "about": "A Twitch ad started, on a break or at the end.", "fields": ["seconds", "on"]},
     "stream.ending": {"group": "plugin", "plugin": "Break & End Guard",
                       "about": "The ending moved on a step: ad, wait, raid or offline.",
-                      "fields": ["step", "seconds", "to"]},
+                      "fields": ["step", "seconds", "to", "login", "from"]},
     "move.changed": {"group": "plugin", "plugin": "Move", "about": "Something's Move played: it's away (moved) or home.",
                      "fields": ["source", "in", "at", "sprig"]},
     "countdown.changed": {"group": "plugin", "plugin": "Countdown", "about": "A countdown changed.",

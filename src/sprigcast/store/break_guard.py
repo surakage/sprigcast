@@ -16,12 +16,15 @@ stream):
     the Random clip player there and your clips play). Then, with Go offline on:
         an ad at the end    a Twitch ad of Ad length; while it runs your Ending bloom stays on
                             (Twitch won't run one: not Affiliate yet, or ads cooling down: No-ad wait, 90 s, instead)
-        a raid              the first live channel in Raid (Twitch names, commas between) is raided, and SprigCast
-                            waits 90 s for Twitch's raid countdown; none live, or Raid empty: no raid
+        a raid              SprigCast looks for someone live: your Raid box (Twitch names, commas between) first,
+                            then channels you follow (Raid followed), then your own category (Raid category).
+                            The first list with anyone live wins, and from it the channel with the fewest viewers
+                            (a random one if tied). The card says "Next stop: Name" while SprigCast waits 90 s
+                            for Twitch's raid countdown. Nobody live anywhere: no raid
         offline             every place ends at the same moment
     The note at the limit has Stop: SprigCast stays live and nothing more happens.
     A break that would run into the end warning is skipped. Going off air ends everything (a break too).
-    Ads and raids need Twitch's channel:edit:commercial and channel:manage:raids permissions: if you connected
+    Ads and raids need Twitch's channel:edit:commercial, channel:manage:raids and user:read:follows permissions: if you connected
     Twitch before SprigCast asked for them, connect Twitch once more in Settings → Stream.
 
 Break bloom and Ending bloom: a bloom's name; empty finds one with "break" or "brb" (or "end") in its name.
@@ -35,7 +38,8 @@ From a hotkey (Tools → Hotkeys → Plugins), a right-click on it, the Stream D
     {"do": "break.get"}                       {"onBreak", "breakLeft", "nextBreakIn", "endIn"} (seconds or null)
     {"do": "end.stop"}                        stop the ending: stay live
 Apps hear "break.started", "break.ended", "stream.limit", "ad.started" ({"seconds", "on": "break" or "end"})
-and "stream.ending" ({"step": "ad", "wait", "raid" or "offline", "seconds"}). StreamBridge follows these (TikTok
+and "stream.ending" ({"step": "ad", "wait", "raid" or "offline", "seconds"}; a raid adds "to", "login" and
+"from": "raid box", "followed" or "category"). StreamBridge follows these (TikTok
 pauses on a break and ends at the Ending bloom) instead of keeping a clock of its own.
 
 The notes are only in SprigCast, never on stream. The card is SprigCast's clock card with a cup.
@@ -151,6 +155,8 @@ class Guard:
         self.ended = False
         self.finish_step: str | None = None
         self.finish_at: float | None = None
+        self.raiding = ""  # who the raid goes to, for the card ("Next stop: …")
+        self.raiding_game = ""
 
     def tick(self, s: dict[str, Any], live_since: float | None, now: float) -> list[tuple]:
         out: list[tuple] = []
@@ -161,6 +167,7 @@ class Guard:
                 self.stream = live_since
                 self.break_until, self.warned, self.end_warned, self.ended = None, False, False, False
                 self.finish_step = self.finish_at = None
+                self.raiding = self.raiding_game = ""
                 first, limit = first_break_s(s), limit_s(s)
                 self.next_break = live_since + first if live_since is not None and first else None
                 self.end_at = live_since + limit if live_since is not None and limit else None
@@ -236,10 +243,13 @@ class Guard:
                 self.next_break, self.warned = max(self.next_break, now) + seconds, False
 
     def card(self, s: dict[str, Any], now: float) -> tuple[str, float | None] | None:
-        """What the card shows: ("break", share left) during a break, ("soon", None) before one, or None."""
+        """What the card shows: ("break", seconds left) during a break, ("soon", …) before one, ("end", …) before the
+    limit, ("raid", …) while the raid counts down, or None."""
         with self.lock:
             if self.break_until is not None:
                 return "break", max(0.0, self.break_until - now)
+            if self.finish_step == "raid" and self.raiding and self.finish_at is not None:
+                return "raid", max(0.0, self.finish_at - now)
             if (self.warned and s.get("show_break_in", True) and self.next_break is not None
                     and s.get("auto_break", True)):
                 return "soon", max(0.0, self.next_break - now)
@@ -267,6 +277,10 @@ def card_words(s: dict[str, Any], what: str, left: float, length: float) -> card
         return cards.Words(big, str(s.get("label", "") or "").strip(), badge="cup", vine=max(0.0, min(1.0, share)))
     if what == "end":
         return cards.Words(f"Ending in {shown}", "Thanks for hanging out", badge="cup")
+    if what == "raid":
+        game = GUARD.raiding_game
+        return cards.Words(f"Next stop: {GUARD.raiding}", f"{game} · raid in {shown}" if game else f"Raid in {shown}",
+                           badge="cup")
     return cards.Words(f"Break in {shown}", "Quick break coming", badge="cup")
 
 
@@ -282,7 +296,7 @@ class BreakGuardSource(Source):
     defaults = {"every": 60, "warn": 5, "break_minutes": 5, "auto_break": True, "break_bloom": "", "back_to": "",
                 "limit": 240, "end_warn": 15, "end_bloom": "", "auto_end": True, "show_break_in": True,
                 "halfway": False, "break_ads": True, "ad_seconds": 180, "end_ad": True, "no_ad_wait": 90,
-                "raid_to": "", "go_offline": True,
+                "raid_to": "", "raid_followed": True, "raid_category": True, "go_offline": True,
                 "text": "Back in", "label": "Be right back",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": True, "custom_look": ""}
@@ -478,8 +492,14 @@ def raid_names(settings: dict[str, Any]) -> list[str]:
 
 
 def begin_raid(api, settings: dict[str, Any]) -> None:
+    """Find someone to raid (Raid box, then live channels you follow, then your category: the fewest viewers on
+    the first list with anyone live), raid them, and put their name on the card while Twitch counts down."""
+    if not _twitch_live(api):
+        GUARD.finish("offline", 0.0, time.monotonic())
+        return
     names = raid_names(settings)
-    if not names or not _twitch_live(api):
+    followed, category = bool(settings.get("raid_followed", True)), bool(settings.get("raid_category", True))
+    if not (names or followed or category):
         GUARD.finish("offline", 0.0, time.monotonic())
         return
     GUARD.finish("raiding", None, time.monotonic())
@@ -487,22 +507,32 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
     def job() -> None:
         from sprigcast.output import twitch_auth
 
-        went = ""
+        went, target, missing = "", None, []
         try:
-            went = twitch_auth.start_raid(names)
+            target = twitch_auth.find_raid(names, followed=followed, category=category, missing=missing)
+            if target:
+                went = twitch_auth.start_raid(target)
         except twitch_auth.MissingScope:
             _note_later(api, tr("Twitch raids need one more permission"),
                         "Connect Twitch again once in Settings → Stream, then Break & End Guard can raid.")
         except Exception as exc:  # noqa: BLE001
             log.info("break guard: the raid didn't start: %s", _twitch_reason(exc))
             _note_later(api, tr("The raid didn't start"), _twitch_reason(exc))
+        if missing and not went:
+            _note_later(api, tr("Raids from your follows need one more permission"),
+                        "Connect Twitch again once in Settings → Stream so the raid can look at channels you follow.")
         if went:
-            log.info("break guard: raiding a channel; offline in %d s", RAID_WAIT_S)
+            log.info("break guard: raiding a channel from the %s list; offline in %d s", target.get("list"),
+                     RAID_WAIT_S)
+            with GUARD.lock:
+                GUARD.raiding, GUARD.raiding_game = went, str(target.get("game") or "")
             _note_later(api, tr("Raiding {value}", value=went), "Every place ends once the raid goes through.")
             GUARD.finish("raid", RAID_WAIT_S, time.monotonic())
-            _event(api, "stream.ending", {"step": "raid", "seconds": round(RAID_WAIT_S), "to": went})
+            _event(api, "stream.ending", {"step": "raid", "seconds": round(RAID_WAIT_S), "to": went,
+                                          "login": str(target.get("login") or ""),
+                                          "from": str(target.get("list") or "")})
         else:
-            log.info("break guard: no raid (none of the raid channels is live, or Twitch said no)")
+            log.info("break guard: no raid (nobody live on the raid lists, or Twitch said no)")
             GUARD.finish("offline", 0.0, time.monotonic())
 
     _off_thread(job, "raid")

@@ -1,6 +1,7 @@
 """The Break & End Guard store plugin (user, 2026-11-27): breaks while live on your Break bloom, then back, and a
 heads-up before the stream limit. Never stops the stream; off air ends everything."""
 
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -164,14 +165,23 @@ def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg
     def no_ad(seconds):
         raise twitch_auth.TwitchAuthError("To start a commercial, the broadcaster must be an affiliate")
 
-    raided = []
+    looked, raided = [], []
+    target = {"id": "22", "login": "friendtwo", "name": "FriendTwo", "viewers": 3, "game": "Slime Rancher",
+              "list": "raid box"}
     monkeypatch.setattr(twitch_auth, "start_ad", no_ad)
-    monkeypatch.setattr(twitch_auth, "start_raid", lambda names: raided.append(list(names)) or "FriendTwo")
+    monkeypatch.setattr(twitch_auth, "find_raid", lambda names, **kw: looked.append(list(names)) or target)
+    monkeypatch.setattr(twitch_auth, "start_raid", lambda t: raided.append(t["id"]) or t["name"])
     settings = {**bg.BreakGuardSource.defaults, "raid_to": "friendone, friendtwo"}
     bg.begin_ending(api, settings)
     assert bg.GUARD.finish_step == "wait" and ("stream.ending", {"step": "wait", "seconds": 90}) in events
     bg.begin_raid(api, settings)
-    assert raided == [["friendone", "friendtwo"]] and bg.GUARD.finish_step == "raid"
+    assert looked == [["friendone", "friendtwo"]] and raided == ["22"] and bg.GUARD.finish_step == "raid"
+    assert ("stream.ending", {"step": "raid", "seconds": 95, "to": "FriendTwo", "login": "friendtwo",
+                              "from": "raid box"}) in events
+    shown = bg.GUARD.card(settings, time.monotonic())
+    assert shown[0] == "raid"
+    words = bg.card_words(settings, *shown, 0.0)
+    assert words.big == "Next stop: FriendTwo" and words.small.startswith("Slime Rancher · raid in")
     monkeypatch.setattr(bg, "output_since", lambda what: 0.0)
     bg.go_offline(api)
     assert stopped == [True]

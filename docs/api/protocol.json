@@ -510,7 +510,9 @@
       "fields": [
         "step",
         "seconds",
-        "to"
+        "to",
+        "login",
+        "from"
       ]
     },
     {
