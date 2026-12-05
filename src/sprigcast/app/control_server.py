@@ -60,6 +60,10 @@ WEB_TIMEOUT_MS = 5000  # a connection that hasn't said what it is by then is dro
 MAX_WAITING = 32  # messages from one connection waiting their turn; past that it's asking faster than answers come
 SOON_GAP_S = 0.1  # full looks for changes at most this often: a burst of requests (StreamBridge's pages) shares one
 FULL_EVERY = 6  # every this many watches (3 s) the settings are written out and compared anyway
+# SPRIGCAST_LOG_CONTROL=1: every LOG_EVERY_S, one line per app with what it asked (how often, and the ms spent
+# answering) and one with the time spent looking for changes, to see what a connected app costs while live.
+CONTROL_LOG = os.environ.get("SPRIGCAST_LOG_CONTROL", "") == "1"
+LOG_EVERY_S = 10.0
 WATCH_MS = 500  # how often stream and record states are compared while an app is connected
 
 
@@ -1076,10 +1080,40 @@ class ControlServer(QObject):
             self.__dict__.setdefault("_held", []).append((socket, text))  # asked before the window was there: answered once it is
             return
         if session is not None:
+            began = time.perf_counter() if CONTROL_LOG else 0.0
             self._pump(socket, session.receive(text))
+            if CONTROL_LOG:
+                self._count_asked(socket, session, 1000 * (time.perf_counter() - began))
             self._mark_seen(session)
             if getattr(session, "may_change", True):
                 self.soon()  # a request may have changed something: tell everyone (and the asker) once it settles
+
+    def _count_asked(self, socket: QWebSocket, session, ms: float) -> None:
+        """The control log (CONTROL_LOG): what each app asked and the time its answers took, added up."""
+        tally = self.__dict__.setdefault("_asked", {})
+        per_app = tally.setdefault(self._who(socket), {})
+        kinds = getattr(session, "asked", None) or ["(no request)"]
+        for kind in kinds:
+            count, spent = per_app.get(kind, (0, 0.0))
+            per_app[kind] = (count + 1, spent + ms / len(kinds))
+        self._log_control()
+
+    def _log_control(self) -> None:
+        now = time.monotonic()
+        since = self.__dict__.setdefault("_control_log_at", now)
+        if now - since < LOG_EVERY_S:
+            return
+        self._control_log_at = now
+        for who, per_app in sorted(getattr(self, "_asked", {}).items()):
+            parts = sorted(per_app.items(), key=lambda kv: -kv[1][1])
+            log.info("control log %.0f s: %s asked %s", now - since, who,
+                     ", ".join(f"{kind} x{count} ({spent:.1f} ms)" for kind, (count, spent) in parts))
+        looks = getattr(self, "_looks", {})
+        if looks:
+            log.info("control log %.0f s: looks for changes %s", now - since,
+                     ", ".join(f"{kind} x{count} ({spent:.1f} ms, longest {most:.1f})"
+                               for kind, (count, spent, most) in sorted(looks.items())))
+        self._asked, self._looks = {}, {}
 
     def _who(self, socket: QWebSocket) -> str:
         """The asking app, for the log: its paired name, else what kind of app it is (never its key)."""
@@ -1199,15 +1233,23 @@ class ControlServer(QObject):
         if full:
             self._notify_queued, self._edited = False, False
             self._full_at = time.monotonic()
+        began = time.perf_counter() if CONTROL_LOG else 0.0
         try:
             if self._obs():
-                for event_type, intent, data in self.api.changes():
+                for event_type, intent, data in self.api.changes(full):
                     self.broadcast(event_type, intent, data)
             if self._natives() or self.local_listeners:
                 for name, data in self.native.changes(full):
                     self.native_broadcast(name, data)
         except Exception:
             log.exception("control: working out events")
+        if CONTROL_LOG:
+            ms = 1000 * (time.perf_counter() - began)
+            looks = self.__dict__.setdefault("_looks", {})
+            kind = "full" if full else "light"
+            count, spent, most = looks.get(kind, (0, 0.0, 0.0))
+            looks[kind] = (count + 1, spent + ms, max(most, ms))
+            self._log_control()
 
     def broadcast(self, event_type: str, intent: int, data: dict[str, Any] | None) -> None:
         """An OBS-style event to the apps on the OBS door."""

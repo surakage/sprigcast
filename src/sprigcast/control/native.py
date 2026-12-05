@@ -2487,6 +2487,15 @@ _OWN_EVENT_HEADS = {
 LOOKING_SUFFIXES = (".list", ".get", ".status", ".info", ".actions", ".stats", ".current", ".kinds", ".protocol")
 
 
+def actions_in(message: Any) -> list[str]:
+    """The actions in one message (a step list's, in order), for the control log."""
+    if not isinstance(message, dict):
+        return []
+    if isinstance(message.get("steps"), list):
+        return [str(step["do"]) for step in message["steps"] if isinstance(step, dict) and "do" in step]
+    return [str(message["do"])] if "do" in message else []
+
+
 def may_change(message: Any) -> bool:
     """Whether running this message could change anything (a welcome, an events choice or only looking can't)."""
     if not isinstance(message, dict):
@@ -2517,6 +2526,7 @@ class NativeSession:
     salt: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     challenge: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     may_change: bool = True  # whether the last message received could have changed something (may_change)
+    asked: list[str] = field(default_factory=list)  # the actions in the last message (the control log)
     api_version: int = 0  # what the app asked for in its first message ("api"); 0 when it didn't say
 
     def hello(self) -> str:
@@ -2586,6 +2596,7 @@ class NativeSession:
         if self.api_version >= 1:
             message = flat(message)
         self.may_change = may_change(message)
+        self.asked = actions_in(message)
         if not self.welcomed:
             if "pair" in message:
                 device = self.pairing.redeem(message["pair"], message.get("name", "")) if self.pairing else None
