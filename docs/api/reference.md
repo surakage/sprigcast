@@ -40,6 +40,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
+  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.test`](#walkerstest)
   - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
@@ -1625,6 +1626,36 @@ Stop the ending (ad, raid, offline): stay live.
 
 ```json
 {"id": "1", "do": "end.stop"}
+```
+
+### Chat Walkers
+
+#### `walkers.clear`
+
+Every walker walks off.
+
+```json
+{"id": "1", "do": "walkers.clear"}
+```
+
+#### `walkers.get`
+
+Who's walking now, and as which critter. *(looks only)*
+
+```json
+{"id": "1", "do": "walkers.get"}
+```
+
+#### `walkers.test`
+
+Made-up walkers come in (even off air), to see how it looks.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `count` | no | integer | how many (default 10) |
+
+```json
+{"id": "1", "do": "walkers.test"}
 ```
 
 ### Chat word counter

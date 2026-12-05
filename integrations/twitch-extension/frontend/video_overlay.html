@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SprigCast</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="overlay">
+<script src="https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"></script>
+<button id="open" class="leaf-button" type="button" aria-expanded="false" aria-controls="app">
+  <img src="critters/moplet.webp" alt=""><span>Critters</span>
+</button>
+<main id="app" hidden>
+  <nav id="tabs" role="tablist"></nav>
+  <section id="view" aria-live="polite"><p class="quiet">Loading…</p></section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

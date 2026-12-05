@@ -1,0 +1,119 @@
+"""Chat Walkers store plugin (user 2026-12-05): chatters walk the bottom of the stream as Village Critters."""
+
+import random
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from sprigcast import community, plugin_hooks, plugin_store
+from sprigcast.chat import ChatMessage
+from sprigcast.chat.feed import CHAT_READERS, FEED
+from sprigcast.core import drawn
+from sprigcast.core.source import create_source, known_kinds
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+@pytest.fixture
+def cw(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    plugin = next(p for p in plugin_store.catalog() if p.id == "chat_walkers")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    module = sys.modules["sprigcast_plugin_chat_walkers"]
+    module.PICKS = module.Picks(tmp_path / "walkers.json")
+    module.JOURNALS = module.Journals(tmp_path / "critter-catch.json")
+    said = []
+    monkeypatch.setattr(community, "say", said.append)
+    module.said = said
+    FEED.clear()
+    yield module
+    FEED.clear()
+    plugin_hooks.output_changed("stream", None)
+    plugin_store.remove(tmp_path / "plugins", "chat_walkers")
+    assert "chat_walkers" not in known_kinds()
+
+
+def settings(cw, **more):
+    return {**cw.ChatWalkersSource.defaults, **more}
+
+
+def test_walkers_keep_chat_read_and_know_the_151_critters(cw):
+    assert "chat_walkers" in CHAT_READERS
+    assert len(cw.village()) == 151 and cw.find("moplet").num == 1 and cw.find("#1").name == "Moplet"
+
+
+def test_a_chatter_walks_in_with_a_common_critter_of_their_own(cw):
+    crowd = cw.Crowd()
+    rnd = random.Random(1)
+    assert cw.heard(crowd, "twitch:1", "Fern", "hello", 0.0, settings(cw), rnd) == "chat"
+    w = crowd.walkers["twitch:1"]
+    assert cw.find(str(w.num)).rarity == "common" and w.bubble == "hello"
+    again = cw.Crowd()
+    cw.heard(again, "twitch:1", "Fern", "back", 0.0, settings(cw), rnd)
+    assert again.walkers["twitch:1"].num == w.num  # the same critter next stream
+
+
+def test_most_walkers_and_idle_ones_leave(cw):
+    crowd = cw.Crowd()
+    s = settings(cw, most_walkers=2, idle_minutes=1)
+    for i in range(3):
+        cw.heard(crowd, f"twitch:{i}", f"V{i}", "hi", float(i), s)
+    assert set(crowd.walkers) == {"twitch:1", "twitch:2"}  # the quietest made room
+    crowd.tidy(s, 61.5)
+    assert set(crowd.walkers) == {"twitch:2"}
+
+
+def test_emotes_and_picking_only_caught_critters(cw):
+    crowd = cw.Crowd()
+    s = settings(cw)
+    assert cw.heard(crowd, "kick:5", "Moss", "!jump", 0.0, s) == "jump"
+    w = crowd.walkers["kick:5"]
+    cw.step(w, 0.4, 0.1, 1920)
+    assert w.state == "jump" and cw.pose(w, 0.4)[0] > 0
+    cw.step(w, 1.0, 0.1, 1920)
+    assert w.state in ("walk", "idle")
+    assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet", 1.0, s) == "not caught"
+    community.save_json(cw.JOURNALS.path, {"keepers": {"kick:5": {"v": format(1 << 1, "x"), "g": ""}}})
+    assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet", 2.0, s) == "picked"
+    assert w.num == 1 and cw.PICKS.rows["kick:5"]["num"] == 1
+    assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet Glimmer", 3.0, s) == "not caught"
+    assert cw.heard(crowd, "kick:5", "Moss", "!walker Nobody", 3.0, s) == "no such"
+    assert cw.heard(crowd, "kick:5", "Moss", "!walker", 3.0, s) == "who"
+    assert "You can pick from 1 critter with" in cw.said[-1]
+    assert cw.heard(crowd, "kick:5", "Moss", "!walker Mosslow", 4.0, settings(cw, only_caught=False)) == "picked"
+
+
+def test_duels_are_off_unless_turned_on(cw):
+    crowd = cw.Crowd()
+    for key, name in (("twitch:1", "Fern"), ("twitch:2", "Moss")):
+        cw.heard(crowd, key, name, "hi", 0.0, settings(cw))
+    assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss", 100.0, settings(cw)) == "chat"
+    on = settings(cw, duels=True)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss", 100.0, on) == "duel"
+    assert "wins the friendly duel" in cw.said[-1]
+    assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss", 110.0, on) == "no duel"  # a minute between
+
+
+def test_walkers_come_from_chat_only_while_live_and_are_drawn(cw, monkeypatch):
+    monkeypatch.setattr(drawn, "wanted", lambda: True)
+    source = create_source("chat_walkers", "w", {})
+    clock = [100.0]
+    monkeypatch.setattr(cw.time, "monotonic", lambda: clock[0])
+    assert source.video_frame() is not None  # one clear frame
+    FEED.push(ChatMessage("twitch", "Fern", "hello", user_id="1"))
+    clock[0] += 1
+    assert source.video_frame() is None and not source.crowd.walkers  # off air: nobody comes
+    plugin_hooks.output_changed("stream", 1.0)
+    FEED.push(ChatMessage("twitch", "Fern", "hello again", user_id="1"))
+    clock[0] += 1
+    frame = source.video_frame()
+    assert isinstance(frame, drawn.Drawn) and len(frame.items()) == 3  # critter, name, bubble
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="chat_walkers")]))
+    assert cw._get(api, {})["walkers"][0]["name"] == "Fern"
+    cw._clear(api, {})
+    clock[0] += 1
+    source.video_frame()
+    assert not source.crowd.walkers

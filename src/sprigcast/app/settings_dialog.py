@@ -60,6 +60,13 @@ PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
 SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
 
 LABELS = {
+    "most_walkers": "Most Walkers",
+    "idle_minutes": "Idle Minutes",
+    "bubbles": "Show Chat Bubbles",
+    "names": "Show Names",
+    "only_caught": "Only Caught Critters",
+    "extension_code": "Extension Code",
+    "duels": "Duels",
     "stop_recording": "Stop Recording Too",
     "url": "URL",
     "file": "Local file",
