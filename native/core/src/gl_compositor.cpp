@@ -570,10 +570,14 @@ bool copy_texture(sc_device &dev, GLuint from, GLuint to, int w, int h) {
 }  // namespace
 
 int sc::gl::make_target(int width, int height, Target &out) {
+    return make_target(width, height, GL_RGBA8, GL_RGBA, out);
+}
+
+int sc::gl::make_target(int width, int height, GLenum internal, GLenum format, Target &out) {
     out.reset();
     glGenTextures(1, &out.texture.id);
     glBindTexture(GL_TEXTURE_2D, out.texture.id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internal), width, height, 0, format, GL_UNSIGNED_BYTE, nullptr);
     sampling(GL_TEXTURE_2D, GL_REPEAT);
     out.texture.width = width;
     out.texture.height = height;
@@ -689,6 +693,8 @@ SC_API void sc_device_destroy(sc_device *device) {
         Current current(*device->context);
         if (current.ok()) {
             drop_program(device->comp.program);
+            drop_program(device->comp.transition);
+            drop_program(device->comp.nv12);
             if (device->comp.read_fbo) glDeleteFramebuffers(1, &device->comp.read_fbo);
             if (device->comp.draw_fbo) glDeleteFramebuffers(1, &device->comp.draw_fbo);
             device->comp = Compositor();
@@ -733,7 +739,11 @@ SC_API void sc_canvas_destroy(sc_canvas *canvas) {
     if (!canvas) return;
     if (canvas->device && canvas->device->context) {
         Current current(*canvas->device->context);
-        if (current.ok()) canvas->target.reset();
+        if (current.ok()) {
+            for (Target *t : {&canvas->target, &canvas->outgoing, &canvas->incoming, &canvas->y_plane,
+                              &canvas->uv_plane})
+                t->reset();
+        }
     }
     delete canvas;
 }

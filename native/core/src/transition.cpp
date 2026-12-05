@@ -2,6 +2,7 @@
 // multiplied by alpha), then one pass mixes them into the canvas, line for line as render/compositor.py's
 // TRANSITION_FRAGMENT does. Both use a top-left origin for uv (OpenGL's first row is the canvas's top row there),
 // so the maths ports without flips.
+#include "compose_math.h"
 #include "internal.h"
 
 #include <algorithm>
@@ -31,36 +32,6 @@ struct TransitionConstants {
     float unused2[3];
 };
 static_assert(sizeof(TransitionConstants) == 96, "matches the shader's constant buffer");
-
-constexpr double LEAF_TURN = 0.785, LEAF_SPIN = 0.5, BLOOM_SPIN = 1.2;
-
-// render/compositor.py shape_reach: how big the leaf or bloom must grow to cover the canvas (its level at the
-// furthest of 64 points on each edge, centred, height 1), plus 2%.
-float shape_reach(int mode, int width, int height, float progress) {
-    const double hx = static_cast<double>(width) / std::max(1, height) / 2.0, hy = 0.5;
-    double best = 0;
-    for (int side = 0; side < 4; ++side) {
-        for (int i = 0; i < 64; ++i) {
-            const double t = i / 64.0;
-            double qx, qy;
-            if (side == 0) { qx = hx * (2 * t - 1); qy = -hy; }
-            else if (side == 1) { qx = hx * (2 * t - 1); qy = hy; }
-            else if (side == 2) { qx = -hx; qy = hy * (2 * t - 1); }
-            else { qx = hx; qy = hy * (2 * t - 1); }
-            double level;
-            if (mode == SC_TRANSITION_LEAF) {
-                const double angle = LEAF_TURN + LEAF_SPIN * progress, c = std::cos(angle), s = std::sin(angle);
-                const double u = c * qx + s * qy, v = -s * qx + c * qy;
-                level = std::abs(v) + std::hypot(u, v);
-            } else {
-                const double a = std::atan2(qy, qx);
-                level = std::hypot(qx, qy) / (0.72 + 0.28 * std::cos(5 * a + BLOOM_SPIN * progress));
-            }
-            best = std::max(best, level);
-        }
-    }
-    return static_cast<float>(best * 1.02);
-}
 
 }  // namespace
 

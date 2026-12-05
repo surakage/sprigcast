@@ -640,7 +640,8 @@ def _draw_lib():
 _GL_DRAWING = ("sc_adapter_count", "sc_device_create", "sc_device_destroy", "sc_device_info", "sc_canvas_create",
                "sc_canvas_destroy", "sc_canvas_clear", "sc_canvas_draw_bgra", "sc_canvas_read_bgra",
                "sc_source_upload", "sc_source_forget", "sc_source_hold", "sc_source_draws", "sc_look_set",
-               "sc_mask_set", "sc_shader_set", "sc_snapshot_set", "sc_canvas_render", "sc_debug_fault")
+               "sc_mask_set", "sc_shader_set", "sc_snapshot_set", "sc_canvas_render", "sc_debug_fault", "sc_canvas_render_transition",
+               "sc_canvas_read_nv12")
 
 
 @functools.cache
@@ -675,6 +676,9 @@ def _gl_lib():
         "sc_snapshot_set": (c_int, [vp, ctypes.POINTER(Snapshot)]),
         "sc_canvas_render": (c_int, [vp, ctypes.c_uint64, ctypes.c_double]),
         "sc_debug_fault": (c_int, [vp, c_int]),
+        "sc_canvas_render_transition": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double,
+                                                ctypes.POINTER(TransitionSpec), c_float]),
+        "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
     }
     try:
         for name, (restype, argtypes) in sigs.items():

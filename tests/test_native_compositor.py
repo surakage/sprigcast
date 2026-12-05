@@ -117,12 +117,12 @@ def test_golden_nv12_matches_todays_compositor(python_compositor, shape):
 needs_engine = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
 # Device and Canvas: the engine on Windows, its OpenGL compositor on macOS and Linux (docs/native-engine.md).
 needs_drawing = pytest.mark.skipif(not sprigcore.drawing_available(), reason="libsprigcore isn't built here")
-# Only the OpenGL compositor: transitions, NV12 and Prism come in its next steps.
+# Only the OpenGL compositor: Prism's shader files come in a later step.
 GL_ONLY = not sprigcore.available() and sprigcore.drawing_available()
 
 
 def not_on_gl_yet(case):
-    if GL_ONLY and (case.transition is not None or case.name == "prism"):
+    if GL_ONLY and case.name == "prism":
         pytest.skip("the OpenGL compositor doesn't draw this yet")
 
 
@@ -143,7 +143,7 @@ def test_native_engine_draws_like_todays_compositor(device, case, tmp_path):
     assert nc.close_enough(stats), f"{case.name}: {stats} (native picture in {tmp_path})"
 
 
-@needs_engine
+@needs_drawing
 @pytest.mark.parametrize("shape", nc.NV12_SHAPES, ids=[n for n, _s, _h in nc.NV12_SHAPES])
 def test_native_nv12_is_what_todays_compositor_gives_encoders(device, shape, tmp_path):
     name, size, how = shape
