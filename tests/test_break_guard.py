@@ -1,6 +1,7 @@
 """The Break & End Guard store plugin (user, 2026-11-27): breaks while live on your Break bloom, then back, and a
 heads-up before the stream limit. Never stops the stream; off air ends everything."""
 
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -112,3 +113,222 @@ def test_the_card_counts_down_with_a_vine(bg, monkeypatch):
     assert source.video_frame() is None  # same second
     clock[0] += 1
     assert source.video_frame() is not None
+
+
+def test_halfway_gives_one_break_at_the_middle(bg):
+    """User 2026-12-05: a 1 hour stream, a break at 30 minutes, a 2 minute warning, a 3 minute break."""
+    g = bg.GUARD
+    s = {"halfway": True, "warn": 2, "break_minutes": 3, "limit": 60, "end_warn": 1}
+    g.tick(s, 0.0, 1)
+    assert g.next_break == 30 * M
+    assert kinds(g.tick(s, 0.0, 28 * M)) == ["break_soon"]
+    assert kinds(g.tick(s, 0.0, 30 * M)) == ["break_start"] and g.next_break is None  # the one break
+    assert kinds(g.tick(s, 0.0, 33 * M)) == ["break_end"]
+    assert kinds(g.tick(s, 0.0, 59 * M)) == ["end_soon"]
+    assert g.card(s, 59 * M + 1) == ("end", 59.0)
+    words = bg.card_words(s, "end", 59.0, 0.0)
+    assert words.big == "Ending in 0:59"
+    assert kinds(g.tick(s, 0.0, 60 * M)) == ["end"]
+
+
+def test_the_ending_goes_ad_then_raid_then_offline_and_stop_stays_live(bg):
+    g, now = bg.GUARD, 3600.0
+    s = {"limit": 60, "end_warn": 1, "every": 0}
+    g.tick(s, 0.0, 1)
+    g.finish("ad", 180.0, now)
+    assert kinds(g.tick(s, 0.0, now + 179)) == ["end_soon", "end"]  # the limit itself; the ad still runs
+    assert g.answer(now + 179)["ending"] == "ad"
+    assert ("finish_next", "ad") in g.tick(s, 0.0, now + 180)
+    g.finish("raid", bg.RAID_WAIT_S, now + 181)
+    assert ("finish_next", "raid") in g.tick(s, 0.0, now + 181 + bg.RAID_WAIT_S)
+    g.finish("wait", 90.0, now + 300)
+    assert g.stop_finish() and g.answer(now + 301)["ending"] is None
+    g.finish("offline", 0.0, now + 302)  # a worker answering after Stop doesn't start it again
+    assert g.tick(s, 0.0, now + 400) == []
+
+
+def _ending_api(bg, monkeypatch):
+    events, stopped = [], []
+    monkeypatch.setattr(bg, "send_event", lambda api, name, data: events.append((name, data)))
+    monkeypatch.setattr(bg, "_off_thread", lambda job, name: job())
+    monkeypatch.setattr(bg, "_twitch_live", lambda api: True)
+    api, _shown = _api(bg, {"h": "main"})
+    api.host.stop_stream = lambda: stopped.append(True)
+    return api, events, stopped
+
+
+def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    api, events, stopped = _ending_api(bg, monkeypatch)
+
+    def no_ad(seconds):
+        raise twitch_auth.TwitchAuthError("To start a commercial, the broadcaster must be an affiliate")
+
+    looked, raided = [], []
+    target = {"id": "22", "login": "friendtwo", "name": "FriendTwo", "viewers": 3, "game": "Slime Rancher",
+              "list": "raid box"}
+    monkeypatch.setattr(twitch_auth, "start_ad", no_ad)
+    monkeypatch.setattr(twitch_auth, "find_raid", lambda names, **kw: looked.append(list(names)) or target)
+    monkeypatch.setattr(twitch_auth, "start_raid", lambda t: raided.append(t["id"]) or t["name"])
+    settings = {**bg.BreakGuardSource.defaults, "raid_to": "friendone, friendtwo"}
+    bg.begin_ending(api, settings)
+    assert bg.GUARD.finish_step == "wait" and ("end.changed", {"step": "wait", "seconds": 90}) in events
+    bg.begin_raid(api, settings)
+    assert looked == [["friendone", "friendtwo"]] and raided == ["22"] and bg.GUARD.finish_step == "raid"
+    assert ("end.changed", {"step": "raid", "seconds": 95, "raid": "FriendTwo", "raidLogin": "friendtwo",
+                             "list": "raid box"}) in events
+    shown = bg.GUARD.card(settings, time.monotonic())
+    assert shown[0] == "raid"
+    words = bg.card_words(settings, *shown, 0.0)
+    assert words.big == "Next stop: FriendTwo" and words.small.startswith("Slime Rancher · raid in")
+    monkeypatch.setattr(bg, "output_since", lambda what: 0.0)
+    bg.go_offline(api)
+    assert stopped == [True]
+
+
+def test_a_break_runs_a_three_minute_ad(bg, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    api, events, _stopped = _ending_api(bg, monkeypatch)
+    asked = []
+    monkeypatch.setattr(twitch_auth, "start_ad", lambda seconds: asked.append(seconds) or seconds)
+    timers = []
+
+    class Timer:  # the ad's end, without waiting three minutes
+        def __init__(self, seconds, fn, args):
+            timers.append(seconds)
+            self.daemon, self.go = False, lambda: fn(*args)
+
+        def start(self):
+            self.go()
+
+    monkeypatch.setattr(bg.threading, "Timer", Timer)
+    bg.begin_break(api, {**bg.BreakGuardSource.defaults, "break_minutes": 3}, 3)
+    assert asked == [180] and ("ad.started", {"seconds": 180, "during": "break"}) in events
+    assert timers == [180.0] and ("ad.ended", {"seconds": 180, "during": "break"}) in events
+
+
+def test_viewers_suggest_raids_with_channel_points(bg, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    bg.GUARD.tick(bg.BreakGuardSource.defaults, 1.0, 1.0)  # a stream starts: no picks yet
+    channels = {"pal": {"id": "5", "login": "pal", "display_name": "Pal"},
+                "streamer": {"id": "1", "login": "streamer", "display_name": "Streamer"}}
+    settled, said = [], []
+    monkeypatch.setattr(twitch_auth, "twitch_channel", lambda n: channels.get(n))
+    monkeypatch.setattr(twitch_auth, "settle_redemption", lambda r, v, keep: settled.append((v, keep)) or True)
+    monkeypatch.setattr(twitch_auth, "send_chat", lambda ch, text: said.append(text))
+    picks = bg.RaidPicks()
+    picks.reward, picks.login = "rw", "streamer"
+
+    def redeem(viewer, text, reward="rw"):
+        picks.settle(SimpleNamespace(user_id=viewer, user=f"V{viewer}", text=text, reward=reward))
+
+    redeem("10", "@Pal please")
+    redeem("10", "nobodyhere")  # one each per stream
+    redeem("11", "pal")  # already listed
+    redeem("12", "nobodyhere")
+    redeem("13", "streamer")
+    assert bg.GUARD.picks == ["pal"]
+    assert settled == [("10", True), ("10", False), ("11", False), ("12", False), ("13", False)]
+    assert said[0] == "V10, added Pal to tonight's raid list." and "already suggested" in said[1]
+    assert "couldn't find" in said[3] and "this channel" in said[4]
+
+    seen = []
+    monkeypatch.setattr(bg, "_off_thread", lambda job, name: seen.append(name))
+    picks.heard(None, SimpleNamespace(reward="other"))
+    picks.heard(None, SimpleNamespace(reward="rw"))
+    assert seen == ["pick"]
+
+    looked = []
+    monkeypatch.setattr(bg, "_twitch_live", lambda api: True)
+    monkeypatch.setattr(bg, "_off_thread", lambda job, name: job())
+    monkeypatch.setattr(twitch_auth, "find_raid", lambda names, **kw: looked.append(list(names)))
+    bg.begin_raid(SimpleNamespace(), {**bg.BreakGuardSource.defaults, "raid_to": "friend"})
+    assert looked == [["friend", "pal"]]
+    bg.GUARD.tick(bg.BreakGuardSource.defaults, None, 2.0)  # off air: tonight's picks clear
+    assert bg.GUARD.picks == [] and bg.GUARD.pickers == set()
+
+
+def _tiktok_api(bg, places):
+    stopped, started = [], []
+
+    def stop(pid):
+        stopped.append(pid)
+        next(p for p in places if p["id"] == pid)["on"] = False
+
+    def start(pid):
+        started.append(pid)
+        next(p for p in places if p["id"] == pid)["on"] = True
+
+    scenes = [SimpleNamespace(id="s1", name="Starting Soon"), SimpleNamespace(id="s2", name="Gameplay"),
+              SimpleNamespace(id="s3", name="BRB")]
+    api = SimpleNamespace(_places_now=lambda: places, host=SimpleNamespace(stop_place=stop, start_place=start),
+                          col=SimpleNamespace(scenes=scenes, active_scenes={"main": "s1"}))
+    return api, stopped, started
+
+
+def test_tiktok_waits_through_starting_soon_stops_for_breaks_and_at_the_ending(bg, monkeypatch):
+    places = [{"id": "tw", "service": "twitch", "on": True}, {"id": "tt", "service": "tiktok", "on": True}]
+    api, stopped, started = _tiktok_api(bg, places)
+    s = {**bg.BreakGuardSource.defaults, "tiktok_after_starting": True}
+    bg._tiktok_off.clear()
+    bg._stream_seen[0] = None
+    monkeypatch.setattr(bg, "output_since", lambda what: 5.0 if what == "stream" else None)
+    bg.look_tiktok_and_clip(api, s)  # live on Starting Soon: TikTok waits
+    assert stopped == ["tt"] and started == []
+    bg.look_tiktok_and_clip(api, s)
+    assert started == []
+    api.col.active_scenes["main"] = "s2"
+    bg.look_tiktok_and_clip(api, s)  # Gameplay: TikTok joins
+    assert started == ["tt"]
+    assert bg.tiktok_off(api, "break") and stopped == ["tt", "tt"]
+    bg.tiktok_back(api, "break")
+    assert started == ["tt", "tt"]
+    places[0]["on"] = False  # TikTok alone: never stopped (it would end the stream)
+    assert not bg.tiktok_off(api, "end") and stopped == ["tt", "tt"]
+
+
+def test_the_raid_clip_plays_once_on_the_ending_bloom_and_holds_your_clips(bg, monkeypatch):
+    import sys
+
+    from sprigcast.output import clip_page
+
+    held = []
+    monkeypatch.setitem(sys.modules, "sprigcast_plugin_clip_player", SimpleNamespace(hold=held.append))
+    monkeypatch.setattr(clip_page, "url", lambda clip: f"http://localhost:1/clip?id={clip}")
+    monkeypatch.setattr(clip_page, "stop", lambda: None)
+    monkeypatch.setattr(bg, "output_since", lambda what: 5.0 if what == "stream" else None)
+    calls = []
+    ending = SimpleNamespace(id="end1", name="Ending")
+
+    def item_show(data):
+        calls.append(("show", data))
+        raise bg.ApiError("not_found", "not there")
+
+    api = SimpleNamespace(col=SimpleNamespace(sources=[], scenes=[ending]),
+                          _bloom=lambda d: ending, _blooms=lambda: [ending],
+                          source_new=lambda d: calls.append(("new", d)) or {"id": "browser-9"},
+                          source_set=lambda d: calls.append(("set", d)),
+                          item_show=item_show, item_add=lambda d: calls.append(("add", d)),
+                          item_hide=lambda d: calls.append(("hide", d)),
+                          layout_get=lambda d: {"shapes": {
+                              "horizontal": {"canvas": {"width": 1920, "height": 1080}, "items": [
+                                  {"kind": "clip_player", "box": {"x": 600, "y": 200, "width": 800, "height": 450}}]},
+                              "vertical": {"canvas": {"width": 1080, "height": 1920}, "items": []}}},
+                          item_place=lambda d: calls.append(("place", d)))
+    bg._raid_clip.clear()
+    bg.show_raid_clip(api, bg.BreakGuardSource.defaults, {"id": "Clip1", "seconds": 20.0})
+    assert calls[0][0] == "new" and calls[0][1]["settings"]["url"] == "http://localhost:1/clip?id=Clip1"
+    assert ("add", {"source": "browser-9", "bloom": "end1"}) in calls and held == [True]
+    placed = {d["shape"]: d for kind, d in calls if kind == "place"}
+    assert (placed["horizontal"]["x"], placed["horizontal"]["y"], placed["horizontal"]["bounds_width"]) == (600, 200, 800)
+    assert placed["horizontal"]["bounds"] == "fit"  # in the clip player's window
+    v = placed["vertical"]  # no clip player there: 16:9, 60% wide, in the middle
+    assert round(v["bounds_width"]) == 648 and round(v["x"]) == 216 and round(v["y"] + v["bounds_height"] / 2) == 960
+    bg._raid_clip["until"] = 0.0  # its time is up: hidden, your clips go on
+    bg._stream_seen[0] = 5.0
+    bg.look_tiktok_and_clip(api, bg.BreakGuardSource.defaults)
+    assert ("hide", {"item": "browser-9", "bloom": "end1"}) in calls and held == [True, False]
+    assert ("set", {"source": "browser-9", "settings": {"url": "about:blank"}}) in calls

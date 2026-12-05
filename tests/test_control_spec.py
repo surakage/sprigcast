@@ -175,3 +175,46 @@ def test_toggle_actions_and_newer_names():
     assert "item.toggleLock" in native.BATCH_ACTIONS and "sound.toggle" in native.BATCH_ACTIONS
     assert _answer(api, do="record.togglePause")["error"]["code"] != "unknown_action"
     assert _answer(api, do="filter.share", source="Cam", on=True)["error"]["code"] != "unknown_action"
+
+
+def test_looking_actions_answer_what_they_say():
+    """ANSWERS is the reference's answer table: each looking action's answer has exactly those fields (some only
+    when on or loaded, so the answer may have fewer, never others)."""
+    api, _ = _api()
+    asks = {"item.status": {"bloom": "Chatting", "item": "Alert"}, "items.list": {"bloom": "Chatting"},
+            "layout.get": {"bloom": "Chatting"}, "source.get": {"source": "cam"}, "filters.list": {"source": "cam"}}
+    looking = [a["name"] for a in spec.protocol(include_plugins=False)["actions"] if a["looksOnly"]]
+    assert set(looking) <= set(spec.ANSWERS) | {"media.status"}, "add the new looking action to spec.ANSWERS"
+    for name in looking:
+        if name in ("media.status", "app.protocol"):
+            continue
+        out = api.run(name, asks.get(name, {}))
+        said = {f for f, _, _ in spec.ANSWERS[name]}
+        assert set(out) <= said, f"{name} answers {sorted(set(out) - said)} too: add them to spec.ANSWERS"
+    assert {f for f, _, _ in spec.ANSWERS["media.status"]} >= {"media", "id", "file", "loop", "state"}
+
+
+def test_store_plugins_are_in_the_written_protocol():
+    written = json.loads((spec.DOCS / "protocol.json").read_text(encoding="utf-8"))
+    store = {a["name"]: a for a in written["actions"] if "plugin" in a}
+    assert store["roll.spin"]["plugin"] == "Barrel Roll" and store["break.start"]["plugin"] == "Break & End Guard"
+    assert all(f["type"] != "any" for a in store.values() for f in a["fields"]), "type the field in spec.FIELD_TYPES"
+    assert all(t != "any" for e in written["events"] for t in e["fieldTypes"].values()), \
+        "type the field in spec.EVENT_FIELD_TYPES"
+    assert not any("plugin" in a for a in spec.protocol(include_plugins=False)["actions"])  # only when added
+
+
+def test_platform_happenings_have_their_own_groups(monkeypatch):
+    monkeypatch.setattr(native, "_PLUGIN_EVENT_GROUPS", {})
+    api, _ = _api()
+    native.send_event(api, "channel.followed", {"platform": "twitch"}, group="alert")
+    native.send_event(api, "chat.received", {"platform": "twitch"}, group="chat")
+    assert native.event_group("channel.followed") == "alert" and native.event_group("chat.received") == "chat"
+    session = NativeSession(api=api)
+    assert _welcomed(session, "all") and session.event("channel.followed", {}) is not None
+    assert session.event("chat.received", {}) is None  # high volume: only when asked for
+    assert _welcomed(session, ["chat"])["events"] == ["chat"] and session.event("chat.received", {}) is not None
+    import pytest
+
+    with pytest.raises(ValueError):
+        native.send_event(api, "channel.followed", {}, group="bloom")

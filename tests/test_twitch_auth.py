@@ -125,3 +125,126 @@ def test_refresh_keeps_the_old_refresh_token_when_the_answer_leaves_it_out(twitc
     tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
     monkeypatch.setattr(t, "_post", lambda url, fields: {"access_token": "new", "expires_in": 100})
     assert t._refresh(tokens, "cid")["refresh_token"] == "ref1"
+
+
+def _raid_twitch(monkeypatch, pages, scopes=(t.FOLLOWS_SCOPE, t.RAIDS_SCOPE)):
+    """find_raid against a fake Helix: pages maps a path's start to its rows (or a list of pages)."""
+    tokens = {"access_token": "tok", "user_id": "1", "expires_at": time.time() + 3600, "scope": list(scopes)}
+    monkeypatch.setattr(t, "_load", lambda: tokens)
+    asked = []
+
+    def get(path, token, cid):
+        asked.append(path)
+        for start, rows in pages.items():
+            if path.startswith(start):
+                if rows and isinstance(rows[0], list):
+                    n = int(path.rsplit("after=", 1)[1]) if "after=" in path else 0
+                    more = {"cursor": str(n + 1)} if n + 1 < len(rows) else {}
+                    return {"data": rows[n], "pagination": more}
+                return {"data": rows}
+        return {"data": []}
+
+    monkeypatch.setattr(t, "_get", get)
+    return asked
+
+
+def _row(uid, viewers, login=None, game="Slime Rancher"):
+    login = login or f"chan{uid}"
+    return {"user_id": uid, "user_login": login, "user_name": login.title(), "viewer_count": viewers,
+            "game_name": game, "game_id": "77"}
+
+
+def test_raid_box_first_and_the_fewest_viewers_there(monkeypatch):
+    asked = _raid_twitch(monkeypatch, {"/streams?first=100&user_login=": [_row("5", 40, "pal"), _row("6", 9, "bud")],
+                                       "/streams/followed": [_row("7", 2)]})
+    found = t.find_raid(["Pal", "@bud"])
+    assert found["login"] == "bud" and found["list"] == "raid box" and found["viewers"] == 9
+    assert not any(p.startswith("/streams/followed") for p in asked)  # stops at the first list with anyone
+
+
+def test_empty_raid_box_falls_to_follows_then_category(monkeypatch):
+    _raid_twitch(monkeypatch, {"/streams/followed": [_row("7", 0), _row("8", 12), _row("1", 1)]})
+    found = t.find_raid([])
+    assert found["id"] == "8" and found["list"] == "followed"  # 0 viewers and your own channel are skipped
+
+    asked = _raid_twitch(monkeypatch, {"/streams/followed": [],
+                                       "/streams?user_id=1": [_row("1", 30)],
+                                       "/streams?first=100&game_id=77": [[_row("20", 500), _row("21", 80)],
+                                                                         [_row("22", 4), _row("23", 3)]]})
+    found = t.find_raid(["offlinefriend"])
+    assert found["id"] == "23" and found["list"] == "category" and found["game"] == "Slime Rancher"
+    assert sum(p.startswith("/streams?first=100&game_id=77") for p in asked) == 2  # looked past the busiest page
+
+
+def test_follows_need_their_permission_and_lists_can_be_turned_off(monkeypatch):
+    _raid_twitch(monkeypatch, {"/streams/followed": [_row("7", 3)], "/streams?user_id=1": [_row("1", 30)],
+                               "/streams?first=100&game_id=77": [_row("30", 6)]}, scopes=(t.RAIDS_SCOPE,))
+    missing = []
+    found = t.find_raid([], missing=missing)
+    assert found["id"] == "30" and missing == [t.FOLLOWS_SCOPE]
+    assert t.find_raid([], followed=False, category=False) is None
+
+
+def test_the_raid_suggestion_reward_is_made_once_and_redemptions_settle(monkeypatch):
+    tokens = {"access_token": "tok", "user_id": "1", "expires_at": time.time() + 3600, "scope": [t.REWARDS_SCOPE]}
+    monkeypatch.setattr(t, "_load", lambda: tokens)
+    rewards, sent = [], []
+
+    def get(path, token, cid):
+        if path.startswith("/channel_points/custom_rewards?"):
+            return {"data": rewards}
+        assert path.startswith("/channel_points/custom_rewards/redemptions?broadcaster_id=1&reward_id=rw")
+        return {"data": [{"id": "r1", "user_id": "10"}, {"id": "r2", "user_id": "11"}]}
+
+    def send(method, path, body, token, cid):
+        sent.append((method, path, body))
+        return {"data": [{"id": "rw"}]}
+
+    monkeypatch.setattr(t, "_get", get)
+    monkeypatch.setattr(t, "_send", send)
+    assert t.own_reward("Suggest a raid", 500, "Type a channel") == "rw"
+    method, path, body = sent[0]
+    assert method == "POST" and path == "/channel_points/custom_rewards?broadcaster_id=1"
+    assert body["is_user_input_required"] and body["max_per_user_per_stream"] == 1 and body["cost"] == 500
+    rewards.append({"id": "rw", "title": "Suggest a Raid"})
+    assert t.own_reward("Suggest a raid", 500, "x") == "rw" and len(sent) == 1  # found, not made twice
+    assert t.settle_redemption("rw", "11", keep=False)
+    assert sent[-1] == ("PATCH", "/channel_points/custom_rewards/redemptions?broadcaster_id=1&reward_id=rw&id=r2",
+                        {"status": "CANCELED"})
+    assert not t.settle_redemption("rw", "99", keep=True)
+
+
+def test_a_reward_redemption_line_carries_its_reward_id():
+    from sprigcast.chat.twitch import message_from_line
+
+    line = "@custom-reward-id=abc-123;display-name=Viewer;user-id=10 :viewer!viewer@viewer PRIVMSG #me :somefriend"
+    message = message_from_line(line)
+    assert message.reward == "abc-123" and message.text == "somefriend"
+
+
+def test_the_raid_clip_is_one_of_the_most_watched_short_ones(monkeypatch):
+    _raid_twitch(monkeypatch, {"/clips?broadcaster_id=5": [
+        {"id": "long", "duration": 90, "view_count": 999}, {"id": "top", "duration": 30, "view_count": 500},
+        {"id": "low", "duration": 20, "view_count": 1}] + [
+        {"id": f"m{i}", "duration": 25, "view_count": 100 + i} for i in range(4)]})
+    picks = {t.raid_clip("5")["id"] for _ in range(40)}
+    assert picks <= {"top", "m0", "m1", "m2", "m3"} and "long" not in picks and "low" not in picks
+
+
+def test_the_clip_page_serves_only_twitchs_player_for_one_clip():
+    import urllib.error
+    import urllib.request
+
+    from sprigcast.output import clip_page
+
+    try:
+        page = clip_page.url("Funny-Clip_1")
+        assert page.startswith("http://localhost:")
+        port = page.split(":")[2].split("/")[0]
+        body = urllib.request.urlopen(f"http://127.0.0.1:{port}/clip?id=Funny-Clip_1", timeout=5).read().decode()
+        assert "clips.twitch.tv/embed?clip=Funny-Clip_1&amp;parent=localhost" in body
+        for bad in ("/clip?id=%3Cscript%3E", "/other"):
+            with pytest.raises(urllib.error.HTTPError):
+                urllib.request.urlopen(f"http://127.0.0.1:{port}{bad}", timeout=5)
+    finally:
+        clip_page.stop()
