@@ -1112,7 +1112,8 @@ SC_API int sc_mixer_levels(sc_mixer *mixer, int id, sc_mixer_level *out);
  * (every 2 s) and follows the Windows default. Close it before the mixer or the mixer's sound goes.
  * device: the friendly name (as PortAudio lists it, without " [Loopback]"); NULL or "" = the Windows default;
  * "sprigcast-test-tone" = a 440 Hz tone with no sound card (checks). loopback: desktop sound (an output device;
- * a recording device of that name is read as one). */
+ * a recording device of that name is read as one); 2 = everything the PC plays but this process's own sound
+ * (Windows 10 2004 and newer, process loopback; device is ignored). */
 typedef struct sc_capture sc_capture;
 enum { SC_CAPTURE_STARTING = 0, SC_CAPTURE_CAPTURING, SC_CAPTURE_NOT_FOUND, SC_CAPTURE_LOST, SC_CAPTURE_FAILED };
 typedef struct sc_capture_stats {

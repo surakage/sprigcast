@@ -85,10 +85,36 @@ def test_a_recordings_first_seconds_are_busy_at_most():
     encoder started and 0 dropped over 124 s."""
     judge = HealthJudge()
     _feed(judge, [Second(fps=60, target=60)] * 5)
-    word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=36, record_lost=8))
+    word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=36, record_lost=8,
+                                    record_start=True))
     assert word == "Busy" and "recording" in cause
     word, _ = _feed(judge, [Second(fps=60, target=60, recording=True, record_due=120)] * 2)
     assert word in ("Busy", "Smooth")
+
+
+def test_frames_missed_as_a_recording_starts_never_say_struggling():
+    """PC, build 43 (2026-12-05): every recording's first 10 s said Struggling/Busy at 5-11% missing, with 0
+    dropped over the whole 2 minutes: the loss was all in the encoder's start."""
+    from sprigcast.app.health_word import _level
+
+    start = [Second(fps=60, target=60, recording=True, record_due=60, record_lost=30, record_start=True)] * 2
+    after = [Second(fps=60, target=60, recording=True, record_due=60)] * 8
+    level, cause = _level(start + after)
+    assert level == 1 and "as it started" in cause
+    later = [Second(fps=60, target=60, recording=True, record_due=60, record_lost=20)] * 8
+    assert _level(start + later)[0] == 2  # loss past the start still says Struggling
+
+
+def test_a_stopped_recording_says_nothing_of_what_it_missed():
+    """PC, build 43: "the recording missed N frames" stayed up to 10 s after the recording stopped."""
+    from sprigcast.app.health_word import _level
+
+    seconds = [Second(fps=60, target=60, recording=True, record_due=60, record_lost=5)] * 3
+    assert "recording" in _level(seconds)[1]
+    stopped = seconds + [Second(fps=60, target=60)]
+    assert "recording" not in _level(stopped)[1]
+    live = [Second(fps=60, target=60, live=True, stream_frames=60, stream_dropped=5)] * 3
+    assert "stream" in _level(live)[1] and "stream" not in _level(live + [Second(fps=60, target=60)])[1]
 
 
 def test_a_recording_never_misses_more_than_all_of_its_frames():
@@ -130,3 +156,23 @@ def test_one_frame_missed_as_a_recording_starts_is_named_by_count_not_a_big_shar
         judge.feed(Second(fps=60, target=60))
     word, cause = judge.feed(Second(fps=60, target=60, recording=True, record_due=16, record_lost=1))
     assert word == "Busy" and "missed 1 frame " in cause and "%" not in cause
+
+
+def test_busy_does_not_flap_on_a_steady_trickle_of_late_frames():
+    """V1 build 7 on the 2018 MacBook, idle: 4-12 late a 10 s flipped Busy/Smooth ~40 times in 5 minutes."""
+    judge = HealthJudge()
+    words = []
+    import random
+
+    rnd = random.Random(5)
+    for _ in range(300):  # 5 minutes hovering around the Busy line: 4-12 late frames per 10 s
+        late = 1 if rnd.random() < 0.75 else 0
+        words.append(judge.feed(Second(fps=60, target=60, late=late, render_ms=4))[0])
+    flips = sum(1 for a, b in zip(words, words[1:]) if a != b)
+    assert flips <= 2, words
+
+
+def test_busy_lets_go_once_the_late_frames_really_stop():
+    judge = HealthJudge()
+    assert _feed(judge, [Second(fps=60, target=60, late=2, render_ms=4)] * 10)[0] == "Busy"
+    assert _feed(judge, [Second(fps=60, target=60, late=0, render_ms=4)] * 10)[0] == "Smooth"

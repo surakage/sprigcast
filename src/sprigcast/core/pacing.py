@@ -612,11 +612,63 @@ def watch_memory(now: float | None = None) -> str | None:
     _memory_was = _committed_mb()
     line = f"memory now{f' ({reason})' if reason else ''}: {memory_line()}; kept aside {gc.get_freeze_count():,}"
     log.info(line)
+    traced = python_memory_growth()
+    if traced:
+        log.info("%s", traced)
     from sprigcast.core.memory_map import log_memory_map
 
     log_memory_map(reason)  # and what holds the committed memory, from a thread of its own
     log_helper_memory(reason)
     return line
+
+
+# SPRIGCAST_TRACE_MEMORY=1 (a test PC only: it slows every allocation a little): Python counts what it allocates
+# (numpy pictures too), and each memory line says how much that is and where it grew since the last one. Build 44
+# on the PC (2026-12-05): 50 switches between two blooms left the heaps 90 MB bigger with no way to tell whether
+# Python or the engine kept it.
+TRACE_TOP = 10
+_trace_before = None
+
+
+def start_memory_trace() -> bool:
+    """At start-up: begin tracing Python's allocations when SPRIGCAST_TRACE_MEMORY is set."""
+    import os
+    import tracemalloc
+
+    if not os.environ.get("SPRIGCAST_TRACE_MEMORY") or tracemalloc.is_tracing():
+        return False
+    tracemalloc.start(int(os.environ.get("SPRIGCAST_TRACE_FRAMES") or 1))
+    log.info("memory trace on: Python's allocations are counted (SPRIGCAST_TRACE_MEMORY)")
+    return True
+
+
+def python_memory_growth() -> str:
+    """"python allocations 412 MB (+88 since the last line): +60 MB engine.py:2210, ..." while tracing, else ""."""
+    import tracemalloc
+
+    global _trace_before
+    if not tracemalloc.is_tracing():
+        return ""
+    snap = tracemalloc.take_snapshot().filter_traces((tracemalloc.Filter(False, tracemalloc.__file__),))
+    total = sum(stat.size for stat in snap.statistics("filename"))
+    text = f"python allocations {total / 2**20:.0f} MB"
+    if _trace_before is not None:
+        before_snap, before_total = _trace_before
+        diff = [d for d in snap.compare_to(before_snap, "lineno") if d.size_diff]
+        diff.sort(key=lambda d: -abs(d.size_diff))
+        text += f" ({(total - before_total) / 2**20:+.1f} MB since the last line)"
+        top = [f"{d.size_diff / 2**20:+.1f} MB in {d.count_diff:+,} at {_traced_at(d.traceback)}"
+               for d in diff[:TRACE_TOP] if abs(d.size_diff) >= 2**18]
+        if top:
+            text += ": " + "; ".join(top)
+    _trace_before = (snap, total)
+    return text
+
+
+def _traced_at(traceback) -> str:
+    frame = traceback[0]
+    parts = frame.filename.replace("\\", "/").split("/")
+    return f"{'/'.join(parts[-2:])}:{frame.lineno}"
 
 
 # Programs SprigCast runs beside itself, name -> a call giving the process id (None when it isn't running): their
@@ -647,9 +699,16 @@ def helper_memory_line(name: str, pid: int, process=None, total: list | None = N
     try:
         import psutil
 
-        top = (process or psutil.Process)(pid)
+        if process is None and sys.platform == "win32":
+            # psutil's children() reads every process on the PC holding Python's lock: 155-168 ms each 10-minute
+            # line, and the engine woke 147-162 ms late each time (PC, build 43, 2026-12-05). The list comes from
+            # Windows' own snapshot instead, through calls that let go of the lock.
+            procs = [psutil.Process(p) for p in [pid, *windows_descendants(pid)]]
+        else:
+            top = (process or psutil.Process)(pid)
+            procs = [top, *top.children(recursive=True)]
         committed, shown = [], 0.0
-        for proc in [top, *top.children(recursive=True)]:
+        for proc in procs:
             try:
                 info = proc.memory_info()
             except Exception:  # noqa: BLE001 - ended meanwhile, or not ours to read
@@ -666,6 +725,52 @@ def helper_memory_line(name: str, pid: int, process=None, total: list | None = N
     biggest = ", ".join(f"{mb:,.0f}" for mb in committed[:4])
     return (f"{name} memory: committed {sum(committed):,.0f} MB in {len(committed)} process"
             f"{'es' if len(committed) != 1 else ''} (biggest {biggest} MB), in use {shown:,.0f} MB")
+
+
+def windows_descendants(pid: int) -> list[int]:
+    """Every process started by `pid`, and by those, from one Toolhelp snapshot (ctypes lets go of Python's lock
+    for each call; psutil's own walk holds it the whole time)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return []
+    parents: dict[int, list[int]] = {}
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        more = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+        while more:
+            parents.setdefault(int(entry.th32ParentProcessID), []).append(int(entry.th32ProcessID))
+            more = kernel32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snap)
+    return descendants(pid, parents)
+
+
+def descendants(pid: int, parents: dict[int, list[int]]) -> list[int]:
+    """The processes under `pid` in a parent -> children map (a pid reused by an unrelated process never loops)."""
+    out, seen, todo = [], {pid}, [pid]
+    while todo:
+        for child in parents.get(todo.pop(), []):
+            if child not in seen:
+                seen.add(child)
+                out.append(child)
+                todo.append(child)
+    return out
 
 
 def log_helper_memory(reason: str = "") -> None:

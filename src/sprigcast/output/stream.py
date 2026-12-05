@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from sprigcast.core import privacy
 from sprigcast.output.autopilot import Autopilot
+from sprigcast.output.live_clock import LiveClock
 from sprigcast.output.recorder import Recorder, rate_limits, video_options
 
 log = logging.getLogger(__name__)
@@ -381,7 +382,7 @@ class StreamTarget:
     max_kbps: int = 0  # the most its service accepts (Service.max_kbps); 0 = no limit
 
 
-class Streamer(Recorder):
+class Streamer(LiveClock, Recorder):
     file_kept = False  # not a recording kept as it is (output/recorder.py tidy_unfinished)
 
     eases = False  # a stream steers its bitrate instead (auto-pilot, backlog)
@@ -526,6 +527,7 @@ class Streamer(Recorder):
         )
         if self.reconnects:
             line += f"; {self.reconnects} reconnects"
+        line += self.short_note()
         if self.autopilot and self.autopilot.steps_down:
             line += (f"; auto-pilot lowered the bitrate {self.autopilot.steps_down} times"
                      f" (lowest {self.autopilot.lowest_kbps} kbps)")

@@ -71,7 +71,7 @@ from sprigcast.app import custom_docks, doctor, icons, safe_zones, theme
 # Imported with the window, not at the first engine second: the first start after an install froze the window for
 # 4.1-4.3 s on that import line, its thread idle (2-4% of a core) while it waited (PC, build 40 and V1 build 4,
 # 2026-12-04). Loading it here does any such wait before the window is up.
-from sprigcast.app.health_word import HealthJudge, Second
+from sprigcast.app.health_word import START_S, HealthJudge, Second
 from sprigcast.app.camera_dialog import CameraDialog
 from sprigcast.app.destinations import live_line
 from sprigcast.app.ducking_dialog import DuckingDialog, is_voice
@@ -207,6 +207,20 @@ from sprigcast.app.names import (ask_name, plain_problem, short_name, short_stat
 
 log = logging.getLogger(__name__)
 HYBRID_PREVIEW = (1280, 720)  # a hybrid laptop's previews: at most this many pixels each, 15 a second
+
+
+SHARP_PREVIEW_PIXELS = 1280 * 720  # a preview on a Retina or 200% screen off Windows: at most this many pixels
+
+
+def sharp_screen_cap(width: float, height: float, dpr: float, platform: str | None = None) -> float:
+    """How much of a sharp screen's extra pixels a preview gets copied at (1.0: all of them). Off Windows Python's
+    engine draws and copies each preview back itself: on the 2018 MacBook Pro's Retina screen that was the whole
+    1920x1080 canvas 30 times a second, 9-32 ms a copy, with the graphics card at 100% and nothing live (V1 build
+    7, 2026-12-05). 1280x720 worth of pixels still looks sharp at a preview's size."""
+    if (platform or sys.platform) == "win32" or dpr <= 1.0:
+        return 1.0
+    pixels = max(1.0, width * dpr) * max(1.0, height * dpr)
+    return max(1.0 / dpr, min(1.0, (SHARP_PREVIEW_PIXELS / pixels) ** 0.5))
 
 
 def _hybrid() -> bool:
@@ -1073,12 +1087,54 @@ class MainWindow(QMainWindow):
         """A chat source on any bloom keeps your chats read, even with the Chat panel closed."""
         panel = getattr(self, "chat_panel", None)
         if panel is not None:
-            panel.hub.want("source", any(s.kind == "chat" for s in self.collection.sources))
+            from sprigcast.chat.feed import CHAT_READERS
+
+            panel.hub.want("source", any(s.kind in CHAT_READERS for s in self.collection.sources))
             panel.hub.want("plugin", plugin_hooks.chat_wanted(self.collection))  # a Goal tracker counting subs
+        self._events_wanted()
 
     def _plugin_event(self, message) -> None:
         if message.kind:
             plugin_hooks.event_heard(self.api, message)
+
+    def _events_wanted(self) -> None:
+        """Your Twitch events (follows, subs, cheers, raids, redemptions) are read while a bloom has a source that
+        reacts to them or a plugin wants them, and Twitch is connected. Nothing wants them: no connection."""
+        from sprigcast.events import EVENT_READERS, EVENTS
+        from sprigcast.output import twitch_auth
+
+        if EVENTS.on_want_changed is None:
+            EVENTS.on_want_changed = self._events_wanted
+            EVENTS.listen(self._event_to_apps)
+            from sprigcast.control.native import register_action
+            from sprigcast.events import test_action
+
+            register_action("events.test", "Send a made-up stream event (follow, sub, resub, gift, cheer, raid, redeem,"
+                            " online, offline) to try alerts.", {"kind": "string", "platform": "string"}, test_action)
+            twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
+        login = twitch_auth.remembered_login()
+        if login is None:  # older installs never recorded it
+            login = twitch_auth.connected_account() or ""
+        want = bool(login) and (EVENTS.wanted() or any(s.kind in EVENT_READERS for s in self.collection.sources))
+        link = getattr(self, "twitch_events", None)
+        if want and link is None:
+            from sprigcast.chat.twitch_events import TwitchEvents
+
+            link = self.twitch_events = TwitchEvents(self)
+            link.status.connect(lambda state: log.info("twitch events: %s", state))
+        if link is not None:
+            link.start() if want else link.stop()
+
+    def _event_to_apps(self, event) -> None:
+        """Each stream event goes to apps too (Control API group "alert"): Stream Deck, StreamBridge, bots."""
+        from sprigcast.control.native import send_event
+
+        control = getattr(self, "control", None)
+        if control is not None:
+            try:
+                send_event(self.api, f"alert.{event.kind}", event.data(), group="alert")
+            except Exception:
+                log.debug("alert event not sent", exc_info=True)
 
     def _connect_twitch(self) -> None:
         from sprigcast.app.accounts_page import open_accounts
@@ -4328,6 +4384,7 @@ class MainWindow(QMainWindow):
                 if _hybrid():  # each preview picture comes back off the card: at most 1280x720 of it
                     dpr *= min(1.0, HYBRID_PREVIEW[0] / max(1.0, r.width() * dpr),
                                HYBRID_PREVIEW[1] / max(1.0, r.height() * dpr))
+                dpr *= sharp_screen_cap(r.width(), r.height(), dpr)
                 sizes[key] = (min(int(r.width() * dpr), int(aw)), min(int(r.height() * dpr), int(ah)))
         for projector in [p for p in self.projectors if p.view is None]:  # a screen's worth of pixels
             pw, ph = projector.pixel_size()
@@ -5403,7 +5460,10 @@ class MainWindow(QMainWindow):
             from sprigcast.sources.android_screen import sound_on
 
             return sound_on(config.settings)
-        return False
+        try:  # a plugin whose sound gets its own strip (Text to Speech: its fader, mute and ducking)
+            return bool(getattr(source_class(config.kind), "listed_sound", False))
+        except Exception:  # noqa: BLE001 (a plugin removed since)
+            return False
 
     def _refresh_audio_soon(self) -> None:
         """A sound changed: refresh the Sound card and strips once things settle (100 ms). Muting a group, a
@@ -10217,7 +10277,8 @@ class MainWindow(QMainWindow):
                            + int(getattr(rec, "missed", 0) or 0) * len(rates))
             out.update(recording=True,
                        record_due=max(0.0, now["rec_s"] - before.get("rec_s", now["rec_s"])) * sum(rates),
-                       record_lost=max(0, now["lost"] - before.get("lost", now["lost"])))
+                       record_lost=max(0, now["lost"] - before.get("lost", now["lost"])),
+                       record_start=now["rec_s"] <= START_S)
         self._out_before = now
         return out
 

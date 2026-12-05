@@ -75,6 +75,11 @@ rm -rf "$site/sprigcast/engine/captions"
 mkdir -p "$site/sprigcast/engine/captions"
 cp -R "$build/captions/out/." "$site/sprigcast/engine/captions/"
 rm -f "$site/sprigcast/engine/captions/"*parakeet*
+# 2b'. The engine's parts without Direct3D (native/core: player, mixer, sound filters, writers) in sprigcast/engine,
+#      where sprigcore.parts_path() looks: sound, files, recordings and streams run on the engine's threads.
+cmake -S "$root/native/core" -B "$build/core" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build/core" --config Release --target sprigcore -j 4
+cp "$build"/core/libsprigcore.* "$site/sprigcast/engine/"
 
 # 2c. Android Screen's phone sound helper (android/sound), as build_windows.ps1 and phone-sound.yml build it: the
 #     small jar SprigCast copies to the phone, next to android_screen.py where sources/android_screen.py looks.

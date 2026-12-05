@@ -250,11 +250,13 @@ class FitScroll(QScrollArea):
         self.viewport().setStyleSheet("background: transparent")
 
     def setWidget(self, widget: QWidget) -> None:  # noqa: N802
+        self._needed = None
         super().setWidget(widget)
         widget.installEventFilter(self)  # its layout changing (rows shown or hidden) resizes the pop-up
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if watched is self.widget() and event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Resize):
+            self._needed = None  # what's in it changed: measured again when next asked
             self.updateGeometry()
             if not self._refit_queued:
                 self._refit_queued = True
@@ -262,9 +264,29 @@ class FitScroll(QScrollArea):
         return super().eventFilter(watched, event)
 
     _refit_queued = False
+    _needed: tuple | None = None  # (what it was measured at, the height): _need until the content or size changes
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        self._needed = None
+        super().resizeEvent(event)
 
     def _need(self) -> int:
-        """The height that shows everything at the width the pop-up has (no scroll bar taking any of it)."""
+        """The height that shows everything at the width the pop-up has (no scroll bar taking any of it). Kept
+        until what's in it or its size changes: sizeHint and minimumSizeHint each asked for it on every layout pass,
+        and each time the whole body was measured three ways. On a 4 GB PC that held the Twitch details pop-up for
+        8 s while live and the End the stream? card for 12.8 s (Mikedog151, 2026-12-04, report SC-2MHNVN)."""
+        card = self.parentWidget()
+        at = (self.isVisible(), self.width(), card.minimumWidth() if card is not None else 0,
+              self.verticalScrollBarPolicy(),
+              self.isVisible() and self.verticalScrollBar().maximum() > 0)
+        kept = self._needed
+        if kept is not None and kept[0] == at:
+            return kept[1]
+        height = self._measure()
+        self._needed = (at, height)
+        return height
+
+    def _measure(self) -> int:
         inner = self.widget()
         wide = self.width() if self.isVisible() else 0
         card = self.parentWidget()

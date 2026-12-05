@@ -250,3 +250,31 @@ def test_with_two_countdowns_apps_work_on_the_one_on_air(countdown, monkeypatch)
     col.scene("p-frame").items[-1].visible = True
     col.active_scenes = {"horizontal": "brb-h", "vertical": "brb-v"}  # another bloom on air
     assert api.run("countdown.get", {})["source"] == "FT countdown"
+
+
+def test_at_zero_it_goes_to_the_chosen_bloom_while_live(countdown):
+    from sprigcast import plugin_hooks
+
+    class Api:
+        def __init__(self):
+            self.ran = []
+
+        def run(self, name, data):
+            self.ran.append((name, data))
+            return {}
+
+    waits = []
+    settings = {**countdown.CountdownSource.defaults, "at_zero_bloom": "Just Chatting", "at_zero_wait": 3}
+    api = Api()
+    assert not countdown.at_zero(api, settings, later=lambda ms, fn: waits.append((ms, fn)))  # off stream: stays put
+    plugin_hooks.output_changed("stream", 1.0)
+    try:
+        assert countdown.at_zero(api, settings, later=lambda ms, fn: waits.append((ms, fn)))
+        assert api.ran == [] and waits[0][0] == 3000
+        waits[0][1]()
+        assert api.ran == [("bloom.show", {"bloom": "Just Chatting"})]
+        assert not countdown.at_zero(api, {**settings, "at_zero_bloom": ""})  # none chosen: nothing happens
+    finally:
+        plugin_hooks.output_changed("stream", None)
+    assert countdown.at_zero(api, {**settings, "at_zero_live_only": False, "at_zero_wait": 0})
+    assert api.ran[-1] == ("bloom.show", {"bloom": "Just Chatting"})

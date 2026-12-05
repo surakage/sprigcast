@@ -22,6 +22,9 @@ Apps hear "countdown.changed" after each of those, and "countdown.done" when it 
 Settings: Time (kept as "seconds"), Done text (the only words: shown when it ends), Restart when shown,
 Vine, Hide when stopped, Text colour and Card colour (a colour ending in 00 is see-through).
 
+At zero, go to: a bloom to switch to when it reaches 0 on screen (a "Starting soon" countdown that goes to Just
+Chatting by itself), after Wait before switching (0 s), and Only while live (on) so a test run off stream stays put.
+
 It's light: off screen it does nothing at all, and on screen the card is drawn again only when the time on it
 changes, once a second, on the pictures lane (not the render thread). Its box is the card, as wide as the
 whole countdown needs, so it stays put while it counts and a selection hugs it. Where it is is kept with your
@@ -43,11 +46,11 @@ from sprigcast.control.native import ApiError, commit_settings, register_action,
 from sprigcast.core import cards, painted
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
-from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 5, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 6, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
           "new": "One Time in hours, minutes and seconds (5 minutes is 00:05:00); Until is gone."}
@@ -254,11 +257,37 @@ def _make_ui():
                 send_event(api, "countdown.done", {"source": source.name})
             except Exception:
                 log.debug("couldn't tell apps the countdown ended", exc_info=True)
+            at_zero(api, {**CountdownSource.defaults, **source.settings})
 
     return Ui()
 
 
 _UI = None
+
+
+def at_zero(api, settings: dict[str, Any], later=None) -> bool:
+    """It reached 0: switch to the At zero bloom (after the wait), if there is one and (Only while live) you're live.
+    True when a switch is on its way. later(ms, fn) waits (QTimer.singleShot in the app)."""
+    bloom = str(settings.get("at_zero_bloom", "") or "").strip()
+    if not bloom or (settings.get("at_zero_live_only", True) and output_since("stream") is None):
+        return False
+    wait = max(0.0, min(600.0, _float(settings, "at_zero_wait")))
+
+    def go() -> None:
+        try:
+            api.run("bloom.show", {"bloom": bloom})
+        except ApiError as exc:
+            log.info("countdown: couldn't go to the At zero bloom (%s)", exc.message)
+
+    if later is None:
+        from PySide6.QtCore import QTimer
+
+        later = QTimer.singleShot
+    if wait > 0:
+        later(round(wait * 1000), go)
+    else:
+        go()
+    return True
 
 
 def _ui():
@@ -282,8 +311,10 @@ class CountdownSource(Source):
     label = "Countdown"
     defaults = {"seconds": 300.0, "done_text": "Starting now",
                 "restart_on_show": True, "vine": True, "hide_when_stopped": False,
+                "at_zero_bloom": "", "at_zero_wait": 0, "at_zero_live_only": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "custom_look": ""}
+    ranges = {"at_zero_wait": (0, 600, 1, " s")}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
     keeps_picture = True  # (only if the time changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown

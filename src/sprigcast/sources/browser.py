@@ -197,6 +197,8 @@ class BrowserSource(Source):
         super().update(settings)
         if self._open or self._wanted:
             self._start_page()  # the host reloads only when something that matters changed
+        elif self._keep_running() and page_url(self.settings):
+            self._warm()  # Keep running switched on (Control API too): loaded now, not at the next start
         elif self.status == "No page set" and page_url(self.settings):
             self.status = "ok"  # a page now, opened when something shows it (row 181 kept "No page set")
 
@@ -205,9 +207,21 @@ class BrowserSource(Source):
         if _host is not None and self._open:
             _host.reload(self.id)
 
+    def _warm(self) -> None:
+        """A page kept running that nothing shows yet: loaded now and held paused, so its first switch on is at once.
+        Kept-running pages were only loaded the first time their bloom came on: on the PC's first cold start the
+        BRB pages weren't there 60 s in and both canvases were black for 4 s (build 44, 2026-12-05)."""
+        if _host is None or self._open or not self._keep_running() or not page_url(self.settings):
+            return
+        self._start_page()
+        self._wanted = False  # asleep: an update doesn't wake it
+        _host.pause(self.id, True)
+        self._paused_at = time.monotonic()
+
     def sleep(self) -> None:
         if not self._open or _host is None:
             self._wanted = False
+            self._warm()
             return
         if self._keep_running():
             _host.pause(self.id, True)
