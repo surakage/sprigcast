@@ -200,7 +200,8 @@ def test_mentions_stand_out_and_scrolling_up_shows_a_jump_pill(app):
     view.add(ChatMessage("twitch", "a", "plain"))
     view.flush()
     last = view.document().lastBlock()
-    assert last.previous().blockFormat().background().color().name() == chat_panel.theme.SELECT_BG
+    # (the line is washed in SELECT_SOFT; a theme where it matched SELECT_BG now keeps each its own value)
+    assert last.previous().blockFormat().background().color().name() == chat_panel.theme.SELECT_SOFT
     assert not last.blockFormat().hasProperty(last.blockFormat().Property.BackgroundBrush)
 
 
