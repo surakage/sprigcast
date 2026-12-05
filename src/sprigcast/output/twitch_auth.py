@@ -489,9 +489,11 @@ def make_reward(title: str, cost: int, prompt: str = "", ask_text: bool = False,
 
 
 def change_reward(reward_id: str, title: str | None = None, cost: int | None = None,
-                  paused: bool | None = None) -> None:
-    """Rename, reprice or pause (open) a reward SprigCast made."""
+                  paused: bool | None = None, enabled: bool | None = None) -> None:
+    """Rename, reprice, pause (open) or hide (show) a reward SprigCast made."""
     body: dict = {}
+    if enabled is not None:
+        body["is_enabled"] = bool(enabled)  # off: viewers don't see it at all
     if title is not None:
         body["title"] = title[:45]
     if cost is not None:

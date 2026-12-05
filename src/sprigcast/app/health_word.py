@@ -24,6 +24,7 @@ LEAST_S = 3  # seconds needed before the drawing alone can say Struggling (a sta
 SLOW, VERY_SLOW = 0.95, 0.85  # frames drawn a second, as a share of the canvas's rate: Busy, Struggling
 LATE, VERY_LATE = 0.01, 0.05  # late frames as a share of the frames due: Busy, Struggling
 HEAVY = 0.6  # each frame's drawing as a share of its time: Busy
+LIGHT_GPU = 40  # % card use under which late frames are another app's work going first, not SprigCast's load
 # Once Busy, it lets go only below these (half the late frames, nearly the full rate, lighter frames). With one bar
 # for both, a 2018 MacBook idling at 4-12 late frames per 10 s flipped Busy/Smooth about 40 times in 5 minutes
 # (V1 build 7, 2026-12-05); the user wants the word judged over several seconds and accurate.
@@ -51,6 +52,7 @@ class Second:
     record_due: float = 0.0
     record_lost: int = 0
     record_start: bool = False  # one of the recording's first START_S seconds (its encoder is starting)
+    gpu: float | None = None  # the graphics card's use in % (the meter), None when it can't be read
 
 
 def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False) -> tuple[int, str]:
@@ -111,7 +113,15 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False) -
     # nothing lost (test build 40 / V1 build 4, 2026-12-04). A PC that really can't keep up draws fewer frames a
     # second, and that (above) still says Struggling when nothing is live.
     if late > max(1.0, due * (LATE_CLEAR if holding else LATE)):  # one hitch isn't "busy"
-        causes.append((1, f"{late} frames drawn late in the last {span}"))
+        # Late frames on a card that's barely used: its queue had other apps' work ahead of ours. Said as "drawn
+        # late" alone, it read as SprigCast being heavy at 12% card use once Streamer.bot's pages started (PC,
+        # 2026-12-05); the user wants the cause named accurately.
+        used = [s.gpu for s in seconds if s.gpu is not None]
+        if used and render <= budget * HEAVY_CLEAR and max(used) < LIGHT_GPU:
+            causes.append((1, f"{late} frames waited on the graphics card in the last {span}; it's only "
+                              f"{max(used):.0f}% used, so another app's work may be going first"))
+        else:
+            causes.append((1, f"{late} frames drawn late in the last {span}"))
     if render > budget * (HEAVY_CLEAR if holding else HEAVY):
         causes.append((1, f"each frame takes {render:.1f} ms of its {budget:.1f}"))
     if not causes:

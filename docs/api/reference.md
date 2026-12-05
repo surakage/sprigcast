@@ -39,12 +39,15 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
-  - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.later`](#endlater), [`end.stop`](#endstop)
+  - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
+  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.test`](#walkerstest)
   - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
+  - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
   - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
   - **[Emote wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
+  - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset), [`firstfive.resetMonth`](#firstfiveresetmonth)
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
   - **[Goal tracker](#goal-tracker)**: [`goal.add`](#goaladd), [`goal.get`](#goalget), [`goal.set`](#goalset)
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
@@ -60,6 +63,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
+  - **[Streamer Punishments](#streamer-punishments)**: [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
 - [Other names](#other-names)
@@ -1593,6 +1597,18 @@ Start a break now: your Break bloom goes on air.
 {"id": "1", "do": "break.start"}
 ```
 
+#### `end.in`
+
+The stream limit comes this many minutes from now (sooner or later).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `minutes` | no | number | how many minutes from now (default 15; 0.5 is 30 seconds) |
+
+```json
+{"id": "1", "do": "end.in"}
+```
+
 #### `end.later`
 
 Move the stream limit later.
@@ -1611,6 +1627,36 @@ Stop the ending (ad, raid, offline): stay live.
 
 ```json
 {"id": "1", "do": "end.stop"}
+```
+
+### Chat Walkers
+
+#### `walkers.clear`
+
+Every walker walks off.
+
+```json
+{"id": "1", "do": "walkers.clear"}
+```
+
+#### `walkers.get`
+
+Who's walking now, and as which critter. *(looks only)*
+
+```json
+{"id": "1", "do": "walkers.get"}
+```
+
+#### `walkers.test`
+
+Made-up walkers come in (even off air), to see how it looks.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `count` | no | integer | how many (default 10) |
+
+```json
+{"id": "1", "do": "walkers.test"}
 ```
 
 ### Chat word counter
@@ -1718,6 +1764,60 @@ Start the countdown, or pause it if it's going.
 
 ```json
 {"id": "1", "do": "countdown.toggle"}
+```
+
+### Critter Catch
+
+#### `crittercatch.end`
+
+The critter on screen wanders off.
+
+```json
+{"id": "1", "do": "crittercatch.end"}
+```
+
+#### `crittercatch.get`
+
+The critter on screen, when the next one comes and this month's top Keepers. *(looks only)*
+
+```json
+{"id": "1", "do": "crittercatch.get"}
+```
+
+#### `crittercatch.pause`
+
+No more visits until resumed.
+
+```json
+{"id": "1", "do": "crittercatch.pause"}
+```
+
+#### `crittercatch.resetMonth`
+
+Start this month's catches again (Field Journals stay).
+
+```json
+{"id": "1", "do": "crittercatch.resetMonth"}
+```
+
+#### `crittercatch.resume`
+
+Visits start again.
+
+```json
+{"id": "1", "do": "crittercatch.resume"}
+```
+
+#### `crittercatch.spawn`
+
+Send a critter now (a random one, or the one named).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `critter` | no | string | a critter's name or number (default: a random one) |
+
+```json
+{"id": "1", "do": "crittercatch.spawn"}
 ```
 
 ### Death count
@@ -1844,6 +1944,32 @@ Start the Fan Crown and this month's scores again.
 
 ```json
 {"id": "1", "do": "fancrown.resetMonth"}
+```
+
+### First Five
+
+#### `firstfive.get`
+
+This stream's First Five places, the month's leaderboard and past winners. *(looks only)*
+
+```json
+{"id": "1", "do": "firstfive.get"}
+```
+
+#### `firstfive.reset`
+
+Clear this stream's First Five places (1st opens again while live).
+
+```json
+{"id": "1", "do": "firstfive.reset"}
+```
+
+#### `firstfive.resetMonth`
+
+Start this month's First Five scores again (no winner is said).
+
+```json
+{"id": "1", "do": "firstfive.resetMonth"}
 ```
 
 ### Freeze
@@ -2517,6 +2643,56 @@ Start the stream timer, or pause it if it's going.
 
 ```json
 {"id": "1", "do": "timer.toggle"}
+```
+
+### Streamer Punishments
+
+#### `punish.clear`
+
+Clear the owed list.
+
+```json
+{"id": "1", "do": "punish.clear"}
+```
+
+#### `punish.done`
+
+The exercise in progress is done (switches back to the bloom you were on).
+
+```json
+{"id": "1", "do": "punish.done"}
+```
+
+#### `punish.get`
+
+The exercise in progress, what's owed and this month's totals. *(looks only)*
+
+```json
+{"id": "1", "do": "punish.get"}
+```
+
+#### `punish.next`
+
+Start the next owed exercise.
+
+```json
+{"id": "1", "do": "punish.next"}
+```
+
+#### `punish.off`
+
+Put the exercise in progress back on the owed list.
+
+```json
+{"id": "1", "do": "punish.off"}
+```
+
+#### `punish.resetMonth`
+
+Start this month's exercise totals again.
+
+```json
+{"id": "1", "do": "punish.resetMonth"}
 ```
 
 ### Text to Speech

@@ -58,6 +58,7 @@ def test_only_a_software_renderer_means_the_python_engine(fresh):
 
 def test_a_missing_dll_means_the_python_engine(fresh, tmp_path):
     fresh.setenv("SPRIGCAST_CORE_DLL", str(tmp_path / "nope.dll"))
+    fresh.setattr(sprigcore, "_gl_lib", lambda: None)  # macOS and Linux: no OpenGL compositor either
     fresh.setenv("SPRIGCAST_ENGINE", "native")
     assert sprigcore.dll_path() == tmp_path / "nope.dll"
     assert not sprigcore.available()
