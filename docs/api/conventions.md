@@ -8,12 +8,14 @@ and programs can read the same thing as [protocol.json](protocol.json).
 
 `protocol.json` describes the whole API: every action with its fields (type, needed or not, default, range, the
 words it takes, what it names), every event with its group and fields, every error code, error reason and close
-code. A program can build its menus, check its calls or make a client from it.
+code. Looking actions also list their answer's fields. A program can build its menus, check its calls or make a client
+from it.
 
 - On the WebSocket: `{"do": "app.protocol"}`. This one includes the actions of plugins that are added.
 - As a web link: `GET http://127.0.0.1:4455/api/protocol.json`. No password is needed, even with web links off,
   because it holds nothing of yours: only SprigCast's own actions, events and codes.
-- In these docs: [protocol.json](protocol.json), written from the code, so it can't fall behind.
+- In these docs: [protocol.json](protocol.json), written from the code, so it can't fall behind. It also lists every
+  store plugin's actions (marked with `plugin`); a running SprigCast lists only the plugins that are added.
 
 | Action | What it does | Fields |
 | --- | --- | --- |
@@ -101,6 +103,23 @@ app    → {"events": ["bloom", "place.changed", "scenes"]}
 server → {"welcome": {"api": 0, "events": ["bloom", "place.changed"], "unknown": ["scenes"]}}
 ```
 
+## Platform happenings (`alert` and `chat`)
+
+Follows, subs, gifts, cheers, raids and reward redemptions come from store plugins, in their own event group,
+`alert`, so an app can ask for them without every other plugin event. Every one carries the same fields, whatever
+the platform:
+
+| Field | About |
+| --- | --- |
+| `platform` | `twitch`, `kick`, `youtube` or `tiktok` (the same words as a place's `service`) |
+| `id` | The platform's own id for it: the same happening seen twice has the same `id` |
+| `user`, `userId`, `userLogin` | Who did it: display name, the platform's id and login (null when anonymous) |
+| `test` | true when it's a test alert |
+
+Chat lines are in the high-volume group `chat`, sent only when asked for by name (`"chat"` or `"chat.received"`).
+Nothing in either group comes until a plugin that sends them is added; [the reference](reference.md#events)
+lists the events.
+
 ## Errors
 
 Every failed answer has `error.code` (see [the reference](reference.md#error-codes)) and `error.message` (for
@@ -115,7 +134,7 @@ that's taken:
 ```
 
 `reason` is one of `missing`, `empty`, `wrong_type`, `out_of_range`, `not_one_of`, `already_exists`,
-`already_running` and `conflict`. More may be added; act on the `code` when the reason is one you don't know.
+`already_running`, `conflict`, `not_mine`, `needs_affiliate` and `missing_scope` (with `scope` naming it). More may be added; act on the `code` when the reason is one you don't know.
 
 ## Step ids
 
@@ -152,3 +171,4 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `actions.toggles` | `sound.toggle`, `media.toggleLoop`, `item.toggleLock`, `camera.toggle` |
 | `api.v1` | `"api": 1` in the first message: fields under `data`, camelCase answers and events, events with `group` and `at`, set actions need their value |
 | `actions.aliases` | `record.togglePause` and `filter.share`, newer names for `record.toggle_pause` and `filters.share` |
+| `events.alert` | Event groups `alert` (follows, subs, cheers, raids, redemptions from plugins) and `chat` (chat lines, only when asked for by name) |

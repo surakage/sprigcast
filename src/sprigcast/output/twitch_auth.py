@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import threading
 import time
 import urllib.error
@@ -35,12 +36,18 @@ MOD_SCOPES = ("moderator:manage:banned_users", "moderator:manage:chat_messages",
 # Store plugins: the Ad break countdown reads when ads come; the Random clip player fetches your own clips' videos.
 ADS_SCOPE = "channel:read:ads"
 CLIPS_SCOPE = "channel:manage:clips"
+# Break & End Guard: runs an ad on a break and at the end, and raids before going offline.
+COMMERCIAL_SCOPE = "channel:edit:commercial"
+RAIDS_SCOPE = "channel:manage:raids"
+FOLLOWS_SCOPE = "user:read:follows"  # the raid search looks at live channels you follow
+REWARDS_SCOPE = "channel:manage:redemptions"  # viewers suggest raids with a channel point reward SprigCast makes
 # The Chat panel's mod bar: slow, followers-only, subscribers-only and emote-only modes, and Shield Mode.
 SETTINGS_SCOPE = "moderator:manage:chat_settings"
 SHIELD_SCOPE = "moderator:manage:shield_mode"
 FOLLOWERS_SCOPE = "moderator:read:followers"  # new follows on the Activity tab (chat/follows.py)
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
-          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {FOLLOWERS_SCOPE}")
+          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
+          + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} {FOLLOWERS_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
@@ -299,6 +306,187 @@ def helix_get(path_for, scope: str | None = None, cid: str | None = None) -> dic
     except PermissionError:
         tokens = _refresh(tokens, cid)
         return _get(path_for(str(tokens["user_id"])), tokens["access_token"], cid)
+
+
+def helix_send(method: str, path_for, body: dict | None = None, scope: str | None = None,
+               cid: str | None = None, fill_id: str = "") -> dict:
+    """POST (or another method) a Helix path as the signed-in account, as helix_get. Twitch's own reason comes
+    back as a TwitchAuthError ("Channel is not live", "commercial is on cooldown"). fill_id: the body key that
+    takes your own id."""
+    cid = cid or client_id()
+    tokens = _load()
+    if not tokens:
+        raise TwitchAuthError("Connect Twitch first (Settings → Stream).")
+    if scope and scope not in (tokens.get("scope") or []):
+        raise MissingScope("Connect Twitch again once to allow this (Settings → Stream).")
+    if time.time() >= float(tokens.get("expires_at", 0)):
+        tokens = _refresh(tokens, cid)
+
+    def attempt(tok: dict) -> dict:
+        uid = str(tok["user_id"])
+        sent = {**body, fill_id: uid} if body is not None and fill_id else body
+        return _send(method, path_for(uid), sent, tok["access_token"], cid)
+
+    try:
+        return attempt(tokens)
+    except PermissionError:
+        return attempt(_refresh(tokens, cid))
+
+
+def start_ad(seconds: int) -> int:
+    """Run an ad on your channel now (Twitch takes 30 to 180 s). The length Twitch runs, in seconds."""
+    seconds = max(30, min(180, int(seconds)))
+    reply = helix_send("POST", lambda uid: "/channels/commercial", {"broadcaster_id": "", "length": seconds},
+                       scope=COMMERCIAL_SCOPE, fill_id="broadcaster_id")
+    row = (reply.get("data") or [{}])[0]
+    return int(row.get("length") or seconds)
+
+
+RAID_LISTS = ("raid box", "followed", "category")
+CATEGORY_PAGES = 5  # Twitch lists a category's busiest channels first, so look a few pages (500) deep
+
+
+def _stream_pages(path: str, scope: str | None = None, pages: int = 1) -> list[dict]:
+    rows: list[dict] = []
+    cursor = ""
+    for _ in range(pages):
+        page = f"{path}&after={urllib.parse.quote(cursor)}" if cursor else path
+        reply = helix_get(lambda uid, p=page: p.replace("{uid}", uid), scope=scope)
+        rows += reply.get("data") or []
+        cursor = str((reply.get("pagination") or {}).get("cursor") or "")
+        if not cursor:
+            break
+    return rows
+
+
+def _fewest(rows: list[dict], skip: set[str], least: int) -> dict | None:
+    """The live channel with the fewest viewers (a random one of those tied)."""
+    fine = [r for r in rows if str(r.get("user_id", "")) not in skip
+            and str(r.get("user_login", "")).lower() not in skip and int(r.get("viewer_count") or 0) >= least]
+    if not fine:
+        return None
+    low = min(int(r.get("viewer_count") or 0) for r in fine)
+    return random.choice([r for r in fine if int(r.get("viewer_count") or 0) == low])
+
+
+def find_raid(logins, followed: bool = True, category: bool = True, skip=(),
+              missing: list | None = None) -> dict | None:
+    """Who to raid, like StreamBridge's Raid Scout: your raid box first, then live channels you follow, then live
+    channels in your own category. The first list with someone live wins, and from it the channel with the fewest
+    viewers. {"id", "login", "name", "viewers", "game", "list"} or None. missing gets FOLLOWS_SCOPE when the
+    sign-in predates it (the followed list is skipped then)."""
+    own = str((_load() or {}).get("user_id", ""))
+    leave_out = {own, *(str(n).strip().lower().lstrip("@#") for n in skip if str(n).strip())}
+    names = [n for n in (str(x).strip().lower().lstrip("@#") for x in logins) if n]
+    found: tuple[str, dict] | None = None
+    for which in RAID_LISTS:
+        try:
+            if which == "raid box" and names:
+                query = "&".join(f"user_login={urllib.parse.quote(n)}" for n in names[:100])
+                row = _fewest(_stream_pages(f"/streams?first=100&{query}"), leave_out, 0)
+            elif which == "followed" and followed:
+                row = _fewest(_stream_pages("/streams/followed?user_id={uid}&first=100", FOLLOWS_SCOPE, 2),
+                              leave_out, 1)
+            elif which == "category" and category:
+                mine = (helix_get(lambda uid: f"/streams?user_id={uid}").get("data") or [{}])[0]
+                game = str(mine.get("game_id") or "")
+                row = _fewest(_stream_pages(f"/streams?first=100&game_id={urllib.parse.quote(game)}",
+                                            pages=CATEGORY_PAGES), leave_out, 1) if game else None
+            else:
+                row = None
+        except MissingScope:
+            if missing is not None:
+                missing.append(FOLLOWS_SCOPE)
+            row = None
+        except TwitchAuthError as exc:
+            log.info("twitch raid search: the %s list didn't load: %s", which, exc)
+            row = None
+        if row:
+            found = (which, row)
+            break
+    if not found:
+        return None
+    which, row = found
+    return {"id": str(row.get("user_id") or ""), "login": str(row.get("user_login") or ""),
+            "name": str(row.get("user_name") or row.get("user_login") or ""),
+            "viewers": int(row.get("viewer_count") or 0), "game": str(row.get("game_name") or ""), "list": which}
+
+
+def raid_clip(user_id: str, longest: float = 60.0) -> dict | None:
+    """One of this channel's most-watched clips no longer than `longest` seconds, picked at random from its top
+    five: {"id", "title", "seconds"}. Twitch lists any channel's clips, but hands a clip's video file only to its
+    owner, so it is shown with Twitch's own clip player (a web page)."""
+    rows = helix_get(lambda uid: f"/clips?broadcaster_id={urllib.parse.quote(str(user_id))}&first=20").get("data") or []
+    fine = []
+    for row in rows:
+        try:
+            seconds = float(row.get("duration") or 0)
+        except (TypeError, ValueError):
+            continue
+        if row.get("id") and 0 < seconds <= longest:
+            fine.append((int(row.get("view_count") or 0), {"id": str(row["id"]), "seconds": seconds,
+                                                           "title": str(row.get("title") or "").strip()}))
+    fine.sort(key=lambda pair: pair[0], reverse=True)
+    return random.choice(fine[:5])[1] if fine else None
+
+
+def start_raid(target: dict) -> str:
+    """Raid this channel (from find_raid). Its name."""
+    to = str(target.get("id") or "")
+    helix_send("POST", lambda uid: f"/raids?from_broadcaster_id={uid}&to_broadcaster_id={to}", None,
+               scope=RAIDS_SCOPE)
+    return str(target.get("name") or target.get("login") or "")
+
+
+def twitch_channel(login: str) -> dict | None:
+    """The Twitch channel called login ({"id", "login", "display_name", ...}), or None when there's none."""
+    login = str(login or "").strip().lower().lstrip("@#")
+    if not login:
+        return None
+    rows = helix_get(lambda uid: f"/users?login={urllib.parse.quote(login)}").get("data") or []
+    return rows[0] if rows else None
+
+
+def own_reward(title: str, cost: int, prompt: str) -> str:
+    """The id of your channel point reward called title that SprigCast made (it makes it now if there's none).
+    It asks the viewer for text and allows one redemption per viewer per stream. Twitch lets an app settle
+    (fulfil or refund) only redemptions of rewards that app made."""
+    def mine(uid: str) -> str:
+        return f"/channel_points/custom_rewards?broadcaster_id={uid}"
+
+    rows = helix_get(lambda uid: mine(uid) + "&only_manageable_rewards=true", scope=REWARDS_SCOPE).get("data") or []
+    for row in rows:
+        if str(row.get("title", "")).strip().lower() == title.strip().lower():
+            return str(row.get("id") or "")
+    reply = helix_send("POST", mine, {"title": title[:45], "cost": max(1, int(cost)), "prompt": prompt[:200],
+                                      "is_user_input_required": True, "is_max_per_user_per_stream_enabled": True,
+                                      "max_per_user_per_stream": 1}, scope=REWARDS_SCOPE)
+    return str((reply.get("data") or [{}])[0].get("id") or "")
+
+
+def pause_reward(reward_id: str, paused: bool, cost: int | None = None) -> None:
+    """Pause (or open) a reward SprigCast made; cost changes its price too."""
+    body: dict = {"is_paused": bool(paused)}
+    if cost is not None:
+        body["cost"] = max(1, int(cost))
+    helix_send("PATCH", lambda uid: f"/channel_points/custom_rewards?broadcaster_id={uid}"
+               f"&id={urllib.parse.quote(reward_id)}", body, scope=REWARDS_SCOPE)
+
+
+def settle_redemption(reward_id: str, user_id: str, keep: bool) -> bool:
+    """Fulfil (keep) or refund the newest waiting redemption of this reward by this viewer. False: none found."""
+    def where(uid: str) -> str:
+        return (f"/channel_points/custom_rewards/redemptions?broadcaster_id={uid}"
+                f"&reward_id={urllib.parse.quote(reward_id)}")
+
+    rows = helix_get(lambda uid: where(uid) + "&status=UNFULFILLED&sort=NEWEST&first=50",
+                     scope=REWARDS_SCOPE).get("data") or []
+    row = next((r for r in rows if str(r.get("user_id", "")) == str(user_id)), None)
+    if row is None:
+        return False
+    helix_send("PATCH", lambda uid: where(uid) + f"&id={urllib.parse.quote(str(row.get('id', '')))}",
+               {"status": "FULFILLED" if keep else "CANCELED"}, scope=REWARDS_SCOPE)
+    return True
 
 
 # Sending chat -----------------------------------------------------------------------------

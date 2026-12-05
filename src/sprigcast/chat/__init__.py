@@ -34,6 +34,7 @@ class ChatMessage:
     amount: str = ""  # a cheer's bits, for the Activity tab ("100 bits")
     kind: str = ""  # what the event is, for the Activity tab: "Sub", "Gift Subs", "Raid", "Cheer", "Super Chat"...
     at: float = 0.0  # when it arrived here (time.time()), for the Chat panel's times
+    reward: str = ""  # Twitch: the channel point reward this message redeems (one that asks for text)
 
 
 PLATFORMS = {  # key -> (label, colour of its mark in the mixed list)
