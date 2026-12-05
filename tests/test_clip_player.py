@@ -246,3 +246,33 @@ def test_a_new_clip_player_brings_its_frame_in_one_sprig(cp):
     assert col.source(placed.source).kind == PART_KIND  # the bloom shows the sprig: it moves as one
     assert "clip_frame" not in [k for _, k in [("", "")]]  # (the frame isn't offered in + → Plugins: menu_hidden)
     assert getattr(type(create_source("clip_frame", "y", {})), "menu_hidden", False)
+
+
+def test_it_waits_for_the_raid_clip_and_stops_when_the_stream_and_recording_end(cp, monkeypatch):
+    from sprigcast.sources.media import MediaSource
+
+    files, stops = [], []
+    monkeypatch.setattr(MediaSource, "update", lambda self, s: files.append(s.get("path")) or
+                        setattr(self, "settings", dict(s)))
+    monkeypatch.setattr(MediaSource, "video_frame", lambda self: None)
+    monkeypatch.setattr(MediaSource, "stop_playing", lambda self: stops.append(True))
+    monkeypatch.setattr(MediaSource, "recent_state", lambda self: "playing")
+    monkeypatch.setattr(cp.POOL, "want", lambda s: None)
+    player = create_source("clip_player", "p", {})
+    plugin_hooks.output_changed("record", 1.0)  # recording only: it plays too
+    cp.POOL.ready = {"path": "/clips/a.mp4", "title": "That jump", "by": "x"}
+    player.video_frame()
+    assert files[-1] == "/clips/a.mp4"
+    cp.hold(True)  # the raid clip plays: yours stops and waits
+    cp.POOL.ready = {"path": "/clips/b.mp4", "title": "Next", "by": "x"}
+    player.video_frame()
+    assert stops == [True] and "raid clip" in player.status and files[-1] == "/clips/a.mp4"
+    cp.hold(False)
+    monkeypatch.setattr(MediaSource, "recent_state", lambda self: "stopped")
+    player.update({"gap": 0})
+    player.video_frame()
+    assert files[-1] == "/clips/b.mp4"  # yours go on
+    monkeypatch.setattr(MediaSource, "recent_state", lambda self: "playing")
+    plugin_hooks.output_changed("record", None)  # off air and not recording: the clip stops
+    player.video_frame()
+    assert stops == [True, True]

@@ -45,7 +45,8 @@ REWARDS_SCOPE = "channel:manage:redemptions"  # viewers suggest raids with a cha
 SETTINGS_SCOPE = "moderator:manage:chat_settings"
 SHIELD_SCOPE = "moderator:manage:shield_mode"
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
-          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE} {FOLLOWS_SCOPE} {REWARDS_SCOPE}")
+          + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
+          + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
@@ -367,7 +368,8 @@ def _fewest(rows: list[dict], skip: set[str], least: int) -> dict | None:
     return random.choice([r for r in fine if int(r.get("viewer_count") or 0) == low])
 
 
-def find_raid(logins, followed: bool = True, category: bool = True, skip=(), missing: list | None = None) -> dict | None:
+def find_raid(logins, followed: bool = True, category: bool = True, skip=(),
+              missing: list | None = None) -> dict | None:
     """Who to raid, like StreamBridge's Raid Scout: your raid box first, then live channels you follow, then live
     channels in your own category. The first list with someone live wins, and from it the channel with the fewest
     viewers. {"id", "login", "name", "viewers", "game", "list"} or None. missing gets FOLLOWS_SCOPE when the
@@ -409,6 +411,24 @@ def find_raid(logins, followed: bool = True, category: bool = True, skip=(), mis
             "viewers": int(row.get("viewer_count") or 0), "game": str(row.get("game_name") or ""), "list": which}
 
 
+def raid_clip(user_id: str, longest: float = 60.0) -> dict | None:
+    """One of this channel's most-watched clips no longer than `longest` seconds, picked at random from its top
+    five: {"id", "title", "seconds"}. Twitch lists any channel's clips, but hands a clip's video file only to its
+    owner, so it is shown with Twitch's own clip player (a web page)."""
+    rows = helix_get(lambda uid: f"/clips?broadcaster_id={urllib.parse.quote(str(user_id))}&first=20").get("data") or []
+    fine = []
+    for row in rows:
+        try:
+            seconds = float(row.get("duration") or 0)
+        except (TypeError, ValueError):
+            continue
+        if row.get("id") and 0 < seconds <= longest:
+            fine.append((int(row.get("view_count") or 0), {"id": str(row["id"]), "seconds": seconds,
+                                                           "title": str(row.get("title") or "").strip()}))
+    fine.sort(key=lambda pair: pair[0], reverse=True)
+    return random.choice(fine[:5])[1] if fine else None
+
+
 def start_raid(target: dict) -> str:
     """Raid this channel (from find_raid). Its name."""
     to = str(target.get("id") or "")
@@ -433,7 +453,8 @@ def own_reward(title: str, cost: int, prompt: str) -> str:
     def mine(uid: str) -> str:
         return f"/channel_points/custom_rewards?broadcaster_id={uid}"
 
-    for row in helix_get(lambda uid: mine(uid) + "&only_manageable_rewards=true", scope=REWARDS_SCOPE).get("data") or []:
+    rows = helix_get(lambda uid: mine(uid) + "&only_manageable_rewards=true", scope=REWARDS_SCOPE).get("data") or []
+    for row in rows:
         if str(row.get("title", "")).strip().lower() == title.strip().lower():
             return str(row.get("id") or "")
     reply = helix_send("POST", mine, {"title": title[:45], "cost": max(1, int(cost)), "prompt": prompt[:200],
