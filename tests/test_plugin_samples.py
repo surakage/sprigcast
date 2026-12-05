@@ -6,6 +6,8 @@ import os
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("store_imports_undone")  # imports store plugins straight
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 

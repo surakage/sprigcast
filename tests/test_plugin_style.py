@@ -5,6 +5,8 @@ import sys
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.usefixtures("store_imports_undone")  # imports store plugins straight
+
 from sprigcast.core import style
 
 

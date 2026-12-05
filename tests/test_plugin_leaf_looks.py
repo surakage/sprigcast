@@ -1,9 +1,7 @@
 """(user 2026-12-05) "each plugins need better icons along with a better default name": every store plugin's leaf
 has its own pack tile, and a new one is named after its plugin in Title Case, never after its words ("Back in")."""
 
-import importlib
 import os
-import pkgutil
 
 import pytest
 
@@ -11,16 +9,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 
 
-def _plugins():
-    import sprigcast.store
-    from sprigcast.core.source import _REGISTRY
+def _plugins() -> set[str]:
+    """Every store plugin's leaf kind, read from the files (never imported here: a store module imported straight
+    stays registered for every later test, and test_plugin_store / test_pngtuber expect a plugin absent until added)."""
+    import re
 
-    for found in pkgutil.iter_modules(sprigcast.store.__path__):
-        try:
-            importlib.import_module(f"sprigcast.store.{found.name}")
-        except Exception:  # noqa: BLE001
-            pass
-    return {k: c for k, c in _REGISTRY.items() if c.__module__.startswith("sprigcast.store") and getattr(c, "label", "")}
+    from sprigcast import plugin_store
+
+    leaf = re.compile(r"""@register\(\s*["'](\w+)["']""")
+    return {kind for plugin in plugin_store.catalog() for kind in leaf.findall(plugin.file.read_text("utf-8"))}
 
 
 def test_every_plugin_has_its_own_tile():
@@ -48,16 +45,37 @@ def test_every_plugin_has_its_own_tile():
         source._REGISTRY.pop("test_theirs")
 
 
-def test_plugin_leaves_are_named_after_their_plugin():
-    from sprigcast.app.main_window import _name_from, name_plugin_leaves, plugin_leaf_name
+def test_plugin_leaves_are_named_after_their_plugin(tmp_path):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import plugin_store
+    from sprigcast.core.source import source_class
+
+    QApplication.instance() or QApplication([])
+    wanted = ("break_guard", "ad_break")
+    for plugin in plugin_store.catalog():
+        if plugin.id in wanted:
+            assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    try:
+        _named_after_plugin(source_class("break_guard"))
+    finally:
+        for plugin_id in wanted:
+            plugin_store.remove(tmp_path / "plugins", plugin_id)
+
+
+def _named_after_plugin(guard_class):
     from types import SimpleNamespace
 
+    from sprigcast.app.main_window import (
+        _name_from,
+        name_plugin_leaves,
+        plugin_leaf_name,
+    )
     from sprigcast.core.scene import SourceConfig
 
-    plugins = _plugins()
     assert plugin_leaf_name("break_guard") == "Break & End Guard"
     assert plugin_leaf_name("ad_break") == "Ad Break Countdown"
-    guard = dict(plugins["break_guard"].defaults)
+    guard = dict(guard_class.defaults)
     assert _name_from(guard, "Break & End Guard", "break_guard") == "Break & End Guard"
     assert _name_from({"text": "Hello there"}, "Text") == "Hello there"  # a Text leaf still follows its words
     garden = SimpleNamespace(sources=[SourceConfig(id="break_guard-1", kind="break_guard", name="Back in", settings=guard),
