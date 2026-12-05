@@ -528,6 +528,22 @@ Python's compositor still draws, sound devices are still read and played by Pyth
 playback are WASAPI only: `audio/native_mixer.py` hands those back), and FFmpeg is PyAV's (on a Mac in
 `av/.dylibs`). Next: an OpenGL drawing engine for Mac and Linux (step 2), then capture and cameras (step 3).
 
+Step 2 is the compositor in OpenGL (`gl.cpp`, `gl_compositor.cpp`), in four parts, each behind a switch:
+
+| Part | What | State |
+| --- | --- | --- |
+| 2a | Devices, canvases, sources, looks, masks, snapshots and the bloom drawing (every effect, sprigs, held copies) | Done: draws the golden pictures exactly (`tests/test_native_compositor.py`, Linux job in `core.yml` on Mesa's software OpenGL). Nothing in the app uses it yet |
+| 2b | Transitions, NV12 and scaled outputs for the encoders, Prism | Next |
+| 2c | The frame loop, wired in but off by default | |
+| 2d | On by default, after a test on the user's Mac | |
+
+How it works: the system's OpenGL is loaded at run time (Linux: `libEGL.so.1` with no window: the EGL device
+platform, then Mesa's surfaceless one, then the default display; macOS: CGL from the OpenGL framework, 4.1 core). It
+needs OpenGL 3.3, the same as the Python engine, and draws with the Python engine's own GLSL, copied word for word
+into `src/shader_gl.h` by `native/core/tools/make_gl_shaders.py` (`tests/test_native_gl.py` fails while the copy is
+out of date). Khronos' `glcorearb.h` is in `native/third_party/khronos`. The geometry both compositors share is in
+`src/compose_math.h`. `sprigcore.drawing_available()` says whether `Device` and `Canvas` work here.
+
 ## Phases
 
 Ordered by how much heavy-run stalling each removes. The plan: https://claude.ai/artifact/3zTFrUsXtNhCzszAczL7r7

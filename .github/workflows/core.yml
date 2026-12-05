@@ -8,7 +8,7 @@ on:
     branches: [main]
     paths: ["native/core/**", ".github/workflows/core.yml", "src/sprigcast/sprigcore.py", "src/sprigcast/render/**",
             "src/sprigcast/core/filters.py", "src/sprigcast/core/scene.py", "tests/test_sprigcore.py",
-            "tests/test_native_compositor.py", "tests/test_native_bridge.py", "tests/native_cases.py", "tests/native_golden/**",
+            "tests/test_native_compositor.py", "tests/test_native_gl.py", "tests/test_native_bridge.py", "tests/native_cases.py", "tests/native_golden/**",
             "native/third_party/**", "src/sprigcast/sources/media.py", "tests/test_native_media.py",
             "src/sprigcast/app/browser_helper.py", "tests/test_native_shared.py", "tests/test_native_writer.py",
             "src/sprigcast/app/browser_quick.py", "tests/test_native_page_texture.py",
@@ -26,7 +26,7 @@ on:
   pull_request:
     paths: ["native/core/**", ".github/workflows/core.yml", "src/sprigcast/sprigcore.py", "src/sprigcast/render/**",
             "src/sprigcast/core/filters.py", "src/sprigcast/core/scene.py", "tests/test_sprigcore.py",
-            "tests/test_native_compositor.py", "tests/test_native_bridge.py", "tests/native_cases.py", "tests/native_golden/**",
+            "tests/test_native_compositor.py", "tests/test_native_gl.py", "tests/test_native_bridge.py", "tests/native_cases.py", "tests/native_golden/**",
             "native/third_party/**", "src/sprigcast/sources/media.py", "tests/test_native_media.py",
             "src/sprigcast/app/browser_helper.py", "tests/test_native_shared.py", "tests/test_native_writer.py",
             "src/sprigcast/app/browser_quick.py", "tests/test_native_page_texture.py",
@@ -121,3 +121,42 @@ jobs:
             build/core/Release/sprigcore.dll
             build/core/Release/sprigcore.pdb
           retention-days: 30
+
+  # macOS and Linux: the compositor in OpenGL (docs/native-engine.md "Mac and Linux", step 2). Linux draws the golden
+  # pictures on Mesa's software OpenGL with no screen; the Mac builds with Apple's compiler and draws them too when
+  # the runner gives it an OpenGL context.
+  opengl:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: src
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Mesa
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri libopengl0 libxkbcommon0 libfontconfig1
+          echo "EGL_PLATFORM=surfaceless" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cmake -S native/core -B build/core -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/core --config Release --target sprigcore -j 4
+          lib=$(ls "$PWD"/build/core/libsprigcore.* | head -1)
+          echo "SPRIGCAST_MEDIA_LIB=$lib" >> "$GITHUB_ENV"
+      - name: Pixel checks
+        run: |
+          uv sync --frozen
+          set -o pipefail
+          if ! uv run --frozen python -c "from sprigcast import sprigcore; assert sprigcore.drawing_available(), 'not loaded'; d = sprigcore.Device(); print(d.info()); d.close()"; then
+            if [ "$RUNNER_OS" = "macOS" ]; then echo "::warning::this Mac runner gives no OpenGL context: built only"; exit 0; fi
+            exit 1
+          fi
+          uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_gl.py -rs 2>&1 | tee pytest.txt
+          if grep -q "libsprigcore isn't built here" pytest.txt; then echo "drawing checks were skipped though the library is built"; exit 1; fi

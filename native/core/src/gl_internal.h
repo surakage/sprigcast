@@ -1,0 +1,176 @@
+// The engine's OpenGL side on macOS and Linux (docs/native-engine.md "Mac and Linux", step 2): its device and
+// canvases, as internal.h has them for Direct3D 11 on Windows. Built only off Windows.
+#pragma once
+
+#include "base.h"
+#include "gl.h"
+#include "move.h"
+
+#include <atomic>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace sc::gl {
+
+// A texture, let go of with it. Made, used and dropped only with the device's context current.
+struct Texture {
+    GLuint id = 0;
+    int width = 0, height = 0;
+    Texture() = default;
+    Texture(const Texture &) = delete;
+    Texture &operator=(const Texture &) = delete;
+    Texture(Texture &&o) noexcept : id(o.id), width(o.width), height(o.height) { o.id = 0; }
+    Texture &operator=(Texture &&o) noexcept {
+        if (this != &o) {
+            reset();
+            id = o.id;
+            width = o.width;
+            height = o.height;
+            o.id = 0;
+        }
+        return *this;
+    }
+    ~Texture() { reset(); }
+    void reset() {
+        if (id) glDeleteTextures(1, &id);
+        id = 0;
+        width = height = 0;
+    }
+};
+
+// A picture drawn into: its texture and the framebuffer that draws into it (RGBA8).
+struct Target {
+    Texture texture;
+    GLuint fbo = 0;
+    Target() = default;
+    Target(const Target &) = delete;
+    Target &operator=(const Target &) = delete;
+    Target(Target &&o) noexcept : texture(std::move(o.texture)), fbo(o.fbo) { o.fbo = 0; }
+    Target &operator=(Target &&o) noexcept {
+        if (this != &o) {
+            reset();
+            texture = std::move(o.texture);
+            fbo = o.fbo;
+            o.fbo = 0;
+        }
+        return *this;
+    }
+    ~Target() { reset(); }
+    void reset() {
+        if (fbo) glDeleteFramebuffers(1, &fbo);
+        fbo = 0;
+        texture.reset();
+    }
+    int width() const { return texture.width; }
+    int height() const { return texture.height; }
+};
+
+// Makes `out` a width x height RGBA8 picture to draw into (see-through), sampled repeating at its edges as the
+// Python engine's are. SC_ERR_DEVICE when the driver refuses.
+int make_target(int width, int height, Target &out);
+
+struct Source {
+    Texture texture;
+    int data_w = 0, data_h = 0;   // the texture
+    int pic_w = 0, pic_h = 0;     // the picture (planar: the Y plane)
+    int layout_w = 0, layout_h = 0;
+    int format = SC_FMT_RGBA;
+    int planar = 0;               // 0, 1 (I420) or 2 (I420A)
+    float yuv[3] = {0, 0, 0};
+    bool premultiplied = false;
+};
+
+struct Look {
+    Texture texture;  // 3D
+    int size = 0;
+};
+
+struct Mask {
+    Texture texture;
+    bool luma = false;
+};
+
+// A source drawn from a list of other sources' pictures (sc_source_draws).
+struct Drawn {
+    int width = 0, height = 0;
+    std::vector<sc_item> items;
+    bool dirty = true;
+    Target target;
+};
+
+struct Snapshot {
+    std::vector<sc_scene> scenes;
+    std::vector<sc_item> items;
+    std::vector<sc_effects> effects;
+    std::unordered_map<uint64_t, size_t> by_id;
+};
+
+// The compositor's program (render/compositor.py VERTEX_SHADER and FRAGMENT_SHADER, from shader_gl.h), its
+// uniforms' places and the quad it draws.
+struct Program {
+    GLuint id = 0, vao = 0, vbo = 0;
+    std::unordered_map<std::string, GLint> at;
+    GLint where(const char *name) {
+        auto found = at.find(name);
+        if (found != at.end()) return found->second;
+        return at[name] = glGetUniformLocation(id, name);
+    }
+};
+
+struct Compositor {
+    Program program;
+    std::unordered_map<uint64_t, Source> sources;
+    std::unordered_map<uint64_t, Look> looks;
+    std::unordered_map<uint64_t, Mask> masks;
+    std::unordered_map<uint64_t, Target> parts;          // a sprig's drawing, by snapshot scene id
+    std::unordered_map<uint64_t, Drawn> drawn;           // sources drawn from a list (store plugins' animations)
+    std::map<std::pair<uint64_t, int>, double> spins;    // (source, run) -> when its barrel roll started
+    std::map<std::pair<uint64_t, int>, double> moves;    // (source, run) -> when its move started (Move plugin)
+    std::shared_ptr<const Snapshot> snapshot;
+    GLuint read_fbo = 0, draw_fbo = 0;                   // for copies (held pictures)
+};
+
+}  // namespace sc::gl
+
+struct sc_device {
+    std::unique_ptr<sc::gl::Context> context;
+    std::atomic<bool> faulted{false};
+    sc::gl::Compositor comp;
+    int prepare_compositor();
+    ~sc_device();
+};
+
+struct sc_canvas {
+    sc_device *device = nullptr;
+    int width = 0, height = 0;
+    sc::gl::Target target;
+};
+
+namespace sc::gl {
+
+// Draws snapshot scene `scene` (sprigs first) into a framebuffer. The context must be current.
+int render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene, double time);
+
+// The crash gate for calls on a device (internal.h's device_call, for OpenGL): a faulted device refuses work, a
+// fault inside marks it faulted, and the device's context is current for the call (one thread at a time).
+template <typename F>
+int device_call(sc_device *device, const char *name, F &&body) {
+    if (!device) return fail(SC_ERR_ARGUMENT, std::string(name) + ": no device");
+    if (device->faulted.load()) return fail(SC_ERR_FAULTED, std::string(name) + ": this device faulted earlier");
+    int code = guarded(name, [&]() -> int {
+        Current current(*device->context);
+        if (!current.ok()) return fail(SC_ERR_DEVICE, std::string(name) + ": the OpenGL context couldn't be used");
+        return body();
+    });
+    if (code == SC_ERR_INTERNAL && !device->faulted.exchange(true)) {
+        log_line(SC_LOG_ERROR, std::string(name) + ": the device is shut off after a fault");
+    }
+    return code;
+}
+
+}  // namespace sc::gl
