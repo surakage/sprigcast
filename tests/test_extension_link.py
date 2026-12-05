@@ -75,3 +75,37 @@ def test_extension_picks_change_the_walker(monkeypatch, tmp_path):
     assert (w.num, w.glimmer) == (kind.num, True)
     assert cw.PICKS.of("twitch:42", "Ann") == (kind.num, True)
     assert ext.LINK.picks == []
+
+
+def test_punishments_and_break_tabs_go_in_the_snapshot_only_when_those_plugins_are_on():
+    live = {
+        "punish": ext.punish_view(
+            [["Blackout", 500, "effect"], ["10 Pushups", 1000, "exercise"]],
+            {"name": "Pushups", "reps": 10, "viewer": "Moss", "phase": "grace", "at": 130.0},
+            [{"name": "Squats", "reps": 20, "viewer": "Pip"}], {"Pushups": 30, "Squats": 0}, 100.0, 1_000_000.0),
+        "stream": ext.stream_view({"next_break": 400.0, "break_until": None, "end_at": 3700.4,
+                                              "step": None, "raid": ""}, ["somebody"], 500, 100.0, 1_000_000.0),
+    }
+    assert live["punish"]["now"] == {"reps": 10, "name": "Pushups", "viewer": "Moss", "phase": "grace",
+                                     "at": 1_000_030}
+    assert live["punish"]["month"] == [["Pushups", 30]]  # nothing done yet isn't listed
+    assert live["stream"] == {"next_break": 1_000_300, "end_at": 1_003_600, "pick_cost": 500, "picks": ["somebody"]}
+    on = {"punishments", "break_guard"}
+    shown = json.loads(ext.snapshot(on, {}, {}, live))
+    assert shown["punish"]["owed"] == [[20, "Squats", "Pip"]] and shown["stream"]["next_break"] == 1_000_300
+    assert "punish" not in json.loads(ext.snapshot({"break_guard"}, {}, {}, live))
+    stopped = ext.stream_view({"step": "stopped", "raid": ""}, [], None, 0.0, 0.0)
+    assert stopped == {}  # Stop pressed: nothing about an ending, no raid picks (off)
+
+
+def test_a_long_punishment_list_is_trimmed_to_fit():
+    menu = [[f"Effect number {i:02d} with a long name", 500, "effect"] for i in range(20)]
+    owed = [{"name": "Pushups with a very long name here", "reps": 10, "viewer": "v" * 25} for _ in range(10)]
+    live = {"punish": ext.punish_view(menu, None, owed, {f"E{i}": 5 for i in range(10)}, 0.0, 0.0)}
+    on = {"punishments", "fan_crown", "roll_call", "first_five", "critter_catch"}
+    big = [{"name": f"viewer{i:03d}" * 2, "points": 100 - i, "count": 100 - i, "month": 100 - i} for i in range(10)]
+    files = {"fan_crown": {"board": {str(i): r for i, r in enumerate(big)}},
+             "roll_call": {"rows": {str(i): r for i, r in enumerate(big)}},
+             "first_five": {"rows": {str(i): r for i, r in enumerate(big)}}}
+    text = ext.snapshot(on, files, {}, live)
+    assert len(text) <= ext.MAX_SNAPSHOT and json.loads(text)["punish"]["menu"]

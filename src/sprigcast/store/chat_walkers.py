@@ -621,7 +621,35 @@ def extension_look(api) -> None:
     if KIND not in found:
         return
     monthly = {kind: bool(settings.get("monthly_reset", True)) for kind, settings in found.items()}
-    extension_link.LINK.tick(set(found), monthly)
+    extension_link.LINK.tick(set(found), monthly, live=_live_parts(found))
+
+
+def _live_parts(found: dict[str, dict]) -> dict:
+    """Streamer Punishments' and Break & End Guard's state now, for the extension's tabs (only those added)."""
+    import time
+
+    now_mono, now_wall = time.monotonic(), time.time()
+    out: dict = {}
+    if "punishments" in found:
+        from sprigcast.store import punishments as p
+
+        settings = {**p.PunishmentsSource.defaults, **found["punishments"]}
+        menu = [[e.name, e.cost, "effect"] for e in p.parse_effects(settings.get("effects", ""))]
+        menu += [[x.title, x.cost, "exercise"] for x in p.parse_exercises(settings.get("exercises", ""))]
+        out["punish"] = extension_link.punish_view(menu, p.TRACK.now, list(p.TRACK.owed), dict(p.TRACK.totals),
+                                                   now_mono, now_wall)
+    if "break_guard" in found:
+        from sprigcast.store import break_guard as b
+
+        settings = {**b.BreakGuardSource.defaults, **found["break_guard"]}
+        g = b.GUARD
+        with g.lock:
+            guard = {"next_break": g.next_break if g.break_until is None else None, "break_until": g.break_until,
+                     "end_at": g.end_at if not g.ended else None, "step": g.finish_step, "raid": g.raiding}
+            picks = list(g.picks)
+        cost = int(settings.get("raid_pick_cost", 500) or 500) if settings.get("viewer_raid_picks", False) else None
+        out["stream"] = extension_link.stream_view(guard, picks, cost, now_mono, now_wall)
+    return out
 
 
 _EXTENSION_TIMER = community.every(5000, extension_look)

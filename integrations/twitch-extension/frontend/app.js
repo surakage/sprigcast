@@ -12,7 +12,8 @@ const BOARDS = [
   ["first_five", "First Five", "points"],
 ];
 
-const state = { token: "", linked: false, snapshot: {}, journal: null, walker: null, village: [], tab: "", note: "" };
+const state = { token: "", linked: false, snapshot: {}, journal: null, walker: null, village: [], tab: "", board: "",
+                note: "" };
 
 const $ = (id) => document.getElementById(id);
 
@@ -42,9 +43,11 @@ function art(critter, glimmer = false) {
 function tabsOn() {
   const on = new Set(state.snapshot.on || []);
   const tabs = [];
-  if (on.has("critter_catch")) tabs.push(["dex", "Critter Dex"]);
+  if (on.has("critter_catch")) tabs.push(["dex", "Dex"]);
   if (on.has("chat_walkers")) tabs.push(["walker", "Walker"]);
-  if (BOARDS.some(([id]) => on.has(id))) tabs.push(["boards", "Leaderboards"]);
+  if (BOARDS.some(([id]) => on.has(id))) tabs.push(["boards", "Boards"]);
+  if (on.has("punishments") && state.snapshot.punish) tabs.push(["punish", "Punish"]);
+  if (on.has("break_guard") && state.snapshot.stream) tabs.push(["stream", "Stream"]);
   return tabs;
 }
 
@@ -138,17 +141,92 @@ function drawWalker(view) {
 function drawBoards(view) {
   const on = new Set(state.snapshot.on || []);
   const boards = state.snapshot.boards || {};
-  for (const [id, title, unit] of BOARDS) {
-    if (!on.has(id)) continue;
-    const board = boards[id] || {};
-    const rows = board.rows || [];
-    view.append(el("h2", {}, title, board.resets ? el("span", { class: "quiet" }, ` · starts again ${board.resets}`) : ""));
-    if (!rows.length) {
-      view.append(el("p", { class: "quiet" }, "Nobody yet this month."));
-      continue;
-    }
-    view.append(el("ol", { class: "board" },
-      rows.slice(0, 10).map(([name, value]) => el("li", {}, el("span", {}, name), el("b", {}, `${value} ${unit}`)))));
+  const shown = BOARDS.filter(([id]) => on.has(id));
+  if (!shown.some(([id]) => id === state.board)) state.board = shown.length ? shown[0][0] : "";
+  view.append(el("nav", { class: "subtabs", role: "tablist" }, shown.map(([id, title]) => el("button", {
+    type: "button", role: "tab", "aria-selected": id === state.board ? "true" : "false",
+    onclick: () => { state.board = id; draw(); },
+  }, title))));
+  const [, title, unit] = shown.find(([id]) => id === state.board) || [];
+  if (!title) return;
+  const board = boards[state.board] || {};
+  const rows = board.rows || [];
+  view.append(el("h2", {}, title, board.resets ? el("span", { class: "quiet" }, ` · starts again ${board.resets}`) : ""));
+  if (!rows.length) {
+    view.append(el("p", { class: "quiet" }, "Nobody yet this month."));
+    return;
+  }
+  view.append(el("ol", { class: "board" },
+    rows.slice(0, 10).map(([name, value]) => el("li", {}, el("span", {}, name), el("b", {}, `${Number(value).toLocaleString()} ${unit}`)))));
+}
+
+// "4:05" or "1:02:03": seconds until a Unix time (seconds), never below 0
+function until(at) {
+  const left = Math.max(0, Math.round(at - Date.now() / 1000));
+  const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), s = left % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+
+// A countdown that ticks by itself: "Break in 4:05" (only its own text changes, so taps are never lost)
+function ticking(before, at, after = "") {
+  return el("span", { "data-at": at, "data-before": before, "data-after": after }, `${before}${until(at)}${after}`);
+}
+
+function card(big, small, extra = "") {
+  return el("div", { class: `card ${extra}` }, el("b", { class: "big" }, big),
+            small ? el("span", { class: "quiet" }, small) : "");
+}
+
+function drawPunish(view) {
+  const p = state.snapshot.punish || {};
+  if (p.now) {
+    const what = `${p.now.reps} ${p.now.name}`;
+    view.append(p.now.phase === "grace" && p.now.at
+      ? card(ticking(`${what} in `, p.now.at), `from ${p.now.viewer}`, "live")
+      : card(`${what} now!`, `from ${p.now.viewer}`, "live"));
+  }
+  const menu = p.menu || [];
+  view.append(el("h2", {}, "Spend Your Points"));
+  if (!menu.length) view.append(el("p", { class: "quiet" }, "Nothing to buy yet."));
+  else {
+    view.append(el("ul", { class: "menu" }, menu.map(([name, cost, kind]) => el("li", {},
+      el("span", {}, name, el("small", { class: "quiet" }, kind === "effect" ? " · screen effect" : " · exercise")),
+      el("b", {}, `${cost.toLocaleString()} pts`)))));
+    view.append(el("p", { class: "quiet small" }, "Redeem them with channel points under the chat."));
+  }
+  const owed = p.owed || [];
+  view.append(el("h2", {}, "Owed", el("span", { class: "quiet" }, ` · ${owed.length}`)));
+  view.append(owed.length
+    ? el("ol", { class: "board" }, owed.map(([reps, name, viewer]) => el("li", {}, el("span", {}, `${reps} ${name}`),
+                                                                         el("small", { class: "quiet" }, viewer))))
+    : el("p", { class: "quiet" }, "All paid up."));
+  const month = p.month || [];
+  if (month.length) {
+    view.append(el("h2", {}, "This Month"));
+    view.append(el("ul", { class: "menu" }, month.map(([name, reps]) => el("li", {}, el("span", {}, name),
+                                                                            el("b", {}, `${reps}`)))));
+  }
+}
+
+const STEPS = { starting: "Wrapping up", ad: "One last ad, then the raid", wait: "Wrapping up", raid: "Raiding soon",
+                offline: "Signing off" };
+
+function drawStream(view) {
+  const st = state.snapshot.stream || {};
+  if (st.break_until) view.append(card(ticking("Back in ", st.break_until), "On a break. Grab a snack!", "live"));
+  else if (st.next_break) view.append(card(ticking("Break in ", st.next_break), "The next break"));
+  if (st.step) view.append(card(STEPS[st.step] || "Wrapping up", st.raid ? `Next stop: ${st.raid}` : "", "live"));
+  else if (st.end_at) view.append(card(ticking("Ending in ", st.end_at), "Thanks for hanging out"));
+  if (!st.break_until && !st.next_break && !st.end_at && !st.step) {
+    view.append(el("p", { class: "quiet" }, "No breaks or end time set for this stream."));
+  }
+  if (st.pick_cost) {
+    const picks = st.picks || [];
+    view.append(el("h2", {}, "Raid Suggestions", el("span", { class: "quiet" }, ` · ${picks.length}`)));
+    view.append(el("p", { class: "quiet small" },
+      `Redeem "Suggest a raid" (${st.pick_cost.toLocaleString()} pts) under the chat and type a channel. ` +
+      "At the end, the stream raids whoever's live with the fewest viewers."));
+    if (picks.length) view.append(el("ul", { class: "menu" }, picks.map((name) => el("li", {}, el("span", {}, name)))));
   }
 }
 
@@ -167,8 +245,17 @@ function draw() {
     view.append(el("p", { class: "quiet" }, "Nothing to show yet. It fills in while the stream is live."));
   } else if (state.tab === "dex") drawDex(view);
   else if (state.tab === "walker") drawWalker(view);
+  else if (state.tab === "punish") drawPunish(view);
+  else if (state.tab === "stream") drawStream(view);
   else drawBoards(view);
 }
+
+// The countdowns tick on their own between SprigCast's updates.
+setInterval(() => {
+  for (const node of document.querySelectorAll("[data-at]")) {
+    node.textContent = `${node.dataset.before}${until(Number(node.dataset.at))}${node.dataset.after}`;
+  }
+}, 1000);
 
 async function start() {
   try {

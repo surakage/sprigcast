@@ -12,8 +12,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .lead { margin: 4px 0 10px; font-weight: 700; }
 .note { margin: 0 0 8px; padding: 6px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--edge); }
 #app { display: flex; flex-direction: column; height: 100vh; }
-#tabs { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid var(--edge); }
-#tabs button { flex: 1; padding: 6px 4px; white-space: nowrap; font-size: 13px; border-radius: 999px; border: 1px solid var(--edge); background: var(--card); }
+#tabs { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid var(--edge); overflow-x: auto; scrollbar-width: none; }
+#tabs::-webkit-scrollbar { display: none; }
+#tabs button { flex: 1 0 auto; padding: 6px 8px; white-space: nowrap; font-size: 13px; border-radius: 999px; border: 1px solid var(--edge); background: var(--card); }
 #tabs button[aria-selected="true"] { background: #3a4a43; border-color: #5d7368; font-weight: 800; }
 #view { flex: 1; overflow-y: auto; padding: 10px; }
 .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
@@ -41,3 +42,15 @@ h2 { font-size: 15px; margin: 14px 0 6px; }
 .overlay #app[hidden] { display: none; }
 .config main { max-width: 560px; padding: 20px; }
 .config .code { font-size: 32px; font-weight: 800; letter-spacing: 6px; color: var(--accent); }
+.subtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 4px; }
+.subtabs button { padding: 4px 10px; font-size: 12px; border-radius: 999px; border: 1px solid var(--edge); background: var(--card); }
+.subtabs button[aria-selected="true"] { background: #3a4a43; border-color: #5d7368; font-weight: 800; }
+.card { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; padding: 10px 12px; border-radius: 12px;
+  background: var(--card); border: 1px solid var(--edge); }
+.card.live { border-color: var(--accent); }
+.card .big { font-size: 18px; }
+.menu { list-style: none; margin: 0; padding: 0; }
+.menu li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--edge); }
+.menu li:last-child { border-bottom: 0; }
+.board li small { margin-left: 6px; }
+.small { font-size: 12px; }
