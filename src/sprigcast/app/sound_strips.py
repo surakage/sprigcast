@@ -557,11 +557,21 @@ class SoundStrips(QFrame):
         self.fade.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.scroll.horizontalScrollBar().rangeChanged.connect(lambda *_: self._place_fade())
         self.scroll.horizontalScrollBar().valueChanged.connect(lambda *_: self._place_fade())
-        self.none_found = QLabel(tr("No sound matches."))
-        self.none_found.setStyleSheet(f"color: {theme.MUTED}; padding: 4px;")
-        col.addWidget(self.none_found)
+        # (user 2026-12-04 "the sound card enlarge and shrink, it does not hold its size or space") the card keeps
+        # the strips' height whatever shows: "No sound matches." sits over the empty strip area, not on a line of
+        # its own under it, and "No sounds yet" takes the same room, so the canvas above never jumps.
+        self.none_found = QLabel(tr("No sound matches."), self.scroll)
+        self.none_found.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.none_found.setStyleSheet(f"color: {theme.MUTED}; padding: 4px; background: transparent;")
+        self.none_found.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.none_found.hide()
         self.empty = QLabel(tr("No sounds yet: + adds a mic, desktop sound or app sound."))
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
         self.empty.setStyleSheet(f"color: {theme.MUTED}; padding: 4px;")
+        # The strips' own room. Not the scroll bar's 12 more: that kept a 1024x768 window 12 px too tall to fit its
+        # screen with no sounds yet (test_live_layout).
+        self.empty.setFixedHeight(STRIP_H)
         col.addWidget(self.empty)
         self.is_open = QSettings().value(FOLD_KEY, True, type=bool)
         self.set_open(self.is_open)
@@ -648,6 +658,7 @@ class SoundStrips(QFrame):
         bar = self.scroll.horizontalScrollBar()
         more = bar.maximum() > 0 and bar.value() < bar.maximum()
         self.fade.setGeometry(self.scroll.width() - 56, 0, 56, self.scroll.height())
+        self.none_found.setGeometry(self.scroll.rect())
         self.fade.setVisible(more)
         self.fade.raise_()
 
@@ -723,7 +734,9 @@ class SoundStrips(QFrame):
         self._fill_types()
         self.chips["all"].setText(tr("All {value}", value=len(self.strips)))
         open_ = getattr(self, "is_open", True)
+        self.none_found.setGeometry(self.scroll.rect())
         self.none_found.setVisible(open_ and bool(self.strips) and not shown)
+        self.none_found.raise_()
 
     def show_sound(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None = None) -> None:
         """Sound items (app/sound_card.Sound), each one's source kind (for its icon) and where it plays."""
