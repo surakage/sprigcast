@@ -12,7 +12,8 @@ BRITISH = re.compile(r"(?i)\b(centre[sd]?|centring|colour(s|ed|ful|ing)?|behavio
 # file:line: why it stays
 KEEP = {
     "output/nvenc_d3d11.py:417",  # a log line
-    "core/style.py:62",  # custom looks also accept "colour" when people type it
+    # custom looks also accept the British words when people type them (aliases, never shown)
+    "core/style.py:80", "core/style.py:91", "core/style.py:92", "core/style.py:104", "core/style.py:479",
     "app/restyle.py:207",  # the `colour` attribute sound dots and meters keep (an attribute name, never shown)
 }
 
