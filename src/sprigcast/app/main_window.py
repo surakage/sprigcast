@@ -2429,7 +2429,7 @@ class MainWindow(QMainWindow):
         # What the library listed: this shape's blooms and sprigs only (#623). Checked against everything, a
         # sprig or sprig folder of the other shape made every drop look wrong and it was put back (PC, 2026-11-20).
         bloom_groups = self.collection.grouped_scenes(self.build_canvas)
-        sprig_groups = self.collection.grouped_parts_on(self.sprig_canvas)
+        sprig_groups = self._listed_sprigs()
         shows = [s for _f, group in bloom_groups for s in group]
         parts = [p for _f, group in sprig_groups for p in group]
         show_folders = [f.id for f, _g in bloom_groups if f is not None]
@@ -4985,6 +4985,18 @@ class MainWindow(QMainWindow):
         if getattr(self, "mode", "build") == "live":
             QTimer.singleShot(0, self._fit_tiles)
 
+    def _listed_sprigs(self) -> list:
+        """The Sprigs list: the sprigs with a layout made for the tab's canvas, by folder. (user 2026-12-05
+        "vertical sprigs should only show on the vertical list") a vertical sprig placed in a horizontal bloom
+        stays off the Horizontal list; a folder whose sprigs are all the other shape's is left out."""
+        canvas = self.sprig_canvas
+        out = []
+        for folder, parts in self.collection.grouped_parts_on(canvas):
+            here = [p for p in parts if any(s.canvas == canvas for s in self.collection.shapes(p))]
+            if folder is None or here or not parts:
+                out.append((folder, here))
+        return out
+
     def _refresh_scenes(self) -> None:
         """Build's left rail: Blooms (this shape's, by folder), then Sprigs (by folder)."""
         self._updating = True
@@ -5043,7 +5055,7 @@ class MainWindow(QMainWindow):
         selected = self._scene()
         selected_part = self.collection.main_part(selected) if selected is not None and selected.kind == "part" else None
         users = self.collection.part_users()
-        for folder, parts in self.collection.grouped_parts_on(self.sprig_canvas):  # the tab's shape's sprigs only
+        for folder, parts in self._listed_sprigs():  # the tab's shape's sprigs only
             holder = sprigs if folder is None else folder_row(sprigs, folder, len(parts))
             for part in parts:
                 uses = len(users.get(part.id, ()))

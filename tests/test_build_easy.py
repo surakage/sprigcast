@@ -261,6 +261,11 @@ def test_opening_a_sprig_of_the_other_shape_keeps_the_sprigs_list(tmp_path, monk
     try:
         col.scenes.append(Scene(id="lone", name="Break Guard", canvas="horizontal", kind="part"))
         col.scenes.append(Scene(id="tall", name="Alerts (Vertical)", canvas="vertical", kind="part"))
+        # (user 2026-12-05 "vertical sprigs should only show on the vertical list", "likewise horizontal") even
+        # placed in a horizontal bloom, a vertical sprig stays off the Horizontal list
+        col.sources.append(SourceConfig(id="tall-in-h", kind="scene", name="Alerts (Vertical)",
+                                        settings={"scene": "tall"}))
+        col.scene("h1").items.append(SceneItem(source="tall-in-h"))
         w.canvas_tabs.setCurrentIndex(0)
         w.show()
 
@@ -274,7 +279,7 @@ def test_opening_a_sprig_of_the_other_shape_keeps_the_sprigs_list(tmp_path, monk
             return out
 
         w._refresh_scenes()
-        assert "lone" in listed()
+        assert "lone" in listed() and "tall" not in listed()
         w.selected_scene_id = "tall"
         w._refresh_scenes()
         w._show_part_editor()
@@ -283,7 +288,9 @@ def test_opening_a_sprig_of_the_other_shape_keeps_the_sprigs_list(tmp_path, monk
         assert w.build_canvas == "vertical" and "lone" in listed()
         w.canvas_tabs.setCurrentIndex(1)  # the tabs themselves still change what the list shows
         w.canvas_tabs.setCurrentIndex(0)
-        assert w.sprig_canvas == "horizontal" and "lone" in listed()
+        assert w.sprig_canvas == "horizontal" and "lone" in listed() and "tall" not in listed()
+        w.canvas_tabs.setCurrentIndex(1)
+        assert "tall" in listed() and "lone" not in listed()
     finally:
         w.close()
 
