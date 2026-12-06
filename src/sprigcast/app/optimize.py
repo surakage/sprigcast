@@ -457,23 +457,25 @@ def _check_load(p: PcProfile) -> str:
     said = []
     if busy is not None:
         p.extra[BUSY] = busy
-        said.append(f"CPU {busy:.0f}% in use")
+        said.append(f"CPU {busy:.0f}%")
     seen = [s for s in list(p.extra.get(SAMPLES) or ()) if isinstance(s, dict)]
     gpu = _middle([float(s["gpu"]) for s in seen if s.get("gpu") is not None])
     if gpu is not None:
         p.extra[GPU_BUSY] = gpu
-        said.append(f"graphics card {gpu:.0f}%")
+        said.append(f"graphics {gpu:.0f}%")
     draw = _middle([float(s["draw_ms"]) for s in seen if s.get("draw_ms")])
     if draw:
         p.extra[DRAW_MS] = draw
-        said.append(f"a frame takes {draw:.1f} ms to draw")
+        said.append(f"{draw:.1f} ms a frame")
     kept = _middle([float(s["fps"]) / float(s["target"]) for s in seen if s.get("fps") and s.get("target")])
     if kept is not None:
         p.extra[DRAWN] = min(1.0, kept)
         p.extra["drawn_target"] = _middle([float(s["target"]) for s in seen if s.get("fps") and s.get("target")])
         if kept < DRAWN_ENOUGH:
-            said.append(f"{kept * 100:.0f}% of frames drawn on time")
-    return ", ".join(said) or "Couldn't tell"
+            said.append(f"{kept * 100:.0f}% frames on time")
+    # Short, so the line fits the Optimize window at any size without wrapping or cutting off (Lichen, build 48,
+    # Ubuntu 1280x800: the longer words ran past the right edge).
+    return " · ".join(said) or "Couldn't tell"
 
 
 def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
