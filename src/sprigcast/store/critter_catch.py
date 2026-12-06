@@ -1,9 +1,9 @@
 """Critter Catch: wild Village Critters wander onto the stream now and then, and viewers throw Jars to catch them.
 
-Add Critter Catch (+ → Plugins → Critter Catch) and connect Twitch (Settings → Stream). While you're live a critter
-wanders in every 6 to 12 minutes (Shortest / Longest wait) and stays a while (Common 90 s, Uncommon 75, Rare 60,
-Guardian 120). Viewers throw a Jar by typing !catch in chat (any chat the Chat panel reads; Seconds between a
-viewer's throws, 30), or with channel point rewards SprigCast makes (its own, so it may refund them): Throw a Jar
+Add Critter Catch (+ → Plugins → Critter Catch) and connect Twitch (Settings → Stream). It's for Twitch only (user
+2026-12-06): while you're live and signed in to Twitch a critter wanders in every 6 to 12 minutes (Shortest / Longest
+wait) and stays a while (Common 90 s, Uncommon 75, Rare 60, Guardian 120). Viewers throw a Jar by typing !catch in
+Twitch chat (YouTube and Kick chat are left alone; Seconds between a viewer's throws, 30), or with channel point rewards SprigCast makes (its own, so it may refund them): Throw a Jar
 (500), Throw a Honey Jar (1,500, 1.5 times the catch chance) and Throw a Moon Jar (4,000, 2.5 times), each
 renamed with its own setting (Jar reward name...; a rename on Twitch stays too). The rewards are open only while
 a critter is on screen; one that can't throw (the critter just left, you caught it already) is refunded.
@@ -56,10 +56,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 4, "adds": "Source",
-          "works_with": "Twitch channel points and chat (!catch also works from YouTube and Kick chat)",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 5, "adds": "Source",
+          "platforms": ("twitch",),
+          "works_with": "Twitch channel points and Twitch chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "Jar rewards show only while a critter is out; quick repeat redeems are refunded quietly."}
+          "new": "Twitch only: critters visit while you are signed in to Twitch, and only Twitch chat throws."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -517,8 +518,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.notice or not message.text.startswith("!"):
-            continue
+        if message.notice or message.platform != "twitch" or not message.text.startswith("!"):
+            continue  # Twitch only (user 2026-12-06): YouTube and Kick chat don't throw
         key = f"{message.platform}:{message.user_id or message.user.lower()}"
         boss = bool({"moderator", "broadcaster"} & set(message.badges))
         command(message.text, message.user or "Someone", key, boss, settings, now)
@@ -527,7 +528,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
 
 def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: live or not, visits coming and going, chat, the rewards, the card."""
-    live(output_since("stream") is not None, settings, now)
+    live(output_since("stream") is not None and _twitch_signed_in(), settings, now)
     visit = STATE.visit
     if visit is not None and visit.status == "wild" and now >= visit.ends:
         end(settings, now)
@@ -537,6 +538,16 @@ def tick(settings: dict[str, Any], now: float) -> None:
     read_chat(settings, now)
     open_rewards(settings)
     STATE.card = card_now(settings, now)
+
+
+def _twitch_signed_in() -> bool:
+    """Critters visit only with Twitch signed in (Twitch only): QSettings, cheap enough for the one-second look."""
+    from sprigcast.output import twitch_auth
+
+    try:
+        return bool(twitch_auth.remembered_login())
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def open_rewards(settings: dict[str, Any]) -> None:

@@ -40,6 +40,7 @@ class StorePlugin:
     file: Path
     new: str = ""  # what changed in this version, said when it updates
     works_with: str = ""  # what it works with or needs ("Twitch clips", "Any Leaf or sprig"), shown on its card
+    platforms: tuple[str, ...] = ()  # it needs a sign-in on one of these ("twitch", "youtube", "kick"); () none
 
 
 # Store plugins brought up to date at this start (refresh_installed), for the "updated" note once the window is up.
@@ -113,8 +114,43 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
         out.append(StorePlugin(id=str(head["id"]), name=str(head.get("name", head["id"])),
                                version=int(head.get("version", 1)), about=str(head.get("about", "")),
                                adds=str(head.get("adds", "")), file=path, new=str(head.get("new", "")),
-                               works_with=works_with(head)))
+                               works_with=works_with(head), platforms=platforms_of(head)))
     return sorted(out, key=lambda p: p.name.lower())
+
+
+PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+
+
+def platforms_of(head: dict) -> tuple[str, ...]:
+    """The platforms a plugin needs a sign-in on (PLUGIN "platforms"; one of them is enough), in the header's order."""
+    return tuple(str(p) for p in (head.get("platforms") or ()) if str(p) in PLATFORM_NAMES)
+
+
+def needs_sign_in(platforms: tuple[str, ...]) -> str:
+    """"" when a plugin can work now (it needs no platform, or one of its platforms is signed in), else what to do,
+    for its grayed-out row in the plugin lists: "Sign in to Twitch", "Sign in to Twitch, YouTube or Kick" (user
+    2026-12-06: a plugin for a platform you're not signed in to shows grayed out, needing a sign-in). Cheap:
+    QSettings only, no credential store or web call."""
+    if not platforms:
+        return ""
+    from sprigcast.app.accounts_page import signed_in_as
+
+    if any(signed_in_as(p) for p in platforms):
+        return ""
+    names = [PLATFORM_NAMES[p] for p in platforms]
+    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+    return f"Sign in to {said}"
+
+
+def kind_needs_sign_in(kind: str) -> str:
+    """needs_sign_in for a plugin's source or effect kind ("" for kinds that aren't from a store plugin)."""
+    import sys
+
+    from sprigcast.core.source import source_class
+
+    cls = source_class(kind)
+    head = getattr(sys.modules.get(getattr(cls, "__module__", "") or ""), "PLUGIN", None)
+    return needs_sign_in(platforms_of(head)) if isinstance(head, dict) else ""
 
 
 def works_with(head: dict) -> str:

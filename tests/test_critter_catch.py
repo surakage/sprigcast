@@ -58,6 +58,7 @@ def cc(tmp_path, monkeypatch):
     from sprigcast.output import twitch_auth
 
     monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
+    monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "me")
     module.calls = calls
     yield module
     module._SETTINGS.clear()
@@ -192,11 +193,17 @@ def test_chat_commands(cc, monkeypatch):
     cc.read_chat(s, 1.0)
     assert cc.STATE.visit is None  # viewers can't send one
     FEED.push(ChatMessage("youtube", "Mod", "!catch spawn Wispurr", user_id="3", badges=("moderator",)))
+    cc.read_chat(s, 1.5)
+    assert cc.STATE.visit is None  # Twitch only (user 2026-12-06): YouTube and Kick chat are left alone
+    FEED.push(ChatMessage("twitch", "Mod", "!catch spawn Wispurr", user_id="3", badges=("moderator",)))
     cc.read_chat(s, 2.0)
     assert cc.STATE.visit.critter.name == "Wispurr"
     FEED.push(ChatMessage("kick", "Pal", "!catch", user_id="4"))
+    cc.read_chat(s, 2.5)
+    assert "kick:4" not in cc.STATE.visit.last_throw
+    FEED.push(ChatMessage("twitch", "Pal", "!catch", user_id="4"))
     cc.read_chat(s, 3.0)
-    assert "kick:4" in cc.STATE.visit.last_throw
+    assert "twitch:4" in cc.STATE.visit.last_throw
     assert cc.command("!catch journal", "Pal", "kick:9", False, s, 4.0) == "journal"
     assert said(cc)[-1] == ("Pal's Field Journal: 0 of 151 critters (0/52 Common, 0/55 Uncommon, 0/40 Rare, "
                             "0/4 Guardian), 0 Glimmer. 0 caught this month.")
@@ -282,3 +289,12 @@ def test_reset_each_month_and_by_hand(cc):
     assert added == ["Reset This Month"]
     assert cc._hotkeys(SimpleNamespace(sources=[SimpleNamespace(kind="critter_catch")])) == [
         ("critter_catch:reset_month", "Critter Catch: Reset This Month")]
+
+
+def test_no_visits_without_twitch(cc, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "")
+    plugin_hooks.output_changed("stream", 1.0)
+    cc.tick(cc._SETTINGS, 10.0)
+    assert not cc.STATE.live and cc.STATE.next_at is None  # live elsewhere, not signed in to Twitch: no critters

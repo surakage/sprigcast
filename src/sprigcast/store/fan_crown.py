@@ -49,10 +49,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 4, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 5, "adds": "Source",
+          "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "A viewer redeeming again within a few seconds is refunded quietly, so the crown can't be spammed."}
+          "new": "Price Goes Up By Add Points or Multiply, and a Moderators may take it switch."}
 
 KIND = "fan_crown"
 EVENT_READERS.add(KIND)

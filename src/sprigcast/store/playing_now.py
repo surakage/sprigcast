@@ -25,10 +25,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 2, "adds": "Source",
+PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 3, "adds": "Source",
+          "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The category (game) you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "New: your category on stream, with nothing to set up."}
+          "new": "Grayed out in the plugin lists until you sign in to Twitch or Kick."}
 
 KIND = "playing_now"
 H = cards.H

@@ -172,9 +172,11 @@ def test_moderators_may_take_it_off_reads_the_mod_list_and_refuses_them(fc, monk
     monkeypatch.setattr(twitch_auth, "moderator_ids", lambda: {"7"})
     fc.look_mods(s, now=fc.MODS_EVERY_S + 1)
     assert fc.calls[-1][0] == "read"
+    recorded = fc.community.twitch_call
     monkeypatch.setattr(fc.community, "twitch_call", lambda job, *args: job(*args))
     fc.MODS["at"] = None
     fc.look_mods(s, now=0.0)
+    monkeypatch.setattr(fc.community, "twitch_call", recorded)
     assert fc.MODS["ids"] == {"7"} and fc.MODS["note"] == ""
     fc.calls.clear()
     assert fc.heard(claim("Mod", "7"), MAY) == "moderators can't take it"
