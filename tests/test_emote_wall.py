@@ -125,3 +125,73 @@ def test_apps_send_a_burst_and_clear(ew, monkeypatch):
     later = create_source("emote_wall", "f", {})
     later.video_frame()
     assert later._flying == []  # a wall added later doesn't replay old bursts
+
+
+def test_a_vertical_canvas_gets_a_twin_its_own_shape(ew):
+    """Dew, build 50: on the vertical canvas the wall was a 1080x608 band (emotes cut at its edges). A twin
+    shaped for it flies emotes across the whole picture, with its leader's settings and Simulate."""
+    from sprigcast.core.scene import SourceConfig
+    from test_control_api import _collection
+
+    col = _collection()
+    col.sources.append(SourceConfig(id="ew", kind="emote_wall", name="Emote wall", settings={}))
+    cls = ew.EmoteWallSource if hasattr(ew, "EmoteWallSource") else type(create_source("emote_wall", "x", {}))
+    part = col.own_sprig(col.scene("chat-h"), "ew", cls.own_sprig, "Emote wall")
+    tall = next(s for s in col.shapes(part) if col.canvas(s.canvas).height > col.canvas(s.canvas).width)
+    twin_id = tall.items[0].source
+    twin_cfg = next(s for s in col.sources if s.id == twin_id)
+    assert twin_cfg.settings == {"follows": "ew"}
+    leader = cls("ew", {**cls.defaults, "size": 150})
+    twin = cls(twin_id, dict(twin_cfg.settings))
+    assert twin.size == (ew.TALL_W, ew.TALL_H) and leader.size == (ew.W, ew.H)
+    assert twin._look["size"] == 150  # the leader's settings
+    assert leader.simulate("twitch:chat") and twin._flying and leader._flying
+
+
+def test_simulate_flies_real_emotes_from_that_place(ew, monkeypatch):
+    """User 2026-12-06: Simulate should use real Twitch, YouTube and Kick emotes, "not defaults": chat's latest
+    for that place, else the channel's own list, else Twitch's well-known ones; critters only when none."""
+    from sprigcast.chat import extra_emotes
+
+    for kept in ew._SEEN.values():
+        kept.clear()
+    monkeypatch.setattr(extra_emotes.EXTRA, "emotes", lambda platform: {})
+    cls = type(create_source("emote_wall", "x", {}))
+    leaf = cls("w1", dict(cls.defaults))
+    assert leaf.simulate("twitch:chat")
+    assert all(f.url.startswith("https://static-cdn.jtvnw.net/") for f in leaf._flying)
+    leaf._flying.clear()
+    assert leaf.simulate("kick:chat")  # nothing from Kick yet: critters stand in
+    assert all(f.url.startswith(ew.SAMPLE_URL) for f in leaf._flying)
+    ew.seen("kick", "https://files.kick.com/emotes/1/fullsize")
+    leaf._flying.clear()
+    assert leaf.simulate("kick:chat")
+    assert {f.url for f in leaf._flying} == {"https://files.kick.com/emotes/1/fullsize"}
+    seven = extra_emotes.Emote("7tv-a", "https://cdn.7tv.app/emote/a/2x.webp")
+    monkeypatch.setattr(extra_emotes.EXTRA, "emotes", lambda platform: {"a": seven} if platform == "youtube" else {})
+    assert ew.real_emotes("youtube") == [seven.url]
+
+
+def test_plain_emoji_fly_too_in_the_order_typed(ew):
+    """User 2026-12-06 "plain as well": 😂 🔥 ❤️ typed in chat fly with the emotes, in the order they came."""
+    msg = _message(text="Kappa 😂 hi 🔥🔥 ❤️ 👍🏽 🇺🇸", emotes=[(0, 4, "25")])
+    urls = ew.emote_urls(msg, {})
+    assert urls[0] == URL
+    assert [u[len(ew.EMOJI_URL):] for u in urls[1:]] == ["😂", "🔥", "🔥", "❤️", "👍🏽", "🇺🇸"]
+    assert ew.emote_urls(msg, {"plain_emoji": False}) == [URL]
+    assert len(ew.emote_urls(_message(text="😂" * 40, emotes=[]), {"per_message": 5})) == 5
+    assert ew.emote_urls(_message(text="a ✓ b © c", emotes=[]), {}) == []  # plain symbols aren't emoji
+    got = ew.PICTURES.get(ew.EMOJI_URL + "😂", False)  # drawn, or skipped where no emoji font: never a box
+    assert got is None or got[0][0].width() == ew.EMOJI_PX
+
+
+def test_movement_is_one_pick_or_a_random_mix(ew):
+    """User 2026-12-06: the six switches didn't say whether they mix or all happen at once. Movement is one pick:
+    Random Mix (each emote its own way) or one way for every emote."""
+    cls = type(create_source("emote_wall", "x", {}))
+    assert cls.defaults["movement"] == "random" and dict(cls.choices["movement"])["random"] == "Random Mix"
+    assert not any(k.startswith("move_") for k in cls.defaults)
+    assert ew.chosen_moves({"movement": "random"}) == ew.MOVES
+    assert ew.chosen_moves({"movement": "spiral"}) == ("spiral",)
+    rnd = random.Random(3)
+    assert {ew.spawn(URL, 0.0, {"movement": "zoom"}, (1920, 1080), rnd).move for _ in range(20)} == {"zoom"}
