@@ -56,10 +56,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 2, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 3, "adds": "Source",
           "works_with": "Twitch channel points and chat (!catch also works from YouTube and Kick chat)",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "Name settings for the Jar rewards, a Preview, Simulate, and a plain note for names in use."}
+          "new": "The Jar rewards show on Twitch only while a critter is out, and hide again when it leaves."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -287,7 +287,7 @@ class State:
 JOURNAL = Journal(community.data_file("critter-catch.json"))
 STATE = State()
 REWARDS: dict[str, community.OwnReward] = {}  # jar -> its reward
-_OPEN: dict[str, bool] = {}  # jar -> open (not paused) as last told to Twitch
+_OPEN: dict[str, bool] = {}  # jar -> shown to viewers, as last told to Twitch
 _SETTINGS: dict[str, Any] = {}
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
 
@@ -538,13 +538,14 @@ def tick(settings: dict[str, Any], now: float) -> None:
 
 
 def open_rewards(settings: dict[str, Any]) -> None:
-    """The Jar rewards are open only while a critter is on screen (and while they're turned on)."""
+    """The Jar rewards show on Twitch only while a critter is on screen (and while they're turned on); with no critter
+    they're hidden, not just paused (user 2026-12-06). Twitch is told only when that changes: a visit's start and end."""
     wild = STATE.visit is not None and STATE.visit.status == "wild"
     for jar, reward in REWARDS.items():
         want = wild and bool(settings.get("jar_rewards", True))
         if reward.id and _OPEN.get(jar) != want:
             _OPEN[jar] = want
-            reward.change(paused=not want)
+            reward.change(paused=False, enabled=want)
 
 
 def card_now(settings: dict[str, Any], now: float) -> tuple:
