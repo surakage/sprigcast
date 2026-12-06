@@ -1,6 +1,6 @@
 // SprigCastCaptions: turns speech into words with whisper.cpp, in a program of its own (store/live_captions.py).
 //
-//   SprigCastCaptions --model <ggml model file> [--language en] [--threads 2]
+//   SprigCastCaptions --model <ggml model file> [--language en] [--threads 2] [--flash 1]
 //
 // Talks over its standard input and output, so a crash or a hang takes only this program down:
 //   out, once:   {"ready": true, "load_ms": 180, "system": "..."}   or   {"error": "..."} and it ends
@@ -123,11 +123,15 @@ std::string own_folder(const char *argv0) {
 int run(int argc, char **argv) {
     std::string model, language = "en";
     int threads = 2;
+    // Flash attention: the attention is worked out in pieces, never as a whole 1500 x 1500 table per head, so the
+    // memory set aside for a line is far smaller (build 47 on Windows: 647 MB set aside, ~100 MB used).
+    bool flash = true;
     for (int i = 1; i + 1 < argc; i += 2) {
         std::string key = argv[i];
         if (key == "--model") model = argv[i + 1];
         else if (key == "--language") language = argv[i + 1];
         else if (key == "--threads") threads = std::max(1, std::min(8, std::atoi(argv[i + 1])));
+        else if (key == "--flash") flash = std::atoi(argv[i + 1]) != 0;
     }
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
@@ -148,7 +152,7 @@ int run(int argc, char **argv) {
     auto started = std::chrono::steady_clock::now();
     whisper_context_params cparams = whisper_context_default_params();
     cparams.use_gpu = false;
-    cparams.flash_attn = false;
+    cparams.flash_attn = flash;
     FILE *file = open_file(model);
     if (!file) {
         say("{\"error\": \"the speech model file isn't there\"}");

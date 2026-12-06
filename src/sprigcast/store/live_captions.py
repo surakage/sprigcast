@@ -402,12 +402,13 @@ class HelperGone(RuntimeError):
 class Helper:
     """SprigCastCaptions, running: transcribe(audio) → (text, ms, no-speech chance)."""
 
-    def __init__(self, exe: Path, model: Path, language: str, threads: int = THREADS, timeout: float = 60.0):
+    def __init__(self, exe: Path, model: Path, language: str, threads: int = THREADS, timeout: float = 60.0,
+                 flash: bool = True):
         flags = 0
         if sys.platform == "win32":
             flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
         self.proc = subprocess.Popen([str(exe), "--model", str(model), "--language", language,
-                                      "--threads", str(threads)],
+                                      "--threads", str(threads), "--flash", "1" if flash else "0"],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      creationflags=flags)
         self._lock = threading.Lock()
