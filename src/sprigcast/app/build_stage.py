@@ -325,7 +325,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "audio_visualizer": ("bars", "orange"), "gradient": ("gradient", "magenta"), "pngtuber": ("avatar", "teal"),
     "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
     "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),
-    "alerts": ("bulb", "amber"), "chat_walkers": ("leaf", "lime"), "critter_catch": ("bug", "green"),
+    "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"),
     "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),
     "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
 }
@@ -655,7 +655,7 @@ class InsideDelegate(QStyledItemDelegate):
             # everywhere else: lock amber, settings orange, remove rose; an open lock a quiet slate tile
             tile = None
             if action == "lock" and (locked or tools):
-                tile = ("lock", "amber" if locked else "slate")
+                tile = ("lock", "amber") if locked else ("unlock", "slate")  # shut amber, open slate
             elif action == "settings" and tools:
                 tile = ("gear", theme.TOOL_TILES["settings"])
             elif action == "remove" and tools:
@@ -670,7 +670,7 @@ class InsideDelegate(QStyledItemDelegate):
         # names aren't cut very short (Dew's V1 check row 16).
         room = lock_w + (6 if locked and not tools else 0) if tools or locked else 6  # a gap before the lock tile
         # What it is ("Text", "Color"), quiet, where the row's tools go when you point at it.
-        what = "" if tools else kind_word(index.data(ROLE_KIND) or ("scene" if sprig else ""))
+        what = ""  # (user 2026-12-06 "remove all names just the icons") the tile says what it is
         small = QFont(option.font)
         small.setPointSizeF(max(7.0, option.font.pointSizeF() - 1))
         small.setWeight(QFont.Weight.DemiBold)
