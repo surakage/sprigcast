@@ -211,6 +211,38 @@ class EmoteWallSource(Source):
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """Emotes on their way across (the pop-up's Preview), Village Critters standing in for chat's emotes."""
+        import random as _random
+
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QImage
+
+        from sprigcast.community import sample_art
+
+        s = {**cls.defaults, **settings}
+        rnd = _random.Random(7)  # the same picture every time
+        speed = _n(s, "speed", 6, 1, 30)
+        image, p = painted.canvas(W, H, detail)
+        pictures = [QImage(sample_art(n)) for n in ("moplet", "budling", "bubblit", "pumpkit", "dozebat", "gemko")]
+        pictures = [q for q in pictures if not q.isNull()]
+        for i in range(12 if pictures else 0):
+            f = spawn("", 0.0, s, (W, H), rnd)
+            x, y, scale, turn, opacity = place(f, f.life * rnd.uniform(0.25, 0.6), speed, (W, H))
+            if opacity <= 0:
+                continue
+            art = pictures[i % len(pictures)]
+            side = f.size * scale
+            p.save()
+            p.translate(x, y)
+            p.rotate(turn)
+            p.setOpacity(opacity)
+            p.drawImage(QRectF(-side / 2, -side / 2, side, side), art)
+            p.restore()
+        p.end()
+        return image
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._flying: list[Flying] = []

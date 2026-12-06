@@ -829,6 +829,26 @@ class InstantReplaySource(Source):
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     channel_order = "pBGRA"
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A replay playing: the REPLAY badge in its corner and how far it has played (the pop-up's Preview), on a
+        stand-in picture; nothing is recorded."""
+        s = {**cls.defaults, **settings}
+        w, h = 1280, 720
+        frame = np.zeros((h, w, 4), dtype=np.uint8)
+        frame[..., 0], frame[..., 1], frame[..., 2], frame[..., 3] = 46, 59, 29, 255  # the dark leaf green, B G R
+        try:
+            speed = float(s.get("speed") or 1)
+        except (TypeError, ValueError):
+            speed = 1.0
+        at = str(s.get("badge") or "top_left")
+        if at != "off":
+            badge = image_array(badge_image(h, speed))
+            margin = round(h * 0.04)
+            blend(frame, badge, margin if at == "top_left" else w - badge.shape[1] - margin, margin)
+        progress_line(frame, 0.4)
+        return frame
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self.engine = None
