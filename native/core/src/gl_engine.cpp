@@ -430,6 +430,7 @@ struct OutReader {  // the frame thread's: an output's two planes and three copi
 constexpr double CARD_BEHIND_S = 0.1;
 constexpr int CARD_MARKS = 8;
 constexpr double CARD_WAIT_MAX_S = 2.0;
+constexpr double SLOW_FRAME_S = 0.25;
 constexpr double CARD_SAID_EVERY_S = 10.0;
 
 }  // namespace
@@ -521,6 +522,9 @@ struct sc_engine {
     std::atomic<int64_t> tick_started{0};
     std::atomic<bool> hung{false};
     std::atomic<const char *> doing{"between frames"};
+    // The frame thread's own: which step of this frame took longest, for the slow-frame line.
+    const char *step_what = nullptr, *slowest_what = nullptr;
+    int64_t step_start = 0, slowest = 0, slow_said = 0;
     std::atomic<uint64_t> doing_id{0};
 };
 
@@ -538,6 +542,13 @@ sc_snapshot view_of(const SnapData &s) {
 }
 
 void at(sc_engine &e, const char *what, uint64_t id = 0) {
+    const int64_t now = qpc();
+    if (e.step_what && now - e.step_start > e.slowest) {
+        e.slowest = now - e.step_start;
+        e.slowest_what = e.step_what;
+    }
+    e.step_what = what;
+    e.step_start = now;
     e.doing_id.store(id, std::memory_order_relaxed);
     e.doing.store(what, std::memory_order_release);
 }
@@ -1255,6 +1266,8 @@ void tick(sc_engine &e) {
     std::lock_guard<std::timed_mutex> frame(e.frame);
     const int64_t start = qpc();
     e.tick_started.store(start);
+    e.step_what = e.slowest_what = nullptr;
+    e.slowest = 0;
     const double seconds = static_cast<double>(start - e.born) / static_cast<double>(qpf());
     bool drew = false;
     if (!e.dead.load()) {
@@ -1279,6 +1292,16 @@ void tick(sc_engine &e) {
     const int64_t end = qpc();
     e.tick_started.store(0);
     at(e, "between frames");
+    // A frame over SLOW_FRAME_S says where its time went, at most once every 10 s (a light, factual reading).
+    if (static_cast<double>(end - start) > SLOW_FRAME_S * static_cast<double>(qpf()) && e.slowest_what &&
+        (!e.slow_said || end - e.slow_said > 10 * qpf())) {
+        e.slow_said = end;
+        const double f = static_cast<double>(qpf()) / 1000.0;
+        char line[200];
+        std::snprintf(line, sizeof line, "engine: a slow frame (%.0f ms), most of it %s (%.0f ms)",
+                      static_cast<double>(end - start) / f, e.slowest_what, static_cast<double>(e.slowest) / f);
+        log_line(SC_LOG_WARNING, line);
+    }
     if (e.hung.exchange(false)) {
         char line[160];
         std::snprintf(line, sizeof line, "engine: the frame thread is going again (that frame took %.1f s)",
