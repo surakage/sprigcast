@@ -48,7 +48,7 @@ log = logging.getLogger(__name__)
 PLUGIN = {"id": "first_five", "name": "First Five", "version": 4, "adds": "Source",
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Only the next place shows on Twitch, each once the one before is claimed; quick repeats refunded."}
+          "new": "One place shows at a time; at stream end the names go back and every place hides."}
 
 KIND = "first_five"
 EVENT_READERS.add(KIND)
@@ -153,19 +153,26 @@ def _title(settings: dict[str, Any], i: int) -> str:
     if i < len(BOARD.places):
         return community.words(str(settings.get("claimed_title") or CLAIMED_TITLE), name=BOARD.places[i]["name"],
                                place=PLACES[i])
+    return _claim_title(settings, i)
+
+
+def _claim_title(settings: dict[str, Any], i: int) -> str:
     return community.words(str(settings.get("claim_title") or CLAIM_TITLE), place=PLACES[i])
 
 
 def set_rewards(settings: dict[str, Any], live: bool) -> None:
-    """Titles and what viewers see (user 2026-12-06: one place shows at a time, the next appears once it's claimed):
-    places taken this stream show with their Keeper's name, closed; live, the next place shows, open; places after it
-    stay hidden until their turn, and so do places not used."""
+    """Titles and what viewers see (user 2026-12-06: one place shows at a time, the next appears once it's claimed;
+    "at the end of the stream it resets back and disables the ones that were enabled"). Live: places taken show with
+    their Keeper's name, closed; the next place shows, open; places after it stay hidden until their turn. Offline:
+    every place has its claim name back and is hidden. Places not used are always hidden."""
     count = count_of(settings)
-    taken = len(BOARD.places)
+    taken = len(BOARD.places) if live else 0
     open_at = taken if live and taken < count else -1
     for i, reward in enumerate(REWARDS):
         if i >= count:
             reward.change(paused=True, enabled=False)
+        elif not live:
+            reward.change(_claim_title(settings, i), paused=True, enabled=False)
         else:
             reward.change(_title(settings, i), paused=i != open_at, enabled=i < taken or i == open_at)
     _LIVE[0] = live
