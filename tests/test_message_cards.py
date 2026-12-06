@@ -97,3 +97,23 @@ def test_a_card_ignores_a_press_the_moment_it_shows(app, monkeypatch):
     QTest.qWait(80)
     yes.click()
     assert card.clicked is yes and not card.isVisible()
+
+
+def test_a_prepared_card_is_built_once_and_asked_again(app, monkeypatch):
+    """Mikedog151, SC-LYWWRD: "End the stream?" took 21 s to build on a PC out of memory. It is built while the
+    stream settles and only shown when asked, as often as needed."""
+    from sprigcast.app import message
+    from sprigcast.app.message import Button
+
+    made = []
+    real = message.MessageCard.__init__
+    monkeypatch.setattr(message.MessageCard, "__init__", lambda self, *a, **k: made.append(1) or real(self, *a, **k))
+    card = message.prepare(None, "SprigCast", "End the stream?")
+    by_text = lambda text: lambda c: next(b for b in c._buttons if b.text() == text).click()  # noqa: E731
+    monkeypatch.setattr(message, "ARM_S", 0.0)
+    _answer(monkeypatch, by_text("No"))
+    assert message.ask(card) == Button.No
+    _answer(monkeypatch, by_text("Yes"))
+    assert message.ask(card) == Button.Yes
+    assert made == [1]
+    card.drop()

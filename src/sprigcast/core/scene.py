@@ -1392,7 +1392,12 @@ class SceneCollection(BaseModel):
             return self.readable_place(shape, corner, height_share, band_share, there, own, taken)
 
         self._mark_card_box(source_id, size)
-        blooms = self.linked_with(scene.id) if scene.kind == "show" else [scene]
+        if scene.kind == "show":
+            blooms = self.linked_with(scene.id)
+        elif scene.kind == "part":  # a sprig open (blooms hold sprigs only): each of its canvas layouts gets it,
+            blooms = [scene] + [s for s in self.shapes(scene) if s is not scene]  # not only the one in view (Dew, b51)
+        else:
+            blooms = [scene]
         part = Scene(id=self.new_id("part"), name=name, canvas=scene.canvas, kind="part",
                      items=[fitted(scene.canvas, blooms[0] if blooms else scene)])
         self.scenes.append(part)
@@ -1775,8 +1780,10 @@ class SceneCollection(BaseModel):
             return
         part = self.main_part(shape)
         self.scenes = [s for s in self.scenes if s.id != shape.id]
+        configs = list(self.sources)
         for item in shape.items:
             self.remove_source_if_unused(item.source)
+        self._drop_unplaced_leaders(configs)
         main = self.canvas(part.canvas)
         here = self.canvas(shape.canvas)
         self._refit_placements(part, shape.canvas, (here.width, here.height), (main.width, main.height))
@@ -1924,12 +1931,24 @@ class SceneCollection(BaseModel):
             self.overlay = None  # it was the Overlay: there is none now
         shapes = self.shapes(part)
         before = {s.id: s.name for s in self.sources}
+        configs = list(self.sources)
         self.scenes = [s for s in self.scenes if s not in shapes]
         for shape in shapes:
             for item in shape.items:
                 self.remove_source_if_unused(item.source)
+        self._drop_unplaced_leaders(configs)
         left = {s.id for s in self.sources}
         return sorted((name for sid, name in before.items() if sid not in left), key=str.casefold)
+
+    def _drop_unplaced_leaders(self, before: list[SourceConfig]) -> None:
+        """A tall twin removed takes its leader (the source it follows) with it when nothing places the leader: a
+        plugin added only on a vertical canvas has a leader no bloom shows (Dew, build 51: sprig.remove left it)."""
+        left = {s.id for s in self.sources}
+        for config in before:
+            leader = config.settings.get("follows") if config.id not in left else None
+            if isinstance(leader, str) and leader in left \
+                    and not any(s.settings.get("follows") == leader for s in self.sources):
+                self.remove_source_if_unused(leader)
 
     def would_remove(self, scenes: list[Scene]) -> list[str]:
         """The sources that removing these scenes would remove with them (used nowhere else, not sounds)."""

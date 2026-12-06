@@ -376,7 +376,8 @@ class SettingsDialog(CardDialog):
         self.rows: dict[str, tuple[QFormLayout, QWidget]] = {}  # key -> (its form, its widget): shown or hidden
         self.card_frames: dict[str, tuple[Any, list[str]]] = {}
         cards = tuple(getattr(cls, "cards", None) or ())
-        if cards and not styled:  # titled cards of their own (a plugin with many fields: grouped, not one long list)
+        if cards:  # titled cards of their own (a plugin with many fields: grouped, not one long list); its colours sit
+            # on the cards it names them on (Chat Walkers on build 51 lost its Connect card to the Style tab: Dew)
             self._carded(cls, cards, defaults, settings)
             self.ok = self.add_buttons(tr("Save"))
             return
@@ -455,7 +456,9 @@ class SettingsDialog(CardDialog):
         named = {key for _title, keys in cards for key in keys}
         leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
         buttons = dict(getattr(cls, "card_buttons", None) or {})
-        self.follows: dict[str, tuple[str, Any]] = dict(getattr(cls, "follows", None) or {})
+        self.card_notes: dict[str, tuple[QLabel, Any]] = {}  # card title -> (its status line, fn() -> (ok, words))
+        follows = getattr(cls, "follows", None)  # a dict of drop-downs (not a twin's `follows` property)
+        self.follows: dict[str, tuple[str, Any]] = dict(follows) if isinstance(follows, dict) else {}
         self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
         for key, (source, fill) in self.follows.items():  # a drop-down you can also type in (a voice id of your own)
             self.choices.setdefault(key, ())
@@ -487,8 +490,15 @@ class SettingsDialog(CardDialog):
                 button.setStyleSheet(theme.button_style(16, "7px 16px"))
                 button.setAutoDefault(False)  # Enter means Save
                 button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-                button.clicked.connect(lambda _=False, j=job: j(self.values(), self.typed_secrets(), self))
+                button.clicked.connect(lambda _=False, j=job: (j(self.values(), self.typed_secrets(), self),
+                                                               self._card_notes()))
                 form.addRow("", button)
+            read = (getattr(cls, "card_status", None) or {}).get(title)
+            if read is not None:  # "Connected" or what is wrong, under the card's buttons (read on open and on a press)
+                note = QLabel()
+                note.setObjectName("cardStatus")
+                form.addRow("", note)
+                self.card_notes[title] = (note, read)
             self.body.addWidget(frame)
             self.card_frames[title] = (frame, [k for k in keys if k in self.rows])
         names = [form.labelForField(widget) for form, widget in self.rows.values()]
@@ -507,6 +517,17 @@ class SettingsDialog(CardDialog):
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(lambda _=False: self._follow())
         self._show_rows()
+        self._card_notes()
+
+    def _card_notes(self) -> None:
+        """Each card's status line: green "Connected" when linked, else the plain words of what is wrong."""
+        for note, read in getattr(self, "card_notes", {}).values():
+            try:
+                linked, words = read()
+            except Exception:  # a status that can't be read says nothing rather than breaking the form
+                linked, words = False, ""
+            note.setText(tr(words or ("Connected" if linked else "Not connected")))
+            note.setStyleSheet(f"color: {theme.ACCENT if linked else theme.BAD}; font-weight: 700;")
 
     def _value_of(self, key: str) -> Any:
         return self.values().get(key)
