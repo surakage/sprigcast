@@ -151,6 +151,14 @@ class DeathCountSource(Source):
     holds_still = False  # Snap's freeze leaves it moving: a death while a polaroid is up rises then, not after
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The stone risen with its number (the pop-up's Preview): nothing waits for a death."""
+        source = cls("pop-up-sample", {**cls.defaults, **settings})
+        n = count_of(source.settings) or 7
+        job = _Job(n, n)
+        return source.paint(job, cls._still_from(job) + 0.05)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._lock = threading.Lock()

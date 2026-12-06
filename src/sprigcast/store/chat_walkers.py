@@ -472,6 +472,38 @@ class ChatWalkersSource(Source):
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A few critters walking with their names, one saying something (the pop-up's Preview): no chat read."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        s = {**cls.defaults, **settings}
+        side = int(SPRITE * number(s, "size", 100, 40, 250) / 100)
+        colours = (str(s.get("text_color") or "#f2f7f3"), str(s.get("card_color") or "#151c19e0"))
+        floor = H - FLOOR
+        d = drawn.Drawn(W, H)
+        for i, name in enumerate(SAMPLE_NAMES):
+            kind = find(name)
+            sprite = PICTURES.sprite(kind.num, False, side, i % 2 == 0) if kind else None
+            if sprite is None:
+                continue
+            x = W * (0.14 + 0.18 * i)
+            sw, sh = sprite.width(), sprite.height()
+            top = floor - sh
+            d.image(f"walker:{kind.num}:0:{side}:{int(i % 2 == 0)}", sprite, x - sw / 2, top, sw, sh)
+            y = top
+            if s.get("names", True):
+                tag = PICTURES.label(name, max(12, side // 5), False, colours)
+                y -= tag.height()
+                d.image(f"walker-name:{name}:{side}:{colours}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
+            if i == 1 and s.get("bubbles", True):
+                bubble = PICTURES.label("hi chat!", max(12, side // 5), True, colours)
+                y -= bubble.height() + 4
+                d.image(f"walker-bubble:hi:{side}:{colours}", bubble, x - bubble.width() / 2, y, bubble.width(),
+                        bubble.height())
+        band = min(H, int(side * 3.4) + 60)  # the walkers' strip along the bottom, so they read in a small card
+        return d.paint().copy(0, H - band, W, band)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self.crowd = Crowd()

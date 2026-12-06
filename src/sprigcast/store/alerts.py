@@ -215,6 +215,15 @@ class AlertsSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A resub's card in these settings' look (the pop-up's Preview): no real alert is waited for."""
+        from sprigcast.events import sample as made_up
+
+        s = {**cls.defaults, **settings}
+        big, small = words(made_up("resub"), s)
+        return paint_fitted(big, small, s, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()

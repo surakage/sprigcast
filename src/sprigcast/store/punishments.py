@@ -426,6 +426,16 @@ class PunishmentsSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """An exercise counting down, from a stand-in viewer (the pop-up's Preview)."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        s = {**cls.defaults, **settings}
+        first = next(iter(parse_exercises(s.get("exercises", ""))), Exercise("Push-ups", 10, 1000))
+        grace = _int(str(s.get("grace", 30)), 30, 0, 3600)
+        return paint_fitted(f"{first.title} in {grace // 60}:{grace % 60:02d}", f"from {SAMPLE_NAMES[1]}", s, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()

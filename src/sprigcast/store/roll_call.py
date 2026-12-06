@@ -196,6 +196,16 @@ class RollCallSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A check-in's card with stand-in names (the pop-up's Preview)."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        s = {**cls.defaults, **settings}
+        most = int(number(s, "names_on_card", 5, 1, 10))
+        top = " · ".join(f"{i}. {n} {14 - 2 * i}" for i, n in enumerate(SAMPLE_NAMES[:most], 1))
+        return paint_fitted(f"{SAMPLE_NAMES[0]} checked in!", top, s, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
