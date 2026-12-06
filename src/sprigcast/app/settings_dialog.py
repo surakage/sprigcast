@@ -677,6 +677,8 @@ class SettingsDialog(CardDialog):
         countdown, as H : M : S) and Options (its on/offs as switches); Style holds Colors (colour pills), Text and
         Shape (Font, Text Size, Corners, Show …) and Style Rules, folded, with a reset beside it."""
         super().__init__(title, parent, width=FORM_WIDTH)
+        self._grab = grab
+        self.preview_focus: str | None = None  # the open tab's made-up event (Alerts' Follow tab: "twitch:follow")
         self.add_close(*_mark(cls))
         self.setStyleSheet(FORM_STYLE)
         self.collection = collection
@@ -1243,6 +1245,40 @@ class SettingsDialog(CardDialog):
         pages.updateGeometry()
         if self.isVisible():
             QTimer.singleShot(0, self, self.adjustSize)
+        self._focus_preview()
+
+    def _tab_path(self) -> list[str]:
+        """The open tabs' names, top first (["YouTube", "Super Chat", "Alert"])."""
+        path, pages = [], self.tabs
+        while isinstance(pages, QTabWidget) and pages.count():
+            index = pages.currentIndex()
+            path.append(pages.tabText(index))
+            page = pages.widget(index)
+            pages = page.findChild(QTabWidget, "formTabs", Qt.FindChildOption.FindDirectChildrenOnly) \
+                if page is not None else None  # its sub-tabs sit right on the page (_pages)
+        return path
+
+    def _focus_preview(self) -> None:
+        """(Dew, V1 build 9: Alerts' Follow tab previewed a 6-month resub) the Preview shows the open tab's own
+        made-up event: a place's tab, then one of its alerts, picks the simulation with that place and name."""
+        sims_of = getattr(self._cls, "simulations", None)
+        if not callable(sims_of) or getattr(self, "_grab", None) is None:
+            return
+        path = self._tab_path()
+        focus = None
+        if len(path) >= 2:
+            place, name = path[0].lower(), path[1]
+            try:
+                sims = [sim for sim in sims_of({**self._kept, **self.values()}) if sim[2] == place]
+            except Exception:  # noqa: BLE001 (a preview never stops the pop-up)
+                sims = []
+            exact = [sid for sid, label, _p in sims if label == name]
+            loose = [sid for sid, label, _p in sims if name in label.split() or label in name]
+            focus = (exact or loose or [None])[0]
+        if focus != self.preview_focus:
+            self.preview_focus = focus
+            if hasattr(self._grab, "focus"):
+                self._grab.focus = focus
 
     def _sync_tabs(self) -> None:
         """A tab whose cards are all hidden (Your Key with a free voice), or a place you aren't signed in to,
