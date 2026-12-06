@@ -1255,8 +1255,18 @@ class SettingsDialog(CardDialog):
         pages.setCurrentIndex(index)
         pages.updateGeometry()
         if self.isVisible():
-            QTimer.singleShot(0, self, self.adjustSize)
+            QTimer.singleShot(0, self, self._fit_in_place)
         self._focus_preview()
+
+    def _fit_in_place(self) -> None:
+        """As tall as the tab now shown, its top where it was: the tabs stay under the pointer (Lichen, Ubuntu:
+        Live Captions' pop-up moved with each tab, so the tabs slid away from the mouse)."""
+        top_left = self.pos()
+        self.adjustSize()
+        self.move(top_left)
+        from sprigcast.app.card import keep_on_screen
+
+        keep_on_screen(self)  # only if the taller tab would run off the screen
 
     def _tab_path(self) -> list[str]:
         """The open tabs' names, top first (["YouTube", "Super Chat", "Alert"])."""
