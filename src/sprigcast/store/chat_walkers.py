@@ -50,10 +50,10 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 2, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 4, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "New: Chat Walkers, your chatters as Village Critters walking along your stream."}
+          "new": "The Twitch Extension card shows whether it's connected, with only the button that fits."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -481,13 +481,14 @@ class ChatWalkersSource(Source):
         side = int(SPRITE * number(s, "size", 100, 40, 250) / 100)
         colours = (str(s.get("text_color") or "#f2f7f3"), str(s.get("card_color") or "#151c19e0"))
         floor = H - FLOOR
+        gap = int(side * 1.6)  # a walker and its name tag each
         d = drawn.Drawn(W, H)
         for i, name in enumerate(SAMPLE_NAMES):
             kind = find(name)
             sprite = PICTURES.sprite(kind.num, False, side, i % 2 == 0) if kind else None
             if sprite is None:
                 continue
-            x = W * (0.14 + 0.18 * i)
+            x = gap * (i + 0.5)  # close together at the left, so the Preview can show them big (Dew, V1 build 9)
             sw, sh = sprite.width(), sprite.height()
             top = floor - sh
             d.image(f"walker:{kind.num}:0:{side}:{int(i % 2 == 0)}", sprite, x - sw / 2, top, sw, sh)
@@ -502,7 +503,8 @@ class ChatWalkersSource(Source):
                 d.image(f"walker-bubble:hi:{side}:{colours}", bubble, x - bubble.width() / 2, y, bubble.width(),
                         bubble.height())
         band = min(H, int(side * 3.4) + 60)  # the walkers' strip along the bottom, so they read in a small card
-        return d.paint().copy(0, H - band, W, band)
+        wide = min(W, max(gap * len(SAMPLE_NAMES), band * 2))  # only the walkers, not the whole width
+        return d.paint().copy(0, H - band, wide, band)
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -575,7 +577,7 @@ class ChatWalkersSource(Source):
         _SHOWN[:] = [{"name": w.name, "critter": (find(str(w.num)).name if find(str(w.num)) else ""),
                       "glimmer": w.glimmer} for w in walkers]
         if not walkers:
-            self.status = "waiting for chat (while you're live)" if live else "off air: walkers come while live"
+            self.status = "waiting for chat (while you're live)" if live else _off_air_words()
             if self._empty_sent:
                 return None
             self._empty_sent = True
@@ -614,6 +616,13 @@ class ChatWalkersSource(Source):
         return d if drawn.wanted() else d.picture()
 
 
+def _off_air_words() -> str:
+    """Off air is normal (V1 build 9 showed it as a problem): say when walkers come, and the Twitch extension's step."""
+    if extension_link.LINK.status == "connected":
+        return "Waiting: walkers come when you go live (Twitch extension paired)"
+    return "Waiting: walkers come when you go live. Twitch extension: paste its code in Twitch Extension, then Connect"
+
+
 # Twitch extension ----------------------------------------------------------------------------------------------
 
 
@@ -649,6 +658,15 @@ def _tell(dialog, text: str) -> None:
 
 ChatWalkersSource.card_buttons = {"Twitch Extension": (("Connect", connect_extension),
                                                        ("Disconnect", disconnect_extension))}
+
+
+def extension_card_status() -> tuple[bool, str]:
+    """(linked, words) for the Twitch Extension card: plain "Connected" when paired, else what the link says."""
+    status = extension_link.LINK.status
+    return status.startswith("connected"), "" if status == "connected" else status[:1].upper() + status[1:]
+
+
+ChatWalkersSource.card_status = {"Twitch Extension": extension_card_status}
 
 _EXTENSION_KINDS = frozenset(extension_link.KINDS)
 

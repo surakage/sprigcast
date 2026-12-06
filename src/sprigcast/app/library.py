@@ -397,6 +397,9 @@ class Library(QFrame):
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Find a bloom or sprig"))
         self.search.setClearButtonEnabled(True)
+        # Never the window's first focus: Build opened with its caret blinking here, a repaint every 0.5 s all day
+        # (Mac idle check 2026-12-06). A click or Ctrl+F still puts you in it.
+        self.search.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.search.addAction(icons.icon("search", theme.TEXT, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.search.setStyleSheet(
             f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 12px;"
