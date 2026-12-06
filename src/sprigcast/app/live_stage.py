@@ -607,9 +607,10 @@ class GardenCheck(QPushButton):
             self.state.setVisible(True)
         else:
             self.title.setVisible(self._step < 2)
-        self.setMinimumWidth(0)
-        self.setMinimumWidth(self.layout().sizeHint().width())  # the header never squeezes the words
-        self.updateGeometry()
+        want = self.layout().sizeHint().width()  # the header never squeezes the words
+        if self.minimumWidth() != want:  # every 2 s: a relayout only when the words' width really changed
+            self.setMinimumWidth(want)
+            self.updateGeometry()
 
     def set_numbers(self, text: str, level: str = "good", cpu: float | None = None) -> None:
         """text: "CPU 4% · 209 MB · 0 dropped"; level: good, warning or bad (colours the bars and the dot)."""
@@ -676,9 +677,17 @@ class ThinMeter(QWidget):
     def set_db(self, rms: float) -> None:
         target = (min(0.0, max(-60.0, rms)) + 60.0) / 60.0
         level = target if target > self.level else max(target, self.level - 0.02)  # falls back slowly
-        if abs(level - self.level) > 0.002:
-            self.level = level
+        if level == self.level:
+            return
+        before, self.level = self._px(self.level), level
+        if self._px(level) != before:  # (Maple, Mac idle 2026-12-06) a repaint only when the bar moves a pixel
             self.update()
+
+    def _px(self, level: float) -> int:
+        """The bar's drawn width in pixels for a level (0 when nothing shows)."""
+        if level <= 0 or self.muted:
+            return 0
+        return int(max(7.0, (self.width() - 3) * level))
 
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
