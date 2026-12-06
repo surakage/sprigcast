@@ -256,6 +256,13 @@ class CoverArtSource(Source):
     own_sprig_height = 0.3
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A stand-in cover in these settings' border (the pop-up's Preview)."""
+        from sprigcast.community import sample_art
+
+        return paint_art(sample_art("pumpkit"), {**cls.defaults, **settings}, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()

@@ -282,6 +282,16 @@ class FanCrownSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The crown's card with a stand-in holder (the pop-up's Preview)."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        s = {**cls.defaults, **settings}
+        big = _words(str(s.get("holder_title") or HOLDER_TITLE), name=SAMPLE_NAMES[0])
+        cost = next_cost(int(_n(s, "base_cost", 500, 1, 10_000_000)), s)
+        return paint_fitted(big, f"Next challenge: {cost:,} points", s, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()

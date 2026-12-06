@@ -642,6 +642,16 @@ class CritterCatchSource(Source):
     own_sprig_height = 0.32
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A wild critter's visit (the pop-up's Preview): nothing is spawned."""
+        s = {**cls.defaults, **settings}
+        critter = find("moplet") or next(iter(village()), None)
+        if critter is None:
+            return None
+        card = (critter.art, False, f"A wild {critter.name}!", f"{critter.rarity.title()} · {_hint(s)}", 0.7)
+        return paint(card, s, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
