@@ -298,3 +298,20 @@ def test_the_same_version_made_another_way_becomes_this_builds_copy(tmp_path):
     other.write_text(snap.file.read_text(encoding="utf-8") + "\n# the other build's copy\n", encoding="utf-8")
     assert plugin_store.refresh_installed(folder) == []  # quietly: nothing new to tell
     assert other.read_bytes() == snap.file.read_bytes()
+
+
+def test_a_plugin_needing_a_sign_in_is_grayed_out_and_signs_you_in(tmp_path, app, monkeypatch):
+    """(user 2026-12-06) a plugin for a platform you're not signed in to shows grayed out, needing a sign-in."""
+    from sprigcast.app.plugin_store_page import PluginStorePage
+
+    monkeypatch.setattr(plugin_store, "needs_sign_in", lambda platforms: "Sign in to Twitch", raising=False)
+    page = PluginStorePage(tmp_path / "plugins", PluginReport())
+    row = page.rows["slide_show"]
+    asked = []
+    page.sign_in.connect(lambda: asked.append(1))
+    assert row.button.text() == "Sign In" and row.property("dim") and row.note.text() == "Sign in to Twitch"
+    row.button.click()
+    assert asked and plugin_store.installed_version(tmp_path / "plugins", "slide_show") is None  # nothing added
+    monkeypatch.setattr(plugin_store, "needs_sign_in", lambda p: "")  # signed in now
+    row.refresh()
+    assert row.button.text() == "Add" and not row.property("dim") and row.note.isHidden()

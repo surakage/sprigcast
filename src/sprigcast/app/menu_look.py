@@ -21,6 +21,7 @@ GROUP = "menuGroup"  # an action with this property set is a group heading (disa
 DANGER = "menuDanger"  # an action with this property set is drawn in red (Remove, V1 mockup 40)
 NOTE = "menuNote"  # a few small words at a row's right (a chat's channel name), before its ✓
 TICKED = "menuTicked"  # V1's green ✓ at the right without making the action checkable (top menus keep no tick column)
+DIM = "menuDim"  # on a disabled row: still answers a click, with the callable in its data() (a plugin needing a sign-in)
 PILL = "menuPill"  # with NOTE: the words sit in a little rounded pill ("Soon") instead
 PAD_LEFT, PAD_RIGHT = 12, 12
 CAP_GAP, CAP_PAD, CAPS_LEFT = 3, 6, 18
@@ -38,6 +39,7 @@ MENU_STYLE = (
     f"QMenu::item:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border-color:"
     f" {theme.SELECT_EDGE if theme.mode_in_use == 'light' else 'transparent'}; }}"
     "QMenu::icon { padding-left: 12px; }"
+    f"QMenu::item:disabled {{ color: {theme.MUTED}; }}"
     "QMenu::right-arrow { image: none; width: 0px; height: 0px; }"
     # a picked choice gets the mockup's ✓ at the right (drawn in paintEvent), not Qt's box at the left
     "QMenu::indicator { width: 0px; height: 0px; }"
@@ -127,6 +129,22 @@ class V1Menu(QMenu):
             need = max(need, width)
         self.setMinimumWidth(max(need, MIN_WIDE))
 
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        """A grayed-out DIM row still answers a click: the menus close, then its data() runs (it signs you in)."""
+        action = self.actionAt(event.position().toPoint())
+        if action is not None and not action.isEnabled() and action.property(DIM) and callable(action.data()):
+            run = action.data()
+            menu = self
+            while isinstance(menu, QMenu):  # this menu and the ones it opened from
+                menu.hide()
+                menu = menu.parentWidget()
+            from PySide6.QtCore import QTimer
+
+            QTimer.singleShot(0, run)  # after the menus are gone: a window opened from a closing menu lost clicks
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
     def paintEvent(self, event) -> None:  # noqa: N802
         under = QPainter(self)  # a solid card first: nothing behind a see-through menu shows through its words
         under.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -200,14 +218,15 @@ class V1Menu(QMenu):
 
     def _paint_danger(self, p: QPainter, r: QRectF, action: QAction, picked: bool) -> None:
         """A Remove row: its words and icon in red (over what Qt drew)."""
-        from PySide6.QtWidgets import QStyleOptionMenuItem
-
-        option = QStyleOptionMenuItem()
-        self.initStyleOption(option, action)
-        icon = self.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, self)
         red = QColor(theme.BAD if action.isEnabled() else theme.MUTED)
         if picked:
             red = QColor(theme.SELECT_TEXT)
+        self._paint_words(p, r, action, red, picked)
+
+    def _paint_words(self, p: QPainter, r: QRectF, action: QAction, colour: QColor, picked: bool) -> None:
+        """The row's words again in `colour` (over what Qt drew): red for Remove, gray for a row that needs
+        something first."""
+        icon = self.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, self)
         # the words start where Qt put them: the row's left padding, the icon and its gap
         left = r.left() + PAD_LEFT + icon + 4
         cover = QRectF(left - 1, r.top() + 2, r.right() - left - 8, r.height() - 4)
@@ -215,7 +234,7 @@ class V1Menu(QMenu):
         bold = QFont(self.font())
         bold.setWeight(QFont.Weight.Bold)
         p.setFont(bold)
-        p.setPen(red)
+        p.setPen(colour)
         p.drawText(cover.adjusted(1, 0, 0, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    action.text().replace("&", ""))
 

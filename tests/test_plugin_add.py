@@ -148,3 +148,37 @@ def test_a_plugin_installed_before_the_add_menu_opened_logs_no_error(window, cap
     assert any(a.text() == "Slide Show" for a in w.more_menu.actions())
     w._fill_more_menu()
     assert "more_menu" not in caplog.text
+
+
+def test_a_plugin_needing_a_sign_in_is_gray_and_opens_stream_settings(window, monkeypatch):
+    """(user 2026-12-06) grayed out in + → Plugins, checked as the menu opens; a click goes to the sign-in."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import main_window
+    from sprigcast.app.menu_look import DIM, NOTE
+
+    w, _col = window
+    w.selected_scene_id = "p"  # editing a sprig: the + menu has Plugins
+    w._fill_add_source_menu()
+    need = {"slideshow": "Sign in to Twitch"}
+    monkeypatch.setattr(main_window, "kind_needs_sign_in", lambda kind: need.get(kind, ""))
+    w.more_menu.aboutToShow.emit()
+    row = next(a for a in w.more_menu.actions() if a.text() == "Slide Show")
+    assert row.property(DIM) and row.property(NOTE) == "Sign In" and row.toolTip() == "Sign in to Twitch"
+    opened, added = [], []
+    monkeypatch.setattr(w, "_open_settings", lambda tab="General", *a: opened.append(tab))
+    monkeypatch.setattr(w, "_add_from_class", lambda *a: added.append(a))
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    assert not row.isEnabled()
+    w.more_menu.popup(QPoint(50, 50))
+    QApplication.processEvents()
+    QTest.mouseClick(w.more_menu, Qt.MouseButton.LeftButton, pos=w.more_menu.actionGeometry(row).center())
+    for _ in range(3):
+        QApplication.processEvents()
+    assert opened == ["Stream"] and not added
+    need.clear()  # signed in: the next opening lists it as usual
+    w.more_menu.aboutToShow.emit()
+    row = next(a for a in w.more_menu.actions() if a.text() == "Slide Show")
+    assert not row.property(DIM) and row.isEnabled()
