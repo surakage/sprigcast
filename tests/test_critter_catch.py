@@ -107,21 +107,39 @@ def test_a_visit_comes_while_live_and_leaves(cc):
     plugin_hooks.output_changed("stream", 1.0)
     cc.tick(s, 10.0)
     assert 10 + 6 * 60 <= cc.STATE.next_at <= 10 + 12 * 60
-    assert ("change_reward", ("jar", None, None, True)) in cc.calls  # a new reward starts open: closed till a visit
+    assert ("change_reward", ("jar", None, None, False, False)) in cc.calls  # a new reward starts shown: hidden till a visit
     cc.calls.clear()
     cc.tick(s, cc.STATE.next_at)
     visit = cc.STATE.visit
     assert visit is not None and visit.status == "wild"
     assert said(cc)[-1].startswith("A wild ") or said(cc)[-1].startswith("A shimmering")
-    assert ("change_reward", ("jar", None, None, False)) in cc.calls  # the Jars open with a critter on screen
+    assert ("change_reward", ("jar", None, None, False, True)) in cc.calls  # the Jars show with a critter on screen
     big, small = cc.STATE.card[2:4]
     assert big.startswith("A wild") and small == "Uncommon · !catch or a Jar reward" or "!catch or a Jar reward" in small
     cc.tick(s, visit.ends + 0.1)
     assert visit.status == "left" and said(cc)[-1].endswith("Watch for the next visitor!")
-    assert ("change_reward", ("jar", None, None, True)) in cc.calls
+    assert ("change_reward", ("jar", None, None, False, False)) in cc.calls  # gone again with the critter
     assert cc.STATE.card[2].endswith("wandered off")
     cc.tick(s, visit.ends + 10)
     assert cc.STATE.card == () and cc.STATE.visit is None
+
+
+def test_paused_keeps_the_jars_hidden_and_a_critter_already_out_keeps_them_shown(cc):
+    s = cc._SETTINGS
+    plugin_hooks.output_changed("stream", 1.0)
+    cc.tick(s, 10.0)
+    cc.tick(s, cc.STATE.next_at)
+    visit = cc.STATE.visit
+    cc.calls.clear()
+    assert cc.boss_command("pause", "", s, visit.ends - 5) == "pause"
+    cc.tick(s, visit.ends - 4)
+    assert not [c for c in cc.calls if c[0] == "change_reward"]  # the critter on screen can still be caught
+    cc.tick(s, visit.ends + 0.1)
+    assert ("change_reward", ("jar", None, None, False, False)) in cc.calls
+    cc.calls.clear()
+    for t in range(1, 30):
+        cc.tick(s, visit.ends + 60 * t)  # paused: no visit, so the Jars stay hidden and Twitch isn't asked again
+    assert cc.STATE.visit is None and not [c for c in cc.calls if c[0] == "change_reward"]
 
 
 def test_throws_catch_miss_cooldown_and_journal(cc):
