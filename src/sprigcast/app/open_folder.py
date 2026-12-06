@@ -23,3 +23,22 @@ def open_folder(path: str | Path) -> None:
     from PySide6.QtGui import QDesktopServices
 
     QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
+
+def pick_start(current: str, kind: str = "") -> str:
+    """Where a file picker opens: the picked file's folder, else the user's Videos, Music or Pictures folder (kind
+    "video", "sound" or "image"), else their home. An empty start opened in SprigCast's own app folder on Linux
+    (the working folder; Ubuntu test PC, build 48)."""
+    current = (current or "").strip()
+    if current:
+        return current
+    from PySide6.QtCore import QStandardPaths
+
+    where = {"video": QStandardPaths.StandardLocation.MoviesLocation,
+             "sound": QStandardPaths.StandardLocation.MusicLocation,
+             "image": QStandardPaths.StandardLocation.PicturesLocation}.get(kind)
+    for place in ([where] if where is not None else []) + [QStandardPaths.StandardLocation.HomeLocation]:
+        folder = QStandardPaths.writableLocation(place)
+        if folder and os.path.isdir(folder):
+            return folder
+    return ""

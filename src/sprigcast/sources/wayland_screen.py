@@ -34,6 +34,37 @@ MONITOR, WINDOW = 1, 2  # the portal's source types
 # main window once it's shown (main_window.showEvent). Native Wayland would need xdg-foreign, which Qt doesn't
 # offer: there it stays "" and a note says the question may be behind the window (Dew row 185).
 PARENT_WINDOW = ""
+# Set once that window is on screen (main_window, a moment after it shows). A share asked at start-up waits for it
+# (up to PARENT_WAIT_SECONDS): asked before GNOME knew the window, the portal said "Failed to associate portal
+# window with parent window" and the question opened behind SprigCast on 2 of 4 starts (Ubuntu test PC, build 48).
+PARENT_READY = threading.Event()
+PARENT_WAIT_SECONDS = 10.0
+
+
+def parent_expected(environ=None) -> bool:
+    """SprigCast's windows go through XWayland here (app/linux_desktop.prefer_xwayland), so a parent will come."""
+    env = os.environ if environ is None else environ
+    return env.get("QT_QPA_PLATFORM", "").split(":")[0] == "xcb"
+
+
+def set_parent(handle: str) -> None:
+    global PARENT_WINDOW
+    PARENT_WINDOW = handle
+    if handle:
+        PARENT_READY.set()
+
+
+def wait_for_parent(stop: threading.Event | None = None, seconds: float | None = None) -> str:
+    """The parent window for the share question: waits for SprigCast's window when one is coming."""
+    if not PARENT_READY.is_set() and parent_expected():
+        waited, limit = 0.0, PARENT_WAIT_SECONDS if seconds is None else seconds
+        while waited < limit and not PARENT_READY.wait(0.1):
+            if stop is not None and stop.is_set():
+                break
+            waited += 0.1
+        if not PARENT_READY.is_set():
+            log.info("screen share: SprigCast's window wasn't on screen yet; the question may open behind it")
+    return PARENT_WINDOW
 CURSOR_HIDDEN, CURSOR_EMBEDDED = 1, 2
 PERSIST_UNTIL_REVOKED = 2
 ANSWER_SECONDS = 600  # how long the system's question may stay open
@@ -260,7 +291,8 @@ class Share:
             if self.token:
                 options["restore_token"] = ("s", self.token)
         self._request("SelectSources", "oa{sv}", (self._session,), options, stop)
-        started = self._request("Start", "osa{sv}", (self._session, PARENT_WINDOW), {}, stop, wait=ANSWER_SECONDS)
+        parent = wait_for_parent(stop)
+        started = self._request("Start", "osa{sv}", (self._session, parent), {}, stop, wait=ANSWER_SECONDS)
         self.new_token = str(started.get("restore_token", ""))
         streams = started.get("streams") or []
         if not streams:

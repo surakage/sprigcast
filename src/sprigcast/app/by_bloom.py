@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app.open_folder import pick_start
 from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog
 from sprigcast.app.live_stage import Switch
@@ -169,7 +170,8 @@ class ByBloom(QFrame):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 
             def choose_file() -> None:
-                picked, _ = QFileDialog.getOpenFileName(self, tr("Choose a file"), path.text(), tr(self.file_filter))
+                picked, _ = QFileDialog.getOpenFileName(self, tr("Choose a file"), pick_start(path.text(), "video"),
+                                                        tr(self.file_filter))
                 if picked:
                     path.setText(picked)
                     path.setCursorPosition(0)
@@ -239,7 +241,8 @@ class PictureCard:
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 
             def choose() -> None:
-                picked, _ = QFileDialog.getOpenFileName(dialog, tr("Choose image"), path.text(), tr(IMAGE_FILTER))
+                picked, _ = QFileDialog.getOpenFileName(dialog, tr("Choose image"), pick_start(path.text(), "image"),
+                                                        tr(IMAGE_FILTER))
                 if picked:
                     path.setText(picked)
                     path.setCursorPosition(0)
