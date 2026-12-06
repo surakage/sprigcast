@@ -308,3 +308,4 @@ def test_a_plugin_added_in_an_open_sprig_goes_on_each_of_its_canvases():
     assert made.canvas == "vertical"  # it starts where it was added
     assert sum(1 for i in frame.items for c in col.sources if c.id == i.source and c.settings.get("scene") == made.id) == 1
     assert sum(1 for i in tall.items for c in col.sources if c.id == i.source and c.settings.get("scene") == made.id) == 1
+
