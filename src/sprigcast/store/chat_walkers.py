@@ -473,7 +473,7 @@ class ChatWalkersSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
         """A few critters walking with their names, one saying something (the pop-up's Preview): no chat read."""
         from sprigcast.community import SAMPLE_NAMES
 
@@ -503,6 +503,17 @@ class ChatWalkersSource(Source):
                         bubble.height())
         band = min(H, int(side * 3.4) + 60)  # the walkers' strip along the bottom, so they read in a small card
         return d.paint().copy(0, H - band, W, band)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [(f"{p}:chat", "Chatters Walk In", p) for p in ("twitch", "youtube", "kick")]
+
+    def simulate(self, simulation: str) -> bool:
+        """Five made-up walkers come in (as walkers.test): no chat read or said, no pick saved."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        _ASKED.append(("test", 5))
+        return True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
