@@ -305,6 +305,8 @@ LABELS = {
     "holder_title": "Holder title",
     "base_cost": "Base cost",
     "each_capture_adds": "Each capture adds",
+    "price_mode": "Price goes up by",
+    "mods_may_take_it": "Moderators may take it",
     "multiply_by": "Multiply by",
     "highest_cost": "Highest cost",
     "round_to": "Round up to",

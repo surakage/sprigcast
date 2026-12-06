@@ -28,10 +28,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "cover_art", "name": "Cover art", "version": 2, "adds": "Source",
+PLUGIN = {"id": "cover_art", "name": "Cover art", "version": 3, "adds": "Source",
+          "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The box art of the game you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "New: your category's box art on stream."}
+          "new": "Grayed out in the plugin lists until you sign in to Twitch or Kick."}
 
 KIND = "cover_art"
 W, H = 285, 380  # 3:4, as Twitch and Kick give it

@@ -32,10 +32,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_count", "name": "Chat word counter", "version": 2, "adds": "Source",
+PLUGIN = {"id": "word_count", "name": "Chat word counter", "version": 3, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "How many times chat said a word or emote this stream (\"GG × 42\"), on Twitch, YouTube and Kick.",
-          "new": "New: counts a word or emote in chat."}
+          "new": "Grayed out in the plugin lists until you sign in to Twitch, YouTube or Kick."}
 
 KIND = "word_count"
 H = cards.H
