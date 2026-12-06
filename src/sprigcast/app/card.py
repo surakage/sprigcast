@@ -270,8 +270,31 @@ class CardDialog(QDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         fit_width(self._scroll)
+        self._widen_to_fit()
         super().showEvent(event)
         keep_on_screen(self)
+
+    def _widen_to_fit(self) -> None:
+        """A body that can't be narrower than the card (a row of look chips, a long field name), plus the scroll
+        bar a short screen adds, makes the card that much wider, up to its screen's free width: Live Captions'
+        body needed 533 px in a 500 px card at 1280x800 and its fields and Save were cut off at the right (Ubuntu
+        test PC, build 47). Never narrower than it was made."""
+        inner = self._scroll.widget()
+        if inner is None:
+            return
+        holder = self._card.layout().contentsMargins()
+        bar = 0
+        if self._scroll._need() > self._scroll._room():
+            bar = self._scroll.verticalScrollBar().sizeHint().width()
+        want = inner.minimumSizeHint().width() + bar + holder.left() + holder.right() + 2  # (the card's edge)
+        if want <= self._card.width():
+            return
+        room = screen_room(self)
+        if room is not None and not room.isEmpty():
+            outer = self.layout().contentsMargins()
+            want = min(want, room.width() - outer.left() - outer.right())
+        if want > self._card.width():
+            self._card.setFixedWidth(want)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
