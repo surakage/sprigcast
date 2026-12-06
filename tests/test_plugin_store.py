@@ -286,3 +286,15 @@ def test_a_retired_plugin_file_left_by_an_older_install_isnt_listed(tmp_path):
     (tmp_path / "kept.py").write_text('PLUGIN = {"id": "kept", "name": "Kept", "version": 1}\n', encoding="utf-8")
     assert [p.id for p in plugin_store.catalog(tmp_path)] == ["kept"]
     assert {"auto_clip", "background_remover"} <= set(plugin_store.RETIRED)
+
+
+def test_the_same_version_made_another_way_becomes_this_builds_copy(tmp_path):
+    """Dew, V1 build 9: a V1 build and a test build share the plugins folder; at the same version number one
+    build's copy stayed for the other, so the other's fixes never showed."""
+    folder = tmp_path / "plugins"
+    folder.mkdir()
+    snap = next(p for p in plugin_store.catalog() if p.id == "snap")
+    other = plugin_store.installed_path(folder, "snap")
+    other.write_text(snap.file.read_text(encoding="utf-8") + "\n# the other build's copy\n", encoding="utf-8")
+    assert plugin_store.refresh_installed(folder) == []  # quietly: nothing new to tell
+    assert other.read_bytes() == snap.file.read_bytes()
