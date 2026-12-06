@@ -1085,6 +1085,7 @@ class Engine:
         self._sizes: dict[int, tuple[int, int]] = {}
         self._previews: set[int] = set()
         self._seen: dict[int, ctypes.c_uint64] = {}
+        self._take_buffers: dict[int, ctypes.Array] = {}  # take()'s, one per canvas
         drain_log()
         self.set_rate(*fps)
 
@@ -1298,7 +1299,10 @@ class Engine:
         """The newest watched picture of canvas ``index`` at width x height and the engine time it was drawn,
         or None when nothing newer has come back. Never waits."""
         seq = self._seen.setdefault(index, ctypes.c_uint64(0))
-        out = ctypes.create_string_buffer(width * height * 4)
+        size = width * height * 4
+        out = self._take_buffers.get(index)
+        if out is None or len(out) != size:  # kept per canvas: no new (zeroed) buffer every call, ~60 a second
+            out = self._take_buffers[index] = ctypes.create_string_buffer(size)
         fresh, drawn = ctypes.c_int(0), ctypes.c_double(0.0)
         _check(_need().sc_engine_canvas_take(self.handle, index, out, width, height, ctypes.byref(seq),
                                              ctypes.byref(fresh), ctypes.byref(drawn)))

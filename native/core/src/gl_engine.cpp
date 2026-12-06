@@ -303,17 +303,20 @@ struct Reader {  // the frame thread's: a small picture of a canvas and three co
     Copy copies[3];
     int next = 0;
     int64_t last = 0;
+    uint64_t copied = 0;  // the canvas drawing (sc_engine::drawings) the last copy was made from; 0 none
     void reset() {
         target.reset();
         for (Copy &c : copies) c.reset();
         next = 0;
         last = 0;
+        copied = 0;
     }
     void forget_all() {
         forget_target(target);
         for (Copy &c : copies) c.forget();
         next = 0;
         last = 0;
+        copied = 0;
     }
 };
 
@@ -488,6 +491,7 @@ struct sc_engine {
     std::timed_mutex frame;  // held by a frame; Python's calls that need it wait 0.5 s at most
     sc_device *dev = nullptr;
     sc_canvas *gpu[SC_ENGINE_CANVASES] = {};
+    uint64_t drawings[SC_ENGINE_CANVASES] = {};  // each canvas's drawings so far: previews copy only new ones
     std::unordered_map<uint64_t, uint64_t> holds_made;  // still copy -> the ask (HoldWant.serial) it was made for
     uint32_t canvas_draws = 0;
     struct Still {  // a canvas whose picture is still the one drawn last (engine.cpp's)
@@ -834,6 +838,8 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
         check(make_target(want.width, want.height, r.target));
         if (!r.target.fbo) return;
     }
+    // A still canvas (kept, not drawn again) gives nothing new: no copy, so Python paints nothing either.
+    if (r.copied == e.drawings[index]) return;
     Copy &c = r.copies[r.next];
     if (c.pending) return;  // all three still on their way: the card is behind, skip this one
     at(e, "read-back: drawing the small picture", static_cast<uint64_t>(index) + 1);
@@ -857,6 +863,7 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
     c.height = want.height;
     r.next = (r.next + 1) % 3;
     r.last = now;
+    r.copied = e.drawings[index];
     gl_check("Copying a canvas back");
 }
 
@@ -1243,6 +1250,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         if (!read_asked[i] && (held || !canvas_taken(e, i, watches[i], due[i], now))) continue;
         if (still.valid && now - still.drawn < qpf()) continue;
         ++e.canvas_draws;
+        ++e.drawings[i];
         if (kept) why = SC_REDRAW_SECOND;
         {
             std::lock_guard<std::mutex> lock(e.state);
