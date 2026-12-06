@@ -70,7 +70,8 @@ def test_a_long_hold_on_pythons_lock_names_the_busy_thread(caplog):
     busy.start()
     try:
         line = pacing.busy_stacks()
-        assert "camera-busy at test_threads.py" in line
+        busy_part = next(part for part in line.split("; ") if part.startswith("camera-busy at "))
+        assert "test_threads.py" in busy_part  # its own frame, or one under it (caught inside Event.is_set)
     finally:
         stop.set()
         busy.join()
