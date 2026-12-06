@@ -537,6 +537,12 @@ def _switch_line(box: QVBoxLayout, text: str, switch: QWidget) -> None:
 
 
 BOLD_COMBO = " QComboBox { font-size: 14px; font-weight: 700; }"
+CONNECT_WORDS = ("Connect", "Sign In", "Pair", "Link")  # a card button that makes a link: green
+DISCONNECT_WORDS = ("Disconnect", "Sign Out", "Unpair", "Unlink", "Forget")  # one that undoes it: red
+UNLINK_COLORS = ("QPushButton:enabled { background: " + theme.pearl_fill("#d6424a") + "; color: #ffffff;"
+                 " border: 1px solid #9c2229; }"
+                 "QPushButton:hover { background: " + theme.pearl_fill("#e0525a") + "; }"
+                 "QPushButton:pressed { background: #b02a31; }")
 def _form(parent: QWidget | None = None) -> QFormLayout:
     """A names-beside-boxes form (the Web panels dialog still uses it)."""
     form = QFormLayout(parent) if parent is not None else QFormLayout()
@@ -1305,6 +1311,10 @@ class SettingsDialog(CardDialog):
         named = {key for _title, keys in cards for key in keys} | set(switches.values())
         leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
         buttons = dict(getattr(cls, "card_buttons", None) or {})
+        statuses = dict(getattr(cls, "card_status", None) or {})  # {card title: fn() -> (linked, words)}
+        self.card_statuses = statuses
+        self.card_button_rows: dict[str, list[QPushButton]] = {}
+        self.status_lines: dict[str, tuple[QLabel, QLabel]] = {}
         follows = getattr(cls, "follows", None)  # (a source's own `follows` property, a vertical twin's, isn't it)
         self.follows: dict[str, tuple[str, Any]] = dict(follows) if isinstance(follows, dict) else {}
         self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
@@ -1360,13 +1370,29 @@ class SettingsDialog(CardDialog):
                 box.addWidget(row)
                 self.rows[key] = row
             self._small_line(box, small, units)
+            if title in statuses:  # (user 2026-12-06) how it's linked, said plainly above its buttons
+                self._status_line(box, title, statuses[title])
+            line = QHBoxLayout()
+            line.setSpacing(8)
             for text, job in buttons.get(title, ()):
                 button = QPushButton(tt(text))
-                button.setStyleSheet(theme.button_style(16, "7px 18px") + theme.APPLY_COLORS)  # Apply/Test: sky blue
+                # (user 2026-12-06 "connect should be green and disconnect should be red") colour per job: a link
+                # made green, a link undone red, anything else (Test Voice) Apply's sky blue
+                colours = (theme.SAVE_COLORS if text in CONNECT_WORDS else UNLINK_COLORS
+                           if text in DISCONNECT_WORDS else theme.APPLY_COLORS)
+                button.setStyleSheet(theme.button_style(16, "7px 18px") + colours)
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
                 button.setAutoDefault(False)  # Enter means Save
-                button.clicked.connect(lambda _=False, j=job: j(self.values(), self.typed_secrets(), self))
-                box.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+                button.clicked.connect(lambda _=False, j=job, t=title: self._card_job(j, t))
+                button.setProperty("linkJob", "on" if text in CONNECT_WORDS else "off" if text in DISCONNECT_WORDS
+                                   else "")
+                self.card_button_rows.setdefault(title, []).append(button)
+                line.addWidget(button)
+            if buttons.get(title):
+                line.addStretch(1)
+                box.addLayout(line)
+            if title in statuses:
+                self._show_status(title)
             (home if home is not None else self.body).addWidget(frame)
             self.card_frames[title] = (frame, [k for k in keys if k in self.rows])
         for key, (source, fill) in self.follows.items():
@@ -1381,6 +1407,53 @@ class SettingsDialog(CardDialog):
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(lambda _=False: self._follow())
         self._show_rows()
+
+    def _card_job(self, job, title: str) -> None:
+        job(self.values(), self.typed_secrets(), self)
+        if title in getattr(self, "card_statuses", {}):  # watch it settle (Connect takes a moment)
+            self._watch_status(title, 20)
+
+    def _watch_status(self, title: str, left: int) -> None:
+        if not self.isVisible() and left < 20:
+            return
+        self._show_status(title)
+        if left > 0:
+            QTimer.singleShot(750, self, lambda: self._watch_status(title, left - 1))
+
+    def _status_line(self, box: QVBoxLayout, title: str, _fn) -> None:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        dot = QLabel()
+        dot.setFixedSize(10, 10)
+        words = QLabel()
+        words.setWordWrap(True)
+        row.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(words, 1)
+        box.addLayout(row)
+        self.status_lines[title] = (dot, words)
+
+    def _show_status(self, title: str) -> None:
+        """Linked: a green dot and "Connected", Connect hidden; not: a grey dot and its words, Disconnect hidden."""
+        fn = self.card_statuses.get(title)
+        if fn is None:
+            return
+        try:
+            linked, words = fn()
+        except Exception:  # noqa: BLE001 (a status line never stops the pop-up)
+            log.debug("card status failed", exc_info=True)
+            return
+        words = str(words or "").strip()
+        dot, label = self.status_lines.get(title, (None, None))
+        if dot is not None:
+            colour = theme.ACCENT if linked else theme.LABEL
+            dot.setStyleSheet(f"background: {colour}; border-radius: 5px;")
+            text = tt("Connected") if linked and not words else words[:1].upper() + words[1:]
+            label.setText(text)
+            label.setStyleSheet(f"color: {theme.ACCENT if linked else theme.TEXT}; font-weight: 800;"
+                                " background: transparent;")
+        for button in self.card_button_rows.get(title, []):
+            job = button.property("linkJob")
+            button.setVisible(not ((job == "on" and linked) or (job == "off" and not linked)))
 
     def _plain_number(self, key: str, defaults: dict[str, Any]) -> bool:
         """A whole number with no slider or list of its own: a small box that shares a line."""
