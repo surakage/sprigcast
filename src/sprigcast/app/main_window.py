@@ -8175,10 +8175,22 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 return
         if self.streaming is not None and confirm_enabled(CONFIRM_STREAM):
-            answer = msgbox.question(self, tr("SprigCast"), tr("End the stream?"))
-            if answer != QMessageBox.StandardButton.Yes:
+            card = getattr(self, "_end_card", None) or msgbox.prepare(self, tr("SprigCast"), tr("End the stream?"))
+            self._end_card = card
+            if msgbox.ask(card) != QMessageBox.StandardButton.Yes:
                 return
         self._toggle_streaming()
+        if self.streaming is not None and confirm_enabled(CONFIRM_STREAM):  # built while the stream settles: asking
+            QTimer.singleShot(5000, self._ready_end_card)  # later makes no window (a PC paging took 21 s: SC-LYWWRD)
+
+    def _ready_end_card(self) -> None:
+        if self.streaming is not None and getattr(self, "_end_card", None) is None:
+            self._end_card = msgbox.prepare(self, tr("SprigCast"), tr("End the stream?"))
+
+    def _drop_end_card(self) -> None:
+        card, self._end_card = getattr(self, "_end_card", None), None
+        if card is not None:
+            card.drop()
 
     def _toggle_streaming(self) -> None:
         log.info("stream: %s asked (%s)", "go live" if self.streaming is None else "end", self._from())
@@ -8576,6 +8588,7 @@ class MainWindow(QMainWindow):
         session, self.streaming = self.streaming, None
         if session is None:
             return
+        self._drop_end_card()
         plugin_hooks.output_changed("stream", None)
         self._say(tr("Ending stream…"))
         session.stop(wait=False)  # the encoders and connections finish on their own thread

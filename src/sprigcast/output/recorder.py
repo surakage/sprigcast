@@ -69,14 +69,40 @@ _nvenc_ok: bool | None = None
 _checks = threading.RLock()  # encoders open on several threads at once; each check runs once, the rest wait
 
 
+# A graphics-card encoder is only tried on a PC with that maker's card: opening one that isn't there still costs
+# seconds (NVENC on an AMD-only PC held the window 4.8 s opening stream settings: Mikedog151, SC-LYWWRD).
+_MAKERS = {"_nvenc": ("nvidia",), "_amf": ("amd", "radeon", "ati "), "_qsv": ("intel",)}
+_gpus: tuple[str, ...] | None = None
+
+
+def no_card_for(codec: str) -> bool:
+    """True when Windows lists its graphics cards and none is made by this encoder's maker (NVENC with no NVIDIA
+    card). False when the cards can't be read (Mac, Linux, a registry error): then the encoder is tried as before."""
+    global _gpus
+    makers = next((m for end, m in _MAKERS.items() if codec.endswith(end)), None)
+    if makers is None:
+        return False
+    if _gpus is None:
+        try:
+            from sprigcast.app import lowend
+
+            _gpus = tuple(n.lower() for n in lowend.gpu_names())
+        except Exception:
+            _gpus = ()
+    return bool(_gpus) and not any(m in name for name in _gpus for m in makers)
+
+
 def nvenc_works() -> bool:
     """True when NVENC can open and encode a frame on this machine. Checked once per run.
 
     SprigCast's own encoder is tried first: it needs no CUDA, so a PC that only streams and records
-    without B-frames never loads FFmpeg's CUDA side at all.
+    without B-frames never loads FFmpeg's CUDA side at all. A PC with no NVIDIA card isn't tried at all.
     """
     global _nvenc_ok
     with _checks:
+        if _nvenc_ok is None and no_card_for("h264_nvenc"):
+            _nvenc_ok = False
+            log.info("NVENC not tried: no NVIDIA card here")
         if _nvenc_ok is None:
             _nvenc_ok = (nvenc_device() == "direct" and direct_nvenc_ok()) or _try_encoder("h264_nvenc")
         return _nvenc_ok
@@ -481,6 +507,8 @@ def encoder_works(codec: str) -> bool:
     """True when this encoder opens and encodes a frame here, with the options SprigCast would give it."""
     if codec == "h264_nvenc":
         return nvenc_works()
+    if codec not in _works and no_card_for(codec):
+        _works[codec] = False
     if codec == "hevc_nvenc" and codec not in _works and nvenc_device() == "direct" and direct_hevc_ok():
         # SprigCast's own encoder makes HEVC here, so FFmpeg's needn't be tried. Trying it froze every
         # picture for ~1.7 s at the first HEVC recording: PyAV opens a codec without letting go of
