@@ -44,6 +44,7 @@ from sprigcast.audio.mixer import (
     is_monitor_only,
     is_monitored,
     is_voice,
+    source_gain,
     source_tracks,
     to_db,
 )
@@ -706,7 +707,7 @@ class NativeMixer:
     def _settings(self, source) -> dict:
         settings = getattr(source, "settings", {}) or {}
         try:
-            gain = float(source.gain)
+            gain = source_gain(source)
         except Exception as exc:  # noqa: BLE001 (a plugin's sound: quiet rather than the whole mix)
             self._problem(f"source {getattr(source, 'id', '?')} volume", exc)
             gain = 0.0
