@@ -572,7 +572,7 @@ def test_connections_names_the_apps_connected_now_and_marks_paired_ones():
     assert connected_apps(server) == [("<b>Deck</b>", "Paired device"), ("App made for OBS", "OBS-style connection"),
                                       ("SprigCast app", "On this PC")]
     shown = texts(page.connected_rows)
-    assert "<b>Deck</b>" in shown and "OBS" in shown and page.status.text() == "On · 3 apps connected"
+    assert "<b>Deck</b>" in shown and "OBS-style connection" in shown and page.status.text() == "On · 3 apps connected"
     assert texts(page.device_rows).count("●  Connected") == 1  # the Deck's row, not StreamBridge's
     assert "Paired Nov 18" in texts(page.device_rows)
     server.sessions = {}

@@ -651,8 +651,10 @@ struct sc_mixer {
                 float *out = tracks[t].data();
                 for (int i = 0; i < BLOCK * 2; ++i) out[i] += s.block[i] * gain;
             }
-            if (s.settings.monitor) {
-                for (int i = 0; i < BLOCK * 2; ++i) monitor[i] += s.block[i] * gain;
+            if (s.settings.monitor) {  // headphone volume (Audio Split): its own dB on top of the stream volume
+                const float db = std::clamp(s.settings.monitor_db, -60.0f, 12.0f);
+                const float heard = db <= -60.0f ? 0.0f : gain * (db == 0.0f ? 1.0f : std::pow(10.0f, db / 20.0f));
+                for (int i = 0; i < BLOCK * 2; ++i) monitor[i] += s.block[i] * heard;
             }
             (void)id;
         }

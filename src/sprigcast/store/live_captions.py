@@ -764,6 +764,14 @@ class LiveCaptionsSource(Source):
     ranges = {"words_per_line": (0, 12, 1, ""), "box_opacity": (0, 100, 5, "%"), "text_outline": (0, 8, 1, "px"),
               "text_scale_tall": (50, 250, 5, "%")}
     looks = {STYLE_NAMES[k]: v for k, v in sorted(CAPTION_STYLES.items(), key=lambda kv: STYLE_NAMES[kv[0]])}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Listening", ("listen_to", "language")),
+        ("On Screen", ("lines", "words_per_line", "place", "all_caps", "hide_after")),
+        ("Closed Captions", ("player_cc", "save_srt")),
+    )
+    card_switches = {"On Screen": "on_screen"}
+    units = {"hide_after": "s"}
     preview = True  # the pop-up shows a sample line in the chosen look, with no listening
     sleeps = True  # off air it stops listening; a minute later the helper ends too
     sharp = True  # drawn at the size it's shown
@@ -804,6 +812,13 @@ class LiveCaptionsSource(Source):
         return (TALL_W, TALL_H) if self.follows else (W, H)
 
     # On air only -----------------------------------------------------------------------------------------------
+
+    tile_hides = ("corner_sizes",)  # V1's look tiles set it; no row of its own (app/look_tiles.py)
+
+    @classmethod
+    def tile_sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """Two words on one line for a look's tile in V1's Style page (app/look_tiles.py)."""
+        return paint("Hello", {**cls.defaults, **settings, "lines": 1, "words_per_line": 0}, detail, "garden")
 
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0):

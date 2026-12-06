@@ -82,4 +82,4 @@ def open_accounts(parent: QWidget | None, service: str | None = None) -> None:
         return
     place = next((o.id for o in main.collection.outputs
                   if o.type == "stream" and service and (o.service or "") == service), None)
-    main._open_settings("Stream/Places", place)
+    main._open_settings("Stream/Destinations", place)

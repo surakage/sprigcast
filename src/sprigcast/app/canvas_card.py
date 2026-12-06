@@ -16,7 +16,7 @@ from sprigcast.app import icons, theme
 from sprigcast.app.card import keep_on_screen
 from sprigcast.app.live_panel import FlowLayout
 from sprigcast.app.live_stage import Switch
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 WIDTH = 330
 
@@ -62,7 +62,7 @@ def _label_row(icon: str, text: str) -> tuple[QWidget, QHBoxLayout]:
     glyph.setPixmap(icons.icon(icon, theme.MUTED).pixmap(18, 18))
     line.addWidget(glyph)
     name = QLabel(tr(text))
-    name.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
     line.addWidget(name)
     line.addStretch(1)
     return row, line
@@ -181,7 +181,7 @@ class CanvasCard(QFrame):
         return button
 
     def _row(self, icon: str, text: str, hint: str = "") -> QPushButton:
-        button = QPushButton(tr("  {text}", text=text))
+        button = QPushButton(tt("  {text}", text=text))
         button.setIcon(icons.icon(icon, theme.MUTED))
         button.setIconSize(QSize(18, 18))
         button.setCursor(Qt.CursorShape.PointingHandCursor)

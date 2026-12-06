@@ -282,6 +282,13 @@ class FirstFiveSource(Source):
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"cost": (1, 1_000_000, 25, ""), "card_seconds": (0, 300, 1, "s")}
     choices = {"places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Claims", ("places", "cost", "monthly_reset")),
+        ("Card", ("claim_title", "claimed_title", "card_seconds")),
+        ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
+    )
+    shows_when = {"refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True

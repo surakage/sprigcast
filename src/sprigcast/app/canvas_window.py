@@ -10,7 +10,7 @@ from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 GEOMETRY = "build/canvas_window"
 
@@ -22,7 +22,7 @@ class CanvasWindow(QWidget):
 
     def __init__(self, canvas: QWidget, actions=()):
         super().__init__(None, Qt.WindowType.Window)
-        self.setWindowTitle(tr("Build canvas · SprigCast"))
+        self.setWindowTitle(tt("Build canvas · SprigCast"))
         self.setObjectName("canvasWindow")
         self.setStyleSheet(f"#canvasWindow {{ background: {theme.CHROME}; }}"
                            f"#canvasWindowCard {{ background: {theme.PANEL}; border: none; border-radius: 28px; }}"
@@ -65,7 +65,7 @@ def placeholder(bring_back) -> QWidget:
     words.setAlignment(Qt.AlignmentFlag.AlignCenter)
     words.setStyleSheet(f"color: {theme.MUTED}; font-size: 15px;")
     layout.addWidget(words)
-    back = QPushButton(tr("Bring it back"))
+    back = QPushButton(tt("Bring it back"))
     back.setStyleSheet(theme.SMALL_PILL_STYLE)
     back.setCursor(Qt.CursorShape.PointingHandCursor)
     back.clicked.connect(bring_back)

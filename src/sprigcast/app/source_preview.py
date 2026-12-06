@@ -25,7 +25,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QWidget
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +33,8 @@ DRAFT_ID = "pop-up-preview"  # the draft leaf's id: only ever in the engine's co
 WAKE_VIEW = "pop-up-preview"  # a view of it nothing taps: keeps it awake with the Python engine
 OWN_DEVICE = ("camera", "game_capture")  # one leaf at a time can have the device (or the game's hook)
 EVERY_MS = 300  # how often the pop-up's choices are looked at
+ON_AIR_EVERY_MS = 200  # the preview's pace while live or recording: 5 pictures a second, not 15
+SIMULATE_S = 5.0  # a simulated event stays in the Preview this long
 # A screen or window a leaf already captures is shown from that leaf, not from a second capture of it: on the Mac
 # each pop-up started its own screen helper (10 helpers in one run, build 36), and on Wayland a second capture asks
 # the desktop's "share your screen" question again, behind the window (Dew row 185).
@@ -54,6 +56,14 @@ def behind_a_virtual_camera(collection, settings: dict) -> str | None:
         if other and is_virtual(other) and _plain(other).split()[0] == brand:
             return other
     return None
+
+
+def _pace(window, grab) -> None:
+    """While live or recording the pop-up's preview comes 5 times a second, not 15: each picture is copied off the
+    render thread and turned to RGB on the window's, and on a 4 GB PC paging while live that held the window for
+    seconds (Mikedog151, SC-LYWWRD, the camera pop-up opened from Build while live)."""
+    if getattr(window, "streaming", None) is not None or getattr(window, "recording", None) is not None:
+        grab.every_ms = max(grab.every_ms, ON_AIR_EVERY_MS)
 
 
 def same_choices(saved: dict, chosen: dict) -> bool:
@@ -78,6 +88,7 @@ class DraftGrab:
         self.source_id = source_id  # the leaf being edited (None: a new one)
         self.engine = window.engine
         self.grab = EngineGrab(self.engine, window.collection)
+        _pace(window, self.grab)
         self.every_ms = self.grab.every_ms
         self.target: str | None = None  # the leaf the pictures are of
         self._shown: tuple | None = None
@@ -168,6 +179,7 @@ class LeafGrab:
 
         self.source_id = source_id
         self.grab = EngineGrab(window.engine, window.collection)
+        _pace(window, self.grab)
         self.every_ms = self.grab.every_ms
 
     def show(self, _settings: dict) -> None:
@@ -181,6 +193,120 @@ class LeafGrab:
             self.grab.stop()
         except Exception:
             log.exception("pop-up preview: the view of %s could not be let go", self.source_id)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing") plugins whose picture comes from their
+# settings alone and that start nothing else: a draft of one in the engine is safe while the form is open. One that
+# acts on the stream (Break & End Guard ends it), listens to chat or opens a device never gets a draft: it shows
+# its sample (Source.sample) instead, painted here, with no engine at all.
+DRAFT_KINDS = frozenset({"gradient", "local_time", "stream_timer", "countdown", "socials", "ticker", "goal_tracker",
+                         "next_stream", "name_tag"})
+
+
+def has_sample(cls) -> bool:
+    from sprigcast.core.source import Source
+
+    return cls is not None and getattr(cls, "sample", None) is not None and \
+        getattr(cls.sample, "__func__", None) is not Source.sample.__func__
+
+
+def wants_preview(cls) -> bool:
+    """A Preview card in its form: its own sample, a safe draft, or a plugin that asks for one (preview = True)."""
+    if cls is None:
+        return False
+    return has_sample(cls) or getattr(cls, "kind", "") in DRAFT_KINDS or bool(getattr(cls, "preview", False))
+
+
+class SampleGrab:
+    """The Preview card's picture from the form's choices through the plugin's own sample: painted on this thread
+    only when the choices change, nothing started anywhere."""
+
+    every_ms = EVERY_MS
+
+    def __init__(self, cls):
+        self.cls = cls
+        self._settings: dict | None = None
+        self._key: str | None = None
+        self._frame = None
+        self.simulation: str | None = None  # (user 2026-12-05) a made-up event shown for a few seconds
+        self._simulate_until = 0.0
+        self.focus: str | None = None  # the open tab's made-up event, shown when no Simulate pick is (Dew, V1 b9)
+
+    def simulate(self, simulation: str | None, seconds: float = SIMULATE_S) -> None:
+        import time
+
+        self.simulation = simulation
+        self._simulate_until = time.monotonic() + seconds
+
+    def show(self, settings: dict) -> None:
+        self._settings = dict(settings)
+
+    def __call__(self, _source_id: str, back: Callable, raw: bool, limit: int, **_more) -> None:
+        settings = self._settings
+        if settings is None:
+            back(None)
+            return
+        import time
+
+        if self.simulation is not None and time.monotonic() > self._simulate_until:
+            self.simulation = None  # back to the plain sample
+        simulation = self.simulation or self.focus
+        key = repr((sorted(settings.items(), key=lambda kv: kv[0]), simulation))
+        if key != self._key:
+            self._key, self._frame = key, _with_air(_as_rgba(self.cls, settings, simulation))
+        back(self._frame)
+
+    def stop(self) -> None:
+        self._settings = self._frame = None
+
+
+AIR = 0.06  # see-through room round a sample, of its longer side: the card never touches the Preview box's edges
+
+
+def _with_air(rgba):
+    """(Dew, V1 build 10: Punishments' card touched the box edges) the sample with a clear margin all round."""
+    if rgba is None:
+        return None
+    import numpy as np
+
+    pad = max(4, int(max(rgba.shape[:2]) * AIR))
+    return np.pad(rgba, ((pad, pad), (pad, pad), (0, 0)))
+
+
+def _as_rgba(cls, settings: dict, simulation: str | None = None):
+    """The sample as a premultiplied RGBA array, or None. simulation: that made-up event painted in."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    try:
+        full = {**dict(getattr(cls, "defaults", {}) or {}), **settings}
+        made = cls.sample(full, simulation=simulation) if simulation else cls.sample(full)
+    except Exception:  # a sample never gets in the form's way
+        log.exception("pop-up preview: the %s sample could not be painted", getattr(cls, "kind", "?"))
+        return None
+    if isinstance(made, QImage):
+        if made.isNull():
+            return None
+        image = made.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+        w, h = image.width(), image.height()
+        return np.frombuffer(image.constBits(), np.uint8, count=image.bytesPerLine() * h) \
+            .reshape(h, image.bytesPerLine() // 4, 4)[:, :w].copy()
+    if made is None or getattr(made, "ndim", 0) != 3:
+        return None
+    if getattr(cls, "channel_order", "RGBA") == "BGRA":
+        made = made[..., [2, 1, 0, 3]]
+    return np.ascontiguousarray(made)
+
+
+def sample_qimage(cls, settings: dict, simulation: str | None = None):
+    """The plugin's sample as a QImage (Before and After), or None."""
+    from PySide6.QtGui import QImage
+
+    rgba = _as_rgba(cls, settings, simulation)
+    if rgba is None:
+        return None
+    h, w = rgba.shape[:2]
+    return QImage(rgba.tobytes(), w, h, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 
 
 def with_draft(collection, draft):
@@ -241,12 +367,30 @@ def add_preview(dialog, grab, settings: Callable[[], dict | None], beside: bool 
     from sprigcast.app.card import section
     from sprigcast.app.phone_camera import LiveView
 
-    frame, box = section(tr("Preview"))
+    sims = simulations_of(getattr(grab, "cls", None), settings) if hasattr(grab, "simulate") else []
+    if sims:  # (user 2026-12-05) a Simulate icon at the side of the title
+        from PySide6.QtWidgets import QHBoxLayout
+
+        from sprigcast.app.card import section_title
+
+        frame, box = section("")
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.addWidget(section_title(tt("Preview")))
+        head.addStretch(1)
+        dialog.simulate_button = simulate_button(sims, grab.simulate, dialog)
+        head.addWidget(dialog.simulate_button)
+        box.addLayout(head)
+    else:
+        frame, box = section(tt("Preview"))
     view = LiveView(DRAFT_ID, grab)
     view.setFixedHeight(214)
     view.setAccessibleName(tr("Preview"))
     box.addWidget(view)
-    if beside and _short_screen(dialog):
+    home = getattr(dialog, "preview_home", None)
+    if home is not None:  # the wide, tabbed plugin pop-up: the Preview heads its left column, above the tabs
+        home.insertWidget(0, frame)
+    elif beside and _short_screen(dialog):
         _put_beside(dialog, frame)
     else:
         dialog.body.insertWidget(1, frame)  # under the heading
@@ -268,3 +412,56 @@ def add_preview(dialog, grab, settings: Callable[[], dict | None], beside: bool 
     QTimer.singleShot(0, dialog, look)
     dialog.preview_timer = timer
     return view
+
+
+SIMULATE_HUE = "#3a8fd0"  # Test's sky blue (colour sheet: Apply/Test)
+PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
+
+
+def simulations_of(cls, settings: Callable[[], dict | None] | dict | None = None) -> list[tuple[str, str, str]]:
+    """The plugin's made-up events [(id, label, platform)] (Source.simulations), [] for none or on a failure."""
+    ask = getattr(cls, "simulations", None)
+    if not callable(ask):
+        return []
+    try:
+        now = settings() if callable(settings) else settings
+        return [tuple(s) for s in (ask(dict(now or getattr(cls, "defaults", {}) or {})) or ())]
+    except Exception:  # noqa: BLE001
+        log.info("pop-up preview: %s's simulations couldn't be listed", getattr(cls, "kind", "?"), exc_info=True)
+        return []
+
+
+def simulate_button(sims: list[tuple[str, str, str]], run: Callable[[str], None], parent: QWidget | None = None):
+    """An icon button (sky blue, a play mark) whose menu lists the events by platform, each with its logo: a pick
+    shows that event with made-up data. Nothing reaches a platform, chat or a saved count."""
+    from PySide6.QtWidgets import QPushButton
+
+    from sprigcast.app import icons, platform_logos, theme
+    from sprigcast.app.menu_look import V1Menu
+
+    button = QPushButton(parent)
+    button.setIcon(icons.icon("pack:play", "#ffffff", 15))
+    button.setStyleSheet(theme.color_disc(30, SIMULATE_HUE))
+    button.setFixedSize(30, 30)
+    button.setToolTip(tr("Simulate: show an event with test data"))
+    button.setAccessibleName(tr("Simulate"))
+    button.setAutoDefault(False)
+    from PySide6.QtCore import Qt
+
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    menu = V1Menu("", button)
+    seen: list[str] = []
+    for _id, _label, platform in sims:
+        if platform not in seen:
+            seen.append(platform)
+    for platform in seen:
+        menu.heading(tr(PLATFORM_NAMES.get(platform, platform.title())).upper())
+        for sim_id, label, where in sims:
+            if where != platform:
+                continue
+            action = menu.addAction(platform_logos.icon(platform, 18), tt(label))
+            action.triggered.connect(lambda _=False, i=sim_id: run(i))
+    button.setMenu(menu)
+    button.sims = sims
+    button.sim_menu = menu
+    return button

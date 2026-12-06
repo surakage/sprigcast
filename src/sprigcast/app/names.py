@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import BOX_HEIGHT, PRIMARY_PILL, CardDialog
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 # Brand words dropped from device names: the thing you plugged in matters, not who made it.
 BRANDS = {"elgato", "logitech", "razer", "microsoft", "avermedia", "insta360", "obsbot", "anker", "creative",
@@ -125,7 +125,7 @@ def plugin_trouble(status: str) -> bool:
 def short_status(status: str, kind: str = "") -> str:
     """The quiet tag for a row: '' when it's working, else one or two words. A plugin's (kind) news is no tag."""
     s = (status or "").lower()
-    if not s or s == "ok" or s.startswith(("capturing", "monitoring", "listening", "sound plays on desktop")):
+    if not s or s in ("ok", "idle") or s.startswith(("capturing", "monitoring", "listening", "sound plays on desktop")):
         return ""
     if kind and from_a_plugin(kind):
         return "problem" if plugin_trouble(s) else ""
@@ -139,6 +139,16 @@ def short_status(status: str, kind: str = "") -> str:
         if words in s:
             return tag
     return "problem"
+
+
+def plugin_note(status: str, kind: str) -> str:
+    """(V1) A plugin's own news as a sentence for the inspector's calm info note ("Waiting: walkers come when you go
+    live."), or '' (it's working, it isn't a plugin, or that's real trouble: then it's a problem)."""
+    text = (status or "").strip()
+    if not text or text.lower() in ("ok", "idle") or not kind or not from_a_plugin(kind) or plugin_trouble(text):
+        return ""
+    text = text[:1].upper() + text[1:]
+    return text if text.endswith((".", "!", "?", ")")) else text + "."
 
 
 def plain_problem(status: str, kind: str) -> tuple[str, str] | None:
@@ -173,7 +183,7 @@ def plain_problem(status: str, kind: str) -> tuple[str, str] | None:
     return f"Something's wrong with this {thing}: {detail}.", "retry"
 
 
-def status_summary(status: str, size: tuple[int, int] | None = None) -> str:
+def status_summary(status: str, size: tuple[int, int] | None = None, kind: str = "") -> str:
     """One short line for the inspector: '1080p120 → 720p30', 'Working · 1280×720', 'Not found'."""
     m = _CAPTURE.search(status or "")
     if m:
@@ -183,7 +193,7 @@ def status_summary(status: str, size: tuple[int, int] | None = None) -> str:
             out_w, out_h = (int(sw), int(sh)) if sw else (int(w), int(h))
             return f"{got} → {_res(out_w, out_h, using or fps)}"
         return got
-    tag = short_status(status)
+    tag = short_status(status, kind)
     if tag:
         return tag[:1].upper() + tag[1:]
     if size and size[0]:
@@ -209,11 +219,11 @@ class NameDialog(CardDialog):
         root.addWidget(self.edit)
         row = QHBoxLayout()
         row.setSpacing(8)
-        keep = QPushButton(tr("Keep full name"))
+        keep = QPushButton(tt("Keep full name"))
         keep.setStyleSheet(theme.button_style(17, "9px 18px"))
         keep.setAutoDefault(False)
         keep.clicked.connect(self._keep)
-        use = QPushButton(tr("Use this name"))
+        use = QPushButton(tt("Use this name"))
         use.setStyleSheet(PRIMARY_PILL)
         use.setDefault(True)
         use.clicked.connect(self.accept)

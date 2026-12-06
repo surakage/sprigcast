@@ -31,6 +31,9 @@ class ChatMessage:
     ratios: dict[str, float] = field(default_factory=dict)  # emote id -> width / height, for those that aren't square
     action: bool = False  # "/me waves"
     notice: bool = False  # subs, raids and other events the platform announces
+    amount: str = ""  # a cheer's bits, for the Activity tab ("100 bits")
+    kind: str = ""  # what the event is, for the Activity tab: "Sub", "Gift Subs", "Raid", "Cheer", "Super Chat"...
+    count: int = 0  # how much it adds to a Goal tracker: 1 a sub or follow, 5 for five gifted subs, 100 for 100 bits
     at: float = 0.0  # when it arrived here (time.time()), for the Chat panel's times
     reward: str = ""  # Twitch: the channel point reward this message redeems (one that asks for text)
     event: str = ""  # Twitch: what an announced event is ("raid", "sub", "subgift"...: its msg-id)

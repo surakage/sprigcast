@@ -187,15 +187,21 @@ def message_from_item(item: dict) -> ChatMessage | None:
             amount = _simple(body.get("purchaseAmountText"))
             message.notice, message.emotes = True, []
             message.text = f"{user} sent {amount}" + (f": {text}" if text else "")
+            message.kind, message.amount = "Super Chat", amount
         elif kind == "liveChatMembershipItemRenderer":
             message.notice, message.emotes = True, []
             header = _simple(body.get("headerSubtext")) or "became a member"
             message.text = f"{user}: {header}" + (f"  {text}" if text else "")
+            message.kind = "Member"
+            message.count = 1
         elif kind == "liveChatSponsorshipsGiftPurchaseAnnouncementRenderer":
             header = body.get("header", {}).get("liveChatSponsorshipsHeaderRenderer", {})
             message.user = _simple(header.get("authorName")).lstrip("@") or user
             message.notice, message.emotes = True, []
             message.text = f"{message.user} {_simple(header.get('primaryText'))}".strip()
+            message.kind = "Gift Memberships"
+            given = re.search(r"\d[\d,]*", _simple(header.get("primaryText")))  # "Sent 5 … gift memberships"
+            message.count = int(given.group().replace(",", "")) if given else 1
         elif not text:
             return None
         return message

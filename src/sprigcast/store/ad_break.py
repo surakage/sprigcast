@@ -205,6 +205,9 @@ class AdBreakSource(Source):
                 "last_color": "#f2b84b", "text_color": "#f2f7f3", "card_color": "#151c19e0",
                 "accent_color": "#a970ff", "font": "", "text_scale": 100, "corners": "leaf",
                 "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Countdown", ("lead",)), ("Card Words", ("before_text", "during_text", "last_color")))
+    units = {"lead": "s"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -268,3 +271,12 @@ def _get(api, data):
 
 register_action("adbreak.get", "When the next Twitch ad break comes and how long one playing has left (seconds).",
                 {}, _get)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """Ads coming in 0:45: its Preview and its look in Build until an ad break is near."""
+    return paint_fitted(card_words(settings, "before", 45.0, 60.0), settings, False)
+
+
+AdBreakSource.sample = classmethod(_sample)

@@ -94,6 +94,14 @@ class GradientSource(Source):
         "Sunset": {"shape": "straight", "start_color": "#ffd23f", "middle_color": "#ff5fa2", "end_color": "#3a1d6b",
                    "angle": 90},
     }
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Gradient", ("shape", "angle")),
+        ("Colors", ("start_color", "middle_color", "end_color")),
+        ("Size", ("width", "height")),
+    )
+    units = {"width": "px", "height": "px"}
+    shows_when = {"angle": ("shape", ("straight",))}
     stretched = True  # its picture is a small one shown at `size` (render/engine.py tells the engine)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):

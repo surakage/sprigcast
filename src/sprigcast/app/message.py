@@ -20,10 +20,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, QWidget
 
 from sprigcast.app import theme
-from sprigcast.app.card import PRIMARY_PILL, CardDialog
-from sprigcast.core.lang import tr
+from sprigcast.app.card import CANCEL_PILL, PILL_SHAPE, PRIMARY_PILL, CardDialog
+from sprigcast.core.lang import tr, tt
 
 Button = QMessageBox.StandardButton
+# The buttons that leave things as they were wear Cancel's slate (user 2026-12-03, "update cancel across the app")
+STEP_BACK = ("Cancel", "No", "Not now")
 NAMES = {Button.Ok: "OK", Button.Yes: "Yes", Button.No: "No", Button.Cancel: "Cancel", Button.Close: "Close"}
 ORDER = (Button.Cancel, Button.No, Button.Close, Button.Ok, Button.Yes)  # the way out on the left, the go on the right
 GO = (Button.Yes, Button.Ok)
@@ -33,9 +35,9 @@ DOT = {"warn": theme.WARN, "bad": theme.BAD}
 # "Stop recording?" seen), and a stray Enter, Space or click mustn't answer it unread.
 ARM_S = 0.5
 log = logging.getLogger(__name__)
-PLAIN_PILL = theme.button_style(17, "9px 18px")
-DANGER_PILL = PLAIN_PILL + (f"QPushButton {{ color: {theme.BAD}; border-color: {theme.BAD}; font-weight: 600; }}"
-                            f"QPushButton:hover {{ background: {theme.BAD}; color: {theme.ACCENT_TEXT}; }}")
+PLAIN_PILL = theme.button_style(20, "9px 30px") + PILL_SHAPE  # every pop-up's one button shape (card.PILL_SHAPE)
+DANGER_PILL = PLAIN_PILL + theme.REMOVE_PILL.replace("border-radius: 15px; padding: 5px 16px;", "") \
+    .replace("min-height: 20px;", "") + PILL_SHAPE  # red, as Remove
 
 
 class MessageCard(CardDialog):
@@ -43,21 +45,27 @@ class MessageCard(CardDialog):
 
     def __init__(self, title: str, text: str, parent: QWidget | None = None, kind: str = "info", width: int = 440,
                  rich: bool = False):
+        plain_title = not title or title == "SprigCast"  # the app's name says nothing: the message is the card
+        if plain_title and _as_title(text):  # "Go live now?": the question is the card's title, nothing under it
+            title, text = text, ""
+            plain_title = False
+        if width == 440 and not rich:  # a short message gets a small card (user 2026-12-03: "way too big")
+            width = snug_width(title, text)
         super().__init__(title, parent, width)
         self.clicked: QPushButton | None = None
         self._buttons: list[QPushButton] = []
         self._shown_at: float | None = None
-        plain_title = not title or title == "SprigCast"  # the app's name says nothing: the message is the card
         if kind in DOT and not plain_title:
             self.heading.setText(tr("<span style='color: {value};'>●</span>&nbsp; {title}", value=DOT[kind], title=title))
             self.heading.setTextFormat(Qt.TextFormat.RichText)
         self.heading.setVisible(not plain_title)
         self.label = QLabel(tr(text))
+        self.label.setVisible(bool(text))
         self.label.setWordWrap(True)
         self.label.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.label.setStyleSheet(f"color: {theme.TEXT_BRIGHT if plain_title else theme.TEXT}; background: transparent;"
-                                 + (" font-size: 14px;" if plain_title else ""))
+        self.label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-size: 15px;"
+                                 " font-weight: 600;")  # (V1) never faded, the pop-ups' body size
         self.body.addWidget(self.label)
         self._row = QHBoxLayout()
         self._row.setSpacing(8)
@@ -72,13 +80,21 @@ class MessageCard(CardDialog):
     def add_button(self, text: str, primary: bool = False, danger: bool = False, default: bool = False) -> QPushButton:
         """Buttons sit left to right in the order added. primary is the green one (and Enter's, unless another
         is default); danger is outlined red and never Enter's."""
-        button = QPushButton(tr(text))
-        button.setStyleSheet(PRIMARY_PILL if primary else DANGER_PILL if danger else PLAIN_PILL)
+        button = QPushButton(tt(text))
+        back = text in STEP_BACK or text in [tr(b) for b in STEP_BACK] or text.startswith(("Keep ", "Stay "))
+        button.setStyleSheet(PRIMARY_PILL if primary else DANGER_PILL if danger
+                             else CANCEL_PILL if back else PLAIN_PILL)  # (user 2026-12-03) slate for the way back
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAutoDefault(False)
         button.clicked.connect(lambda: self._press(button))
         self._row.addWidget(button)
         self._buttons.append(button)
+        # a snug card still holds every button whole ("End Stream" was cut at the card's right edge)
+        button.ensurePolished()
+        need = sum(b.sizeHint().width() for b in self._buttons) + self._row.spacing() * (len(self._buttons) - 1)
+        need += 24 + 20 + 4 + 4  # the body's sides and the scroll bar's room
+        if need > self._card.width():
+            self._card.setFixedWidth(need)
         if default or (primary and not any(b.isDefault() for b in self._buttons)):
             self.set_default(button)
         return button
@@ -102,6 +118,42 @@ class MessageCard(CardDialog):
             return
         self.clicked = button
         self.accept()
+
+
+def _as_title(text: str) -> bool:
+    """A short one-line question ("Stop recording?") reads as the card's title."""
+    return bool(text) and "\n" not in text and text.endswith("?") and len(text) <= 40
+
+
+def snug_width(title: str, text: str) -> int:
+    """A card as wide as its words want, 360 to 480 px: a two-word message no longer sat in a 440 px card."""
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    font = QFont()
+    font.setPixelSize(22)
+    font.setWeight(QFont.Weight.Black)
+    heading = QFontMetrics(font).horizontalAdvance(tt(title)) if title and title != "SprigCast" else 0
+    font.setPixelSize(15)
+    font.setWeight(QFont.Weight.DemiBold)
+    longest = max((QFontMetrics(font).horizontalAdvance(line) for line in tr(text).splitlines()), default=0)
+    want = max(heading + 80, min(longest, 420)) + 2 * 24 + 40 + 8
+    return max(360, min(480, want))
+
+
+def confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, danger: bool = True,
+            log_as: str = "") -> bool:
+    """A yes/no card with its own words on the buttons: the way back (slate) left, the step (red when it ends
+    something) right. True when the step was picked. (user 2026-12-03: Stop Recording and End Stream)"""
+    from sprigcast.app.modal import modal
+
+    card = MessageCard(tr(title), tr(text), parent, "ask")
+    card.add_button(stay)
+    yes = card.add_button(go, primary=not danger, danger=danger)
+    log.info("asked: %s", log_as or title)
+    modal(card)
+    picked = card.clicked is yes
+    log.info("answered: %s", go if picked else stay)
+    return picked
 
 
 class Prepared:
@@ -130,6 +182,15 @@ def prepare(parent: QWidget | None, title: str, text: str, kind: str = "ask", bu
     if default in made:
         card.set_default(made[default])
     return Prepared(card, made, text, title, kind)
+
+
+def prepare_confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, danger: bool = True,
+                    log_as: str = "") -> Prepared:
+    """confirm()'s card built ahead (End the Stream?, made while the stream settles): ask() it, Yes = the step."""
+    card = MessageCard(tr(title), tr(text), parent, "ask")
+    no = card.add_button(stay)
+    yes = card.add_button(go, primary=not danger, danger=danger)
+    return Prepared(card, {Button.No: no, Button.Yes: yes}, log_as or title, title, "ask")
 
 
 def ask(prepared: Prepared, keep: bool = True) -> Button:

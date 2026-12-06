@@ -1,6 +1,6 @@
 """Help → About SprigCast: the sloth, the S logo, the version, the code, the licenses and a tip link.
 
-A rounded pop-up like the rest of the app (transitions_panel.PopUp), instead of a plain system box.
+A V1 card pop-up (card.CardDialog) like the rest of the app: its title, the red ×, and Done.
 """
 
 from __future__ import annotations
@@ -13,9 +13,9 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app.modal import modal
-from sprigcast.app import theme
+from sprigcast.app import pop_look, theme
 from sprigcast.app.support import SITE_URL, SOURCE_URL, TIP_URL
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 PILL_H = 34  # the About buttons: fully rounded ends
 # The height goes in the style too: the app's QPushButton min-height (18 px) wins over setFixedHeight and
@@ -54,25 +54,34 @@ def about_page() -> QWidget:
     mark.setPixmap(brand_mark().pixmap(40, 40))
     name_row.addWidget(mark)
     name = QLabel(tr("SprigCast"))
-    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 24px; font-weight: 700;")
+    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 24px; font-weight: 900;")
     name_row.addWidget(name)
     version = QLabel(display_version())
     version.setObjectName("aboutVersion")
-    version.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; padding-top: 6px;")
+    version.setStyleSheet(f"color: {theme.LABEL}; font-size: 14px; font-weight: 700; padding-top: 6px;")
     name_row.addWidget(version)
     name_row.addStretch(1)
     layout.addLayout(name_row)
     label = build_label()
     if label != display_version():  # a test build: its run number and commit, for reports
-        build = QLabel(label.removeprefix(display_version()).strip().capitalize())
+        words = label.removeprefix(display_version()).strip().capitalize()
+        from sprigcast import build_stamp
+        from sprigcast.update import private_copy
+
+        stamp = build_stamp()
+        if stamp and private_copy(stamp):  # (Dew's V1 check) not the run's long id: "Private build (dc708bf)"
+            commit = str(stamp.get("commit") or "").strip()
+            name = str(stamp.get("name") or "").strip()  # Pollen's build_name, e.g. "V1 build 6" (#1184)
+            words = (name or tt("Private build")) + (f" ({commit})" if commit else "")
+        build = QLabel(words)
         build.setObjectName("aboutBuild")
         build.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        build.setStyleSheet(f"color: {theme.MUTED};")
+        build.setStyleSheet(pop_look.NOTE)
         layout.addWidget(build)
 
     for name_, text, style in (
-        ("aboutTagline", "One show, every shape: stream and record horizontal and vertical at once.", f"color: {theme.TEXT};"),
-        ("aboutLicense", "Open source under the GPL 3.0 or later.", f"color: {theme.MUTED};"),
+        ("aboutTagline", "One show, every shape: stream and record horizontal and vertical at once.", pop_look.BODY),
+        ("aboutLicense", "Open source under the GPL 3.0 or later.", pop_look.NOTE),
     ):
         line = QLabel(tr(text))
         line.setObjectName(name_)
@@ -82,12 +91,13 @@ def about_page() -> QWidget:
         layout.addWidget(line)
 
     def link(name_: str, url: str, text: str) -> QPushButton:
-        button = QPushButton(tr(text))  # a rounded SprigCast button that opens the page
+        button = QPushButton(tt(text))  # a rounded SprigCast button that opens the page
         button.setObjectName(name_)
         button.setToolTip(url)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setFixedHeight(PILL_H)
-        button.setStyleSheet(theme.button_style(radius=PILL_H // 2 - 1, padding="0 18px", extra=PILL))
+        button.setStyleSheet(theme.button_style(radius=PILL_H // 2 - 1, padding="0 18px",
+                                                extra=PILL + f"font-size: {pop_look.BODY_PX}px; font-weight: 800;"))
         button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(url)))
         return button
 
@@ -106,10 +116,10 @@ def about_page() -> QWidget:
 
 
 def show_about(parent: QWidget | None = None) -> None:
-    from sprigcast.app.transitions_panel import PopUp
+    from sprigcast.app.card import CardDialog
 
-    dialog = PopUp(tr("About SprigCast"), parent)
-    dialog.add_tab("about", tr("About"), about_page())
-    dialog.done_button.setFixedHeight(PILL_H)
-    dialog.done_button.setStyleSheet(theme.PRIMARY_STYLE + f"QPushButton {{ border-radius: {PILL_H // 2 - 1}px; padding: 0 40px; {PILL} }}")
+    dialog = CardDialog("About SprigCast", parent, width=540)
+    dialog.add_close()
+    dialog.body.addWidget(about_page())
+    dialog.done_button = dialog.add_buttons("Done", None)
     modal(dialog)

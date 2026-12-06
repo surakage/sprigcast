@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import theme
 from sprigcast.app.segmented import Segmented
 from sprigcast.core.scene import EncoderSettings, SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 from sprigcast.core import systems
 
 RATE_CONTROLS = {"cbr": "Constant Bitrate (CBR)", "vbr": "Variable Bitrate (VBR)", "cqp": "Constant Quality (CQP)"}
@@ -60,7 +60,7 @@ CLIP_LENGTHS = (15, 30, 45, 60)
 def _hint(text: str) -> QLabel:
     label = QLabel(tr(text))
     label.setWordWrap(True)
-    label.setStyleSheet(f"color: {theme.MUTED}")
+    label.setStyleSheet(f"color: {theme.TEXT}")  # crisp, not faded, in both looks (user 2026-12-03)
     return label
 
 
@@ -139,7 +139,12 @@ class EncoderForm(QGroupBox):
         best = pick_codec()
         if streaming and not streams_here(best):
             best = "libx264"  # an encoder that may not stream (recorder.streams_here; none today)
-        self.encoder.addItem(tr("Best on this PC ({value})", value=tr(codec_label(best))), "auto")
+        from sprigcast.output.recorder import codec_short
+
+        # "Best (NVENC HEVC)" in the box as in mockup 36; the whole name is its tip.
+        self.encoder.addItem(tr("Best ({value})", value=codec_short(best).replace(" (CPU)", "")), "auto")
+        self.encoder.setItemData(0, tr("Best on this PC ({value})", value=tr(codec_label(best))),
+                                 Qt.ItemDataRole.ToolTipRole)
         for codec in encoder_choices(streaming):
             self.encoder.addItem(tr(codec_label(codec)), codec)
         if self.encoder.findData(settings.encoder) < 0:
@@ -147,21 +152,30 @@ class EncoderForm(QGroupBox):
         self.encoder.setCurrentIndex(self.encoder.findData(settings.encoder))
         # Its longest name (longer in some languages) mustn't widen the page past the window; the list shows it all.
         self.encoder.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.encoder.setMinimumContentsLength(24)
+        self.encoder.setMinimumContentsLength(16)  # "Best (NVENC HEVC)" whole, the box no wider (mockup 36)
         self.encoder.view().setMinimumWidth(self.encoder.view().sizeHintForColumn(0) + 24)
         self._best = best
+        from sprigcast.app.card import FIELD_SIDES, ARROW_W, _metrics
+
+        def snug_to_pick(*_):  # as wide as the encoder shown, not the longest in the list
+            text = self.encoder.currentText()
+            self.encoder.setFixedWidth(max(120, _metrics(self.encoder).horizontalAdvance(text) + FIELD_SIDES + ARROW_W))
+
+        self.encoder.currentIndexChanged.connect(snug_to_pick)
+        snug_to_pick()
         encoder_row = QHBoxLayout()
         encoder_row.setSpacing(10)
-        encoder_row.addWidget(self.encoder, 1)
+        encoder_row.addWidget(self.encoder)
         self.chip = QLabel()
         self.chip.setObjectName("encoderChip")
         self.chip.setStyleSheet(f"QLabel#encoderChip {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
                                 " border: none; border-radius: 11px; padding: 4px 12px; font-weight: 600; }")
         encoder_row.addWidget(self.chip)
-        form.addRow(tr("Video encoder"), encoder_row)
+        encoder_row.addStretch(1)
+        form.addRow(tt("Video encoder"), encoder_row)
         self.quick = Segmented(list(QUICK_QUALITY))
         self.quick.picked.connect(self._quick_picked)
-        form.addRow(tr("Quality"), self.quick)
+        form.addRow(tt("Quality"), self.quick)
         self.load_row = QWidget()
         load = QVBoxLayout(self.load_row)
         load.setContentsMargins(0, 0, 0, 0)
@@ -175,7 +189,7 @@ class EncoderForm(QGroupBox):
         self.load_text = _hint("")
         load.addWidget(self.load_bar)
         load.addWidget(self.load_text)
-        form.addRow(tr("Load"), self.load_row)
+        form.addRow(tt("Load"), self.load_row)
         self._room: tuple[float, bool, str] | None = None
         self.quality = QComboBox()
         for key, label, _gpu, _x264 in QUALITY_STEPS:
@@ -189,7 +203,7 @@ class EncoderForm(QGroupBox):
         self.cq_level.setRange(1, 51)
         self.cq_level.setValue(settings.cq_level)
         self.cq_level.setToolTip(tr("Lower is better quality and bigger files. 18 to 23 suits most recordings."))
-        form.addRow(tr("Quality level"), self.cq_level)
+        form.addRow(tt("Quality level"), self.cq_level)
         self.keyint = QSpinBox()
         self.keyint.setRange(0, 10)
         self.keyint.setPrefix("Every ")
@@ -208,14 +222,14 @@ class EncoderForm(QGroupBox):
         self.b_frames.setRange(0, 4)
         self.b_frames.setValue(settings.b_frames)
         self.b_frames.setToolTip(tr("0 keeps SprigCast's lighter NVENC path, which uses less memory."))
-        self.lookahead = QCheckBox(tr("On"))
+        self.lookahead = QCheckBox(tt("On"))
         self.lookahead.setToolTip(tr("Lets the encoder look a few frames ahead to spend bits where motion starts. "
                                   "Uses more GPU time."))
         self.lookahead.setChecked(settings.lookahead)
-        self.adaptive_quant = QCheckBox(tr("Adaptive quantization"))
+        self.adaptive_quant = QCheckBox(tt("Adaptive quantization"))
         self.adaptive_quant.setToolTip(tr("Spends more bits on flat areas (skies, walls) where blockiness shows most."))
         self.adaptive_quant.setChecked(settings.adaptive_quant)
-        self.steady_bitrate = QCheckBox(tr("Steady bitrate"))
+        self.steady_bitrate = QCheckBox(tt("Steady bitrate"))
         self.steady_bitrate.setToolTip(tr("Always sends the full bitrate, even on a still picture. Off sends only "
                                        "what the picture needs, which uses less upload."))
         self.steady_bitrate.setChecked(settings.steady_bitrate)
@@ -223,7 +237,7 @@ class EncoderForm(QGroupBox):
         for kbps in sorted({*AUDIO_KBPS, settings.audio_kbps}):
             self.audio.addItem(tr("{kbps} kbps", kbps=kbps), kbps)
         self.audio.setCurrentIndex(self.audio.findData(settings.audio_kbps))
-        self.reset = QPushButton(tr("Reset to defaults"))
+        self.reset = QPushButton(tt("Reset to defaults"))
         self.reset.setStyleSheet(theme.LINK_STYLE)
         self.reset.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset.setAutoDefault(False)
@@ -257,7 +271,7 @@ class EncoderForm(QGroupBox):
         from PySide6.QtWidgets import QGridLayout
 
         self._show_audio = True  # Stream → Quality shows the audio bitrate in its own Sound card
-        self.fine = QGroupBox(tr("Fine tuning"), self)  # (the page puts it in its own place, under this card)
+        self.fine = QGroupBox(tt("Fine tuning"), self)  # (the page puts it in its own place, under this card)
         self.fine.setObjectName("fineTuning")
         outer = QVBoxLayout(self.fine)
         outer.setSpacing(12)
@@ -267,7 +281,7 @@ class EncoderForm(QGroupBox):
         outer.addLayout(self._fine_grid)
         self._fine_pairs: dict[QWidget, QLabel] = {}
         for name, text in self.FINE_LABELS:
-            label = QLabel(tr(text), self.fine)  # owned by the card from the start: a row this encoder doesn't use
+            label = QLabel(tt(text), self.fine)  # owned by the card from the start: a row this encoder doesn't use
             label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             widget = getattr(self, name)
             widget.setParent(self.fine)  # is never laid out, and a widget with no parent outlives the window
@@ -334,7 +348,10 @@ class EncoderForm(QGroupBox):
         self.quality.blockSignals(False)
         # "Custom" is only shown when the expert rows made it so
         self.quality.view().setRowHidden(self.quality.findData("custom"), key != "custom")
-        self.quick.set_value(key)  # none lit for Lightest, Best or Custom (shown under Quality steps)
+        # (Dew's V1 check: no pick lit looked broken) Lightest lights Faster and Best lights Sharper, the end of the
+        # row they sit past; Custom (the expert rows) lights none and says so.
+        self.quick.set_value({"lightest": "lighter", "best": "better"}.get(key, key))
+        self.quick.setToolTip(tr("Custom: set under Fine Tuning") if key == "custom" else "")
         self.chip.setText(encoder_chip(self.codec()))
 
     def reset_to_defaults(self) -> None:
@@ -439,12 +456,12 @@ class SpaceBox(QGroupBox):
         form.setVerticalSpacing(12)
         self.usage = QLabel(tr("Counting…"))
         self.usage.setWordWrap(True)
-        form.addRow(tr("Recordings"), self.usage)
+        form.addRow(tt("Recordings"), self.usage)
         rec = collection.recording
         self.keep_screenshots = self._keep_box(rec.keep_screenshots, "screenshots")
-        form.addRow(tr("Screenshots"), self.keep_screenshots)
+        form.addRow(tt("Screenshots"), self.keep_screenshots)
         self.keep_clips = self._keep_box(rec.keep_clips, "clips")
-        form.addRow(tr("Clips"), self.keep_clips)
+        form.addRow(tt("Clips"), self.keep_clips)
         self.keep_clips.setToolTip(tr("Screenshots and clips go in a folder for each day. With a limit, the oldest "
                                    "are deleted as new ones arrive.\nRecordings are never deleted."))
         self.keep_screenshots.setToolTip(self.keep_clips.toolTip())
@@ -464,7 +481,9 @@ class SpaceBox(QGroupBox):
         box.setPrefix("Keep the last ")
         box.setSuffix(f" {what}")
         box.setValue(max(0, value))
-        box.setFixedWidth(260)
+        from sprigcast.app.card import snug_number
+
+        snug_number(box, f"Keep the last 10000 {what}")  # its longest reading, no wider (user 2026-12-03)
         return box
 
     def folder(self):
@@ -607,7 +626,7 @@ class StreamQuality(QWidget):
         box.addWidget(self.stream_form.fine)
 
         # What each place gets: read from the place list (its unsaved choices too: show_places)
-        self.places_box = QGroupBox(tr("What each place gets"))
+        self.places_box = QGroupBox(tt("What each place gets"))
         places = QVBoxLayout(self.places_box)
         places.setSpacing(10)
         self.places_grid_holder = QWidget()
@@ -630,7 +649,7 @@ class StreamQuality(QWidget):
         self.upload = QLabel()
         upload.addWidget(self.upload)
         places.addLayout(upload)
-        self.change_places = QPushButton(tr("Change in Places"))
+        self.change_places = QPushButton(tt("Change in Destinations"))
         self.change_places.setStyleSheet(theme.LINK_STYLE)
         self.change_places.setCursor(Qt.CursorShape.PointingHandCursor)
         self.change_places.setAutoDefault(False)
@@ -640,7 +659,7 @@ class StreamQuality(QWidget):
         box.addWidget(self.places_box)
 
         # Sound: quick picks for the audio bitrate (the full list is under Fine tuning)
-        sound = QGroupBox(tr("Sound"))
+        sound = QGroupBox(tt("Sound"))
         sform = QFormLayout(sound)
         self.audio_quick = Segmented([(k, f"{k} kbps" if k == AUDIO_PICKS[-1] else str(k)) for k in AUDIO_PICKS],
                                      collection.stream_encoder.audio_kbps)
@@ -648,10 +667,10 @@ class StreamQuality(QWidget):
         self.audio_quick.setEnabled(not streaming)
         self.stream_form.audio.currentIndexChanged.connect(
             lambda _i: self.audio_quick.set_value(self.stream_form.audio.currentData()))
-        sform.addRow(tr("Audio bitrate"), self.audio_quick)
+        sform.addRow(tt("Audio bitrate"), self.audio_quick)
         box.addWidget(sound)
 
-        delay = QGroupBox(tr("Delay"))
+        delay = QGroupBox(tt("Delay"))
         form = QFormLayout(delay)
         from sprigcast.output.delay import MAX_DELAY
 
@@ -677,7 +696,7 @@ class StreamQuality(QWidget):
         delay_row.addWidget(self.delay_quick)
         delay_row.addWidget(self.stream_delay)
         delay_row.addStretch(1)
-        form.addRow(tr("Viewers see it"), delay_row)
+        form.addRow(tt("Viewers see it"), delay_row)
         box.addWidget(delay)
         box.addStretch(1)
         self.streaming = streaming
@@ -778,10 +797,10 @@ class FileNamesBox(QGroupBox):
         self.filename = QLineEdit(q.value(FILENAME, naming.RECORDING_PATTERN, type=str))
         self.filename.setPlaceholderText(tr(naming.RECORDING_PATTERN))
         self.filename.setToolTip(tr("Use {date} {time} {canvas}, or {year} {month} {day} {hour} {minute} {second}."))
-        form.addRow(tr("Recordings"), self.filename)
+        form.addRow(tt("Recordings"), self.filename)
         self.replay_prefix = QLineEdit(q.value(REPLAY_PREFIX, naming.REPLAY_PREFIX, type=str))
         self.replay_prefix.setPlaceholderText(tr(naming.REPLAY_PREFIX))
-        form.addRow(tr("Clips start with"), self.replay_prefix)
+        form.addRow(tt("Clips start with"), self.replay_prefix)
         self.filename_example = _hint("")
         form.addRow("", self.filename_example)
         self.filename.textChanged.connect(self._example)
@@ -832,26 +851,37 @@ class RecordingTabs(QWidget):
         box = _tab_box(record_tab)
         if recording:
             box.addWidget(_hint(tr("Recording now. Stop the recording to change these.")))
-        recording_group = QGroupBox(tr("Recording"))
-        inner = QVBoxLayout(recording_group)
-        inner.setContentsMargins(0, 0, 0, 0)
-        inner.addWidget(recording_page)
+        # V1 mockup 36: the page's cards two to a row, most important first (user rule 2026-12-02): Files and
+        # Picture (from the RecordingPage passed in), then Encoder, Source Record, Space and File Names as made.
+        from sprigcast.app.settings_window import CardColumns
+
         rec = collection.recording
-        self.same_as_stream = QCheckBox(tr("Same as stream while live"))
+        self.cards = cards = CardColumns()
+        from sprigcast.app.live_stage import Switch
+
+        self.same_as_stream = Switch()  # the mockup's switch (user 2026-12-03)
+        self.same_as_stream.setAccessibleName(tt("Same as stream while live"))
         self.same_as_stream.setToolTip(tr("Records what you stream (same size, bitrate and sound) without a second "
                                        "encoder.\nLighter on your PC. Recording first and going live after uses "
                                        "the settings below."))
         self.same_as_stream.setChecked(rec.same_as_stream)
-        form = recording_page.layout()
-        if not isinstance(form, QFormLayout):  # a page without a form: a plain one under it
-            form = QFormLayout()
-            inner.addLayout(form)
+        files = getattr(recording_page, "files_card", None)
+        picture = getattr(recording_page, "picture_card", None)
+        if files is None:  # a page without its cards: the whole of it in one
+            files = QGroupBox(tt("Recording"))
+            inner = QVBoxLayout(files)
+            inner.setContentsMargins(0, 0, 0, 0)
+            inner.addWidget(recording_page)
+            files_form = QFormLayout()
+            inner.addLayout(files_form)
+            picture_form = files_form
+        else:
+            files_form, picture_form = recording_page.files_form, recording_page.picture_form
         # Ticks without a label line up with the boxes above them, never out under the labels (user, 2026-11-19).
-        form.addRow("", self.same_as_stream)
-        self.record_when_live = QCheckBox(tr("Record when I go live"))
-        self.record_when_live.setToolTip(tr("Ending the stream stops that recording too."))
-        self.record_when_live.setChecked(rec.record_when_live)
-        form.addRow("", self.record_when_live)
+        from sprigcast.app.recording_dialog import switch_row
+
+        switch_row(picture_form, tt("Same as stream while live"), self.same_as_stream)
+        # (Record when I go live is in Settings → General → Going Live now, user 2026-12-02)
         split_row = QHBoxLayout()
         split_row.setSpacing(10)
         self.split = QComboBox()
@@ -863,14 +893,19 @@ class RecordingTabs(QWidget):
                                (rec.split_minutes, rec.split_gb))
             here = self.split.count() - 1
         self.split.setCurrentIndex(here)
-        self.split.setFixedWidth(220)
+        from sprigcast.app.card import snug_combo
+
+        snug_combo(self.split)  # as long as its longest choice (user 2026-12-03)
         self.split.setToolTip(tr("A new file starts with nothing lost between them.\n"
                               "Drives formatted FAT32 can't hold a file over 4 GB."))
         split_row.addWidget(self.split)
         split_row.addStretch(1)
-        form.addRow(tr("Split files"), split_row)
-        recording_group.setEnabled(not recording)
-        box.addWidget(recording_group)
+        files_form.addRow(tt("Split files"), split_row)
+        for card in (files, picture):
+            if card is not None:
+                card.setEnabled(not recording)
+                cards.add(card)
+        box.addWidget(cards)
         self.recording = recording
 
         def encoder():
@@ -878,24 +913,24 @@ class RecordingTabs(QWidget):
             self.record_form.setEnabled(not recording)
             self.record_form.set_expert(self._expert)
             self.record_form.fine.setEnabled(not recording)
-            box.insertWidget(box.count() - 1, self.record_form)
-            box.insertWidget(box.count() - 1, self.record_form.fine)
+            cards.add(self.record_form)
+            cards.add(self.record_form.fine)
 
         def sources():
             from sprigcast.app.source_record_box import SourceRecordBox
 
             self.source_record = SourceRecordBox(collection)
             self.source_record.setEnabled(not recording)
-            box.insertWidget(box.count() - 1, self.source_record)
+            cards.add(self.source_record)
 
         def space():
             self.space = SpaceBox(collection, getattr(recording_page, "folder", None))
-            box.insertWidget(box.count() - 1, self.space)
+            cards.add(self.space)
 
         def names():
             self.names = FileNamesBox()
             self.names.setVisible(self._expert)
-            box.insertWidget(box.count() - 1, self.names)
+            cards.add(self.names)
 
         clips_tab = QWidget()
 
@@ -905,8 +940,8 @@ class RecordingTabs(QWidget):
             clips_box.addStretch(1)
 
         box.addStretch(1)
-        self.tabs.addTab(record_tab, tr("Recording"))
-        self.tabs.addTab(clips_tab, tr("Clips"))
+        self.tabs.addTab(record_tab, tt("Recording"))
+        self.tabs.addTab(clips_tab, tt("Clips"))
         parts = [encoder, sources, space, names, clips]
         if parts_later:
             self.later = parts
@@ -948,7 +983,6 @@ class RecordingTabs(QWidget):
             self.source_record.apply_to(collection)
             collection.recording.same_as_stream = self.same_as_stream.isChecked()
             collection.recording.split_minutes, collection.recording.split_gb = self.split.currentData()
-            collection.recording.record_when_live = self.record_when_live.isChecked()
         collection.recording.replay_seconds = self.clip_length.checkedId()
         collection.recording.clip_shapes = self.clip_shapes.checkedButton().property("shape")
         collection.recording.clips_on_start = self.clips_on_start.isChecked()
@@ -957,51 +991,100 @@ class RecordingTabs(QWidget):
         self.names.apply()
 
     def _clips_group(self, collection: SceneCollection) -> QGroupBox:
-        """Clips: how long, which shapes, and whether they're ready from the start."""
-        group = QGroupBox(tr("Clips"))
-        form = QFormLayout(group)
-        form.setVerticalSpacing(12)
-        lengths = QHBoxLayout()
-        lengths.setSpacing(6)
-        self.clip_length = QButtonGroup(group)
+        """Clips (V1 mockup 37): how long, which shapes, ready when SprigCast opens, and when they pause, side by side
+        with their names above."""
+        from PySide6.QtWidgets import QGridLayout
+
+        from sprigcast.app.live_stage import Switch
+        from sprigcast.app.segmented import Segmented
+
+        group = QGroupBox(tt("Clips"))
+        outer = QVBoxLayout(group)
+        cells = HeadedCells()
+        outer.addWidget(cells)
         current = min(CLIP_LENGTHS, key=lambda n: abs(n - collection.recording.replay_seconds))
-        for seconds in CLIP_LENGTHS:
-            pill = QPushButton(tr("{seconds} s", seconds=seconds))
-            pill.setCheckable(True)
-            pill.setChecked(seconds == current)
-            pill.setStyleSheet(theme.SMALL_PILL_STYLE)
-            pill.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.clip_length.addButton(pill, seconds)
-            lengths.addWidget(pill)
-        lengths.addStretch(1)
-        form.addRow(tr("Length"), lengths)
-        shapes = QVBoxLayout()
-        shapes.setSpacing(6)
-        self.clip_shapes = QButtonGroup(group)
-        for key, label, note in (
-            ("both", "Both shapes", "two files from the same moment, one wide and one tall"),
-            ("horizontal", "Horizontal", "for YouTube and highlights"),
-            ("vertical", "Vertical", "for TikTok, Shorts and Reels"),
-        ):
-            choice = QRadioButton(tr("{label}  ·  {note}", label=tr(label), note=tr(note)))
-            choice.setProperty("shape", key)
-            choice.setChecked(collection.recording.clip_shapes == key)
-            self.clip_shapes.addButton(choice)
-            shapes.addWidget(choice)
-        form.addRow(tr("Shapes"), shapes)
-        self.clips_on_start = QCheckBox(tr("Get clips ready when SprigCast opens"))
+        lengths = Segmented([(n, f"{n} s") for n in CLIP_LENGTHS], current)
+        self.clip_length = lengths.group
+        for seconds, button in lengths.buttons.items():
+            self.clip_length.setId(button, seconds)
+        shapes = Segmented([("both", "Both"), ("horizontal", "Horizontal"), ("vertical", "Vertical")],
+                           collection.recording.clip_shapes)
+        shapes.setToolTip(tr("Both: two files from the same moment, one wide and one tall.\n"
+                             "Horizontal for YouTube and highlights, Vertical for TikTok, Shorts and Reels."))
+        self.clip_shapes = shapes.group
+        for key, button in shapes.buttons.items():
+            button.setProperty("shape", key)
+        self.clips_on_start = Switch()
         self.clips_on_start.setToolTip(tr("Otherwise the first press of Clips on Live gets them ready"))
         self.clips_on_start.setChecked(collection.recording.clips_on_start)
-        form.addRow("", self.clips_on_start)
         self.clips_idle = QComboBox()
         for minutes, label in ((5, "After 5 minutes"), (15, "After 15 minutes"), (30, "After 30 minutes"), (0, "Never")):
             self.clips_idle.addItem(tr(label), minutes)
         idle = collection.recording.clips_idle_minutes
         self.clips_idle.setCurrentIndex(max(0, self.clips_idle.findData(idle if idle in (0, 5, 15, 30) else 15)))
+        from sprigcast.app.card import snug_combo
+
+        snug_combo(self.clips_idle)
         self.clips_idle.setToolTip(tr("While nothing is streamed or recorded and no clip is saved, clips pause to\n"
                                    "save memory and the graphics card. They come back when you go live or record."))
-        form.addRow(tr("Pause when unused"), self.clips_idle)
+        for name, widget in (("Length", lengths), ("Shapes", shapes), ("Ready when SprigCast opens", self.clips_on_start),
+                             ("Pause when unused", self.clips_idle)):
+            cells.add(tt(name), widget)
         return group
+
+
+class HeadedCells(QWidget):
+    """Controls side by side, each with its name above (V1 mockup 37), as many to a row as fit: a narrow window
+    puts them two to a row, then one, rather than cutting the last off (user 2026-12-03: shrink, never clip)."""
+
+    GAP = 32
+
+    def __init__(self, parent: QWidget | None = None):
+        from PySide6.QtWidgets import QGridLayout
+
+        super().__init__(parent)
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(self.GAP)
+        self.grid.setVerticalSpacing(10)
+        self.cells: list[tuple[QLabel, QWidget]] = []
+        self.per_row = 0
+
+    def add(self, name: str, widget: QWidget) -> None:
+        head = QLabel(name)
+        head.setObjectName("clipsHead")
+        self.cells.append((head, widget))
+        self._lay_out(len(self.cells))
+
+    def _need(self, count: int) -> int:
+        widths = [max(h.sizeHint().width(), w.sizeHint().width()) for h, w in self.cells]
+        return max(sum(widths[i:i + count]) + self.GAP * (count - 1) for i in range(0, len(widths), count))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt
+        super().resizeEvent(event)
+        count = len(self.cells)
+        while count > 1 and self._need(count) > event.size().width():
+            count -= 1
+        self._lay_out(count)
+
+    def minimumSizeHint(self):  # noqa: N802 - Qt: never wider than its widest control
+        hint = super().minimumSizeHint()
+        hint.setWidth(max((max(h.sizeHint().width(), w.sizeHint().width()) for h, w in self.cells), default=0))
+        return hint
+
+    def _lay_out(self, per_row: int) -> None:
+        if per_row == self.per_row and self.grid.count() == 2 * len(self.cells):
+            return
+        self.per_row = per_row
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for column in range(self.grid.columnCount()):
+            self.grid.setColumnStretch(column, 0)
+        for at, (head, widget) in enumerate(self.cells):
+            row, column = divmod(at, per_row)
+            self.grid.addWidget(head, 2 * row, column)
+            self.grid.addWidget(widget, 2 * row + 1, column, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.grid.setColumnStretch(per_row, 1)
 
 
 def enhanced_in_use(collection: SceneCollection) -> bool:
@@ -1032,6 +1115,18 @@ def camera_wanted() -> bool:
     return QSettings().value(CAMERA_ON, False, type=bool)
 
 
+CAMERA_BOX_W = 330  # Shows and Sound to (V1 mockup 35)
+
+
+def needed_command(why: str) -> str:
+    """The terminal line inside a "needs" note ("… (Ubuntu: sudo apt install v4l2loopback-dkms) …"), for its own
+    box with Copy; "" when there's none."""
+    import re
+
+    found = re.search(r"(sudo [^()\n]+?)(?:\)|,|\.(?:\s|$)|$)", why or "")
+    return found.group(1).strip() if found else ""
+
+
 class CameraTab(QWidget):
     """Virtual camera: set it up once (administrator prompt), then switch it on or off."""
 
@@ -1048,13 +1143,13 @@ class CameraTab(QWidget):
         box.setSpacing(14)
         from sprigcast.app.live_stage import Switch
 
-        group = QGroupBox(tr("SprigCast Camera"))
+        group = QGroupBox(tt("SprigCast Camera"))
         inner = QVBoxLayout(group)
         inner.setSpacing(12)
         form = QFormLayout()
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(12)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.on = Switch()  # a whole feature on or off: a switch (Settings redesign, 2026-11-19)
         self.on.setChecked(camera_wanted())
         self.on_text = QLabel()
@@ -1063,10 +1158,10 @@ class CameraTab(QWidget):
         on_row.addWidget(self.on)
         on_row.addWidget(self.on_text)
         on_row.addStretch(1)
-        form.addRow(tr("Camera"), on_row)
+        form.addRow(tt("Camera"), on_row)
         self.status = QLabel()
         self.status.setWordWrap(True)
-        form.addRow(tr("Status"), self.status)
+        form.addRow(tt("Status"), self.status)
         self.on.toggled.connect(lambda _on: self.refresh())
         self.shows = QComboBox()
         self.shows.addItem(tr("Matches the app (horizontal or vertical)"), "auto")
@@ -1082,7 +1177,14 @@ class CameraTab(QWidget):
                     self.shows.addItem(tr("Source: {name}", name=source.name), f"source:{source.id}")
         current = self.shows.findData(camera_choice())
         self.shows.setCurrentIndex(max(0, current))
-        form.addRow(tr("Shows"), self.shows)
+        from sprigcast.app.card import ARROW_W, FIELD_SIDES, _metrics
+
+        # the mockup's width, not the card's (V1 mockup 35); wider where this PC's font needs it for the first
+        # choice, and its list as wide as its longest choice (Lichen, Ubuntu: "Shows" was cut at both sizes)
+        self.shows.setFixedWidth(max(CAMERA_BOX_W, _metrics(self.shows).horizontalAdvance(self.shows.itemText(0))
+                                     + FIELD_SIDES + ARROW_W))
+        self.shows.view().setMinimumWidth(self.shows.view().sizeHintForColumn(0) + 24)
+        form.addRow(tt("Shows"), self.shows)
         self.sound = QComboBox()
         self.sound.addItem(tr("Not sent"), "")
         from sprigcast.sources.audio import device_label
@@ -1105,11 +1207,26 @@ class CameraTab(QWidget):
         self.sound.setToolTip(tr("For TikTok LIVE Studio, send the sound to a virtual cable (like CABLE Input) and "
                               "pick its other end (CABLE Output) as the mic there.\n"
                               "It plays only while an app has the camera open."))
-        form.addRow(tr("Sound to"), self.sound)
+        self.sound.setFixedWidth(CAMERA_BOX_W)
+        form.addRow(tt("Sound to"), self.sound)
+        inner.addLayout(form)
+        inner.addStretch(1)
+        # Setup, its own card beside the camera (V1 mockup 35): which apps list it, set up or update and remove,
+        # and Windows' camera privacy when it blocks it.
+        setup_card = QGroupBox(tt("Setup"))
+        setup_box = QVBoxLayout(setup_card)
+        setup_form = QFormLayout()
+        setup_box.addLayout(setup_form)
+        setup_box.addStretch(1)  # rows keep their height when the card matches the camera card's
+        setup_form.setHorizontalSpacing(18)
+        setup_form.setVerticalSpacing(12)
+        setup_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.setup_form = setup_form
         works = QHBoxLayout()
         works.setSpacing(8)
         self.works_with: list[QLabel] = []
-        for name in ((("TikTok LIVE Studio",) if systems.is_windows() else ()) + ("Zoom", "Discord", "OBS", "Browsers")):
+        own = ("TikTok LIVE Studio",) if systems.is_windows() else ("FaceTime",) if systems.is_mac() else ()
+        for name in own + ("Zoom", "Discord", "OBS", "Browsers"):
             chip = QLabel(tr(name))
             chip.setObjectName("worksWith")
             chip.setToolTip(tr("Lists it as \u201cSprigCast Camera\u201d. If the app wants another shape than what "
@@ -1117,33 +1234,93 @@ class CameraTab(QWidget):
             works.addWidget(chip)
             self.works_with.append(chip)
         works.addStretch(1)
-        form.addRow(tr("Works with"), works)
-        group.setStyleSheet(f"QLabel#worksWith {{ color: {theme.LABEL}; border: 1px solid {theme.FIELD_EDGE};"
-                            f" border-radius: 12px; padding: 4px 11px; }}")
-        inner.addLayout(form)
+        setup_form.addRow(tt("Works with"), works)
+        # How to use it, on every system (user 2026-12-03: Setup shouldn't sit half empty).
+        self.how_to = QLabel(tr("In the app, pick \u201cSprigCast Camera\u201d as the camera."))
+        self.how_to.setObjectName("setupNote")
+        self.how_to.setWordWrap(True)
+        setup_form.addRow(tt("How to"), self.how_to)
+        # What this computer still needs before the camera works (Linux: v4l2loopback; a Mac: the app in
+        # Applications), here rather than as a long line under Status.
+        self.needs = QLabel()
+        self.needs.setObjectName("setupNote")
+        self.needs.setWordWrap(True)
+        setup_form.addRow(tt("Needs"), self.needs)
+        command_row = QHBoxLayout()
+        command_row.setSpacing(10)
+        self.command = QLabel()
+        self.command.setObjectName("setupCommand")
+        self.command.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        command_row.addWidget(self.command)
+        self.copy_command = QPushButton(tt("Copy"))
+        self.copy_command.setStyleSheet(theme.PILL_STYLE)
+        self.copy_command.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.copy_command.clicked.connect(self._copy_command)
+        command_row.addWidget(self.copy_command)
+        command_row.addStretch(1)
+        command_row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
+        self.command_row = QWidget()
+        self.command_row.setLayout(command_row)
+        setup_form.addRow(tt("Command"), self.command_row)
+        setup_card.setStyleSheet(f"QLabel#worksWith {{ color: {theme.TEXT_BRIGHT}; background: {theme.RAISED};"
+                                 f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; padding: 4px 11px;"
+                                 " font-weight: 600; }"
+                                 f"QLabel#setupNote {{ color: {theme.TEXT}; }}"
+                                 f"QLabel#setupCommand {{ color: {theme.TEXT_BRIGHT}; background: {theme.FIELD};"
+                                 f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 9px; padding: 6px 12px;"
+                                 f" {theme.MONO_CSS} }}")
         row = QHBoxLayout()
         row.setSpacing(10)
-        self.setup = QPushButton(tr("Set up the camera"))
+        self.setup = QPushButton(tt("Set up the camera"))
         self.setup.setStyleSheet(theme.PILL_STYLE)
         self.setup.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setup.clicked.connect(self._set_up)
         row.addWidget(self.setup)
-        self.remove = QPushButton(tr("Remove"))
-        self.remove.setStyleSheet(theme.PILL_STYLE)
+        self.remove = QPushButton(tt("Remove"))
+        self.remove.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
         self.remove.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove.clicked.connect(self._remove)
         row.addWidget(self.remove)
-        self.privacy = QPushButton(tr("Open settings"))
+        row.addStretch(1)
+        row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
+        self.setup_row = QWidget()
+        self.setup_row.setLayout(row)
+        setup_form.addRow(tt("Camera"), self.setup_row)
+        self.privacy = QPushButton(tt("Open settings"))
         self.privacy.setToolTip(tr("Windows Settings → Privacy & security → Camera"))
         self.privacy.setStyleSheet(theme.PILL_STYLE)
         self.privacy.setCursor(Qt.CursorShape.PointingHandCursor)
         self.privacy.clicked.connect(lambda: self.vc.open_privacy_settings())
-        row.addWidget(self.privacy)
-        row.addStretch(1)
-        inner.addLayout(row)
+        privacy_row = QHBoxLayout()
+        privacy_row.addWidget(self.privacy)
+        privacy_row.addStretch(1)
+        privacy_row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
+        self.privacy_row = QWidget()
+        self.privacy_row.setLayout(privacy_row)
+        setup_form.addRow(tt("Privacy"), self.privacy_row)
+        # A Mac turns the camera on only once it's allowed in System Settings (Login Items & Extensions); macOS
+        # opens that page itself when it asks, and this button opens it again.
+        self.allow = QPushButton(tt("Open System Settings"))
+        self.allow.setToolTip(tr("System Settings → General → Login Items & Extensions → Camera Extensions: "
+                                 "turn SprigCast Camera on"))
+        self.allow.setStyleSheet(theme.PILL_STYLE)
+        self.allow.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.allow.clicked.connect(self._open_mac_settings)
+        allow_row = QHBoxLayout()
+        allow_row.addWidget(self.allow)
+        allow_row.addStretch(1)
+        allow_row.setContentsMargins(0, 0, 0, 0)  # its name lines up with the buttons
+        self.allow_row = QWidget()
+        self.allow_row.setLayout(allow_row)
+        setup_form.addRow(tt("Allow"), self.allow_row)
         self.setup.setToolTip(tr("Copies the camera into Program Files and registers it with Windows, which asks for "
                               "permission once.\nIt uses no memory or CPU until an app opens it."))
-        box.addWidget(group)
+        from sprigcast.app.settings_window import CardColumns
+
+        self.cards = CardColumns()
+        self.cards.add(group)
+        self.cards.add(setup_card)
+        box.addWidget(self.cards)
         box.addStretch(1)
         self._timer = QTimer(self, interval=1500)  # after the admin prompt: notice when setup finished
         self._timer.timeout.connect(self._tick)
@@ -1172,8 +1349,13 @@ class CameraTab(QWidget):
     def refresh(self) -> None:
         ok, why = self.vc.supported()
         installed = self.vc.installed()
+        command = needed_command(why) if not ok else ""
+        self.needs.setText(tr(why) if not ok else "")
+        self.command.setText(command)
+        self.setup_form.setRowVisible(self.needs, not ok)
+        self.setup_form.setRowVisible(self.command_row, bool(command))
         if not ok:
-            text = why
+            text = "Not ready yet. See Setup."
         elif not installed:
             text = "Not set up yet"
         elif self.vc.needs_update():
@@ -1192,14 +1374,36 @@ class CameraTab(QWidget):
         colour = theme.ACCENT if ready else theme.MUTED if installed or not ok else theme.TEXT
         self.status.setStyleSheet(f"color: {colour}; font-weight: {600 if ready else 400}")
         self.setup.setVisible(ok and (not installed or self.vc.needs_update()))
-        self.setup.setText((tr("Update the camera") if installed else tr("Set up the camera")))
+        self.setup.setText((tt("Update the camera") if installed else tt("Set up the camera")))
         self.remove.setVisible(ok and installed)
+        self.setup_form.setRowVisible(self.setup_row, self.setup.isVisibleTo(self) or self.remove.isVisibleTo(self))
+        self.setup_form.setRowVisible(self.privacy_row, self.privacy.isVisibleTo(self))
+        self.setup_form.setRowVisible(self.allow_row, systems.is_mac() and ok and not installed)
         self.on.setEnabled(ok)
+
+    def _open_mac_settings(self) -> None:
+        import subprocess
+
+        from sprigcast.output import mac_camera
+
+        try:
+            subprocess.Popen(["open", mac_camera.SETTINGS_PAGE])
+        except OSError:
+            pass
+
+    def _copy_command(self) -> None:
+        from PySide6.QtCore import QTimer
+        from PySide6.QtGui import QGuiApplication
+
+        QGuiApplication.clipboard().setText(self.command.text())
+        self.copy_command.setText(tr("Copied"))
+        QTimer.singleShot(1500, self.copy_command, lambda: self.copy_command.setText(tt("Copy")))
 
     def _set_up(self) -> None:
         if self.vc.set_up():
             self.status.setText(tr(systems.on_windows("Waiting for Windows… say Yes on its prompt.",
-                                                      "Waiting for your password…")))
+                                                      "Waiting for macOS… allow it in System Settings."
+                                                      if systems.is_mac() else "Waiting for your password…")))
             self._ticks = 0
             self._timer.start()
 

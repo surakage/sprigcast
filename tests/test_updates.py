@@ -579,3 +579,27 @@ def test_taking_an_old_offer_gets_the_newest_build(qt, monkeypatch, tmp_path):
     monkeypatch.setattr(update, "fetch_newest", lambda channel: (_ for _ in ()).throw(OSError("offline")))
     updater._download_worker(offered)
     assert got == [offered]  # no answer: the one that was offered
+
+
+def test_private_build_is_not_offered_test_builds() -> None:
+    # Dew's V1 check: the V1 look build (no test build number) was offered older build 38 at every start.
+    from sprigcast import update as up
+
+    assert up.private_copy({"kind": "test", "run": "123", "commit": "dc708bf"})
+    assert not up.private_copy({"kind": "test", "test": 38, "commit": "53d690b"})
+    assert not up.private_copy({})
+
+
+def test_a_private_build_is_never_offered_an_update(qt, monkeypatch):
+    # The V1 look build offered build 38; Update put the old look back on the user's PC (2026-12-03).
+    from sprigcast.app import updates
+
+    updater, *_ = _updater(qt, monkeypatch)
+    started, messages = [], []
+    monkeypatch.setattr(updates.threading, "Thread", lambda **kw: type("T", (), {
+        "start": lambda self: started.append(kw["args"])})())
+    monkeypatch.setattr(updates.update, "private_copy", lambda stamp=None: True)
+    monkeypatch.setattr(updater, "_message", lambda title, text: messages.append(title))
+    updater.check(manual=False)
+    updater.check(manual=True)
+    assert started == [] and messages == ["Private build"]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -19,8 +19,11 @@ from PySide6.QtWidgets import (
 from sprigcast.core.systems import is_mac, on_windows
 from sprigcast.app import theme
 from sprigcast.core.scene import Canvas, RecordingSettings
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
+# Short names in the box, as in mockup 36; what each means is its tip in the list (ToolTipRole).
+SIZE_SHORT = {None: "Canvas size", 1080: "1080p", 720: "720p"}
+CONTAINER_SHORT = {"mkv": "MKV", "mp4": "MP4", "mov": "MOV"}
 SIZE_LABELS = {
     None: "Canvas size (best quality)",
     1080: "1080p at most",
@@ -35,6 +38,26 @@ CONTAINER_LABELS = {
 # Repot: copy a finished MKV into an MP4 (remux: same video and sound, a new file type, no quality change).
 REPOT = "advanced/remux_mp4"  # keys kept from when this lived in Advanced, so the choice carries over
 REPOT_DELETE = "advanced/remux_delete_mkv"
+
+
+def pick_pill(text: str):
+    """A choice that is on or off, as mockup 36 shows them (Record: Horizontal / Vertical, Source Record's
+    sources): a small pill, lit green when on. Any number can be on."""
+    from PySide6.QtWidgets import QPushButton
+
+    pill = QPushButton(text)
+    pill.setCheckable(True)
+    pill.setCursor(Qt.CursorShape.PointingHandCursor)
+    pill.setStyleSheet(theme.SMALL_PILL_STYLE + f"QPushButton:checked {{ background: {theme.SELECT_BG};"
+                       f" color: {theme.SELECT_TEXT}; border: 1px solid {theme.ACCENT}; }}")
+    return pill
+
+
+def switch_row(form, name: str, switch) -> "QLabel":
+    """A switch with its name on the left, as mockup 36 lays out Repot as MP4 and Then Delete MKV."""
+    label = QLabel(name)
+    form.addRow(label, switch)
+    return label
 
 
 def repot_choice() -> tuple[bool, bool]:
@@ -53,47 +76,58 @@ class RecordingPage(QWidget):
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
-        form = QFormLayout(self)
-        form.setContentsMargins(0, 0, 0, 0)
+        # V1 mockup 36: two cards, Files (where and how it's saved) and Picture (what's recorded and how sharp).
+        # Settings → Recording puts them among its other cards; on its own this page holds them one under the other.
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QGroupBox, QVBoxLayout
+
+        own = QVBoxLayout(self)
+        own.setContentsMargins(0, 0, 0, 0)
+        self.files_card, self.picture_card = QGroupBox(tt("Files")), QGroupBox(tt("Picture"))
+        self.files_form, self.picture_form = QFormLayout(self.files_card), QFormLayout(self.picture_card)
+        for card, each in ((self.files_card, self.files_form), (self.picture_card, self.picture_form)):
+            each.setVerticalSpacing(12)
+            each.setHorizontalSpacing(18)
+            each.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            own.addWidget(card)
+        form = self.files_form
+
+        from sprigcast.app.card import snug_combo, snug_number, snug_text
 
         self.folder = QLineEdit(settings.folder or default_folder)
-        browse = QPushButton(tr("Browse…"))
+        browse = QPushButton(tt("Browse…"))
         browse.clicked.connect(self._browse)
+        snug_text(self.folder)  # as long as the folder's name, not the card
         row = QHBoxLayout()
-        row.addWidget(self.folder, 1)
+        row.addWidget(self.folder)
         row.addWidget(browse)
-        form.addRow(tr("Folder"), row)
+        row.addStretch(1)
+        form.addRow(tt("Folder"), row)
 
-        self.bitrate = QSpinBox()
-        self.bitrate.setRange(1000, 100000)
-        self.bitrate.setSingleStep(1000)
-        self.bitrate.setSuffix(" kbps")
-        self.bitrate.setValue(settings.bitrate_kbps)
-        form.addRow(tr("Video bitrate"), self.bitrate)
-        hint = QLabel(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
-        hint.setStyleSheet(f"color: {theme.MUTED}")
-        hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
-        form.addRow("", hint)
 
         self.container = QComboBox()
         for key, label in CONTAINER_LABELS.items():
             if key != "mov" or is_mac():
-                self.container.addItem(tr(label), key)
+                self.container.addItem(CONTAINER_SHORT[key], key)
+                self.container.setItemData(self.container.count() - 1, tr(label), Qt.ItemDataRole.ToolTipRole)
         self.container.setCurrentIndex(max(0, self.container.findData(settings.container)))
-        # Its longest name ("MKV (recommended: ...)", longer in Spanish and with Linux's fonts) mustn't widen the
-        # page past the window; the list shows it all.
-        self.container.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.container.setMinimumContentsLength(24)
-        self.container.view().setMinimumWidth(self.container.view().sizeHintForColumn(0) + 24)
-        form.addRow(tr("File type"), self.container)
+        self.container.setToolTip(tr(CONTAINER_LABELS["mkv"]))
+        self.container.currentIndexChanged.connect(
+            lambda i: self.container.setToolTip(self.container.itemData(i, Qt.ItemDataRole.ToolTipRole) or ""))
+        snug_combo(self.container)
+        form.addRow(tt("File type"), self.container)
         repot, delete = repot_choice()
-        self.repot = QCheckBox(tr("Repot as MP4 when it stops"))
+        from sprigcast.app.live_stage import Switch
+
+        self.repot = Switch()  # the mockup's switches, not tick boxes (user 2026-12-03)
+        self.repot.setAccessibleName(tt("Repot as MP4"))
         self.repot.setToolTip(tr("Copies the MKV into an MP4 in seconds: same video and sound, no quality change"))
         self.repot.setChecked(repot)
-        form.addRow("", self.repot)
-        self.repot_delete = QCheckBox(tr("Then delete the MKV"))
+        switch_row(form, tt("Repot as MP4"), self.repot)
+        self.repot_delete = Switch()
+        self.repot_delete.setAccessibleName(tt("Then delete the MKV"))
         self.repot_delete.setChecked(delete)
-        form.addRow("", self.repot_delete)
+        self.repot_delete_label = switch_row(form, tt("Then delete the MKV"), self.repot_delete)
 
         def follow(*_):
             kind = self.container.currentData()
@@ -102,30 +136,57 @@ class RecordingPage(QWidget):
             self.repot_delete.setEnabled(mkv and self.repot.isChecked())
             if kind == "mov":
                 self.repot.setToolTip(tr("Copies the MOV into an MP4 in seconds: same video and sound, no quality change"))
-                self.repot_delete.setText(tr("Then delete the MOV"))
+                self.repot_delete_label.setText(tt("Then delete the MOV"))
             else:
                 self.repot.setToolTip(tr("Copies the MKV into an MP4 in seconds: same video and sound, no quality change"))
-                self.repot_delete.setText(tr("Then delete the MKV"))
+                self.repot_delete_label.setText(tt("Then delete the MKV"))
 
         self.container.currentIndexChanged.connect(follow)
         self.repot.toggled.connect(follow)
         follow()
 
+        form = self.picture_form
+        self.canvas_boxes: dict = {}
+        shapes = QHBoxLayout()
+        shapes.setSpacing(8)
+        for canvas in canvases:
+            box = pick_pill(tt(canvas.id.capitalize()))
+            box.setToolTip(tr("{width}×{height}", width=canvas.width, height=canvas.height))
+            box.setChecked(canvas.id in settings.canvases)
+            self.canvas_boxes[canvas.id] = box
+            shapes.addWidget(box)
+        shapes.addStretch(1)
+        if canvases:
+            form.addRow(tt("Record"), shapes)
         self.size = QComboBox()
         for short, label in SIZE_LABELS.items():
-            self.size.addItem(tr(label), short)
+            self.size.addItem(tr(SIZE_SHORT[short]), short)
+            self.size.setItemData(self.size.count() - 1, tr(label), Qt.ItemDataRole.ToolTipRole)
         if self.size.findData(settings.short_side) < 0:
             self.size.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)
         self.size.setCurrentIndex(self.size.findData(settings.short_side))
-        form.addRow(tr("Size"), self.size)
-
-
-        self.canvas_boxes: dict[str, QCheckBox] = {}
-        for i, canvas in enumerate(canvases):
-            box = QCheckBox(tr("{value} ({width}×{height})", value=canvas.id.capitalize(), width=canvas.width, height=canvas.height))
-            box.setChecked(canvas.id in settings.canvases)
-            self.canvas_boxes[canvas.id] = box
-            form.addRow((tr("Record") if i == 0 else ""), box)
+        snug_combo(self.size)
+        form.addRow(tt("Size"), self.size)
+        self.bitrate = QSpinBox()
+        self.bitrate.setRange(1000, 99000)  # five numbers at most (user 2026-12-03)
+        self.bitrate.setSingleStep(1000)
+        # kbps beside the box, the number alone inside (user 2026-12-03), so the box stays small
+        self.bitrate.setValue(settings.bitrate_kbps)
+        snug_number(self.bitrate, "99000")
+        self.bitrate.setToolTip(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
+        rate = QHBoxLayout()
+        rate.setSpacing(10)
+        rate.addWidget(self.bitrate)
+        unit = QLabel("kbps")
+        unit.setObjectName("unit")
+        rate.addWidget(unit)
+        rate.addStretch(1)
+        form.addRow(tt("Video bitrate"), rate)
+        hint = QLabel(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
+        hint.setObjectName("recordHint")
+        hint.setStyleSheet(f"color: {theme.TEXT}")  # crisp in both looks (user 2026-12-03: never faded)
+        hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
+        form.addRow("", hint)
 
     def _browse(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, tr("Recording folder"), self.folder.text())

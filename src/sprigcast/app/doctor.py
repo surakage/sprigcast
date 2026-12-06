@@ -31,13 +31,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import icons, theme
-from sprigcast.app.card import CardWindow
+from sprigcast.app import icons, pop_look, theme
+from sprigcast.app.card import CardWindow, keep_on_screen, screen_room
 from sprigcast.app.destinations import problem
 from sprigcast.app.names import from_a_plugin, plugin_trouble
 from sprigcast.core.scene import SceneCollection
 from sprigcast.output.stream import SERVICES
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 LEVELS = {"bad": 0, "warning": 1, "info": 2, "good": 3}
 COLOURS = {"bad": theme.BAD, "warning": theme.WARN, "info": theme.INFO, "good": theme.ACCENT}
@@ -47,7 +47,7 @@ CLIPPING_DB = -1.0
 LOW_DISK_GB = 10.0
 # Statuses that are fine, by how they start (any case). paused: asleep while off screen (#87); listening,
 # loading, getting: a plugin listening, or getting what it needs ready.
-OK_STATUSES = ("ok", "starting", "capturing", "waiting", "paused", "listening", "loading", "getting")
+OK_STATUSES = ("ok", "idle", "starting", "capturing", "waiting", "paused", "listening", "loading", "getting")
 
 
 @dataclass
@@ -579,16 +579,17 @@ SUBTITLES = {
     "good": "Keys, upload, GPU, audio and sources all look good.",
     "checking": "Say something into your mic so the doctor can hear it.",
 }
+# (V1 pass, user 2026-12-03) the same sizes as every V1 pop-up, in px: the verdict 22 px and heavy, names 14 px
+# bold, the fix under each in the label colour (never the faded grey), and an area chip that reads.
 STYLE = f"""
-QFrame#doctorHeader {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE}; border-top-color: {theme.HIGHLIGHT};
-                      border-radius: 14px; }}
-QFrame#doctorCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE}; border-radius: 12px; }}
-QLabel#doctorTitle {{ font-size: 17pt; font-weight: 700; }}
-QLabel#doctorSub, QLabel#cardFix {{ color: {theme.MUTED}; }}
-QLabel#cardTitle {{ font-weight: 600; font-size: 10.5pt; }}
-QLabel#chip {{ color: {theme.TEXT}; background: {theme.RAISED}; border-radius: 9px; padding: 2px 9px;
-              font-size: 8pt; }}
-QLabel#sectionLabel {{ color: {theme.MUTED}; font-size: 8.5pt; font-weight: 600; letter-spacing: 1px; }}
+QFrame#doctorHeader {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 18px; }}
+QFrame#doctorCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 14px; }}
+QLabel#doctorTitle {{ font-size: {pop_look.TITLE_PX}px; font-weight: 900; }}
+QLabel#doctorSub, QLabel#cardFix {{ {pop_look.NOTE} }}
+QLabel#cardTitle {{ {pop_look.NAME} }}
+QLabel#chip {{ color: {theme.TEXT_BRIGHT}; background: {theme.RAISED}; border: 1px solid {theme.BUTTON_EDGE};
+              border-radius: 9px; padding: 1px 9px; font-size: 12px; font-weight: 800; }}
+QLabel#sectionLabel {{ color: {theme.TEXT_BRIGHT}; font-size: {theme.SECTION_TITLE_PX}px; font-weight: 800; }}
 QProgressBar {{ background: {theme.RAISED}; border: none; border-radius: 2px; max-height: 4px; }}
 QProgressBar::chunk {{ background: {theme.ACCENT}; border-radius: 2px; }}
 """
@@ -647,6 +648,7 @@ class DoctorDialog(CardWindow):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # cards wrap instead
         self.scroll.setStyleSheet("QScrollArea { background: transparent; }")
         self.scroll.viewport().setStyleSheet("background: transparent")
         self.scroll.setWidget(holder)
@@ -654,9 +656,9 @@ class DoctorDialog(CardWindow):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.again = QPushButton(tr("↻  Check again"))
+        self.again = pop_look.button("↻  Check again")  # (Dew's V1 check) the same size as Done
         self.again.clicked.connect(self.start)
-        done = QPushButton(tr("Done"))
+        done = pop_look.button("Done", pop_look.GO_PILL)
         done.setDefault(True)
         done.clicked.connect(self.accept)
         buttons.addWidget(self.again)
@@ -704,7 +706,7 @@ class DoctorDialog(CardWindow):
         for f in problems:
             self.rows.addWidget(_finding_card(f))
         if tips:
-            label = QLabel(tr("GOOD TO KNOW"))
+            label = QLabel(tt("Good to know"))
             label.setObjectName("sectionLabel")
             self.rows.addSpacing(4)
             self.rows.addWidget(label)
@@ -716,8 +718,17 @@ class DoctorDialog(CardWindow):
         holder = self.scroll.widget()
         holder.adjustSize()
         wanted = min(520, holder.layout().totalHeightForWidth(max(500, self.scroll.viewport().width())))
+        # Never past the free part of a small screen (92% of it, as fit_window): the findings came in after the
+        # window was fitted, and its 520 px list made it 774 tall on a 768 screen, its bottom and Close off the edge
+        # (Mac pictures at a 1024 x 768 size, 2026-12-04). The rest of the list scrolls inside.
+        room = screen_room(self)
+        if room is not None and not room.isEmpty():
+            around = max(0, self.height() - (self.scroll.height() if self.scroll.isVisible() else 0))
+            wanted = min(wanted, round(room.height() * 0.92) - around)
         self.scroll.setMinimumHeight(max(80, wanted))
         self.adjustSize()
+        keep_on_screen(self)
+        QTimer.singleShot(0, self, lambda: keep_on_screen(self))  # and once its new height has reached the screen
 
     def _clear_rows(self) -> None:
         while self.rows.count():
@@ -730,7 +741,8 @@ def _finding_card(f: Finding) -> QWidget:
     colour = COLOURS[f.level]
     card = QFrame()
     card.setObjectName("doctorCard")
-    card.setStyleSheet(f"QFrame#doctorCard {{ border-left: 4px solid {colour}; }}")
+    card.setStyleSheet(f"QFrame#doctorCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE};"
+                       f" border-left: 4px solid {colour}; border-radius: 14px; }}")
     layout = QHBoxLayout(card)
     layout.setContentsMargins(14, 10, 12, 10)
     layout.setSpacing(12)
@@ -739,7 +751,7 @@ def _finding_card(f: Finding) -> QWidget:
     icon.setFixedSize(34, 34)
     icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
     icon.setStyleSheet(f"background: {QColor(colour).darker(260).name()}; border: 1px solid {colour};"
-                       " border-radius: 17px; font-size: 13pt;")
+                       " border-radius: 17px;")
     layout.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
     words = QVBoxLayout()
     words.setSpacing(2)

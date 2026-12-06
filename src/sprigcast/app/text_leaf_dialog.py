@@ -55,7 +55,7 @@ from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import CHIP, Choice
 from sprigcast.app.settings_dialog import FORM_STYLE
 from sprigcast.sources.text import DEFAULTS
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ LABEL_WIDTH = 112
 ROW_HEIGHT = 34
 PREVIEW_HEIGHT = 132
 PAGES = ("Words", "Style", "Layout")
-TOKENS = (("Date", "{date}"), ("Time", "{time}"), ("Time 12-hour", "{time12}"))  # A to Z
+TOKENS = (("Date", "{date}"), ("Time", "{time}"), ("Time 12-Hour", "{time12}"))  # A to Z
 FILE_TYPES = "Text files (*.txt);;All files (*)"
 _PLAIN = {"gradient": False, "outline_width": 0, "shadow": False, "box": False, "bold": False, "italic": False}
 LOOKS = (  # one click sets the style; A to Z. Everything stays changeable on Style and Layout after.
@@ -79,8 +79,28 @@ LOOKS = (  # one click sets the style; A to Z. Everything stays changeable on St
 )
 
 
+# (V1 mockup 14) small raised pills for the words and the looks; the look the text has now is lit
+SMALL_CHIP = (theme.SMALL_PILL_STYLE + "QPushButton { padding: 4px 12px; font-size: 13px; font-weight: 600; }"
+              f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
+              f" border-color: {theme.SELECT_EDGE}; }}")
+
+
 def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
-    return card_section(tr(title), 10)
+    """A card whose title has the little green leaf before it (mockup 14)."""
+    from sprigcast.app.card import section_title
+    from sprigcast.app.gardens_menu import herb_icon
+
+    card, box = card_section("", 10)
+    head = QHBoxLayout()
+    head.setSpacing(8)
+    mark = QLabel()
+    mark.setPixmap(herb_icon(18, 18).pixmap(18, 18))  # the mockup's own leaf (user 2026-12-03: "use the mockup icons")
+    mark.setStyleSheet("background: transparent;")
+    head.addWidget(mark)
+    head.addWidget(section_title(tr(title)))
+    head.addStretch(1)
+    box.addLayout(head)
+    return card, box
 
 
 def _row(box: QVBoxLayout, name: str, *widgets: QWidget, stretch_last: bool = True) -> QWidget:
@@ -90,8 +110,8 @@ def _row(box: QVBoxLayout, name: str, *widgets: QWidget, stretch_last: bool = Tr
     line = QHBoxLayout(holder)
     line.setContentsMargins(0, 0, 0, 0)
     line.setSpacing(10)
-    label = QLabel(name)
-    label.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+    label = QLabel(tt(name))
+    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
     label.setFixedWidth(LABEL_WIDTH)
     label.setMinimumHeight(ROW_HEIGHT)
     line.addWidget(label)
@@ -100,6 +120,8 @@ def _row(box: QVBoxLayout, name: str, *widgets: QWidget, stretch_last: bool = Tr
         line.addWidget(widget, 1 if grow else 0)
     if not any(isinstance(w, (QLineEdit, QComboBox, QSlider, Choice)) for w in widgets) or isinstance(widgets[-1],
                                                                                                      Switch):
+        line.addStretch(1)
+    elif widgets[-1].sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Fixed:  # a pill as wide as its words
         line.addStretch(1)
     box.addWidget(holder)
     return holder
@@ -116,6 +138,12 @@ def _spin(value: Any, low: int, high: int, suffix: str = " px") -> QSpinBox:
     box.setFixedWidth(104)
     box.setMinimumHeight(BOX_HEIGHT)
     return box
+
+
+def _same(a: Any, b: Any) -> bool:
+    if isinstance(b, str) and isinstance(a, str):
+        return a.lower() == b.lower()
+    return a == b
 
 
 def _rgba(text: str) -> QColor:
@@ -250,12 +278,26 @@ class TextLeafDialog(CardDialog):
         self.switches: dict[str, Switch] = {}
         self.rows: dict[str, QWidget] = {}
 
+        # (mockup 14) the leaf's kind after its name, quiet
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.body.removeWidget(self.heading)
+        self.heading.setWordWrap(False)
+        top.addWidget(self.heading)
+        kind = QLabel(tt("Text"))
+        kind.setStyleSheet(f"color: {theme.LABEL}; font-size: 15px; font-weight: 600; background: transparent;")
+        top.addWidget(kind, 0, Qt.AlignmentFlag.AlignBottom)
+        top.addStretch(1)
+        self.body.insertLayout(0, top)
+
         self.preview = Preview()
         self.body.addWidget(self.preview)
 
         self.pages = QStackedWidget()
-        self.page_picker = Choice(tuple((i, name) for i, name in enumerate(PAGES)), 0)
-        self.page_picker.group.idClicked.connect(self.pages.setCurrentIndex)
+        self.page_picker = Choice(tuple((i, name) for i, name in enumerate(PAGES)), 0, pill=True)
+        for chip in self.page_picker.group.buttons():
+            chip.setMinimumHeight(28)
+        self.page_picker.group.idClicked.connect(self._show_page)
         self.body.addWidget(self.page_picker)
         self.body.addWidget(self.pages)
         self.pages.addWidget(self._words_page(s))
@@ -272,6 +314,8 @@ class TextLeafDialog(CardDialog):
         self._follow.timeout.connect(self._check_file)
         self._source = None
         self._fit_rows()
+        self._mark_look()
+        self._show_page(0, fit=False)
         self._draw_preview()
         self._follow.start()
         self.text.setFocus()
@@ -281,7 +325,7 @@ class TextLeafDialog(CardDialog):
 
     def _words_page(self, s: dict[str, Any]) -> QWidget:
         page, layout = self._page()
-        card, box = _section(tr("Text"))
+        card, box = _section(tt("Text"))
         self.text = QPlainTextEdit(str(s["text"]))
         self.text.setFixedHeight(84)
         self.text.setTabChangesFocus(True)
@@ -290,8 +334,8 @@ class TextLeafDialog(CardDialog):
         tokens = QHBoxLayout()
         tokens.setSpacing(6)
         for name, token in TOKENS:
-            chip = QPushButton(name)
-            chip.setStyleSheet(CHIP)
+            chip = QPushButton(tt(name))
+            chip.setStyleSheet(SMALL_CHIP)
             chip.setAutoDefault(False)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.clicked.connect(lambda _=False, t=token: self._insert(t))
@@ -301,22 +345,24 @@ class TextLeafDialog(CardDialog):
         self.text_card = card
         layout.addWidget(card)
 
-        card, box = _section(tr("Looks"))
+        card, box = _section(tt("Looks"))
         looks = QHBoxLayout()
         looks.setSpacing(6)
+        self.look_chips: list[tuple[QPushButton, dict[str, Any]]] = []
         for name, look in LOOKS:
-            chip = QPushButton(name)
-            chip.setStyleSheet(CHIP)
+            chip = QPushButton(tt(name))
+            chip.setStyleSheet(SMALL_CHIP)
+            chip.setCheckable(True)  # lit while the text has this look (_mark_look)
             chip.setAutoDefault(False)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
-            chip.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)  # share the width evenly
-            chip.setMinimumWidth(chip.sizeHint().width())
             chip.clicked.connect(lambda _=False, v=look: self.set_values(v))
-            looks.addWidget(chip, 1)
+            looks.addWidget(chip)
+            self.look_chips.append((chip, look))
+        looks.addStretch(1)
         box.addLayout(looks)
         layout.addWidget(card)
 
-        card, box = _section(tr("Live file"))
+        card, box = _section(tt("Live file"))
         self.read_file = self._switch("read_file", bool(s["read_file"]) and bool(str(s["file"]).strip()))
         _row(box, tr("Read from a file"), self.read_file)
         self.file = QLineEdit(str(s["file"] or ""))
@@ -324,14 +370,14 @@ class TextLeafDialog(CardDialog):
         self.file.setMinimumHeight(BOX_HEIGHT)
         self.file.setCursorPosition(0)
         self.file.textChanged.connect(self._changed)
-        browse = QPushButton(tr("Choose…"))
-        browse.setStyleSheet(CHIP)
+        browse = QPushButton(tt("Choose…"))
+        browse.setStyleSheet(SMALL_CHIP)
         browse.setAutoDefault(False)
         browse.setCursor(Qt.CursorShape.PointingHandCursor)
         browse.clicked.connect(self._pick_file)
         self.rows["file"] = _row(box, tr("File"), self.file, browse, stretch_last=False)
         self.file_lines = Choice((("all", "All"), ("first", "First line"), ("last", "Last line")),
-                                 str(s["file_lines"]))
+                                 str(s["file_lines"]), pill=True, stretch=False)
         self.file_lines.group.idClicked.connect(self._changed)
         self.rows["file_lines"] = _row(box, tr("Show"), self.file_lines)
         layout.addWidget(card)
@@ -342,7 +388,7 @@ class TextLeafDialog(CardDialog):
         from sprigcast.sources import fonts
 
         page, layout = self._page()
-        card, box = _section(tr("Font"))
+        card, box = _section(tt("Font"))
         self.font_box = combo(16)
         self.font_box.setEditable(True)
         self.font_box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
@@ -368,12 +414,13 @@ class TextLeafDialog(CardDialog):
         self.italic = self._toggle("Italic", bool(s["italic"]))
         _row(box, tr("Size"), self.size, self.bold, self.italic, stretch_last=False)
         self.letter_case = Choice((("as_typed", "As typed"), ("lower", "abc"), ("upper", "ABC")),
-                                  str(s["letter_case"]))
+                                  str(s["letter_case"]), pill=True, stretch=False)
         self.letter_case.group.idClicked.connect(self._changed)
+        self.letter_case.group.button(1).setText("abc")  # (a title would make it "Abc": it shows the case itself)
         _row(box, tr("Letters"), self.letter_case)
         layout.addWidget(card)
 
-        card, box = _section(tr("Fill"))
+        card, box = _section(tt("Fill"))
         self.color = Swatch(str(s["color"]), self._color_picked)
         self.opacity = self._slider(round(_rgba(str(s["color"])).alpha() * 100 / 255), 0, 100)
         self.opacity_note = self._note()
@@ -383,12 +430,13 @@ class TextLeafDialog(CardDialog):
         self.gradient = self._switch("gradient", bool(s["gradient"]))
         _row(box, tr("Gradient"), self.gradient)
         self.gradient_color = Swatch(str(s["gradient_color"]), self._changed)
-        self.gradient_direction = Choice((("down", "Down"), ("across", "Across")), str(s["gradient_direction"]))
+        self.gradient_direction = Choice((("down", "Down"), ("across", "Across")), str(s["gradient_direction"]), pill=True,
+                                         stretch=False)
         self.gradient_direction.group.idClicked.connect(self._changed)
         self.rows["gradient"] = _row(box, tr("Fades to"), self.gradient_color, self.gradient_direction)
         layout.addWidget(card)
 
-        card, box = _section(tr("Outline"))
+        card, box = _section(tt("Outline"))
         self.outline_width = self._slider(int(s["outline_width"] or 0), 0, 24)
         self.outline_note = self._note()
         self.outline_width.valueChanged.connect(self._changed)
@@ -401,8 +449,9 @@ class TextLeafDialog(CardDialog):
 
     def _layout_page(self, s: dict[str, Any]) -> QWidget:
         page, layout = self._page()
-        card, box = _section(tr("Lines"))
-        self.align = Choice((("left", "Left"), ("center", "Center"), ("right", "Right")), str(s["align"]))
+        card, box = _section(tt("Lines"))
+        self.align = Choice((("left", "Left"), ("center", "Center"), ("right", "Right")), str(s["align"]),
+                            pill=True, stretch=False)
         self.align.group.idClicked.connect(self._changed)
         _row(box, tr("Alignment"), self.align)
         self.wrap = self._switch("wrap", int(s["wrap_width"] or 0) > 0)
@@ -414,7 +463,7 @@ class TextLeafDialog(CardDialog):
         _row(box, tr("Line spacing"), self.line_spacing, stretch_last=False)
         layout.addWidget(card)
 
-        card, box = _section(tr("Shadow"))
+        card, box = _section(tt("Shadow"))
         self.shadow = self._switch("shadow", bool(s["shadow"]))
         self.shadow_color = Swatch(str(s["shadow_color"]), self._changed)
         _row(box, tr("Shadow"), self.shadow, self.shadow_color, stretch_last=False)
@@ -428,7 +477,7 @@ class TextLeafDialog(CardDialog):
                                    stretch_last=False)
         layout.addWidget(card)
 
-        card, box = _section(tr("Backing card"))
+        card, box = _section(tt("Backing card"))
         self.box = self._switch("box", bool(s["box"]))
         self.box_color = Swatch(str(s["box_color"]), self._changed)
         _row(box, tr("Card"), self.box, self.box_color, stretch_last=False)
@@ -463,7 +512,7 @@ class TextLeafDialog(CardDialog):
         return switch
 
     def _toggle(self, text: str, on: bool) -> QPushButton:
-        chip = QPushButton(tr(text))
+        chip = QPushButton(tt(text))
         chip.setCheckable(True)
         chip.setChecked(on)
         chip.setStyleSheet(CHIP)
@@ -485,7 +534,7 @@ class TextLeafDialog(CardDialog):
         label = QLabel()
         label.setFixedWidth(52)
         label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         return label
 
     def _insert(self, token: str) -> None:
@@ -526,7 +575,26 @@ class TextLeafDialog(CardDialog):
 
     def _changed(self, *_args) -> None:
         self._fit_rows()
+        self._mark_look()
         self._redraw.start()
+
+    def _show_page(self, index: int, fit: bool = True) -> None:
+        """The window is as tall as the page it shows (mockup 14: no empty room under Words)."""
+        for i in range(self.pages.count()):
+            self.pages.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+                                               if i == index else QSizePolicy.Policy.Ignored)
+        self.pages.setCurrentIndex(index)
+        self.pages.updateGeometry()
+        if fit and self.isVisible():
+            QTimer.singleShot(0, self, self.adjustSize)
+
+    def _mark_look(self) -> None:
+        """Light the look the text has now (none once you change it by hand)."""
+        if not hasattr(self, "look_chips") or not hasattr(self, "box_corners"):
+            return  # (still being built)
+        now = self.values()
+        for chip, look in self.look_chips:
+            chip.setChecked(all(_same(now.get(k), v) for k, v in look.items()))
 
     # Preview --------------------------------------------------------------------------
 

@@ -22,6 +22,10 @@
     # Right-click on a chat line in the Chat panel: add(label, callback) (message is a chat.ChatMessage).
     register_chat_menu(lambda message, add: add("Pin on stream", lambda: ...))
 
+    # Subs, follows, cheers and other events from your chats (chat.ChatMessage with a kind), on the UI thread.
+    # wants(collection) says whether your chats must be read for it (e.g. a Goal tracker is in the garden).
+    register_event_watcher(lambda api, message: ..., wants=lambda collection: True)
+
     # An entry of your own in the Tools menu.
     register_tool("My window…", lambda api: ...)
 
@@ -422,6 +426,40 @@ def filter_off(api, source, kind: str) -> bool:
 
 
 # Live and recording: when they started ------------------------------------------------------------
+
+_EVENT_WATCHERS: list[tuple[Callable[[Any, Any], None], Callable[[Any], bool]]] = []
+
+
+def register_event_watcher(fn: Callable[[Any, Any], None], wants: Callable[[Any], bool] | None = None) -> None:
+    """fn(api, message) for each event from your chats (a sub, follow, cheer...: a chat.ChatMessage with a kind),
+    on the UI thread. wants(collection): True while your chats must be read for it."""
+    _EVENT_WATCHERS[:] = [w for w in _EVENT_WATCHERS if not _same(w[0], fn)]
+    _EVENT_WATCHERS.append((fn, wants or (lambda collection: False)))
+
+
+def chat_wanted(collection) -> bool:
+    """Whether a plugin needs your chats read (its wants said so)."""
+    for _fn, wants in list(_EVENT_WATCHERS):
+        try:
+            if _alive(wants) and wants(collection):
+                return True
+        except Exception:  # noqa: BLE001 (a plugin's mistake never stops chat)
+            log.debug("plugin event watcher failed", exc_info=True)
+    return False
+
+
+def event_heard(api, message) -> None:
+    """The main window: an event came from a chat (chat lines without a kind are left out)."""
+    if not getattr(message, "kind", ""):
+        return
+    for fn, _wants in list(_EVENT_WATCHERS):
+        if not _alive(fn):
+            continue
+        try:
+            fn(api, message)
+        except Exception:  # noqa: BLE001
+            log.debug("plugin event watcher failed", exc_info=True)
+
 
 _OUTPUT_SINCE: dict[str, float] = {}  # "stream" / "record" -> time.monotonic() when it started
 _OUTPUT_SESSION: dict[str, Any] = {}  # "stream" / "record" -> the session running now (its paths, elapsed...)

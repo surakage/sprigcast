@@ -335,6 +335,9 @@ class _Job:
 class SnapSource(Source):
     label = "Snap"
     defaults = {"seconds": 6.0, "flash": True, "freeze_screen": True, "save_polaroid_copy": False}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Snap", ("seconds", "flash", "freeze_screen", "save_polaroid_copy")),)
+    units = {"seconds": "s"}
     sleeps = False  # a screenshot can come while it's hidden; it costs nothing until then
     in_screenshots = False  # only for show: a screenshot taken while a polaroid is up doesn't have it in
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top

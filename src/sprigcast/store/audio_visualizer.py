@@ -417,6 +417,8 @@ class AudioVisualizerSource(Source):
     defaults = {"sound": listen.MIX, "style": "bars", "color": "#4fd88f", "peak_color": "#bff3d6",
                 "bars": 48, "smoothing": 0.6, "mirror": False, "sensitivity": 1.0}
     choices = {"sound": _sounds, "style": STYLES}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Sound", ("sound", "sensitivity", "smoothing")), ("Bars", ("style", "bars", "mirror")))
     sleeps = True  # off air it stops listening and draws nothing
     own_sprig = (W, H)
     own_sprig_corner = "bottom_center"

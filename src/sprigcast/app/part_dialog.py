@@ -8,11 +8,11 @@ from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QHBoxLayout, QLabel
 
 from sprigcast.app.modal import modal
 from sprigcast.app import theme
-from sprigcast.app.card import CardDialog, field_label
+from sprigcast.app.card import CardDialog
 from sprigcast.app.labels import literal
-from sprigcast.app.terms import PART
+from sprigcast.app.terms import SHOW
 from sprigcast.core.scene import Scene, SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 EXAMPLES = "Webcam frame, Alerts, Brand bar"
 
@@ -26,9 +26,10 @@ class ShapeTile(QAbstractButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.name, self.w, self.h = name, width, height
         self.setFixedHeight(64)
+        self.setMinimumWidth(120)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(180, 64)
+        return QSize(150, 64)  # two side by side fit the 460 card's Shape section
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
@@ -45,18 +46,19 @@ class ShapeTile(QAbstractButton):
             box_w, box_h = 44.0, 44.0 * self.h / self.w
         glyph = QRectF(r.x() + 14 + (44 - box_w) / 2, r.center().y() - box_h / 2, box_w, box_h)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.ACCENT if on else theme.LEAF_OFF))
+        # picked: the glyph and words in the pick's own ink, so they stand off its fill in Light too
+        p.setBrush(QColor(theme.SELECT_TEXT if on else theme.LEAF_OFF))
         p.drawRoundedRect(glyph, 4, 4)
         x = r.x() + 14 + 44 + 12
         font = QFont(self.font())
         font.setWeight(QFont.Weight.DemiBold)
         p.setFont(font)
-        p.setPen(QColor(theme.SELECT_TEXT if on else theme.TEXT))
+        p.setPen(QColor(theme.SELECT_TEXT if on else theme.TEXT_BRIGHT))
         p.drawText(QRectF(x, r.y() + 12, r.right() - x, 20), Qt.AlignmentFlag.AlignLeft, self.name)
         small = QFont(self.font())
         small.setPixelSize(11)
         p.setFont(small)
-        p.setPen(QColor(theme.MUTED))
+        p.setPen(QColor(theme.SELECT_TEXT if on else theme.MUTED))
         p.drawText(QRectF(x, r.y() + 33, r.right() - x, 18), Qt.AlignmentFlag.AlignLeft, f"{self.w}×{self.h}")
         p.end()
 
@@ -72,10 +74,11 @@ class ShapeTile(QAbstractButton):
 class NewPartDialog(CardDialog):
     def __init__(self, collection: SceneCollection, show: Scene | None, parent: QWidget | None = None):
         super().__init__(tr("New sprig"), parent, width=460)
+        self.add_close()  # (V1 mockup 45) the red × at the top right; Name and Shape in titled cards
         self.name = self.line_edit(EXAMPLES)
-        self.body.addWidget(field_label(tr("Name")))
-        self.body.addWidget(self.name)
-        self.body.addWidget(field_label(tr("Shape")))
+        naming = self.section("Name")
+        naming.addWidget(self.name)
+        shaping = self.section("Shape")
         shapes = QHBoxLayout()
         shapes.setSpacing(10)
         self.shape_group = QButtonGroup(self)
@@ -87,23 +90,31 @@ class NewPartDialog(CardDialog):
             tile.setChecked(canvas.id == default)
             self.shape_group.addButton(tile)
             shapes.addWidget(tile, 1)
-        self.body.addLayout(shapes)
+        shaping.addLayout(shapes)
         from sprigcast.app.live_stage import Switch
 
         self.add_to_show = Switch()
         self.add_to_show.setChecked(show is not None)
-        self.add_label = QLabel((tr("Add to “{value}”", value=literal(show.name)) if show is not None else ""))
-        self.add_label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        # (user 2026-12-02) "Add to this bloom": the bloom's own name in it read like a game's; the switch at the right
+        self.add_label = QLabel(tt("Add to this {SHOW}", SHOW=SHOW) if show is not None else "")
+        self.add_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        if show is not None:
+            self.add_to_show.setAccessibleName(tr("Add to “{value}”", value=literal(show.name)))
+            self.add_label.setToolTip(literal(show.name))
         self.add_row = QWidget()
         row = QHBoxLayout(self.add_row)
         row.setContentsMargins(2, 2, 0, 0)
         row.setSpacing(10)
-        row.addWidget(self.add_to_show)
         row.addWidget(self.add_label)
         row.addStretch(1)
+        row.addWidget(self.add_to_show)
         self.add_row.setVisible(show is not None)
         self.body.addWidget(self.add_row)
-        self.ok = self.add_buttons(tr("Create {PART}", PART=PART))
+        # (user 2026-12-03) just "Create", in Save's green (faded until it has a name)
+        self.ok = self.add_buttons(tt("Create"))
+        from sprigcast.app.card import SAVE_PILL
+
+        self.ok.setStyleSheet(SAVE_PILL)
         self.name.textChanged.connect(lambda text: self.ok.setEnabled(bool(text.strip())))
         self.ok.setEnabled(False)
         self.name.setFocus()

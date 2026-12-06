@@ -166,6 +166,30 @@ def list_audio_devices(loopback: bool, rescan: bool = True, max_age: float | Non
         return sorted(found, key=lambda d: not d.mixer_app) if loopback else found
 
 
+RESCAN_EVERY_S = 10.0  # background rescans no closer than this
+_rescan = {"at": -1e9, "busy": False}
+
+
+def rescan_in_background() -> bool:
+    """Windows: restart PortAudio's device list on a worker thread, so the next picker that lists with rescan=False
+    has devices plugged in since. A rescan on the UI thread held the sound device picker 0.6-0.8 s (Dew,
+    2026-12-03). Never closer than RESCAN_EVERY_S, one at a time. Returns whether one started."""
+    if sys.platform != "win32" or _rescan["busy"] or time.monotonic() - _rescan["at"] < RESCAN_EVERY_S:
+        return False
+    _rescan["busy"], _rescan["at"] = True, time.monotonic()
+
+    def run() -> None:
+        try:
+            list_audio_devices(loopback=False, rescan=True)
+        except Exception as exc:  # noqa: BLE001 (a listing that fails leaves the last one)
+            log.info("background sound device rescan failed: %s", exc)
+        finally:
+            _rescan["busy"] = False
+
+    threading.Thread(target=run, name="sound-device-rescan", daemon=True).start()
+    return True
+
+
 def list_playback_devices(rescan: bool = False) -> list[str]:
     """Speakers, headphones and virtual cables SprigCast can play to, by name: WASAPI outputs on Windows, Core Audio
     outputs on a Mac (through PortAudio, sounddevice), PulseAudio or PipeWire outputs on Linux."""

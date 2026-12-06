@@ -37,8 +37,8 @@ from PySide6.QtWidgets import (
 
 from sprigcast import __version__, short_version, test_build, update
 from sprigcast.app.modal import modal
-from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.app import pop_look, theme
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 PROGRESS_EVERY_S = 0.25  # download progress shown at most this often
@@ -57,6 +57,8 @@ def auto_check_enabled() -> bool:
 
 def channel() -> str:
     """The saved update channel when it's one we know, else the build's own default."""
+    if update.private_copy():  # a private build is never offered a numbered test build: it may be older
+        return update.STABLE
     saved = QSettings().value(CHANNEL, "", type=str)
     return saved if saved in update.CHANNELS else update.default_channel()
 
@@ -88,7 +90,7 @@ def _mb(n: int) -> str:
 NOTES_CSS = (  # the changelog's headings in the app's mint, lists with room to breathe
     f"h1, h2 {{ color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 700; margin: 10px 0 6px 0; }}"
     f"h3, h4 {{ color: {theme.ACCENT}; font-size: 15px; font-weight: 700; margin: 12px 0 4px 0; }}"
-    f"p, li {{ color: {theme.TEXT}; margin: 2px 0; }}"
+    f"p, li {{ color: {theme.TEXT_BRIGHT}; font-size: 14px; margin: 2px 0; }}"
     f"a {{ color: {theme.ACCENT}; }}"
 )
 
@@ -135,11 +137,11 @@ class UpdatePrompt(QWidget):
         title = QLabel(tr("SprigCast {label} is ready", label=release.label))
         title.setObjectName("updateTitle")
         title.setWordWrap(True)
-        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 20px; font-weight: 700;")
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 20px; font-weight: 800;")
         words.addWidget(title)
         size = f" · {_mb(release.installer_size)} download" if release.installer_size else ""
         sub = QLabel(tr("You have {value}{size}", value=this_build(), size=size))
-        sub.setStyleSheet(theme.MUTED_STYLE)
+        sub.setStyleSheet(pop_look.NOTE)
         words.addWidget(sub)
         words.addStretch(1)
         top.addLayout(words, 1)
@@ -152,7 +154,7 @@ class UpdatePrompt(QWidget):
         self.notes.document().setDocumentMargin(14)
         self.notes.document().setIndentWidth(18)  # lists sit close to their heading
         self.notes.setHtml(notes_html(release.notes or "See the release page for what's new."))
-        self.notes.setStyleSheet(f"QTextBrowser {{ background: {theme.SECTION}; color: {theme.TEXT};"
+        self.notes.setStyleSheet(f"QTextBrowser {{ background: {theme.SECTION}; color: {theme.TEXT_BRIGHT};"
                                  f" border: 1px solid {theme.SECTION_EDGE}; border-radius: 16px; padding: 4px; }}")
         self.notes.setFixedHeight(self.NOTES_HEIGHT)
         layout.addWidget(self.notes)
@@ -165,7 +167,9 @@ class UpdatePrompt(QWidget):
         self.status = QLabel()
         self.status.setObjectName("updateStatus")
         self.status.setWordWrap(True)
-        self.status.setStyleSheet(theme.MUTED_STYLE)
+        # the label colour, never the faded grey; its size by font (a style sheet size isn't counted while hidden,
+        # and a long message then ran into the notes)
+        self.status.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600;")
         progress.addWidget(self.status)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
@@ -183,16 +187,16 @@ class UpdatePrompt(QWidget):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.skip_button = QPushButton(tr("Skip this version"))
-        self.skip_button.setStyleSheet(theme.LINK_STYLE)
+        self.skip_button = QPushButton(tt("Skip this version"))
+        self.skip_button.setStyleSheet(pop_look.PLAIN_PILL)
         buttons.addWidget(self.skip_button)
         buttons.addStretch(1)
-        self.later_button = QPushButton(tr("Later"))
-        self.later_button.setStyleSheet(theme.PILL_STYLE)
+        self.later_button = QPushButton(tt("Later"))
+        self.later_button.setStyleSheet(pop_look.CLOSE_PILL)  # (user 2026-12-03) the way out is slate
         buttons.addWidget(self.later_button)
         self.go_button = QPushButton()
         self.go_button.setObjectName("updateGo")
-        self.go_button.setStyleSheet(theme.PRIMARY_STYLE)
+        self.go_button.setStyleSheet(pop_look.GO_PILL)
         self.go_button.setDefault(True)
         buttons.addWidget(self.go_button)
         for button in (self.skip_button, self.later_button, self.go_button):
@@ -318,6 +322,15 @@ class Updater(QObject):
             if manual and self._dialog is not None:
                 self._dialog.raise_()
             return
+        if update.private_copy():
+            # A private build (the Version 1 look, from its own branch) is never offered an update: a numbered test
+            # build or a release would swap it for the old look. The user pressed Update on build 38 from the V1
+            # build and was put back on the old look (2026-12-03, Dew's V1 check row 1). It's replaced by hand.
+            log.info("update check: not made (a private build: it's never offered updates)")
+            if manual:
+                self._message("Private build", f"SprigCast {this_build()} is a private build, so it isn't offered "
+                              "updates. Install the next build by hand.")
+            return
         settings = QSettings()
         if not manual:
             if self._opened:
@@ -400,7 +413,7 @@ class Updater(QObject):
         from sprigcast.app.empty import ArtPicture
 
         dialog = self._popup("Updates")
-        page, inside = section(tr(title))  # its own card, the brand look (user 2026-11-27: on brand, less gap)
+        page, inside = section(tt(title))  # its own card, the brand look (user 2026-11-27: on brand, less gap)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(14)
@@ -409,7 +422,7 @@ class Updater(QObject):
         line = QLabel(tr(text))
         line.setObjectName("updateMessage")
         line.setWordWrap(True)
-        line.setStyleSheet(theme.MUTED_STYLE)
+        line.setStyleSheet(pop_look.BODY)
         row.addWidget(line, 1, Qt.AlignmentFlag.AlignVCenter)
         inside.addLayout(row)
         page.setMinimumWidth(400)

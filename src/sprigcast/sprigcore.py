@@ -1639,7 +1639,7 @@ MIXER_MASTER = 0  # SC_MIXER_MASTER
 class MixerSourceSettings(ctypes.Structure):
     _fields_ = [("gain", ctypes.c_float), ("mono", ctypes.c_int), ("balance", ctypes.c_float),
                 ("delay_ms", ctypes.c_int), ("tracks", ctypes.c_uint32), ("monitor", ctypes.c_int),
-                ("voice", ctypes.c_int), ("bloom_out", ctypes.c_int)]
+                ("voice", ctypes.c_int), ("bloom_out", ctypes.c_int), ("monitor_db", ctypes.c_float)]
 
 
 class MixerDucking(ctypes.Structure):
@@ -2723,13 +2723,13 @@ class SoundMixer:
 
     @staticmethod
     def _settings(gain=1.0, mono=False, balance=0.0, delay_ms=0, tracks=(), monitor=False, voice=False,
-                  bloom_out=False) -> MixerSourceSettings:
+                  bloom_out=False, monitor_db=0.0) -> MixerSourceSettings:
         mask = 0
         for name in tracks:
             if name in MIXER_TRACKS:
                 mask |= 1 << MIXER_TRACKS.index(name)
         return MixerSourceSettings(float(gain), int(bool(mono)), float(balance), int(delay_ms), mask,
-                                   int(bool(monitor)), int(bool(voice)), int(bool(bloom_out)))
+                                   int(bool(monitor)), int(bool(voice)), int(bool(bloom_out)), float(monitor_db))
 
     def add_source(self, **settings) -> int:
         out = ctypes.c_int()

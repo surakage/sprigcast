@@ -147,6 +147,9 @@ class _Job:
 class DeathCountSource(Source):
     label = "Death count"
     defaults = {"count": 0, "label": "Deaths", "seconds": 3.0}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Counter", ("count", "label", "seconds")),)
+    units = {"seconds": "s"}
     sleeps = False  # a death can come while it's hidden; it costs nothing until then
     holds_still = False  # Snap's freeze leaves it moving: a death while a polaroid is up rises then, not after
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top

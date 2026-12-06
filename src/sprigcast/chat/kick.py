@@ -91,6 +91,10 @@ def message_from_event(event: str, data: dict) -> ChatMessage | None:
     elif event == "channel.subscription.renewal":
         months = data.get("duration")
         text = f"{_name(data.get('subscriber'))} subscribed" + (f" for {months} months" if months else " again")
+    elif event == "channel.followed":
+        follower = data.get("follower") or {}
+        return ChatMessage(platform="kick", user="", text=f"{_name(follower)} followed", notice=True, kind="Follow", count=1,
+                           user_id=str(follower.get("user_id", "")) if isinstance(follower, dict) else "")
     elif event == "kicks.gifted":
         gift = data.get("gift") if isinstance(data.get("gift"), dict) else {}
         text = f"{_name(data.get('sender'))} sent {int(gift.get('amount') or 0):,} Kicks"
@@ -102,7 +106,11 @@ def message_from_event(event: str, data: dict) -> ChatMessage | None:
         text = f"{who} gifted {len(gifted)} sub{'s' if len(gifted) != 1 else ''}"
     else:
         return None
-    return ChatMessage(platform="kick", user="", text=text, notice=True)
+    if event == "kicks.gifted":
+        return ChatMessage(platform="kick", user="", text=text, notice=True, kind="Kicks", count=0)
+    gifts = event == "channel.subscription.gifts"
+    return ChatMessage(platform="kick", user="", text=text, notice=True, kind="Gift Subs" if gifts else "Sub",
+                       count=len(data.get("giftees") or []) if gifts else 1)
 
 
 def event_from_kick(event: str, data: dict, event_id: str = ""):

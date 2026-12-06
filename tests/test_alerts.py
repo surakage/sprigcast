@@ -153,6 +153,27 @@ def test_waiting_says_to_connect_twitch_again_when_follows_cant_come(al):
         src.stop()
 
 
+def test_each_place_has_its_own_alerts():
+    """(user 2026-12-06) Twitch, YouTube and Kick tabs, each with the alerts that place has."""
+    from sprigcast.events import StreamEvent
+    from sprigcast.store import alerts
+
+    s = dict(alerts.AlertsSource.defaults)
+    member = StreamEvent(kind="sub", platform="youtube", user="Pal")
+    assert alerts.wanted(member, s) and alerts.words(member, s)[0] == "Pal became a member!"
+    s["youtube_sub_on"] = False
+    assert not alerts.wanted(member, s)
+    assert alerts.wanted(StreamEvent(kind="sub", platform="twitch", user="Pal"), s)  # Twitch's own switch
+    assert not alerts.wanted(StreamEvent(kind="raid", platform="kick", user="Pal", amount=5), s)  # no Kick hosts
+    host = StreamEvent(kind="cheer", platform="kick", user="Pal", amount=100)
+    assert alerts.words(host, s)[0] == "Pal sent 100!"  # Kicks (the money line comes with #1286)
+    assert alerts.wanted(host, {**s, "min_bits": 500})  # Fewest Bits is Twitch's alone
+    assert [t for t, _ in alerts.AlertsSource.tabs] == ["Twitch", "YouTube", "Kick", "All Alerts"]
+    s["kick_cheer_own_look"], s["kick_cheer_card_color"] = True, "#123456"
+    assert alerts.event_settings(s, host)["card_color"] == "#123456"  # its Own Look
+    assert alerts.event_settings(s, member)["card_color"] == s["card_color"]  # All Alerts' look
+
+
 def _gif(path, colours=((255, 0, 0), (0, 0, 255))):
     from PIL import Image
 
@@ -190,7 +211,7 @@ def test_an_alert_with_a_gif_shows_the_words_on_it_and_moves(al, tmp_path, monke
     monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
     made = al.read_picture(str(path), 400)
     monkeypatch.setattr(al.PICTURES, "get", lambda p, tall: made if p == str(path) and tall == 400 else None)
-    source = create_source("alerts", "a", {"follow_media": str(path), "media_size": 400, "text_at": "top"})
+    source = create_source("alerts", "a", {"follow_media": str(path), "follow_media_size": 400, "follow_text_at": "top"})
     source.offer(ev("follow"))
     first = source.video_frame()
     assert first is not None and first.shape[0] == 400 and source.size[1] == 400
@@ -220,7 +241,7 @@ def test_the_preview_shows_the_picture_with_the_words(al, tmp_path):
     path = tmp_path / "party.gif"
     _gif(path)
     plain = al.AlertsSource.sample({})
-    shown = al.AlertsSource.sample({"resub_media": str(path), "media_size": 300})
+    shown = al.AlertsSource.sample({"resub_media": str(path), "resub_media_size": 300})
     assert plain.height() == al.H and shown.height() == 300
     broken = al.AlertsSource.sample({"resub_media": str(tmp_path / "gone.gif")})
     assert broken.height() == al.H

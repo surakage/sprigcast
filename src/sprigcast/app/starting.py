@@ -21,7 +21,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
 from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 WIDTH, HEIGHT = 340, 132
 DOTS_MS = 400  # the dots after "Starting" move, so it never looks stuck
@@ -35,7 +35,7 @@ class StartingCard(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         if not ok:
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setWindowTitle(tr("SprigCast"))
+        self.setWindowTitle(tt("SprigCast"))
         title, line = tr(title), tr(line)
         self.title, self.line, self.dots = title, line, dots
         words = max(QFontMetrics(self._font(22, True)).horizontalAdvance(title),
@@ -45,7 +45,7 @@ class StartingCard(QWidget):
         self._dots = 1
         self.ok_button = None
         if ok:
-            self.ok_button = QPushButton(tr("OK"), self)
+            self.ok_button = QPushButton(tt("OK"), self)
             self.ok_button.setStyleSheet(theme.button_style(14, "8px 26px"))
             self.ok_button.adjustSize()
             self.ok_button.move(self.width() - self.ok_button.width() - 24, self.height() - self.ok_button.height() - 22)

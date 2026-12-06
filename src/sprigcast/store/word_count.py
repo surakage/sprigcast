@@ -165,6 +165,8 @@ class WordCountSource(Source):
     defaults = {"word": "GG", "once_per_message": True, "label": "said in chat this stream",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Counter", ("word", "label", "once_per_message")),)
     sleeps = True
     keeps_picture = True
     sharp = True

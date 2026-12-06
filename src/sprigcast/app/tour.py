@@ -28,8 +28,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.app import pop_look, theme
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -84,13 +84,25 @@ def _named(name: str):
 
 
 def _menu(title: str):
-    """A menu's title in the menu bar (Gardens, Paths, Tools, Help)."""
+    """A menu's title in the menu bar (Gardens, Paths, Tools, Help); off a Mac the menus sit behind the header's
+    menu button (Version 1), so that's what lights up."""
     def find(tour: Tour):
         bar = tour.window.menuBar()
+        button = getattr(tour.window, "menu_button", None)
+        if not bar.isVisible() and button is not None:
+            return _shown(button)
         for action in bar.actions():
             if action.text().replace("&", "") == title:
                 return bar, bar.actionGeometry(action)
         return None
+
+    return find
+
+
+def _chip_or_menu(title: str):
+    """The header's garden and path chip (Version 1); the menu bar's menu where there is no chip."""
+    def find(tour: Tour):
+        return _shown(tour.window.findChild(QWidget, "shelfChip")) or _menu(title)(tour)
 
     return find
 
@@ -164,19 +176,19 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Chat"), tr("Chat from your places, in one list."), _attr("chat_panel"), mode="live"),
         Stop(tr("Build"), tr("Blooms and sprigs"), tr("Blooms are your scenes. Leaves are what's in them: your camera, screen, "
              "pictures and sound. Sprigs are groups of leaves you use in many blooms, like a camera with its frame."), _attr("library"), mode="build"),
-        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press + beside Blooms and pick New bloom. Next lights up once "
-             "it's made."),
-             _attr("library"), mode="build", done=_grew(_bloom_count, "blooms")),
+        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms. Next lights up once it's made."),
+             _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms")),
         Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom right here."),
              _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Snapping"), tr("As you drag, things snap to the canvas edges and to each other. Hold Ctrl to place "
              "freely, or right-click the canvas and pick Snapping to change it."), _attr("center"), mode="build"),
-        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press + Add, then pick Video Capture Device. Next lights up once "
-             "your camera is in."), _attr("add_button"), mode="build", done=_grew(_leaf_count, "camera")),
-        Stop(tr("Build"), tr("Add your screen"), tr("Try it: press + Add again and pick Display Capture for your screen, or Game "
-             "Capture for a game."), _attr("add_button"), mode="build", done=_grew(_leaf_count, "screen")),
-        Stop(tr("Build"), tr("Your phone"), tr("+ Add has Phone Camera, your phone's camera over Wi-Fi with a code to scan, "
-             "and Phone Screen, your phone's screen over USB for mobile games."), _attr("add_button"),
+        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then pick Camera. "
+             "Next lights up once your camera is in."), _attr("add_button"), mode="build",
+             done=_grew(_leaf_count, "camera")),
+        Stop(tr("Build"), tr("Add your screen"), tr("Try it: press the green + again and pick Display Capture for your screen, "
+             "or Game Capture for a game."), _attr("add_button"), mode="build", done=_grew(_leaf_count, "screen")),
+        Stop(tr("Build"), tr("Your phone"), tr("The green + also has Phone Camera, your phone's camera over Wi-Fi with a code "
+             "to scan, and Phone Screen, your phone's screen over USB for mobile games."), _attr("add_button"),
              mode="build"),
         Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level, mute and settings."),
              _attr("sound_strips"), mode="build"),
@@ -193,10 +205,13 @@ def _stops() -> list[Stop]:
              _settings_tab("Audio"), settings="Audio"),
         Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong PC."),
              _settings_tab("Video"), settings="Video"),
-        Stop(tr("Menus"), tr("Gardens"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or game."),
-             _menu(tr("Gardens"))),
-        Stop(tr("Menus"), tr("Paths"), tr("A path is a set of places to stream to, like Weekdays or Events."), _menu(tr("Paths"))),
-        Stop(tr("Menus"), tr("Tools"), tr("Get started, the Stream doctor, Hotkeys, the Plugin store and Check for updates."), _menu(tr("Tools"))),
+        # (V1) the garden and path sit in the header's sprig chip; click it to switch
+        Stop(tr("Menus"), tr("Gardens"), tr("A garden is a whole setup: blooms, sounds and places. Yours is named up here; "
+             "click it to switch. Keep one per show or game."), _chip_or_menu(tr("Gardens"))),
+        Stop(tr("Menus"), tr("Paths"), tr("A path is a set of places to stream to, like Weekdays or Events. It's beside your "
+             "garden's name."), _chip_or_menu(tr("Paths"))),
+        Stop(tr("Menus"), tr("Tools"), tr("Get started, the Stream doctor, Hotkeys, the Plugin store, Seeds and Check for "
+             "updates."), _menu(tr("Tools"))),
         Stop(tr("Menus"), tr("Help"), tr("Shortcuts, help on Discord, reporting a problem, and this tour again."), _menu(tr("Help"))),
         Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help → Take the tour "
              "with Pip shows it again."), pip="pip-live"),
@@ -290,13 +305,15 @@ class _Card(QFrame):
         words = QVBoxLayout()
         words.setSpacing(4)
         self.where = QLabel()
-        self.where.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 600; background: transparent;")
+        # (V1 pass, user 2026-12-03) nothing faded: the area in the label colour, the title heavy, words bright
+        self.where.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; font-weight: 800; background: transparent;")
         self.title = QLabel()
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 19px; font-weight: 600;"
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 20px; font-weight: 900;"
                                  " background: transparent;")
+        self.title.setWordWrap(True)
         self.text = QLabel()
         self.text.setWordWrap(True)
-        self.text.setStyleSheet(f"color: {theme.TEXT}; font-size: 14px; background: transparent;")
+        self.text.setStyleSheet(pop_look.BODY)
         for label in (self.where, self.title, self.text):
             words.addWidget(label)
         top.addLayout(words, 1)
@@ -305,16 +322,14 @@ class _Card(QFrame):
         root.addWidget(self.progress)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.end = QPushButton(tr("End tour"))
-        self.end.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.MUTED};"
-                               f" font-weight: 600; padding: 6px 2px; }} QPushButton:hover {{ color: {theme.TEXT}; }}")
-        self.back = QPushButton(tr("Back"))
-        self.skip = QPushButton(tr("Skip"))
+        self.end = QPushButton(tt("End tour"))
+        self.end.setStyleSheet(pop_look.CLOSE_PILL)  # the way out: slate, as every Cancel
+        self.back = QPushButton(tt("Back"))
+        self.skip = QPushButton(tt("Skip"))
         for quiet in (self.back, self.skip):
-            quiet.setStyleSheet(theme.button_style(17, "8px 18px"))
-        self.next = QPushButton(tr("Next"))
-        self.next.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 8px 22px; }"
-                                f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED};"
+            quiet.setStyleSheet(pop_look.PLAIN_PILL)
+        self.next = QPushButton(tt("Next"))
+        self.next.setStyleSheet(pop_look.GO_PILL + f"QPushButton:disabled {{ background: transparent; color: {theme.LABEL};"
                                 f" border: 1px solid {theme.EDGE_STRONG}; }}")
         for button in (self.end, self.back, self.skip, self.next):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -335,7 +350,7 @@ class _Card(QFrame):
         last = number == total
         self.where.setText(("" if last else tr("{value}  ·  {number} OF {value2}", value=stop.area.upper(), number=number, value2=total - 1)))
         self.where.setVisible(not last)
-        self.title.setText(tr(stop.title))
+        self.title.setText(tt(stop.title))
         self.text.setText(tr(stop.text))
         self.progress.part = number / total
         self.progress.update()
@@ -595,11 +610,11 @@ def ask(window) -> bool:
     words = QLabel(tr("Want a quick tour? I'll show you around and help you make your first bloom."))
     words.setWordWrap(True)
     words.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    words.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; background: transparent;")
+    words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 600; background: transparent;")
     dialog.body.addWidget(words)
     how_long = QLabel(tr("About {value} minutes  ·  {value2} stops", value=minutes(every), value2=len(every) - 1))
     how_long.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    how_long.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
+    how_long.setStyleSheet(pop_look.NOTE)
     dialog.body.addWidget(how_long)
     take = dialog.add_buttons(tr("Take the tour"), cancel="Skip for now")
     take.setFocus()

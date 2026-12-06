@@ -652,7 +652,7 @@ DEVICE = "device:"
 
 
 def _listen_choices(collection=None) -> list[tuple[str, str]]:
-    out = [("auto", "Auto (your mic)")]
+    out = [("auto", "Your mic (Auto)")]  # (V1 mockup 51)
     if collection is not None:
         sounds = [s for s in collection.sources if s.kind in ("audio_input", "audio_output", "app_audio")]
         for s in sorted(sounds, key=lambda s: s.name.lower()):
@@ -724,6 +724,19 @@ class PngtuberSource(Source):
                 "sway": False, "shake": True, "blink": True, "expression_pictures": {}, "outfits": [], "outfit": ""}
     choices = {"listen_to": _listen_choices}
     placeholders = {"folder": "Sloth (built in)"}  # an empty Folder is the sample sloth
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Pictures", ("folder", "idle_picture", "talk_picture", "half_picture")),
+        ("More Pictures", ("yell_picture", "blink_picture", "sleep_picture")),
+        ("Outfits", ("expression_pictures", "outfits", "outfit")),
+        ("Mic", ("listen_to", "talk_at", "yell_at", "hold", "sleep_after")),
+        ("Motion", ("bounce", "bounce_style", "bounce_strength", "sway", "shake", "blink")),
+    )
+    # (user 2026-12-06 "organize the other plugins too") the pictures as sub-tabs of one Pictures tab
+    tabs = (("Pictures", ("Pictures", "More Pictures", "Outfits")),)
+    tab_names = {"Pictures": "Main", "More Pictures": "Yell, Blink, Sleep"}
+    units = {"sleep_after": "min"}
+    shows_when = {"bounce_style": ("bounce", (True,)), "bounce_strength": ("bounce", (True,))}
     sleeps = True  # off air it stops listening and lets the pictures go
     slow_wake = True  # a switch to a bloom showing it waits (briefly) for its pictures to load again
     own_sprig = (W, H)

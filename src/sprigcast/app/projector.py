@@ -14,8 +14,9 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QScreen
-from PySide6.QtWidgets import QMenu, QWidget
-from sprigcast.core.lang import tr
+from PySide6.QtWidgets import QWidget
+from sprigcast.app.menu_look import V1Menu
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -119,7 +120,7 @@ def own(widget: QWidget) -> None:
 
         if _owner is None:
             _owner = QWindow()
-            _owner.setTitle(tr("SprigCast projectors"))
+            _owner.setTitle(tt("SprigCast projectors"))
             _owner.create()  # a native window, never shown
         hwnd = int(widget.winId())
         handle = widget.windowHandle()
@@ -152,7 +153,7 @@ class Projector(QWidget):
         self.on_closed = on_closed
         self._image: QImage | None = None
         self._data = None  # the bytes _image shows in place
-        self.setWindowTitle(tr("{title} · SprigCast projector", title=title))
+        self.setWindowTitle(tt("{title} · SprigCast projector", title=title))
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         blank = screen is not None and hide_pointer()
@@ -223,8 +224,8 @@ class Projector(QWidget):
         self.close()
 
     def _menu(self, pos) -> None:
-        menu = QMenu(self)
-        menu.addAction(tr("Close  (Esc)")).triggered.connect(self.close)
+        menu = V1Menu("", self)
+        menu.addAction(tt("Close  (Esc)")).triggered.connect(self.close)
         menu.exec(self.mapToGlobal(pos))
         menu.deleteLater()
 

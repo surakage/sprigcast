@@ -67,6 +67,14 @@ cmake --build "$build/vsthost" --config Release --target SprigCastVst -j 4
 mkdir -p "$site/sprigcast/engine"
 cp "$build/vsthost/SprigCastVst" "$build/vsthost/VST3-SDK-LICENSE.txt" "$site/sprigcast/engine/"
 
+# 2b2. Live captions' helper (native/captions, store/live_captions.py): the helper, whisper.cpp's and ggml's libraries
+#      and the processor variants, in sprigcast/engine/captions, where live_captions.helper_path looks.
+cmake -S "$root/native/captions" -B "$build/captions" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build/captions" --config Release --target captions -j 4
+rm -rf "$site/sprigcast/engine/captions"
+mkdir -p "$site/sprigcast/engine/captions"
+cp -R "$build/captions/out/." "$site/sprigcast/engine/captions/"
+rm -f "$site/sprigcast/engine/captions/"*parakeet*
 # 2b'. The engine's parts without Direct3D (native/core: player, mixer, sound filters, writers) in sprigcast/engine,
 #      where sprigcore.parts_path() looks: sound, files, recordings and streams run on the engine's threads.
 cmake -S "$root/native/core" -B "$build/core" -DCMAKE_BUILD_TYPE=Release

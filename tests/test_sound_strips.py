@@ -34,7 +34,7 @@ def test_build_shows_sound_strips_under_the_canvas(tmp_path, monkeypatch):
         assert col.source("mic").settings["volume_db"] == pytest.approx(-12.0, abs=1.5)
         strips["mic"].mute.click()
         assert col.source("mic").settings["muted"] is True
-        assert w.sound_strips.strips["mic"].db.text() == "muted"
+        assert w.sound_strips.strips["mic"].db.text() == "Muted"
         strips["mic"].mute.toggle()  # how Windows accessibility (UIA Toggle) presses it: no click
         assert col.source("mic").settings["muted"] is False and not strips["mic"].mute.isChecked()
         strips["mic"].mute.toggle()
@@ -60,8 +60,8 @@ def test_build_shows_sound_strips_under_the_canvas(tmp_path, monkeypatch):
         w._refresh_audio()
         assert w.sound_strips.strips["mic"].full_name == "Voice"
         strips = w.sound_strips.strips
-        strips["desk"].name.click()
-        assert w.selected_sound_id == "desk" and w.build_stage.right_stack.currentIndex() == 1
+        strips["desk"].name.click()  # a click on the name only picks it; the gear opens its pop-up (mockup 41)
+        assert w.selected_sound_id == "desk" and w.build_stage.right_stack.currentIndex() == 0
         w.sound_strips.set_open(False)
         assert not w.sound_strips.scroll.isVisibleTo(w) and not QSettings().value("build/sound_strips_open", type=bool)
     finally:
@@ -104,7 +104,7 @@ def test_a_sound_change_updates_in_place_and_refreshes_once(tmp_path, monkeypatc
         QTest.qWait(200)
         assert refreshes == [1]  # then once
         assert w.sound_strips.strips == strips and card.rows == rows  # the same widgets, updated in place
-        assert w.sound_strips.strips["mic"].db.text() == "muted"
+        assert w.sound_strips.strips["mic"].db.text() == "Muted"
         assert card.notes["mic"].text() == "muted" and card.meters["mic"].muted
     finally:
         w.close()
@@ -232,3 +232,62 @@ def test_a_garden_switch_makes_new_strips_a_few_at_a_time(monkeypatch):
     strips.show_sound(sounds[:2], {})
     app.processEvents()
     assert list(strips.strips) == ["s0", "s1"]
+
+
+def test_a_half_screen_card_moves_the_type_up_and_never_squashes_the_pills(monkeypatch):
+    """Mac test 2026-12-04: at 840 wide "Find a s…", "All 4", "This Blo…" and "All Types" ran together."""
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="mic", name="Mic"), Sound(id="desk", name="Desktop")],
+                      {"mic": "audio_input", "desk": "audio_output"})
+    strips.set_where("Starting soon")
+    strips.setFixedSize(900, 320)
+    strips.show()
+    QApplication.processEvents()
+    assert not strips.wrapped and strips.finder.layout().indexOf(strips.kind) >= 0  # one row when it fits
+    strips.setFixedSize(352, 320)  # its share of a half-screen window
+    QApplication.processEvents()
+    assert strips.wrapped and strips.finder.layout().indexOf(strips.kind) < 0  # the type sits beside +
+    assert strips.head.indexOf(strips.kind) >= 0 and strips.kind.isVisible()
+    for chip in strips.chips.values():
+        assert chip.width() >= chip.sizeHint().width()  # "This Bloom" whole
+    assert strips.finder.width() <= strips.width() - 30
+    strips.setFixedSize(900, 320)
+    QApplication.processEvents()
+    assert not strips.wrapped and strips.finder.layout().indexOf(strips.kind) >= 0  # and back
+
+
+def test_the_card_holds_its_height_whatever_shows(monkeypatch):
+    """(user 2026-12-04) "empty it grows, when it has a sound it shrinks": "No sound matches." was a line of its own
+    under the strips. Now it sits over the strip area, and the card is one height for all, none and no sounds."""
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SHOW_KEY, TYPE_KEY, SoundStrips
+
+    QSettings().setValue(SHOW_KEY, "all")
+    QSettings().setValue(TYPE_KEY, "")
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.resize(800, 300)
+    strips.show()
+    kinds = {"mic": "audio_input"}
+    strips.show_sound([Sound(id="mic", name="Mic", group="Mic")], kinds)
+    app.processEvents()
+    with_strip = strips.sizeHint().height()
+    strips.search.setText("nothing like this")  # filtered to none
+    app.processEvents()
+    assert strips.none_found.isVisible()
+    assert strips.sizeHint().height() == with_strip
+    strips.search.clear()
+    strips.show_sound([], {})  # no sounds at all
+    app.processEvents()
+    # no sounds at all: the strips' room without their scroll bar's (so a 1024x768 window still fits)
+    assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip - 12
+    strips.deleteLater()

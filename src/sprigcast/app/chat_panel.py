@@ -27,8 +27,8 @@ import re
 from collections import OrderedDict, deque
 from dataclasses import dataclass
 
-from PySide6.QtCore import QSettings, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QIcon, QTextDocument
+from PySide6.QtCore import QPoint, QPointF, QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -46,10 +46,11 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.chat import PLATFORMS, ChatMessage, hidden, name_for, readable_colour
 from sprigcast.chat.extra_emotes import EXTRA
 from sprigcast.chat.hub import EXTRA_SETTING
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 KEY = "chat"  # the panel's key in app/panels.py
@@ -149,14 +150,58 @@ def clock(at: float) -> str:
     return f"{t.tm_hour % 12 or 12}:{t.tm_min:02d}"
 
 CHIP_STYLE = theme.button_style(15, "7px 16px")
+# (user 2026-12-03: "chat looks flat, the colors don't differentiate where chat is, the input to send") the box
+# you type in is a field you can see: the fields' own fill and edge, words bright, the edge green while typing.
 FIELD_STYLE = (
-    f"QLineEdit {{ background: {theme.CHROME}; border: none; border-radius: 14px; padding: 8px 12px;"
-    f" color: {theme.TEXT}; }}"
+    f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 14px;"
+    f" padding: 7px 12px; color: {theme.TEXT_BRIGHT}; font-weight: 600; placeholder-text-color: {theme.LABEL}; }}"
+    f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
 )
+# ...and the messages sit in a card of their own, a step off the panel with its edge, so the chat reads as one place
+WELL_STYLE = (f"QStackedWidget#chatWell {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE};"
+              " border-radius: 14px; }")
+
+
+class _EmptyChatPage(QWidget):
+    """Chat's empty page: the napping sloth, its words and the two buttons. On a short chat card (Live at 1024
+    wide and 125%, Ubuntu at 1280x800: Dew's V1 build 5 check) the sloth steps aside so the words never sit on
+    it and Paste a Link is never cut off; it comes back when there is room."""
+
+    sloth: QWidget | None = None
+    words: tuple = ()
+    row: QWidget | None = None
+
+    def _needs(self) -> int:
+        layout = self.layout()
+        if layout is None or self.row is None:
+            return 0
+        margins = layout.contentsMargins()
+        inner = max(1, self.width() - margins.left() - margins.right())
+        tall = margins.top() + margins.bottom()
+        parts = 0
+        for word in self.words:
+            tall += word.heightForWidth(inner) if word.hasHeightForWidth() else word.sizeHint().height()
+            parts += 1
+        buttons = [b for b in self.row._shown()]
+        if inner >= self.row._across():
+            tall += max((b.sizeHint().height() for b in buttons), default=0)
+        else:
+            tall += sum(b.sizeHint().height() for b in buttons) + self.row.box.spacing() * max(0, len(buttons) - 1)
+        parts += 1
+        return tall + layout.spacing() * (parts - 1)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.sloth is None:
+            return
+        room = self.height() - self._needs() - self.layout().spacing()
+        self.sloth.setVisible(room >= self.sloth.height())
+
+
 GO_STYLE = (
-    f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border: none; border-radius: 15px;"
-    f" padding: 7px 16px; font-weight: 700; }}"
-    f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}"
+    f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border: 1px solid {theme.GO_RIM};"
+    f" border-radius: 15px; padding: 6px 15px; font-weight: 700; }}"
+    f"QPushButton:hover {{ background: {theme.GO_FILL_HOVER}; }}"
 )
 
 
@@ -174,7 +219,8 @@ def message_html(message: ChatMessage, mark: bool = False, names: frozenset[str]
     `mark`: start with the platform's logo, for when several chats are mixed.
     `names`: your own names, so lines that mention you stand out.
     `look`: the panel's Look (menu → Look)."""
-    colour = readable_colour(message.color, message.user) if look.colors else theme.TEXT
+    # (a light theme: the chatter's color as its darker twin, so it reads on the pale panel)
+    colour = theme.ink_on(readable_colour(message.color, message.user), theme.PANEL) if look.colors else theme.TEXT
     size = f"font-size:{look.font_px}px" if look.font_px else ""  # on a span: Qt drops it from <p>
     start = ""
     if look.times and message.at:
@@ -378,7 +424,7 @@ class ChatView(QTextBrowser):
         self._flush.setSingleShot(True)
         self._flush.setInterval(FLUSH_MS)
         self._flush.timeout.connect(self.flush)
-        self.jump = QPushButton(tr("New messages ↓"), self)
+        self.jump = QPushButton(tt("New messages ↓"), self)
         self.jump.setStyleSheet(GO_STYLE.replace("padding: 7px 16px", "padding: 5px 14px")
                                 .replace("border-radius: 15px", "border-radius: 13px"))
         self.jump.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -470,16 +516,21 @@ class ChatView(QTextBrowser):
         return self.messages[block.blockNumber()]
 
     def line_menu(self, message: ChatMessage) -> QMenu:
-        """Reply, Hide and Copy for one line (made here, shown by contextMenuEvent)."""
-        menu = QMenu(self)
+        """One line's menu (Version 1): who it is on top (logo and name), then Reply, Hide and Copy message, then
+        the moderation you have there, each with its icon. Made here, shown by contextMenuEvent."""
+        from sprigcast.app import icons
+
+        menu = V1Menu("", self)
+        icon = lambda name: icons.icon(name, theme.TEXT, 18)  # noqa: E731
         if message.user and not message.notice:
+            menu.addAction(self._menu_head(menu, message))
             if self.can_reply(message):
-                menu.addAction(tr("Reply to {user}", user=message.user)).triggered.connect(lambda: self.reply_asked.emit(message))
-            menu.addAction(tr("Hide {user}", user=message.user)).triggered.connect(lambda: self.hide_asked.emit(message.user))
-            menu.addSeparator()
-            self._moderation(menu, message)
-        menu.addAction(tr("Copy message")).triggered.connect(
+                menu.addAction(icon("reply"), tt("Reply")).triggered.connect(lambda: self.reply_asked.emit(message))
+            menu.addAction(icon("eye-off"), tt("Hide")).triggered.connect(lambda: self.hide_asked.emit(message.user))
+        menu.addAction(icon("copy"), tt("Copy message")).triggered.connect(
             lambda: QApplication.clipboard().setText((f"{message.user}: {message.text}" if message.user else tr(message.text))))
+        if message.user and not message.notice:
+            self._moderation(menu, message)
         from sprigcast import plugin_hooks
 
         extra = []
@@ -487,12 +538,14 @@ class ChatView(QTextBrowser):
         if extra:
             menu.addSeparator()
             for label, fn in extra:
-                menu.addAction(tr(label)).triggered.connect(lambda _checked=False, fn=fn: fn())
+                menu.addAction(tt(label)).triggered.connect(lambda _checked=False, fn=fn: fn())
         return menu
 
     def _moderation(self, menu: QMenu, message: ChatMessage) -> None:
         """Timeout, Ban, Delete and Block, where the platform and your sign-in have them."""
         from sprigcast.chat import moderation
+
+        from sprigcast.app import icons
 
         powers = self.powers(message)
         if not powers:
@@ -501,23 +554,47 @@ class ChatView(QTextBrowser):
         def ask(action: str, seconds: int = 0):
             return lambda: self.moderate_asked.emit(message, action, seconds)
 
+        menu.addSeparator()
+        if "delete" in powers and message.id:
+            menu.addAction(icons.icon("trash", theme.TEXT, 18), tt("Delete message")).triggered.connect(ask("delete"))
         if "timeout" in powers:
-            lengths = menu.addMenu(tr("Timeout {user}", user=message.user))
+            lengths = menu.addMenu(icons.icon("clock", theme.TEXT, 18), tt("Timeout"))
             for seconds, words in moderation.TIMEOUTS:
                 lengths.addAction(tr(words.capitalize())).triggered.connect(ask("timeout", seconds))
         if "ban" in powers:  # the second step is the "are you sure?"
-            menu.addMenu(tr("Ban {user}", user=message.user)).addAction(tr("Ban for good")).triggered.connect(ask("ban"))
-        if "delete" in powers and message.id:
-            menu.addAction(tr("Delete message")).triggered.connect(ask("delete"))
+            menu.addMenu(icons.icon("ban", theme.BAD, 18), tt("Ban")).addAction(tt("Ban for good")).triggered.connect(ask("ban"))
         if "block" in powers:
-            menu.addAction(tr("Block {user}", user=message.user)).triggered.connect(ask("block"))
-        menu.addSeparator()
+            menu.addAction(icons.icon("block", theme.BAD, 18), tt("Block")).triggered.connect(ask("block"))
+
+    def _menu_head(self, menu: QMenu, message: ChatMessage):
+        """The menu's top row: the platform's logo and the chatter's name in their colour (not clickable)."""
+        from PySide6.QtWidgets import QWidgetAction
+
+        from sprigcast.app import platform_logos
+
+        row = QWidget(menu)
+        row.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(row)
+        line.setContentsMargins(12, 6, 12, 6)
+        line.setSpacing(8)
+        logo = QLabel()
+        logo.setPixmap(platform_logos.mark(message.platform, 16, max(2.0, self.devicePixelRatioF())))
+        line.addWidget(logo)
+        name = QLabel(message.user)
+        name.setTextFormat(Qt.TextFormat.PlainText)
+        colour = theme.ink_on(readable_colour(message.color, message.user), theme.PANEL)
+        name.setStyleSheet(f"color: {colour}; font-weight: 800; background: transparent;")
+        line.addWidget(name, 1)
+        head = QWidgetAction(menu)
+        head.setDefaultWidget(row)  # (left enabled: a disabled row would grey the logo)
+        return head
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         message = self.message_at(event.pos())
         if message is None:
             return
         menu = self.line_menu(message)
+        theme.rounded_menus(menu)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.popup(event.globalPos())  # popup(), not exec(): no second event loop inside the click
 
@@ -694,7 +771,7 @@ class ChatView(QTextBrowser):
             first = self.cursorForPosition(event.rect().topLeft()).block()  # skip what's scrolled away
             messages = self.messages if self.document().blockCount() == len(self.messages) else ()
             block, number = first, first.blockNumber()
-            plain, notice, mention = QColor(theme.RAISED), QColor(theme.SELECT_BG), QColor(theme.SELECT_BG)
+            plain, notice, mention = QColor(theme.RAISED), QColor(theme.SELECT_SOFT), QColor(theme.SELECT_SOFT)
             plain.setAlpha(200)
             dx = BUBBLE_INSET
             while block.isValid():
@@ -737,7 +814,7 @@ class ChatView(QTextBrowser):
             fmt.setLeftMargin(side)
             fmt.setRightMargin(side)
         if on:
-            fmt.setBackground(QColor(theme.SELECT_BG))
+            fmt.setBackground(QColor(theme.SELECT_SOFT))
         elif fmt.hasProperty(fmt.Property.BackgroundBrush):
             fmt.clearBackground()
         elif not changed:
@@ -756,7 +833,7 @@ class ChatView(QTextBrowser):
         if url.scheme() == "platform" and kind == QTextDocument.ResourceType.ImageResource:
             from sprigcast.app import platform_logos
 
-            return platform_logos.tile(url.path(), self.look.mark, ratio=max(2.0, self.devicePixelRatioF()))
+            return platform_logos.mark(url.path(), self.look.mark, max(2.0, self.devicePixelRatioF()))  # logos only (V1)
         if url.scheme() == "emote" and kind == QTextDocument.ResourceType.ImageResource:
             picture = self._pictures.get(url.path())
             if picture is not None:
@@ -947,33 +1024,55 @@ class ChatPanel(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(10)
 
-        top = QHBoxLayout()
+        # Version 1: where chat comes from sits in a dark strip of its own: a dot for how it's reading, then each
+        # platform's logo (logos only, its channel in the tooltip), Mod and ⋯ at the right.
+        strip = self.source_strip = QFrame()
+        strip.setObjectName("chatSource")
+        strip.setStyleSheet(f"#chatSource {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
+                            f" border-radius: 14px; }}")
+        top = QHBoxLayout(strip)
+        top.setContentsMargins(12, 5, 6, 5)
         top.setSpacing(6)
         self.where = QLabel("")
-        self.where.setStyleSheet(f"color: {theme.MUTED}")
-        top.addWidget(self.where, 1)
+        self.where.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        top.addWidget(self.where)
+        self.logos = QHBoxLayout()
+        self.logos.setSpacing(8)
+        top.addLayout(self.logos)
+        top.addStretch(1)
         self.more = QPushButton("⋯")
         self.more.setToolTip(tr("Change where chat comes from"))
-        self.more.setStyleSheet(CHIP_STYLE.replace("padding: 7px 16px", "padding: 3px 12px")
-                                .replace("border-radius: 15px", "border-radius: 10px"))
+        # (user 2026-12-04) More menus are violet on the colour sheet, white dots
+        self.more.setStyleSheet(theme.hue_disc_style(28, theme.HEADER_HUES["menu"], "QPushButton")
+                                + "QPushButton { color: #ffffff; font-size: 15px; font-weight: 800; }")
+        self.more.setFixedSize(28, 28)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self._open_menu)
         QTimer.singleShot(MENU_READY_MS, self, lambda: self._ready_menu() if self.isVisible() else None)
-        self.mod_toggle = QPushButton(tr("Mod"))
+        self.mod_toggle = QPushButton(tt("Mod"))
         self.mod_toggle.setCheckable(True)
         self.mod_toggle.setToolTip(tr("Show the mod bar: chat modes, Shield Mode and Clear chat (Twitch)"))
         self.mod_toggle.setAccessibleName(tr("Mod bar"))
-        self.mod_toggle.setStyleSheet(self.more.styleSheet())
+        # (user 2026-12-04) a pearl pill like Build's Fit; on, it wears the silver "where you are" pick
+        pearl = theme.pearl_fill(theme.PEARL, depth=2.2)
+        self.mod_toggle.setStyleSheet(
+            f"QPushButton {{ background: {pearl}; border: 1px solid #6f6c63; border-radius: 13px; padding: 0 12px;"
+            f" min-height: 24px; max-height: 24px; color: {theme.PEARL_INK}; font-weight: 800; }}"
+            f"QPushButton:hover {{ background: {theme.pearl_fill('#fbfaf6', depth=2.2)}; }}"
+            + theme.pick_checked("QPushButton"))
         self.mod_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mod_toggle.setChecked(QSettings().value(MOD_BAR, False, type=bool))
         self.mod_toggle.toggled.connect(self._mod_toggled)
         self.mod_toggle.hide()
         top.addWidget(self.mod_toggle)
         top.addWidget(self.more)
-        root.addLayout(top)
+        root.addWidget(strip)
         root.addWidget(self._mod_row())
 
         self.pages = QStackedWidget()
+        self.pages.setObjectName("chatWell")
+        self.pages.setStyleSheet(WELL_STYLE)
+        self.pages.setContentsMargins(8, 6, 6, 6)
         root.addWidget(self.pages, 1)
         self.empty = self._empty_page()
         self.link_page = self._link_page()
@@ -1063,7 +1162,7 @@ class ChatPanel(QWidget):
                                                                                       "border-radius: 12px")
         self.mode_buttons: dict[str, QPushButton] = {}
         for mode, label, tip in MOD_MODES:
-            button = QPushButton(tr(label))
+            button = QPushButton(tt(label))
             button.setCheckable(True)
             button.setEnabled(False)  # until Twitch says how they are
             button.setToolTip(tr(tip))
@@ -1072,7 +1171,7 @@ class ChatPanel(QWidget):
             button.clicked.connect(lambda on, m=mode: self._set_mode(m, on))
             layout.addWidget(button)
             self.mode_buttons[mode] = button
-        self.clear_button = QPushButton(tr("Clear"))
+        self.clear_button = QPushButton(tt("Clear"))
         self.clear_button.setToolTip(tr("Remove every message in your Twitch chat"))
         self.clear_button.setStyleSheet(chip)
         self.clear_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1198,8 +1297,9 @@ class ChatPanel(QWidget):
         self.say_where = QPushButton("")  # shown only with a choice: click to change where you're chatting
         self.say_where.setStyleSheet(CHIP_STYLE.replace("padding: 7px 16px", "padding: 7px 12px"))
         self.say_where.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.say_where.setToolTip(tr("Change which chat you're writing in"))
-        self.say_where.clicked.connect(self._next_say_target)
+        self.say_where.setToolTip(tr("Choose which chat you're writing in"))
+        # (user 2026-12-04) a small menu of your chats, All first, rather than stepping through them per click
+        self.say_where.clicked.connect(self._open_say_menu)
         self.say_where.hide()
         layout.addWidget(self.say_where)
         self.say = QLineEdit()
@@ -1207,7 +1307,7 @@ class ChatPanel(QWidget):
         self.say.setMaxLength(500)
         self.say.returnPressed.connect(self.send)
         layout.addWidget(self.say, 1)
-        self.say_button = QPushButton(tr("Send"))
+        self.say_button = QPushButton(tt("Send"))
         self.say_button.setStyleSheet(GO_STYLE)
         self.say_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.say_button.clicked.connect(self.send)
@@ -1229,7 +1329,7 @@ class ChatPanel(QWidget):
         return ""
 
     def _say_targets(self) -> list[tuple[str, str]]:
-        """(platform, channel) for each chat you can write in: Twitch, and Kick once you're signed in to it."""
+        """(platform, channel) for each chat you can write in: Twitch, and Kick or YouTube once you're signed in."""
         from sprigcast.chat import moderation
 
         if self.pages.currentWidget() is not self.view:
@@ -1238,9 +1338,99 @@ class ChatPanel(QWidget):
         return [(p, names[p]) for p in moderation.CAN_SAY if names.get(p) and (p == "twitch" or self._mine(p))]
 
     def _say_target(self) -> tuple[str, str] | None:
-        """The (platform, channel) a message would go to, or None when there's nowhere to send."""
+        """The (platform, channel) a message would go to, or None when there's nowhere to send (with All: the
+        first of them, for the sign-in check)."""
         targets = self._say_targets()
         return next((t for t in targets if t[0] == self._say_on), targets[0] if targets else None)
+
+    def _send_to(self) -> list[tuple[str, str]]:
+        """Every (platform, channel) a message goes to: all your chats with All, else the one picked."""
+        if self._say_on == "all":
+            return [t for t in self._say_targets() if self._mine(t[0]) or t[0] == "twitch"]
+        target = self._say_target()
+        return [target] if target else []
+
+    def _open_say_menu(self) -> None:
+        """All, then each chat you read: the ones you can write in to pick, the others greyed with why. Drawn as
+        the V1 + Add menu: each platform's logo on its own colour, roomy rows, your channel name at the right."""
+        from sprigcast.app import menu_look
+        from sprigcast.chat import moderation
+
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        big = menu_look._BigIcons(24)
+        big.setParent(menu)
+        menu.setStyle(big)
+        menu.setStyleSheet(menu_look.MENU_STYLE + "QMenu::item { padding: 8px 29px 8px 7px; }"
+                           " QMenu::icon { padding-left: 8px; }")
+        menu.setToolTipsVisible(True)
+        targets = self._say_targets()
+        names = self.hub.names()
+        menu.heading(tt("Send To"))
+        if len(targets) > 1:
+            act = menu.addAction(self._all_chats_icon(), tt("All Chats"))
+            act.setProperty(menu_look.NOTE, str(len(targets)))
+            act.setCheckable(True)
+            act.setChecked(self._say_on == "all")
+            act.triggered.connect(lambda: self._pick_say("all"))
+            menu.addSeparator()
+        for platform in ("twitch", "youtube", "kick"):
+            if not names.get(platform):
+                continue  # a chat you don't read isn't offered
+            act = menu.addAction(self._brand_icon(platform), tr(PLATFORMS[platform][0]))
+            act.setCheckable(True)
+            if platform not in moderation.CAN_SAY:
+                act.setEnabled(False)
+                act.setProperty(menu_look.NOTE, tt("Soon"))
+                act.setProperty(menu_look.PILL, True)
+                act.setToolTip(tr("SprigCast reads this chat; writing in it isn't ready yet"))
+                continue
+            act.setProperty(menu_look.NOTE, self._short(names[platform]))
+            act.setChecked(self._say_on == platform or (self._say_on not in ("all",) and
+                                                        (self._say_target() or ("",))[0] == platform))
+            act.triggered.connect(lambda _=False, p=platform: self._pick_say(p))
+        try:
+            menu.exec(self.say_where.mapToGlobal(self.say_where.rect().topLeft()) - QPoint(0, menu.sizeHint().height() + 4))
+        finally:
+            menu.deleteLater()
+
+    @staticmethod
+    def _short(name: str, most: int = 14) -> str:
+        """A channel name for a menu row's right, cut with … when it's long so the menu stays narrow."""
+        return name if len(name) <= most else name[: most - 1] + "…"
+
+    @staticmethod
+    def _brand_icon(platform: str, size: int = 24) -> QIcon:
+        """The platform's logo on its own colour (the + Add menu's tiles), sharp at 1x to 3x."""
+        from sprigcast.app import platform_logos
+
+        out = QIcon()
+        for ratio in (1.0, 2.0, 3.0):
+            pix = platform_logos.tile(platform, size, ratio=ratio)
+            out.addPixmap(pix, QIcon.Mode.Normal)
+            out.addPixmap(pix, QIcon.Mode.Disabled)  # greyed rows keep their colour: the "Soon" pill says why
+        return out
+
+    @staticmethod
+    def _all_chats_icon(size: int = 24) -> QIcon:
+        """All Chats: the chat bubble on the app's green, the same tile shape as the logos."""
+        from sprigcast.app import icons, platform_logos
+
+        out = QIcon()
+        for ratio in (1.0, 2.0, 3.0):
+            pix = QPixmap(platform_logos.tile(None, size, "", theme.ACCENT, theme.ACCENT_TEXT, ratio))
+            pix.setDevicePixelRatio(ratio)
+            p = QPainter(pix)
+            inner = round(size * 0.62)
+            off = (size - inner) / 2
+            p.drawPixmap(QPointF(off, off), icons.pixmap("pack:chat", theme.ACCENT_TEXT, inner, ratio))
+            p.end()
+            out.addPixmap(pix)
+        return out
+
+    def _pick_say(self, platform: str) -> None:
+        self._say_on = platform
+        self._show_say()
 
     def _next_say_target(self) -> None:
         targets = self._say_targets()
@@ -1256,15 +1446,22 @@ class ChatPanel(QWidget):
             return
         platform, channel = target
         title = PLATFORMS[platform][0]
-        self.say_where.setVisible(len(self._say_targets()) > 1)
-        self.say_where.setText(tr(title))
-        if not self._mine(platform):
-            self.say.setPlaceholderText(tr("Sign in to {title} to chat back", title=title))
-            self.say_button.setText(tr("Sign in"))
+        self.say_where.setVisible(True)  # (user 2026-12-04) always there: it opens the menu of your chats
+        every = self._say_on == "all" and len(self._say_targets()) > 1
+        self.say_where.setText(tt("All") if every else tr(title))
+        self.say_where.setIcon(self._all_chats_icon(16) if every else self._brand_icon(platform, 16))
+        # One short word in the box: "Chat on Twitch…" was cut in the narrow chat column (user 2026-12-04).
+        self.say.setPlaceholderText(tt("Message"))
+        if not self._mine(platform) and not every:
+            self.say.setToolTip(tr("Sign in to {title} to chat back", title=title))
+            self.say_button.setText(tt("Sign In"))
+            # Same job as Connect in Get started, so the same red until signed in (colour per job).
+            self.say_button.setStyleSheet(theme.REMOVE_PILL)
         else:
-            self.say.setPlaceholderText(tr("Chat on {title}…", title=title))
-            self.say.setToolTip(tr("Sends to {channel}'s {title} chat as you", channel=channel, title=title))
-            self.say_button.setText(tr("Send"))
+            self.say.setToolTip("\n".join(tr("Sends to {channel}'s {title} chat as you", channel=name,
+                                                title=PLATFORMS[p][0]) for p, name in (self._send_to() or [target])))
+            self.say_button.setText(tt("Send"))
+            self.say_button.setStyleSheet(GO_STYLE)
 
     def send(self) -> None:
         from sprigcast.chat import moderation
@@ -1273,20 +1470,26 @@ class ChatPanel(QWidget):
         target = self._say_target()
         if target is None or self._sending:
             return
+        sends = self._send_to() or [target]
         platform, channel = target
-        if platform == "twitch" and (not self._account() or not twitch_auth.can_send_chat()):
+        if any(p == "twitch" for p, _ in sends) and (not self._account() or not twitch_auth.can_send_chat()):
             self.say.setToolTip(tr("SprigCast needs your OK once to send chat: sign in to Twitch again."))
             self._connect()
             return
         text = self.say.text().strip()
         if not text:
             return
+        video = getattr(self.hub.readers.get("youtube"), "video", "") or ""  # YouTube sends to the live video's chat
+        if not video and len(sends) > 1:  # All, before YouTube's live chat is found: the others still go
+            sends = [t for t in sends if t[0] != "youtube"]
+        sends = [(p, video if p == "youtube" else name) for p, name in sends]
         self._sending = True
         self.say.setEnabled(False)
 
         def work():
             try:
-                moderation.say(platform, channel, text)
+                for where, name in sends:  # All: each chat in turn, stopping at the first that can't take it
+                    moderation.say(where, name, text)
                 self.sent.emit("")
             except moderation.NeedsAllow as exc:
                 self.sent.emit(str(exc))
@@ -1311,7 +1514,7 @@ class ChatPanel(QWidget):
 
     def _say_so(self, text: str, bad: bool = False) -> None:
         """A few words in the panel's top line for five seconds (what was done, or why it wasn't)."""
-        self.where.setText(tr("<span style='color:{value}'>●</span> {value2}", value=theme.BAD if bad else theme.ACCENT, value2=html.escape(text)))
+        self._where(tr("<span style='color:{value}'>●</span> {value2}", value=theme.BAD if bad else theme.ACCENT, value2=html.escape(text)))
         QTimer.singleShot(5000, self, self._show_states)
 
     # Moderating ---------------------------------------------------------------------------
@@ -1427,23 +1630,24 @@ class ChatPanel(QWidget):
         row.setSpacing(8)
         row.addStretch(1)
         for text, style, slot in specs:
-            button = QPushButton(tr(text))
+            button = QPushButton(tt(text))
             button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
-            button.setStyleSheet(style)
+            button.setStyleSheet(style + (theme.CANCEL_COLORS if text == "Cancel" else ""))  # (user 2026-12-03)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(slot)
             row.addWidget(button)
         return row
 
     def _empty_page(self) -> QWidget:
-        page = QWidget()
+        page = _EmptyChatPage()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(12)
         layout.addStretch(1)
         from sprigcast.app.empty import NappingSloth
 
-        layout.addWidget(NappingSloth(0.8), 0, Qt.AlignmentFlag.AlignHCenter)
+        page.sloth = NappingSloth(0.8)
+        layout.addWidget(page.sloth, 0, Qt.AlignmentFlag.AlignHCenter)
         title = QLabel(tr("Chat shows up here"))
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600")
@@ -1453,13 +1657,14 @@ class ChatPanel(QWidget):
         hint.setStyleSheet(f"color: {theme.MUTED}")
         layout.addWidget(title)
         layout.addWidget(hint)
+        page.words = (title, hint)
         # Side by side, or one under the other when the chat is too narrow for both (Spanish with Linux's fonts).
         from sprigcast.app.wrap_row import WrapRow
 
         row = WrapRow(8)
         row.box.addStretch(1)
         for text, style, slot in (("Add channels", GO_STYLE, self.ask_names), ("Paste a link", CHIP_STYLE, self.ask_link)):
-            button = QPushButton(tr(text))
+            button = QPushButton(tt(text))
             button.setStyleSheet(style)
             button.ensurePolished()
             button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
@@ -1469,6 +1674,7 @@ class ChatPanel(QWidget):
         row.box.addStretch(1)
         layout.addWidget(row)
         layout.addStretch(2)
+        page.row = row
         return page
 
     def _link_page(self) -> QWidget:
@@ -1573,7 +1779,7 @@ class ChatPanel(QWidget):
     def ask_link(self) -> None:
         self.link_field.setText(str(QSettings().value(LINK, "") or ""))
         self.pages.setCurrentWidget(self.link_page)
-        self.where.setText(tr("Pick a chat"))
+        self._where(tr("Pick a chat"))
         self.link_field.setFocus()
         self.link_field.selectAll()
 
@@ -1599,7 +1805,7 @@ class ChatPanel(QWidget):
         row.insertStretch(row.count(), 1)
         row.takeAt(0)  # the button sits on the left
         layout.addLayout(row)
-        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE, self._use_hidden)))
+        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE + theme.SAVE_COLORS, self._use_hidden)))
         return page
 
     def _words_page(self) -> QWidget:
@@ -1611,17 +1817,17 @@ class ChatPanel(QWidget):
         self.words_field.setPlaceholderText(tr("One word a line (spam* catches spammer)"))
         self.words_field.setStyleSheet(FIELD_STYLE.replace("QLineEdit", "QPlainTextEdit"))
         layout.addWidget(self.words_field, 1)
-        self.hide_links_box = QCheckBox(tr("Hide lines with links"))
+        self.hide_links_box = QCheckBox(tt("Hide lines with links"))
         self.hide_links_box.setStyleSheet(f"color: {theme.TEXT}")
         layout.addWidget(self.hide_links_box)
-        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE, self._use_words)))
+        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE + theme.SAVE_COLORS, self._use_words)))
         return page
 
     def ask_words(self) -> None:
         self.words_field.setPlainText("\n".join(self.hub.blocked_words))
         self.hide_links_box.setChecked(self.hub.hide_links)
         self.pages.setCurrentWidget(self.words_page)
-        self.where.setText(tr("Word filter"))
+        self._where(tr("Word filter"))
         self._show_say()
         self.words_field.setFocus()
 
@@ -1647,7 +1853,7 @@ class ChatPanel(QWidget):
     def show_mod_log(self) -> None:
         self.log_view.setPlainText("\n".join(reversed(self.mod_log)))  # newest first
         self.pages.setCurrentWidget(self.log_page)
-        self.where.setText(tr("Mod log"))
+        self._where(tr("Mod log"))
         self._show_say()
 
     def _logged(self, text: str) -> None:
@@ -1660,7 +1866,7 @@ class ChatPanel(QWidget):
     def ask_hidden(self) -> None:
         self.hidden_field.setPlainText("\n".join(hidden.load()))
         self.pages.setCurrentWidget(self.hidden_page)
-        self.where.setText(tr("Hidden accounts"))
+        self._where(tr("Hidden accounts"))
         self._show_say()
         self.hidden_field.setFocus()
 
@@ -1692,7 +1898,7 @@ class ChatPanel(QWidget):
         if mine:
             self.name_fields["twitch"].setPlaceholderText(tr("{mine} (connected)", mine=mine))
         self.pages.setCurrentWidget(self.names_page)
-        self.where.setText(tr("Your channels"))
+        self._where(tr("Your channels"))
         self.name_fields["twitch" if not mine else "youtube"].setFocus()
 
     def _use_names(self) -> None:
@@ -1808,7 +2014,7 @@ class ChatPanel(QWidget):
         elif kind == "link":
             self._show_link(value)
         else:
-            self.where.setText(tr("No chat yet"))
+            self._where(tr("No chat yet"))
             self.where.setToolTip("")
             self.pages.setCurrentWidget(self.empty)
         if kind != "chat":
@@ -1866,8 +2072,38 @@ class ChatPanel(QWidget):
                 dot, state = theme.BAD, "reconnecting"
             words = {"live": "reading chat", "connecting": "connecting…"}.get(state, state.split(":", 1)[-1].strip())
             tips.append(f"{title} ({reader.channel}): {words}")
-        self.where.setText("&nbsp;&nbsp;".join(parts))
+        # One dot for them all (the least well: red, then amber, then green), then their logos (Version 1).
+        dots = [part.split("color:", 1)[1].split("'", 1)[0] for part in parts]
+        worst = theme.BAD if theme.BAD in dots else theme.WARN if theme.WARN in dots else theme.ACCENT
+        self.where.setText(f"<span style='color:{worst}'>●</span>")
         self.where.setToolTip("\n".join(tips))
+        self._show_logos(list(self.readers), "\n".join(tips))
+
+    LOGO = 18  # a platform's logo in the source strip
+
+    def _show_logos(self, platforms: list[str], tip: str = "") -> None:
+        """The source strip's logos: one per platform read (none for a link or a page of the ⋯ menu)."""
+        from sprigcast.app import platform_logos
+
+        if getattr(self, "_logos_for", None) == (tuple(platforms), tip):
+            return
+        self._logos_for = (tuple(platforms), tip)
+        while self.logos.count():
+            item = self.logos.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        for platform in platforms:
+            logo = QLabel()
+            logo.setPixmap(platform_logos.mark(platform, self.LOGO, self.devicePixelRatioF() or 2.0))
+            logo.setStyleSheet("background: transparent;")
+            logo.setToolTip(tip)
+            logo.setAccessibleName(PLATFORMS[platform][0] if platform in PLATFORMS else platform)
+            self.logos.addWidget(logo)
+
+    def _where(self, text: str) -> None:
+        """The source strip says something other than which chats are read: no logos then."""
+        self._show_logos([])
+        self.where.setText(text)
 
     def _show_link(self, url: str) -> None:
         from sprigcast.app.custom_docks import WebDockBody
@@ -1884,7 +2120,7 @@ class ChatPanel(QWidget):
         host = QUrl(url).host() or url
         port = QUrl(url).port()
         shown = f"{host}:{port}" if port > 0 else host
-        self.where.setText(tr("<span style='color:{INFO}'>●</span> Link · {value}", INFO=theme.INFO, value=html.escape(shown)))
+        self._where(tr("<span style='color:{INFO}'>●</span> Link · {value}", INFO=theme.INFO, value=html.escape(shown)))
         self.where.setToolTip(url)
 
     # The ⋯ menu -------------------------------------------------------------------------
@@ -1916,38 +2152,38 @@ class ChatPanel(QWidget):
         self._menu.create()
 
     def build_menu(self) -> QMenu:
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         kind, _ = self.source()
         if self.reading():
-            chats = menu.addAction(tr("Your channels"))
+            chats = menu.addAction(tt("Your channels"))
             chats.setCheckable(True)
             chats.setChecked(kind == "chat")
             chats.triggered.connect(self.use_chats)
         saved = str(QSettings().value(LINK, "") or "")
         if saved:
-            link = menu.addAction(tr("Chat link"))
+            link = menu.addAction(tt("Chat link"))
             link.setCheckable(True)
             link.setChecked(kind == "link")
             link.triggered.connect(self.use_link)
         if menu.actions():
             menu.addSeparator()
-        menu.addAction(tr("Channels…")).triggered.connect(self.ask_names)
-        menu.addAction((tr("Change link…") if saved else tr("Paste a link…"))).triggered.connect(self.ask_link)
+        menu.addAction(tt("Channels…")).triggered.connect(self.ask_names)
+        menu.addAction((tt("Change link…") if saved else tt("Paste a link…"))).triggered.connect(self.ask_link)
         count = len(self.hub.hidden)
-        menu.addAction((tr("Hidden accounts ({count})…", count=count) if count else tr("Hidden accounts…"))).triggered.connect(self.ask_hidden)
+        menu.addAction((tt("Hidden accounts ({count})…", count=count) if count else tt("Hidden accounts…"))).triggered.connect(self.ask_hidden)
         words = len(self.hub.blocked_words) + int(self.hub.hide_links)
-        menu.addAction((tr("Word filter ({words})…", words=words) if words else tr("Word filter…"))).triggered.connect(self.ask_words)
+        menu.addAction((tt("Word filter ({words})…", words=words) if words else tt("Word filter…"))).triggered.connect(self.ask_words)
         if self.mod_log:
-            menu.addAction(tr("Mod log ({value})…", value=len(self.mod_log))).triggered.connect(self.show_mod_log)
+            menu.addAction(tt("Mod log ({value})…", value=len(self.mod_log))).triggered.connect(self.show_mod_log)
         if kind == "chat":
-            self._look_menu(menu.addMenu(tr("Look")))
+            self._look_menu(menu.addMenu(tt("Look")))
         if not self._account():
-            menu.addAction(tr("Sign in…")).triggered.connect(self._connect)
+            menu.addAction(tt("Sign in…")).triggered.connect(self._connect)
         menu.addSeparator()
         if kind == "chat":
-            menu.addAction(tr("Clear")).triggered.connect(self.view.clear_chat)
+            menu.addAction(tt("Clear")).triggered.connect(self.view.clear_chat)
         elif kind == "link" and self.web is not None:
-            menu.addAction(tr("Reload")).triggered.connect(self.web.reload)
+            menu.addAction(tt("Reload")).triggered.connect(self.web.reload)
         return menu
 
     def _look_menu(self, menu: QMenu) -> None:
@@ -1959,14 +2195,14 @@ class ChatPanel(QWidget):
         look = self.view.look
         group = QActionGroup(menu)
         for key, label in LOOKS:
-            action = menu.addAction(tr(label))
+            action = menu.addAction(tt(label))
             action.setCheckable(True)
             action.setChecked(look.style == key)
             group.addAction(action)
             action.triggered.connect(lambda _=False, k=key: self.use_look(replace(self.view.look, style=k)))
         menu.addSeparator()
         for field, _, label, _ in SHOWS:
-            action = menu.addAction(tr(label))
+            action = menu.addAction(tt(label))
             action.setCheckable(True)
             action.setChecked(getattr(look, field))
             action.toggled.connect(lambda on, f=field: self.use_look(replace(self.view.look, **{f: on})))

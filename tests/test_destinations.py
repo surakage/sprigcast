@@ -59,8 +59,11 @@ def test_live_panel_scene_buttons(app):
     picked = []
     panel = LivePanel(picked.append)
     panel.show_scenes(col)
-    assert set(panel.buttons) == {"h1", "h2", "v1"}  # a list per canvas: v1 (linked to h1) switches both
-    assert panel.buttons["v1"].key == ""  # a linked twin has no number of its own
+    assert set(panel.buttons) == {"h1", "h2"}  # one list (Version 1): v1, linked to h1, has no row of its own
+    assert panel._twins == {"h1": ["v1"]}
+    col.active_scenes.update(horizontal="h1", vertical="v1")
+    panel.show_scenes(col)
+    assert panel.buttons["h1"].badge == "Both" and panel.buttons["h1"].isChecked()  # the tag says where it shows
     panel.set_view("horizontal")
     assert set(panel.buttons) == {"h1", "h2"}  # only the canvas on the stage
     panel.set_view("both")
@@ -102,10 +105,12 @@ def test_main_window_modes(app, tmp_path, monkeypatch):
         # Live has its own screen: the stage, bloom tiles and side column, and only the Chat panel by default.
         assert w.live_stage.isVisible() and w.live_panel.isVisible() and not w.build_stage.isVisible()
         assert not w.scene_tree.isVisible()
-        assert w.panels.cards["live"].isVisible() and list(w.panels.cards["live"].buttons) == ["chat"]
+        assert w.panels.cards["live"].isVisible() and list(w.panels.cards["live"].buttons) == ["chat", "activity"]
         assert w.chat_panel.pages.currentWidget() is w.chat_panel.empty  # nothing connected: nothing to read
         assert w.chat_panel.active
-        w.panels.set_shown("chat", False, "live")  # off every screen: chat stops reading
+        w.panels.set_shown("chat", False, "live")  # Activity still shows: chat keeps reading for it
+        assert w.chat_panel.active
+        w.panels.set_shown("activity", False, "live")  # off every screen: chat stops reading
         assert not w.chat_panel.active
         w.panels.set_shown("chat", True, "live")
         assert w.chat_panel.active
@@ -408,6 +413,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
     w = MainWindow(col, tmp_path / "scenes.json")
     opened = []
     monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
+    monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
     try:
         w._set_mode("live")
         side = w.live_side
@@ -415,10 +421,10 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         switch = side.place_rows["tt"][3]
         assert side.place_rows["tw"][3].isChecked() and not switch.isChecked()
         switch.click()  # turn TikTok on from Live
-        assert col.outputs[1].enabled and not side.place_rows["tt"][2].text().endswith(">Off</span>")
+        assert col.outputs[1].enabled and side.place_rows["tt"][2].text() != "Off"
         side.place_rows["tw"][3].click()
-        note = side.place_rows["tw"][2].text()  # the shape, then how it's doing
-        assert not col.outputs[0].enabled and note.startswith("Horizontal") and note.endswith(">Off</span>")
+        note = side.place_rows["tw"][2].text()  # off: no words (the switch says it; user 2026-12-02)
+        assert not col.outputs[0].enabled and note == ""
         tile = side.place_rows["tw"][0]  # the platform's little tile: its logo, named for screen readers
         assert tile.pixmap() is not None and not tile.pixmap().isNull() and tile.accessibleName() == "Twitch"
         # Edit opens the list on the first one; only + Add makes a new one.
@@ -440,6 +446,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         # but switched off; saved with its server and key, it stays on.
         answers = iter([False, True, True])
         monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: next(answers))
+        monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
         monkeypatch.setattr(w, "_has_key", lambda ref: False)
         w._edit_destination("new:facebook")
         assert len(col.outputs) == 4 and "facebook" not in [o.service for o in col.outputs]
@@ -457,10 +464,11 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         monkeypatch.setattr(w, "_new_destination", real_new)
         monkeypatch.setattr(w, "_has_key", real_has_key)
         monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
+        monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
         w._live_destinations()
         # The menu: the five everyday places, Custom RTMP, then Show all… with every other place behind it.
         assert [a.text() for a in side.add_menu.actions() if not a.isSeparator()] == [
-            "Twitch", "YouTube", "Kick", "TikTok", "Facebook", "Custom RTMP", "Show all…"]
+            "Twitch", "YouTube", "Kick", "TikTok", "Facebook", "Custom RTMP", "Show All…"]
         from sprigcast.app import place_picker
 
         monkeypatch.setattr(place_picker, "pick_place", lambda parent=None: "soop")
@@ -470,15 +478,18 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         col.outputs.pop()
         opened.pop()
         w._live_destinations()
-        # Edit works right here: shape, test mode and remove (twice) without opening Settings.
+        # Edit works right here: shape and remove (twice) without opening Settings. V1: no arrows (drag only),
+        # no "All stream settings…", and Twitch's test mode lives in its gear.
         side.manage.click()
-        assert side.editing and side.manage.text() == "Done" and side.all_settings.isVisibleTo(side.where_card)
+        assert side.editing and side.manage.toolTip() == "Done" and side.manage.property("editing")
         tools = side.place_tools["tw"]
-        tools["shape"].click()
-        assert col.outputs[0].canvas == "vertical" and side.place_tools["tw"]["shape"].property("shape") == "vertical"
-        side.place_tools["tw"]["test"].click()
-        assert col.outputs[0].bandwidth_test
-        assert "test" not in side.place_tools["tt"]  # TikTok has no test mode
+        assert set(tools) == {"horizontal", "vertical", "settings", "remove"}
+        assert tools["horizontal"].isChecked() and not tools["vertical"].isChecked()
+        tools["horizontal"].click()  # the shown shape: nothing changes, it stays picked
+        assert col.outputs[0].canvas == "horizontal" and side.place_tools["tw"]["horizontal"].isChecked()
+        tools["vertical"].click()
+        assert col.outputs[0].canvas == "vertical" and side.place_tools["tw"]["vertical"].isChecked()
+        assert not side.place_tools["tw"]["horizontal"].isChecked()
         removed_keys = []
         monkeypatch.setattr("sprigcast.app.main_window.set_key", lambda ref, key: removed_keys.append(ref))
         remove = side.place_tools[col.outputs[2].id]["remove"]
@@ -593,7 +604,7 @@ def test_projector_shows_a_bloom_or_a_source_from_its_right_click_menu(app, tmp_
         w._set_mode("live")
         menu = w.live_panel.scene_menu("h2")  # a bloom tile that isn't on air
         texts = [a.text() for a in menu.actions() if a.text()]
-        assert texts == ["Comes in with", "Save screenshot", "Projector", "Rename…", "Set a key…"]  # a click puts it on air
+        assert texts == ["Comes in with", "Save screenshot", "Projector", "Link With", "Rename…", "Set a key…"]  # a click puts it on air; Link With (Dew V1 check)
         into = next(a for a in menu.actions() if a.text() == "Comes in with").menu()
         next(a for a in into.actions() if a.text() == "Leaf").trigger()
         rule = w.collection.transition_rules[-1]
@@ -702,29 +713,30 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         def texts(i):
             menu = w.menuBar().actions()[i].menu()
             menu.aboutToShow.emit()
-            return [a.text() for a in menu.actions() if not a.isSeparator()]
+            return [a.text() for a in menu.actions() if not a.isSeparator() and not a.property("menuGroup")]
 
         # Only what has no other home on screen (each removed item is still reachable elsewhere).
-        assert texts(0) == ["Open recordings folder", "Repot as MP4…", "Export settings…", "Import settings…", "Quit"]
+        assert texts(0) == ["Open Recordings Folder", "Repot as MP4…", "Export Settings…", "Import Settings…", "Quit"]
         assert texts(1) == ["Undo", "Redo"]
-        assert texts(2)[-2:] == ["Web panels…", "Reset panels"]
+        assert texts(2)[-2:] == ["Web Panels…", "Reset Panels"]
         assert "Stats" not in texts(2) and "Projector" not in texts(2)
-        assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Missing files…",
-                            "Show file"]
+        assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Missing Files…",
+                            "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
-        assert texts(5) == ["Get started…", "Stream doctor…", "Hotkeys…", "Plugin store…", "Seeds…", "Check for updates…"]
-        assert texts(6) == ["Take the tour with Pip", "Keyboard shortcuts", "Get help on Discord", "Report a problem…",
-                            "Export report", "Open logs folder", "About SprigCast", "Support SprigCast"]
+        assert texts(5) == ["Get Started…", "Stream Doctor…", "Hotkeys…", "Plugin Store…", "Seeds…", "Brand Kit…", "Rewards…", "Audio Split…",
+                            "Check for Updates…"]
+        assert texts(6) == ["Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
+                            "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]
         palette = {c.title for c in w._palette_commands()}
         assert {"Optimize for this PC", "Starter kit", "Check for updates", "Stats", "Main", "Stream details"} <= palette
         shown = []
-        monkeypatch.setattr("sprigcast.app.transitions_panel.PopUp.exec", lambda self: shown.append(self))
+        monkeypatch.setattr("sprigcast.app.card.CardDialog.exec", lambda self: shown.append(self))  # (V1 card)
         help_menu = w.menuBar().actions()[6].menu()
         next(a for a in help_menu.actions() if a.text() == "Support SprigCast").trigger()
         assert shown and shown[0].windowTitle() == "Support SprigCast"
         opened = []
         monkeypatch.setattr("PySide6.QtGui.QDesktopServices.openUrl", lambda url: opened.append(url.toString()))
-        next(a for a in help_menu.actions() if a.text() == "Get help on Discord").trigger()
+        next(a for a in help_menu.actions() if a.text() == "Get Help on Discord").trigger()
         assert opened == ["https://discord.gg/fgMD33XrhM"]
         for menu_action in w.menuBar().actions():  # no tick column on the left of any top menu
             assert not any(a.isCheckable() for a in menu_action.menu().actions())
@@ -796,16 +808,16 @@ def test_clip_saves_the_shapes_chosen_in_settings(app, tmp_path, monkeypatch):
         col.recording.clip_shapes = "horizontal"
         assert [c.id for c in w._clip_canvases()] == ["horizontal"]
         w.live_side.set_clip(True, 45)  # on and off show by colour; the label never changes
-        assert w.live_side.clip.text() == "Clip" and w.live_side.clip.isChecked()
+        assert w.live_side.clip.accessibleName() == "Clip" and w.live_side.clip.isChecked()
         assert "45 s" in w.live_side.clip.toolTip()
         w.live_side.set_clip(False, 45)
-        assert w.live_side.clip.text() == "Clip" and not w.live_side.clip.isChecked()
+        assert w.live_side.clip.accessibleName() == "Clip" and not w.live_side.clip.isChecked()
         w.live_side.clip_saved(2)
-        assert w.live_side.clip.text() == "Clip"
+        assert w.live_side.clip.accessibleName() == "Clip"
         w.live_side.set_recording(True)
-        assert w.live_side.record.text() == "Record"
+        assert w.live_side.record.accessibleName() == "Record"
         w.live_side.set_recording(False)
-        assert w.live_side.record.text() == "Record"
+        assert w.live_side.record.accessibleName() == "Record"
     finally:
         w.close()
         QSettings().clear()
@@ -883,16 +895,15 @@ def test_places_move_up_down_and_by_dragging_and_keep_their_order(app, tmp_path,
         assert ids() == ["yt2", "yt", "tw"]
         assert [o.id for o in SceneCollection.load(tmp_path / "scenes.json").outputs if o.type == "stream"] \
             == ["yt2", "yt", "tw"]  # saved
-        side.set_editing(True)
-        assert not side.place_tools["yt2"]["up"].isEnabled() and side.place_tools["yt2"]["down"].isEnabled()
-        assert side.place_tools["tw"]["up"].isEnabled() and not side.place_tools["tw"]["down"].isEnabled()
-        side.place_tools["tw"]["up"].click()
+        side.set_editing(True)  # V1: drag only, no arrows in Edit
+        assert "up" not in side.place_tools["tw"] and "down" not in side.place_tools["tw"]
+        side.move_place("tw", 1)
         assert ids() == ["yt2", "tw", "yt"]
     finally:
         w.close()
 
 
-def test_bloom_pills_show_their_key_and_numbers_switch(app):
+def test_bloom_rows_show_the_name_only_and_numbers_switch(app):
     from sprigcast.app.hotkeys import SCENE_PREFIX
     from sprigcast.app.live_panel import LivePanel
 
@@ -902,8 +913,9 @@ def test_bloom_pills_show_their_key_and_numbers_switch(app):
     panel = LivePanel(picked.append)
     panel.show()
     panel.show_scenes(col)
-    assert panel.buttons["h1"].key == "1"  # no hotkey of its own: its number
-    assert panel.buttons["h2"].key == "Ctrl+2"  # its own hotkey wins
+    # The rows show the name only (user 2026-12-04): no number or hotkey chip, the key is in the tooltip.
+    assert panel.buttons["h1"].key == "" and "Key: 1" in panel.buttons["h1"].toolTip()
+    assert panel.buttons["h2"].key == "" and "Key: Ctrl+2" in panel.buttons["h2"].toolTip()
     assert panel.number_order == ["h1", "h2"]
     panel._number(2)
     assert picked == ["h2"]
@@ -1132,3 +1144,53 @@ def test_a_tall_canvas_card_has_safe_zones(app, tmp_path, monkeypatch):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_gear_opens_the_place_pop_up_and_saves_or_removes(app, monkeypatch):
+    """V1 (mockup placePop): the gear opens that place's own pop-up: logo, name and ▾, Active, Test only and ×;
+    Connection (and Enhanced Broadcasting) beside Picture; Remove asks once; Save writes the place back."""
+    import keyring
+    from PySide6.QtGui import QGuiApplication
+
+    from sprigcast.app import place_dialog
+    from sprigcast.app.place_dialog import PlaceDialog
+
+    monkeypatch.setattr(place_dialog, "_room", lambda: 1600)  # a 1920-wide screen (offscreen's is 800)
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    monkeypatch.setattr(keyring, "set_password", lambda *a: None)
+    monkeypatch.setattr(keyring, "delete_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PlacePopTest")
+    QSettings().clear()
+    col = _collection()
+    dialog = PlaceDialog(col, "tt")
+    page = dialog.page
+    assert page._current().id == "tt" and page.enabled_label.text() == "Active"
+    assert not page.isVisible() and page.form_widget.parent() is not page  # only the form, in the card
+    dialog.show()
+    QApplication.processEvents()
+    assert page.video_box.isVisible() and page._connection.isVisible()
+    left, right = page._connection.mapTo(dialog, page._connection.rect().topLeft()), page.video_box.mapTo(
+        dialog, page.video_box.rect().topLeft())
+    assert left.y() == right.y() and left.x() < right.x()  # side by side
+    screen = QGuiApplication.primaryScreen().availableGeometry()
+    assert dialog.width() <= 1600 and dialog.height() <= screen.height()
+    # A half-screen window: one column, Picture under Connection, and nothing past the card's edge.
+    monkeypatch.setattr(place_dialog, "_room", lambda: 760)
+    narrow = PlaceDialog(col, "tw")
+    narrow.show()
+    QApplication.processEvents()
+    QApplication.processEvents()
+    top = narrow.page._connection.mapTo(narrow, narrow.page._connection.rect().topLeft())
+    under = narrow.page.video_box.mapTo(narrow, narrow.page.video_box.rect().topLeft())
+    assert under.x() == top.x() and under.y() > top.y() and narrow.width() <= 760
+    narrow.reject()
+    page.enabled.setChecked(True)
+    dialog.save_button.click()
+    assert dialog.result() == dialog.DialogCode.Accepted and col.outputs[1].enabled
+    # Remove: the first click asks, the second takes it away and saves.
+    dialog = PlaceDialog(col, "tt")
+    dialog.page.remove_button.click()
+    assert [o.id for o in col.outputs] == ["tw", "tt"] and dialog.page.remove_button.text() == "Remove?"
+    dialog.page.remove_button.click()
+    assert dialog.removed and [o.id for o in col.outputs] == ["tw"]

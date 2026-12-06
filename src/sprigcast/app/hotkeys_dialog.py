@@ -16,20 +16,22 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import message as msgbox
-from sprigcast.app import theme
-from sprigcast.app.card import CardWindow
+from sprigcast.app import pop_look, theme
+from sprigcast.app.card import FIELD_STYLE, SECTION_STYLE, CardWindow, section_title
 from sprigcast.app.hotkeys import sections, taken_by, to_pynput
-from sprigcast.app.live_stage import heading
 from sprigcast.core.scene import SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 KEY_W = 190  # every key box the same width, so the column reads straight down
 
 
 def _key_style() -> str:
-    return (f"QKeySequenceEdit QLineEdit {{ background: {theme.PANEL}; border: none; border-radius: 12px;"
-            f" padding: 7px 14px; min-height: 20px; qproperty-alignment: AlignCenter; }}"
-            f"QKeySequenceEdit QLineEdit:focus {{ background: {theme.RAISED}; }}")
+    # (user 2026-12-03, V1 pass) a box you can see: the fields' own fill and edge, the keys bold and bright
+    return (f"QKeySequenceEdit QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+            f" border-radius: 10px; padding: 6px 12px; min-height: 20px; qproperty-alignment: AlignCenter;"
+            f" color: {theme.TEXT_BRIGHT}; font-size: {pop_look.BODY_PX}px; font-weight: 700;"
+            f" placeholder-text-color: {theme.LABEL}; }}"
+            f"QKeySequenceEdit QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
 
 
 class HotkeyRow(QWidget):
@@ -47,6 +49,7 @@ class HotkeyRow(QWidget):
         # again for its height on every layout, and each step of rows laid the whole page out again (PC
         # 2026-11-18, about 280 ms of the open while live).
         name = Elided(label)
+        name.setStyleSheet(pop_look.NAME)
         row.addWidget(name, 1)
         self.edit = QKeySequenceEdit(QKeySequence(combo))
         self.edit.setMaximumSequenceLength(1)
@@ -80,7 +83,7 @@ class HotkeysPage(QWidget):
         super().__init__(parent)
         self.setStyleSheet(_key_style() + theme.button_style(16, "0", selector="QPushButton#hotkeyClear",
                                                              extra="font-size: 16px;")
-                           + f"#hotkeyCard {{ background: {theme.CARD}; border-radius: 20px; }}")
+                           + SECTION_STYLE.replace("sectionCard", "hotkeyCard"))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
@@ -89,16 +92,15 @@ class HotkeysPage(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Find an action…"))
         self.search.setClearButtonEnabled(True)
+        self.search.setStyleSheet(FIELD_STYLE)
+        self.search.setMinimumHeight(36)
         self.search.textChanged.connect(self._filter)
         top.addWidget(self.search, 1)
         self.count = QLabel()
-        self.count.setStyleSheet(f"color: {theme.MUTED}")
+        self.count.setStyleSheet(pop_look.NOTE)
         top.addWidget(self.count)
         layout.addLayout(top)
-        intro = QLabel(tr("Click a box, then press keys (like Ctrl+Alt+1). They work in games too, "
-                       "so pick combos your games don't use."))
-        intro.setWordWrap(True)
-        intro.setStyleSheet(f"color: {theme.MUTED}")
+        intro = pop_look.text("Click a box and press keys. They work in games too.", pop_look.NOTE)
         layout.addWidget(intro)
 
         self.edits: dict[str, QKeySequenceEdit] = {}
@@ -126,8 +128,8 @@ class HotkeysPage(QWidget):
             card.setObjectName("hotkeyCard")
             box = self._box = QVBoxLayout(card)
             box.setContentsMargins(24, 18, 16, 18)
-            box.setSpacing(6)
-            box.addWidget(heading(tr(title), 14))
+            box.setSpacing(8)
+            box.addWidget(section_title(tr(title)))
             self.cards.append((card, []))
             self._layout.insertWidget(self._layout.count() - 1, card)  # above the stretch
         card, rows = self.cards[-1]
@@ -207,7 +209,7 @@ class HotkeysWindow(CardWindow):
     def __init__(self, collection: SceneCollection, parent: QWidget | None = None, fill_after_show: bool = False):
         """fill_after_show: the window shows at once and its list of keys is made a moment later (made first, it
         held the window 380 ms on the PC, 2026-11-18, the canvases waiting meanwhile)."""
-        from sprigcast.app.settings_window import SAVE_STYLE, window_style
+        from sprigcast.app.settings_window import window_style
 
         super().__init__("Hotkeys", parent, (760, 720), name="settingsWindow")
         self.setStyleSheet(window_style())
@@ -215,7 +217,7 @@ class HotkeysWindow(CardWindow):
         root = QVBoxLayout(self.card)
         root.setContentsMargins(24, 22, 24, 20)
         root.setSpacing(16)
-        root.addWidget(heading(tr("Hotkeys"), 20))
+        root.addWidget(pop_look.title("Hotkeys"))
         self._slot = QVBoxLayout()
         root.addLayout(self._slot, 1)
         self._waiting = fill_after_show
@@ -224,10 +226,10 @@ class HotkeysWindow(CardWindow):
         row = QHBoxLayout()
         row.setSpacing(10)
         row.addStretch(1)
-        self.cancel_button = QPushButton(tr("Cancel"))
-        self.save_button = QPushButton(tr("Save"))
-        for button, style, slot in ((self.cancel_button, theme.PILL_STYLE, self.reject),
-                                    (self.save_button, SAVE_STYLE, self._save)):
+        self.cancel_button = QPushButton(tt("Cancel"))
+        self.save_button = QPushButton(tt("Save"))
+        for button, style, slot in ((self.cancel_button, pop_look.CLOSE_PILL, self.reject),
+                                    (self.save_button, pop_look.GO_PILL, self._save)):
             button.setStyleSheet(style)
             button.setMinimumWidth(96)
             button.setCursor(Qt.CursorShape.PointingHandCursor)

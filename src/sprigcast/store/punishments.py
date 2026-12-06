@@ -467,6 +467,24 @@ class PunishmentsSource(Source):
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
               "effect_gap": (0, 60, 1, "s")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    # (Dew 2026-12-06, build 48: one-line "Name | effect | leaf | seconds | cost" boxes that wrapped) each list as a
+    # table with named columns; the text and its parsing stay as they were
+    tables = {
+        "effects": (("Name", "text", "Blackout"),
+                    ("Effect", "choice", (("blackout", "Blackout"), ("pixelate", "Hide It"), ("roll", "Barrel Roll"),
+                                          ("freeze", "Freeze"), ("flip", "Hang"))),
+                    ("Leaf or Sprig", "leaf", "Game"), ("Seconds", "number", (1, 600, 10)),
+                    ("Cost", "number", (1, 1_000_000, 500))),
+        "exercises": (("Name", "text", "Pushups"), ("Reps", "number", (1, 10_000, 10)),
+                      ("Cost", "number", (1, 1_000_000, 1000))),
+    }
+    cards = (
+        ("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
+        ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
+        ("Chat", ("chat_replies", "monthly_reset")),
+    )
+    bloom_keys = ("exercise_bloom",)
     sleeps = True
     keeps_picture = True
     sharp = True

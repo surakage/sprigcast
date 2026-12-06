@@ -40,9 +40,9 @@ def test_number_field_lights_its_edge_without_a_filter(app):
     from sprigcast.app.inspector_fields import NumberField, _NumberBox
 
     field = NumberField("Size", 0, 100)
-    assert isinstance(field.box, _NumberBox) and field.box.frame is field
+    assert isinstance(field.box, _NumberBox) and field.box.frame is field.field  # (V1) the number's own box
     field.box._light(True)
-    assert field.property("focused") is True
+    assert field.field.property("focused") is True
 
 
 def test_cards_draw_their_shadow_from_a_picture(app):

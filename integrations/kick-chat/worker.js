@@ -17,7 +17,7 @@
 
 export const KICK_API = "https://api.kick.com/public/v1";
 export const KICK_TOKEN = "https://id.kick.com/oauth/token";
-export const EVENTS = [ // what SprigCast shows: chat lines, bans, and follows, subs and Kicks for alerts
+export const EVENTS = [ // what SprigCast shows: chat lines, bans, follows (Activity tab, never a chat line), subs and Kicks
   { name: "chat.message.sent", version: 1 },
   { name: "moderation.banned", version: 1 },
   { name: "channel.followed", version: 1 },

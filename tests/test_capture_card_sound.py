@@ -99,10 +99,10 @@ def test_a_new_capture_card_brings_its_sound_and_right_click_changes_it(window):
     menu = QMenu(w)
     w._fill_capture_sound_menu(menu, "card2")
     texts = [a.text() for a in menu.actions() if not a.isSeparator()]
-    assert texts[:2] == ["No sound of its own", "From an input"] and "The app's own sound" not in texts
+    assert texts[:2] == ["No Sound of Its Own", "From an Input"] and "The App's Own Sound" not in texts
     ticked = [a.text() for a in menu.actions() if a.isChecked()]
     assert len(ticked) == 1 and "HD60 X" in ticked[0]
-    next(a for a in menu.actions() if a.text() == "No sound of its own").trigger()
+    next(a for a in menu.actions() if a.text() == "No Sound of Its Own").trigger()
     assert capture_sound(w.collection, "card2") is None
     cam = SourceConfig(id="face", kind="camera", name="Facecam", settings={"name": "Elgato Facecam MK.2"})
     w.collection.sources.append(cam)
@@ -126,3 +126,15 @@ def test_a_fifine_card_pairs_with_its_own_sound_not_the_fifine_microphone():
     # What a tester's PC listed (2026-11-27): the card's sound is the "Audio Capture" one.
     inputs = ["Microphone (fifine Microphone)", "Digital Audio Interface (fifine Audio Capture)"]
     assert paired_input("fifine Video Capture", inputs) == "Digital Audio Interface (fifine Audio Capture)"
+
+
+def test_a_cam_link_sound_keeps_its_own_row_and_a_moved_card_sound_stays_moved():
+    """Audio Split (user 2026-12-06): game capture cards start in Game; a Cam Link is a camera, its own row."""
+    col = _collection()
+    col.sources.append(SourceConfig(id="link", kind="camera", name="Cam", settings={"name": "Cam Link 4K"}))
+    sound = set_capture_sound(col, col.source("link"), INPUT + "Cam Link 4K")
+    assert "group" not in sound.settings
+    card = set_capture_sound(col, col.source("card"), INPUT + "Game Capture HD60 X")
+    card.settings["group"] = "Music"
+    again = set_capture_sound(col, col.source("card"), INPUT + "Game Capture HD60 X (2)")
+    assert again.settings["group"] == "Music"

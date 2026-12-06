@@ -29,7 +29,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QFrame,
+    QHBoxLayout,
     QLineEdit,
+    QPushButton,
     QStyle,
     QStyledItemDelegate,
     QTreeWidget,
@@ -57,8 +60,8 @@ SOUND_ROOT = "~sound"  # the Sound heading: mics, desktop sound and pages with s
 SPRIG_MIME = "application/x-sprigcast-sprig"  # a sprig dragged out of the library: its part id
 
 HEAD_GAP = 20  # room above each heading: the gap between the Blooms and Sprigs cards
-HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 34, 34
-CARD_PAD = 12  # rows sit this far inside their card
+HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 34, 42  # (V1 mockup 10: roomy rows, 26 px tiles)
+CARD_PAD = 0  # (V1: the list sits in a card that pads it already)
 SWATCH = (34, 20)
 SWATCH_FROM = 210  # rows narrower than this draw no swatch: see swatch_fits
 PLUS = 26  # the round + on a heading
@@ -93,6 +96,20 @@ def _row_rect(option) -> QRectF:
     return QRectF(CARD_PAD, option.rect.y(), max(0, width - 2 * CARD_PAD), option.rect.height())
 
 
+def name_left(tree, item) -> int:
+    """Where a row's name starts, as the delegate draws it: where renaming in place puts its text box."""
+    depth, parent = 0, item.parent()
+    while parent is not None:
+        depth, parent = depth + 1, parent.parent()
+    x = CARD_PAD + 4 + max(0, depth - 1) * INDENT + 10
+    row = item.data(0, ROLE_ROW)
+    if row == "folder":
+        return int(x + 16 + 17)
+    if row == "bloom":
+        return int(x + (SWATCH[0] + 10 if swatch_fits(tree.viewport().width() - 2 * CARD_PAD) else 0))
+    return int(x + 34)
+
+
 class LibraryDelegate(QStyledItemDelegate):
     """Draws headings, folders, blooms and sprigs. Indentation is drawn here, not by the tree."""
 
@@ -100,7 +117,9 @@ class LibraryDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         row = index.data(ROLE_ROW)
-        return QSize(option.rect.width(), HEADING_H if row == "heading" else FOLDER_H if row == "folder" else ROW_H)
+        if row == "heading":  # (V1: the Blooms | Sprigs tabs above the list are the headings now)
+            return QSize(option.rect.width(), 0)
+        return QSize(option.rect.width(), FOLDER_H if row == "folder" else ROW_H)
 
     @staticmethod
     def _depth(index: QModelIndex) -> int:
@@ -120,21 +139,20 @@ class LibraryDelegate(QStyledItemDelegate):
         tag = index.data(ROLE_TAG) or ""
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        font = QFont(option.font)
-        if row == "heading":
-            self._paint_heading(p, full.adjusted(0, HEAD_GAP + 4, 0, 0), name, index.data(ROLE_NOTE) or "", index.data(ROLE_FOLDER) == PART_ROOT,
-                                font, hover)
+        font = theme.colour_emoji(QFont(option.font))
+        font.setWeight(QFont.Weight.Bold)  # (V1 mockup 10) every name in bold, the picked one in its green
+        if row == "heading":  # (V1: no height, nothing drawn: the tabs above the list stand in for it)
             p.restore()
             return
         x = full.x() + 4 + max(0, self._depth(index) - 1) * INDENT
         r = QRectF(x, full.y() + 2, full.right() - x - 2, full.height() - 4)
         if selected or (hover and row != "folder"):
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.SELECT_BG if selected else theme.RAISED))
+            p.setBrush(QColor(theme.pick_gray() if selected else theme.RAISED))
             p.drawRoundedRect(r, 12, 12)
         x = r.x() + 10
         mid = r.center().y()
-        text_colour = QColor(theme.SELECT_TEXT if selected else theme.TEXT)
+        text_colour = QColor(theme.TEXT_BRIGHT if selected else theme.TEXT)
         if row == "folder":
             open_ = bool(option.state & QStyle.StateFlag.State_Open)
             p.setPen(QColor(theme.MUTED))
@@ -158,17 +176,17 @@ class LibraryDelegate(QStyledItemDelegate):
         elif row == "sound":
             from sprigcast.app.build_stage import paint_kind_icon
 
-            paint_kind_icon(p, QRectF(x - 2, mid - 10, 20, 20), index.data(ROLE_SOURCE_KIND) or "audio_input",
+            paint_kind_icon(p, QRectF(x - 2, mid - 13, 26, 26), index.data(ROLE_SOURCE_KIND) or "audio_input",
                             selected=selected)
-            x += 26
+            x += 34
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         else:  # sprig: an icon for what it shows (camera, chat, game...), in sprig green
             from sprigcast.app.build_stage import paint_kind_icon
 
-            paint_kind_icon(p, QRectF(x - 2, mid - 10, 20, 20), index.data(ROLE_SOURCE_KIND) or "scene",
+            paint_kind_icon(p, QRectF(x - 2, mid - 13, 26, 26), index.data(ROLE_SOURCE_KIND) or "scene",
                             index.data(ROLE_COLOUR), selected=selected, sprig=True)
-            x += 26
+            x += 34
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         right = r.right() - 10
@@ -288,6 +306,12 @@ class LibraryTree(QTreeWidget):
         # for the release before opening the row (else dragging a sprig opened it first: PC, 2026-11-20)
         self.holding = False
 
+    def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802 (Qt naming)
+        # The rows sit on a see-through viewport, so Qt's quick shift of the old pixels left ghost rows
+        # while scrolling (user's recording, 2026-12-03): draw the whole view fresh instead
+        super().scrollContentsBy(dx, dy)
+        self.viewport().update()
+
     def event(self, event) -> bool:  # noqa: D102
         handled = theme.view_activation(self, event)  # no repaint when a pop-up takes the focus
         return super().event(event) if handled is None else handled
@@ -298,30 +322,6 @@ class LibraryTree(QTreeWidget):
             return
         if item.data(0, ROLE_ROW) == "folder":
             item.setExpanded(not item.isExpanded())
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        """Each heading and what's under it sit on their own rounded card (Blooms, then Sprigs)."""
-        p = QPainter(self.viewport())
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QColor(theme.CARD_EDGE))  # the edge every card wears, so cards never blend into the window
-        p.setBrush(QColor(theme.PANEL))
-        root = self.invisibleRootItem()
-        for i in range(root.childCount()):
-            head = root.child(i)
-            if head.isHidden():
-                continue
-            top = self.visualItemRect(head)
-            last = head
-            while True:  # the last row showing under this heading
-                kids = [last.child(j) for j in range(last.childCount()) if not last.child(j).isHidden()]
-                if not kids or not last.isExpanded():
-                    break
-                last = kids[-1]
-            bottom = self.visualItemRect(last).bottom()
-            card = QRectF(0.5, top.y() + HEAD_GAP + 0.5, self.viewport().width() - 1, bottom - top.y() - HEAD_GAP + 7)
-            p.drawRoundedRect(card, 22, 22)
-        p.end()
-        super().paintEvent(event)
 
     def dot_rect(self, item: QTreeWidgetItem) -> QRectF:
         """Where a folder's colour dot is drawn (a little larger, so it's easy to hit)."""
@@ -380,25 +380,98 @@ class LibraryTree(QTreeWidget):
         self.dropped.emit()
 
 
-class Library(QWidget):
-    """The search box and the tree."""
+class Library(QFrame):
+    """Build's left card (V1): the search box, the Blooms | Sprigs tabs with their Add, and the list of the tab
+    you're on. While you search, matches from both show."""
 
     def __init__(self, tree: LibraryTree):
         super().__init__()
         self.tree = tree
+        self.tab = ""  # "" Blooms, PART_ROOT Sprigs (a heading's ROLE_FOLDER)
+        self.setObjectName("libraryCard")
+        self.setStyleSheet(f"#libraryCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE};"
+                           f" border-radius: 22px; }}")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(12, 14, 12, 12)
         layout.setSpacing(10)
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("⌕  Find a bloom or sprig"))
+        self.search.setPlaceholderText(tr("Search"))  # (Lichen, 1280: "Find a bloom or s…" was cut)
         self.search.setClearButtonEnabled(True)
+        # Never the window's first focus: Build opened with its caret blinking here, a repaint every 0.5 s all day
+        # (Mac idle check 2026-12-06). A click or Ctrl+F still puts you in it.
+        self.search.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.search.addAction(icons.icon("search", theme.TEXT, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.search.setStyleSheet(
-            f"QLineEdit {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 16px;"
-            f" padding: 8px 13px;"
-            f" color: {theme.TEXT}; }}"
-            f"QLineEdit:focus {{ background: {theme.RAISED}; }}")
+            f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 12px;"
+            f" padding: 8px 10px; color: {theme.TEXT}; }}"
+            f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
         layout.addWidget(self.search)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        pill = self.tabs_pill = QFrame()
+        pill.setObjectName("libraryTabs")
+        self.small = None
+        self.tabs_row = row
+        tabs = QHBoxLayout(pill)
+        tabs.setContentsMargins(3, 3, 3, 3)
+        tabs.setSpacing(2)
+        self.tab_buttons: dict[str, QPushButton] = {}
+        for key, words in (("", "Blooms"), (PART_ROOT, "Sprigs")):
+            button = QPushButton(tr(words))
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _=False, k=key: self.set_tab(k))
+            tabs.addWidget(button, 1)
+            self.tab_buttons[key] = button
+        row.addWidget(pill, 1)
+        self.add = QPushButton()
+        self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        self.add.setIconSize(QSize(26, 26))
+        self.add.setFixedSize(30, 30)
+        self.add.setStyleSheet(theme.BARE_ICON_STYLE)
+        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add.clicked.connect(lambda: tree.delegate.plus_clicked.emit(self.tab))
+        row.addWidget(self.add)
+        layout.addLayout(row)
         layout.addWidget(tree, 1)
+        tree.currentItemChanged.connect(lambda now, _before: self._follow(now))
+        self.set_small(False)
+        self.set_tab("")
+
+    def set_small(self, small: bool) -> None:
+        """The small list (a half-screen window): less edge and padding, so the tabs and Add still fit whole."""
+        if small == self.small:
+            return
+        self.small = small
+        pad = 4 if small else 10
+        self.layout().setContentsMargins(*((8, 12, 8, 10) if small else (12, 14, 12, 12)))
+        self.tabs_row.setSpacing(6 if small else 10)
+        self.tabs_pill.setStyleSheet(
+            f"#libraryTabs {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 14px; }}"
+            f"#libraryTabs QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 11px;"
+            f" padding: 0 {pad}px; min-height: 30px; max-height: 30px; color: {theme.SEG_TEXT}; font-weight: 700; }}"
+            f"#libraryTabs QPushButton:hover {{ color: {theme.TEXT}; }}"
+            # (user 2026-12-04) the same silver pick as Live | Build
+            + theme.pick_checked("#libraryTabs QPushButton"))
+
+    def set_tab(self, key: str) -> None:
+        """Show Blooms ("") or Sprigs (PART_ROOT)."""
+        self.tab = key
+        for k, button in self.tab_buttons.items():
+            button.setChecked(k == key)
+        name = tr("New sprig") if key == PART_ROOT else tr("New bloom")
+        self.add.setToolTip(name)
+        self.add.setAccessibleName(name)
+        self.apply_filter()
+
+    def _follow(self, item: QTreeWidgetItem | None) -> None:
+        """The list's current row is on the other tab (a sprig opened from a bloom's leaf): go to that tab."""
+        while item is not None and item.parent() is not None:
+            item = item.parent()
+        if item is not None and item.data(0, ROLE_ROW) == "heading":
+            key = item.data(0, ROLE_FOLDER) or ""
+            if key in self.tab_buttons and key != self.tab and not self.search.text().strip():
+                self.set_tab(key)
 
     def apply_filter(self) -> None:
         """Hide blooms and sprigs whose names don't match, and folders left empty. Call after a refresh."""
@@ -407,7 +480,11 @@ class Library(QWidget):
         self.tree.blockSignals(True)  # opening folders to show matches isn't the user folding them
         try:
             for i in range(root.childCount()):
-                self._filter(root.child(i), words)
+                head = root.child(i)
+                self._filter(head, words)
+                key = head.data(0, ROLE_FOLDER) or ""
+                # One tab's list at a time; a search looks through both. (A heading neither tab owns stays.)
+                head.setHidden(not words and key in self.tab_buttons and key != self.tab)
         finally:
             self.tree.blockSignals(False)
 

@@ -489,6 +489,13 @@ def _yt(token: str, method: str, path: str, body: dict | None = None) -> dict:
     return _call(method, f"{YOUTUBE_API}/{path}", token, body, who="YouTube")
 
 
+def youtube_recent_subscribers() -> list[dict]:
+    """Your newest YouTube subscribers (only those who keep subscriptions public), newest first. Worker thread."""
+    reply = _with_token("youtube", lambda token: _yt(
+        token, "GET", "subscriptions?part=subscriberSnippet&myRecentSubscribers=true&maxResults=20"))
+    return [i for i in reply.get("items") or [] if isinstance(i, dict)]
+
+
 def _youtube_streams_for_keys(token: str, *keys: str | None) -> list[dict | None]:
     """The channel's YouTube stream (id, snippet.title) for each key, None where a key isn't one of the channel's."""
     if not any(keys):

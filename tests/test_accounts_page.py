@@ -56,4 +56,4 @@ def test_sign_in_opens_settings_stream_on_that_platforms_place():
     child = QWidget(main)
     accounts_page.open_accounts(child, "youtube")
     accounts_page.open_accounts(child, "kick")  # no Kick place yet: the place list
-    assert opened == [("Stream/Places", "yt"), ("Stream/Places", None)]
+    assert opened == [("Stream/Destinations", "yt"), ("Stream/Destinations", None)]

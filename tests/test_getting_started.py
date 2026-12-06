@@ -24,8 +24,21 @@ def test_blooms_fit_the_show():
     blooms, names = gs.plan_blooms(gs.Answers(content="podcasts"))
     assert "Gaming" not in blooms and names == {"Just Chatting": "Podcast"}
     blooms, names = gs.plan_blooms(gs.Answers(content="tutorials"))
-    assert "Gaming" in blooms and names == {"Gaming": "Screen"}
+    assert "Gaming" in blooms and names == {"Gaming": "Screen", "Just Chatting": "Intro"}
     assert gs.plan_blooms(gs.Answers(content="gaming")) == (list(gs.ALL_BLOOMS), {})
+    blooms, names = gs.plan_blooms(gs.Answers(content="music"))
+    assert "Gaming" not in blooms and names == {"Just Chatting": "Performance"}
+
+
+def test_each_show_catches_only_the_sounds_it_uses():
+    """(user 2026-12-04) a podcast gets a podcast set-up, music gets music: the choice means something."""
+    podcast = set(gs.plan_sound(gs.Answers(content="podcasts")))
+    assert "voice" in podcast and "games" not in podcast and "music" not in podcast
+    music = set(gs.plan_sound(gs.Answers(content="music")))
+    assert "music" in music and "games" not in music and "voice" not in music
+    assert "games" in set(gs.plan_sound(gs.Answers(content="esports")))
+    assert set(gs.plan_sound(gs.Answers(content="other"))) == set(gs.plan_sound())
+    assert "Podcast" in gs.plan_summary("podcasts") and "Voice chat" in gs.plan_summary("podcasts")
 
 
 def test_places_use_their_service_preset_on_a_canvas_that_is_on():
@@ -84,7 +97,7 @@ def test_dialog_needs_a_show_a_shape_and_live_or_record():
     assert d.go.isEnabled() and d.places_box.isEnabled()
     d.places["twitch"].click()
     d.places["kick"].click()
-    assert d.places["twitch"].note == "sloth" and d.places["kick"].note == "Key next"
+    assert d.places["twitch"].note == "" and d.places["kick"].note == ""  # (user 2026-12-04) picked, no words
     a = d.answers()
     assert (a.content, a.live, a.record, a.shape, a.places) == ("music", True, False, "both", ["twitch", "kick"])
     d.live.click()  # live off: places don't count
@@ -101,6 +114,7 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     answers = gs.Answers(content="gaming", live=True, record=True, shape="both", places=["twitch", "tiktok"])
     monkeypatch.setattr(GettingStartedDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
     monkeypatch.setattr(GettingStartedDialog, "answers", lambda self: answers)
+    monkeypatch.setattr(GettingStartedDialog, "pasted_keys", lambda self: {"tiktok": ("", "rtmp://push.example/live")})
     settings = []
     monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: settings.append((tab, output_id)))
     assert w.open_getting_started(then_optimize=True) is answers
@@ -109,6 +123,8 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     assert [g.name for g in shelf.gardens()] == ["Gaming"]  # a fresh install's garden is renamed, not doubled
     assert [(o.service, o.canvas) for o in w.collection.outputs if o.type == "stream"] == [
         ("twitch", "horizontal"), ("tiktok", "vertical")]
+    # the server typed on the Stream Keys step is the place's
+    assert next(o for o in w.collection.outputs if o.service == "tiktok").server == "rtmp://push.example/live"
     assert all(c.enabled for c in w.collection.canvases)
     shows = {s.name for s in w.collection.scenes if s.kind == "show"}
     assert shows == set(gs.ALL_BLOOMS) | {f"{n} (vertical)" for n in gs.ALL_BLOOMS}  # the example ones replaced
@@ -127,7 +143,8 @@ def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
     assert not any(o.type == "stream" for o in w.collection.outputs)
     assert [c.id for c in w.collection.canvases if c.enabled] == ["vertical"]
     shows = {s.name for s in w.collection.scenes if s.kind == "show"}
-    assert {"Podcast", "Podcast (vertical)", "Starting soon (vertical)"} <= shows and "Gaming" not in shows
+    # recording only: no Starting Soon or Be Right Back, and the Ending screen is the Outro
+    assert {"Podcast", "Podcast (vertical)", "Outro (vertical)"} <= shows and "Gaming" not in shows
 
 
 def test_gear_step_lists_devices_once_and_finds_the_capture_card():
@@ -190,12 +207,16 @@ def test_connect_step_signs_in_only_when_asked():
     assert opened == []  # picking a place never opens a sign-in
     d.go.click()
     assert d.pages.currentWidget() is d.connect_page and d.step.text() == "2 of 3" and d.go.text().startswith("Skip")
-    assert list(d.connect_rows) == ["twitch", "youtube"]  # TikTok has no sign-in yet: not listed
+    # every picked place: TikTok has no sign-in, so it gets boxes for its key and its server (new each stream)
+    assert list(d.connect_rows) == ["twitch", "youtube", "tiktok"]
+    assert d.connect_rows["tiktok"].connect_button.isHidden() and d.connect_rows["tiktok"].server_box is not None
     d.connect_rows["youtube"].connect_button.click()
     d.connect_rows["twitch"].connect_button.click()
     assert opened == ["youtube", "twitch"] and d.go.text().startswith("Next")
     assert d.twitch == ("Suraruisuh", "live_key") and d.fetched["youtube"].account == "Suraruisuh"
-    assert d.connect_rows["twitch"].connect_button.isHidden() and not d.connect_rows["twitch"].tick.isHidden()
+    # connected: the red Connect gives way to a green chip with the account, as in Settings
+    assert d.connect_rows["twitch"].connect_button.isHidden() and not d.connect_rows["twitch"].chip.isHidden()
+    assert "Suraruisuh" in d.connect_rows["twitch"].chip.text()
     d.go.click()
     assert d.pages.currentWidget() is d.gear_page and d.step.text() == "3 of 3"
     d.skip.click()
@@ -204,8 +225,13 @@ def test_connect_step_signs_in_only_when_asked():
     d.skip.click()
     for key in ("twitch", "youtube"):
         d.places[key].click()
-    d.go.click()  # only TikTok picked: nothing to connect, so no connect step
-    assert d.pages.currentWidget() is d.gear_page and d.step.text() == "2 of 2"
+    d.go.click()  # only TikTok picked: still its key and server to paste
+    assert d.pages.currentWidget() is d.connect_page and list(d.connect_rows) == ["tiktok"]
+    assert d.go.text().startswith("Skip")
+    d.connect_rows["tiktok"].server_box.setText(" rtmp://push.tiktok.example/live ")
+    d.connect_rows["tiktok"].key_box.setText("tt-key")
+    assert d.go.text().startswith("Next") and d.connect_rows["tiktok"].state.text() == "Key added"
+    assert d.pasted_keys() == {"tiktok": ("tt-key", "rtmp://push.tiktok.example/live")}
     d.skip.click()
     d.live.click()  # record only now: no connect step
     d.record.click()
@@ -300,11 +326,12 @@ def test_get_started_scrolls_its_steps_on_a_screen_too_short_for_them(monkeypatc
     from sprigcast.app import getting_started as gs
 
     _app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1920, 1400))  # a roomy screen first
     d = gs.GettingStartedDialog(twitch_account=lambda: None)
     d.live.setChecked(True)
     d._changed()
     whole = d.pages.height()
-    assert d.pages_scroll.height() == whole  # (the test screen has room)
+    assert d.pages_scroll.height() == whole
     tall = d.sizeHint().height()
     monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1024, tall - 120))
     d._changed()

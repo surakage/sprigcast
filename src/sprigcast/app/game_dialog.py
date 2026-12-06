@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QFileIconProvider, QHBoxLayout, QLabel, QWidget
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
 from sprigcast.app.window_list import WindowCombo, add_window
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 AUTO, HOTKEY = "Auto: any full-screen game", "Game in front, on a hotkey"
 OFF = {"see_through": False, "fps_limit": 0, "border": False}  # the old "More" options, back to their defaults
@@ -35,8 +35,8 @@ OFF = {"see_through": False, "fps_limit": 0, "border": False}  # the old "More" 
 def _row(label: str, widget: QWidget) -> QHBoxLayout:
     row = QHBoxLayout()
     row.setContentsMargins(2, 0, 2, 0)
-    text = QLabel(tr(label))
-    text.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+    text = QLabel(tt(label))
+    text.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
     row.addWidget(text, 1)
     row.addWidget(widget)
     return row
@@ -49,19 +49,37 @@ class GameCaptureDialog(CardDialog):
     def __init__(self, settings: dict[str, Any], windows: list, has_sound: bool, parent: QWidget | None = None,
                  list_windows: Callable[[], list] | None = None, grab=None):
         super().__init__("Game capture", parent, width=480)
+        self.add_close()  # (V1 mockup 46) the red ×
         from sprigcast.app.live_stage import Switch
+        from sprigcast.app.pick_rows import ComboRows
+        from sprigcast.app.window_list import APP_ROLE, DETAIL_ROLE, label
         from sprigcast.app.starter import BOX_HEIGHT, combo_style
 
         self._list_windows = list_windows
         self._icons = QFileIconProvider()
         self.was_mode = str(settings.get("mode", "any"))
-        pick = self.section(tr("Capture"))
+        pick = self.section(tt("Capture"))
         self.capture = WindowCombo(self._reload)
         self.capture.setStyleSheet(combo_style())
         self.capture.setFixedHeight(BOX_HEIGHT)
         self.capture.setIconSize(QSize(18, 18))
         self.capture.setCursor(Qt.CursorShape.PointingHandCursor)
         pick.addWidget(self.capture)
+        box = self.capture
+
+        def texts(i: int) -> tuple[str, str]:
+            data = box.itemData(i)
+            if data[0] == "any":
+                return tr("Any full-screen game"), tr("Auto")
+            if data[0] == "hotkey":
+                return tr("Game in front"), tr("On a hotkey")
+            return label(box.itemData(i, APP_ROLE) or "", box.itemData(i, DETAIL_ROLE) or ""), str(data[2])
+
+        # (mockup 46) Any Full-Screen Game and Game in Front first, then the open games as rows under their header
+        self.capture_rows = ComboRows(box, texts, groups=[("mode", ""), ("window", "Open games")],
+                                      group=lambda i: "window" if box.itemData(i)[0] == "window" else "mode",
+                                      visible=6)
+        pick.addWidget(self.capture_rows)
         self.hotkey_note = QLabel(tr("Set its key in Tools → Hotkeys."))
         self.hotkey_note.setStyleSheet(theme.MUTED_STYLE + "; font-size: 12px;")
         pick.addWidget(self.hotkey_note)
@@ -69,7 +87,7 @@ class GameCaptureDialog(CardDialog):
 
         self.sound = Switch()
         self.sound.setChecked(has_sound)
-        options = self.section(tr("Options"))
+        options = self.section(tt("Options"))
         options.addLayout(_row(tr("Game sound"), self.sound))
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", False)))

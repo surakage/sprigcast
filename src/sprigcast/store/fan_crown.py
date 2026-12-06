@@ -316,8 +316,19 @@ class FanCrownSource(Source):
     ranges = {"base_cost": (1, 1_000_000, 50, ""), "each_capture_adds": (0, 100_000, 50, ""),
               "highest_cost": (1, 1_000_000, 500, ""), "round_to": (1, 10_000, 1, ""), "cooldown": (0, 1440, 1, "min"),
               "card_seconds": (0, 300, 1, "s")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Crown", ("title", "holder_title", "new_each_stream", "monthly_reset", "card_seconds")),
+        ("Cost", ("base_cost", "price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
+                  "cooldown")),
+        ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it")),
+        ("Chat", ("capture_words", "refund_words", "winner_words")),
+    )
+    card_switches = {"Chat": "chat_says"}
     choices = {"price_mode": PRICE_MODES}
-    shows_when = {"each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",))}
+    shows_when = {"each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
+                  "capture_words": ("chat_says", (True,)), "refund_words": ("chat_says", (True,)),
+                  "winner_words": ("chat_says", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True

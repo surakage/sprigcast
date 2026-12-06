@@ -13,7 +13,7 @@ import threading
 import time
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QStandardPaths, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen, QTransform
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPalette, QPen, QTransform
 from PySide6.QtWidgets import QApplication
 from sprigcast.core.lang import tr
 
@@ -38,6 +38,8 @@ ACCENT_HOVER = "#6be3a3"
 ACCENT_TEXT = "#07130d"  # text on an ACCENT fill
 SELECT_BG = "#214030"  # ACCENT at 13% over PANEL
 SELECT_TEXT = "#bff3d6"
+SELECT_SOFT = "#214030"  # a tint behind ordinary text (chat mentions); in Light the pale pick, not the deep one
+SELECT_EDGE = "#4fd88f"  # the edge a picked choice wears (the accent in dark; a deeper green in light)
 LIVE = "#f0477f"  # on air and recording only
 LIVE_HOVER = "#f4699a"
 LIVE_EDGE = "#c2305f"
@@ -69,16 +71,19 @@ INFO = "#7fb8ff"
 # Settings → Appearance: text size and a color preset. Both are read once, when SprigCast starts: every style in
 # the app is built from the names above as it loads, so a change shows after a restart (Settings says so).
 TEXT_SIZE_KEY = "appearance/text_size"
+# (user 2026-12-03) Settings → Appearance → Spacing: the room between and around things, for every layout.
+SPACINGS = {"snug": ("Snug", 0.8), "normal": ("Normal", 1.0), "roomy": ("Roomy", 1.2)}
+SPACING_KEY = "appearance/spacing"
 COLORS_KEY = "appearance/colors"
 TEXT_SIZES = {"small": ("Small", 0.9), "normal": ("Normal", 1.0), "large": ("Large", 1.15)}
-COLOR_PRESETS = {"default": "Default", "colorblind": "Color-blind friendly", "contrast": "High contrast"}
-# What each preset changes. Color-blind friendly: blue, yellow and orange-red in place of green, yellow and red
+COLOR_PRESETS = {"default": "Default", "colorblind": "Color-Blind friendly", "contrast": "High contrast"}
+# What each preset changes. Color-Blind friendly: blue, yellow and orange-red in place of green, yellow and red
 # (told apart with the common kinds of color blindness). High contrast: brighter text and stronger edges.
 PRESET_COLORS: dict[str, dict[str, str]] = {
     "default": {},
     "colorblind": {
         "ACCENT": "#56b4e9", "ACCENT_HOVER": "#7cc6ef", "ACCENT_TEXT": "#06121a", "SELECT_BG": "#17303f",
-        "SELECT_TEXT": "#c4e4f7", "WARN": "#f0e442", "BAD": "#e8743b", "INFO": "#c9a7ff",
+        "SELECT_TEXT": "#c4e4f7", "SELECT_EDGE": "#56b4e9", "WARN": "#f0e442", "BAD": "#e8743b", "INFO": "#c9a7ff",
     },
     "contrast": {
         "BG": "#060908", "TEXT": "#ffffff", "TEXT_BRIGHT": "#ffffff", "MUTED": "#b4c2ba", "EDGE": "#3b4b43",
@@ -118,8 +123,11 @@ def type_colors(preset: str | None = None, theme_name: str | None = None) -> dic
     if key not in _TYPE_COLORS:
         colors = dict(TYPE_COLOR_SETS.get(preset, TYPE_COLOR_SETS["default"]))
         if mode_of(theme_name) == "light":
-            on = palette(theme_name, preset)["RAISED_HOVER"]  # the deepest surface they are drawn on
-            colors = {name: deepened(color, on, 3.2) for name, color in colors.items()}
+            surfaces = palette(theme_name, preset)
+            # Deep enough on every surface they're drawn on (Light's cream cards and chrome are deeper than
+            # its raised buttons now, so no one surface is the deepest for every theme).
+            for surface in ("RAISED_HOVER", "PANEL", "CARD", "SECTION", "RAISED", "CHROME"):
+                colors = {name: deepened(color, surfaces[surface], 3.2) for name, color in colors.items()}
         _TYPE_COLORS[key] = colors
     return dict(_TYPE_COLORS[key])
 
@@ -156,6 +164,14 @@ def chosen_text_size() -> str:
     except Exception:  # noqa: BLE001
         return "normal"
     return name if name in TEXT_SIZES else "normal"
+
+
+def chosen_spacing() -> str:
+    try:
+        name = str(_settings().value(SPACING_KEY, "normal"))
+    except Exception:  # noqa: BLE001
+        return "normal"
+    return name if name in SPACINGS else "normal"
 
 
 # Themes: Night Canopy in other colors. Each one keeps every surface, edge and text exactly as bright as Night
@@ -250,7 +266,8 @@ def tint(color: str, look: dict[str, tuple[float, float] | None]) -> str:
 
 
 MODES = {"dark": "Dark", "light": "Light"}  # Appearance's switch: each mode has its own themes, never shared
-LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE")  # Live's pink is the same in every theme and mode
+LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE",  # Live's pink is the same in every theme and mode
+               "V1_KNOB")  # and the slider knob stays pale, as the mockups draw it in Light too
 
 
 def mode_of(theme_name: str) -> str:
@@ -260,21 +277,64 @@ def mode_of(theme_name: str) -> str:
 
 # Light mode's surfaces, by how light each is (its hue stays the theme's): a tinted window, near-white cards on
 # it, and edges dark enough to see, so no two neighbours blend into one (user 2026-11-28).
-LIGHT_SURFACES = {"BG": 0.875, "CHROME": 0.93, "PANEL": 0.975, "CARD": 0.945, "RAISED": 0.915, "RAISED_HOVER": 0.88,
-                  "PRESSED": 0.895, "SECTION": 0.96, "FIELD": 0.99, "EDGE": 0.84, "EDGE_STRONG": 0.74,
-                  "CARD_EDGE": 0.70, "SECTION_EDGE": 0.72, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0}
+# (user 2026-12-02: "you cannot tell the background from the card": the window a clear step darker than its cards,
+# the sunken strips and edges deeper too.)
+# (user 2026-12-02, again: "the card and the background blends too well ... darken the background and give the
+# card a nicer light shade instead of straight white": panels and pop-ups a soft sage, the cards on them a pale
+# mint a clear step lighter, the window darker still; nothing is plain white but a text field.)
+# (later: "the white on cream looks weird": the cards a richer cream, not near white, a clear step off the
+# background; fields cream too.)
+# (later still: "these cards ... are too white" and "the selection should be a shade darker white instead of a shade
+# darker cream so it can stand out": cards a deeper cream, and the pills and chips on them a soft off-white.)
+# (user 2026-12-03 on the private V1 build: "light version is even worse": the window, cards, rows and chat were
+# one mustard cream and ran together.) A calmer cream (less saturation), the window a clear step below the cards,
+# the cards' edges and the meters' empty tracks drawn deep enough to see.
+LIGHT_SURFACES = {"BG": 0.76, "CHROME": 0.82, "PANEL": 0.885, "CARD": 0.905, "RAISED": 0.965, "RAISED_HOVER": 0.945,
+                  "PRESSED": 0.93, "SECTION": 0.925, "FIELD": 0.99, "EDGE": 0.78, "EDGE_STRONG": 0.64,
+                  "CARD_EDGE": 0.56, "SECTION_EDGE": 0.66, "FIELD_EDGE": 0.55, "HIGHLIGHT": 1.0, "TRACK": 0.74}
 
 
-def in_light(name: str, color: str) -> str:
+# Light highlight (user 2026-12-02, Version 1 look): a picked segment, tab, menu row or list row was too pale and
+# blended into the white. In light these are set by lightness and saturation, each theme's own hue kept (Night
+# Canopy: fill #aedcc2, text #0a3d22, edge #4f9e74). Dark is unchanged.
+# (user 2026-12-02, later: "the highlights are too bright so you cant see what is selected": deepened again, to
+# Night Canopy's fill #8fcfab, edge #3b8660.)
+# (user 2026-12-02, place pop-up: "change the background to white and the highlight to a different color that matches
+# the light mode and make the text darker and richer to pop with the off white": fields white; a picked segment,
+# tab or row the deep green of Light's switches and Go Live, white words; text a deep ink in the theme's own hue.)
+LIGHT_PICKED = {"SELECT_BG": (0.27, 0.52), "SELECT_TEXT": (0.975, 0.40), "SELECT_EDGE": (0.20, 0.55),
+                "SELECT_SOFT": (0.80, 0.40), "TEXT": (0.11, 0.42), "TEXT_BRIGHT": (0.085, 0.50), "LABEL": (0.14, 0.32)}
+
+
+# A light theme's surfaces in a colorway of their own rather than its accent's hue, as Dark is a deep green rather
+# than black (user 2026-12-02: "does not have to be white but a lighter colorway maybe cream"): (hue, saturation).
+LIGHT_SURFACE_HUES = {"morning": (0.118, 0.38)}
+LIGHT_OFF_WHITE = ("RAISED", "RAISED_HOVER", "PRESSED", "FIELD")  # a whisper of the colour only: they stand out  # Morning Canopy: warm cream, its greens kept for accents
+
+
+def in_light(name: str, color: str, theme_name: str | None = None) -> str:
     """A dark theme's color, by name, as the light mode draws it."""
     import colorsys
 
     if name in LIGHT_KEEPS:
         return color
+    if name in LIGHT_PICKED and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
+        hue = colorsys.rgb_to_hls(*_rgb(color))[0]
+        light, sat = LIGHT_PICKED[name]
+        return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
     if name in LIGHT_SURFACES and isinstance(color, str) and len(color) == 7 and color.startswith("#"):
         hue, _light, sat = colorsys.rgb_to_hls(*_rgb(color))
-        return "#%02x%02x%02x" % tuple(round(c * 255) for c in
-                                       colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], min(1.0, sat * 1.6)))
+        neutral = (THEME_LOOKS.get(theme_name or theme_in_use) or {}).get("neutral")
+        if neutral and sat < 0.12:
+            # A near-grey's own hue is a rounding accident: Pale Stone's window took 240 (lavender) while its
+            # header took 210 (V1 build 3, PC check). Its theme's hue instead, so every surface is one colourway.
+            hue = neutral[0] / 360
+        sat = min(1.0, max(sat * 1.6, 0.30))  # tinted enough to read as the theme's colour, never plain white
+        if (theme_name or theme_in_use) in LIGHT_SURFACE_HUES:
+            hue, sat = LIGHT_SURFACE_HUES[theme_name or theme_in_use]
+        if name in LIGHT_OFF_WHITE:
+            sat = min(sat, 0.35)
+        return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, LIGHT_SURFACES[name], sat))
     return daylight(color)
 
 
@@ -297,7 +357,9 @@ def chosen_theme() -> str:
     if os.environ.get("SPRIGCAST_THEME", "").lower() == "system":
         return "system"
     try:
-        name = str(_settings().value(THEME_KEY, "slothbloom"))
+        q = _settings()
+        # (Linux .ini: "general" can read back as "General" until systems.mend_general_settings() puts it right)
+        name = str(q.value(THEME_KEY, q.value("General/theme", "slothbloom")))
     except Exception:  # noqa: BLE001  (no settings yet)
         return "slothbloom"
     return name if name in THEMES else "slothbloom"
@@ -315,18 +377,72 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     colors = {**_NIGHT_CANOPY, **PRESET_COLORS.get(preset, {})}
     out = {name: tint(value, look) for name, value in colors.items()}
     if mode_of(theme_name) == "light":
-        out = readable_in_light({name: in_light(name, value) for name, value in out.items()})
+        out = readable_in_light({name: in_light(name, value, theme_name) for name, value in out.items()})
+    # (user 2026-12-03 "Switch to gray") every pick, tab, segment, menu row and drop-down choice: a soft gray off
+    # the panel, not the green, with the usual bright (Dark) or deep (Light) words and a gray edge.
+    out["SELECT_BG"] = _gray_off(out["PANEL"], 0.11, 0.09)
+    out["SELECT_EDGE"] = _gray_off(out["PANEL"], 0.30, 0.42)
+    out["SELECT_TEXT"] = out["TEXT_BRIGHT"]
+    # the tint behind a chat line that mentions you: the same gray in Dark, a paler one in Light
+    out["SELECT_SOFT"] = out["SELECT_BG"] if mode_of(theme_name) != "light" else _gray_off(out["PANEL"], 0.11, 0.05)
+    return _distinct(out)
+
+
+# Colors that are the same in every theme (white icons on job colors, the off-white pearl buttons and their ink and
+# rims): no theme color may equal one, so a new theme painted in place (restyle.py) leaves them alone.
+FIXED_COLORS = frozenset({"#ffffff", "#000000", "#f4f3ee", "#26302b", "#fbfaf6", "#dedcd3", "#6f6c63", "#8f8c82",
+                          "#d6d4cb", "#dcdad2", "#d98a00"})
+
+
+def _own(color: str, step: int) -> str:
+    """`color` a hair off (its blue `step` levels away, never seen): a name that borrows another's color keeps a
+    value of its own, so a new theme painted in place (restyle.py) can tell the two apart."""
+    r, g, b = int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
+    b = b + step if b + step <= 255 else b - step - 1  # (from 255: 254 is the first step, never 255 itself)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _distinct(colors: dict[str, str]) -> dict[str, str]:
+    """Every name its own value (the first keeps it, a later twin goes a hair off): see _own. Pure white and black
+    are left to the fixed colors (white icons on job colors), so no theme color is either."""
+    seen: set[str] = set(FIXED_COLORS)
+    out = {}
+    for name, value in colors.items():
+        c = value.lower()
+        if len(c) == 7 and c.startswith("#"):
+            step = 1
+            while c in seen:
+                c = _own(value.lower(), step)
+                step += 1
+            seen.add(c)
+        out[name] = c if len(c) == 7 and c.startswith("#") else value
     return out
+
+
+def _gray_off(color: str, darker_up: float, lighter_down: float) -> str:
+    """A near-neutral gray `darker_up` lighter than a dark `color`, or `lighter_down` darker than a light one."""
+    import colorsys
+
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(color))
+    if light < 0.5:  # every dark theme's gray the same plain gray as Night Canopy's, so each reads the same
+        light = min(1.0, colorsys.rgb_to_hls(*_rgb(_NIGHT_CANOPY["PANEL"]))[1] + darker_up)
+        sat = 0.0
+    else:
+        light = max(0.0, light - lighter_down)
+    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, min(sat, 0.06)))
 
 
 # Light mode: (what is read, what it is read on, the least contrast). Text reads at 4.5 or better and an edge that
 # marks a field at 3 (WCAG's own lines), whatever the theme's hue: yellow and green are far brighter than blue or
 # purple at one lightness, so turning the lightness over alone left Morning Canopy's button text at 3.5.
-LIGHT_READS = (("MUTED", "RAISED", 4.5), ("MUTED", "BG", 4.5), ("LABEL", "BG", 7.0), ("WARN", "RAISED", 4.5),
+# (User rule 2026-12-02: "text that look faded is darken": Light's soft text is held to 6.5, well past the 4.5
+# line, so secondary words never wash into a pale card or window.)
+LIGHT_READS = (("MUTED", "RAISED", 6.5), ("MUTED", "BG", 6.5), ("LABEL", "BG", 9.0), ("WARN", "RAISED", 4.5),
                ("BAD", "RAISED", 4.5), ("INFO", "RAISED", 4.5), ("ACCENT", "RAISED", 4.5), ("ACCENT_HOVER", "RAISED", 5.0),
-               ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 7.0), ("FIELD_EDGE", "SECTION", 3.0),
+               ("ACCENT_DARK", "RAISED", 4.5), ("SELECT_TEXT", "SELECT_BG", 5.5), ("FIELD_EDGE", "SECTION", 3.0),
                ("FIELD_EDGE", "FIELD", 3.0), ("BUTTON_EDGE", "PANEL", 2.2), ("CARD_EDGE", "PANEL", 1.9),
-               ("CARD_EDGE", "BG", 1.5))
+               ("CARD_EDGE", "BG", 1.5), ("ACCENT", "PANEL", 4.5), ("WARN", "PANEL", 4.5), ("BAD", "PANEL", 4.5),
+               ("INFO", "PANEL", 4.5), ("MUTED", "PANEL", 6.5))  # (the panels a deeper cream since 2026-12-02)
 LIGHT_ACCENT = 0.48  # the accent's lightness in light mode before LIGHT_READS deepens it: a color, never near black
 
 
@@ -344,9 +460,15 @@ def deepened(color: str, on: str, least: float) -> str:
 
 
 _INKS: dict[tuple[str, str, float], str] = {}
+# Light reads (user rule 2026-12-02, Version 1 look): in a light theme every fixed color (chat names, sound types,
+# leaf kinds, icon tiles, status dots) gets a darker twin of its own hue, deep enough to read on the pale background.
+# Dark themes keep the color as it is. Official platform logos are never changed.
+INK_TEXT = 4.5  # colored text and icons
+INK_DOT = 4.0  # small dots (a sound type's, a folder's)
+INK_TILE = 3.2  # a colored tile under a white icon: the tile is deepened until the white reads on it
 
 
-def ink_on(color: str, on: str, least: float = 3.0) -> str:
+def ink_on(color: str, on: str, least: float = INK_TEXT) -> str:
     """A fixed color (a leaf kind's, a sound type's, a folder's) as it is drawn on `on` in this run: itself in a
     dark theme; in a light one deep enough to read there, hue kept. Worked out once per pair."""
     if mode_in_use != "light":
@@ -355,6 +477,60 @@ def ink_on(color: str, on: str, least: float = 3.0) -> str:
     if key not in _INKS:
         _INKS[key] = deepened(color, on, least)
     return _INKS[key]
+
+
+def tile_for_white(color: str) -> str:
+    """A colored tile that holds a white icon, as it is drawn in this run: itself in a dark theme; in a light one deep
+    enough for the white icon to read (INK_TILE)."""
+    return ink_on(color, "#ffffff", INK_TILE)
+
+
+# Icon style B (Version 1): the Live screen's tools carry the icon pack's colored tile (icons.tile_icon, icon_pack.TILE).
+# The same in every theme: icons never change between Dark and Light.
+# (user 2026-12-04, colour sheet) Capture tools are teal, information is blue, Edit slate, Add green.
+# (user 2026-12-04) each card button its own job colour: Edit yellow, Details blue, Add green, Settings orange.
+TOOL_TILES = {"clip": "magenta", "screenshot": "cocoa", "camera": "teal", "edit": "yellow", "add": "green",
+              "details": "blue", "chat": "lime", "settings": "orange"}
+
+
+# An icon-only button that is just its colored tile (the + Add buttons, Version 1): no fill or edge of its own.
+BARE_ICON_STYLE = (
+    "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 9px; padding: 0;"
+    " min-height: 0; min-width: 0; }"
+    "QPushButton:hover { background: rgba(255, 255, 255, 18); }"
+    f"QPushButton:focus {{ border-color: {ACCENT}; }}"
+    "QPushButton:disabled { background: transparent; }"
+)
+
+
+def bare_icon_style(tile: int) -> str:
+    """BARE_ICON_STYLE for a fixed tile button of `tile` px plus its 2 px edge: the style's min-width: 0 is applied
+    as the button's least size when the style polishes it, after setFixedSize, so a tight Blooms card squeezed the
+    pencil to 4 px behind the transition chip (1024 screen, 2026-12-04). Pinning the least size here keeps it whole."""
+    return BARE_ICON_STYLE + f"QPushButton {{ min-width: {tile}px; min-height: {tile}px; }}"
+
+
+EDIT_TILE = 26  # an icon-only Edit, the same size as the icon-only Add
+
+
+def edit_icon(button, editing: bool = False) -> None:
+    """A card's Edit (Blooms, Sound, Destinations: Version 1) as its pencil tile alone, to save room (user
+    2026-12-02). While editing the tile turns green and the tooltip says Done; a click ends it as before."""
+    from PySide6.QtCore import QSize
+
+    from sprigcast.app import icons
+    from sprigcast.core.lang import tr
+
+    if button.property("edit_tip") is None:  # what Edit does, kept from the first call
+        button.setProperty("edit_tip", button.toolTip())
+        button.setText("")
+        button.setStyleSheet(bare_icon_style(EDIT_TILE))  # (user 2026-12-02: the icon tile alone, no button behind it)
+        button.setFixedSize(EDIT_TILE + 4, EDIT_TILE + 4)
+        button.setIconSize(QSize(EDIT_TILE, EDIT_TILE))
+    button.setIcon(icons.tile_icon("pencil", TOOL_TILES["add" if editing else "edit"], EDIT_TILE))
+    button.setProperty("editing", editing)
+    button.setAccessibleName(tr("Done") if editing else tr("Edit"))
+    button.setToolTip(tr("Done") if editing else button.property("edit_tip"))
 
 
 def readable_in_light(colors: dict[str, str]) -> dict[str, str]:
@@ -395,6 +571,7 @@ theme_in_use = _chosen if _chosen in THEME_LOOKS else "slothbloom"  # the colors
 mode_in_use = mode_of(theme_in_use)
 colors_in_use = chosen_colors()  # what this run is drawn with (Settings compares it to what's saved)
 text_size_in_use: str | None = None  # set when the theme is first applied
+spacing_in_use: str | None = None  # likewise (Appearance → Spacing)
 globals().update(palette(theme_in_use, colors_in_use))
 
 # Older names, kept so plugins and older code keep working.
@@ -410,13 +587,270 @@ GO_LIVE_STYLE = (  # Go live waits in calm green; once on air the button turns L
     f"QPushButton:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}"
     f"QPushButton:disabled {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
 )
+def shade(color: str, step: float) -> str:
+    """`color` a step lighter (step > 0) or darker (step < 0), hue kept: the stops of a shaded button."""
+    import colorsys
+
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(color))
+    light = max(0.0, min(1.0, light + step))
+    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
+
+
+def pick_gray() -> str:
+    """(user 2026-12-03) the soft gray behind a picked row and selected text: the pick colour itself now."""
+    return SELECT_BG
+
+
+def _pale(color: str) -> bool:
+    import colorsys
+
+    return colorsys.rgb_to_hls(*_rgb(color))[1] > 0.72
+
+
+def raised(color: str, top: float = 0.14, bottom: float = -0.07, shine: float = 0.12) -> str:
+    """A shaded fill, lit from above (V1 "Option B" buttons, the mockup's .btn): a thin lit line along the top, then
+    lighter fading through the color to a touch darker at the foot. One gradient in the style sheet, no shadow or
+    effect: as cheap to draw as a flat fill. A pale color (Light's white buttons) shades down from white instead."""
+    # (user 2026-12-04 "do it for the others too that has a glow like the send button for chat or anything else")
+    # no lit top or glow on any button: the colour evenly, shading a little darker just inside every edge (as
+    # pearl_fill); `top`, `bottom` and `shine` kept for callers, unused
+    return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.6, fx:0.5, fy:0.5, stop:0 {color}, stop:0.6 {color},"
+            f" stop:0.86 {shade(color, -0.035)}, stop:1 {shade(color, -0.1)})")
+
+
+def rim(color: str) -> str:
+    """The edge of a raised button: darker than its fill (the mockup's #1b2420 around #2e3c35), so the lit top
+    reads as depth. Light's white buttons keep their grey edge."""
+    # (user 2026-12-03: "still feels a bit flat") a deeper edge and shading, still one gradient, no shadow
+    return shade(color, -0.36) if _pale(color) else shade(color, -0.16)
+
+
+# Round icon buttons (search, menu, the gears, mute, chat's buttons, every x): the same dark raised disc with a
+# near-white icon in Dark and in Light (mockup: "body.light .btn.icon"), in the theme's own hue.
+# (user 2026-12-04, V1 build 3: "the dark button in light looks misplaced along with the dark that blends") Dark: a
+# step lighter than the cards it sits on, so it stands off them; Light: a raised light disc like Light's other
+# buttons, the icon in deep ink.
+DISC = tint("#3a4a42", THEME_LOOKS[theme_in_use]) if mode_in_use != "light" else _own(RAISED, 2)
+DISC_ICON = "#eef5f0" if mode_in_use != "light" else _own(TEXT_BRIGHT, 3)
+
+
+def mix(a: str, b: str, share: float) -> str:
+    """`a` with `share` of `b` mixed in."""
+    ra, rb = _rgb(a), _rgb(b)
+    return "#%02x%02x%02x" % tuple(round((x + (y - x) * share) * 255) for x, y in zip(ra, rb))
+
+
+# The header's round buttons each in a soft colour of their own (user 2026-12-04: "its specific colors so that they
+# can be seen but nothing over the top"): a hint of it in the disc and its edge, the icon in it.
+# One colour, one job (user 2026-12-04, colour sheet): Find = indigo, Menus = violet, Settings = orange.
+HEADER_HUES = {"search": "#5560e8", "menu": "#8a55d6", "settings": "#e8702e"}
+# "Where you are" (the picked side of Live | Build): silver in Dark, charcoal in Light, never a job colour.
+PICK_FILL = "#e3ebe6" if mode_in_use != "light" else "#3c4a44"
+PICK_TEXT = "#14201a" if mode_in_use != "light" else "#fffffb"  # (a hair off white: see _own)
+
+
+def pick_fill() -> str:
+    """The picked side of a pick-one switch (Live | Build, Both | Horizontal | Vertical): silver, shaded in."""
+    return pearl_fill(PICK_FILL) if mode_in_use != "light" else raised(PICK_FILL, 0.12, -0.06)
+
+
+def pick_checked(selector: str) -> str:
+    """The picked side's style rule: the same silver look everywhere "where you are" is shown (user 2026-12-04:
+    Both | Horizontal | Vertical "get the same live build treatment")."""
+    return (f"{selector}:checked {{ background: {pick_fill()}; color: {PICK_TEXT};"
+            f" border: 1px solid {shade(PICK_FILL, -0.3)}; font-weight: 800; }}")
+
+
+# More jobs from the colour sheet (user 2026-12-04, "what about these?"): Gardens = cyan (switch your setup), the
+# status pill = Information blue. (Record is the plain grey disc whose dot blinks red while recording.)
+JOB_HUES = {"gardens": "#1497b8", "info": "#3d7fd6"}
+
+
+def bubble(c: str) -> str:
+    """A coloured pill's fill (user 2026-12-04: no glow, "shadow ... light just enough to give the button some
+    depth"): the colour evenly, a light shade just inside the edge (pearl_fill)."""
+    return pearl_fill(c)
+
+
+def bubble_disc(c: str) -> str:
+    """The round coloured buttons (Search, Menu, Settings, Close ...): the same even colour and light inner shade."""
+    return pearl_fill(c)
+
+
+def bubble_rim(c: str) -> str:
+    return shade(c, -0.38)
+
+
+# (user 2026-12-04) Record, Go Live and Pause: one off-white raised bubble in Dark and Light, lit in the middle and
+# shading darker toward its edge (the "inner shadow"), so only the icon's colour says what is happening.
+PEARL = "#f4f3ee"
+PEARL_INK = "#26302b"  # the icons while nothing is happening
+
+
+def pearl_fill(c: str, glow: float = 1.0, toward: str = "#000000", depth: float = 1.0) -> str:
+    """The pearl look on any light fill (user 2026-12-04: "the darker interior edges is good now ... do that for
+    other light buttons"): lit in the middle, the colour through the body, then shading darker toward every edge
+    from the inside, so the button reads as a clean bubble. On a pill the gradient stretches with the box, so its
+    ends and foot darken too. `glow`: how close to white the lit middle gets (lower keeps a coloured button's hue).
+    One gradient in the style sheet, no effect: as cheap to draw as a flat fill."""
+    # (user 2026-12-04 "the glow inside the button is too strong remove the glow and leave the shadow in the
+    # interior around the button") flat colour through the middle, only the shade toward the edge; `glow` kept for
+    # callers, unused
+    return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.6, fx:0.5, fy:0.5, stop:0 {c},"
+            f" stop:0.6 {c}, stop:0.86 {mix(c, toward, 0.035 * depth)}, stop:1 {mix(c, toward, 0.1 * depth)})")
+
+
+def pearl_rim(c: str) -> str:
+    return mix(c, "#000000", 0.41)
+
+
+def pearl_disc(size: int, selector: str = "QPushButton") -> str:
+    inner = size - 2
+    body = pearl_fill(PEARL)
+    hover = pearl_fill("#fbfaf6")
+    return (
+        f"{selector} {{ background: {body}; border: 1px solid #8f8c82; border-radius: {size // 2}px; padding: 0;"
+        f" min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
+        f"{selector}:hover {{ background: {hover}; }}"
+        f"{selector}:pressed {{ background: #d6d4cb; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
+
+
+def pearl_mute_disc(size: int, selector: str = "QPushButton") -> str:
+    """(user 2026-12-04 "volume use off white darken shadows interior rims so it feels like its popping") a
+    sound's mute: the off-white pearl of Record and Go Live with a deeper shade inside its edge and a darker rim;
+    only the icon's colour says playing (green) or muted (red)."""
+    inner = size - 2
+    return (
+        f"{selector} {{ background: {pearl_fill(PEARL, depth=2.2)}; border: 1px solid #6f6c63;"
+        f" border-radius: {size // 2}px; padding: 0;"
+        f" min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
+        f"{selector}:hover {{ background: {pearl_fill('#fbfaf6', depth=2.2)}; }}"
+        f"{selector}:pressed {{ background: {pearl_fill('#dedcd3', depth=2.2)}; }}"
+        f"{selector}:checked {{ background: {pearl_fill(PEARL, depth=2.2)}; border-color: #6f6c63; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
+
+
+MUTE_ON_INK = "#17a85a"  # a sound playing: its speaker green on the pearl
+MUTE_OFF_INK = "#e0303e"  # muted: red
+
+
+def job_style(colour: str, radius: int, padding: str, selector: str = "QPushButton", extra: str = "") -> str:
+    """A text button in its job's colour (the colour sheet): solid and lit from above, white words, a deeper rim.
+    The same in Dark and Light, like the header's round buttons."""
+    parts = [x.strip() for x in selector.split(",")]
+    sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
+    rim_c = bubble_rim(colour)
+    return (
+        f"{sel('')} {{ background: {bubble(colour)}; color: #ffffff; border: 1px solid {rim_c};"
+        f" border-radius: {radius}px; padding: {padding}; font-weight: 700; {extra} }}"
+        f"{sel(':hover')} {{ background: {bubble(mix(colour, '#ffffff', 0.1))}; border-color: {rim_c}; }}"
+        f"{sel(':pressed')} {{ background: {shade(colour, -0.1)}; border-color: {rim_c}; }}"
+        f"{sel(':disabled')} {{ background: {mix(colour, BG, 0.5)}; color: rgba(255, 255, 255, 0.7); }}"
+        + "".join(f"{x}::menu-indicator {{ width: 0; image: none; }}" for x in parts)
+    )
+
+
+def hue_ink(colour: str) -> str:
+    """A coloured icon on a plain surface: its colour, light on Dark and deep on Light."""
+    return mix(colour, "#ffffff", 0.35) if mode_in_use != "light" else shade(colour, -0.18)
+
+
+def hue_disc_style(size: int, colour: str, selector: str = "QToolButton") -> str:
+    """A header round button in its own colour, solid and lit from above with a white icon (color_disc). A hint of
+    the colour on a dark disc looked "washed ... they dont pop ... flat" (user 2026-12-04)."""
+    return color_disc(size, colour, selector)
+
+
+def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", ring: bool = False) -> str:
+    """A round icon button as the mockup draws it: a raised dark disc, a dark rim, the icon in DISC_ICON. The size
+    is pinned in the style: the app's min-height otherwise squeezed round buttons into flat rectangles."""
+    inner = size - 2  # inside the 1 px rim
+    bad = shade(BAD, -0.28)
+    # (user 2026-12-04) Light's pale discs: the pearl bubble, darker toward the edge from the inside
+    fill = pearl_fill if _pale(DISC) else raised
+    edge = pearl_rim(DISC) if _pale(DISC) else rim(DISC)
+    return (
+        f"{selector} {{ background: {fill(DISC)}; color: {DISC_ICON}; border: 1px solid {edge};"
+        f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
+        f" min-width: {inner}px; max-width: {inner}px; {extra} }}"
+        f"{selector}:hover {{ background: {fill(shade(DISC, 0.04) if not _pale(DISC) else mix(DISC, '#ffffff', 0.4))}; }}"
+        f"{selector}:pressed {{ background: {shade(DISC, -0.03)}; }}"
+        f"{selector}:checked {{ background: {raised(bad, 0.07, -0.03, 0.06)}; border-color: {shade(bad, -0.10)}; }}"
+        + (f"{selector}:focus {{ border-color: {ACCENT}; }}" if ring else "") +
+        f"{selector}:disabled {{ background: {shade(DISC, -0.02)}; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
+
+
+CLOSE_RED = "#ec3b48"  # every × (Close, Cancel, Remove, Clear): a red disc with a white cross (user 2026-12-02)
+ON_GREEN = "#1fc469"  # a round on/off button while on (a sound's Mute while it plays); off is CLOSE_RED
+
+
+def color_disc(size: int, base: str, selector: str = "QPushButton", extra: str = "", checked: str | None = None) -> str:
+    """A round icon button on a bright color (white icon), raised like disc_style; `checked`: its color when on."""
+    inner = size - 2
+    on = checked or base
+
+    def lit(c: str) -> str:  # crisp: a clean lit top into the full color, no muddy foot (user 2026-12-02)
+        return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {c}, stop:0.45 {c},"
+                f" stop:1 {shade(c, -0.07)})")
+
+    def raised(c: str) -> str:  # (user 2026-12-04) a bubble: glow on top, darker toward the edge
+        return bubble_disc(c)
+
+    def rim(c: str) -> str:
+        return bubble_rim(c)
+
+    return (
+        f"{selector} {{ background: {raised(base)}; color: #ffffff; border: 1px solid {rim(base)};"
+        f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
+        f" min-width: {inner}px; max-width: {inner}px; {extra} }}"
+        f"{selector}:hover {{ background: {raised(shade(base, 0.06))}; }}"
+        f"{selector}:pressed {{ background: {shade(base, -0.06)}; }}"
+        f"{selector}:checked {{ background: {raised(on)}; border-color: {rim(on)}; }}"
+        f"{selector}:checked:hover {{ background: {raised(shade(on, 0.06))}; }}"
+        f"{selector}:disabled {{ background: {shade(base, -0.2)}; }}"
+        f"{selector}::menu-indicator {{ width: 0; image: none; }}"
+    )
+
+
 PRIMARY_STYLE = (  # the one big "do it" button on a panel, such as Go
     f"QPushButton {{ font-weight: bold; padding: 6px 28px; }}"
-    f"QPushButton:enabled {{ background: {ACCENT}; color: {ACCENT_TEXT}; border: 1px solid {ACCENT}; }}"
-    f"QPushButton:enabled:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}"
+    # V1 (mockup "Option B"): the go button is lit from above, a bright top fading to the accent, with a deeper edge.
+    f"QPushButton:enabled {{ background: {raised(ACCENT, 0.12, -0.06)}; color: {ACCENT_TEXT};"
+    f" border: 1px solid {shade(ACCENT, -0.25)}; }}"
+    f"QPushButton:enabled:hover {{ background: {raised(ACCENT_HOVER, 0.10, -0.05)}; border-color: {shade(ACCENT, -0.25)}; }}"
+)
+# The unpicked words of a pick-one switch (Live | Build, Both | Horizontal | Vertical, a card's tabs): soft in Dark;
+# in Light the label ink, or they melt into the pale strip (user 2026-12-02: "these text should be darker").
+SEG_TEXT = _own(LABEL if mode_in_use == "light" else MUTED, 5)
+GO_FILL, GO_FILL_HOVER, GO_RIM = raised(ACCENT, 0.12, -0.06), raised(ACCENT_HOVER, 0.10, -0.05), shade(ACCENT, -0.25)
+LIVE_FILL, LIVE_FILL_HOVER = raised(LIVE, 0.10, -0.06), raised(LIVE_HOVER, 0.08, -0.05)
+# (Every "go" and on-air button is raised like the rest: these replace the flat ones defined above the helpers.)
+ON_AIR_STYLE = (f"background: {LIVE_FILL}; color: #ffffff; font-weight: bold; border: 1px solid {LIVE_EDGE};"
+                f" border-radius: 14px;")
+GO_LIVE_STYLE = (
+    f"QPushButton {{ background: {GO_FILL}; color: {ACCENT_TEXT}; font-weight: bold; border: 1px solid {GO_RIM};"
+    f" border-radius: 14px; }}"
+    f"QPushButton:hover {{ background: {GO_FILL_HOVER}; border-color: {GO_RIM}; }}"
+    f"QPushButton:disabled {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
 )
 NOTE_STYLE = f"background: {SELECT_BG}; color: {SELECT_TEXT}; border-radius: 12px;"  # inline notes and banners
 MUTED_STYLE = f"color: {MUTED}"
+
+
+# Light's buttons (mockup "body.light .btn"): white shading down to a pale grey-green, a grey edge.
+_LIGHT_BUTTON = mode_in_use == "light"
+# (user 2026-12-02: "make buttons and others a shade darker so that they do not blend in": a soft grey-green, not
+# white, inside a firm edge.)
+_FILL = tint("#dbe4df", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON, 6)
+_FILL_HOVER = tint("#e6ede9", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON_HOVER, 7)
+_FILL_PRESSED = tint("#cbd6d0", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON_PRESSED, 8)
+_RIM = tint("#6f867a", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else rim(BUTTON)
+BUTTON_FILL, BUTTON_RIM = _FILL, _RIM  # for pills that draw themselves (the header's status pill)
 
 
 def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "QPushButton", extra: str = "") -> str:
@@ -426,12 +860,13 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
     Every one-off button style in the app builds on this rather than painting its own fill."""
     parts = [x.strip() for x in selector.split(",")]
     sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
+    fill = pearl_fill  # (user 2026-12-04) no glow on any button: an even fill, a light shade inside the edge
     return (
-        f"{sel('')} {{ background: {BUTTON}; color: {TEXT}; border: 1px solid {BUTTON_EDGE};"
-        f" border-top-color: {BUTTON_TOP}; border-radius: {radius}px; padding: {padding}; font-weight: 600; {extra} }}"
-        f"{sel(':hover')} {{ background: {BUTTON_HOVER}; border-color: {BUTTON_EDGE_HOVER}; }}"
-        f"{sel(':pressed')} {{ background: {BUTTON_PRESSED}; border-color: {BUTTON_EDGE}; }}"
-        f"{sel(':checked')} {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {ACCENT}; }}"
+        f"{sel('')} {{ background: {fill(_FILL)}; color: {TEXT}; border: 1px solid {_RIM};"
+        f" border-radius: {radius}px; padding: {padding}; font-weight: 700; {extra} }}"
+        f"{sel(':hover')} {{ background: {fill(_FILL_HOVER)}; border-color: {_RIM}; }}"
+        f"{sel(':pressed')} {{ background: {_FILL_PRESSED}; border-color: {_RIM}; }}"
+        f"{sel(':checked')} {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"
         f"{sel(':disabled')} {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
         + "".join(f"{x}::menu-indicator {{ width: 0; image: none; }}" for x in parts)
     )
@@ -442,30 +877,19 @@ def round_button_style(size: int = 28) -> str:
     fill on hover, a soft red when checked (muted: "off", never green) and a green ring only for keyboard focus.
     Its height is pinned in the style too: the app's min-height otherwise squeezed these to 20 px, too short for
     their round ends, so Qt drew them square (StreamBridge / user 2026-11-21)."""
-    bad = QColor(BAD)
-    off = f"rgba({bad.red()}, {bad.green()}, {bad.blue()}, 46)"
-    inner = size - 4  # within the 2 px focus ring
-    return (
-        f"QPushButton {{ background: {BUTTON}; border: 2px solid transparent; border-radius: {size // 2}px;"
-        f" padding: 0; min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
-        f"QPushButton:hover {{ background: {BUTTON_HOVER}; }}"
-        f"QPushButton:pressed {{ background: {BUTTON_PRESSED}; }}"
-        f"QPushButton:checked {{ background: {off}; }}"
-        f"QPushButton:checked:hover {{ background: {off}; border-color: transparent; }}"
-        f"QPushButton:focus {{ border-color: {ACCENT}; }}"
-    )
+    return disc_style(size, ring=True)
 
 
 _CROSS_ICONS: dict = {}  # (colour, size): one drawn × for every button that shows it
 
 
-def cross_icon(colour: str | None = None, size: int = 10):
+def cross_icon(colour: str | None = None, size: int = 10, width: float = 1.6):
     """A drawn ×: two even strokes with round ends, centred and sharp at any scale. The letter × sat small
     and off centre, and its button took the letter's shape (user 2026-11-19: "fix the shape of the x that
     closes, across the app")."""
     from PySide6.QtGui import QIcon, QPixmap
 
-    key = (colour or TEXT, size)
+    key = (colour or TEXT, size, width)
     if key not in _CROSS_ICONS:
         ratio = 3.0
         pixmap = QPixmap(round(size * ratio), round(size * ratio))
@@ -473,7 +897,7 @@ def cross_icon(colour: str | None = None, size: int = 10):
         pixmap.fill(Qt.GlobalColor.transparent)
         p = QPainter(pixmap)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor(key[0]), 1.6)
+        pen = QPen(QColor(key[0]), width)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.drawLine(QPointF(1.5, 1.5), QPointF(size - 1.5, size - 1.5))
@@ -483,22 +907,80 @@ def cross_icon(colour: str | None = None, size: int = 10):
     return _CROSS_ICONS[key]
 
 
-def make_cross(button, size: int = 30, styled: bool = True, extra: str = ""):
+# (user 2026-12-02) Remove pops in both modes: a raised red pill with white words. Between Blooms, places...
+REMOVE_PILL = (
+    "QPushButton { background: " + pearl_fill("#d6424a") + ";"
+    " color: #ffffff; border: 1px solid #9c2229; border-radius: 15px; padding: 5px 16px;"
+    " min-height: 20px; font-weight: 800; }"
+    "QPushButton:hover { background: " + pearl_fill("#e0525a") + "; }"
+    "QPushButton:pressed { background: #b02a31; }"
+    "QPushButton:disabled { background: rgba(214, 64, 72, 0.35); color: rgba(255, 255, 255, 0.7);"
+    " border-color: rgba(156, 34, 41, 0.45); }")
+
+# (user 2026-12-02: "all save buttons are green, remove buttons are red, apply I will let you decide")
+# Save: the mockup's light green in both modes, dark words; a Save with nothing to save stays green, just faded.
+# Apply: a soft sky blue, so "use it now" reads apart from "keep it" (green) and "take it away" (red).
+# Colours only: add them after a button's own size and shape.
+SAVE_COLORS = (
+    "QPushButton:enabled { background: " + pearl_fill(mix("#7cebaa", "#43cf84", 0.5), 0.45) + ";"
+    " color: #0c2b1a; border: 1px solid #2a9a5c; }"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#8ff2b8", "#52d891", 0.5), 0.5) + ";"
+    " border-color: #2a9a5c; }"
+    "QPushButton:enabled:pressed { background: #3cbf78; }"
+    "QPushButton:disabled { background: rgba(80, 214, 140, 0.38); color: rgba(12, 43, 26, 0.6);"
+    " border: 1px solid rgba(42, 154, 92, 0.5); }")
+APPLY_COLORS = (
+    "QPushButton:enabled { background: " + pearl_fill(mix("#8fd0f5", "#57a9e0", 0.5), 0.45) + ";"
+    " color: #0b2236; border: 1px solid #3a80b5; }"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#a2daf8", "#66b4e6", 0.5), 0.5) + ";"
+    " border-color: #3a80b5; }"
+    "QPushButton:enabled:pressed { background: #4c9bd1; }"
+    "QPushButton:disabled { background: rgba(98, 174, 226, 0.35); color: rgba(11, 34, 54, 0.6);"
+    " border: 1px solid rgba(58, 128, 181, 0.5); }")
+
+# Defaults (user 2026-12-03: "give default a color as well"): warm amber, "put it back", apart from Save's green,
+# Apply's blue and Remove's red.
+RESET_COLORS = (
+    "QPushButton:enabled { background: " + pearl_fill(mix("#ffd27a", "#e8a83a", 0.5), 0.45) + ";"
+    " color: #3a2504; border: 1px solid #b07a1e; }"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#ffdb90", "#efb34a", 0.5), 0.5) + ";"
+    " border-color: #b07a1e; }"
+    "QPushButton:enabled:pressed { background: #d9982c; }"
+    "QPushButton:disabled { background: rgba(232, 168, 58, 0.35); color: rgba(58, 37, 4, 0.6);"
+    " border: 1px solid rgba(176, 122, 30, 0.5); }")
+
+# Cancel (user 2026-12-03: "Cancel buttons need a color"): a cool slate, "leave it as it was", calmer than the
+# four above so it never reads as the main button.
+CANCEL_COLORS = (
+    "QPushButton:enabled { background: " + pearl_fill(mix("#b3c2d3", "#8597ad", 0.5), 0.45) + ";"
+    " color: #101b27; border: 1px solid #5d6f86; }"
+    "QPushButton:enabled:hover { background: " + pearl_fill(mix("#c1cedd", "#92a4b9", 0.5), 0.5) + ";"
+    " border-color: #5d6f86; }"
+    "QPushButton:enabled:pressed { background: #7a8ca2; }"
+    "QPushButton:disabled { background: rgba(133, 151, 173, 0.35); color: rgba(16, 27, 39, 0.6);"
+    " border: 1px solid rgba(93, 111, 134, 0.5); }")
+
+
+def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):
     """Turn `button` into the app's one × button: a true circle of `size` with the drawn cross in its
-    middle. styled=False leaves the look to a style sheet further up (set its radius to size // 2 - 1)."""
+    middle. styled=False leaves the look to a style sheet further up (set its radius to size // 2 - 1).
+    red=True is a pop-up's Close: the red disc with a white cross (user 2026-12-02: the red × is only for
+    closing pop-ups; a Remove or Clear × keeps the plain disc)."""
     from PySide6.QtCore import QSize
 
     button.setText("")
-    button.setIcon(cross_icon())
-    button.setIconSize(QSize(10, 10))
+    if styled and red:
+        button.setIcon(cross_icon("#ffffff", 11, 2.2))  # (bold, crisp on red)
+        button.setIconSize(QSize(11, 11))
+    else:
+        button.setIcon(cross_icon(DISC_ICON if styled else None))
+        button.setIconSize(QSize(10, 10))
     button.setFixedSize(size, size)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if styled:
         # The size is pinned in the style too: the app's QPushButton min-height (18 px) otherwise won over
         # setFixedSize and squeezed every × to 20 px tall, a flat rectangle instead of a circle (user 2026-11-22).
-        inner = size - 2  # inside the 1 px edge
-        pin = f"min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px;"
-        button.setStyleSheet(button_style(size // 2 - 1, "0px", extra=f"{extra} {pin}"))
+        button.setStyleSheet(color_disc(size, CLOSE_RED, extra=extra) if red else disc_style(size, extra=extra))
     return button
 
 
@@ -514,22 +996,22 @@ def paint_button(p: QPainter, rect: QRectF, radius: float, hover: bool = False) 
 
 
 # Live screen (see live_stage.py) and pop-ups: round pill buttons in the shared button look.
-TRACK = _themed("TRACK", "#3a4841")  # the empty part of thin level bars: 1.7:1 on a card, so an idle bar still shows
+TRACK = _themed("TRACK", "#3a4842")  # the empty part of thin level bars: 1.7:1 on a card, so an idle bar still shows
 STAGE_EMPTY = _themed("STAGE_EMPTY", "#1d3428")  # a bloom tile before it has a picture
-LIVE_TEXT = "#ff8fb4"  # pink text on dark, for the on-air clock
+LIVE_TEXT = ink_on("#ff8fb4", PANEL)  # pink text for the on-air clock (a deeper pink in light themes: light reads)
 PILL_STYLE = button_style(19, "10px 14px")
 SMALL_PILL_STYLE = button_style(13, "6px 13px", "QPushButton, QToolButton")  # chips and small tools
-PILL_SELECTED_STYLE = PILL_STYLE + f"QPushButton {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {ACCENT}; }}"
-PILL_ON_AIR_STYLE = PILL_STYLE + f"QPushButton {{ background: {LIVE}; color: #ffffff; border-color: {LIVE_EDGE}; }}" \
-    f"QPushButton:hover {{ background: {LIVE_HOVER}; border-color: {LIVE_HOVER}; }}"
+PILL_SELECTED_STYLE = PILL_STYLE + f"QPushButton {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"
+PILL_ON_AIR_STYLE = PILL_STYLE + f"QPushButton {{ background: {LIVE_FILL}; color: #ffffff; border-color: {LIVE_EDGE}; }}" \
+    f"QPushButton:hover {{ background: {LIVE_FILL_HOVER}; border-color: {LIVE_EDGE}; }}"
 BIG_GO_STYLE = (
-    f"QPushButton {{ background: {ACCENT}; color: {ACCENT_TEXT}; border: none; border-radius: 24px; padding: 14px;"
-    f" font-size: 16px; font-weight: 700; }}"
-    f"QPushButton:hover {{ background: {ACCENT_HOVER}; }}"
+    f"QPushButton {{ background: {GO_FILL}; color: {ACCENT_TEXT}; border: 1px solid {GO_RIM}; border-radius: 24px;"
+    f" padding: 13px; font-size: 16px; font-weight: 700; }}"
+    f"QPushButton:hover {{ background: {GO_FILL_HOVER}; }}"
     f"QPushButton:disabled {{ background: transparent; color: {MUTED}; border: 1px solid {BUTTON_OFF_EDGE}; }}"
 )
-BIG_END_STYLE = BIG_GO_STYLE + f"QPushButton {{ background: {LIVE}; color: #ffffff; }}" \
-    f"QPushButton:hover {{ background: {LIVE_HOVER}; }}"
+BIG_END_STYLE = BIG_GO_STYLE + f"QPushButton {{ background: {LIVE_FILL}; color: #ffffff; border-color: {LIVE_EDGE}; }}" \
+    f"QPushButton:hover {{ background: {LIVE_FILL_HOVER}; }}"
 BLOOM_PILL_STYLE = (  # Build's bloom tabs: a swatch and a name
     f"QPushButton {{ background: transparent; color: {MUTED}; border: none; border-radius: 18px;"
     f" padding: 5px 16px 5px 5px; font-weight: 500; text-align: left; min-height: 26px; }}"
@@ -564,33 +1046,40 @@ QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """.strip()
 
+# A scroll area that lets its card show through. Only the area, its viewport and the page inside are cleared, and the
+# slim bars are restated with it: the old "QScrollArea > QWidget > QWidget" also caught the scroll bar (it sits in a
+# QWidget container), and Windows then drew its own bar there, with arrow boxes and a checkered track (user's PC,
+# V1 build 2, 2026-12-04: "scroll bar should be like the original not this misplaced one").
+CLEAR_SCROLL = ("QScrollArea { background: transparent; } QScrollArea > #qt_scrollarea_viewport,"
+                " QScrollArea > #qt_scrollarea_viewport > QWidget { background: transparent; }" + SCROLL_BARS)
+
 
 STYLESHEET = f"""
-QWidget {{ selection-background-color: {SELECT_BG}; selection-color: {SELECT_TEXT}; }}
+QWidget {{ selection-background-color: {pick_gray()}; selection-color: {TEXT_BRIGHT}; }}
 QMainWindow::separator {{ background: {BG}; width: 6px; height: 6px; }}
 QToolTip {{ color: {TEXT}; background: {PANEL}; border: 1px solid {EDGE_STRONG}; border-radius: 10px; padding: 5px 9px; }}
 QDockWidget {{ color: {MUTED}; }}
 QDockWidget::title {{ background: {CHROME}; padding: 6px 8px; border-bottom: 1px solid {EDGE}; }}
 QToolBar {{ background: {CHROME}; border: none; border-bottom: 1px solid {EDGE}; spacing: 4px; padding: 2px; }}
 QPushButton {{
-    background: {BUTTON}; color: {TEXT};
-    border: 1px solid {BUTTON_EDGE}; border-top-color: {BUTTON_TOP};
-    border-radius: 13px; padding: 6px 14px; min-height: 18px; text-align: center;
+    background: {raised(_FILL)}; color: {TEXT};
+    border: 1px solid {_RIM};
+    border-radius: 13px; padding: 6px 14px; min-height: 18px; text-align: center; font-weight: 700;
 }}
-QPushButton:hover {{ background: {BUTTON_HOVER}; border-color: {BUTTON_EDGE_HOVER}; }}
-QPushButton:pressed {{ background: {BUTTON_PRESSED}; border-color: {BUTTON_EDGE}; padding-top: 7px; padding-bottom: 5px; }}
-QPushButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {ACCENT}; }}
-QPushButton:default {{ background: {ACCENT}; color: {ACCENT_TEXT}; border-color: {ACCENT}; font-weight: 600; }}
-QPushButton:default:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}
+QPushButton:hover {{ background: {raised(_FILL_HOVER)}; border-color: {_RIM}; }}
+QPushButton:pressed {{ background: {_FILL_PRESSED}; border-color: {_RIM}; padding-top: 7px; padding-bottom: 5px; }}
+QPushButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}
+QPushButton:default {{ background: {GO_FILL}; color: {ACCENT_TEXT}; border-color: {GO_RIM}; font-weight: 700; }}
+QPushButton:default:hover {{ background: {GO_FILL_HOVER}; border-color: {GO_RIM}; }}
 QPushButton:disabled {{ color: {MUTED}; background: transparent; border-color: {BUTTON_OFF_EDGE}; }}
 QPushButton::menu-indicator {{ subcontrol-position: right center; right: 6px; }}
 QToolButton {{ border: 1px solid transparent; border-radius: 10px; padding: 3px 6px; color: {TEXT}; }}
 QToolButton:hover {{ background: {RAISED_HOVER}; border-color: {EDGE_STRONG}; }}
 QToolButton[autoRaise="false"] {{
-    background: {BUTTON}; border: 1px solid {BUTTON_EDGE}; border-top-color: {BUTTON_TOP}; padding: 3px 10px;
+    background: {raised(_FILL)}; border: 1px solid {_RIM}; padding: 3px 10px;
 }}
 QToolButton:pressed {{ background: {PRESSED}; }}
-QToolButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {ACCENT}; }}
+QToolButton:checked {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}
 QDialog, QMessageBox {{ background: {PANEL}; border: 1px solid {EDGE_STRONG}; }}
 QGroupBox {{
     background: {SECTION}; border: 1px solid {SECTION_EDGE}; border-radius: 18px; margin-top: 0px;
@@ -605,6 +1094,7 @@ QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
     border-color: {ACCENT};
 }}
+QLineEdit, QPlainTextEdit, QTextEdit {{ placeholder-text-color: {LABEL}; }}
 QComboBox QAbstractItemView {{ background: {PANEL}; border: 1px solid {EDGE_STRONG}; border-radius: 12px; outline: none;
     padding: 4px; }}
 QComboBox QAbstractItemView::item {{ padding: 6px 10px; min-height: 18px; border-radius: 9px; border: none; }}
@@ -643,11 +1133,11 @@ QMenu::right-arrow {{ width: 8px; height: 8px; margin-right: 6px; }}
 QMenu::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
 QMenu::item:disabled {{ color: {MUTED}; }}
 QMenu::separator {{ height: 1px; background: {EDGE}; margin: 4px 8px; }}
-QSlider::groove:horizontal {{ height: 4px; background: {EDGE_STRONG}; border-radius: 2px; }}
+QSlider::groove:horizontal {{ height: 6px; background: {FIELD}; border-radius: 3px; }}
 QSlider::handle:horizontal {{
     background: {TEXT_BRIGHT}; border: 2px solid {ACCENT}; width: 10px; margin: -6px 0; border-radius: 7px;
 }}
-QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 3px; }}
 QProgressBar {{ background: {CHROME}; border: 1px solid {EDGE}; border-radius: 7px; text-align: center; color: {TEXT}; }}
 QProgressBar::chunk {{ background: {ACCENT}; border-radius: 6px; }}
 {SCROLL_BARS}
@@ -666,29 +1156,31 @@ FONT_ENGINE = "SPRIGCAST_FONT_ENGINE"  # "directwrite" keeps Qt's default font e
 
 
 def use_light_font_engine() -> None:
-    """Windows: draw text with Qt's GDI font engine. Call before the QApplication is made.
+    """Windows: pick Qt's text engine. Call before the QApplication is made.
 
-    Qt's default DirectWrite engine took 16 MB more on first use (memcheck --text: 40 MB against
-    24 MB for the same text). GDI draws the same fonts; emoji come out in one colour instead of
-    full colour, which suits SprigCast's small icons. SPRIGCAST_FONT_ENGINE=directwrite opts out,
-    and a QT_QPA_PLATFORM set by hand always wins.
+    FreeType, as Linux draws: SprigCast's Nunito has no hinting of its own, and Windows' GDI engine drew it thin,
+    soft and spaced out on the user's PC while Linux (FreeType) and the Mac looked clean (user 2026-12-03: "text is
+    still not clear on pc", "windows is drastically worse"). FreeType is as light as GDI; DirectWrite took 16 MB
+    more. SPRIGCAST_FONT_ENGINE=gdi or =directwrite picks another, and a QT_QPA_PLATFORM set by hand always wins.
     """
     if sys.platform != "win32" or os.environ.get("QT_QPA_PLATFORM"):
         return
-    if os.environ.get(FONT_ENGINE, "").strip().lower() == "directwrite":
+    chosen = os.environ.get(FONT_ENGINE, "").strip().lower()
+    if chosen == "directwrite":
         return
-    os.environ["QT_QPA_PLATFORM"] = f"windows:fontengine={font_engine_for(os.environ.get('QT_SCALE_FACTOR', ''))}"
+    engine = chosen if chosen in ("gdi", "freetype") else font_engine_for(os.environ.get("QT_SCALE_FACTOR", ""))
+    os.environ["QT_QPA_PLATFORM"] = f"windows:fontengine={engine}"
 
 
 def font_engine_for(scale: str) -> str:
-    """GDI, except when SprigCast draws itself at a part scale to fit a small screen (QT_SCALE_FACTOR 0.943 on a
-    1366x768 laptop): there Windows' own engines space letters for whole pixels and words came apart ("Default
-    m ic", "bloom s": sim PC, build 22). FreeType spaces them right at any scale, a touch softer."""
+    """FreeType for SprigCast's own font at any scale (see use_light_font_engine; at a part scale such as 0.943 on
+    a 1366x768 laptop Windows' engines also split words: "Default m ic", sim PC build 22). With the system's own
+    font (SPRIGCAST_SYSTEM_FONT, hinted Segoe UI) at a whole scale, GDI as before."""
     try:
         whole = not scale.strip() or float(scale) == 1.0
     except ValueError:
         whole = True
-    return "gdi" if whole else "freetype"
+    return "gdi" if whole and os.environ.get("SPRIGCAST_SYSTEM_FONT") else "freetype"
 
 
 def _set_symbol_fallbacks(app: QApplication) -> None:
@@ -704,8 +1196,59 @@ def _set_symbol_fallbacks(app: QApplication) -> None:
     from sprigcast.core import system_fonts
 
     font = app.font()
-    font.setFamilies([font.family(), *system_fonts.symbols()])
+    font.setFamilies([*(font.families() or [font.family()]), *system_fonts.symbols()])
     app.setFont(font)
+
+
+def colour_emoji(font: QFont) -> QFont:
+    """`font` with Windows' colour emoji font ahead of its symbol font, for names people type (a bloom called
+    "🔴 Live" showed a flat white dot: Segoe UI Symbol has that emoji too, in one colour; Dew's V1 check)."""
+    if sys.platform != "win32":
+        return font
+    families = list(font.families() or [font.family()])
+    if "Segoe UI Emoji" in families[:2]:
+        return font
+    out = QFont(font)
+    out.setFamilies([families[0], "Segoe UI Emoji", *[f for f in families[1:] if f != "Segoe UI Emoji"]])
+    return out
+
+
+def _set_brand_font(app: QApplication) -> None:
+    """The app's text in SprigCast's own font (Nunito, shipped in data/fonts) on Windows, Mac and Linux, so every
+    screen reads as the Version 1 mockups do (user 2026-12-02; before, each system used its own font). The
+    system's font stays next in line for anything Nunito has no letters for (Chinese, Japanese, Korean)."""
+    if os.environ.get("SPRIGCAST_SYSTEM_FONT"):
+        return
+    from sprigcast.core.painted import brand_fonts
+
+    families = brand_fonts()
+    if not families:
+        return  # couldn't load it: the system's font, as before
+    font = app.font()
+    font.setFamilies([families[0], *[f for f in (font.families() or [font.family()]) if f != families[0]]])
+    font.setWeight(QFont.Weight.DemiBold)  # the mockups' body text is 600 (Nunito's Regular is thin on dark surfaces)
+    if font.pointSizeF() > 0:  # Nunito is drawn smaller than a system font of the same size: a step up (mockup: 13.5 px)
+        font.setPointSizeF(font.pointSizeF() + 1)
+    if sys.platform == "win32":
+        # Nunito carries no hinting of its own: snapped to whole pixels across, its letters looked spaced out and
+        # soft on the user's 1080p screen (2026-12-03). Snapped up and down only, as a Mac draws it.
+        font.setHintingPreference(QFont.HintingPreference.PreferVerticalHinting)
+    app.setFont(font)
+
+
+# The kinds of widget a system gives its own font: a Mac draws tool buttons (Live | Build), menus, tool tips and
+# list headers in a smaller "small control" size, so they came out tiny on the user's Mac (real Mac pictures,
+# 2026-12-03) while Linux and Windows drew them at the app's size.
+_OWN_FONT_CLASSES = ("QToolButton", "QPushButton", "QComboBox", "QLabel", "QLineEdit", "QAbstractSpinBox", "QMenu",
+                     "QMenuBar", "QHeaderView", "QTabBar", "QListView", "QTreeView", "QCheckBox", "QRadioButton",
+                     "QTipLabel", "QMessageBoxLabel", "QSmallFont", "QMiniFont", "QTextEdit", "QPlainTextEdit")
+
+
+def _same_font_everywhere(app: QApplication) -> None:
+    """Every kind of widget in the app's one font and size, on every system (see _OWN_FONT_CLASSES)."""
+    font = app.font()
+    for name in _OWN_FONT_CLASSES:
+        app.setFont(font, name)
 
 
 def _set_text_size(app: QApplication) -> None:
@@ -720,6 +1263,38 @@ def _set_text_size(app: QApplication) -> None:
         elif font.pixelSize() > 0:
             font.setPixelSize(round(font.pixelSize() * scale))
         app.setFont(font)
+    _same_font_everywhere(app)
+
+
+def _set_spacing() -> None:
+    """Settings → Appearance → Spacing: every layout's gaps and margins a little tighter or roomier. Once, at
+    start. It scales the numbers as SprigCast's own code hands them to a layout (a hook on the Python call, like
+    fit_widgets), so Qt never calls into Python while it lays out or draws."""
+    global spacing_in_use
+    spacing_in_use = chosen_spacing()
+    scale = SPACINGS[spacing_in_use][1]
+    if scale == 1.0:
+        return
+    from PySide6.QtWidgets import QBoxLayout, QGridLayout, QLayout
+
+    def scaled(value):
+        return value if not isinstance(value, int) or value <= 0 else max(1, round(value * scale))
+
+    def hook(cls, name: str) -> None:
+        call = getattr(cls, name)
+
+        def hooked(self, *args, _call=call):
+            if len(args) == 1 and hasattr(args[0], "left"):  # setContentsMargins(QMargins)
+                m = args[0]
+                return _call(self, scaled(m.left()), scaled(m.top()), scaled(m.right()), scaled(m.bottom()))
+            return _call(self, *(scaled(a) for a in args))
+        setattr(cls, name, hooked)
+
+    for name in ("setSpacing", "setContentsMargins"):
+        hook(QLayout, name)
+    hook(QBoxLayout, "addSpacing")
+    for name in ("setHorizontalSpacing", "setVerticalSpacing"):
+        hook(QGridLayout, name)
 
 
 def guarded_style(base: str):
@@ -780,6 +1355,7 @@ def fit_widgets() -> None:
         call = getattr(cls, name)
 
         def hooked(self, *args, _call=call, **kwargs):
+            args = list(args)
             menu = menu_at(self, args)
             if menu is not None:
                 rounded_menus(menu)
@@ -789,7 +1365,11 @@ def fit_widgets() -> None:
             return result
         setattr(cls, name, hooked)
 
-    itself = lambda self, args: self if isinstance(self, QMenu) else None  # noqa: E731
+    def itself(self, args):
+        if not isinstance(self, QMenu):
+            return None
+        fit_on_screen(self, args)
+        return self
     given = lambda self, args: next((a for a in args if isinstance(a, QMenu)), None)  # noqa: E731
     before(QMenu, "exec", itself)
     before(QMenu, "popup", itself)
@@ -798,6 +1378,27 @@ def fit_widgets() -> None:
     before(QPushButton, "setMenu", given)
     before(QToolButton, "setMenu", given)
     before(QSystemTrayIcon, "setContextMenu", given)
+
+
+def fit_on_screen(menu, args) -> None:
+    """(Dew's V1 check, 2026-12-03: the Live bloom menu ran off the bottom of a 1080p screen) a menu opened at a
+    point is moved up, or left, so all of it is on that screen's free area (above the taskbar). args is the
+    exec/popup call's own list; its point is replaced in place when the menu would not fit."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QGuiApplication
+
+    if not args or not isinstance(args, list) or not isinstance(args[0], QPoint):
+        return
+    at = args[0]
+    screen = QGuiApplication.screenAt(at) or QGuiApplication.primaryScreen()
+    if screen is None:
+        return
+    room = screen.availableGeometry()
+    size = menu.sizeHint()
+    x = min(at.x(), room.right() - size.width())
+    y = at.y() if at.y() + size.height() <= room.bottom() else at.y() - size.height()
+    y = max(room.top(), min(y, room.bottom() - size.height()))
+    args[0] = QPoint(max(room.left(), x), y)
 
 
 def rounded_menus(menu) -> None:
@@ -938,8 +1539,10 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
     looks_applied += 1  # widgets that remember their measurements measure again (live_stage.Elided)
     if _system_style is None:
         _system_style = app.style().name()
+        _set_brand_font(app)
         _set_symbol_fallbacks(app)
         _set_text_size(app)
+        _set_spacing()
     if wanted == "system":
         app.setStyleSheet("")
         app.setStyle(guarded_style(_system_style))  # the system look, still with the wheel guard
@@ -958,10 +1561,10 @@ def apply_theme(app: QApplication, name: str | None = None) -> bool:
         QPalette.ColorRole.Button: RAISED,
         QPalette.ColorRole.ButtonText: TEXT,
         QPalette.ColorRole.BrightText: LIVE,
-        QPalette.ColorRole.Highlight: SELECT_BG,
-        QPalette.ColorRole.HighlightedText: SELECT_TEXT,
+        QPalette.ColorRole.Highlight: pick_gray(),  # (user 2026-12-03) gray, not green, behind selected text
+        QPalette.ColorRole.HighlightedText: TEXT_BRIGHT,
         QPalette.ColorRole.Link: ACCENT,
-        QPalette.ColorRole.PlaceholderText: MUTED,
+        QPalette.ColorRole.PlaceholderText: LABEL,  # (user 2026-12-03) hints that read, not fade
     }
     for role, color in roles.items():
         palette.setColor(role, QColor(color))
@@ -1031,6 +1634,7 @@ def paint_leaf(p: QPainter, rect: QRectF, filled: bool, colour: str | QColor = A
 
 
 ACCENT_DARK = _themed("ACCENT_DARK", "#2a9c5e")  # a deeper leaf green, for a sprout drawn on a light knob
+V1_KNOB = _themed("V1_KNOB", "#e6f8ec")  # Version 1's slider knob: a pale mint inside the green ring
 
 
 def paint_sprout(p: QPainter, rect: QRectF, colour: str | QColor = ACCENT_DARK) -> None:
@@ -1055,13 +1659,33 @@ def paint_sprout(p: QPainter, rect: QRectF, colour: str | QColor = ACCENT_DARK) 
     p.restore()
 
 
-def _seed_handle_svg() -> str:
-    """The slider handle: a light seed with a green ring and a sprout, round so nothing clips it."""
+def _v1_box_svg(fill: str, edge: str, tick: str | None) -> str:
+    """Version 1's tick box: a plain rounded square with a clear edge; ticked, green with a dark tick."""
+    mark = (f'<path d="{TICK_D}" fill="none" stroke="{tick}" stroke-width="2.4" stroke-linecap="round"'
+            ' stroke-linejoin="round"/>') if tick else ""
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
-            f'<circle cx="12" cy="12" r="10" fill="{TEXT_BRIGHT}" stroke="{ACCENT}" stroke-width="2.5"/>'
-            f'<path d="M12,18 L12,11" stroke="{ACCENT_DARK}" stroke-width="1.8" stroke-linecap="round"/>'
-            f'<path d="M12,12 C12,8 15,6 18,6 C18,9.5 15.5,11.5 12,12 Z" fill="{ACCENT_DARK}"/>'
-            f'<path d="M12,13.5 C12,10.5 9.5,9 6.5,9 C6.5,12 9,13.5 12,13.5 Z" fill="{ACCENT_DARK}"/></svg>')
+            f'<rect x="2" y="2" width="20" height="20" rx="5.5" fill="{fill}" stroke="{edge}" stroke-width="1.6"/>'
+            f'{mark}</svg>')
+
+
+def v1_controls(selector: str = "") -> str:
+    """Version 1's sliders and tick boxes, for a pop-up's style sheet (the rest of the app keeps its own)."""
+    pic = nature_pictures()
+    clear = "border: none; background: transparent;"
+    s = f"{selector} " if selector else ""
+    rules = [
+        f"{s}QCheckBox::indicator {{ width: 20px; height: 20px; {clear} border-radius: 0; image: url({pic['v1_box_off']}); }}",
+        f"{s}QCheckBox::indicator:hover {{ {clear} image: url({pic['v1_box_hover']}); }}",
+        f"{s}QCheckBox::indicator:checked {{ {clear} image: url({pic['v1_box_on']}); }}",
+        f"{s}QCheckBox::indicator:disabled {{ {clear} image: url({pic['v1_box_off_disabled']}); }}",
+        f"{s}QCheckBox::indicator:checked:disabled {{ {clear} image: url({pic['v1_box_on_disabled']}); }}",
+        f"{s}QCheckBox {{ spacing: 9px; color: {TEXT_BRIGHT}; font-weight: 600; }}",  # (reads in Light too)
+        f"{s}QSlider::handle:horizontal {{ {clear} width: 18px; height: 18px; margin: -7px 0; border-radius: 9px;"
+        f" image: url({pic['v1_knob']}); }}",
+        f"{s}QSlider::handle:vertical {{ {clear} width: 18px; height: 18px; margin: 0 -7px; border-radius: 9px;"
+        f" image: url({pic['v1_knob']}); }}",
+    ]
+    return "\n".join(rules) + "\n"
 
 
 # The tick box: a rounded square cut like a leaf, two opposite corners fully round (top-left, bottom-right)
@@ -1145,7 +1769,23 @@ NATURE_PICTURES = {
     "seed_on": lambda: _seed_svg(ACCENT, ACCENT, ACCENT_TEXT),
     "seed_off_disabled": lambda: _seed_svg(EDGE_STRONG, PANEL, None),
     "seed_on_disabled": lambda: _seed_svg(MUTED, MUTED, PANEL),
-    "seed_handle": _seed_handle_svg,
+    # (user 2026-12-03: "remove the sprig looking sliders") every slider wears V1's plain knob, as the mockups
+    "seed_handle": lambda: NATURE_PICTURES["v1_knob"](),
+    # Version 1 pop-ups (mockups 21, 41): a plain light knob with a green ring, and a rounded tick box.
+    "v1_knob": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+                        f'<circle cx="12" cy="12" r="10" fill="{V1_KNOB}" stroke="{ACCENT}" stroke-width="3"/></svg>'),
+    "v1_box_off": lambda: _v1_box_svg("none", LEAF_OFF, None),
+    "v1_box_hover": lambda: _v1_box_svg("none", ACCENT, None),
+    "v1_box_on": lambda: _v1_box_svg(ACCENT, ACCENT, ACCENT_TEXT),
+    "v1_box_off_disabled": lambda: _v1_box_svg("none", EDGE, None),
+    "v1_box_on_disabled": lambda: _v1_box_svg(MUTED, MUTED, PANEL),
+    # On/off switches drawn for plain tick boxes too (user 2026-12-03: "toggles instead of the tick boxes
+    # everywhere"): live_stage.Switch's green pill and white knob, 40 x 22.
+    "v1_switch_on": lambda: _switch_svg(ACCENT, "#ffffff", True),
+    "v1_switch_off": lambda: _switch_svg(EDGE_STRONG, MUTED, False),
+    "v1_switch_hover": lambda: _switch_svg(LEAF_OFF, TEXT, False),
+    "v1_switch_on_disabled": lambda: _switch_svg(ACCENT, "#ffffff", True, 0.45),
+    "v1_switch_off_disabled": lambda: _switch_svg(EDGE_STRONG, MUTED, False, 0.45),
     # A section title's mark: a small filled leaf before the title.
     "section_leaf": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16">'
                              f'<path d="M2 14C2 6 7 2 14 2c0 7-4 12-12 12z" fill="{ACCENT}"/>'
@@ -1154,7 +1794,49 @@ NATURE_PICTURES = {
     "chevron": lambda: (f'<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
                         f'<path d="M3,4.5 L6,7.5 L9,4.5" fill="none" stroke="{MUTED}" stroke-width="1.6"'
                         ' stroke-linecap="round" stroke-linejoin="round"/></svg>'),
+    # the white one, on a coloured button's darker cap (the Gardens picker)
+    "chevron_white": lambda: ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+                              '<path d="M8.5,10.5 L12,14 L15.5,10.5" fill="none" stroke="#ffffff" stroke-width="2"'
+                              ' stroke-linecap="round" stroke-linejoin="round"/></svg>'),
 }
+
+
+def _switch_svg(track: str, knob: str, on: bool, alpha: float = 1.0) -> str:
+    x = 29 if on else 11
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="22" viewBox="0 0 40 22" opacity="{alpha}">'
+            f'<rect x="0" y="0" width="40" height="22" rx="11" fill="{track}"/>'
+            f'<circle cx="{x}" cy="11" r="8" fill="{knob}"/></svg>')
+
+
+def menu_arrow_style(selector: str = "QPushButton", pad: int = 12) -> str:
+    """A button that opens a menu: its words, then the chevron at its right end (V1 "All Types ⌄")."""
+    pic = nature_pictures()
+    return (f"{selector} {{ padding-right: {pad + 18}px; }}"
+            f"{selector}::menu-indicator {{ image: url({pic['chevron']}); subcontrol-origin: padding;"
+            f" subcontrol-position: right center; right: {pad - 2}px; width: 12px; height: 12px; }}")
+
+
+def v1_switches(selector: str = "") -> str:
+    """Every plain tick box under `selector` drawn as the V1 switch (its words stay beside it)."""
+    pic = nature_pictures()
+    clear = "border: none; background: transparent; border-radius: 0;"
+    s = f"{selector} " if selector else ""
+    return "\n".join((
+        f"{s}QCheckBox::indicator {{ width: 40px; height: 22px; {clear} image: url({pic['v1_switch_off']}); }}",
+        f"{s}QCheckBox::indicator:hover {{ {clear} image: url({pic['v1_switch_hover']}); }}",
+        f"{s}QCheckBox::indicator:checked {{ {clear} image: url({pic['v1_switch_on']}); }}",
+        f"{s}QCheckBox::indicator:disabled {{ {clear} image: url({pic['v1_switch_off_disabled']}); }}",
+        f"{s}QCheckBox::indicator:checked:disabled {{ {clear} image: url({pic['v1_switch_on_disabled']}); }}",
+        f"{s}QCheckBox {{ spacing: 12px; }}",
+        # A few picks of one thing in a row (Snap to: Edges, Parts, Center) read better as tick boxes (user
+        # 2026-12-03: "only add tick boxes if it makes it better"): tick.setProperty("tick", True).
+        f"{s}QCheckBox[tick=\"true\"]::indicator {{ width: 20px; height: 20px; {clear} image: url({pic['v1_box_off']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:hover {{ {clear} image: url({pic['v1_box_hover']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:checked {{ {clear} image: url({pic['v1_box_on']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:disabled {{ {clear} image: url({pic['v1_box_off_disabled']}); }}",
+        f"{s}QCheckBox[tick=\"true\"]::indicator:checked:disabled {{ {clear} image: url({pic['v1_box_on_disabled']}); }}",
+        f"{s}QCheckBox[tick=\"true\"] {{ spacing: 9px; }}",
+    )) + "\n"
 
 
 def nature_pictures(folder: str | None = None) -> dict[str, str]:
@@ -1397,3 +2079,32 @@ from sprigcast.core import system_fonts as _system_fonts  # noqa: E402
 MONO_FAMILY = _system_fonts.mono()
 MONO_CSS = f"font-family: '{MONO_FAMILY}', monospace;"
 
+
+
+_spare_holder = None
+
+
+def spare_holder():
+    """A hidden widget that is never shown: where a widget waiting for deleteLater goes instead of having no parent
+    (a parentless widget becomes its own window if anything shows it; Ubuntu stray window, Dew's V1 check row 15).
+    Its children go with it when SprigCast closes."""
+    global _spare_holder
+    from PySide6.QtWidgets import QWidget
+
+    try:
+        if _spare_holder is not None:
+            _spare_holder.objectName()  # still there (raises once Qt has deleted it)
+            return _spare_holder
+    except RuntimeError:
+        pass
+    _spare_holder = QWidget()
+    _spare_holder.setObjectName("spareHolder")
+    _spare_holder.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    _spare_holder.hide()
+    return _spare_holder
+
+
+# (restyle.py, user 2026-12-04) what each helper is asked for is kept, so a new theme can be painted in place
+from sprigcast.app import style_calls as _style_calls  # noqa: E402
+
+_style_calls.wrap_module(sys.modules[__name__])

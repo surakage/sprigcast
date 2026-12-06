@@ -118,6 +118,9 @@ class SocialsSource(Source):
     defaults = {"socials": DEFAULT_LIST, "every": 8, "brand_colors": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Socials", ("socials", "every", "brand_colors")),)
+    units = {"every": "s"}
     sleeps = True
     keeps_picture = True
     sharp = True

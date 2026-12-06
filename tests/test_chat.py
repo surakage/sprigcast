@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 
 from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from sprigcast.chat import ChatMessage  # noqa: E402
 from sprigcast.chat import twitch  # noqa: E402
@@ -130,7 +130,9 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     panel._use_names()
     assert panel.source() == ("chat", {"twitch": "surakage", "youtube": "@SlothBloom"})
     assert set(panel.readers) == {"twitch", "youtube"} and panel.view.mixed
-    assert "Twitch" in panel.where.text() and "YouTube" in panel.where.text()
+    # Version 1: logos only (one each, named for screen readers), the channels in the tooltip
+    logos = [panel.logos.itemAt(i).widget().accessibleName() for i in range(panel.logos.count())]
+    assert logos == ["Twitch", "YouTube"] and "Twitch" in panel.where.toolTip() and "YouTube" in panel.where.toolTip()
 
     panel.ask_link()  # a pasted YouTube video link reads that stream's chat
     panel.link_field.setText("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
@@ -145,7 +147,7 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     twitch_auth._announce("")  # disconnecting with no names left falls back to the link
     assert panel.source()[0] == "link"
     texts = [a.text() for a in panel.build_menu().actions() if a.text()]
-    assert "Sign in…" in texts and "Channels…" in texts
+    assert "Sign In…" in texts and "Channels…" in texts
 
 
 def test_mixed_lines_carry_a_platform_mark_and_mods_clear_per_platform(app):
@@ -193,12 +195,13 @@ def test_mentions_stand_out_and_scrolling_up_shows_a_jump_pill(app):
     view.jump.click()
     assert not view.jump.isVisible() and view.at_bottom()
 
-    view.names = frozenset({"surakage"})  # a line that mentions you is washed green, the next one isn't
+    view.names = frozenset({"surakage"})  # a line that mentions you is washed gray (user 2026-12-03), the next one isn't
     view.add(ChatMessage("twitch", "a", "@surakage hi"))
     view.add(ChatMessage("twitch", "a", "plain"))
     view.flush()
     last = view.document().lastBlock()
-    assert last.previous().blockFormat().background().color().name() == chat_panel.theme.SELECT_BG
+    # (the line is washed in SELECT_SOFT; a theme where it matched SELECT_BG now keeps each its own value)
+    assert last.previous().blockFormat().background().color().name() == chat_panel.theme.SELECT_SOFT
     assert not last.blockFormat().hasProperty(last.blockFormat().Property.BackgroundBrush)
 
 
@@ -439,11 +442,13 @@ def test_hidden_accounts_never_show_and_a_line_can_hide_its_sender(app, monkeypa
     message = panel.view.message_at(QPoint(20, int(rect.center().y())))
     assert message is not None and message.user == "Nightbot"
     menu = panel.view.line_menu(message)
-    labels = [a.text() for a in menu.actions() if not a.isSeparator()]
-    assert labels == ["Reply to Nightbot", "Hide Nightbot", "Copy message"]
-    next(a for a in menu.actions() if a.text() == "Reply to Nightbot").trigger()
+    labels = [a.text() for a in menu.actions() if not a.isSeparator() and a.text()]
+    assert labels == ["Reply", "Hide", "Copy Message"]
+    head = menu.actions()[0].defaultWidget()  # who it is, on top: the logo and the name
+    assert "Nightbot" in [label.text() for label in head.findChildren(QLabel)]
+    next(a for a in menu.actions() if a.text() == "Reply").trigger()
     assert panel.say.text() == "@Nightbot "
-    next(a for a in menu.actions() if a.text() == "Hide Nightbot").trigger()
+    next(a for a in menu.actions() if a.text() == "Hide").trigger()
     assert [m.user for m in panel.view.messages] == ["fern", "oak"]  # gone from the panel...
     assert [line.message.user for line in FEED.snapshot()[1]] == ["fern", "oak"]  # ...and from chat on your stream
     assert hidden.load() == ["nightbot"]
@@ -453,7 +458,7 @@ def test_hidden_accounts_never_show_and_a_line_can_hide_its_sender(app, monkeypa
     assert [m.text for m in panel.view.messages] == ["hello", "hi fern", "Nightbot subscribed"]
 
     # The list in the ⋯ menu: edit it, add the usual bots, take one back out
-    assert "Hidden accounts (1)…" in [a.text() for a in panel.build_menu().actions()]
+    assert "Hidden Accounts (1)…" in [a.text() for a in panel.build_menu().actions()]
     panel.ask_hidden()
     assert panel.hidden_field.toPlainText() == "nightbot"
     panel._add_common_bots()
@@ -501,6 +506,32 @@ def test_twitch_moderation_calls_helix_as_you_and_needs_the_newer_sign_in(monkey
     monkeypatch.setattr(twitch_auth, "_refresh", lambda tok, cid: tok)
     with pytest.raises(twitch_auth.NeedsReconnect):  # turned away even after a fresh token: sign in again
         twitch_auth.moderate("surakage", "ban", user_id="7")
+
+
+def test_youtube_chat_back_posts_in_the_live_videos_chat(monkeypatch):
+    """The chat button's YouTube choice (user 2026-12-04: "youtube is connected but that choice isnt there"):
+    liveChatMessages.insert with the YouTube sign-in's `youtube` permission, so no new sign-in is needed."""
+    from sprigcast.chat import moderation
+    from sprigcast.output import stream_details as sd
+
+    assert "youtube" in moderation.CAN_SAY
+    monkeypatch.setattr(sd, "_with_token", lambda service, call: call("tok"))
+    calls = []
+
+    def yt(token, method, path, body=None):
+        calls.append((method, path, body))
+        return {"items": [{"liveStreamingDetails": {"activeLiveChatId": "chat-9"}}]} if method == "GET" else {}
+
+    monkeypatch.setattr(sd, "_yt", yt)
+    moderation._yt_chats.clear()
+    with pytest.raises(moderation.ModerationError):
+        moderation.say("youtube", "", "hi")  # the stream's chat isn't found yet
+    moderation.say("youtube", "vid1", "hi")
+    moderation.say("youtube", "vid1", "x" * 300)
+    assert calls[0] == ("GET", "videos?part=liveStreamingDetails&id=vid1", None)  # asked once, then remembered
+    assert calls[1] == ("POST", "liveChat/messages?part=snippet", {"snippet": {
+        "liveChatId": "chat-9", "type": "textMessageEvent", "textMessageDetails": {"messageText": "hi"}}})
+    assert len(calls) == 3 and len(calls[2][2]["snippet"]["textMessageDetails"]["messageText"]) == 200
 
 
 def test_kick_chat_back_and_bans_use_the_kept_sign_in_once_it_allows_them(monkeypatch):
@@ -599,7 +630,7 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
 
     def labels(message):
         menu = panel.view.line_menu(message)
-        return menu, [a.text() for a in menu.actions() if not a.isSeparator()]
+        return menu, [a.text() for a in menu.actions() if not a.isSeparator() and a.text()]
 
     def settle(until):
         for _ in range(200):
@@ -610,11 +641,10 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
         app.processEvents()
 
     menu, names = labels(fern)
-    assert names == ["Reply to Fern", "Hide Fern", "Timeout Fern", "Ban Fern", "Delete message", "Block Fern",
-                     "Copy message"]
-    assert labels(me)[1] == ["Reply to Surakage", "Hide Surakage", "Copy message"]  # never yourself
-    assert labels(oak)[1] == ["Hide Oak", "Copy message"]  # not signed in to Kick: nothing to offer there
-    timeout = next(a for a in menu.actions() if a.text() == "Timeout Fern").menu()
+    assert names == ["Reply", "Hide", "Copy Message", "Delete Message", "Timeout", "Ban", "Block"]
+    assert labels(me)[1] == ["Reply", "Hide", "Copy Message"]  # never yourself
+    assert labels(oak)[1] == ["Hide", "Copy Message"]  # not signed in to Kick: nothing to offer there
+    timeout = next(a for a in menu.actions() if a.text() == "Timeout").menu()
     assert [a.text() for a in timeout.actions()] == ["1 minute", "10 minutes", "1 hour", "1 day"]
     timeout.actions()[1].trigger()
     settle(lambda: done and fern not in panel.view.messages)
@@ -624,9 +654,9 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
 
     QSettings().setValue(sd.ACCOUNT_SETTING.format("kick"), "moss")
     menu, names = labels(oak)
-    assert names == ["Reply to Oak", "Hide Oak", "Timeout Oak", "Ban Oak", "Copy message"]
-    ban = next(a for a in menu.actions() if a.text() == "Ban Oak").menu()
-    assert [a.text() for a in ban.actions()] == ["Ban for good"]  # the second step is the "are you sure?"
+    assert names == ["Reply", "Hide", "Copy Message", "Timeout", "Ban"]
+    ban = next(a for a in menu.actions() if a.text() == "Ban").menu()
+    assert [a.text() for a in ban.actions()] == ["Ban for Good"]  # the second step is the "are you sure?"
     ban.actions()[0].trigger()
     settle(lambda: offered)
     assert offered == ["kick"] and oak in panel.view.messages  # an older sign-in: the sign-in is offered instead
@@ -642,8 +672,17 @@ def test_right_click_moderates_where_you_are_signed_in(app, monkeypatch):
     panel.send()
     settle(lambda: said and panel.say.isEnabled())
     assert said == [("kick", "moss", "@Oak")] and panel.say.text() == ""
-    panel.say_where.click()
-    assert panel._say_target() == ("twitch", "surakage")
+    panel._pick_say("twitch")  # (the chat button's menu: All, Twitch, YouTube, Kick)
+    assert panel._say_target() == ("twitch", "surakage") and panel.say.placeholderText() == "Message"
+    panel._pick_say("all")  # All: one message to each chat you can write in
+    assert panel.say_where.text() == "All"
+    said.clear()
+    monkeypatch.setattr(twitch_auth_mod(), "can_send_chat", lambda: True)
+    panel.say.setText("hi all")
+    panel.send()
+    settle(lambda: len(said) == 2 and panel.say.isEnabled())
+    assert said == [("twitch", "surakage", "hi all"), ("kick", "moss", "hi all")]
+    panel._pick_say("twitch")
     QSettings().setValue(sd.ACCOUNT_SETTING.format("kick"), "")
     chat_panel.save_names({})
     panel.sleep()
@@ -664,3 +703,35 @@ def test_a_saved_chat_link_has_its_browser_made_before_the_window(app, monkeypat
     assert panel.web.parent() is panel.web_holder
     monkeypatch.setenv("SPRIGCAST_CHAT_LINK_LATE", "1")
     assert chat_panel.ChatPanel().web is None
+
+
+def twitch_auth_mod():
+    from sprigcast.output import twitch_auth
+
+    return twitch_auth
+
+
+def test_a_short_chat_card_lets_the_sloth_step_aside(qapp_or_none=None):
+    """Dew, V1 build 5: at 1024 wide and 125% "Chat shows up here" sat on the sloth and Paste a Link was cut."""
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from sprigcast.app import chat_panel
+
+    panel = chat_panel.ChatPanel()
+    panel.resize(300, 600)
+    panel.show()
+    panel.pages.setCurrentWidget(panel.empty)
+    page = panel.empty
+    page.setFixedSize(300, 420)
+    QApplication.processEvents()
+    assert not page.sloth.isHidden()  # room for it all
+    page.setFixedSize(220, 200)
+    QApplication.processEvents()
+    assert page.sloth.isHidden()
+    for button in page.row._shown():  # both buttons whole and inside the page
+        bottom = button.mapTo(page, button.rect().bottomLeft()).y()
+        assert bottom <= page.height() and button.width() >= button.sizeHint().width()
+    page.setFixedSize(300, 420)
+    QApplication.processEvents()
+    assert not page.sloth.isHidden()  # and back

@@ -15,43 +15,56 @@ closed, and nothing here is in the way of going live: a failed save is a quiet l
 
 from __future__ import annotations
 
+import html
 import logging
 import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QStringListModel, Qt, QTimer
+from PySide6.QtCore import QSize, QStringListModel, Qt, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QComboBox,
     QCompleter,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
-from sprigcast.app import theme
+from sprigcast.app import icons, platform_logos, theme  # noqa: F401 (icons: the category's search mark)
 from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog
+from sprigcast.app.tag_field import TagBox
 from sprigcast.output import stream_details as sd
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
+TAB_STYLE = (  # a place's tab: its logo on the dark strip; the shown one sits on the selected colour
+    "QPushButton { background: transparent; border: none; border-radius: 10px; padding: 7px 8px; font-weight: 700;"
+    f" color: {theme.MUTED}; }}"
+    f"QPushButton:hover {{ background: {theme.RAISED}; }}"
+    f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
+    f"QPushButton:focus {{ border: 1px solid {theme.ACCENT}; }}")
 LABEL_W = 92
-CHIP_W = 104
+THUMB_W, THUMB_H = 64, 36  # the thumbnail's small picture (V1)
+THUMB_EMPTY = (f"background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {theme.SELECT_BG}, stop:1 {theme.CHROME});"
+               f" border: 1px solid {theme.CARD_EDGE}; border-radius: 7px;")
 WAITING_TEXT = "Nothing is scheduled on YouTube. Save sets up your next stream."
 PRIVACY_TEXT = "On YouTube this stream is {there} right now. Save makes it {mine}."
 LAST_TEXT = "Nothing is scheduled on YouTube, so this is your last stream's. Save sets up your next one."
 DUAL_SETUP_URL = "https://www.youtube.com/live_dashboard"  # opens YouTube Studio's Live Control Room  # every platform chip the same width
 SEARCH_WAIT_MS = 350  # look a category up once typing pauses
 PRIVACY_NAMES = {"public": "Public", "unlisted": "Unlisted", "private": "Private"}
-BOX_STYLE = (f"QPlainTextEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 14px;"
-             f" padding: 6px 10px; color: {theme.TEXT}; }} QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
+BOX_STYLE = (f"QPlainTextEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
+             f" padding: 6px 8px; color: {theme.TEXT}; font-weight: 600; }} QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
 
 
 class Jobs:
@@ -105,14 +118,17 @@ def _row(label: str, field: QWidget) -> QHBoxLayout:
     row.setSpacing(10)
     name = QLabel(tr(label))
     name.setFixedWidth(LABEL_W)
-    name.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
-    row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop if isinstance(field, QPlainTextEdit) else Qt.AlignmentFlag.AlignVCenter)
+    name.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-weight: 700;")
+    if isinstance(field, TagBox):  # level with its field, not the middle of the chips and rules under it
+        name.setMinimumHeight(36)
+    row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop if isinstance(field, (QPlainTextEdit, TagBox))
+                  else Qt.AlignmentFlag.AlignVCenter)
     row.addWidget(field, 1)
     return row
 
 
 def _link(text: str) -> QPushButton:
-    button = QPushButton(tr(text))
+    button = QPushButton(tt(text))
     button.setStyleSheet(theme.LINK_STYLE)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     return button
@@ -153,16 +169,20 @@ class Pane(QWidget):
         # Signed in as ... (signing in and out is on the place, in Settings → Stream)
         who = QHBoxLayout()
         self.who = _quiet()
+        self.who.setTextFormat(Qt.TextFormat.RichText)  # the green dot, then the account (V1)
+        self.who.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-weight: 600;")
         who.addWidget(self.who, 1)
         box.addLayout(who)
 
         # Not signed in: a line and a button that opens Settings → Stream on this place
-        self.signed_out = QWidget()
-        out = QHBoxLayout(self.signed_out)
-        out.setContentsMargins(0, 0, 0, 0)
+        from sprigcast.app.card import section
+
+        self.signed_out, signed_box = section("", spacing=8)
+        out = QHBoxLayout()
+        signed_box.addLayout(out)
         self.why = _quiet()
         out.addWidget(self.why, 1)
-        self.sign_in = QPushButton(tr("Sign in"))
+        self.sign_in = QPushButton(tt("Sign in"))
         self.sign_in.setStyleSheet(PRIMARY_PILL)
         self.sign_in.setCursor(Qt.CursorShape.PointingHandCursor)
         self.sign_in.clicked.connect(self._sign_in)
@@ -171,9 +191,15 @@ class Pane(QWidget):
         box.addWidget(self.signed_out)
 
         self.form = QWidget()
-        form = QVBoxLayout(self.form)
-        form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(10)
+        outer = QVBoxLayout(self.form)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(12)
+        # (user 2026-12-04 "break up the sections so that they dont look like one flat card") what viewers see in
+        # its own card; YouTube's video settings in a second one
+        from sprigcast.app import card as cards
+
+        whats_on, form = cards.section("What's On", spacing=10)
+        outer.addWidget(whats_on)
         self.title = self._edit("Title")
         self.title.setMaxLength(sd.TITLE_MAX[service])
         form.addLayout(_row(tr("Title"), tr(self.title)))
@@ -181,6 +207,9 @@ class Pane(QWidget):
         self.waiting_note = None
         if service in ("twitch", "kick"):
             self.category = self._edit("Search")
+            from sprigcast.app import icons
+
+            self.category.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
             self._model = QStringListModel(self)
             completer = QCompleter(self._model, self)
             completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
@@ -194,15 +223,15 @@ class Pane(QWidget):
             self._search_timer.setInterval(SEARCH_WAIT_MS)
             self._search_timer.timeout.connect(self._search)
             form.addLayout(_row(tr("Category"), self.category))
-        if service != "youtube":  # YouTube's go under its description
-            self.tags = self._edit("Cozy, English")
+        if service == "twitch":  # YouTube's go under its description; Kick has none (user 2026-12-02)
+            self.tags = TagBox("twitch")
             form.addLayout(_row(tr("Tags"), self.tags))
         if service == "youtube":
             self.description = QPlainTextEdit()
             self.description.setStyleSheet(BOX_STYLE)
-            self.description.setFixedHeight(96)
+            self.description.setFixedHeight(72)  # two lines, as the mockup
             form.addLayout(_row(tr("Description"), self.description))
-            self.tags = self._edit("Cozy, Sloth facts")
+            self.tags = TagBox("youtube")
             form.addLayout(_row(tr("Tags"), self.tags))
             self.privacy = QComboBox()
             for key, name in PRIVACY_NAMES.items():
@@ -213,35 +242,45 @@ class Pane(QWidget):
                 self.privacy.setStyleSheet(combo_style())
             except Exception:  # noqa: BLE001
                 pass
-            form.addLayout(_row(tr("Privacy"), self.privacy))
             self.video_category = QComboBox()
             for key, name in sorted(sd.YOUTUBE_CATEGORIES.items(), key=lambda kv: kv[1]):
                 self.video_category.addItem(name, key)
             self.video_category.setStyleSheet(self.privacy.styleSheet())
-            form.addLayout(_row(tr("Category"), self.video_category))
+            video, form = cards.section("Video", spacing=10)
+            outer.addWidget(video)
+            form.addLayout(_row(tr("Category"), self.video_category))  # (V1: Category, then Privacy)
+            form.addLayout(_row(tr("Privacy"), self.privacy))
             thumb = QWidget()
             tl = QHBoxLayout(thumb)
             tl.setContentsMargins(0, 0, 0, 0)
-            self.thumb_name = _quiet("Keep the current one")
+            tl.setSpacing(10)
+            self.thumb_pic = QLabel()  # V1: the picture itself, small, beside Choose…
+            self.thumb_pic.setFixedSize(THUMB_W, THUMB_H)
+            self.thumb_pic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.thumb_pic.setStyleSheet(THUMB_EMPTY)
+            tl.addWidget(self.thumb_pic)
+            choose = QPushButton(tt("Choose…"))
+            choose.setStyleSheet(theme.button_style(10, "5px 12px"))
+            choose.setCursor(Qt.CursorShape.PointingHandCursor)
+            choose.clicked.connect(self._choose_thumb)
+            tl.addWidget(choose)
+            self.thumb_name = _quiet("")  # (V1: no words until a picture is picked; then its name)
             tl.addWidget(self.thumb_name, 1)
             self.thumb_clear = _link(tr("Keep current"))
             self.thumb_clear.clicked.connect(lambda: self._set_thumb(""))
             self.thumb_clear.setVisible(False)
             tl.addWidget(self.thumb_clear)
-            choose = _link(tr("Choose picture…"))
-            choose.clicked.connect(self._choose_thumb)
-            tl.addWidget(choose)
             form.addLayout(_row(tr("Thumbnail"), thumb))
             self.waiting_note = _quiet(WAITING_TEXT)
             self.waiting_note.setVisible(False)
-            form.addWidget(self.waiting_note)
+            outer.addWidget(self.waiting_note)
             # Dual stream: YouTube's API can't join the vertical key to the stream, so say where it's done once.
             self.dual_note = QLabel("")
             self.dual_note.setWordWrap(True)
             self.dual_note.setOpenExternalLinks(True)
             self.dual_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
             self.dual_note.setVisible(False)
-            form.addWidget(self.dual_note)
+            outer.addWidget(self.dual_note)
         self.form.setVisible(False)
         box.addWidget(self.form)
 
@@ -261,7 +300,8 @@ class Pane(QWidget):
         if not name:
             self.show_signed_out(f"Sign in to {label} to change your stream details.")
             return
-        self.who.setText(tr("Signed in as {name}", name=name))
+        self.who.setText(f'<span style="color:{theme.ACCENT}">●</span>&nbsp; {html.escape(name)}')
+        self.who.setToolTip(tr("Signed in as {name}", name=name))
         self.who.setVisible(True)
         self.signed_out.setVisible(False)
         self.form.setVisible(True)
@@ -295,7 +335,8 @@ class Pane(QWidget):
                             (self.tags, ", ".join(details.tags))):
             if field is not None:
                 field.setText(text)
-                field.setCursorPosition(0)  # a long title opens at its start, not its end
+                if isinstance(field, QLineEdit):
+                    field.setCursorPosition(0)  # a long title opens at its start, not its end
         if self.category is not None and details.category:
             self.found = {details.category: details.category_id}
         if self.description is not None:
@@ -359,8 +400,22 @@ class Pane(QWidget):
 
     def _set_thumb(self, path: str) -> None:
         self.thumb_path = path
-        self.thumb_name.setText((os.path.basename(path) if path else tr("Keep the current one")))
+        self.thumb_name.setText((os.path.basename(path) if path else ""))
+        self.thumb_name.setToolTip(path)
         self.thumb_clear.setVisible(bool(path))
+        from PySide6.QtGui import QPixmap
+
+        picture = QPixmap(path) if path else QPixmap()
+        if picture.isNull():
+            self.thumb_pic.clear()
+            self.thumb_pic.setStyleSheet(THUMB_EMPTY)
+        else:
+            ratio = max(2.0, self.devicePixelRatioF())
+            shown = picture.scaled(int(THUMB_W * ratio), int(THUMB_H * ratio), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                   Qt.TransformationMode.SmoothTransformation)
+            shown.setDevicePixelRatio(ratio)
+            self.thumb_pic.setPixmap(shown)
+            self.thumb_pic.setStyleSheet(f"background: transparent; border: 1px solid {theme.CARD_EDGE}; border-radius: 7px;")
 
     # Sign in and out ------------------------------------------------------------------------------------
 
@@ -462,21 +517,44 @@ class StreamDetailsDialog(CardDialog):
                 self.places[place.id] = place
         order = list(self.places)
 
-        chips = QHBoxLayout()
-        chips.setSpacing(8)
+        # V1: the heading row ends in a round ×, and the places are one tab bar of official logos (a place's
+        # name joins its logo only when two places share a platform: "YouTube Vertical").
+        self.body.removeWidget(self.heading)
+        top = QHBoxLayout()
+        top.addWidget(self.heading, 1)
+        x = theme.make_cross(QPushButton(), 32, red=True)
+        x.setToolTip(tt("Close"))
+        x.setAccessibleName(tt("Close"))
+        x.setCursor(Qt.CursorShape.PointingHandCursor)
+        x.clicked.connect(self.reject)
+        top.addWidget(x, 0, Qt.AlignmentFlag.AlignTop)
+        self.body.insertLayout(0, top)
+
+        strip = QFrame()
+        strip.setObjectName("detailTabs")
+        strip.setStyleSheet(f"#detailTabs {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
+                            " border-radius: 14px; }")
+        chips = QHBoxLayout(strip)
+        chips.setContentsMargins(4, 4, 4, 4)
+        chips.setSpacing(4)
         self.chips: dict[str, QPushButton] = {}
+        shared = [p.service for p in self.places.values()]
         for pid in order:
-            chip = QPushButton(tr(self.places[pid].label))
-            chip.setStyleSheet(theme.PILL_STYLE)
+            place = self.places[pid]
+            chip = QPushButton(tr(place.label) if shared.count(place.service) > 1 else "")
+            chip.setIcon(QIcon(platform_logos.mark(place.service, 20, 2.0)))
+            chip.setIconSize(QSize(20, 20))
+            chip.setToolTip(tr(place.label))
+            chip.setAccessibleName(tr(place.label))
+            chip.setCheckable(True)
+            chip.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            chip.setStyleSheet(TAB_STYLE)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.clicked.connect(lambda _=False, p=pid: self.show_service(p))
             chips.addWidget(chip)
             self.chips[pid] = chip
-        width = max([CHIP_W, *(c.sizeHint().width() + 8 for c in self.chips.values())])
-        for chip in self.chips.values():
-            chip.setFixedWidth(width)  # all the same size
-        chips.addStretch(1)
-        self.body.addLayout(chips)
+        if self.chips:
+            self.body.addWidget(strip)
 
         self.panes: dict[str, Pane] = {}
         self.pane_box = QVBoxLayout()
@@ -486,13 +564,10 @@ class StreamDetailsDialog(CardDialog):
         bottom.setSpacing(8)
         self.note = _quiet()
         bottom.addWidget(self.note, 1)
-        close = QPushButton(tr("Close"))
-        close.setStyleSheet(theme.button_style(17, "9px 18px"))
-        close.clicked.connect(self.reject)
-        self.save_button = QPushButton(tr("Save"))
-        self.save_button.setStyleSheet(PRIMARY_PILL)
+        self.save_button = QPushButton(tt("Save"))
+        self.save_button.setStyleSheet(PRIMARY_PILL + theme.SAVE_COLORS)
         self.save_button.clicked.connect(self._save)
-        for button in (close, self.save_button):
+        for button in (self.save_button,):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             bottom.addWidget(button, 0, Qt.AlignmentFlag.AlignBottom)
         self.body.addSpacing(4)
@@ -508,7 +583,7 @@ class StreamDetailsDialog(CardDialog):
     def show_service(self, pid: str) -> None:
         """Show one chip's pane; it reads its details the first time it's shown."""
         for key, chip in self.chips.items():
-            chip.setStyleSheet(theme.PILL_SELECTED_STYLE if key == pid else theme.PILL_STYLE)
+            chip.setChecked(key == pid)
         for pane in self.panes.values():
             pane.setVisible(False)
         self.current = pid

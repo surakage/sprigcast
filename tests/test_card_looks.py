@@ -216,3 +216,17 @@ def test_just_numbers_draws_the_time_alone(countdown_module):
 def test_a_brand_colour_named_like_a_colour_word_is_kept_under_its_own_name():
     kit = style._clean_brand({"colors": {"gold": "#e7b84a", "honey": "#f2c14e"}})
     assert kit["colors"] == {"gold-brand": "#e7b84aff", "honey": "#f2c14eff"}
+
+
+def test_night_canopy_pixel_numbers_are_press_start_2p():
+    """User, V1 build 7 on the PC (2026-12-05): Pixelify's 5 read as an S or an 8 in the big numbers. The Look draws
+    them in Press Start 2P (SIL OFL, shipped unmodified) and keeps Pixelify Sans for the small words."""
+    from importlib import resources
+
+    from sprigcast.core import style
+
+    rules = style.LOOKS["Night Canopy pixel"]["custom_look"]
+    assert "big-font: Press Start 2P" in rules and "small-font: Pixelify Sans" in rules
+    fonts = resources.files("sprigcast.data").joinpath("fonts")
+    assert fonts.joinpath(style.BUNDLED_FONTS["press start 2p"]).is_file()
+    assert 'Reserved Font Name "Press Start 2P"' in fonts.joinpath("PressStart2P-OFL.txt").read_text()

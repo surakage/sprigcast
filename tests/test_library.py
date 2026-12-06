@@ -249,12 +249,18 @@ def test_a_press_waits_for_the_release_so_a_drag_never_opens_the_row(tmp_path, m
                 stack += [item.child(i) for i in range(item.childCount())]
             raise AssertionError(scene_id)
 
+        from sprigcast.app.library import PART_ROOT
+
+        w.library.set_tab(PART_ROOT)  # (V1: sprigs show on their own tab)
+        QApplication.processEvents()
         QTest.mousePress(tree.viewport(), Qt.MouseButton.LeftButton, pos=row("p1"))
         assert w.selected_scene_id == "h2"  # held: could still be a drag
         QTest.mouseRelease(tree.viewport(), Qt.MouseButton.LeftButton, pos=row("p1"))
         assert w.selected_scene_id == "p1"  # a click: open it
 
         w._pick_bloom("h2")
+        w.library.set_tab(PART_ROOT)
+        QApplication.processEvents()
         QTest.mousePress(tree.viewport(), Qt.MouseButton.LeftButton, pos=row("p2"))
         assert w.selected_scene_id == "h2"
         tree.holding = False  # what startDrag does once the drop is over
@@ -317,7 +323,7 @@ def test_the_build_canvas_pops_out_and_comes_back(tmp_path, monkeypatch):
 
         w.pop_canvas_button.click()
         assert w.canvas_window is not None and w.pop_canvas_button.isChecked()
-        back = next(b for b in w.canvas_away.findChildren(QPushButton) if b.text() == "Bring it back")
+        back = next(b for b in w.canvas_away.findChildren(QPushButton) if b.text() == "Bring It Back")
         back.click()
         QApplication.processEvents()
         assert w.canvas_window is None and not w.pop_canvas_button.isChecked()
@@ -376,7 +382,7 @@ def test_a_sprig_folder_sorts_a_to_z_or_z_to_a(tmp_path, monkeypatch):
         menu = QMenu()
         w._folder_menu(menu, folder)
         texts = [a.text() for a in menu.actions() if not a.isSeparator()]
-        assert texts.index("Rename…") < texts.index("Sort A–Z") < texts.index("Sort Z–A") < texts.index("Remove folder")
+        assert texts.index("Rename…") < texts.index("Sort A–Z") < texts.index("Sort Z–A") < texts.index("Remove Folder")
 
         def names():
             return [s.name for s in w.collection.scenes if s.folder == folder.id]

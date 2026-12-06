@@ -650,6 +650,18 @@ class CritterCatchSource(Source):
               "guardian_cap": (1, 100, 1, "%"), "glimmer_odds": (0, 100000, 10, ""),
               "common_share": (0, 1000, 1, ""), "uncommon_share": (0, 1000, 1, ""), "rare_share": (0, 1000, 1, ""),
               "guardian_share": (0, 1000, 1, ""), "guardians_per_month": (0, 100, 1, "")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Catching", ("command", "chat_throws", "chat_cooldown", "first_only", "catch_again")),
+        ("Channel Point Jars", ("jar_cost", "honey_cost", "moon_cost")),
+        ("Visits", ("wait_min", "wait_max", "common_share", "uncommon_share", "rare_share", "guardian_share",
+                    "guardians_per_month", "glimmer_odds")),
+        ("Catch Chance", ("catch_cap", "guardian_cap")),
+        ("Chat", ("chat_replies", "journal_entry", "say_misses", "monthly_reset")),
+    )
+    card_switches = {"Channel Point Jars": "jar_rewards"}
+    shows_when = {"chat_cooldown": ("chat_throws", (True,)), "jar_cost": ("jar_rewards", (True,)),
+                  "honey_cost": ("jar_rewards", (True,)), "moon_cost": ("jar_rewards", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True

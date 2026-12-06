@@ -10,15 +10,14 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSettings, Qt, Signal
-from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast import plugin_store
 from sprigcast.app import message as msgbox
-from sprigcast.app import theme
-from sprigcast.app.card import CardWindow
-from sprigcast.app.live_stage import heading
+from sprigcast.app import pop_look, theme
+from sprigcast.app.card import SECTION_STYLE, CardWindow, section_title
 from sprigcast.plugins import PluginReport
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -44,27 +43,34 @@ def _card(title: str | None = None) -> tuple[QFrame, QVBoxLayout]:
     box.setContentsMargins(28, 22, 28, 24)
     box.setSpacing(14)
     if title:
-        box.addWidget(heading(tr(title), 15))
+        box.addWidget(section_title(tr(title)))
     return card, box
 
 
 # The whole page's look in one style sheet, picked by object names and properties: each row had six style sheets
 # of its own (its card, name, tag, note and two pills, then the pill's again), and the store's cards were 333 ms of
 # the PC's open while live (2026-11-18).
+# (V1 pass, user 2026-12-03) section cards with their edge, rows that stand off them, names bold, notes in the
+# label colour (never the faded grey), a lit tag, and the app's raised pills: Add and Update green, Remove red.
 PAGE_STYLE = (
-    f"#storeCard {{ background: {theme.CARD}; border-radius: 20px; }}"
-    f"#storeRow {{ background: {theme.PANEL}; border-radius: 16px; }}"
-    f"#storeHint {{ color: {theme.MUTED}; }}"
-    f"#storeName {{ color: {theme.TEXT_BRIGHT}; font-weight: 600; font-size: 14px; }}"
-    f"#storeTag {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border-radius: 9px;"
-    " padding: 2px 10px; font-size: 11px; }"
-    f"#storeNote {{ color: {theme.ACCENT}; font-size: 12px; }}"
-    f"#storeWorks {{ color: {theme.TEXT}; font-size: 12px; font-weight: 600; }}"
+    SECTION_STYLE.replace("sectionCard", "storeCard")
+    + f"#storeRow {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 16px; }}"
+    f"#storeHint {{ {pop_look.NOTE} }}"
+    f"#storeName {{ {pop_look.NAME} }}"
+    f"#storeTag {{ {pop_look.TAG} }}"
+    f"#storeNote {{ color: {theme.ACCENT}; font-size: {pop_look.NOTE_PX}px; font-weight: 700; }}"
+    f"#storeWorks {{ color: {theme.TEXT}; font-size: {pop_look.NOTE_PX}px; font-weight: 700; }}"
     f'#storeNote[tone="bad"] {{ color: {theme.BAD}; }}'
-    + theme.button_style(19, "10px 14px", selector="QPushButton#storePill")
-    + f'QPushButton#storePill[primary="true"]:enabled {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT};'
-    " font-weight: 600; }"
-    f'QPushButton#storePill[primary="true"]:enabled:hover {{ background: {theme.ACCENT_HOVER}; }}'
+    # (user 2026-12-06) a plugin for a platform you're not signed in to: grayed out, its pill signs you in
+    f'#storeRow[dim="true"] #storeName, #storeRow[dim="true"] #storeHint, #storeRow[dim="true"] #storeWorks'
+    f' {{ color: {theme.MUTED}; }}'
+    f'#storeNote[tone="sign"] {{ color: {theme.WARN}; }}'
+    + theme.button_style(17, "8px 20px", selector="QPushButton#storePill",
+                         extra=f"font-size: {pop_look.BODY_PX}px; font-weight: 800; min-height: 20px;")
+    + theme.SAVE_COLORS.replace("QPushButton", 'QPushButton#storePill[primary="true"]')
+    # (user 2026-12-02: Remove buttons are red)
+    + theme.REMOVE_PILL.replace("border-radius: 15px; padding: 5px 16px;", "").replace("min-height: 20px;", "")
+    .replace("QPushButton", 'QPushButton#storePill[remove="true"]')
 )
 
 
@@ -79,7 +85,7 @@ def _restyle(widget: QWidget, name: str, value) -> None:
 
 
 def _pill(text: str, primary: bool = False) -> QPushButton:
-    button = QPushButton(tr(text))
+    button = QPushButton(tt(text))
     button.setObjectName("storePill")
     button.setProperty("primary", primary)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -109,7 +115,7 @@ class StoreRow(QFrame):
         text.setSpacing(4)
         top = QHBoxLayout()
         top.setSpacing(10)
-        self.name = QLabel(tr(plugin.name))
+        self.name = QLabel(tt(plugin.name))  # a name: Title Case (V1 pass)
         self.name.setObjectName("storeName")
         top.addWidget(self.name)
         if plugin.adds:
@@ -146,8 +152,19 @@ class StoreRow(QFrame):
     def refresh(self, *known) -> None:
         """known: (the installed version,) when it has just been read elsewhere (off the window's thread)."""
         version = known[0] if known else self.installed
-        self.button.setText((tr("Remove") if version is not None else tr("Add")))
-        _restyle(self.button, "primary", version is None)  # Add stands out, Remove doesn't
+        # Not added yet and its platform isn't signed in: grayed out, and the pill signs you in instead of adding
+        self.needs = sign_in_needed(self.plugin) if version is None else ""
+        _restyle(self, "dim", bool(self.needs))
+        self.button.setText(tt("Sign In") if self.needs else tr("Remove") if version is not None else tr("Add"))
+        self.button.setToolTip(tr(self.needs))
+        if self.needs:
+            self.note.setText(tr(self.needs))
+            _restyle(self.note, "tone", "sign")
+            self.note.show()
+        elif self.note.property("tone") == "sign":
+            self.note.hide()
+        _restyle(self.button, "primary", version is None)  # Add stands out
+        _restyle(self.button, "remove", version is not None)  # Remove is red
         self.button.setEnabled(self.page.plugins_dir is not None)
         self.update_button.setVisible(version is not None and version < self.plugin.version
                                       and self.plugin.id not in plugin_store.waiting)
@@ -163,14 +180,30 @@ class StoreRow(QFrame):
         self.note.setVisible(bool(text))
 
     def _clicked(self) -> None:
+        if getattr(self, "needs", ""):
+            self.page.sign_in.emit()
+            return
         if self.installed is None:
             self.page.install(self.plugin)
         else:
             self.page.remove(self.plugin)
 
 
+def sign_in_needed(plugin) -> str:
+    """"Sign in to Twitch" when a store plugin needs a platform you're not signed in to, else "" (main's
+    plugin_store.needs_sign_in; "" on a build from before it). Read as the store opens, QSettings only."""
+    needs = getattr(plugin_store, "needs_sign_in", None)
+    if needs is None:
+        return ""
+    try:
+        return needs(tuple(getattr(plugin, "platforms", ()) or ()))
+    except Exception:  # noqa: BLE001 - a plugin that can't say is never blocked
+        return ""
+
+
 class PluginStorePage(QWidget):
     changed = Signal()  # a plugin was added or removed: menus that list plugin sources should refresh
+    sign_in = Signal()  # a grayed-out plugin's Sign In: the window closes and Settings → Stream opens
 
     def __init__(self, plugins_dir: Path | None, report: PluginReport | None, open_plugins_folder=None,
                  collection=None, parent: QWidget | None = None, on_air: bool = False, known=None):
@@ -184,9 +217,9 @@ class PluginStorePage(QWidget):
         self.rows: dict[str, StoreRow] = {}
         self.setStyleSheet(PAGE_STYLE)
 
-        store, sbox = _card(tr("Plugin store"))
-        sbox.addWidget(_hint(tr("Extras you can add when you want them. Each one adds something new to SprigCast; "
-                             "nothing here runs until you add it.")))
+        # (Dew's V1 check) not "Plugin store" again under the window's own title
+        store, sbox = _card(tr("Extras To Add"))
+        sbox.addWidget(_hint(tr("Nothing here runs until you add it.")))
         sbox.addSpacing(4)
         plugins, versions = known if known is not None else (plugin_store.catalog(), None)
         self._sbox, self._versions = sbox, versions
@@ -199,18 +232,19 @@ class PluginStorePage(QWidget):
             self._add_row(plugin)
         if not plugins:
             sbox.addWidget(_hint(tr("Nothing in the store yet.")))
-        self.hold = QCheckBox(tr("Hold plugin updates while live or recording"))
-        self.hold.setChecked(hold_on_air())
+        hold_row, self.hold = pop_look.switch_row("Hold updates while live or recording", hold_on_air())
         self.hold.toggled.connect(lambda on: QSettings().setValue(HOLD_ON_AIR, on))
         sbox.addSpacing(4)
-        sbox.addWidget(self.hold)
+        self._hold_row = hold_row
+        sbox.addLayout(hold_row)
         if self._rows_waiting:
             from PySide6.QtCore import QTimer
 
             QTimer.singleShot(self.ROW_GAP_MS, self, self._more_rows)
 
-        mine, mbox = _card(tr("Your plugins"))
+        mine, mbox = _card(tr("Your Plugins"))
         self.mine = QLabel()
+        self.mine.setStyleSheet(pop_look.NAME)
         self.mine.setWordWrap(True)
         self.mine.setTextFormat(Qt.TextFormat.RichText)
         mbox.addWidget(self.mine)
@@ -241,10 +275,10 @@ class PluginStorePage(QWidget):
         row = (StoreRow(self, plugin) if versions is None
                else StoreRow(self, plugin, versions.get(plugin.id), read=False))
         self.rows[plugin.id] = row
-        hold = getattr(self, "hold", None)
+        hold = getattr(self, "_hold_row", None)
         if hold is None:
             self._sbox.addWidget(row)
-        else:  # above the spacing and the Hold tick
+        else:  # above the spacing and the Hold switch
             self._sbox.insertWidget(self._sbox.indexOf(hold) - 1, row)
 
     def _more_rows(self) -> None:
@@ -271,7 +305,7 @@ class PluginStorePage(QWidget):
                  for name in self.report.loaded if name not in store]
         lines += [f"<span style='color:{theme.BAD}'>✗</span>&nbsp; {name}: {error}"
                   for name, error in self.report.failed.items() if name not in store]
-        self.mine.setText(("<br>".join(lines) if lines else tr("<span style='color:{MUTED}'>None yet.</span>", MUTED=theme.MUTED)))
+        self.mine.setText(("<br>".join(lines) if lines else tr("<span style='color:{LABEL}'>None yet.</span>", LABEL=theme.LABEL)))
 
     def used_by(self, plugin_id: str) -> list[str]:
         """Names of sources made with this plugin."""
@@ -293,7 +327,7 @@ class PluginStorePage(QWidget):
         row = self.rows[plugin.id]
         row.refresh()
         if error is None:
-            row.say(f"Added. Find it under + → Plugins → {plugin.name}." if plugin.adds == "Source"
+            row.say(f"Added. Find it under + → Plugins → {tt(plugin.name)}." if plugin.adds == "Source"
                     else "Added.")
         self.changed.emit()
 
@@ -318,7 +352,7 @@ class PluginStorePage(QWidget):
 
             names = ", ".join(used[:4]) + ("…" if len(used) > 4 else "")
             answer = msgbox.question(self, tr("Remove plugin"),
-                                          tr("{names} use {name}. They'll show nothing once it's gone. Remove it?", names=names, name=plugin.name))
+                                          tr("{names} use {name}. They'll show nothing once it's gone. Remove it?", names=names, name=tt(plugin.name)))
             if answer != QMessageBox.StandardButton.Yes:
                 return
         try:
@@ -348,10 +382,11 @@ class PluginStoreWindow(CardWindow):
         super().__init__("Plugin store", parent, (820, 680), name="settingsWindow")
         self.setStyleSheet(window_style())
         self._args = (plugins_dir, report, open_plugins_folder, collection, on_air)
+        self.wants_sign_in = False  # a grayed-out plugin's Sign In was pressed: Settings → Stream opens after
         root = QVBoxLayout(self.card)
         root.setContentsMargins(24, 22, 24, 20)
         root.setSpacing(16)
-        root.addWidget(heading(tr("Plugin store"), 20))
+        root.addWidget(pop_look.title("Plugin Store"))
         self._slot = QVBoxLayout()
         root.addLayout(self._slot, 1)
         self._waiting = fill_after_show
@@ -359,8 +394,8 @@ class PluginStoreWindow(CardWindow):
             self._fill()
         row = QHBoxLayout()
         row.addStretch(1)
-        close = QPushButton(tr("Close"))
-        close.setStyleSheet(theme.PILL_STYLE)
+        close = QPushButton(tt("Close"))
+        close.setStyleSheet(pop_look.CLOSE_PILL)
         close.setMinimumWidth(96)
         close.setAutoDefault(False)
         close.clicked.connect(self.accept)
@@ -377,7 +412,12 @@ class PluginStoreWindow(CardWindow):
         self.store = PluginStorePage(plugins_dir, report, open_plugins_folder, collection, on_air=on_air,
                                      known=known)
         self.store.changed.connect(self.changed)
+        self.store.sign_in.connect(self._sign_in)
         self._slot.addWidget(_scrolled(self.store), 1)
+
+    def _sign_in(self) -> None:
+        self.wants_sign_in = True
+        self.accept()
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)

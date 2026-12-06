@@ -17,7 +17,7 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
 from sprigcast.output import twitch_auth
 from sprigcast.output.twitch_auth import Pending, TwitchAuthError
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 
 class TwitchConnectDialog(CardDialog):
@@ -35,7 +35,7 @@ class TwitchConnectDialog(CardDialog):
         layout = self.body
         self.message = QLabel(tr("Asking Twitch for a sign-in code…"))
         self.message.setWordWrap(True)
-        self.message.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.message.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         layout.addWidget(self.message)
         self.code = QLabel("")
         font = QFont(self.font())
@@ -66,8 +66,8 @@ class TwitchConnectDialog(CardDialog):
         self.status.setWordWrap(True)
         self.status.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         layout.addWidget(self.status)
-        cancel = QPushButton(tr("Cancel"))
-        cancel.setStyleSheet(theme.button_style(17, "9px 18px"))
+        cancel = QPushButton(tt("Cancel"))
+        cancel.setStyleSheet(theme.button_style(17, "9px 18px") + theme.CANCEL_COLORS)
         cancel.setCursor(Qt.CursorShape.PointingHandCursor)
         cancel.clicked.connect(self.reject)
         layout.addWidget(cancel, 0, Qt.AlignmentFlag.AlignRight)

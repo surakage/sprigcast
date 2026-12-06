@@ -525,7 +525,7 @@ def test_the_settings_form_lists_sprigcast_sounds_and_mics(tuber, monkeypatch):
     box = dialog.fields["listen_to"]
     assert isinstance(box, QComboBox)
     items = [(box.itemData(i), box.itemText(i)) for i in range(box.count())]
-    assert items[0] == ("auto", "Auto (your mic)")
+    assert items[0] == ("auto", "Your mic (Auto)")
     assert ("sound:mic", "Mic") in items and ("sound:desk", "Desktop audio") in items
     assert ("device:default", "Default mic (from Windows)") in items
     assert dialog.values()["listen_to"] == "auto"

@@ -361,6 +361,18 @@
       }
     },
     {
+      "name": "goal.changed",
+      "group": "plugin",
+      "plugin": "Goal tracker",
+      "about": "A goal's count or target changed (a sub, follow or cheer, a hotkey or an app).",
+      "fields": [
+        "goals"
+      ],
+      "fieldTypes": {
+        "goals": "array"
+      }
+    },
+    {
       "name": "item.changed",
       "group": "item",
       "about": "Something in a bloom or sprig was shown or hidden.",
@@ -2595,6 +2607,75 @@
           "about": "every garden's name"
         }
       ]
+    },
+    {
+      "name": "goal.add",
+      "group": "goal",
+      "about": "Add to a goal (amount, default 1; below 0 takes off).",
+      "fields": [
+        {
+          "name": "goal",
+          "required": true,
+          "about": "1, 2 or 3",
+          "type": "integer",
+          "values": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "name": "amount",
+          "required": false,
+          "about": "how much (default 1)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Goal tracker"
+    },
+    {
+      "name": "goal.get",
+      "group": "goal",
+      "about": "Every goal's name, count and target.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Goal tracker"
+    },
+    {
+      "name": "goal.set",
+      "group": "goal",
+      "about": "Set a goal's count and/or target.",
+      "fields": [
+        {
+          "name": "goal",
+          "required": true,
+          "about": "1, 2 or 3",
+          "type": "integer",
+          "values": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "name": "count",
+          "required": false,
+          "about": "the count",
+          "type": "integer"
+        },
+        {
+          "name": "target",
+          "required": false,
+          "about": "the target",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Goal tracker"
     },
     {
       "name": "hang.start",

@@ -21,7 +21,6 @@ from PySide6.QtGui import (
     QFont,
     QFontMetrics,
     QIcon,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
@@ -32,6 +31,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QListView,
     QListWidget,
     QSizePolicy,
@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import icons, theme
+from sprigcast.app import icon_pack, icons, theme
 from sprigcast.app.library import SPRIG_MIME
 from sprigcast.app.live_stage import heading
 from sprigcast.core.lang import tr
@@ -52,6 +52,8 @@ LEFT_WIDTH = 290
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the side columns and the gaps give up room,
 # so the canvas and Sound keep theirs. NARROW_UNDER is the stage's width where that starts.
 NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 216, 284, 12
+# Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
+SMALL_UNDER, SMALL_LEFT = 1000, 184
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
 
 
@@ -82,6 +84,58 @@ class BuildBar(QWidget):
         self.mark.setVisible(bool(sprig and title))
         self.where.setText(tr(title))
         self.note.setText(tr(note))
+
+
+class ToolsBar(QWidget):
+    """Build's row over the canvas (shape tabs, zoom, canvas tools): as wide as the canvas, never wider."""
+
+    resized = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        lines = QVBoxLayout(self)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(10)
+        self.top_line = QHBoxLayout()  # the shape tabs on a line of their own, when the canvas is narrow
+        self.top_line.setContentsMargins(0, 0, 0, 0)
+        lines.addLayout(self.top_line)
+        self.row = QHBoxLayout()
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(8)
+        lines.addLayout(self.row)
+        self.lead = None  # the shape tabs' pill, set by the main window
+        self.wrapped = False
+
+    def wrap(self, wrapped: bool) -> None:
+        """Shape tabs over the tools (two lines), or beside them (one)."""
+        if wrapped == self.wrapped or self.lead is None:
+            return
+        self.wrapped = wrapped
+        if wrapped:
+            self.row.removeWidget(self.lead)
+            self.top_line.addWidget(self.lead)
+            self.top_line.addStretch(1)
+        else:
+            while self.top_line.count():
+                self.top_line.takeAt(0)
+            self.row.insertWidget(0, self.lead)
+        self.layout().invalidate()
+        self.setFixedHeight(self.layout().sizeHint().height())  # one line high or two
+
+    def needs(self) -> int:
+        """The width the parts take as they say now."""
+        # Every part's remembered size, nested ones too: Qt otherwise answers with the size from before a word
+        # was dropped until its own notice lands, and the row went a step further than it had to.
+        for part in self.findChildren(QWidget):
+            part.updateGeometry()
+        for layout in (*self.findChildren(QLayout), self.layout()):
+            layout.invalidate()
+        return self.layout().sizeHint().width()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.resized.emit()
 
 
 def _card(name: str) -> QFrame:
@@ -117,13 +171,21 @@ class BuildStage(QWidget):
         self.bar = bar
         # Left: every bloom and sprig.
         self.rail_panel, self.rail = column(LEFT_WIDTH)
+        self.library = library
         self.rail.addWidget(library, 3)
         body.addWidget(self.rail_panel)
         # Middle: what you're editing, then the canvas.
         middle = QVBoxLayout()
         middle.setSpacing(16)
         middle.addWidget(bar)
-        bar.hide()  # Build's top bar says where you are now (the shape tabs); the list shows the bloom
+        bar.hide()  # the shape tabs say where you are now; the list shows the bloom
+        # (V1) Over the canvas: the shape tabs on the left, the zoom and canvas tools on the right. The main
+        # window fills it.
+        # The row never makes the window wider: it takes the canvas's width and its parts fit themselves to it
+        # (the main window listens to `resized` and drops the sizes from the tabs, then padding, and so on).
+        self.tools_bar = ToolsBar()
+        self.tools_row = self.tools_bar.row
+        middle.addWidget(self.tools_bar)
         self.card = QFrame()
         self.card.setObjectName("buildCard")
         self.card.setStyleSheet(f"#buildCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 28px; }}"
@@ -152,7 +214,7 @@ class BuildStage(QWidget):
         title.setToolTip(tr("The sources in this bloom: camera, screen, text, sprigs..."))
         top.addWidget(title)
         self.inside_note = QLabel("")
-        self.inside_note.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px;")
+        self.inside_note.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px;")
         top.addWidget(self.inside_note, 1)
         self.add_slot = QHBoxLayout()
         top.addLayout(self.add_slot)
@@ -184,14 +246,20 @@ class BuildStage(QWidget):
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """As narrow as the narrow layout goes: the window can then be made that small, and set_narrow follows."""
         hint = super().minimumSizeHint()
-        if self.narrow:
-            return hint
-        saved = 2 * (20 - NARROW_GAP) + 2 * (22 - NARROW_GAP) + LEFT_WIDTH - NARROW_LEFT + RIGHT_WIDTH - NARROW_RIGHT
+        left = self.rail_panel.width() if self.rail_panel.minimumWidth() == self.rail_panel.maximumWidth() else 0
+        saved = 0
+        if not self.narrow:
+            saved += 2 * (20 - NARROW_GAP) + 2 * (22 - NARROW_GAP) + RIGHT_WIDTH - NARROW_RIGHT
+        saved += max(0, (left or self.rail_panel.minimumWidth()) - SMALL_LEFT)  # down to the small list
         return QSize(hint.width() - saved, hint.height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self.set_narrow(self.width() < NARROW_UNDER)
+        small = self.width() < SMALL_UNDER
+        self.rail_panel.setFixedWidth(SMALL_LEFT if small else NARROW_LEFT if self.narrow else LEFT_WIDTH)
+        if hasattr(self.library, "set_small"):
+            self.library.set_small(small)  # Blooms | Sprigs and the Add tile in the small list
 
     def set_narrow(self, narrow: bool) -> None:
         if narrow == self.narrow:
@@ -214,10 +282,10 @@ ROLE_CHILDREN = Qt.ItemDataRole.UserRole + 23  # [(depth, name, is_sprig)]: what
 ROLE_KIND = Qt.ItemDataRole.UserRole + 24  # the source's kind, for its little icon
 ROLE_SWATCH = Qt.ItemDataRole.UserRole + 25  # a colour source's colour
 ROLE_LOCKED = Qt.ItemDataRole.UserRole + 26  # True when it can't be moved or picked on the canvas
-ROW_H, CHILD_H, EYE_W = 34, 24, 30
+ROW_H, CHILD_H, EYE_W = 44, 24, 30  # (V1 mockup 10: roomy rows, 26 px tiles)
 ACTION_W = 26  # each of the row's icons at the end: lock, settings, remove
 ACTIONS = ("lock", "settings", "remove")
-ICON = 22
+ICON = 26
 
 KIND_NAMES = {"display_capture": "screen", "window_capture": "window", "game_capture": "game",
               "slideshow": "slide show",  # the Slide show plugin
@@ -234,6 +302,54 @@ KIND_TINTS = {  # each kind its own colour, so a list reads at a glance (pink st
     "text": "#dfe7e2", "audio_input": "#ffb35c", "audio_output": "#f2c46b", "app_audio": "#ffc98a",
     "capture_card": "#e08cff", "phone": "#6fd3ff", "android_screen": "#8fe07a", "sound_file": "#ff9f5a", "scene": "#e6e0ff", "nested": "#9aa7ff", "empty": "#9fb3a9",
 }
+
+
+# (V1 mockups 10 and 13) Each kind on the icon pack's coloured tile: (the pack's own glyph, or None to draw ours in
+# white; the tile's colour). Sprigs keep their own pictures (four tiles, stacked layers) and sit on no tile.
+KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles read as one clean set
+    "text": ("type", "blue"), "camera": ("camera", "teal"), "image": ("picture", "blue"), "color": ("palette", "violet"),
+    "display_capture": ("monitor", "blue"), "chat": ("chat", "violet"), "audio_input": ("mic", "green"),
+    "audio_output": ("speaker", "orange"), "window_capture": ("window", "blue"), "game_capture": ("gamepad", "violet"),
+    "phone": ("phone", "teal"), "android_screen": ("phonescreen", "green"), "capture_card": ("capturecard", "violet"),
+    "slideshow": ("slides", "blue"), "browser": ("globe", "teal"), "app_audio": ("appsound", "orange"),
+    "sound_file": ("note", "orange"), "media": ("film", "orange"),
+    "nested": ("layers", "amber"),  # a sprig: stacked layers (user 2026-12-04: not the sprig icon)
+    # (user 2026-12-05 "each plugins need better icons") the store plugins, each its own picture
+    "break_guard": ("cup", "amber"), "ad_break": ("adbreak", "rose"), "countdown": ("hourglass", "yellow"),
+    "countdown_timer": ("hourglass", "yellow"), "stream_timer": ("stopwatch", "teal"), "local_time": ("clock", "blue"),
+    "next_stream": ("calendar", "violet"), "cover_art": ("album", "magenta"), "now_playing": ("disc", "cocoa"),
+    "playing_now": ("gamepad", "lime"), "death_count": ("skull", "slate"), "goal_tracker": ("target", "green"),
+    "hydration": ("drop", "blue"), "live_captions": ("captions", "teal"), "live_count": ("people", "rose"),
+    "name_tag": ("nametag", "yellow"), "pinned": ("pinmsg", "orange"), "socials": ("share", "violet"),
+    "sponsors": ("star", "amber"), "ticker": ("ticker", "blue"), "word_count": ("counter", "lime"),
+    "audio_visualizer": ("bars", "orange"), "gradient": ("gradient", "magenta"), "pngtuber": ("avatar", "teal"),
+    "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
+    "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),
+    "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"),
+    "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),
+    "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
+}
+PLUGIN_TILE = ("plugleaf", "green")  # a plugin that names no icon of its own
+
+
+def kind_tile(kind: str) -> tuple | None:
+    """A kind's tile (pack icon, colour): ours, else a plugin's own `icon = ("name", "colour")` from the pack, else
+    the plugin leaf. Built-in kinds without one keep their drawn chip."""
+    tile = KIND_TILES.get(kind)
+    if tile is not None:
+        return tile
+    from sprigcast.core.source import source_class
+
+    try:
+        cls = source_class(kind)
+    except Exception:  # noqa: BLE001
+        cls = None
+    if cls is None or str(getattr(cls, "__module__", "")).startswith("sprigcast.sources"):
+        return None
+    own = getattr(cls, "icon", None)
+    if isinstance(own, (tuple, list)) and len(own) == 2 and own[0] in icon_pack.PATHS and own[1] in icon_pack.TILE:
+        return str(own[0]), str(own[1])
+    return PLUGIN_TILE
 
 
 def _mix(top: str | QColor, under: str, amount: float) -> QColor:
@@ -267,7 +383,7 @@ def paint_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
         if len(_KIND_ICONS) >= KIND_ICONS_KEPT:
             _KIND_ICONS.pop(next(iter(_KIND_ICONS)))
         _KIND_ICONS[key] = pix
-    # On whole screen pixels: a chip drawn at a half pixel (a row's centre at 125%) was smudged across two (fuzzy).
+    # On whole screen pixels: a tile drawn at a half pixel (a row's centre at 125%) was smudged across two (fuzzy).
     p.drawPixmap(QPointF(round(r.x() * ratio) / ratio, round(r.y() * ratio) / ratio), pix)
 
 
@@ -279,16 +395,31 @@ def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     tint = QColor(str(colour or "#888888")[:7]) if kind == "color" else QColor(KIND_TINTS.get(kind, "#9fb3a9"))
-    under = theme.SELECT_BG if selected else theme.PANEL
-    chip = _mix(tint, under, 0.17)
-    glow = QLinearGradient(r.topLeft(), r.bottomLeft())
-    glow.setColorAt(0.0, _mix(tint, under, 0.24))
-    glow.setColorAt(1.0, chip)
-    p.setPen(QPen(_mix(tint, under, 0.42), 1))
-    p.setBrush(glow)
-    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
-    ink = QColor(theme.ink_on(tint.name(), chip.name()))  # (a light theme: deep enough to read on its pale chip)
-    pen = QPen(ink, 1.5)
+    under = theme.pick_gray() if selected else theme.PANEL
+    tile = kind_tile(kind)
+    if tile is not None:  # (V1) the icon pack's coloured tile, the same in Dark and Light
+        pack, shade = tile
+        if pack is not None:
+            ratio = max(1.0, p.device().devicePixelRatioF())
+            p.drawPixmap(r.topLeft(), icons.tile_pixmap(pack, shade, round(r.width()), ratio, bold=True, glow=False))
+            p.restore()
+            return
+        top, bottom, edge = icon_pack.TILE[shade]
+        icons.paint_bubble_tile(p, r, top, bottom, edge, max(1.0, p.device().devicePixelRatioF()), glow=False)
+        side = r.width()
+        chip = QColor(bottom)
+        ink = QColor("#ffffff")
+        scale = side / 22  # the glyphs below are drawn for a 22 tile; a bigger tile draws them bigger
+        p.translate(r.center())
+        p.scale(min(scale, 1.25), min(scale, 1.25))
+        p.translate(-r.center())
+    else:
+        chip = _mix(tint, under, 0.17)
+        p.setPen(QPen(_mix(tint, under, 0.42), 1))
+        p.setBrush(chip)  # (user 2026-12-04: no glow) the chip's colour evenly
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+        ink = QColor(theme.ink_on(tint.name(), chip.name()))  # (a light theme: deep enough to read on its pale chip)
+    pen = QPen(ink, 1.7 if tile is not None else 1.5)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
@@ -425,13 +556,33 @@ def _draw_kind_icon(p: QPainter, r: QRectF, kind: str, colour: str | None = None
     p.restore()
 
 
-BADGE = 20  # one status icon's room on a row
+def kind_word(kind: str) -> str:
+    """A leaf's kind in a word or two, as its row says it: "Text", "Color", "Camera"."""
+    if not kind:
+        return ""
+    if kind == "scene":
+        return tr("Sprig")
+    words = KIND_NAMES.get(kind)
+    return tr(" ".join(w[:1].upper() + w[1:] for w in words.split())) if words else ""  # Title Case
+
+
+BADGE = 22  # one status tile's room on a row
 
 # A Leaves row's quiet tags as icons: what needs a look in warm colours, the rest quiet.
-_BADGES = {"problem": ("warning", theme.BAD), "not found": ("warning", theme.WARN), "lost": ("warning", theme.WARN),
-           "closed": ("warning", theme.WARN), "busy": ("warning", theme.WARN), "unplugged": ("plug", theme.WARN),
-           "waiting": ("clock", theme.MUTED), "starting": ("clock", theme.MUTED), "asleep": ("moon", theme.MUTED),
-           "filters": ("sliders", theme.MUTED)}
+# (user 2026-12-06 "give it more of a v1 update") a row's status as small V1 tiles: (pack icon, tile colour)
+_BADGES = {"problem": ("flag", "rose"), "not found": ("flag", "amber"), "lost": ("flag", "amber"),
+           "closed": ("flag", "amber"), "busy": ("flag", "amber"), "unplugged": ("plug", "amber"),
+           "waiting": ("hourglass", "yellow"), "starting": ("hourglass", "yellow"), "asleep": ("pause", "slate"),
+           "filters": ("funnel", "violet")}
+TOOL_TILE = 22  # a row's lock, settings and remove tiles
+BADGE_TILE = 18  # a row's status tiles
+
+
+def _paint_tile(p: QPainter, r: QRectF, name: str, shade: str) -> None:
+    """One pack icon on its tile, from the kept pictures, on whole screen pixels (crisp at any scale)."""
+    ratio = max(1.0, p.device().devicePixelRatioF()) if p.device() is not None else 1.0
+    pix = icons.tile_pixmap(name, shade, round(r.width()), ratio, bold=True)
+    p.drawPixmap(QPointF(round(r.x() * ratio) / ratio, round(r.y() * ratio) / ratio), pix)
 
 
 def tag_badges(tag: str) -> list[tuple[str, str]]:
@@ -439,7 +590,7 @@ def tag_badges(tag: str) -> list[tuple[str, str]]:
     out = []
     for word in (w.strip() for w in tag.split("·")):
         if word.endswith("hidden here"):
-            out.append(("eye-off", theme.MUTED))
+            out.append(("hide", "slate"))
         elif word in _BADGES:
             out.append(_BADGES[word])
     return out
@@ -471,20 +622,21 @@ class InsideDelegate(QStyledItemDelegate):
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         if selected or hover:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.SELECT_BG if selected else theme.PANEL))
+            p.setBrush(QColor(theme.pick_gray() if selected else theme.RAISED))
             p.drawRoundedRect(r, 12, 12)
         top = QRectF(r.x(), r.y(), r.width(), ROW_H - 2)
         shown = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked.value or \
             index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
+        # Shown: a filled green dot. Hidden: an empty ring (V1 mockup 10).
         eye = QRectF(top.x() + 10, top.center().y() - 5, 10, 10)
-        p.setPen(QPen(QColor(theme.ACCENT if shown else theme.MUTED), 1.5))
+        p.setPen(QPen(QColor(theme.ACCENT if shown else theme.LABEL), 1.5))
         p.setBrush(QColor(theme.ACCENT) if shown else Qt.BrushStyle.NoBrush)
         p.drawEllipse(eye)
         name = index.data(ROLE_NAME) or index.data(Qt.ItemDataRole.DisplayRole) or ""
         sprig = bool(index.data(ROLE_SPRIG))
         x = top.x() + EYE_W
         font = QFont(option.font)
-        font.setWeight(QFont.Weight.DemiBold if sprig or selected else QFont.Weight.Normal)
+        font.setWeight(QFont.Weight.Bold)
         p.setFont(font)
         metrics = QFontMetrics(font)
         kind = index.data(ROLE_KIND) or ("nested" if sprig else "")
@@ -496,25 +648,54 @@ class InsideDelegate(QStyledItemDelegate):
         locked = bool(index.data(ROLE_LOCKED))
         lock_w = ACTION_W * len(ACTIONS) + 4
         tools = hover or selected  # settings and remove only show when you point at (or pick) the row
+        quiet = theme.LABEL
         for action, slot in zip(ACTIONS, action_rects(top)):
-            box = QRectF(slot.center().x() - 7, slot.center().y() - 7, 14, 14)
+            box = QRectF(slot.center().x() - 8, slot.center().y() - 8, 16, 16)
+            # (user 2026-12-06 "give it more of a v1 update") each tool on its own V1 tile, coloured by its job as
+            # everywhere else: lock amber, settings orange, remove rose; an open lock a quiet slate tile
+            tile = None
             if action == "lock" and (locked or tools):
-                icons.paint_icon(p, box, "lock" if locked else "unlock", theme.ACCENT if locked else theme.MUTED)
+                tile = ("lock", "amber") if locked else ("unlock", "slate")  # shut amber, open slate
             elif action == "settings" and tools:
-                icons.paint_icon(p, box, "gear", theme.MUTED)
+                tile = ("gear", theme.TOOL_TILES["settings"])
             elif action == "remove" and tools:
-                icons.paint_icon(p, box, "trash", theme.MUTED)
+                tile = ("trash", "rose")
+            if tile is not None:
+                _paint_tile(p, QRectF(slot.center().x() - TOOL_TILE / 2, slot.center().y() - TOOL_TILE / 2,
+                                      TOOL_TILE, TOOL_TILE), *tile)
         p.setFont(font)
         badges = tag_badges(index.data(ROLE_TAG) or "")  # small icons, not words (the tooltip says it)
         tag_w = BADGE * len(badges) + 6 if badges else 0
-        colour = theme.SELECT_TEXT if selected else theme.TEXT if shown else theme.MUTED
+        # Room for the row's icons only while they show: an idle, unlocked row gives the name that width too, so
+        # names aren't cut very short (Dew's V1 check row 16).
+        room = lock_w + (6 if locked and not tools else 0) if tools or locked else 6  # a gap before the lock tile
+        # What it is ("Text", "Color"), quiet, where the row's tools go when you point at it.
+        what = ""  # (user 2026-12-06 "remove all names just the icons") the tile says what it is
+        small = QFont(option.font)
+        small.setPointSizeF(max(7.0, option.font.pointSizeF() - 1))
+        small.setWeight(QFont.Weight.DemiBold)
+        what_w = QFontMetrics(small).horizontalAdvance(what) + 12 if what else 0
+        if what and metrics.horizontalAdvance(name) > top.right() - room - x - tag_w - what_w - 8:
+            what, what_w = "", 0  # a narrow list: the name whole before the kind (its tile says the kind too)
+        colour = theme.TEXT_BRIGHT if selected else theme.TEXT_BRIGHT if shown else theme.LABEL
         p.setPen(QColor(colour))
-        width = int(top.right() - lock_w - x - tag_w - 8)
+        width = int(top.right() - room - x - tag_w - what_w - 8)
+        if badges and tools and metrics.horizontalAdvance(name) > width:
+            # (Lichen, Ubuntu 1280x800: "Vi…", "Im…") while the row's tools show, the name before the small badges
+            # (they come back when the pointer leaves; the tooltip says them too)
+            badges, tag_w = [], 0
+            width = int(top.right() - room - x - what_w - 8)
         p.drawText(QRectF(x, top.y(), width, top.height()), Qt.AlignmentFlag.AlignVCenter,
                    metrics.elidedText(name, Qt.TextElideMode.ElideRight, width))
-        bx = top.right() - lock_w - tag_w + 2
-        for icon, tint in badges:
-            icons.paint_icon(p, QRectF(bx + 1, top.center().y() - 7, 14, 14), icon, tint, 1.5)
+        if what:
+            p.setFont(small)
+            p.setPen(QColor(quiet))
+            p.drawText(QRectF(top.right() - room - what_w, top.y(), what_w, top.height()),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, what)
+            p.setFont(font)
+        bx = top.right() - room - what_w - tag_w + 2
+        for icon, shade in badges:  # small V1 tiles too (a problem rose, a wait yellow, filters violet)
+            _paint_tile(p, QRectF(bx + 1, top.center().y() - BADGE_TILE / 2, BADGE_TILE, BADGE_TILE), icon, shade)
             bx += BADGE
         children = index.data(ROLE_CHILDREN) or []
         y = top.bottom()
@@ -530,7 +711,7 @@ class InsideDelegate(QStyledItemDelegate):
                                 selected, sprig=child_sprig)
                 p.setFont(QFont(option.font))
                 tx += 24
-            p.setPen(QColor(theme.MUTED if not selected else theme.SELECT_TEXT))
+            p.setPen(QColor(theme.MUTED if not selected else theme.TEXT_BRIGHT))
             p.drawText(QRectF(tx, y, top.right() - tx - 6, CHILD_H), Qt.AlignmentFlag.AlignVCenter, child)
             y += CHILD_H
         p.restore()
@@ -571,6 +752,12 @@ class InsideList(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # everything fits: no sideways
         self.setResizeMode(QListView.ResizeMode.Adjust)  # rows follow the list's width
         self.setSpacing(1)
+
+    def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802 (Qt naming)
+        # The rows sit on a see-through viewport, so Qt's quick shift of the old pixels left ghost rows
+        # while scrolling (user's recording, 2026-12-03): draw the whole view fresh instead
+        super().scrollContentsBy(dx, dy)
+        self.viewport().update()
 
     def event(self, event) -> bool:  # noqa: D102
         handled = theme.view_activation(self, event)  # no repaint when a pop-up takes the focus

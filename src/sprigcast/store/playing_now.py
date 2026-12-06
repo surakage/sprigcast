@@ -152,6 +152,8 @@ class PlayingNowSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     choices = {"from": FROM}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Game", ("from", "text", "label")),)
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -198,3 +200,12 @@ class PlayingNowSource(Source):
         if frame is not None:
             self._w = int(frame.shape[1])
         return frame
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """The game being played: its Preview and its look in Build before the category is known."""
+    return paint_fitted(str(settings.get("text", "") or "").strip() or "Stardew Valley", "Playing now", settings)
+
+
+PlayingNowSource.sample = classmethod(_sample)

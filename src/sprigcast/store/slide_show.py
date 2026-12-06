@@ -97,6 +97,9 @@ def prepare(path: Path, box: tuple[int, int]) -> np.ndarray | None:
 class SlideShowSource(Source):
     label = "Slide show"
     defaults = {"folder": "", "seconds": 5.0, "shuffle": False, "loop": True, "width": 1920, "height": 1080}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Pictures", ("folder", "seconds", "shuffle", "loop")), ("Size", ("width", "height")))
+    units = {"seconds": "s", "width": "px", "height": "px"}
     sleeps = True
     # Asleep, its texture stays: back on screen it shows the slide it had (no decode, no upload) and moves on
     # when that slide's time is up. Made and sent again on every wake it took 40 ms of the PC's switch frame

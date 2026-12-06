@@ -118,7 +118,7 @@ def test_alerts_read_money_and_keep_fewest_bits_for_twitch():
 
     s = dict(alerts.AlertsSource.defaults)
     paid = StreamEvent("cheer", "youtube", user="Moss", amount=5, money="$5.00")
-    assert alerts.words(paid, s)[0] == "Moss cheered $5.00!"
+    assert alerts.words(paid, s)[0] == "Moss sent a Super Chat of $5.00!"  # V1: YouTube has its own words
     assert alerts.words(StreamEvent("cheer", "twitch", user="Moss", amount=100), s)[0] == "Moss cheered 100 bits!"
     assert alerts.wanted(paid, {**s, "min_bits": 100})  # bits are Twitch's: a $5 Super Chat still shows
     assert not alerts.wanted(StreamEvent("cheer", "twitch", user="Moss", amount=50), {**s, "min_bits": 100})

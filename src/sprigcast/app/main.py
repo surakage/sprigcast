@@ -97,6 +97,15 @@ def brand_mark():
         return QIcon(str(path))
 
 
+def header_mark():
+    """The header's S as the V1 mockup draws it (data/logo.svg): larger in its box, with a thin dark green
+    outline so it holds on the pale Light header too."""
+    from PySide6.QtGui import QIcon
+
+    with resources.as_file(resources.files("sprigcast.data").joinpath("logo.svg")) as path:
+        return QIcon(str(path))
+
+
 LEAN_RECORDING = "migrations/recording_no_b_frames"
 
 
@@ -422,6 +431,7 @@ def run() -> None:
     from sprigcast.app import settings_keeper
 
     settings_keeper.restore(config_dir())  # any setting gone missing comes back from the copy (see there)
+    systems.keep_general_mended()  # Linux: and again whenever another program writes the settings file
     from PySide6.QtCore import QSettings as _Settings
 
     if not _Settings().value("setup/getting_started_done", False, type=bool):  # getting_started.DONE: a new profile
@@ -611,8 +621,8 @@ def run() -> None:
 
             if safe_mode.unattended():  # nobody answered the safe mode question: no card waiting over the window
                 logging.info("report: crash card not shown: nobody answered the safe mode question (it's in the "
-                             "log; Help → Report a problem sends it)")
-                window.statusBar().showMessage(tr("SprigCast closed unexpectedly last time. Help → Report a problem "
+                             "log; Help → Send Feedback sends it)")
+                window.statusBar().showMessage(tr("SprigCast closed unexpectedly last time. Help → Send Feedback "
                                                "sends a report."), 60_000)
             elif share_reports.covers("crash"):  # Share logs automatically: send it, no card (user 2026-11-27)
                 logging.info("report: crash report sent automatically (Share logs automatically is on)")

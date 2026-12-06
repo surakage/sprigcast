@@ -42,7 +42,7 @@ from sprigcast.app.sound_card import (  # the garden's sound types: these change
     GROUPS,
     type_of,
 )
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
 STRIP_W, STRIP_H = 104, 220
@@ -55,7 +55,7 @@ TYPE_KEY = "build/sound_strips_type"  # "" (all types) or a group: the type you 
 
 def group_colour(group: str) -> str:
     """The same colour a type has on Live's Sound card."""
-    return GROUP_COLOURS.get(group, theme.MUTED)
+    return theme.ink_on(GROUP_COLOURS.get(group, theme.MUTED), theme.RAISED, theme.INK_DOT)  # light: its darker twin
 
 
 class Fader(QWidget):
@@ -178,9 +178,15 @@ class Strip(QFrame):
 
     def __init__(self, sound, kind: str, on_change: Callable[[str, dict], None], on_open: Callable[[str], None],
                  on_menu: Callable[[str | None, object], None] | None = None,
-                 on_rename: Callable[[str, str], None] | None = None):
+                 on_rename: Callable[[str, str], None] | None = None,
+                 on_filters: Callable[[str], None] | None = None,
+                 on_select: Callable[[str], None] | None = None):
         super().__init__()
         self.sound_id = sound.id
+        # A click on the name only picks the sound (its green ring); the gear opens its settings pop-up
+        # (Petal + user 2026-12-02, mockup 41). Without on_select, the name opens them as before.
+        self.on_select = on_select
+        self.on_filters = on_filters
         self.on_rename = on_rename
         self.editor: _NameEdit | None = None
         self.group = getattr(sound, "group", "Other") or "Other"
@@ -201,7 +207,7 @@ class Strip(QFrame):
         self.name.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT};"
                                 " font-weight: 600; font-size: 12px; padding: 0; text-align: center; }"
                                 f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
-        self.name.clicked.connect(lambda: self.on_open(self.sound_id))
+        self.name.clicked.connect(lambda: (self.on_select or self.on_open)(self.sound_id))
         col.addWidget(self.name)
         self.tag = QLabel()
         self.tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -212,6 +218,17 @@ class Strip(QFrame):
         self.tag_text: str | None = None  # set_tag fills it
         self.tag.setFixedHeight(QFontMetrics(self.tag.font()).height())  # kept when empty, so strips line up
         col.addWidget(self.tag)
+        # (user 2026-12-04 "place the db up the slider to show instead of being bare") the level in a small chip
+        # over the slider
+        self.db = QLabel()
+        self.db.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.db.setStyleSheet(_db_chip(False))
+        chip_row = QHBoxLayout()
+        chip_row.setContentsMargins(0, 2, 0, 0)
+        chip_row.addStretch(1)
+        chip_row.addWidget(self.db)
+        chip_row.addStretch(1)
+        col.addLayout(chip_row)
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
         middle.addStretch(1)
@@ -220,35 +237,44 @@ class Strip(QFrame):
         middle.addWidget(self.fader)
         middle.addStretch(1)
         col.addLayout(middle, 1)
-        self.db = QLabel()
-        self.db.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.db.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; background: transparent;")
-        col.addWidget(self.db)
         buttons = QHBoxLayout()
-        buttons.setSpacing(8)
-        round_style = theme.round_button_style(BUTTON_PX)
+        buttons.setSpacing(6)
         self.mute = QPushButton()
         self.mute.setCheckable(True)
         self.mute.setFixedSize(BUTTON_PX, BUTTON_PX)
         self.mute.setIconSize(QSize(ICON_PX, ICON_PX))  # drawn at the size shown: a stretched icon looked soft
         self.mute.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # the focus ring for the keyboard, not after a click
         self.mute.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mute.setStyleSheet(round_style)
+        self.mute.setStyleSheet(theme.pearl_mute_disc(BUTTON_PX))  # (user 2026-12-04) as Live's Sound card
         # toggled, not clicked: Windows accessibility (UIA Toggle, screen readers, test tools) flips a checkable
         # button without a click, so the sound stayed muted while the button showed unmuted (PC test 2026-11-20).
         self.mute.toggled.connect(self._mute_clicked)
+        # (V1 mockup 10) Filters between mute and settings: green while the sound has some.
+        self.filters = QPushButton()
+        self.filters.setIconSize(QSize(ICON_PX, ICON_PX))
+        self.filters.setFixedSize(BUTTON_PX, BUTTON_PX)
+        self.filters.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.filters.setCursor(Qt.CursorShape.PointingHandCursor)
+        # (user 2026-12-04 "clean these up") the pearl of the mute beside it; the icon goes green with filters on
+        self.filters.setStyleSheet(theme.pearl_mute_disc(BUTTON_PX))
+        self.filters.clicked.connect(lambda: (self.on_filters or self.on_open)(self.sound_id))
         more = self.more = QPushButton()
-        more.setIcon(icons.icon("gear", theme.MUTED, ICON_PX))
-        more.setIconSize(QSize(ICON_PX, ICON_PX))
+        # Settings' own orange gear tile, as on Live's Sound card (one colour per job)
+        more.setIcon(icons.tile_icon("gear", theme.TOOL_TILES["settings"], BUTTON_PX - 2))
+        more.setIconSize(QSize(BUTTON_PX - 2, BUTTON_PX - 2))
         more.setFixedSize(BUTTON_PX, BUTTON_PX)
         more.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         more.setCursor(Qt.CursorShape.PointingHandCursor)
         more.setToolTip(tr("Volume, listeners, filters and tracks"))
         more.setAccessibleName(tr("Settings for {name}", name=sound.name))
-        more.setStyleSheet(round_style)
+        more.setStyleSheet(theme.bare_icon_style(BUTTON_PX - 2))
         more.clicked.connect(lambda: self.on_open(self.sound_id))
         buttons.addStretch(1)
         buttons.addWidget(self.mute)
+        # (user 2026-12-04 "remove the filter icon and just keep the two") mute and settings only; filters open
+        # from the right-click menu and the sound's settings. The button stays unshown so its state is kept.
+        self.filters.setParent(self)
+        self.filters.hide()
         buttons.addWidget(more)
         buttons.addStretch(1)
         col.addLayout(buttons)
@@ -259,9 +285,9 @@ class Strip(QFrame):
             return  # a new stylesheet re-polishes the whole strip: only when the ring really changes
         self._selected = on
         edge = theme.ACCENT if on else theme.CARD_EDGE
+        # (V1 mockup 10) one even edge; the type's colour is on the name's icon
         self.setStyleSheet(f"#soundStrip {{ background: {theme.SELECT_BG if on else theme.RAISED};"
-                           f" border: 1px solid {edge}; border-top: 3px solid {group_colour(self.group)};"
-                           " border-radius: 18px; }")
+                           f" border: 1px solid {edge}; border-radius: 16px; }}")
 
     def set_tag(self, text: str) -> None:
         """Where it plays, when that isn't every bloom ("Gaming", "2 blooms")."""
@@ -275,7 +301,8 @@ class Strip(QFrame):
     def _mute_clicked(self, on: bool) -> None:
         """Show it at once on this strip; the rest of the window catches up when changes settle."""
         name, db = (getattr(self, "_shown", None) or (self.full_name, self.fader.db))[:2]
-        self.show_sound(SimpleNamespace(name=name, volume_db=db, muted=on, group=self.group))
+        filters = list((getattr(self, "_shown", None) or ((),) * 5)[4])
+        self.show_sound(SimpleNamespace(name=name, volume_db=db, muted=on, group=self.group, filters=filters))
         self.on_change(self.sound_id, {"muted": on})
 
     def start_rename(self) -> None:
@@ -309,28 +336,42 @@ class Strip(QFrame):
         self.on_change(self.sound_id, {"volume_db": db})
 
     def show_sound(self, sound) -> None:
-        shown = (sound.name, sound.volume_db, sound.muted, getattr(sound, "group", ""))
+        shown = (sound.name, sound.volume_db, sound.muted, getattr(sound, "group", ""),
+                 tuple(getattr(sound, "filters", None) or ()))
         if getattr(self, "_shown", None) == shown:
             return  # nothing to redo: every change used to reset every strip's labels and icons
         self._shown = shown
         self.full_name = sound.name
         metrics = QFontMetrics(_bold(self.name.font()))
-        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 36))
+        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 48))
         self.name.setToolTip(tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group))))  # the type in words too
         if self.fader.db != sound.volume_db:
             self.fader.db = sound.volume_db
         self.fader.muted = sound.muted
         self.fader.update()
-        self.db.setText(("muted" if sound.muted else (tr("{volume_db} dB", volume_db=format(sound.volume_db, '+.0f')) if sound.volume_db else tr("0 dB"))))
+        self.db.setText((tr("Muted") if sound.muted else (tr("{volume_db} dB", volume_db=format(sound.volume_db, '+.0f')) if sound.volume_db else tr("0 dB"))))
         if self.mute.isChecked() != sound.muted:
             self.mute.blockSignals(True)  # showing the state, not changing it
             self.mute.setChecked(sound.muted)
             self.mute.blockSignals(False)
-        self.mute.setIcon(icons.icon("speaker-off" if sound.muted else "speaker",
-                                     theme.BAD if sound.muted else theme.TEXT, ICON_PX))
+        self.mute.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, ICON_PX) if sound.muted
+                          else icons.icon("volume-on", theme.MUTE_ON_INK, ICON_PX))
+        # Muted: the words in amber (V1 mockup 10); the button is the pearl, its speaker red (user 2026-12-04)
+        self.db.setStyleSheet(_db_chip(sound.muted))
+        has = bool(getattr(sound, "filters", None))
+        self.filters.setIcon(icons.icon("filters", theme.MUTE_ON_INK if has else theme.PEARL_INK, ICON_PX))
+        self.filters.setToolTip(tr("Filters: {names}", names=", ".join(sound.filters)) if has else tr("Filters"))
+        self.filters.setAccessibleName(tr("Filters for {name}", name=sound.name))
         self.mute.setToolTip((tr("Unmute") if sound.muted else tr("Mute")))
         self.mute.setAccessibleName(tr("{value} {name}", value='Unmute' if sound.muted else 'Mute', name=sound.name))
         self.more.setAccessibleName(tr("Settings for {name}", name=sound.name))
+
+
+def _db_chip(muted: bool) -> str:
+    """The level over the slider in a small chip; muted, its words amber (V1 mockup 10)."""
+    return (f"QLabel {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 9px;"
+            f" padding: 1px 8px; color: {theme.WARN if muted else theme.TEXT_BRIGHT}; font-size: 11px;"
+            " font-weight: 700; }")
 
 
 def _dot(colour: str):
@@ -383,12 +424,18 @@ class SoundStrips(QFrame):
     def __init__(self, on_change: Callable[[str, dict], None], on_open: Callable[[str], None],
                  on_menu: Callable[[str | None, object], None] | None = None,
                  on_types: Callable[[str | None], None] | None = None,
-                 on_rename: Callable[[str, str], None] | None = None):
+                 on_rename: Callable[[str, str], None] | None = None,
+                 on_filters: Callable[[str], None] | None = None,
+                 on_select: Callable[[str], None] | None = None):
         super().__init__()
+        self.on_select = on_select  # a click on a strip's name: pick it (the gear opens its settings)
         self.on_rename = on_rename  # (sound id, new name): double-clicking a strip's name
-        self.on_types = on_types or (lambda _name: None)  # None: New type; a name: Edit that type
+        self.on_filters = on_filters  # a strip's Filters button
+        self.on_types = on_types or (lambda _name: None)  # opens Types on that type (None: the first)
         self.setObjectName("soundCard")
         self.setStyleSheet(f"#soundCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 24px; }}")
+        # As wide as the canvas above, never wider: its heading fits itself to that (_fit_head).
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, self.sizePolicy().verticalPolicy())
         self.on_change, self.on_open = on_change, on_open
         self.on_menu = on_menu or (lambda _sid, _at: None)  # (sound id, or None for + Add; where)
         self.selected: str | None = None
@@ -400,67 +447,95 @@ class SoundStrips(QFrame):
         self.toggle = QPushButton()
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT_BRIGHT};"
-                                  " font-weight: 700; font-size: 14px; text-align: left; padding: 0 4px; }")
+                                  " font-weight: 700; font-size: 16px; text-align: left; padding: 0 4px; }")
         self.toggle.clicked.connect(lambda: self.set_open(not self.is_open))
-        head = QHBoxLayout()
+        # (V1 mockup 10) One row: Sound, then the search, All | This Bloom, the type and the green Add. A narrow
+        # card puts the search and its pills on a line of their own under it.
+        self.head = head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(8)
         head.addWidget(self.toggle)
-        head.addStretch(1)
         self.where = QLabel("")
-        self.where.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
+        self.where.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
         head.addWidget(self.where)
-        head.addSpacing(8)
+        head.addStretch(1)
         self.add = QPushButton()
-        self.add.setIcon(icons.icon("plus", theme.TEXT, 14))
-        self.add.setFixedSize(26, 26)
+        self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        self.add.setIconSize(QSize(26, 26))
+        self.add.setFixedSize(30, 30)
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.setToolTip(tr("Add a mic, desktop sound, app sound or sound file"))
-        self.add.setStyleSheet(theme.button_style(13, "0", extra="min-height: 24px; max-height: 24px;"))  # kept round
+        self.add.setAccessibleName(tr("Add a sound"))
+        self.add.setStyleSheet(theme.BARE_ICON_STYLE)
         self.add.clicked.connect(lambda: self.on_menu(None, self.add.mapToGlobal(self.add.rect().bottomLeft())))
         head.addWidget(self.add)
         col.addLayout(head)
+        self.second = QHBoxLayout()  # the search and its pills, when the card is narrow
+        self.second.setContentsMargins(0, 0, 0, 0)
+        col.addLayout(self.second)
+        self.wrapped = False
         # A long list: find one by name, show this bloom's sounds only, or one type (coloured as on Live).
         self.finder = QWidget()
         find = QHBoxLayout(self.finder)
         find.setContentsMargins(0, 0, 0, 0)
-        find.setSpacing(6)
+        find.setSpacing(8)
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Find a sound"))
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedSize(180, 26)
-        self.search.setStyleSheet(f"QLineEdit {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG};"
-                                  f" border-radius: 13px; padding: 0px 12px; color: {theme.TEXT}; }}"
+        self.search.addAction(icons.icon("search", theme.TEXT, 14), QLineEdit.ActionPosition.LeadingPosition)
+        # Up to 172 wide; down to 110 in a half-screen window (Version 1), so Title Case pills keep their room.
+        self.search.setFixedHeight(30)
+        self.search.setMinimumWidth(96)
+        self.search.setMaximumWidth(172)
+        self.search.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.search.setStyleSheet(f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                                  f" border-radius: 12px; padding: 0px 6px; color: {theme.TEXT_BRIGHT}; }}"
                                   f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
         self.search.textChanged.connect(lambda _t: self._filter())
-        find.addWidget(self.search)
+        find.addWidget(self.search, 1)
+        pill = QFrame()
+        pill.setObjectName("soundShow")
+        pill.setStyleSheet(
+            f"#soundShow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 15px; }}"
+            f"#soundShow QPushButton {{ background: transparent; border: none; border-radius: 12px; padding: 0 10px;"
+            f" min-height: 24px; max-height: 24px; color: {theme.SEG_TEXT}; font-weight: 700; font-size: 12px;"
+            " border: 1px solid transparent; }"
+            f"#soundShow QPushButton:hover {{ color: {theme.TEXT}; }}"
+            # (user 2026-12-04) the same silver pick as Live | Build
+            + theme.pick_checked("#soundShow QPushButton"))
+        pill.setFixedHeight(30)
+        pills = QHBoxLayout(pill)
+        pills.setContentsMargins(2, 2, 2, 2)
+        pills.setSpacing(2)
         self.chips: dict[str, QPushButton] = {}
-        for key, text in (("all", "All"), ("here", "This bloom")):
-            chip = QPushButton(tr(text))
+        for key, text in (("all", "All"), ("here", "This Bloom")):
+            chip = QPushButton(tt(text))
             chip.setCheckable(True)
             chip.setAutoExclusive(True)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
-            chip.setFixedHeight(26)  # every chip as tall, so each keeps its round ends
-            chip.setStyleSheet(theme.button_style(12, "0px 11px", extra="font-size: 12px;"))
             chip.clicked.connect(lambda _on=False, k=key: self._pick(k))
             self.chips[key] = chip
-            find.addWidget(chip)
+            pills.addWidget(chip)
+        find.addWidget(pill)
         self.kind = QPushButton()  # the sound's type: a pill that lists the types A to Z
-        self.kind.setFixedHeight(26)
+        self.kind.setFixedHeight(30)
         self.kind.setCursor(Qt.CursorShape.PointingHandCursor)
         self.kind.setToolTip(tr("Show one type"))
-        self.kind.setStyleSheet(theme.button_style(12, "0px 11px", extra="font-size: 12px;")
-                                + "QPushButton::menu-indicator { width: 0; image: none; }")
-        self.kind_menu = QMenu(self.kind)
+        self.kind.setStyleSheet(theme.button_style(15, "0px 12px", extra="font-size: 12px; font-weight: 600;")
+                                + theme.menu_arrow_style())
+        from sprigcast.app.menu_look import V1Menu
+
+        self.kind_menu = V1Menu("", self.kind)  # (V1 mockup 40)
         theme.rounded_menus(self.kind_menu)
         self.kind_actions: dict[str, object] = {}
         self.kind.setMenu(self.kind_menu)
-        find.addSpacing(4)
         find.addWidget(self.kind)
-        find.addStretch(1)
-        col.addWidget(self.finder)
-        self.showing = str(QSettings().value(SHOW_KEY, "all"))
+        head.insertWidget(head.indexOf(self.add), self.finder)
+        # (user 2026-12-02, Petal's board v9) This Bloom first: a sound not in the bloom you're on stays hidden
+        # until you pick All
+        self.showing = str(QSettings().value(SHOW_KEY, "here"))
         if self.showing not in self.chips:
-            self.showing = "all"
+            self.showing = "here"
         self.chips[self.showing].setChecked(True)
         self.type_shown = str(QSettings().value(TYPE_KEY, ""))
         self._types_shown: tuple = ()
@@ -470,7 +545,7 @@ class SoundStrips(QFrame):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setFixedHeight(STRIP_H + 12)
-        self.scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.scroll.setStyleSheet(theme.CLEAR_SCROLL)
         holder = QWidget()
         self.row = QHBoxLayout(holder)
         self.row.setContentsMargins(0, 0, 0, 0)
@@ -482,11 +557,21 @@ class SoundStrips(QFrame):
         self.fade.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.scroll.horizontalScrollBar().rangeChanged.connect(lambda *_: self._place_fade())
         self.scroll.horizontalScrollBar().valueChanged.connect(lambda *_: self._place_fade())
-        self.none_found = QLabel(tr("No sound matches."))
-        self.none_found.setStyleSheet(f"color: {theme.MUTED}; padding: 4px;")
-        col.addWidget(self.none_found)
+        # (user 2026-12-04 "the sound card enlarge and shrink, it does not hold its size or space") the card keeps
+        # the strips' height whatever shows: "No sound matches." sits over the empty strip area, not on a line of
+        # its own under it, and "No sounds yet" takes the same room, so the canvas above never jumps.
+        self.none_found = QLabel(tr("No sound matches."), self.scroll)
+        self.none_found.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.none_found.setStyleSheet(f"color: {theme.MUTED}; padding: 4px; background: transparent;")
+        self.none_found.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.none_found.hide()
         self.empty = QLabel(tr("No sounds yet: + adds a mic, desktop sound or app sound."))
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
         self.empty.setStyleSheet(f"color: {theme.MUTED}; padding: 4px;")
+        # The strips' own room. Not the scroll bar's 12 more: that kept a 1024x768 window 12 px too tall to fit its
+        # screen with no sounds yet (test_live_layout).
+        self.empty.setFixedHeight(STRIP_H)
         col.addWidget(self.empty)
         self.is_open = QSettings().value(FOLD_KEY, True, type=bool)
         self.set_open(self.is_open)
@@ -494,15 +579,86 @@ class SoundStrips(QFrame):
     def set_where(self, bloom: str) -> None:
         """"Plays in <bloom>": whose sound you're hearing while you build."""
         self.where.setText((tr("Plays in {bloom}", bloom=bloom) if bloom else ""))
+        self.chips["here"].setToolTip(tr("Only the sounds that play in {bloom}", bloom=bloom) if bloom else "")
+        self._fit_head()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._place_fade()
+        self._fit_head()
+
+    def _fit_head(self) -> None:
+        """Everything on the title's row when it fits; then without "Plays in…" (This Bloom's tooltip says it);
+        then the search and its pills on a line of their own, "Plays in…" back beside the title; and in a
+        half-screen window (Mac, 840 wide) the type pill moves up beside +, so nothing is squashed or cut."""
+        room = self.width() - 32
+        if room <= 0 or getattr(self, "_fitting", False):
+            return
+        self._fitting = True
+        try:
+            self._fit_head_now(room)
+        finally:
+            self._fitting = False
+
+    def _fit_head_now(self, room: int) -> None:
+        words = self.where.text()
+        for button in (*self.chips.values(), self.kind):  # the pills keep their words whole (never "s Blo")
+            want = button.sizeHint().width()
+            if button.minimumWidth() != want:
+                button.setMinimumWidth(want)
+
+        def needs() -> int:
+            for box in (self.head, self.finder.layout()):
+                box.invalidate()
+            return self.head.sizeHint().width()
+
+        def second() -> int:
+            self.finder.layout().invalidate()
+            return self.finder.layout().minimumSize().width()
+
+        self._kind_up(False)
+        self._wrap(False)
+        self.where.setVisible(bool(words))
+        if needs() <= room:
+            return
+        self.where.hide()
+        if needs() <= room:
+            return
+        self._wrap(True)
+        if second() > room:
+            self._kind_up(True)
+        self.where.setVisible(bool(words))
+        if needs() > room:
+            self.where.hide()
+
+    def _kind_up(self, on: bool) -> None:
+        find = self.finder.layout()
+        if on == (find.indexOf(self.kind) < 0):
+            return
+        if on:
+            find.removeWidget(self.kind)
+            self.head.insertWidget(self.head.indexOf(self.add), self.kind)
+        else:
+            self.head.removeWidget(self.kind)
+            find.addWidget(self.kind)
+        self.kind.setVisible(self.is_open and bool(self.strips))
+
+    def _wrap(self, on: bool) -> None:
+        if on == self.wrapped:
+            return
+        self.wrapped = on
+        if on:
+            self.head.removeWidget(self.finder)
+            self.second.addWidget(self.finder)
+        else:
+            self.second.removeWidget(self.finder)
+            self.head.insertWidget(self.head.indexOf(self.add), self.finder)
 
     def _place_fade(self) -> None:
         bar = self.scroll.horizontalScrollBar()
         more = bar.maximum() > 0 and bar.value() < bar.maximum()
         self.fade.setGeometry(self.scroll.width() - 56, 0, 56, self.scroll.height())
+        self.none_found.setGeometry(self.scroll.rect())
         self.fade.setVisible(more)
         self.fade.raise_()
 
@@ -513,6 +669,7 @@ class SoundStrips(QFrame):
         self.scroll.setVisible(on and bool(self.strips))
         self.empty.setVisible(on and not self.strips)
         self.finder.setVisible(on and bool(self.strips))
+        self.kind.setVisible(on and bool(self.strips))
         self._filter()
 
     def _pick(self, key: str) -> None:
@@ -521,7 +678,7 @@ class SoundStrips(QFrame):
         self._filter()
 
     def _fill_types(self) -> None:
-        """The Type pill's list: every type (with how many sounds it has), then New type and Edit."""
+        """The Type pill's list: every type (with how many sounds it has), then Types…."""
         counts = {g: sum(s.group == g for s in self.strips.values()) for g in GROUPS}
         if self.type_shown and self.type_shown not in GROUPS:
             self.type_shown = ""  # it was removed or renamed
@@ -531,19 +688,20 @@ class SoundStrips(QFrame):
         self._types_shown = key
         menu = self.kind_menu
         menu.clear()
-        self.kind_actions = {"": menu.addAction(tr("All types"), lambda: self._pick_type(""))}
-        for g in GROUPS:
-            self.kind_actions[g] = menu.addAction(_dot(group_colour(g)), tr("{g} ({value})", g=g, value=counts[g]),
+        self.kind_actions = {"": menu.addAction(tt("All types"), lambda: self._pick_type(""))}
+        for g in GROUPS:  # (V1 mockup 40) the type's dot, its name, and how many sounds it has at the right
+            self.kind_actions[g] = menu.addAction(_dot(group_colour(g)), f"{tr(g)}\t{counts[g]}",
                                                   lambda g=g: self._pick_type(g))
+        for g, action in self.kind_actions.items():  # the one shown is lit
+            action.setCheckable(True)
+            action.setChecked(g == self.type_shown)
         menu.addSeparator()
         # Opened after the menu has closed, as right-click → Type does: a window opened from inside the button's
         # menu was missing for Windows' UI Automation (PC 2026-11-20) and could swallow the click.
-        later = lambda name: QTimer.singleShot(0, self, lambda: self.on_types(name))  # noqa: E731
-        menu.addAction(tr("New type…"), lambda: later(None))
-        if self.type_shown:
-            menu.addAction(tr("Edit {type_shown}…", type_shown=self.type_shown), lambda g=self.type_shown: later(g))
-        self.kind.setText(tr("{value}  ▾", value=tr(self.type_shown or 'All types')))
-        self.kind.setIcon(_dot(group_colour(self.type_shown)) if self.type_shown else QIcon())
+        # (Petal's sound types v1) one Types pop-up, opened on the type shown, in place of New type and Edit
+        menu.addAction(tt("Types…"), lambda: QTimer.singleShot(0, self, lambda: self.on_types(self.type_shown or None)))
+        self.kind.setText(tr(self.type_shown) if self.type_shown else tt("All Types"))
+
 
     def _pick_type(self, group: str) -> None:
         self.type_shown = group
@@ -576,7 +734,9 @@ class SoundStrips(QFrame):
         self._fill_types()
         self.chips["all"].setText(tr("All {value}", value=len(self.strips)))
         open_ = getattr(self, "is_open", True)
+        self.none_found.setGeometry(self.scroll.rect())
         self.none_found.setVisible(open_ and bool(self.strips) and not shown)
+        self.none_found.raise_()
 
     def show_sound(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None = None) -> None:
         """Sound items (app/sound_card.Sound), each one's source kind (for its icon) and where it plays."""
@@ -605,7 +765,7 @@ class SoundStrips(QFrame):
                         continue
                     made += 1
                     strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
-                                  self.on_rename)
+                                  self.on_rename, self.on_filters, self.on_select)
                 else:
                     self.row.removeWidget(strip)
                 self.row.insertWidget(len(self.strips), strip)

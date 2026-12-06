@@ -108,13 +108,13 @@ def test_the_form_shows_only_the_picked_services_key():
     dialog = SettingsDialog("Text to Speech", dict(DEFAULTS), dict(DEFAULTS), None, cls=cls)
     dialog.show()
     app.processEvents()
-    shown = {k for k, (_form, widget) in dialog.rows.items() if widget.isVisible()}
+    shown = {k for k, row in dialog.rows.items() if not row.isHidden()}  # V1: each row is its own widget
     assert "voice" in shown and not {"elevenlabs_key", "polly_secret", "backup_voice"} & shown
-    assert not dialog.card_frames["Your Key"][0].isVisible()  # a free voice needs no key: no Your Key card
+    assert dialog.card_frames["Your Key"][0].isHidden()  # a free voice needs no key: no Your Key card
     engine = dialog.fields["engine"]
     engine.setCurrentIndex(engine.findData("polly"))
     app.processEvents()
-    shown = {k for k, (_form, widget) in dialog.rows.items() if widget.isVisible()}
+    shown = {k for k, row in dialog.rows.items() if not row.isHidden()}  # V1: each row is its own widget
     assert {"polly_key_id", "polly_secret", "polly_region", "backup_on"} <= shown
     assert "azure_key" not in shown and dialog.values()["voice"] == "Joanna"
     dialog.close()

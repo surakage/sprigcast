@@ -334,6 +334,21 @@ class BreakGuardSource(Source):
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     choices = {"ad_seconds": AD_LENGTHS}
     ranges = {"no_ad_wait": (0, 600, 5, " s"), "raid_pick_cost": (1, 100000, 50, " points")}
+    # (user 2026-12-05 "one long list") V1's pop-up: titled cards, bloom pickers, minutes outside the boxes
+    cards = (("Breaks", ("every", "warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway",
+                         "show_break_in")),
+             ("Stream Limit", ("limit", "end_warn", "end_bloom", "auto_end", "go_offline", "stop_recording")),
+             ("Twitch Ads", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait")),
+             ("Raid", ("raid_to", "raid_followed", "raid_category", "raid_clip", "viewer_raid_picks",
+                       "raid_pick_cost")),
+             ("TikTok", ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")),
+             ("Card Words", ("label", "text")))
+    shows_when = {"raid_pick_cost": ("viewer_raid_picks", (True,)), "no_ad_wait": ("end_ad", (True,))}
+    units = {"every": "min", "warn": "min", "break_minutes": "min", "limit": "min", "end_warn": "min"}
+    bloom_keys = ("break_bloom", "back_to", "end_bloom", "start_bloom")
+    placeholders = {"break_bloom": "Finds a Break or BRB bloom", "back_to": "What was on before",
+                    "end_bloom": "Finds an Ending bloom", "start_bloom": "Finds a Starting Soon bloom",
+                    "raid_to": "Twitch names, commas between"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -1149,3 +1164,13 @@ def _menu(api, source, add):
 
 
 register_item_menu(_menu)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """A break under way, 3/5 left: its Preview and its look in Build until one is due."""
+    length = max(60.0, float(settings.get("break_minutes", 5) or 5) * 60)
+    return paint_fitted(card_words(settings, "break", length * 0.6, length), settings)
+
+
+BreakGuardSource.sample = classmethod(_sample)

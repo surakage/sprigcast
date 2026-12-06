@@ -125,9 +125,9 @@ def test_hotkeys_and_plugins_open_their_own_windows(window, monkeypatch):
     window._open_settings("Hotkeys")
     window._open_settings("Plugins")
     assert opened == ["hotkeys", "plugins"]
-    tools = next(m for m in window.menuBar().findChildren(type(window.menuBar().addMenu("x")))
-                 if m.title() == "&Tools")
-    assert {"Hotkeys…", "Plugin store…"} <= {a.text() for a in tools.actions()}
+    tools = window._tools_menu
+    assert tools.title() == "&Tools"
+    assert {"Hotkeys…", "Plugin Store…"} <= {a.text() for a in tools.actions()}
 
 
 def test_snapping_lives_in_builds_right_click(window):
@@ -135,8 +135,8 @@ def test_snapping_lives_in_builds_right_click(window):
     menu = window._preview_menu("horizontal", -1)
     snap = next(a.menu() for a in menu.actions() if a.text() == "Snapping")
     texts = [a.text() for a in snap.actions()]
-    assert texts[:1] == ["Snap"] and "To the center" in texts and "Sensitivity" in texts
-    edges = next(a for a in snap.actions() if a.text() == "To canvas edges")
+    assert texts[:1] == ["Snap"] and "To the Center" in texts and "Sensitivity" in texts
+    edges = next(a for a in snap.actions() if a.text() == "To Canvas Edges")
     edges.setChecked(False)
     from sprigcast.app.preview import snap_settings
 

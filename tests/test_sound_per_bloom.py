@@ -6,7 +6,14 @@ import numpy as np
 import pytest
 
 from sprigcast.audio.mixer import BLOCK, BLOOM_FADE_S, Mixer
-from sprigcast.core.scene import Canvas, Output, Scene, SceneCollection, SceneItem, SourceConfig
+from sprigcast.core.scene import (
+    Canvas,
+    Output,
+    Scene,
+    SceneCollection,
+    SceneItem,
+    SourceConfig,
+)
 from sprigcast.sources.audio import SAMPLE_RATE
 
 
@@ -119,27 +126,35 @@ def _texts(menu):
     return [a.text() for a in menu.actions() if not a.isSeparator()]
 
 
-def test_sound_list_is_a_to_z_and_has_its_own_menu(window):
+def test_sound_list_is_a_to_z_and_has_its_own_menu(window, monkeypatch):
     from PySide6.QtWidgets import QMenu
+
+    from sprigcast.app import main_window
 
     w = window
     _, names = _sound_rows(w)
     assert names == ["Desktop", "Game", "Mic"]
     menu = QMenu(w)
     w._fill_sound_menu(menu, "game")
-    assert _texts(menu) == ["Rename…", "Mute", "Plays in", "Type", "Volume and sound…", "Filters…", "Tracks and sync…",
-                            "Remove"]
-    plays_in = next(a.menu() for a in menu.actions() if a.text() == "Plays in")
-    assert _texts(plays_in) == ["Every bloom", "Gaming", "Just Chatting", "Starting soon"]
-    assert plays_in.actions()[0].isChecked()
-    next(a for a in plays_in.actions() if a.text() == "Gaming").trigger()
+    assert _texts(menu) == ["Settings…", "Filters…", "Rename…", "Mute", "Blooms…", "Type", "Remove"]
+    seen = []
+
+    def pick(name):  # Blooms (V1 mockup 44) is a pop-up now: tick `name`, then Save
+        def run(dialog):
+            seen.append(([p.name for p in dialog.list.pills], dialog.every.isChecked()))
+            next(p for p in dialog.list.pills if p.name == name).click()
+            return True
+        monkeypatch.setattr(main_window, "modal", run)
+
+    pick("Gaming")
+    w._plays_in_popup("game")
+    assert seen[-1] == (["Gaming", "Just Chatting", "Starting soon"], True)
     assert w.collection.source("game").settings["blooms"] == ["gaming"]
     rows, _ = _sound_rows(w)
     assert rows["game"].tag_text == "Gaming"  # shown lightly on the row
-    menu = QMenu(w)
-    w._fill_sound_menu(menu, "game")
-    plays_in = next(a.menu() for a in menu.actions() if a.text() == "Plays in")
-    next(a for a in plays_in.actions() if a.text() == "Just Chatting").trigger()
+    pick("Just Chatting")
+    w._plays_in_popup("game")
+    assert seen[-1][1] is False
     assert w.collection.source("game").settings["blooms"] == ["gaming", "chat"]
     assert _sound_rows(w)[0]["game"].tag_text == "2 blooms"  # (shortened to fit if the font is big)
     w._set_sound_blooms("game", [])  # Every bloom
@@ -151,9 +166,9 @@ def test_sound_list_is_a_to_z_and_has_its_own_menu(window):
     # The strips refresh once changes settle (100 ms); a busy test run can take longer to get there.
     for _ in range(60):
         QTest.qWait(50)
-        if _sound_rows(w)[0]["game"].db.text() == "muted":
+        if _sound_rows(w)[0]["game"].db.text() == "Muted":
             break
-    assert _sound_rows(w)[0]["game"].db.text() == "muted"
+    assert _sound_rows(w)[0]["game"].db.text() == "Muted"
 
 
 def test_rename_keeps_a_to_z_and_remove_drops_a_sound(window, monkeypatch):
@@ -172,10 +187,9 @@ def test_rename_keeps_a_to_z_and_remove_drops_a_sound(window, monkeypatch):
 def test_build_sound_note_says_where_it_plays(window):
     w = window
     w._set_sound_blooms("mic", ["gaming", "chat"])
-    w._open_build_sound("mic")
-    assert w.build_tune.blooms.text() == "Gaming and Just Chatting"
+    assert w._sound_plays_in("mic") == "Gaming and Just Chatting"  # (the settings pop-up's Plays in)
     w._set_sound_blooms("mic", [])
-    assert w.build_tune.blooms.text() == "Every bloom"
+    assert w._sound_plays_in("mic") == "Every bloom"
 
 
 def test_a_sound_placed_in_other_blooms_waits_off_air():

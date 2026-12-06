@@ -44,6 +44,7 @@ REWARDS_SCOPE = "channel:manage:redemptions"  # viewers suggest raids with a cha
 # The Chat panel's mod bar: slow, followers-only, subscribers-only and emote-only modes, and Shield Mode.
 SETTINGS_SCOPE = "moderator:manage:chat_settings"
 SHIELD_SCOPE = "moderator:manage:shield_mode"
+FOLLOWERS_SCOPE = "moderator:read:followers"  # new follows on the Activity tab (chat/follows.py)
 # Stream events for plugins (alerts, the Emote wall's showers): follows, subs and gifts, and cheers.
 EVENT_SCOPES = ("moderator:read:followers", "channel:read:subscriptions", "bits:read")
 MODS_SCOPE = "moderation:read"  # Fan Crown's "Moderators may take it" (off): who your moderators are

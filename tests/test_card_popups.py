@@ -39,6 +39,29 @@ def test_type_a_name_waits_for_text(app):
     assert not d.ok.isEnabled()
 
 
+def test_enter_saves_a_typed_name(app):
+    """(user 2026-12-05) New folder: type a name, press Enter, it saves. Enter never goes to Cancel."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app.card import TextDialog
+
+    d = TextDialog("New folder", "Name", primary="Add")
+    d.show()
+    app.processEvents()
+    QTest.keyClicks(d.edit, "Intro")
+    QTest.keyClick(d.edit, Qt.Key.Key_Return)
+    app.processEvents()
+    assert d.result() == 1 and d.text() == "Intro"
+    e = TextDialog("New folder", "Name", primary="Add")
+    e.show()
+    app.processEvents()
+    QTest.keyClick(e.edit, Qt.Key.Key_Return)  # nothing typed: stays open, nothing thrown away
+    app.processEvents()
+    assert e.isVisible() and e.result() == 0
+    e.close()
+
+
 def test_no_square_system_pop_ups_left():
     """QInputDialog shows a square system window: every pick and name goes through card.ask_* instead."""
     from pathlib import Path

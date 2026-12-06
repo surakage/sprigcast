@@ -49,7 +49,7 @@ def test_just_me_never_reaches_the_stream():
     assert np.allclose(out, 0.25) and np.allclose(heard[-1], 0.25)  # stream: b only; speakers: a only
 
 
-def test_groups_show_only_what_is_playing(app):
+def test_groups_show_only_what_is_playing(app, monkeypatch):
     from sprigcast.app import theme
     from sprigcast.app.sound_card import GROUP_COLOURS, Sound, SoundCard, auto_group
 
@@ -79,8 +79,9 @@ def test_groups_show_only_what_is_playing(app):
     assert sub("Voice") == "quiet" and sub("SFX") == "2 quiet" and sub("Music") == "Spotify muted"
     # SFX plays: the group lights up in its colour and names what's playing.
     card.set_levels({"al": (-10, -20), "mic": (-60, -60)}, now=101.0)
-    assert sub("SFX") == "Alerts" and GROUP_COLOURS["SFX"] in card.parts["SFX"]["name"].styleSheet()
-    assert theme.MUTED in card.parts["Voice"]["name"].styleSheet()
+    assert sub("SFX") == "Alerts"
+    # Version 1: a type's name is always the brightest text ink, playing or quiet (its dot and bar carry the color)
+    assert all(theme.TEXT_BRIGHT in card.parts[g]["name"].styleSheet() for g in ("SFX", "Voice"))
     card.set_levels({"al": (-60, -60)}, now=106.0)  # quiet again for longer than LINGER_S
     assert sub("SFX") == "2 quiet"
     # Speech between words: the last slice is quiet, but the loudest moment since the last update counts.
@@ -94,25 +95,35 @@ def test_groups_show_only_what_is_playing(app):
     assert card.editing and shown() == set(card.rows)
     card.edit.click()
     changes.clear()
-    # Tune one sound inside the card.
-    card.rows["mic"].click()  # rows open Tune even from a shut group (via Edit, or click())
-    assert card.pages.currentIndex() == 1 and card.tune.title.text() == "Mic"
-    card.tune.balance.setValue(-50)
-    card.tune.mono.click()
-    card.tune.delay.setValue(120)
-    card.tune.goes["clips"].click()  # keep the mic out of saved clips
-    card.tune.hear["only"].click()
-    assert ("mic", {"tracks": ["stream", "recording"]}) in changes
-    assert card.sounds["mic"].tracks == ("stream", "recording")
-    card.tune.group.setCurrentText("Other")
-    assert ("mic", {"balance": -0.5}) in changes and ("mic", {"mono": True}) in changes
-    assert ("mic", {"delay_ms": 120}) in changes and ("mic", {"monitor": "only"}) in changes
-    assert ("mic", {"group": "Other"}) in changes
-    assert card.tune.balance_label.text() == "50% left"
-    assert card.tune.hear["only"].isChecked() and not card.tune.hear[True].isChecked()
-    assert not card.tune.goes["stream"].isEnabled()  # "just me" goes nowhere else
-    card.close_tune()
-    assert card.pages.currentIndex() == 0
+    # Tune one sound in its own pop-up (Version 1 mockup 41).
+    def tune_it(pop):
+        tune = pop.tune
+        assert card.pop is pop and tune.title.text() == "Mic"
+        tune.balance.setValue(-50)
+        pop.mono.click()  # the pop-up's switch sends the change through the page's own box
+        tune.delay.setValue(120)
+        tune.goes["clips"].click()  # keep the mic out of saved clips
+        tune.hear["only"].click()
+        assert ("mic", {"tracks": ["stream", "recording"]}) in changes
+        assert card.sounds["mic"].tracks == ("stream", "recording")
+        tune.group.setCurrentText("Other")
+        assert ("mic", {"balance": -0.5}) in changes and ("mic", {"mono": True}) in changes
+        assert ("mic", {"delay_ms": 120}) in changes and ("mic", {"monitor": "only"}) in changes
+        assert ("mic", {"group": "Other"}) in changes
+        assert tune.balance_label.text() == "-50"  # (user 2026-12-05) Balance: minus is left
+        assert tune.hear["only"].isChecked() and not tune.hear[True].isChecked()
+        assert not tune.goes["stream"].isEnabled()  # "just me" goes nowhere else
+        pop.mute.click()  # the top's Mute mutes the sound
+        assert ("mic", {"muted": True}) in changes
+        seen.append(pop)
+        return 1
+
+    seen = []
+    import sprigcast.app.sound_card as sound_card
+
+    monkeypatch.setattr(sound_card, "modal", tune_it)
+    card.rows["mic"].click()  # rows open the pop-up even from a shut group (via Edit, or click())
+    assert seen and card.pop is None and card.tuning is None
 
 
 def test_new_audio_filters_keep_the_block_shape():
@@ -258,3 +269,34 @@ def test_page_on_desktop_says_so(app):
     card.show_sound([Sound("c", "Sound Alerts", group="Browser", desktop=True)])
     card.set_levels({}, now=101.0)
     assert card.parts["Browser"]["sub"].text() == "1 on desktop"
+
+
+def test_live_shows_main_types_and_folds_the_rest_under_more(app, tmp_path):
+    """(user 2026-12-04) Live shows the important types (Voice, Game) and folds the rest under More."""
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app import sound_card as sc
+
+    QSettings().remove(sc.MAIN_KEY)
+    card = sc.SoundCard(lambda *_: None, lambda *_: None)
+    card.resize(500, 600)
+    card.show()
+    sounds = [sc.Sound("mic", "Mic", False, group="Voice"), sc.Sound("game", "Game", False, group="Game"),
+              sc.Sound("music", "Music", False, group="Music"), sc.Sound("sfx", "Alerts", False, group="SFX")]
+    card.show_sound(sounds)
+    app.processEvents()
+    assert card.rest == ["Music", "SFX"]
+    more = card._more["row"]
+    assert not more.isHidden() and card._more["count"].text() == "2"
+    assert card.parts["Music"]["box"].isHidden() and not card.parts["Voice"]["box"].isHidden()
+    card.toggle_more()
+    assert not card.parts["Music"]["box"].isHidden()
+    assert card.rows["music"].isHidden()  # the type shows as its line; its sounds still fold inside it
+    card.toggle_more()
+    card.set_main("Music", True)  # Keep On Live: only one type left, so no More line
+    assert card.rest == [] and more.isHidden() and not card.parts["SFX"]["box"].isHidden()
+    card.set_main("Music", False)
+    assert card.rest == ["Music", "SFX"]
+    card.set_editing(True)  # Edit shows every type
+    assert not card.parts["SFX"]["box"].isHidden()
+    QSettings().remove(sc.MAIN_KEY)

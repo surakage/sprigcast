@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 SETTINGS_KEY = "docks/custom"
@@ -288,10 +288,10 @@ class CustomDocksDialog(CardDialog):
         self.list.setStyleSheet(LIST_STYLE)
         self.list.setFixedHeight(190)
         self.list.currentRowChanged.connect(self._show)
-        panels, panels_box = section(tr("Panels"), 10)
+        panels, panels_box = section(tt("Panels"), 10)
         panels_box.addWidget(self.list)
         body.addWidget(panels, 1)
-        details, details_box = section(tr("Panel"), 10)
+        details, details_box = section(tt("Panel"), 10)
         form = _form()
         details_box.addLayout(form)
         details_box.addStretch(1)
@@ -315,14 +315,15 @@ class CustomDocksDialog(CardDialog):
         root.addLayout(body)
         row = QHBoxLayout()
         row.setSpacing(8)
-        add = QPushButton(tr("+ Add panel"))
+        add = QPushButton(tt("+ Add panel"))
         add.clicked.connect(self._add)
-        self.remove = QPushButton(tr("Remove"))
+        self.remove = QPushButton(tt("Remove"))
         self.remove.clicked.connect(self._remove)
         for button in (add, self.remove):
             button.setStyleSheet(theme.button_style(15, "7px 14px"))
             button.setAutoDefault(False)
             row.addWidget(button)
+        self.remove.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
         row.addStretch(1)
         panels_box.addLayout(row)
         self.ok = self.add_buttons(tr("Save"))

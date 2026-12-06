@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWi
 
 from sprigcast.app import theme
 from sprigcast.app.open_folder import open_folder
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 ART_FOLDER = Path(__file__).with_name("art")
 _pictures: dict[str, QPixmap] = {}
@@ -188,12 +188,20 @@ class EmptyState(QWidget):
         col.addWidget(self.label)
         self.button = None
         if action and on_action is not None:
-            self.button = QPushButton(tr(action))
+            self.button = QPushButton(tt(action))
             self.button.setStyleSheet(theme.LINK_STYLE)
             self.button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.button.clicked.connect(on_action)
             col.addWidget(self.button, 0, Qt.AlignmentFlag.AlignHCenter)
         self.setMinimumHeight(self.sizeHint().height())  # never squeezed so the picture overlaps the words
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        """Narrower means more lines of words: grow to hold them all, so the sloth never sits on the text
+        (empty properties panel, Dew's V1 check row 9)."""
+        super().resizeEvent(event)
+        need = self.layout().totalHeightForWidth(self.width())
+        if need > 0 and need != self.minimumHeight():
+            self.setMinimumHeight(need)
 
     def set_text(self, text: str) -> None:
         self.label.setText(tr(text))
@@ -215,9 +223,11 @@ class LiveCheer(QWidget):
         super().__init__(parent)
         self.setObjectName("liveCheer")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"#liveCheer {{ background: {theme.PANEL}; border-radius: 22px; }}")
+        # (V1, user 2026-12-03) the pop-up cards' look: an edge, the 22 px heaviest title, words never faded
+        self.setStyleSheet(f"#liveCheer {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE};"
+                           " border-radius: 24px; }")
         row = QHBoxLayout(self)
-        row.setContentsMargins(18, 12, 26, 12)
+        row.setContentsMargins(18, 14, 28, 14)
         row.setSpacing(14)
         self.picture = _PulsingLive(96)
         row.addWidget(self.picture)
@@ -228,13 +238,16 @@ class LiveCheer(QWidget):
         words.setSpacing(4)
         words.addStretch(1)
         self.title = QLabel(tr("You're live!"))
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 700;"
-                                 " background: transparent;")
+        font = self.title.font()
+        font.setPixelSize(22)
+        font.setWeight(font.Weight.Black)
+        self.title.setFont(font)
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         self.where = QLabel("")
         self.where.setWordWrap(True)
         self.where.setMinimumWidth(170)
         self.where.setMaximumWidth(280)
-        self.where.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        self.where.setStyleSheet(f"color: {theme.LABEL}; font-size: 14px; font-weight: 700; background: transparent;")
         words.addWidget(self.title)
         words.addWidget(self.where)
         words.addStretch(1)
@@ -386,7 +399,7 @@ class SavedNote(QWidget):
         words.addWidget(self.title)
         self.detail = QLabel("")  # a line under the title (what's new in an updated plugin)
         self.detail.setWordWrap(True)
-        self.detail.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.detail.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         self.detail.hide()
         words.addWidget(self.detail)
         row.addLayout(words, 1)

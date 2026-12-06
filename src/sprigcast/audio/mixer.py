@@ -163,6 +163,26 @@ def is_monitor_only(source) -> bool:
     return (getattr(source, "settings", {}) or {}).get("monitor") == "only"
 
 
+MONITOR_DB_RANGE = (-60.0, 12.0)  # headphone volume (Audio Split): -60 dB is silent
+
+
+def monitor_db(source) -> float:
+    """Headphone volume in dB on top of the stream volume (settings "monitor_db", 0 = the same). Audio Split's own
+    headphone slider: the stream keeps its level while you hear a strip louder or quieter."""
+    try:
+        value = float((getattr(source, "settings", {}) or {}).get("monitor_db", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    low, high = MONITOR_DB_RANGE
+    return 0.0 if math.isnan(value) else min(high, max(low, value))
+
+
+def monitor_gain(source) -> float:
+    """monitor_db as a multiplier for the monitor mix (0 at the bottom of the range)."""
+    db = monitor_db(source)
+    return 0.0 if db <= MONITOR_DB_RANGE[0] else 1.0 if db == 0.0 else 10 ** (db / 20)
+
+
 MAX_DELAY_MS = 2000
 
 
@@ -422,7 +442,9 @@ class Mixer:
             if measure:
                 meters[source.id] = levels(block, gain) if gain else (FLOOR_DB, FLOOR_DB)
             if monitor_taps and gain and is_monitored(source):
-                monitored.append((block, gain))
+                in_ears = gain * monitor_gain(source)  # Audio Split: its own headphone volume
+                if in_ears:
+                    monitored.append((block, in_ears))
         mixes, done = {}, {}
         for track, parts in blocks.items():  # tracks with the same sources share one mix
             key = tuple(id(b) for b, _ in parts)

@@ -39,7 +39,8 @@ def test_view_switch_shows_one_canvas_bigger_and_the_blooms_follow(app, tmp_path
         assert side.view_buttons["both"].isChecked() and side.view_group.isVisibleTo(side.stage_bar)
         assert all(w.canvas_columns[c].isVisibleTo(w.splitter) for c in ("horizontal", "vertical"))
         canvases = {w.collection.scene(sid).canvas for sid in w.live_panel.buttons}
-        assert canvases == {"horizontal", "vertical"}  # a list per canvas, side by side
+        # Version 1: one list for both canvases; a linked twin has no row of its own (its partner's tag says Both)
+        assert canvases == {"horizontal"} and any(w.live_panel._twins.values())
         side.view_buttons["vertical"].click()
         assert QSettings().value("live/canvas_view") == "vertical"
         assert not w.canvas_columns["horizontal"].isVisibleTo(w.splitter)
@@ -62,9 +63,9 @@ def test_header_holds_go_live_record_and_the_garden_check(app, tmp_path, monkeyp
     try:
         w.show()
         side = w.live_side
-        assert side.live.text() == "Go live" and not side.header_box.isVisible()  # Live only: Build's top bar is for building
+        assert side.live.accessibleName() == "Go Live" and not side.header_box.isVisible()  # Live only: Build's top bar is for building
         side.set_live(True)
-        assert side.live.text() == "End stream"
+        assert side.live.accessibleName() == "End Stream"
         side.set_live(False)
         w._set_mode("live")
         app.processEvents()  # the top bar lays its widgets out on the next pass
@@ -164,7 +165,7 @@ def test_edit_drags_blooms_into_order_without_switching(app, tmp_path, monkeypat
         before = list(panel._groups[box])
         on_air = dict(col.active_scenes)
         panel.edit_button.click()
-        assert panel.editing and panel.edit_button.text() == "Done"
+        assert panel.editing and panel.edit_button.toolTip() == "Done" and panel.edit_button.property("editing")
         QTest.mouseClick(panel.buttons["gameplay"], Qt.MouseButton.LeftButton)  # Edit: a click switches nothing
         app.processEvents()
         assert col.active_scenes == on_air
@@ -174,10 +175,10 @@ def test_edit_drags_blooms_into_order_without_switching(app, tmp_path, monkeypat
         assert horizontal[0] == "just-chatting" and sorted(horizontal) == sorted(before)
         assert col.active_scenes == on_air  # reordering never changes what's on air
         assert panel.number_order[0] == "just-chatting"  # 1 follows the new order
-        assert panel.buttons["just-chatting"].key == "1"
+        assert panel.buttons["just-chatting"].key == ""  # rows show the name only (user 2026-12-04)
         assert panel.editing  # still editing after the lists rebuilt
         panel.edit_button.click()
-        assert not panel.editing and panel.edit_button.text() == "Edit"
+        assert not panel.editing and not panel.edit_button.property("editing") and panel.edit_button.text() == ""
         assert panel.drop_index(next(iter(panel._groups)), -5) == 0
     finally:
         w.close()
@@ -251,8 +252,9 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
             assert (w.width(), w.height()) == (1008, 688), (mode, w.size(), w.minimumSizeHint())
             assert (w.build_stage if mode == "build" else w.live_stage).narrow
         assert w.build_stage.rail_panel.width() == build_stage.NARROW_LEFT
-        assert w.live_side.width() == live_stage.NARROW_SIDE and w.live_side.add_place.text() == "+"
-        assert w._header_is_short and "×" not in w.canvas_tabs.tabText(0)
+        # (at least: wider when the Chat card's tabs need it)
+        assert w.live_side.width() >= live_stage.NARROW_SIDE and w.live_side.add_place.text() == ""
+        assert w._tools_level >= 1 and not w.zoom_control.out.isVisibleTo(w.zoom_control)
         assert not w.zoom_control.out.isVisibleTo(w.zoom_control)
         for mode in ("live", "build"):  # a stage hears of the new size when it is the one showing
             w._set_mode(mode)
@@ -260,8 +262,8 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
             for _ in range(10):
                 app.processEvents()
             assert not (w.build_stage if mode == "build" else w.live_stage).narrow
-        assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == "+ Add"
-        assert not w._header_is_short and "×" in w.canvas_tabs.tabText(0)
+        assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == ""  # icon-only (V1)
+        assert not w._tools_level and "×" in w.canvas_tabs.tabText(0)
         assert w.zoom_control.out.isVisibleTo(w.zoom_control)
     finally:
         w.close()
@@ -282,14 +284,14 @@ def test_a_projector_keeps_its_picture_with_the_previews_off():
 
 
 def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, tmp_path, monkeypatch):
-    """On a 1366x768 laptop at 125% the words came out wider than the header had planned for: the tab bar
-    squeezed and its scroll arrows covered "Vertical" (Dew's row 48). The tabs never scroll now; a header
-    that is still too wide when short takes padding off the tabs, then their marks."""
+    """On a 1366x768 laptop at 125% the words came out wider than planned: the tab bar squeezed and its scroll
+    arrows covered "Vertical" (Dew's row 48). The tabs never scroll; the row over the canvas (V1) that is still
+    too wide without the sizes takes padding off the tabs, then shows their names alone."""
     from sprigcast.app import main_window
 
     plain = main_window.canvas_tab_text
     monkeypatch.setattr(main_window, "canvas_tab_text",
-                        lambda canvas, short=False, bare=False: plain(canvas, short, bare) + ("" if bare else "  wide"))
+                        lambda canvas, short=False, bare=False: plain(canvas, short, bare) + ("" if bare else "  wide  wider  widest"))
     w = _window(tmp_path, monkeypatch)
     try:
         w.show()
@@ -299,31 +301,36 @@ def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, t
             app.processEvents()
         tabs = w.canvas_tabs
         assert not tabs.usesScrollButtons()
-        assert w._header_is_short and w._header_is_tight
+        assert w._tools_level >= 4, w._tools_level
         assert tabs.width() >= tabs.sizeHint().width(), (tabs.width(), tabs.sizeHint().width())
-        assert w.mode_bar.sizeHint().width() <= w.width()
-        if w._header_is_tight >= 2:
+        bar = w.build_stage.tools_bar
+        assert bar.needs() <= bar.width()
+        if w._tools_level >= 5:
             assert [tabs.tabText(i) for i in range(tabs.count())] == ["Horizontal", "Vertical"]
-        w.resize(1440, 860)
+        w.resize(1900, 1000)
         for _ in range(10):
             app.processEvents()
-        assert not w._header_is_tight and "×" in tabs.tabText(0) and "▭" in tabs.tabText(0)
+        assert not w._tools_level and "×" in tabs.tabText(0)
     finally:
         w.close()
 
 
-def test_the_header_measures_each_step_as_it_stands(app, tmp_path, monkeypatch):
-    """Short is enough at 1008 wide with our own words: the header is measured with the zoom's − and + already
-    gone, so it does not go on to the tight steps on a stale width."""
+def test_the_row_over_the_canvas_keeps_the_sizes_when_there_is_room(app, tmp_path, monkeypatch):
+    """With our own words at 1440 wide the tabs keep their sizes and the zoom its − and +; at 1008 only the
+    first step is taken (the sizes go, the padding stays)."""
     w = _window(tmp_path, monkeypatch)
     try:
         w.show()
         w._set_mode("build")
+        w.resize(1440, 860)
+        for _ in range(10):
+            app.processEvents()
+        assert not w._tools_level and "×" in w.canvas_tabs.tabText(0)
         w.resize(1008, 688)
         for _ in range(10):
             app.processEvents()
-        assert w._header_level == 6 and not getattr(w, "_header_is_tight", 0), w._header_level
-        assert "▭" in w.canvas_tabs.tabText(0)
+        assert w._tools_level in (1, 2), w._tools_level  # the sizes go or the tabs take their own line
+        assert w.link_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
     finally:
         w.close()
 
@@ -342,6 +349,7 @@ def test_the_vertical_tabs_extra_buttons_fit_a_1024_wide_screen(app, tmp_path, m
         assert w.link_button.isVisible() and w.safe_zone_button.text() == "Safe zones"
         assert w.mode_bar.sizeHint().width() <= w.width(), (w.mode_bar.sizeHint().width(), w._header_level)
         assert w.canvas_tabs.width() >= w.canvas_tabs.sizeHint().width()
+        assert w.build_stage.tools_bar.needs() <= w.build_stage.tools_bar.width()
         w.resize(1900, 860)
         for _ in range(10):
             app.processEvents()
@@ -370,7 +378,7 @@ def test_leaves_heading_names_the_bloom_just_picked(app, tmp_path, monkeypatch):
             w.scene_tree.clearSelection()
             rows.value().setSelected(True)
             assert w.selected_scene_id == scene.id
-            assert w.build_stage.inside_note.text() == scene.name
+            assert w.build_stage.inside_note.text() == f"in {scene.name}"
     finally:
         w.close()
 
@@ -423,3 +431,80 @@ def test_a_narrow_bloom_tile_shows_the_whole_name_on_three_lines_and_is_tall_eno
     tile.resize(two, tile.height())  # wider: two lines again, at the two-line height
     assert tile._lines(tile._text_width()) == ["★ Starting", "Soon"] and tile.height() == BloomTile.TALL
     tile.close()
+
+
+def test_a_half_screen_window_fits_with_nothing_cut_off(app, tmp_path, monkeypatch):
+    """Version 1 (user 2026-12-02): a window snapped to half of a 1920 screen is 960 wide. Live and Build both fit:
+    Clip, Screenshot and Virtual Cam show their icons alone, Build's blooms list narrows, the Transitions card is
+    the chip in Blooms' title, and that title row (Blooms, the chip, Edit) stays inside its card."""
+    from sprigcast.app import build_stage
+
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        for mode in ("live", "build", "live"):
+            w._set_mode(mode)
+            w.resize(944, 1000)  # 960 less a window frame
+            for _ in range(10):
+                app.processEvents()
+            assert w.width() == 944, (mode, w.minimumSizeHint())
+            assert w.mode_bar.sizeHint().width() <= w.width(), (mode, w._header_level)
+        stage, side = w.live_stage, w.live_side
+        assert stage.small and side.clip.text() == "" and not side.clip.icon().isNull()
+        assert not stage.transitions_card.isVisible()
+        card = stage.blooms_card
+        for part in (w.live_panel.transition_chip, w.live_panel.edit_button):
+            right = part.mapTo(card, part.rect().topRight()).x()
+            assert part.isVisible() and right < card.width(), (part.text(), right, card.width())
+        assert w.build_stage.rail_panel.width() == build_stage.SMALL_LEFT
+        w.resize(1440, 860)
+        for _ in range(10):
+            app.processEvents()
+        assert not stage.small and side.clip.text() == "" and side.clip.accessibleName() == "Clip"
+    finally:
+        w.close()
+
+
+def test_the_transition_settings_open_from_the_blooms_chip_on_live(app, tmp_path, monkeypatch):
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("live")
+        app.processEvents()
+        w._show_transitions_panel()
+        app.processEvents()
+        card = w.live_stage.transitions_card
+        assert card.isVisible() and card.isWindow() and w.live_transitions.isVisibleTo(card)
+        card.close()
+    finally:
+        w.close()
+
+
+def test_sound_can_be_dragged_narrower_on_a_wide_screen(app, tmp_path, monkeypatch):
+    """(user 2026-12-04, "sound cant shrink") Blooms and Destinations stop at their default most until you drag;
+    a drag may then make them wider so Sound narrows, and a double-click on a gap brings the defaults back."""
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        w._set_mode("live")
+        w.resize(1900, 1000)
+        for _ in range(10):
+            app.processEvents()
+        stage = w.live_stage
+        blooms, sound, where = stage.blooms_card, stage.side.sound_card, stage.side.where_card
+        most = blooms.maximumWidth()
+        assert most < 1000 and sound.width() > blooms.width()
+        before = sound.width()
+        widths = [blooms.width() + 300, sound.width() - 300, where.width()]
+        stage.set_card_widths(widths)
+        for _ in range(10):
+            app.processEvents()
+        assert sound.width() < before - 200, (sound.width(), before)
+        assert blooms.width() > most
+        assert sound.width() >= stage.drag_least(sound) - 2
+        stage.reset_card_widths()
+        for _ in range(10):
+            app.processEvents()
+        assert blooms.maximumWidth() == most and sound.width() > before - 20
+    finally:
+        w.close()

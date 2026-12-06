@@ -15,43 +15,178 @@ beside the stage (app/panels.py). The header widgets (header_box) and the bar un
 
 from __future__ import annotations
 
+import html
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
 
 from sprigcast.app import icons, platform_logos, theme
-from sprigcast.core.lang import tr
+from sprigcast.app.menu_look import V1Menu
+from sprigcast.app.style_calls import remember as _remember
+from sprigcast.core.lang import tr, tt
 
-SIDE_WIDTH = 360  # Chat beside the canvases, Destinations under it
-BOTTOM_HEIGHT = 300  # the Blooms | Sound | Transitions row under the canvas
+SIDE_WIDTH = 360  # Chat: the whole right side of Live
+BOTTOM_HEIGHT = 300  # the Blooms | Sound | Destinations row under the canvas
 GAP = 20
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
 # width give up room so the canvases keep theirs. NARROW_UNDER is the stage's width where that starts.
-NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 284
-NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 205, "transitions": 190}
+NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 232  # (232: room for the bottom cards whole, real PC 2026-12-03)
+NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 180}
 NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide screen leaves 1008)
+# Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER, Clip, Screenshot and Virtual Cam show
+# their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
+SMALL_UNDER, SMALL_MIN_WIDTH = 1000, 780
 
+
+
+QWIDGETSIZE_MAX = 16777215  # Qt's "no most"
+WIDTHS_KEY = "live/bottom_widths"  # the Blooms | Sound | Destinations widths you dragged, as shares
+_CARD_NAMES = ("blooms", "sound", "where")
+
+
+class _RowDrag(QObject):
+    """Drag the gap between two of Live's bottom cards to share the row your way (user 2026-12-04). Neither card goes
+    under its least width (what its title, buttons and lines need whole), so a drag never clips, wraps or bleeds the
+    one shrinking; a double-click on a gap puts the shares back. The shares are kept and follow the window's size."""
+
+    def __init__(self, stage: "LiveStage"):
+        super().__init__(stage)
+        self.stage, self._drag = stage, None
+        stage.bottom.setMouseTracking(True)
+        stage.bottom.installEventFilter(self)
+
+    def _cards(self) -> list[QWidget]:
+        row = self.stage.bottom_row
+        return [row.itemAt(i).widget() for i in range(row.count()) if row.itemAt(i).widget() is not None
+                and row.itemAt(i).widget().isVisible()]
+
+    def _gap_at(self, x: int) -> int | None:
+        cards = self._cards()
+        for i in range(len(cards) - 1):
+            if cards[i].geometry().right() - 2 <= x <= cards[i + 1].geometry().left() + 2:
+                return i
+        return None
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind == QEvent.Type.MouseMove:
+            x = round(event.position().x())
+            if self._drag is not None:
+                i, start_x, start = self._drag
+                cards = self._cards()
+                if i + 1 >= len(cards):
+                    return False
+                left, right = cards[i], cards[i + 1]
+                move = x - start_x
+                # Each card stops at a comfortable width, not just its least (user 2026-12-04: Sound's bars were
+                # "too small, prevent it from getting to that point"); one already under it can't be made smaller.
+                floor_l = min(self.stage.drag_least(left), start[i])
+                floor_r = min(self.stage.drag_least(right), start[i + 1])
+                move = max(move, floor_l - start[i])
+                move = min(move, start[i + 1] - floor_r)
+                # A drag is your call: Blooms and Destinations may grow past their default most, so Sound can be
+                # made narrower on a wide screen (user 2026-12-04: "sound cant shrink"). The floors above still
+                # keep every card whole.
+                widths = list(start)
+                widths[i] += move
+                widths[i + 1] -= move
+                self.stage.set_card_widths(widths)
+                return True
+            gap = self._gap_at(x)
+            if gap is None:
+                self.stage.bottom.unsetCursor()
+            else:
+                self.stage.bottom.setCursor(Qt.CursorShape.SplitHCursor)
+        elif kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+            x = round(event.position().x())
+            gap = self._gap_at(x)
+            if gap is not None:
+                self._drag = (gap, x, [c.width() for c in self._cards()])
+                return True
+        elif kind == QEvent.Type.MouseButtonRelease and self._drag is not None:
+            self._drag = None
+            self.stage.keep_card_widths()
+            return True
+        elif kind == QEvent.Type.MouseButtonDblClick and self._gap_at(round(event.position().x())) is not None:
+            self.stage.reset_card_widths()
+            return True
+        elif kind == QEvent.Type.Leave and self._drag is None:
+            self.stage.bottom.unsetCursor()
+        return False
+
+
+class _DetailsFit(QObject):
+    """Destinations' Details button as an icon (its words in the tooltip) when the card is too narrow for the
+    whole title beside it, so neither the title nor Edit and + get cut (Dew's V1 check, 1280 wide, both canvases)."""
+
+    def __init__(self, title: QLabel, details: QPushButton, row: QHBoxLayout):
+        super().__init__(details)
+        self.title, self.details, self.row, self.words = title, details, row, details.text()
+        title.installEventFilter(self)  # the card's resizes reach the title (it stretches with the row)
+        details.installEventFilter(self)
+        details.setMinimumWidth(theme.EDIT_TILE + 4)  # (see fit: the card's least is with Details as its icon)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Resize:
+            self.fit()
+            QTimer.singleShot(0, self, self.fit)  # again once the row has its new width (it lags a resize)
+        return False
+
+    def fit(self) -> None:
+        row = self.row.geometry().width()
+        if row <= 0:
+            return
+        others = sum(self.row.itemAt(i).widget().width() for i in range(self.row.count())
+                     if self.row.itemAt(i).widget() not in (None, self.title, self.details)
+                     and self.row.itemAt(i).widget().isVisible())
+        gaps = self.row.spacing() * max(0, self.row.count() - 1)
+        with_words = (self.title.sizeHint().width() + self.details.fontMetrics().horizontalAdvance(self.words) + 44
+                      + others + gaps)
+        small = row < with_words
+        # With Details as an icon the title has its room: it is held whole then, never cut (test_lang at 1024x768).
+        self.title.setMinimumWidth(self.title.sizeHint().width() if small else 0)
+        if small == (self.details.text() == ""):
+            return
+        if small:
+            self.details.setText("")
+            self.details.setIcon(icons.icon("sliders", theme.TEXT_BRIGHT, 16))
+            self.details.setIconSize(QSize(16, 16))
+            self.details.setFixedSize(theme.EDIT_TILE + 4, theme.EDIT_TILE + 4)
+            self.details.setAccessibleName(self.words)
+        else:
+            # Its least is the icon's: the card may then be as narrow as its title and three icons, and fit()
+            # turns the words into the icon before they'd be cut (user 2026-12-04, on the Mac: Destinations "does not
+            # need that much space").
+            self.details.setMinimumSize(theme.EDIT_TILE + 4, 0)
+            self.details.setMaximumSize(16777215, 16777215)
+            self.details.setText(self.words)
+            self.details.setIcon(QIcon())
 
 class Switch(QCheckBox):
-    """A small on/off switch: a pill with a round seed for a knob that sprouts, green, when on."""
+    """An on/off switch (V1 mockup): a green pill with a round white knob when on, a quiet pill with a grey knob
+    when off."""
+
+    W, H = 40, 22
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setFixedSize(30, 16)
+        self.setFixedSize(self.W, self.H)
 
     def hitButton(self, pos) -> bool:  # noqa: N802 (Qt naming): the whole pill is clickable
         return self.rect().contains(pos)
@@ -62,24 +197,47 @@ class Switch(QCheckBox):
         p.setPen(Qt.PenStyle.NoPen)
         on = self.isChecked()
         track = QColor(theme.ACCENT if on else theme.EDGE_STRONG)
+        knob_color = QColor("#ffffff" if on else theme.MUTED)
         if not self.isEnabled():
             track.setAlpha(110)
+            knob_color.setAlpha(170)
         p.setBrush(track)
-        p.drawRoundedRect(QRectF(0, 0, 30, 16), 8, 8)
-        # The knob is a round seed, like the radio choices: plain when off, sprouting when on.
-        knob = QRectF(16 if on else 2, 2, 12, 12)
-        p.setBrush(QColor(theme.TEXT_BRIGHT if on else theme.MUTED))
-        p.drawEllipse(knob)
-        if on:
-            theme.paint_sprout(p, knob, theme.ACCENT_DARK)
+        p.drawRoundedRect(QRectF(0, 0, self.W, self.H), self.H / 2, self.H / 2)
+        size = self.H - 6
+        p.setBrush(knob_color)
+        p.drawEllipse(QRectF(self.W - 3 - size if on else 3, 3, size, size))
+        p.end()
+
+
+class LabeledSwitch(Switch):
+    """A Switch with its words after it (instead of a tick box, user 2026-12-03); the words click it too."""
+
+    GAP = 10
+
+    def __init__(self, text: str, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setText(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(text)
+        from PySide6.QtGui import QFontMetrics
+
+        self.setFixedSize(self.W + self.GAP + QFontMetrics(self.font()).horizontalAdvance(text) + 4, self.H)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setPen(QColor(theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
+        p.drawText(QRectF(self.W + self.GAP, 0, self.width() - self.W - self.GAP, self.H),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
         p.end()
 
 
 def heading(text: str, size: int = 14) -> QLabel:
     label = QLabel(tr(text))
     font = label.font()
-    font.setPixelSize(size + 2)
-    font.setWeight(font.Weight.DemiBold)
+    font.setPixelSize(size + 3)
+    font.setWeight(font.Weight.ExtraBold)  # (V1 mockup: card titles 17 px, heavy)
     label.setFont(font)
     label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
     label.setMinimumWidth(label.sizeHint().width())  # a card title is never cut, whatever the language
@@ -87,7 +245,7 @@ def heading(text: str, size: int = 14) -> QLabel:
 
 
 def pill(text: str, style: str = "") -> QPushButton:
-    button = QPushButton(tr(text))
+    button = QPushButton(tt(text))
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setStyleSheet(style or theme.PILL_STYLE)
     return button
@@ -95,24 +253,29 @@ def pill(text: str, style: str = "") -> QPushButton:
 
 # The header's Record and Go live: shorter than the old card's big button, still round (radius = half).
 HEADER_PILL_HEIGHT = 40
-HEADER_RECORD_STYLE = theme.button_style(20, "0 20px")
-HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE + (
-    f"QPushButton {{ background: {theme.LIVE}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
-    f" QPushButton:hover {{ background: {theme.LIVE_HOVER}; border-color: {theme.LIVE_HOVER}; }}"
-)
+# Their height is pinned in the style too: the app's QPushButton min-height otherwise won over setFixedHeight once
+# the theme was applied, and Record came out 20 px tall, too short for its round ends (CI, 2026-12-02).
+_PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px;"  # inside the 1 px edge
+# (user 2026-12-04) Record is its icon alone on the plain grey round button, so the recording blink stands out;
+# while recording its dot blinks red. Pause sits beside it the same way: amber with two bars, green to resume.
+HEADER_RECORD_STYLE = theme.pearl_disc(HEADER_PILL_HEIGHT)
+RECORD_BLINK = "#e8203a"  # the red the recording dot blinks to, on the off-white button
+HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE  # the same grey: the blinking red dot says "recording"
+# Pause (user 2026-12-03: "set a color for pause"): Defaults' amber, "hold on"; Resume is Save's green, "carry on"
+# (user 2026-12-04) Pause wears the same off-white bubble: dark bars normally, amber bars while paused
+HEADER_PAUSE_STYLE = HEADER_RESUME_STYLE = HEADER_RECORD_STYLE
+PAUSED_INK = "#e0901c"
 # A place whose server won't connect, named beside Go live before it's pressed: amber, never pink (pink is Live).
-HEADER_WARN_STYLE = theme.button_style(20, "0 16px") + (
+HEADER_WARN_STYLE = theme.button_style(20, "0 16px", extra=_PIN) + (
     f"QPushButton {{ color: {theme.WARN}; border-color: {theme.WARN}; background: transparent; }}"
     f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; border-color: {theme.WARN}; }}")
-HEADER_GO_STYLE = (
-    f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border: none; border-radius: 20px;"
-    f" padding: 0 26px; font-size: 15px; font-weight: 700; }}"
-    f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; }}"
-    f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
-)
-HEADER_END_STYLE = HEADER_GO_STYLE + (
-    f"QPushButton {{ background: {theme.LIVE}; color: #ffffff; }} QPushButton:hover {{ background: {theme.LIVE_HOVER}; }}"
-)
+# (user 2026-12-04 "the same for go live just the icon and it blinks when its live ... so we can save space at the
+# top ... same round buttons like the search, menu and settings") Go Live is its waves alone on a green bubble
+# (Go's colour); while live the bubble turns On Air pink and the waves blink white / deep pink (a click ends it).
+# (user 2026-12-04 "live should match the record color since it will be blinking as well") the same off-white
+# bubble as Record: dark waves while waiting, blinking On Air pink while live
+HEADER_GO_STYLE = HEADER_END_STYLE = theme.pearl_disc(HEADER_PILL_HEIGHT)
+LIVE_BLINK = "#e6337f"  # On Air pink
 
 VIEWS = (  # (key, label, icon, tooltip): which canvases Live's stage shows
     ("both", "Both", "dual", "Show both canvases"),
@@ -121,6 +284,7 @@ VIEWS = (  # (key, label, icon, tooltip): which canvases Live's stage shows
 )
 
 
+@lambda fn: _remember("_dot_icon", fn)  # (a new theme on Apply draws the dot again: restyle.py)
 def _dot_icon(colour: str, size: int = 10) -> QIcon:
     pix = QPixmap(size * 2, size * 2)
     pix.setDevicePixelRatio(2)
@@ -135,31 +299,94 @@ def _dot_icon(colour: str, size: int = 10) -> QIcon:
 
 
 BAR_HEIGHT = 32  # radius 16: round ends
+ADD_TILE = 26  # an icon-only Add: its tile is the whole button
+TILE_SIZE = 22  # a tool's colored icon tile in the bar (icons.tile_icon)
 BAR_BUTTON_STYLE = (
     # The height lives here: the app's QPushButton min-height would otherwise win over setFixedHeight,
     # squash the pills to 18 px and turn their round ends square.
-    f"QPushButton {{ background: transparent; color: {theme.TEXT}; border: none; border-radius: 16px;"
-    f" padding: 0 14px; font-weight: 600; min-height: {BAR_HEIGHT}px; max-height: {BAR_HEIGHT}px; }}"
-    f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
-    f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
+    f"QPushButton {{ background: transparent; color: {theme.SEG_TEXT}; border: none; border-radius: 13px;"
+    f" padding: 0 18px; font-weight: 700; min-height: {BAR_HEIGHT}px; max-height: {BAR_HEIGHT}px; }}"
+    f"QPushButton:hover {{ background: {theme.RAISED}; color: {theme.TEXT}; }}"
+    f"QPushButton:checked:hover {{ color: {theme.PICK_TEXT}; }}"
+    + theme.pick_checked("QPushButton")  # (user 2026-12-04) the same silver pick as Live | Build
 )
 # Clip, Screenshot, Virtual Cam and its gear are actions, not a pick-one switch: each gets the button shape.
 BAR_ACTION_STYLE = theme.button_style(
-    16, "0 14px", extra=f"min-height: {BAR_HEIGHT - 2}px; max-height: {BAR_HEIGHT - 2}px;")
+    13, "0 14px", extra=f"min-height: {BAR_HEIGHT - 2}px; max-height: {BAR_HEIGHT - 2}px;")
 
 BAR_TIGHT = "QPushButton { padding: 0 8px; }"  # the narrow layout's pills (BarGroup.set_tight)
+
+# (user 2026-12-04 "use the icons only instead of buttons for clip screenshot, and virtual cam ... make them pop like
+# how we did with the heading rounded buttons") Clip, Screenshot and Virtual Cam: round discs, each in its own
+# job colour with a white icon, raised like the header's; Virtual Cam's gear is Settings orange. While on (clips ready, the
+# camera running) the disc deepens and wears a light ring, so on and off read at a glance.
+TOOL_DISC = BAR_HEIGHT
+# (user 2026-12-04, "Give each its own colour") Clip, Screenshot and Virtual Cam each their own job colour:
+# Clip magenta, Screenshot cocoa, Virtual Cam teal (the colour sheet).
+CLIP_HUE = "#c2369b"
+SHOT_HUE = "#8f5e3c"
+CAPTURE_HUE = "#2aa596"  # Virtual Cam (icon_pack TILE "teal")
+CHAT_HUE = "#8cbf26"  # the colour sheet's Chat job (icon_pack TILE "lime")
+
+
+def tool_disc_style(colour: str, size: int = TOOL_DISC) -> str:
+    on = theme.shade(colour, -0.16)
+    return (theme.color_disc(size, colour, checked=on)
+            + f"QPushButton:checked {{ border: 2px solid {theme.mix(colour, '#ffffff', 0.6)}; }}")
+
+
+def tool_disc(icon_name: str, colour: str, tip: str, word: str = "", checkable: bool = False) -> QPushButton:
+    """An icon-only round tool button; `word` is its name for screen readers (the tooltip says what it does)."""
+    button = QPushButton()
+    button.setIcon(icons.icon(icon_name, "#ffffff", 18))
+    button.setIconSize(QSize(18, 18))
+    button.setStyleSheet(tool_disc_style(colour))
+    button.setFixedSize(TOOL_DISC, TOOL_DISC)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setCheckable(checkable)
+    button.setToolTip(tr(tip))
+    if word:
+        button.setAccessibleName(tt(word))
+        button.setProperty("word", tt(word))
+    return button
+
+
+class ToolBox(QFrame):
+    """Virtual Cam and its gear in one rounded strip, a thin | between them (user 2026-12-04)."""
+
+    def __init__(self, *buttons: QPushButton):
+        super().__init__()
+        self.setObjectName("toolBox")
+        self.setStyleSheet(f"#toolBox {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                           f" border-radius: {TOOL_DISC // 2 + 3}px; }}"
+                           f"#toolSplit {{ background: {theme.MUTED}; border: none; border-radius: 1px; }}")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(6)
+        for i, button in enumerate(buttons):
+            if i:
+                split = QFrame()
+                split.setObjectName("toolSplit")
+                split.setFixedSize(2, TOOL_DISC - 12)
+                row.addWidget(split, 0, Qt.AlignmentFlag.AlignVCenter)
+            row.addWidget(button)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
 
 class BarGroup(QFrame):
     """A soft pill holding a few quiet buttons (icon and a word), like a segmented control."""
 
-    def __init__(self):
+    def __init__(self, track: bool = True):
+        """track=True: a pick-one switch in a dark rounded strip (Both | Horizontal | Vertical). False: separate
+        raised buttons side by side with nothing behind them (Clip, Screenshot, Virtual Cam), as the V1 mockup."""
         super().__init__()
         self.setObjectName("barGroup")
-        self.setStyleSheet(f"#barGroup {{ background: {theme.RAISED}; border-radius: 20px; }}")
+        self.track = track
+        self.setStyleSheet(f"#barGroup {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                           " border-radius: 16px; }" if track else "#barGroup { background: transparent; border: none; }")
         self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(4, 4, 4, 4)
-        self.row.setSpacing(2)
+        self.row.setContentsMargins(*((3, 3, 3, 3) if track else (0, 0, 0, 0)))
+        self.row.setSpacing(2 if track else 8)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.worded: list[tuple[QPushButton, str]] = []  # (button, its style) for each button with a word
         self.tight = False
@@ -173,19 +400,42 @@ class BarGroup(QFrame):
         for button, style in self.worded:
             button.setStyleSheet(style + (BAR_TIGHT if tight else ""))
 
-    def add(self, text: str, icon_name: str, tip: str, checkable: bool = False) -> QPushButton:
-        button = QPushButton(tr(text))
-        button.setIcon(icons.icon(icon_name, theme.MUTED, 16))
-        button.setIconSize(QSize(16, 16))
+    def set_bare(self, bare: bool) -> None:
+        """A half-screen window (Version 1): the buttons show their icons alone (their tooltips say what each does)."""
+        if bare == getattr(self, "bare", False):
+            return
+        self.bare = bare
+        for button, _style in self.worded:
+            button.setText("" if bare else button.property("word"))
+            shape = getattr(button, "_shape_icon", None)
+            if shape is not None:  # a view's shape icon stands in for its word; with the word it isn't drawn
+                button.setIcon(shape if bare else QIcon())
+
+    def add(self, text: str, icon_name: str, tip: str, checkable: bool = False, tile: str = "") -> QPushButton:
+        button = QPushButton(tt(text))
+        if tile:  # icon style B: a white icon on its own colored tile (Clip, Screenshot, Virtual Cam)
+            button.setIcon(icons.tile_icon(icon_name, tile, TILE_SIZE))
+            button.setIconSize(QSize(TILE_SIZE, TILE_SIZE))
+        elif checkable and text:  # Both | Horizontal | Vertical: words alone (mockup); the icon only when bare
+            shape = icons.icon(icon_name, theme.SEG_TEXT, 16)
+            shape.addPixmap(icons.icon(icon_name, theme.PICK_TEXT, 16).pixmap(16, 16), QIcon.Mode.Normal,
+                            QIcon.State.On)  # dark on the silver pick
+            button._shape_icon = shape
+            button.setIconSize(QSize(16, 16))
+        else:
+            button.setIcon(icons.icon(icon_name, theme.TEXT_BRIGHT, 18))
+            button.setIconSize(QSize(18, 18))
         style = BAR_BUTTON_STYLE if checkable else BAR_ACTION_STYLE
         button.setStyleSheet(style)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setFixedHeight(BAR_HEIGHT)
         if not text:
             button.setFixedWidth(BAR_HEIGHT)  # a round icon button at the end of the pill
-            button.setStyleSheet(style + "QPushButton { padding: 0; }")
+            button.setIcon(icons.icon(icon_name, theme.DISC_ICON, 18))
+            button.setStyleSheet(theme.disc_style(BAR_HEIGHT))
         else:
             self.worded.append((button, style))
+            button.setProperty("word", tt(text))
         button.setToolTip(tr(tip))
         button.setCheckable(True)  # the camera and clips show on/off; the view buttons pick one
         if not checkable:
@@ -268,53 +518,117 @@ class Elided(QLabel):
 
 
 class GardenCheck(QPushButton):
-    """The header's health pill: a leaf, "Garden check", the CPU, memory and dropped frames, and a few
-    small bars of recent CPU. Click it for every number and the last stream's health."""
+    """The header's status pill (Version 1): a dot, where things stand ("Ready to go live", "LIVE 1:24:07"), then
+    this PC's settings or the CPU, memory and dropped frames, a few small bars of recent CPU, and a ▾. Click it for
+    Garden check: every number and the last stream's health."""
 
     def __init__(self):
         super().__init__()
         self.setObjectName("gardenCheck")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(HEADER_PILL_HEIGHT)
-        self.setStyleSheet(f"#gardenCheck {{ background: {theme.BUTTON}; border: 1px solid {theme.BUTTON_EDGE};"
-                           f" border-top-color: {theme.BUTTON_TOP}; border-radius: 20px; }}"
-                           f"#gardenCheck:hover {{ background: {theme.BUTTON_HOVER}; border-color: {theme.BUTTON_EDGE_HOVER}; }}")
+        self.on_air = False
+        self._restyle()
         self.setToolTip(tr("Garden check: how SprigCast and your streams are doing. Click for everything."))
         row = QHBoxLayout(self)
-        row.setContentsMargins(16, 0, 16, 0)
-        row.setSpacing(8)
-        leaf = QLabel()
-        leaf.setPixmap(icons.pixmap("leaf", theme.ACCENT, 16))
-        self.title = QLabel(tr("Garden check"))
+        row.setContentsMargins(16, 0, 14, 0)
+        row.setSpacing(10)
+        self._row = row
+        self.dot = QLabel()
+        self.dot.setFixedSize(10, 10)
+        self.title = QLabel(tt("Garden check"))  # said by the state while there is one (set_state_label)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+        self.state: QLabel | None = None
+        self.sep = QFrame()
+        self.sep.setFixedSize(1, 18)
+        self.sep.setStyleSheet(f"background: {theme.EDGE_STRONG};")
+        self.detail = QLabel("")  # this PC's settings ("Light on this PC") while all is well and offline
+        self.detail.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.numbers = QLabel("")
         self.numbers.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.bars = _Bars()
-        for w in (leaf, self.title, self.numbers, self.bars):
+        self.chevron = QLabel()
+        self.chevron.setPixmap(icons.pixmap("chevron-down", theme.hue_ink(theme.JOB_HUES["info"]), 14))
+        for w in (self.dot, self.title, self.sep, self.detail, self.numbers, self.bars, self.chevron):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             row.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
         self.level = "good"
+        self._step = -1
+        self._paint_dot()
+        self._show_parts()
+
+    def set_state_label(self, label: QLabel) -> None:
+        """The header clock ("Ready to go live", "LIVE 1:24:07") sits in the pill, in Garden check's place."""
+        label.setParent(self)
+        label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._row.insertWidget(1, label, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.state = label
+        self.title.hide()
+        self._show_parts()
+
+    def _restyle(self) -> None:
+        # (colour sheet, user 2026-12-04) Information blue edge; the fill stays plain so the state's own colours
+        # (the dot, the bars, LIVE's pink) still read. Pink edge only while live.
+        info = theme.JOB_HUES["info"]
+        edge = theme.LIVE if self.on_air else (info if theme.mode_in_use == "light" else theme.mix(info, "#ffffff", 0.2))
+        fill = theme.PANEL
+        if theme.mode_in_use == "light":  # (Light: a shade darker, like the buttons beside it)
+            fill = theme.pearl_fill(theme.BUTTON_FILL)  # (user 2026-12-04) the pearl bubble, like Light's buttons
+        self.setStyleSheet(f"#gardenCheck {{ background: {fill}; border: 2px solid {edge}; border-radius: 20px; }}"
+                           f"#gardenCheck:hover {{ background: {theme.BUTTON_HOVER}; }}")
+
+    def set_on_air(self, on_air: bool) -> None:
+        if on_air != self.on_air:
+            self.on_air = on_air
+            self._restyle()
+            self._paint_dot()
+            self._show_parts()
+
+    def set_detail(self, text: str) -> None:
+        """This PC's settings, said while offline and all is well ("Light on this PC")."""
+        self.detail.setText(tr(text))
+        self._show_parts()
+
+    def _paint_dot(self) -> None:
+        colour = theme.LIVE if self.on_air else {"warning": theme.WARN, "bad": theme.BAD}.get(self.level, theme.ACCENT)
+        style = f"background: {colour}; border-radius: 5px;"
+        if self.dot.styleSheet() != style:  # set_numbers runs every 2 s: a restyle only when the colour changes
+            self.dot.setStyleSheet(style)
+
+    def _show_parts(self) -> None:
+        """Offline and well: this PC's settings. Live, or anything to watch: the numbers and the bars."""
+        calm = not self.on_air and self.level == "good" and bool(self.detail.text())
+        self.detail.setVisible(calm and self._step < 1)
+        self.numbers.setVisible(not calm and self._step < 1)
+        self.bars.setVisible(not calm and (self.state is None or self._step < 2))
+        self.sep.setVisible(self._step < 1 and (self.detail.isVisibleTo(self) or self.numbers.isVisibleTo(self)
+                                                or self.bars.isVisibleTo(self)))
+        if self.state is not None:  # the state always shows: on a narrow window the bars give way instead
+            self.state.setVisible(True)
+        else:
+            self.title.setVisible(self._step < 2)
+        want = self.layout().sizeHint().width()  # the header never squeezes the words
+        if self.minimumWidth() != want:  # every 2 s: a relayout only when the words' width really changed
+            self.setMinimumWidth(want)
+            self.updateGeometry()
 
     def set_numbers(self, text: str, level: str = "good", cpu: float | None = None) -> None:
-        """text: "CPU 4% · 209 MB · 0 dropped"; level: good, warning or bad (colours the bars)."""
+        """text: "CPU 4% · 209 MB · 0 dropped"; level: good, warning or bad (colours the bars and the dot)."""
         self.numbers.setText(tr(text))
         self.level = level
         if cpu is not None:
             self.bars.push(cpu)
         self.bars.colour = {"warning": theme.WARN, "bad": theme.BAD}.get(level, theme.ACCENT)
         self.bars.update()
-        self.setMinimumWidth(self.layout().sizeHint().width())  # the header never squeezes the numbers
-        self.updateGeometry()
+        self._paint_dot()
+        self._show_parts()
         tip = self.toolTip().split("\n")[0]
-        self.setToolTip((tr(tip) if self.numbers.isVisible() else f"{tip}\n{text}"))
+        self.setToolTip(f"{tr(tip)}\n{text}")  # the numbers are always a hover away
 
     def set_compact(self, step: int) -> None:
-        """-1 or 0: everything; 1: no numbers (they're in the tooltip); 2: just the leaf and the bars."""
-        self.numbers.setVisible(step < 1)
-        self.title.setVisible(step < 2)
-        self.setMinimumWidth(0)
-        self.setMinimumWidth(self.layout().sizeHint().width())
-        self.updateGeometry()
+        """-1 or 0: everything; 1: no settings or numbers (they're in the tooltip); 2: just the dot, the state and the ▾."""
+        self._step = step
+        self._show_parts()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.layout().sizeHint().width(), HEADER_PILL_HEIGHT)
@@ -350,37 +664,48 @@ class _Bars(QWidget):
         p.end()
 
 class ThinMeter(QWidget):
-    """A 6 px rounded level bar: green, yellow when loud, pink when it's about to clip."""
+    """A 10 px rounded level bar in a sunken track (V1 mockup): green, yellow when loud, pink when it's about to clip."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.level = 0.0  # 0..1 of -60..0 dBFS
         self.muted = False
         self.colour: str | None = None  # one calm colour (a sound group's) instead of green/yellow
-        self.setFixedHeight(6)
+        self.setFixedHeight(10)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def set_db(self, rms: float) -> None:
         target = (min(0.0, max(-60.0, rms)) + 60.0) / 60.0
         level = target if target > self.level else max(target, self.level - 0.02)  # falls back slowly
-        if abs(level - self.level) > 0.002:
-            self.level = level
+        if level == self.level:
+            return
+        before, self.level = self._px(self.level), level
+        if self._px(level) != before:  # (Maple, Mac idle 2026-12-06) a repaint only when the bar moves a pixel
             self.update()
+
+    def _px(self, level: float) -> int:
+        """The bar's drawn width in pixels for a level (0 when nothing shows)."""
+        if level <= 0 or self.muted:
+            return 0
+        return int(max(7.0, (self.width() - 3) * level))
 
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        light = theme.mode_in_use == "light"  # (Light: a deeper track, or an idle bar can't be seen on the white card)
+        p.setPen(QPen(QColor(theme.EDGE_STRONG if light else theme.EDGE), 1))
+        p.setBrush(QColor(theme.EDGE if light else theme.CHROME))
+        p.drawRoundedRect(r, 4.5, 4.5)
         p.setPen(Qt.PenStyle.NoPen)
-        r = QRectF(self.rect())
-        p.setBrush(QColor(theme.TRACK))
-        p.drawRoundedRect(r, 3, 3)
+        r = r.adjusted(1, 1, -1, -1)
         if self.level > 0 and not self.muted:
             if self.colour:
                 colour = self.colour if self.level < theme.CLIP_LEVEL else theme.LIVE  # pink only near clipping
             else:
                 colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
             p.setBrush(QColor(colour))
-            p.drawRoundedRect(QRectF(0, 0, max(6.0, r.width() * self.level), r.height()), 3, 3)
+            p.drawRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), 3.5, 3.5)
         p.end()
 
 
@@ -393,6 +718,7 @@ class Destination:
     canvas: str = "horizontal"
     test: bool | None = None  # Twitch bandwidth test on/off; None where the service has none
     service: str = ""  # a key of output/stream.py SERVICES: picks the little tile
+    detail: str = ""  # more on the note, for its hover (why it won't connect)
 
 
 PLACE_MIME = "application/x-sprigcast-place"  # a destination being dragged to a new spot in the list
@@ -408,17 +734,15 @@ SWITCH_TIP_LIVE = "Off: end the stream to this place only. On: start it again."
 # + Add: the five everyday places and Custom RTMP; every other place is behind "Show all…" (app/place_picker.py).
 SERVICE_CHOICES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"), ("tiktok", "TikTok"),
                    ("facebook", "Facebook"), ("custom", "Custom RTMP"))
-# Edit mode's tools: every one the same 30 x 28 rounded button with one icon, evenly spaced.
-TOOL_STYLE = theme.button_style(9, "0px", extra="min-width: 30px; max-width: 30px; min-height: 26px; max-height: 26px;")
+# V1 Edit: tools sit bare inside a dark rounded group; the picked shape is the selected colour.
+SEG_TOOL_STYLE = (
+    "QPushButton { background: transparent; border: none; border-radius: 9px; padding: 0;"
+    " min-width: 30px; max-width: 30px; min-height: 26px; max-height: 26px; }"
+    f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; }}"
+    f"QPushButton:checked {{ background: {theme.SELECT_BG}; }}"
+    f"QPushButton:focus {{ border: 1px solid {theme.ACCENT}; }}")
 SURE_STYLE = theme.button_style(9, "0px 10px", extra="min-height: 26px; max-height: 26px; font-size: 11px;") + (
     f"QPushButton {{ background: {theme.BAD}; color: #ffffff; border-color: {theme.BAD}; }}")
-
-
-def tool_icon(name: str) -> QIcon:
-    """An Edit tool's icon, faint when the tool can't be used (Move up on the first place)."""
-    made = QIcon(icons.icon(name, theme.TEXT, 16))
-    made.addPixmap(icons.pixmap(name, theme.EDGE_STRONG, 16), QIcon.Mode.Disabled)
-    return made
 
 
 def side_card() -> QFrame:
@@ -464,7 +788,7 @@ class FitScroll(QScrollArea):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        self.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.setStyleSheet(theme.CLEAR_SCROLL)
         # Told when the rows change by a layout around them (its invalidate), not an event filter: a filter on
         # the scroll area heard every event of its rows through Python (Qt's own scroll area filter too, once
         # overridden), 63 ms of a Garden check's open on the PC while live (2026-11-18).
@@ -552,6 +876,193 @@ class FitScroll(QScrollArea):
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         shortest = self.SHORTEST if self.cap is None else 40  # a capped list may shrink and scroll
         return QSize(0, min(shortest, self._content.sizeHint().height()))
+
+
+def short_note(note: str) -> str:
+    """A place's problem in a word or two for its row; the whole of it goes in the hover (user 2026-12-02: "make the
+    warnings one or two words and if they hover over it share a more in depth detail")."""
+    words = {"Needs a server URL": "No server", "Needs a stream key": "No key", "Won't connect": "Can't connect"}
+    if note in words:
+        return words[note]
+    if note.startswith("The ") and note.endswith(" canvas is off"):
+        return "Canvas off"
+    if "kbps" in note:  # live: just the bitrate
+        return note.split(" · ")[0]
+    parts = note.split()
+    return note if len(parts) <= 2 else " ".join(parts[:2])
+
+
+class _Bubble(QWidget):
+    """A small rounded speech bubble above what the pointer rests on and off to its right, its tail down to it: why
+    a place's ⚠ or ❗ is there (user 2026-12-02: "a small cloud popup ... states why"; then "pops above and not
+    below and to the right away from it", so it never covers the rows or the switch)."""
+
+    PAD, TAIL, WIDTH = 12, 7, 260
+    _one: _Bubble | None = None
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.label = QLabel(self)
+        self.label.setWordWrap(True)
+        self.label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-size: 12px;"
+                                 " font-weight: 600;")
+        self._tail_x = 20
+
+    @classmethod
+    def show_for(cls, anchor: QWidget, text: str) -> None:
+        if cls._one is None:
+            cls._one = _Bubble()
+        bubble = cls._one
+        bubble.label.setText(text)
+        width = min(cls.WIDTH, bubble.label.fontMetrics().horizontalAdvance(text) + 4)
+        bubble.label.setFixedWidth(max(80, width))
+        bubble.label.adjustSize()
+        inner = bubble.label.size()
+        bubble.resize(inner.width() + 2 * cls.PAD, inner.height() + 2 * cls.PAD - 4 + cls.TAIL)
+        bubble.label.move(cls.PAD, cls.PAD - 2)
+        point = anchor.mapToGlobal(QPoint(anchor.width() // 2, -2))
+        x = point.x() - 20  # its tail near its left end, over the icon; the bubble runs off to the right
+        y = point.y() - bubble.height()
+        screen = anchor.screen().availableGeometry() if anchor.screen() else None
+        if screen is not None:
+            x = max(screen.left() + 4, min(x, screen.right() - bubble.width() - 4))
+            y = max(screen.top() + 4, y)
+        bubble._tail_x = max(14, min(bubble.width() - 14, point.x() - x))
+        bubble.move(x, y)
+        bubble.show()
+        bubble.raise_()
+        bubble.update()
+
+    @classmethod
+    def hide_now(cls) -> None:
+        if cls._one is not None:
+            cls._one.hide()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        body = QRectF(0.5, 0.5, self.width() - 1, self.height() - self.TAIL - 1)
+        path = QPainterPath()
+        path.addRoundedRect(body, 12, 12)
+        tail = QPainterPath()  # pointing down at the icon
+        bottom = self.height() - 0.5
+        tail.moveTo(self._tail_x - self.TAIL, body.bottom() - 1)
+        tail.lineTo(self._tail_x, bottom)
+        tail.lineTo(self._tail_x + self.TAIL, body.bottom() - 1)
+        tail.closeSubpath()
+        path = path.united(tail)
+        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        p.setBrush(QColor(theme.RAISED if theme.mode_in_use == "light" else theme.PANEL))
+        p.drawPath(path)
+
+
+class _ProblemIcon(QWidget):
+    """A crisp ⚠ (warning, amber) or ⛔ (error, red) drawn as shapes at the screen's own sharpness, never a scaled
+    picture (user 2026-12-02: "make the warning and error icons more crisp at that shrunken size"). Hover: _Bubble."""
+
+    SIZE = 18
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(self.SIZE + 4, self.SIZE + 4)
+        self.kind, self.why = "", ""
+        self.hide()
+
+    def set_problem(self, kind: str, why: str) -> None:
+        """kind: "warning", "error" or "" (none)."""
+        if (kind, why) == (self.kind, self.why):
+            return
+        self.kind, self.why = kind, why
+        self.setVisible(bool(kind))
+        self.setAccessibleName(tr("Warning") if kind == "warning" else tr("Error") if kind else "")
+        self.setAccessibleDescription(why)
+        self.update()
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        if self.why:
+            _Bubble.show_for(self, self.why)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        _Bubble.hide_now()
+        super().leaveEvent(event)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        _Bubble.hide_now()
+        super().hideEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if not self.kind:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        s = float(self.SIZE)
+        ox = oy = 2.0
+        if self.kind == "error":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.CLOSE_RED))
+            p.drawEllipse(QRectF(ox, oy, s, s))
+            ink = QColor("#ffffff")
+        else:
+            tri = QPainterPath()
+            r = 2.2  # soft corners
+            top, left, right, bottom = QPointF(ox + s / 2, oy + 0.8), ox + 0.6, ox + s - 0.6, oy + s - 1.2
+            tri.moveTo(top.x() - r * 0.6, top.y() + r)
+            tri.quadTo(top.x(), top.y() - 0.4, top.x() + r * 0.6, top.y() + r)
+            tri.lineTo(right - r * 0.3, bottom - r)
+            tri.quadTo(right + 0.3, bottom, right - r, bottom)
+            tri.lineTo(left + r, bottom)
+            tri.quadTo(left - 0.3, bottom, left + r * 0.3, bottom - r)
+            tri.closeSubpath()
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#f5b82e"))  # amber in both modes, dark mark: reads on cream and on deep green
+            p.drawPath(tri)
+            ink = QColor("#2a1e00")
+        pen = QPen(ink, 2.0)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        cx = ox + s / 2
+        if self.kind == "error":
+            p.drawLine(QPointF(cx, oy + s * 0.27), QPointF(cx, oy + s * 0.58))
+            p.drawPoint(QPointF(cx, oy + s * 0.75))
+        else:
+            p.drawLine(QPointF(cx, oy + s * 0.36), QPointF(cx, oy + s * 0.62))
+            p.drawPoint(QPointF(cx, oy + s * 0.80))
+
+
+class _PlaceNote(QWidget):
+    """A place's second line, only while live: its bitrate in its health colour. Problems are a _ProblemIcon by the
+    switch, and its shape and on/off show in the switch and shape buttons (user 2026-12-02)."""
+
+    def __init__(self):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.words = QLabel()
+        self.words.setTextFormat(Qt.TextFormat.RichText)  # its colour inline: a new state re-polishes nothing
+        self.words.setStyleSheet("background: transparent; font-size: 12px; font-weight: 700;")
+        self.words.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        row.addWidget(self.words, 1)
+        self._parts = ("", "", "")
+        self.hide()
+
+    def full_text(self) -> str:
+        """The whole note, however little of it shows."""
+        return self._parts[1]
+
+    def text(self) -> str:
+        """What the row shows."""
+        return self._parts[0]
+
+    def set_parts(self, short: str, full: str, colour: str) -> None:
+        if self._parts == (short, full, colour):
+            return
+        self._parts = (short, full, colour)
+        self.setVisible(bool(short))
+        self.words.setText(f'<span style="color:{colour}">{html.escape(short)}</span>')
+        self.setToolTip(full if full != short else "")
 
 
 class _PlaceDrag:
@@ -654,19 +1165,23 @@ class LiveSide(QWidget):
         head = QHBoxLayout(self.header_box)
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(12)
-        self.garden = GardenCheck()
-        head.addWidget(self.garden)
-        self.record = pill("Record", HEADER_RECORD_STYLE)
-        self.record.setIcon(_dot_icon(theme.MUTED))
+        self.garden = GardenCheck()  # the status pill: the window places it in the middle of the top bar
+        self.record = pill("", HEADER_RECORD_STYLE)
+        self.record.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
+        self.record.setAccessibleName(tr("Record"))
+        self._record_icon(on=False, lit=False)
         self.record.setToolTip(tr("Record the canvases ticked in Controls, to your recordings folder"))
         self.record.clicked.connect(on_record)
         head.addWidget(self.record)
         # Shown only while recording: pause and carry on in the same file.
         self.on_pause: Callable[[], None] = lambda: None
-        self.pause = pill("Pause", HEADER_RECORD_STYLE)
+        self.pause = pill("", HEADER_PAUSE_STYLE)
+        self.pause.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
+        self.pause.setIcon(icons.icon("pack:pause", theme.PEARL_INK, 18))
+        self.pause.setIconSize(QSize(18, 18))
+        self.pause.setAccessibleName(tr("Pause"))
         self.pause.setToolTip(tr("Pause the recording. Resume carries on in the same file."))
         self.pause.clicked.connect(lambda: self.on_pause())
-        self.pause.setFixedHeight(HEADER_PILL_HEIGHT)
         self.pause.hide()
         head.addWidget(self.pause)
         self.on_unreachable: Callable[[], None] = lambda: None  # opens the Stream doctor
@@ -677,8 +1192,12 @@ class LiveSide(QWidget):
         self.unreachable.hide()
         head.addWidget(self.unreachable)
         self._unreachable_names: list[str] = []
-        self.live = pill("Go live", HEADER_GO_STYLE)
-        self.live.setMinimumWidth(150)  # "End stream" fits, and Go live doesn't jump when it changes
+        self.live = pill("", HEADER_GO_STYLE)
+        self.live.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
+        self.live.setAccessibleName(tt("Go live"))
+        self.live.setToolTip(tr("Go live on every place that's switched on"))
+        self.live.setIcon(icons.icon("broadcast", theme.PEARL_INK, 22))  # Version 1: the on-air waves
+        self.live.setIconSize(QSize(22, 22))
         self.live.clicked.connect(on_live)
         head.addWidget(self.live)
         for w in (self.record, self.live):
@@ -700,22 +1219,37 @@ class LiveSide(QWidget):
             button.clicked.connect(lambda _=False, k=key: self._view_clicked(k))
             self.view_buttons[key] = button
         bar.addWidget(self.view_group)
-        self.tools_group = BarGroup()
-        self.clip = self.tools_group.add("Clip", "clip", "")
+        self.tools_group = BarGroup(track=False)
+        self.clip = tool_disc("clip", CLIP_HUE, "", "Clip", checkable=True)
         self.clip.clicked.connect(on_clip)
         self._clip_on, self._clip_seconds = False, 30
         self.on_screenshot: Callable[[], None] = lambda: None
-        self.screenshot = self.tools_group.add("Screenshot", "shutter", "Screenshot every canvas, to your Screenshots folder")
+        self.screenshot = tool_disc("shutter", SHOT_HUE, "Screenshot every canvas, to your Screenshots folder",
+                                    "Screenshot")
         self.screenshot.clicked.connect(lambda: self.on_screenshot())
-        self.camera = self.tools_group.add("Virtual Cam", "camera", "")
+        self.camera = tool_disc("camera", CAPTURE_HUE, "", "Virtual Cam", checkable=True)
         if on_camera is not None:
             self.camera.clicked.connect(on_camera)
-        self.camera_settings = self.tools_group.add("", "gear", "Virtual camera settings: what it shows")
+        self.camera_settings = tool_disc("gear", theme.HEADER_HUES["settings"], "Virtual camera settings: what it shows",
+                                         "Virtual Cam Settings")
         if on_camera_settings is not None:
             self.camera_settings.clicked.connect(on_camera_settings)
-        for w in (self.camera, self.camera_settings):
+        self.camera_box = ToolBox(self.camera, self.camera_settings)
+        for w in (self.clip, self.screenshot, self.camera_box):
+            self.tools_group.row.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
+        for w in (self.camera, self.camera_settings, self.camera_box):
             w.setVisible(on_camera is not None)
         bar.addWidget(self.tools_group)
+        # (user 2026-12-04 "add an option somewhere that if the chat is not there it can be added back") Chat, a
+        # round lime disc like Clip's (user 2026-12-04 "do the same for the chat as well"), only while Chat isn't on
+        # the Live screen: one press puts it back beside the canvas
+        self.on_show_chat: Callable[[], None] = lambda: None
+        self.chat_group = BarGroup(track=False)
+        self.show_chat = tool_disc("chat", CHAT_HUE, "Show Chat beside the canvas", "Show Chat")
+        self.chat_group.row.addWidget(self.show_chat, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.show_chat.clicked.connect(lambda: self.on_show_chat())
+        self.chat_group.hide()
+        bar.addWidget(self.chat_group)
         self.camera_note = QLabel("")
         self.camera_note.setWordWrap(True)
         self.camera_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -726,16 +1260,32 @@ class LiveSide(QWidget):
         self.set_camera(False)
         self.set_clip(False, 30)
         top = self.where_top = QHBoxLayout()
-        top.addWidget(heading(tr("Destinations")), 1)
-        self.add_place = QPushButton(tr("+ Add"))
-        self.add_place.setStyleSheet(theme.LINK_STYLE)
+        top.setSpacing(4)  # snug: title, Details, Edit and + share a narrow card
+        title = heading(tr("Destinations"))  # never cut: Details gives way (an icon) when the card is narrow
+        top.addWidget(title, 1)
+        # Version 1: an icon-only Add, last in the row (Details, Edit, +), its plus on a green tile.
+        self.add_place = QPushButton()
+        # The green tile alone, no button behind it (user 2026-12-02).
+        self.add_place.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
+        self.add_place.setIconSize(QSize(ADD_TILE, ADD_TILE))
+        self.add_place.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
+        self.add_place.setStyleSheet(theme.bare_icon_style(ADD_TILE))
+        self.add_place.setAccessibleName(tr("Add"))
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
-        self.add_menu = QMenu(self)
+        self.add_menu = V1Menu("", self)
+        # (V1 mockup 03, "+ Add": the logos as 24 px tiles, roomy rows, the names heavier)
+        from sprigcast.app.menu_look import _BigIcons
+
+        big = _BigIcons(24)
+        big.setParent(self.add_menu)
+        self.add_menu.setStyle(big)
+        self.add_menu.setStyleSheet("QMenu::item { padding: 8px 40px 8px 8px; font-weight: 600; }"
+                                    " QMenu::icon { padding-left: 8px; }")
         for key, label in SERVICE_CHOICES:
             # A turn later, once the menu has closed: Settings opened from inside the menu's click came up with
             # nothing for screen readers to read (no controls listed at all; PC, 2026-11-20). Sound's menus: #784.
-            self.add_menu.addAction(platform_logos.icon(key, 20, "RT" if key == "custom" else label[:2]),
+            self.add_menu.addAction(platform_logos.icon(key, 24, "RT" if key == "custom" else label[:2]),
                                     tr(label)).triggered.connect(
                 lambda _=False, k=key: QTimer.singleShot(0, self, lambda: on_destination(f"new:{k}")))
         self.add_menu.addSeparator()
@@ -751,23 +1301,30 @@ class LiveSide(QWidget):
 
         from sprigcast.output.stream import SHOW_ALL
 
-        self.show_all_places = self.add_menu.addAction(tr(SHOW_ALL))
+        self.show_all_places = self.add_menu.addAction(tt(SHOW_ALL))
         self.show_all_places.triggered.connect(lambda _=False: show_all())
         self.add_place.clicked.connect(self._show_add_menu)
         QTimer.singleShot(ADD_MENU_READY_MS, self, self._ready_add_menu)  # (once the window has settled)
-        top.addWidget(self.add_place)
-        self.details = QPushButton(tr("Details"))
-        self.details.setStyleSheet(theme.LINK_STYLE)
+        # (user 2026-12-04: "a proper icon for details") its own tile beside Edit and +, as they are: an info mark
+        # on blue; the word is its tooltip and its name for screen readers.
+        self.details = QPushButton()
+        self.details.setIcon(icons.tile_icon("info", theme.TOOL_TILES["details"], theme.EDIT_TILE))
+        self.details.setIconSize(QSize(theme.EDIT_TILE, theme.EDIT_TILE))
+        self.details.setFixedSize(theme.EDIT_TILE + 4, theme.EDIT_TILE + 4)
+        self.details.setStyleSheet(theme.bare_icon_style(theme.EDIT_TILE))
+        self.details.setAccessibleName(tt("Details"))
         self.details.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.details.setToolTip(tr("Title, category and tags on Twitch, YouTube and Kick"))
+        self.details.setToolTip(tr("Details: title, category and tags on Twitch, YouTube and Kick"))
         self.details.clicked.connect(lambda: on_destination("details"))
         top.addWidget(self.details)
-        self.manage = QPushButton(tr("Edit"))
+        self.manage = QPushButton(tt("Edit"))
         self.manage.setStyleSheet(theme.LINK_STYLE)
         self.manage.setCursor(Qt.CursorShape.PointingHandCursor)
         self.manage.setToolTip(tr("Switch places on or off, remove them, or change their shape, right here"))
         self.manage.clicked.connect(lambda: self.set_editing(not self.editing))
+        theme.edit_icon(self.manage)
         top.addWidget(self.manage)
+        top.addWidget(self.add_place)
         where.addLayout(top)
         places_box = _PlacesBox()
         # Drag a place up or down the list to set its order (Edit mode has Move up and Move down too).
@@ -784,12 +1341,7 @@ class LiveSide(QWidget):
         self.places.setSpacing(8)
         self.places_scroll = FitScroll(places_box, cap=PLACES_HEIGHT)
         where.addWidget(self.places_scroll)
-        self.all_settings = QPushButton(tr("All stream settings…"))
-        self.all_settings.setStyleSheet(theme.LINK_STYLE)
-        self.all_settings.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.all_settings.clicked.connect(lambda: on_destination(None))
-        self.all_settings.setVisible(False)
-        where.addWidget(self.all_settings, 0, Qt.AlignmentFlag.AlignLeft)
+        # (V1: no "All stream settings…" link in Edit: each place's gear and Settings → Stream reach everything)
         self.on_health: Callable[[], None] = lambda: None  # the Garden check opens the last stream's health
         where.addStretch(1)
         # How the last stream went, under the places: a click opens Stream health.
@@ -805,6 +1357,7 @@ class LiveSide(QWidget):
         self.where_card = where_card  # LiveStage puts it at the end of the row under the canvas
         self.place_rows: dict[str, tuple[QLabel, QLabel, QLabel, QCheckBox]] = {}
         self.place_tools: dict[str, dict[str, QPushButton]] = {}
+        self.place_problems: dict[str, _ProblemIcon] = {}
         self._shape_key: tuple | None = None
 
         from sprigcast.app.sound_card import SoundCard
@@ -854,9 +1407,27 @@ class LiveSide(QWidget):
         self.manage.setEnabled(not live)
         for *_, switch in self.place_rows.values():
             switch.setToolTip((tr(SWITCH_TIP_LIVE) if live else tr(SWITCH_TIP)))  # live: ends or starts just this place
-        self.live.setText((tr("End stream") if live else tr("Go live")))
+        self.live.setAccessibleName(tt("End stream") if live else tt("Go live"))
+        self.live.setToolTip(tr("Live. Click to end the stream.") if live else tr("Go live on every place that's switched on"))
         self.live.setStyleSheet(HEADER_END_STYLE if live else HEADER_GO_STYLE)
+        self.live.setIcon(icons.icon("broadcast", LIVE_BLINK if live else theme.PEARL_INK, 22))
+        # while live the waves blink, the same cheap swap as Record's dot (two cached icons, one small repaint)
+        blink = getattr(self, "_live_blink", None)
+        if live:
+            if blink is None:
+                blink = QTimer(self.live)
+                blink.setInterval(500)
+                blink.timeout.connect(self._live_blink_step)
+                self._live_blink = blink
+            self._live_dim = False  # starts pink
+            blink.start()
+        elif blink is not None:
+            blink.stop()
         self.unreachable.setVisible(bool(self._unreachable_names) and not live)
+
+    def _live_blink_step(self) -> None:
+        self._live_dim = not getattr(self, "_live_dim", False)
+        self.live.setIcon(icons.icon("broadcast", theme.PEARL_INK if self._live_dim else LIVE_BLINK, 22))
 
     def set_unreachable(self, names: list[str], why: str = "", text: str | None = None) -> None:
         """The places whose server wouldn't connect when last tried, named beside Go live (hidden while live:
@@ -891,15 +1462,51 @@ class LiveSide(QWidget):
         self.camera_note.setText(error)
         self.camera_note.setVisible(bool(error) and not on)
 
+    def set_header_bare(self, bare: bool) -> None:
+        """The header's last saving in a half-screen window (Version 1): Record shows its dot alone (its tooltip
+        says what it does) and Go live gives up a little of its width."""
+        if bare == getattr(self, "_header_bare", False):
+            return
+        self._header_bare = bare
+
+    def _record_icon(self, on: bool, lit: bool) -> None:
+        """The icon pack's Record (Version 1): white on pink while recording, pink while paused."""
+        # Petal's final record-icon mockups: the pack's plain Record icon, white on the pink button while recording.
+        # Waiting: plain ink (a red dot "look like its actively recording": user 2026-12-04)
+        colour = RECORD_BLINK if lit else theme.PEARL_INK  # dark while waiting; red when recording
+        self.record.setIcon(icons.icon("record", colour, 20))
+        self.record.setIconSize(QSize(20, 20))
+        # (user 2026-12-04) while recording the dot blinks red / the button's plain ink once a second: two cached icons
+        # swapped on a 500 ms timer, one small button repainted, nothing else (no fade, no per-frame drawing)
+        blink = getattr(self, "_record_blink", None)
+        if lit:
+            if blink is None:
+                blink = QTimer(self.record)
+                blink.setInterval(500)
+                blink.timeout.connect(self._record_blink_step)
+                self._record_blink = blink
+            self._blink_red = True
+            blink.start()
+        elif blink is not None:
+            blink.stop()
+
+    def _record_blink_step(self) -> None:
+        self._blink_red = not getattr(self, "_blink_red", False)
+        self.record.setIcon(icons.icon("record", RECORD_BLINK if self._blink_red else theme.PEARL_INK, 20))
+
     def set_recording(self, on: bool, paused: bool = False) -> None:
         """The button always says Record: pink means on (and plain again while paused). Pause shows beside it
         while recording."""
         lit = on and not paused
         self.record.setStyleSheet(HEADER_RECORDING_STYLE if lit else HEADER_RECORD_STYLE)
-        self.record.setIcon(_dot_icon("#ffffff" if lit else theme.LIVE if on else theme.MUTED))
+        self._record_icon(on, lit)
         self.record.setToolTip((tr("Paused. Click to stop and save.") if paused else (tr("Recording. Click to stop.") if on else tr("Record the canvases ticked in Controls, to your recordings folder"))))
         self.pause.setVisible(on)
-        self.pause.setText((tr("Resume") if paused else tr("Pause")))
+        self.pause.setIcon(icons.icon("pack:pause", PAUSED_INK if paused else theme.PEARL_INK, 18))
+        self.pause.setAccessibleName(tr("Resume") if paused else tr("Pause"))
+        self.pause.setToolTip(tr("Resume: carry on in the same file") if paused
+                              else tr("Pause the recording. Resume carries on in the same file."))
+        self.pause.setStyleSheet(HEADER_RESUME_STYLE if paused else HEADER_PAUSE_STYLE)
 
     def set_clip(self, on: bool, seconds: int) -> None:
         """The button always says Clip: highlighted when ready (a click saves the last `seconds`)."""
@@ -921,7 +1528,9 @@ class LiveSide(QWidget):
         # popup, not exec: no second event loop inside the click. Made ready ahead (_ready_add_menu) too: its first
         # open made, styled and measured it then and there, 67 ms on the PC while live (2026-11-18).
         self._ready_add_menu()
-        self.add_menu.popup(self.add_place.mapToGlobal(self.add_place.rect().bottomLeft()))
+        # Its right edge under the button's (the + is last in the row, at the card's right edge).
+        corner = self.add_place.mapToGlobal(self.add_place.rect().bottomRight())
+        self.add_menu.popup(corner - QPoint(self.add_menu.sizeHint().width() - 1, 0))
 
     def _ready_add_menu(self) -> None:
         """The + Add menu styled, measured and given its window, once, before it's first wanted."""
@@ -937,10 +1546,10 @@ class LiveSide(QWidget):
         self.add_menu.create()
 
     def set_editing(self, on: bool) -> None:
-        """Edit mode: each place gets Remove, its shape and (Twitch) test mode, without leaving Live."""
+        """Edit mode (V1): each place on its own raised card with a drag handle, its shape (Horizontal | Vertical),
+        its gear and Remove, without leaving Live. Order by dragging; Twitch's test mode is in its gear."""
         self.editing = on and not self.is_live
-        self.manage.setText((tr("Done") if self.editing else tr("Edit")))
-        self.all_settings.setVisible(self.editing)
+        theme.edit_icon(self.manage, self.editing)
         self.show_destinations(self._places, self._levels)
 
     def show_destinations(self, places: list[Destination], levels: dict[str, str]) -> None:
@@ -953,12 +1562,14 @@ class LiveSide(QWidget):
                 item = self.places.takeAt(0)
                 widget = item.widget()
                 if widget is not None:
-                    widget.setParent(None)
+                    # (into a hidden holder, never no parent: see live_panel._rebuild, Dew V1 row 15)
+                    widget.hide()
+                    widget.setParent(theme.spare_holder())
                     widget.deleteLater()
-            self.place_rows, self.place_tools = {}, {}
+            self.place_rows, self.place_tools, self.place_problems = {}, {}, {}
             self._row_shown: dict[str, tuple] = {}
             if not places:
-                empty = QPushButton(tr("+ Add a place to stream"))
+                empty = QPushButton(tt("+ Add a place to stream"))
                 empty.setStyleSheet(theme.LINK_STYLE)
                 empty.clicked.connect(self._show_add_menu)
                 self.places.addWidget(empty)
@@ -978,9 +1589,16 @@ class LiveSide(QWidget):
             tile, name, note, switch = self.place_rows[place.id]
             level = levels.get(place.id, "idle" if place.on else "off")
             colour = HEALTH_COLORS.get(level, HEALTH_COLORS['idle'])
-            # The second line: the shape, then how it's doing (the live bitrate in its health colour).
-            state = colour if place.on and level != "idle" else theme.MUTED
-            text = f'{tr(place.canvas.capitalize())}  ·  <span style="color:{state}">{tr(_sentence(place.note))}</span>'
+            # No words for Ready, Off or the shape (the switch and shape buttons say them); a problem is an icon by
+            # the switch with the why on hover; live, the second line is the bitrate in its health colour.
+            blocked = place.note.startswith(("Needs", "The "))  # can't go live at all: an error
+            problem = ("error" if blocked or level == "bad" else
+                       "warning" if place.note == "Won't connect" or level == "warning" else "")
+            why = tr(_sentence(place.note))
+            if place.detail:
+                why += f"\n{tr(place.detail)}"
+            live_words = tr(short_note(place.note)) if "kbps" in place.note else ""
+            text = (live_words, why, colour, problem)
             key = (place.on, self.is_live, place.name, text, place.canvas, place.test)
             if switch.isChecked() != place.on:  # (also a switch flipped by hand that didn't take: it goes back)
                 switch.blockSignals(True)
@@ -996,18 +1614,12 @@ class LiveSide(QWidget):
             if before is None or before[0] != place.on:
                 name.setStyleSheet(f"color: {theme.TEXT_BRIGHT if place.on else theme.TEXT}; font-weight: 600;"
                                    " background: transparent;")
-            if note.text() != text:
-                note.setText(text)
+            note.set_parts(text[0], text[1], text[2])
+            self.place_problems[place.id].set_problem(text[3], text[1] if text[3] else "")
             tools = self.place_tools.get(place.id)
             if tools:
-                tall = place.canvas == "vertical"
-                tools["shape"].setIcon(tool_icon("portrait" if tall else "landscape"))
-                tools["shape"].setToolTip(("Vertical" if tall else "Horizontal") + " canvas: click to swap")
-                tools["shape"].setProperty("shape", "vertical" if tall else "horizontal")
-                if "test" in tools:
-                    tools["test"].blockSignals(True)
-                    tools["test"].setChecked(bool(place.test))
-                    tools["test"].blockSignals(False)
+                for shape in ("horizontal", "vertical"):
+                    tools[shape].setChecked(place.canvas == shape)
 
     def _place_row(self, place: Destination) -> QWidget:
         if not self.editing:
@@ -1020,25 +1632,36 @@ class LiveSide(QWidget):
             box.clicked.connect(lambda _=False, pid=place.id: self.on_destination(pid))
         else:
             box = _PlaceBox()
+            box.setObjectName("placeEdit")  # Edit: each place on its own raised card
+            box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            box.setStyleSheet(f"#placeEdit {{ background: {theme.RAISED}; border: 1px solid {theme.CARD_EDGE};"
+                              " border-radius: 14px; }")
+            box.setCursor(Qt.CursorShape.OpenHandCursor)
+            box.setToolTip(tr("Drag to reorder"))
         box.owner = self  # a press and a pull starts dragging it (_PlaceDrag)
         outer = QVBoxLayout(box)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(6)
+        outer.setContentsMargins(*((10, 10, 12, 10) if self.editing else (0, 0, 0, 0)))
+        outer.setSpacing(10 if self.editing else 6)
         line = QHBoxLayout()
-        line.setSpacing(12)
+        line.setSpacing(10 if self.editing else 12)
+        if self.editing:
+            grip = QLabel()
+            grip.setPixmap(icons.pixmap("grip", theme.MUTED, 16, max(2.0, self.devicePixelRatioF())))
+            grip.setStyleSheet("background: transparent;")
+            grip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            line.addWidget(grip)
         tile = QLabel()
         tile.setFixedSize(32, 32)
         tile.setPixmap(platform_logos.tile(place.service, 32, place.name[:2], theme.RAISED_HOVER, theme.TEXT,
                                            ratio=max(2.0, self.devicePixelRatioF())))
         tile.setAccessibleName(place.name)
         tile.setStyleSheet("background: transparent;")
-        name, note = Elided(), QLabel()
+        name, note = Elided(), _PlaceNote()
         for label in (name, note):  # a long name or note is cut at the card's edge, never the switch
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             label.setMinimumWidth(40)
-        note.setTextFormat(Qt.TextFormat.RichText)
-        note.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 12px;")
-        for label in (tile, name, note):
+        name.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")  # (mockup: heavy)
+        for label in (tile, name):  # (not the note: its hover tells the whole problem)
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         words = QVBoxLayout()
         words.setSpacing(1)
@@ -1048,8 +1671,11 @@ class LiveSide(QWidget):
         switch.setCursor(Qt.CursorShape.PointingHandCursor)
         switch.setToolTip((tr(SWITCH_TIP_LIVE) if self.is_live else tr(SWITCH_TIP)))
         switch.toggled.connect(lambda on, pid=place.id: self.on_toggle(pid, on))
+        problem = _ProblemIcon()
+        self.place_problems[place.id] = problem
         line.addWidget(tile)
         line.addLayout(words, 1)
+        line.addWidget(problem)
         line.addWidget(switch)
         outer.addLayout(line)
         if not self.editing:
@@ -1058,36 +1684,44 @@ class LiveSide(QWidget):
         box.setProperty("place_id", place.id)
         if self.editing:
             tools_row = QHBoxLayout()
-            tools_row.setContentsMargins(44, 0, 0, 2)  # under the name, so the tools read as this place's
+            tools_row.setContentsMargins(26, 0, 0, 0)  # under the logo, so the tools read as this place's
             tools_row.setSpacing(6)
             tools: dict[str, QPushButton] = {}
 
-            def tool(key: str, icon_name: str, tip: str) -> QPushButton:
+            def group() -> QHBoxLayout:
+                frame = QFrame()
+                frame.setObjectName("placeTools")
+                frame.setStyleSheet(f"#placeTools {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
+                                    " border-radius: 11px; }")
+                row = QHBoxLayout(frame)
+                row.setContentsMargins(2, 2, 2, 2)
+                row.setSpacing(2)
+                tools_row.addWidget(frame)
+                return row
+
+            def tool(row: QHBoxLayout, key: str, icon_name: str, tip: str, colour: str = theme.TEXT) -> QPushButton:
                 b = QPushButton()
-                b.setStyleSheet(TOOL_STYLE)
+                b.setStyleSheet(SEG_TOOL_STYLE)
                 b.setCursor(Qt.CursorShape.PointingHandCursor)
                 b.setToolTip(tr(tip))
-                b.setIcon(tool_icon(icon_name))
+                b.setAccessibleName(tr(tip))
+                b.setIcon(icons.icon(icon_name, colour, 16))
                 b.setIconSize(QSize(16, 16))
                 tools[key] = b
-                tools_row.addWidget(b)
+                row.addWidget(b)
                 return b
 
-            tool("shape", "landscape", "").clicked.connect(lambda _=False, pid=place.id: self.on_place(pid, "shape"))
-            if place.test is not None:
-                test = tool("test", "upload", "Bandwidth test: send to Twitch without going live")
-                test.setCheckable(True)
-                test.toggled.connect(lambda _on, pid=place.id: self.on_place(pid, "test"))
-            order = [p.id for p in self._places]
-            at = order.index(place.id) if place.id in order else 0
-            for key, icon_name, tip, step in (("up", "chevron-up", "Move up", -1), ("down", "chevron-down", "Move down", 1)):
-                move = tool(key, icon_name, tip)
-                move.setEnabled(0 <= at + step < len(order))
-                move.clicked.connect(lambda _=False, pid=place.id, k=key: self.on_place(pid, k))
+            shapes = group()
+            for shape, icon_name in (("horizontal", "landscape"), ("vertical", "portrait")):
+                b = tool(shapes, shape, icon_name, shape.capitalize())
+                b.setCheckable(True)
+                b.setChecked(place.canvas == shape)
+                b.clicked.connect(lambda _=False, pid=place.id, s=shape: self._pick_shape(pid, s))
             tools_row.addStretch(1)
-            tool("settings", "gear", "Key, bitrate and everything else").clicked.connect(
+            ends = group()
+            tool(ends, "settings", "gear", "Key, bitrate and everything else").clicked.connect(
                 lambda _=False, pid=place.id: self.on_destination(pid))
-            remove = tool("remove", "trash", "Remove this place")
+            remove = tool(ends, "remove", "trash", "Remove this place", theme.BAD)
             remove.clicked.connect(lambda _=False, pid=place.id, b=remove: self._remove_clicked(pid, b))
             outer.addLayout(tools_row)
             self.place_tools[place.id] = tools
@@ -1172,6 +1806,14 @@ class LiveSide(QWidget):
         if to != at:
             self.on_place(place_id, f"to:{to}")
 
+    def _pick_shape(self, place_id: str, shape: str) -> None:
+        """Horizontal | Vertical: picking the other one swaps the place's canvas; the shown one stays picked."""
+        place = next((p for p in self._places if p.id == place_id), None)
+        if place is not None and place.canvas != shape:
+            self.on_place(place_id, "shape")
+        else:
+            self.place_tools.get(place_id, {}).get(shape) and self.place_tools[place_id][shape].setChecked(True)
+
     def _remove_clicked(self, place_id: str, button: QPushButton) -> None:
         """First click asks (the bin turns red: "Remove?"), the second removes."""
         if button.text() != tr("Remove?"):
@@ -1210,6 +1852,42 @@ class StageCard(QFrame):
         self.notice = QLabel("", self)
         self.notice.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.notice.hide()
+        # (user 2026-12-04 "center it under the horizontal canvas") the bar under the canvases sits centred under
+        # the horizontal canvas, not the whole card: `anchor` gives that canvas's preview (None: centred on the card)
+        self.anchor: Callable[[], QWidget | None] = lambda: None
+        self.bar_row = QHBoxLayout()
+        self.bar_row.setContentsMargins(0, 0, 0, 0)
+        self.bar_row.setSpacing(0)
+        self._lead = QSpacerItem(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.bar_row.addItem(self._lead)
+        self._bar: QWidget | None = None
+        self._lead_at: int | None = None
+
+    def set_bar(self, bar: QWidget) -> None:
+        self._bar = bar
+        self.bar_row.addWidget(bar)
+        self.bar_row.addStretch(1)
+        self.root.addLayout(self.bar_row)
+
+    def center_bar(self) -> None:
+        """Under the horizontal canvas's middle; kept inside the card when the bar is wider than the room."""
+        bar, preview = self._bar, self.anchor()
+        lead = None
+        if bar is not None and preview is not None and preview.isVisible() and hasattr(preview, "canvas_rect"):
+            rect = preview.canvas_rect()
+            middle = preview.mapTo(self, QPoint(round(rect.center().x()), 0)).x()
+            left, _t, right, _b = self.root.getContentsMargins()
+            room = self.width() - left - right
+            width = bar.sizeHint().width()
+            lead = max(0, min(room - width, middle - left - width // 2))
+        if lead == self._lead_at:
+            return
+        self._lead_at = lead
+        if lead is None:  # no horizontal canvas: centred on the card, as before
+            self._lead.changeSize(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        else:
+            self._lead.changeSize(lead, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+        self.bar_row.invalidate()
 
 
 
@@ -1251,6 +1929,7 @@ class StageCard(QFrame):
         super().resizeEvent(event)
         if self.notice.isVisible():
             self._place_notice()
+        QTimer.singleShot(0, self, self.center_bar)  # once the canvases have their new sizes
 
 class LiveStage(QWidget):
     """The whole Live screen. The main window fills `card.holder` and `tiles_slot` when Live starts.
@@ -1258,9 +1937,13 @@ class LiveStage(QWidget):
         ┌ stage ──────────────────────────────┐ ┌ Chat ──────┐
         │ the canvases                         │ │            │
         │ [Both|Horizontal|Vertical] [Clip|…]  │ │            │
-        └──────────────────────────────────────┘ └────────────┘
-        [Blooms] [Sound] [Transitions]            [Destinations]
-    """
+        └──────────────────────────────────────┘ │            │
+        [Blooms (Fade · 0.3 s ▾)] [Sound] [Destinations] │            │
+                                                 └────────────┘
+    Chat takes the whole right side, top to bottom (V1 mockup 01; user 2026-12-02).
+
+    Version 1: the transition is the chip in Blooms' title; its settings open from the chip's menu (the old
+    Transitions card is kept, unshown, as their pop-up's home)."""
 
     def __init__(self, side: LiveSide):
         super().__init__()
@@ -1270,30 +1953,40 @@ class LiveStage(QWidget):
         root = self.root_box = QVBoxLayout(self)
         root.setContentsMargins(GAP, 8, GAP, GAP)  # one gap size around and between every card
         root.setSpacing(GAP)
-        self.narrow, self._blooms_wide = False, False
+        self.side = side
+        self.narrow, self.small, self._blooms_wide = False, False, False
+        self.on_narrow: Callable[[bool], None] = lambda _narrow: None  # the window shortens the Blooms chip
+        # Chat beside the canvases, level with them, and Blooms | Sound | Destinations across the whole width under
+        # both (user 2026-12-04: "bring back the chat the way it was inline with the canvas and then space the
+        # three cards at the bottom"; it had run the full height on the right since 2026-12-02).
         top = self.top_row = QHBoxLayout()
         top.setSpacing(GAP)
         self.card = StageCard()
-        self.card.root.addWidget(side.stage_bar, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.card.set_bar(side.stage_bar)
         top.addWidget(self.card, 1)
         top.addWidget(side)  # Chat (and any other Live panels), as tall as the stage
         root.addLayout(top, 1)
-        # Under it all: Blooms | Sound | Transitions | Destinations (as wide as Chat above it).
+        # Under the stage: Blooms | Sound | Destinations.
         self.bottom = QWidget()
         row = QHBoxLayout(self.bottom)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(GAP)
         self.blooms_card, self.transitions_card = side_card(), side_card()
-        self.shares = {self.blooms_card: 5, side.sound_card: 7, self.transitions_card: 3}
+        # The transition pop-up (Version 1 mockups 18 and 19): the mockups' slider knob and tick box
+        self.transitions_card.setStyleSheet(self.transitions_card.styleSheet() + theme.v1_controls())
+        # (user 2026-12-03: "bloom is way too long, give some to sound") Sound has the biggest share
+        # (user 2026-12-04, on the Mac: Destinations "does not need that much space") its title row and places only
+        self.shares = {self.blooms_card: 4, side.sound_card: 6, side.where_card: 3}
         # Each card keeps enough room for its own controls; past that they share by these weights.
-        self.least = {self.blooms_card: 240, side.sound_card: 225, self.transitions_card: 235}
+        self.least = {self.blooms_card: 240, side.sound_card: 225, side.where_card: 240}
         for card, share in self.shares.items():
             card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             card.setMinimumWidth(self.least[card])
             row.addWidget(card, share)
-        side.where_card.setFixedWidth(SIDE_WIDTH)
-        row.addWidget(side.where_card)
         self.bottom_row = row
+        self._custom: dict[str, float] = self._read_widths()
+        self._apply_shares()
+        self._row_drag = _RowDrag(self)
         self.bottom.setFixedHeight(BOTTOM_HEIGHT)
         root.addWidget(self.bottom)
         self.tiles_slot = self.blooms_card.layout()
@@ -1303,16 +1996,178 @@ class LiveStage(QWidget):
     def set_blooms_wide(self, wide: bool) -> None:
         """Two bloom columns (both canvases) need more room than one; Sound takes what's left."""
         self._blooms_wide = wide
-        self.bottom_row.setStretch(0, 7 if wide else 3)
+        self._apply_shares()
         self._set_least()
+
+    def _named_cards(self) -> dict[str, QWidget]:
+        return dict(zip(_CARD_NAMES, (self.blooms_card, self.side.sound_card, self.side.where_card)))
+
+    def _custom_fits(self) -> bool:
+        """Your dragged shares, at this window's width, leave every card at least its drag_least (a smaller window
+        than the one you dragged in goes back to the default shares until there's room again)."""
+        if not self._custom or self.bottom.width() <= 0:
+            return bool(self._custom)
+        cards = [c for c in self._named_cards().values() if self.bottom_row.indexOf(c) >= 0 and c.isVisible()]
+        names = {c: n for n, c in self._named_cards().items()}
+        room = self.bottom.width() - self.bottom_row.spacing() * max(0, len(cards) - 1)
+        total = sum(self._custom.get(names[c], 0) for c in cards) or 1
+        return all(self._custom.get(names[c], 0) / total * room >= self.drag_least(c) - 2 for c in cards)
+
+    def _share(self, card: QWidget) -> int:
+        """The card's stretch in the row: your dragged share when there is one, else the default."""
+        name = next(n for n, c in self._named_cards().items() if c is card)
+        if self._custom.get(name) and getattr(self, "_use_custom", True):
+            return max(1, round(self._custom[name] * 1000))
+        default = self.shares[card]
+        if card is self.blooms_card:
+            default = 4 if self._blooms_wide else 3
+        return default * (1000 // 13)  # (the same scale as a dragged share, so the two never mix oddly)
+
+    def _apply_shares(self) -> None:
+        self._use_custom = self._custom_fits() if not getattr(self._row_drag_or_none(), "_drag", None) else True
+        row = self.bottom_row
+        for i in range(row.count()):
+            card = row.itemAt(i).widget()
+            if card in self.shares:
+                row.setStretch(i, self._share(card))
+        self._apply_most()
+
+    def _apply_most(self) -> None:
+        """Blooms and Destinations stop at their default most (what they show plus air) until you drag the row;
+        your dragged widths then hold, however wide (double-click a gap for the defaults again)."""
+        most = getattr(self, "_default_most", {})
+        dragged = bool(self._custom) and getattr(self, "_use_custom", True)
+        for card, width in most.items():
+            want = QWIDGETSIZE_MAX if dragged else width
+            if card.maximumWidth() != want:
+                card.setMaximumWidth(want)
+
+    DRAG_BARS = 140  # Sound's level bars at least this long after a drag
+
+    def drag_least(self, card: QWidget) -> int:
+        """How narrow a drag may make a card: its least plus room to read it at ease. Sound keeps bars of
+        DRAG_BARS px, Blooms its names and the Horizontal tag on one line, Destinations its Details word."""
+        least = card.minimumWidth()
+        if card is self.side.sound_card:
+            from sprigcast.app.sound_card import METER_LEAST
+
+            return least + max(0, self.DRAG_BARS - METER_LEAST)
+        if card is self.blooms_card:
+            from sprigcast.app.live_panel import BloomTile
+
+            tiles = card.findChildren(BloomTile)
+            names = max((t.comfortable_width() for t in tiles), default=0)
+            return max(least, min(360, names + 90 + 44))  # (+ the tag "Horizontal", + the card's edges and scroll bar)
+        if card is self.side.where_card:
+            details = self.side.details
+            if not details.text():  # (V1: Details is its icon tile)
+                return least
+            words = details.fontMetrics().horizontalAdvance(self._details_fit_words())
+            return least + max(0, words + 44 - (theme.EDIT_TILE + 4))
+        return least
+
+    def _details_fit_words(self) -> str:
+        fit = getattr(self.side, "_details_fit", None)
+        return fit.words if fit is not None else tt("Details")
+
+    def set_card_widths(self, widths: list[int]) -> None:
+        """While dragging: the visible cards' widths in px, each already at or over its least."""
+        cards = [c for c in self._row_drag._cards()]
+        total = sum(widths) or 1
+        names = {c: n for n, c in self._named_cards().items()}
+        for card, width in zip(cards, widths):
+            self._custom[names[card]] = width / total
+        self._apply_shares()
+
+    def _row_drag_or_none(self):
+        return getattr(self, "_row_drag", None)
+
+    def keep_card_widths(self) -> None:
+        from PySide6.QtCore import QSettings
+
+        try:
+            QSettings().setValue(WIDTHS_KEY, ",".join(f"{n}={v:.4f}" for n, v in self._custom.items()))
+        except Exception:  # noqa: BLE001  (a share is a comfort: never a reason to fail)
+            pass
+
+    def reset_card_widths(self) -> None:
+        from PySide6.QtCore import QSettings
+
+        self._custom = {}
+        try:
+            QSettings().remove(WIDTHS_KEY)
+        except Exception:  # noqa: BLE001
+            pass
+        self._apply_shares()
+
+    @staticmethod
+    def _read_widths() -> dict[str, float]:
+        from PySide6.QtCore import QSettings
+
+        try:
+            raw = str(QSettings().value(WIDTHS_KEY, "") or "")
+            out = {}
+            for part in raw.split(","):
+                name, _, value = part.partition("=")
+                if name in _CARD_NAMES and 0.05 < float(value) < 0.95:
+                    out[name] = float(value)
+            return out
+        except (ValueError, Exception):  # noqa: BLE001
+            return {}
+
+    def _bottom_height(self) -> int:
+        """The Blooms | Sound | Destinations row: as tall as its cards' own contents (Sound's title, Ducking and each
+        type; Blooms' title and its blooms), between 220 and BOTTOM_HEIGHT. A bigger window gives the room past
+        that to the canvases, so the row keeps the same look at every size rather than a blank band under its
+        lines (user 2026-12-04: "for larger it increases and keep the same look"); a smaller one never cuts or
+        scrolls a line that would fit (1440 x 900: a third of the height was a few pixels short and Voice's speaker
+        was cut; Mac pictures, 2026-12-04). A half-screen window keeps its third: Destinations is under Chat there."""
+        from PySide6.QtWidgets import QScrollArea
+
+        need = 0
+        for card, content in ((self.side.sound_card, self.side.sound), (self.blooms_card, None),
+                              (self.side.where_card, None)):
+            margins = card.layout().contentsMargins()
+            if content is not None:
+                inside = content.sizeHint().height()
+            else:
+                # its list whole: the list scrolls, so the card's own hint counts the scroller, not the rows in it
+                # (with Sound's More line the row came out short and Blooms and Destinations scrolled; 2026-12-04)
+                inside = card.layout().sizeHint().height() - margins.top() - margins.bottom()
+                for scroll in card.findChildren(QScrollArea):
+                    if scroll.widget() is not None and scroll.isVisibleTo(card):
+                        inside += max(0, scroll.widget().sizeHint().height() - scroll.sizeHint().height())
+            need = max(need, inside + margins.top() + margins.bottom() + 4)  # (+ its 1 px border, twice, and air)
+        if self.narrow:  # (a 1024 screen: Blooms' list asks for less than its four wrapped rows, so it keeps 37%)
+            need = max(need, int(self.height() * 0.37))
+        return max(220, min(BOTTOM_HEIGHT, need))
 
     def _set_least(self) -> None:
         """Each bottom card's least width, for the layout in use."""
         if self.narrow:
             least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide else "blooms"],
-                     self.side.sound_card: NARROW_LEAST["sound"], self.transitions_card: NARROW_LEAST["transitions"]}
+                     # what its lines need whole (dot, name, a readable bar, the speaker) plus edges and a scroll
+                     # bar: Mac's wider fonts pushed the speakers and the gear off the card at 180 (Mac, 2026-12-04)
+                     self.side.sound_card: max(NARROW_LEAST["sound"], self.side.sound.minimumSizeHint().width()
+                                               + 2 * 14 + 14),
+                     # its title and three buttons whole: at 200 they were cut on a 1024 screen (real PC pictures)
+                     self.side.where_card: max(200, self.side.where_card.layout().sizeHint().width())}
         else:  # two lists side by side need a little more
-            least = {**self.least, self.blooms_card: 360 if self._blooms_wide else 200}
+            least = {**self.least, self.blooms_card: 240}  # one list for both canvases now (V1): its names set the rest
+        # The blooms' own names and hotkey chips, whole: the card was squeezed until Ctrl+Shift+A crowded the names
+        # on a 1440 px MacBook while Sound beside it had room to spare (user, 2026-12-03)
+        from sprigcast.app.live_panel import BloomTile
+
+        tiles = self.blooms_card.findChildren(BloomTile)
+        if tiles and not self.narrow:  # (a 1024 screen has no room to spare: its tiles wrap their names)
+            column = min(300, max(t.comfortable_width() for t in tiles))
+            least[self.blooms_card] = max(least[self.blooms_card], column + 44)  # (V1: one list for both canvases)
+        # Blooms and Destinations no wider than what they show needs, with some air: the row's spare width goes
+        # to Sound, which carries the most (user 2026-12-04: "set a min and max for destinations and blooms...
+        # sound is the only one that should be wider").
+        self._default_most = {card: max(self.drag_least(card), least.get(card, 0)) + air
+                              for card, air in ((self.blooms_card, 90), (self.side.where_card, 70))}
+        self._apply_most()
         for card, width in least.items():
             # Never under what its contents need: with Linux's wider fonts the Transitions card's Fade box and
             # Duration ran past its edge at a fixed 190 (Ubuntu test PC, build 23, row 96).
@@ -1322,7 +2177,25 @@ class LiveStage(QWidget):
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """As narrow as the narrow layout goes: the window can then be made that small, and set_narrow follows."""
         hint = super().minimumSizeHint()
-        return hint if self.narrow else QSize(min(hint.width(), NARROW_MIN_WIDTH), hint.height())
+        if self.small:
+            return hint
+        return QSize(min(hint.width(), SMALL_MIN_WIDTH), hint.height())
+
+    def set_small(self, small: bool) -> None:
+        if small == self.small:
+            return
+        self.small = small
+        self.side.tools_group.set_bare(small)
+        self.side.chat_group.set_bare(small)
+        # (The three cards have the whole width under the stage and Chat now: Destinations stays in the row, where it
+        # used to go under Chat in a half-screen window.)
+        self._measure_again()
+
+    def _measure_again(self) -> None:
+        """Forget every layout's remembered sizes after a change of arrangement: the window, sized in this same
+        pass, otherwise read the wide layout's minimum and stayed 988 wide when asked for 944."""
+        for box in (self.layout(), *self.findChildren(QLayout)):
+            box.invalidate()
 
     def set_narrow(self, narrow: bool) -> None:
         if narrow == self.narrow:
@@ -1335,26 +2208,45 @@ class LiveStage(QWidget):
         pad = 10 if narrow else 24
         self.card.root.setContentsMargins(pad, 24 if not narrow else 14, pad, 18 if not narrow else 12)
         self.side.bar_row.setSpacing(6 if narrow else 12)
-        for group in (self.side.view_group, self.side.tools_group):
+        for group in (self.side.view_group, self.side.tools_group, self.side.chat_group):
             group.set_tight(narrow)
-        # Destinations' title and its three buttons in the narrower card: "+ Add" as "+", and a little less edge.
-        self.side.add_place.setText(("+" if narrow else tr("+ Add")))
+        # The three cards under the canvas a little tighter on a small screen, so four blooms, four sounds and
+        # three places show whole without scroll bars (user's 1024 picture, 2026-12-04).
         edge = 14 if narrow else 18
-        self.side.where_card.layout().setContentsMargins(edge, 16, edge, 18)
+        for card in (self.blooms_card, self.side.sound_card, self.side.where_card):
+            card.layout().setContentsMargins(edge, 12 if narrow else 16, edge, 12 if narrow else 18)
+            card.layout().setSpacing(8 if narrow else 14)
+        self.side.sound.set_tight(narrow)
         self.side.where_top.setSpacing(4 if narrow else -1)
+        self.on_narrow(narrow)
         self._fit_side(side)
         self._set_least()
 
     def _fit_side(self, side: int) -> None:
-        """The side column at `side`, never under what Destinations' title and its three buttons need: wider with
-        Linux's fonts, and in French "+ Ajouter" covered the title's s and "Modifier" lost its r (Dew's row 106)."""
-        self.side.where_card.layout().activate()
-        side = max(side, self.side.where_card.layout().minimumSize().width())
-        self.side.setFixedWidth(side)
-        self.side.where_card.setFixedWidth(side)
+        """Chat's column at `side`. Destinations sits under the stage now and never goes under what its title and
+        three buttons need (_set_least): in French "+ Ajouter" covered the title's s once (Dew's row 106).
+        Never under what the Chat card's tabs, ↗ and × need: at 232 "Chat" and "Activity" were cut."""
+        cards = [self.side.panel_slot.itemAt(i).widget() for i in range(self.side.panel_slot.count())]
+        cards = [c for c in cards if c is not None and hasattr(c, "set_tight")]
+        for card in cards:
+            card.set_tight(self.narrow)
+            card.layout().activate()
+        need = max((c.minimumSizeHint().width() for c in cards), default=0)
+        self.side.setFixedWidth(max(side, need))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self.set_narrow(self.width() < NARROW_UNDER)
-        # About a third of the screen, so a small laptop screen still has a canvas worth looking at.
-        self.bottom.setFixedHeight(max(220, min(BOTTOM_HEIGHT, int(self.height() * 0.32))))
+        self.set_small(self.width() < SMALL_UNDER)
+        self._fit_side(NARROW_SIDE if self.narrow else SIDE_WIDTH)  # tabs may have come or gone since
+        if self.narrow:
+            # Measured again once the row has settled: Destinations' least was taken while its Details button still
+            # had its word, and kept (271 for 228) after it turned into an icon, so the card ran past its right
+            # edge and cut its + and toggles on a 1024 screen (Mac pictures, user 2026-12-04: "so it does not
+            # wrap, warp or clip").
+            QTimer.singleShot(0, self, self._set_least)
+        if self.minimumSizeHint().width() > self.width():  # perhaps an old measure (see _measure_again)
+            self._measure_again()
+        self.bottom.setFixedHeight(self._bottom_height())
+        if self._custom:
+            QTimer.singleShot(0, self, self._apply_shares)  # your shares, or the defaults while they'd squeeze a card

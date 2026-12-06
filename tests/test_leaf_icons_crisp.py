@@ -30,3 +30,13 @@ def test_a_tile_at_a_half_pixel_lands_on_whole_screen_pixels():
         for y in range(round(12 * ratio), round(30 * ratio)):
             for x in range(round(12 * ratio), round(30 * ratio), 3):
                 assert half.pixel(x, y + snapped) == whole.pixel(x, y)
+
+
+def test_every_leaf_kind_is_drawn_from_the_icon_pack():
+    from sprigcast.app import icon_pack
+    from sprigcast.app.build_stage import KIND_TILES
+
+    for kind, (name, shade) in KIND_TILES.items():
+        assert name is not None, kind  # no hand-drawn odd one out (user 2026-12-04)
+        assert icon_pack.APP_NAMES.get(name, name) in icon_pack.PATHS, kind
+        assert shade in icon_pack.TILE, kind

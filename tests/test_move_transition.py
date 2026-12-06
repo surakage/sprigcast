@@ -342,7 +342,7 @@ def test_panel_offers_move_with_its_easing_and_what_the_rest_does():
     assert not panel.easing.isVisibleTo(panel)  # a cut has nothing to ease
     panel.kind_buttons["move"].click()
     assert t.kind == "move" and panel.easing.isVisibleTo(panel) and panel.unmatched.isVisibleTo(panel)
-    assert panel.length.isVisibleTo(panel) and summary(t) == "Move · 0.3 s"
+    assert panel.length.isVisibleTo(panel) and summary(t) == "Move · 300 ms"
     panel.easing.actions_by_value["spring"].trigger()
     panel.unmatched.actions_by_value["scale"].trigger()
     assert (t.easing, t.unmatched) == ("spring", "scale") and seen

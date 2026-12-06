@@ -486,16 +486,14 @@ def colour(text, fallback: str):
     return read(str(text or "").strip()) or read(fallback) or QColor(0, 0, 0, 0)
 
 
-def paint(width: int, words: Words, text_colour: str | None = None, card_colour: str | None = None,
-          detail: float = 1.0, look: style.Style | None = None):
-    """The card as a premultiplied QImage, width x H box units drawn `detail` pixels per unit. With a look
-    (look_of(settings)), its colours, font, size, corners and parts win over text_colour and card_colour."""
-    from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QFontMetricsF, QLinearGradient, QPen
+def body(p, width: float, height: float, look: style.Style | None, detail: float = 1.0,
+         text_colour: str | None = None, card_colour: str | None = None):
+    """A card's body in its look (fill, glow, shadow, border or rim) on painter p, width x height box units.
+    Returns (x, y, w, h, card colour, text colour, look): where its insides go. Other cards (a Goal tracker's
+    rows) draw on it like the clock cards do."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QLinearGradient, QPen
 
-    from sprigcast.core import painted
-
-    image, p = painted.canvas(width, H, detail)
     if look is None:
         look = PLAIN
         card, ink = colour(card_colour, CARD), colour(text_colour, TEXT)
@@ -507,7 +505,7 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
         sx, sy, blur, _ = look.shadow_spec
         spill = max(spill, abs(sx) + blur, abs(sy) + blur)
     m = EDGE + min(16.0, spill)
-    x, y, w, h = m, m, width - 2 * m, H - 2 * m
+    x, y, w, h = m, m, width - 2 * m, height - 2 * m
     if look.opacity < 1.0:
         p.setOpacity(look.opacity)
     accent = look.accent
@@ -543,6 +541,21 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
         p.setPen(QPen(rim, 2.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(shape)
+    return x, y, w, h, card, ink, look
+
+
+def paint(width: int, words: Words, text_colour: str | None = None, card_colour: str | None = None,
+          detail: float = 1.0, look: style.Style | None = None):
+    """The card as a premultiplied QImage, width x H box units drawn `detail` pixels per unit. With a look
+    (look_of(settings)), its colours, font, size, corners and parts win over text_colour and card_colour."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFontMetricsF, QPen
+
+    from sprigcast.core import painted
+
+    image, p = painted.canvas(width, H, detail)
+    x, y, w, h, card, ink, look = body(p, width, H, look, detail, text_colour, card_colour)
+    accent = look.accent
     if not _small_shown(look):
         words = replace(words, small="")
     if not look.shows("vine"):

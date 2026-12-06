@@ -135,6 +135,9 @@ class HydrationSource(Source):
                 "label": "Hydration check", "text_color": "#f2f7f3", "card_color": "#151c19e0",
                 "accent_color": "#5cc8f0", "font": "", "text_scale": 100, "corners": "leaf",
                 "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Reminder", ("every", "text", "label", "count_sips")),)
+    units = {"every": "min"}
     sleeps = True  # off screen it does nothing
     keeps_picture = True
     sharp = True
@@ -252,3 +255,12 @@ def _menu(api, source, add):
 
 
 register_item_menu(_menu)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """The sip reminder as it pops up: its Preview and its look in Build between reminders."""
+    return paint_fitted(*words(settings, 3), settings)
+
+
+HydrationSource.sample = classmethod(_sample)

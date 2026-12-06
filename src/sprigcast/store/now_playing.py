@@ -1022,6 +1022,8 @@ class NowPlayingSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "font": "", "corners": "round",
                 "show_dot": True, "custom_look": ""}
     choices = {"style": STYLES, "sound": _sounds, "slide_speed": SPEEDS}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Music", ("only_from", "sound", "sound_bars")), ("Motion", ("style", "slide_speed")))
     sleeps = True  # off screen it stops listening to Windows altogether
     sharp = True  # drawn at the size it's shown
     own_sprig = (W, H)

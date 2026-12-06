@@ -206,5 +206,4 @@ def test_the_settings_window_shows_the_extension_card_with_connect_and_status(mo
     frame = dialog.card_frames["Twitch Extension"][0]
     words = {b.text() for b in frame.findChildren(QPushButton)}
     assert {"Connect", "Disconnect"} <= words
-    note, _read = dialog.card_notes["Twitch Extension"]
-    assert note.text() and "text_color" in dialog.fields
+    assert "Twitch Extension" in dialog.status_lines and "text_color" in dialog.fields

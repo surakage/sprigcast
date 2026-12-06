@@ -815,6 +815,13 @@ class InstantReplaySource(Source):
                 "speed": "1", "badge": "top_left", "replay_sound": True, "sound_level": 100, "quality": "light"}
     choices = {"capture": _capture_choices, "corner": _corner_choices, "corner_at": CORNERS, "speed": SPEEDS, "badge": BADGES,
                "quality": (("light", "Light (720p)"), ("sharp", "Sharp (1080p)"))}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Replay", ("capture", "seconds", "speed", "quality")),
+        ("Corner", ("corner", "corner_at", "corner_size")),
+        ("Badge and Sound", ("badge", "replay_sound", "sound_level")),
+    )
+    units = {"seconds": "s"}
     sleeps = True  # off air (or its eye off), it keeps nothing and costs nothing
 
     @staticmethod

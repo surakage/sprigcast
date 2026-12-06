@@ -12,7 +12,29 @@ from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton
 
 from sprigcast.app import icons, theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
+
+
+LOCKED_INK = "#d98a00"  # amber on the pearl: the zoom is held
+
+
+def zoom_style() -> str:
+    """The zoom strip: the sunken strip of Live | Build with pearl buttons in it."""
+    pill = theme.pearl_fill(theme.PEARL, depth=2.2)
+    return (
+        f"#zoomControl {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 19px; }}"
+        + theme.pearl_mute_disc(28, "#zoomControl QPushButton#zoomDisc")
+        + f"#zoomControl QPushButton#zoomDisc:disabled {{ background: {theme.pearl_fill('#dcdad2', depth=2.2)}; }}"
+        f"#zoomControl QPushButton#zoomFit {{ background: {pill}; border: 1px solid #6f6c63; border-radius: 14px;"
+        f" padding: 0 12px; min-height: 26px; max-height: 26px; color: {theme.PEARL_INK}; font-weight: 800; }}"
+        f"#zoomControl QPushButton#zoomFit:hover {{ background: {theme.pearl_fill('#fbfaf6', depth=2.2)}; }}"
+        f"#zoomControl QPushButton#zoomFit:pressed {{ background: {theme.pearl_fill('#dedcd3', depth=2.2)}; }}"
+        f"#zoomControl QPushButton#zoomFit:disabled {{ background: {theme.pearl_fill('#dcdad2', depth=2.2)};"
+        f" color: {theme.mix(theme.PEARL_INK, theme.PEARL, 0.6)}; }}"
+        "#zoomControl QPushButton#zoomWords { background: transparent; border: 1px solid transparent;"
+        f" border-radius: 14px; padding: 0 6px; min-height: 26px; color: {theme.TEXT_BRIGHT}; font-weight: 800; }}"
+        f"#zoomControl QPushButton#zoomWords:hover {{ background: {theme.RAISED}; }}"
+    )
 
 
 class ZoomControl(QFrame):
@@ -21,24 +43,27 @@ class ZoomControl(QFrame):
         self.preview = preview
         self.previews = previews or (lambda: [p for p in [preview()] if p is not None])  # all of Build's canvases
         self.setObjectName("zoomControl")
-        self.setStyleSheet(
-            f"#zoomControl {{ background: {theme.PANEL}; border-radius: 19px; }}"
-            + theme.button_style(15, "0 10px", "#zoomControl QPushButton", "min-height: 28px;"))
+        self.setStyleSheet(zoom_style())
         row = QHBoxLayout(self)
         row.setContentsMargins(4, 4, 4, 4)
-        row.setSpacing(4)
+        row.setSpacing(5)
+        # (user 2026-12-04 "these need some love") − + and the lock are the off-white pearl discs of the Sound
+        # mutes, dark icons; Fit a pearl pill; the % plain words in the strip (it opens the scaling menu)
         self.out = QPushButton()
-        self.out.setIcon(icons.icon("minus", theme.TEXT, 14))
+        self.out.setObjectName("zoomDisc")
         self.out.setIconSize(QSize(14, 14))
         self.label = QPushButton("100%")
-        self.label.setMinimumWidth(64)
+        self.label.setObjectName("zoomWords")
+        self.label.setMinimumWidth(56)
         self.inn = QPushButton()
-        self.inn.setIcon(icons.icon("plus", theme.TEXT, 14))
+        self.inn.setObjectName("zoomDisc")
         self.inn.setIconSize(QSize(14, 14))
-        self.fit = QPushButton(tr("Fit"))
+        self.fit = QPushButton(tt("Fit"))
+        self.fit.setObjectName("zoomFit")
         self.lock = QPushButton()
+        self.lock.setObjectName("zoomDisc")
         self.lock.setCheckable(True)
-        self.lock.setIconSize(QSize(14, 14))
+        self.lock.setIconSize(QSize(15, 15))
         self.out.setToolTip(tr("Zoom out (Ctrl+-)"))
         self.inn.setToolTip(tr("Zoom in (Ctrl+=)"))
         self.label.setToolTip(tr("Scaling: fit, lock, real size"))
@@ -95,13 +120,14 @@ class ZoomControl(QFrame):
         self.label.setAccessibleName(tr("Scaling {value}", value=self.label.text()))  # screen readers hear the value too
         for button in (self.out, self.inn, self.fit):
             button.setEnabled(not locked)
-        shade = theme.MUTED if locked else theme.TEXT  # icons don't dim on their own
+        shade = theme.mix(theme.PEARL_INK, theme.PEARL, 0.6) if locked else theme.PEARL_INK  # icons don't dim
         self.out.setIcon(icons.icon("minus", shade, 14))
         self.inn.setIcon(icons.icon("plus", shade, 14))
         if self.lock.isChecked() != locked:
             blocked = self.lock.blockSignals(True)
             self.lock.setChecked(locked)
             self.lock.blockSignals(blocked)
-        self.lock.setIcon(icons.icon("lock" if locked else "unlock", theme.ACCENT if locked else theme.TEXT, 14))
+        # locked: an amber lock (held, as Pause's amber bars); open: the dark open lock
+        self.lock.setIcon(icons.icon("lock" if locked else "unlock", LOCKED_INK if locked else theme.PEARL_INK, 15))
         self.lock.setToolTip((tr("Zoom locked: click to zoom and move the canvas again") if locked else tr("Lock the zoom: the canvas fits and stays put")))
 

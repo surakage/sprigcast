@@ -828,7 +828,8 @@ def add_font_file(picked: Path | str, folder: Path | None = None) -> Path:
     return target
 
 
-BUNDLED_FONTS = {"pixelify sans": "PixelifySans-Bold.ttf"}  # data/fonts, SIL Open Font License
+BUNDLED_FONTS = {"pixelify sans": "PixelifySans-Bold.ttf",  # data/fonts, SIL Open Font License (unmodified files)
+                 "press start 2p": "PressStart2P-Regular.ttf"}
 
 
 @lru_cache(maxsize=4)
@@ -871,7 +872,9 @@ def file_family(path: str) -> str:
 _LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "font_file", "corners", "custom_look")
 NIGHT_CANOPY_PIXEL = "\n".join((
     "label: #4fc3f7", "corners: pixel 6", "border: 6 #d8b24c", "inner: 6 #0b1a12", "glow: 10 #4fc3f7",
-    "digits-shadow: pixel #0b1a12", "bar: blocks 18 6", "bar-track: #183526"))
+    "digits-shadow: pixel #0b1a12", "bar: blocks 18 6", "bar-track: #183526",
+    # The numbers in Press Start 2P: Pixelify's 5 read as an S or an 8 (user, V1 build 7 on the PC, 2026-12-05)
+    "big-font: Press Start 2P", "small-font: Pixelify Sans"))
 LOOKS: dict[str, dict[str, str]] = {
     "SprigCast leaf": {"text_color": "", "card_color": "", "accent_color": "", "font": "", "font_file": "",
                        "corners": "", "custom_look": ""},

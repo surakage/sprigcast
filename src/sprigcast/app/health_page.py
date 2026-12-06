@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QPush
 
 from sprigcast.app import theme
 from sprigcast.app.health import HealthRecord, duration
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD}
 
@@ -93,7 +93,7 @@ class HealthPage(QWidget):
         self.places.setSpacing(6)
         box.addLayout(self.places)
         if open_logs is not None:
-            more = QPushButton(tr("Open the full report"))
+            more = QPushButton(tt("Open the full report"))
             more.setStyleSheet(theme.LINK_STYLE)
             more.setCursor(Qt.CursorShape.PointingHandCursor)
             more.setToolTip(tr("Every 5 seconds of the stream, in the Logs folder"))

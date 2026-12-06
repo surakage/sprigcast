@@ -65,8 +65,14 @@ def test_light_font_engine_only_on_windows_and_never_over_a_hand_set_platform(mo
     monkeypatch.setattr(theme.sys, "platform", "win32")
     monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
     monkeypatch.delenv(theme.FONT_ENGINE, raising=False)
+    monkeypatch.delenv("SPRIGCAST_SYSTEM_FONT", raising=False)
+    theme.use_light_font_engine()  # Nunito: FreeType, as Linux draws it (GDI drew it thin and soft on the PC)
+    assert os.environ["QT_QPA_PLATFORM"] == "windows:fontengine=freetype"
+    monkeypatch.delenv("QT_QPA_PLATFORM")
+    monkeypatch.setenv(theme.FONT_ENGINE, "gdi")
     theme.use_light_font_engine()
     assert os.environ["QT_QPA_PLATFORM"] == "windows:fontengine=gdi"
+    monkeypatch.delenv(theme.FONT_ENGINE)
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     theme.use_light_font_engine()
     assert os.environ["QT_QPA_PLATFORM"] == "offscreen"
@@ -121,8 +127,11 @@ def test_a_window_drawn_at_a_part_scale_gets_freetype_text(monkeypatch):
     "bloom s" (Dew's row 60). FreeType spaces them right; whole scales keep the lighter GDI engine."""
     from sprigcast.app import theme
 
+    monkeypatch.setenv("SPRIGCAST_SYSTEM_FONT", "1")  # the system's hinted font keeps GDI at whole scales
     assert [theme.font_engine_for(s) for s in ("", "1", "1.0", "0.943", "0.745", "nonsense")] == [
         "gdi", "gdi", "gdi", "freetype", "freetype", "gdi"]
+    monkeypatch.delenv("SPRIGCAST_SYSTEM_FONT")
+    assert [theme.font_engine_for(s) for s in ("", "1", "0.943")] == ["freetype"] * 3
     monkeypatch.setattr(theme.sys, "platform", "win32")
     monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
     monkeypatch.delenv(theme.FONT_ENGINE, raising=False)

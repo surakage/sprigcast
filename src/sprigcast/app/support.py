@@ -1,7 +1,7 @@
 """Help → Support SprigCast: a thank-you from the maker, then three ways to give, each its own choice.
 
 Support me goes to the tip page on slothbloom.com; the two causes go straight to their own donation pages.
-A rounded pop-up like About (transitions_panel.PopUp), with Close at the bottom.
+A V1 card pop-up like About (card.CardDialog), with Close at the bottom.
 """
 
 from __future__ import annotations
@@ -12,9 +12,9 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from sprigcast.app import icons, theme
+from sprigcast.app import icons, pop_look, theme
 from sprigcast.update import SITE_URL
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 TIP_URL = "https://slothbloom.com/tip"
 SOURCE_URL = f"{SITE_URL}/source"  # the GPL source offer; that page links to the code
@@ -49,7 +49,7 @@ WAYS = (
         "Conservation Foundation.", "Donate", "https://www.slothconservation.org/donate"),
 )
 
-CARD_STYLE = (f"QFrame#wayCard {{ background: {theme.CARD}; border: 1px solid {theme.EDGE};"
+CARD_STYLE = (f"QFrame#wayCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE};"
               " border-radius: 18px; }")
 
 
@@ -73,13 +73,12 @@ def _way_card(way: Way, open_url) -> QFrame:
     mark.setPixmap(icons.pixmap(way.icon, theme.ACCENT, 26))
     mark.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     box.addWidget(mark)
-    box.addWidget(_label(tr(way.title), f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 14px;", True))
-    box.addWidget(_label(tr(way.text), f"color: {theme.MUTED}; font-size: 12px;", True), 1)
-    button = QPushButton(tr(way.button))
+    box.addWidget(_label(tt(way.title), f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 15px;", True))
+    box.addWidget(_label(tr(way.text), pop_look.NOTE, True), 1)
+    button = QPushButton(tt(way.button))
     button.setObjectName(f"way_{way.key}")
     button.setCursor(Qt.CursorShape.PointingHandCursor)
-    if way.key == "me":
-        button.setStyleSheet(theme.PRIMARY_STYLE)
+    button.setStyleSheet(pop_look.GO_PILL if way.key == "me" else pop_look.PLAIN_PILL)
     button.clicked.connect(lambda: open_url(way.url))
     box.addWidget(button)
     card.setFixedWidth(184)
@@ -99,18 +98,18 @@ def support_page(open_url) -> QWidget:
     top.addWidget(ArtPicture("happy", 120), 0, Qt.AlignmentFlag.AlignTop)
     words = QVBoxLayout()
     words.setSpacing(8)
-    words.addWidget(_label(tr(HEADING), f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 700;"))
-    words.addWidget(_label(MESSAGE, f"color: {theme.TEXT};"))
+    words.addWidget(_label(tt(HEADING), f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 800;"))
+    words.addWidget(_label(MESSAGE, pop_look.BODY))
     top.addLayout(words, 1)
     layout.addLayout(top)
-    layout.addWidget(_label(tr(INVITE), f"color: {theme.MUTED};"))
+    layout.addWidget(_label(tr(INVITE), pop_look.NOTE))
 
     cards = QHBoxLayout()
     cards.setSpacing(12)
     for way in WAYS:
         cards.addWidget(_way_card(way, open_url))
     layout.addLayout(cards)
-    layout.addWidget(_label(tr(THANKS), f"color: {theme.MUTED}; font-size: 12px;", True))
+    layout.addWidget(_label(tr(THANKS), pop_look.NOTE, True))
 
     width = 184 * len(WAYS) + 12 * (len(WAYS) - 1) + 16
     page.setFixedWidth(width)
@@ -121,13 +120,12 @@ def support_page(open_url) -> QWidget:
 
 def support_dialog(parent: QWidget | None = None, open_url=None):
     """The pop-up: the message, three ways to give, and Close (call .exec() on it)."""
-    from sprigcast.app.transitions_panel import PopUp
+    from sprigcast.app.card import CardDialog
 
     open_url = open_url or (lambda url: QDesktopServices.openUrl(QUrl(url)))
-    dialog = PopUp(tr("Support SprigCast"), parent)
-    dialog.add_tab("support", tr("Support"), support_page(open_url))
-    dialog.done_button.setText(tr("Close"))
-    dialog.done_button.setStyleSheet("")
-    dialog.close_button = dialog.done_button
+    dialog = CardDialog("Support SprigCast", parent, width=700)
+    dialog.add_close()
+    dialog.body.addWidget(support_page(open_url))
+    dialog.close_button = dialog.done_button = dialog.add_buttons("Close", None, close=True)
     dialog.way_buttons = {w.key: dialog.findChild(QPushButton, f"way_{w.key}") for w in WAYS}
     return dialog

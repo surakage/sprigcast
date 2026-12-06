@@ -13,19 +13,24 @@ from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QPushButton, QWidget
 
 from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 
 def segmented_style() -> str:
     t = theme
+    light = t.mode_in_use == "light"
+    # Light: the words are crisp ink and a switched-off pick stays readable, never faded (user 2026-12-02)
+    # Both modes: the choices pop off their field (user 2026-12-02: Dark brighter, Light darker), never faded
+    words, off = (t.TEXT_BRIGHT, t.LABEL) if light else (t.TEXT_BRIGHT, t.LABEL)
     return (
         f"QFrame#segmented {{ background: {t.FIELD}; border: 1px solid {t.FIELD_EDGE}; border-radius: 12px; }}"
-        f"QFrame#segmented QPushButton {{ background: transparent; color: {t.LABEL}; border: none;"
+        f"QFrame#segmented QPushButton {{ background: transparent; color: {words}; border: none;"
         f" border-radius: 9px; padding: 5px {PAD_X}px; min-height: 18px; font-weight: 500; }}"
         f"QFrame#segmented QPushButton:hover {{ color: {t.TEXT_BRIGHT}; background: {t.RAISED}; }}"
         f"QFrame#segmented QPushButton:checked {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT};"
         f" font-weight: 600; }}"
-        f"QFrame#segmented QPushButton:disabled {{ color: {t.MUTED}; }}"
+        f"QFrame#segmented QPushButton:disabled {{ color: {off}; }}"
+        + f"QFrame#segmented QPushButton:checked:disabled {{ color: {t.SELECT_TEXT}; }}"
     )
 
 
@@ -57,7 +62,7 @@ class Segmented(QFrame):
         self.group = QButtonGroup(self)
         self.buttons: dict[Any, QPushButton] = {}
         for data, label in choices:
-            button = QPushButton(tr(label))
+            button = QPushButton(tt(label))
             button.setCheckable(True)
             # Told to screen readers and automation as a radio button, which is what it is: Qt calls a checkable
             # button a check box unless it's auto-exclusive, and these couldn't be switched off like one (PC

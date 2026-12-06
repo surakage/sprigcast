@@ -191,6 +191,12 @@ class RollCallSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#7ed87a", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Check-In", ("title", "cost", "names_on_card", "card_seconds", "monthly_reset")),
+        ("Chat", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")),
+    )
+    shows_when = {"already_words": ("say_already", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True

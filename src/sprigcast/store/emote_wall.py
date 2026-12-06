@@ -306,9 +306,21 @@ class EmoteWallSource(Source):
     defaults = {"per_message": 10, "on_screen": 50, "show_for": 10, "size": 100, "speed": 6, "animate": True,
                 "movement": "random",
                 "platform_twitch": True, "platform_youtube": True, "platform_kick": True, "plain_emoji": True}
-    choices = {"movement": MOVEMENTS}
     ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, ""), "show_for": (2, 60, 1, "s"),
               "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
+    choices = {"movement": MOVEMENTS}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes;
+    # (user 2026-12-06 "single selection or random selection, make it neater") Movement is one drop-down
+    cards = (
+        ("Emotes", ("per_message", "on_screen", "show_for", "size", "speed")),
+        ("Movement", ("movement",)),
+        ("Platforms", ("platform_twitch", "platform_youtube", "platform_kick", "plain_emoji")),
+    )
+    card_switches = {"Movement": "animate"}
+    shows_when = {"movement": ("animate", (True,))}
+    # (user 2026-12-06 "Movement is written too many times") the tab says Movement; the card's switch says
+    # "Move Them" and the drop-down needs no name of its own
+    labels = {"movement": "", "animate": "Move Them"}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin with its leader's settings, the canvas's shape

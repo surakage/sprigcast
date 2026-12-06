@@ -113,6 +113,13 @@ def parse_listing(lines: list[str]) -> tuple[list[tuple[int, str]], list[tuple[i
     return video, audio
 
 
+def last_listing() -> tuple[float, tuple[list[tuple[int, str]], list[tuple[int, str]]]] | None:
+    """The last listing made, (its monotonic time, (cameras, microphones)), or None: never waits, never lists
+    (a drop-down filling itself on the window's thread; a listing on a worker held the lock 632 ms, Mac
+    V1 build 7, 2026-12-05)."""
+    return _cached
+
+
 def list_devices(fresh: bool = False, max_age: float = LIST_TTL_S) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
     """(cameras, microphones) on this Mac; empty lists anywhere else or when FFmpeg can't say. A listing up to
     max_age seconds old is reused (a fresh one takes most of a second)."""

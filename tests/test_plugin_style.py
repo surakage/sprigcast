@@ -5,6 +5,8 @@ import sys
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.usefixtures("store_imports_undone")  # imports store plugins straight
+
 from sprigcast.core import style
 
 
@@ -221,3 +223,105 @@ def test_enter_never_resets_the_style(app, caplog):  # noqa: F811
     assert "changed custom_look" in caplog.text
     look = style.resolve(dialog.values(), defaults)
     assert look.text == "#ffd36bff" and not look.shows("date", dialog.values())
+
+
+def test_socials_are_rows_not_one_box(app):  # noqa: F811
+    """(user 2026-12-03) Socials: a platform and a handle per row; the plugin still gets its one-line-each text."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.app.socials_editor import SocialsEditor
+    from sprigcast.store import socials
+
+    cls = socials.SocialsSource
+    text = "Twitch: @sloth\nDiscord: sloths.gg: Join us\nTwitter: @old"
+    dialog = SettingsDialog("Socials", dict(cls.defaults), {**cls.defaults, "socials": text}, cls=cls)
+    editor = dialog.fields["socials"]
+    assert isinstance(editor, SocialsEditor) and len(editor.rows) == 3
+    assert dialog.values()["socials"] == "Twitch: @sloth\nDiscord: sloths.gg: Join us\nX: @old"
+    editor.add.click()
+    editor.rows[-1].handle.setText("@me")
+    assert dialog.values()["socials"].endswith("\nFacebook: @me")  # the first place not on the list yet
+    editor._remove(editor.rows[0])
+    assert not dialog.values()["socials"].startswith("Twitch")
+    assert [e["handle"] for e in socials.entries(dialog.values()["socials"])] == ["sloths.gg", "@old", "@me"]
+
+
+def test_plugin_number_boxes_clear_and_enter_saves(app):  # noqa: F811
+    """(user 2026-12-05, Break & End Guard) Every pick of a number's text clears with Delete and is typed over, and
+    Enter in a box saves the form. A hidden prefix let a click pick only itself: Delete did nothing, "20" became "1220"."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app.settings_dialog import SettingsDialog, TimeBoxes
+
+    dialog = SettingsDialog("Guard", {"every": 60, "warn": 5, "name": ""}, {"every": 20, "warn": 5, "name": ""})
+    dialog.show()
+    app.processEvents()
+    times = TimeBoxes(90)
+    boxes = [dialog.fields["every"], *times.boxes]
+    for box in boxes:
+        line = box.lineEdit()
+        assert box.prefix() == "" and line.text() == box.cleanText()
+        for start in range(len(line.text())):
+            box.setValue(20)
+            line.setSelection(start, len(line.text()) - start)
+            QTest.keyClick(line, Qt.Key.Key_Delete)
+            assert line.text() == "20"[:start]
+            box.setValue(20)
+            line.selectAll()
+            QTest.keyClicks(line, "12")
+            assert line.text() == "12"
+    box = dialog.fields["every"]
+    box.setFocus()
+    box.setValue(20)
+    box.lineEdit().selectAll()
+    QTest.keyClicks(box.lineEdit(), "45")
+    QTest.keyClick(box.lineEdit(), Qt.Key.Key_Return)
+    app.processEvents()
+    assert dialog.result() == 1 and dialog.values()["every"] == 45
+
+
+def test_enter_saves_every_plugin_form(app):  # noqa: F811
+    """(user 2026-12-05) "probably in all of them": every leaf's settings form saves on Enter, from a text box and
+    from a number box, and no number box hides a prefix character (33 of 45 forms closed unsaved before)."""
+    import importlib
+    import pkgutil
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit
+
+    import sprigcast.sources
+    import sprigcast.store
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.source import _REGISTRY
+
+    for package in (sprigcast.store, sprigcast.sources):
+        for found in pkgutil.iter_modules(package.__path__):
+            try:
+                importlib.import_module(f"{package.__name__}.{found.name}")
+            except Exception:  # noqa: BLE001 - a module that needs a system part this machine lacks
+                pass
+    unsaved = []
+    for kind, cls in sorted(_REGISTRY.items()):
+        defaults = dict(getattr(cls, "defaults", None) or {})
+        if not defaults:
+            continue
+        dialog = SettingsDialog("New leaf", defaults, dict(defaults), cls=cls)
+        dialog.show()
+        app.processEvents()
+        spins = [box for box in dialog.findChildren(QAbstractSpinBox) if box.isVisible()]
+        assert not [box for box in spins if getattr(box, "prefix", lambda: "x")() and not box.prefix().strip()], kind
+        lines = [box for box in dialog.findChildren(QLineEdit) if box.isVisible() and not box.isReadOnly()
+                 and not isinstance(box.parent(), (QAbstractSpinBox, QComboBox))]
+        for line in [*lines[:1], *(box.lineEdit() for box in spins[:1])]:
+            line.setFocus()
+            QTest.keyClick(line, Qt.Key.Key_Return)
+            app.processEvents()
+            if dialog.result() != 1:
+                unsaved.append(kind)
+            dialog.setResult(0)
+            dialog.show()
+            app.processEvents()
+        dialog.close()
+        dialog.deleteLater()
+    assert not unsaved

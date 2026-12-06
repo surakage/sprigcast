@@ -16,7 +16,7 @@ from sprigcast.app import card as popups
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, field_label
 from sprigcast.core.scene import Scene, SceneCollection, SprigState
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 
 LIST_STYLE = (f"QListWidget {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 16px;"
@@ -36,11 +36,11 @@ class StatesDialog(CardDialog):
 
         self.state_list = QListWidget()
         self.state_list.currentRowChanged.connect(self._show_state)
-        add = QPushButton(tr("+ State"))
+        add = QPushButton(tt("+ State"))
         add.clicked.connect(self._add)
-        rename = QPushButton(tr("Rename"))
+        rename = QPushButton(tt("Rename"))
         rename.clicked.connect(self._rename)
-        remove = QPushButton(tr("Remove"))
+        remove = QPushButton(tt("Remove"))
         remove.clicked.connect(self._remove)
         left = QVBoxLayout()
         left.setSpacing(8)
@@ -52,6 +52,7 @@ class StatesDialog(CardDialog):
             b.setStyleSheet(theme.button_style(15, "7px 12px"))
             b.setAutoDefault(False)
             row.addWidget(b)
+        remove.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
         left.addLayout(row)
         self.item_list = QListWidget()
         self.item_list.itemChanged.connect(self._item_ticked)

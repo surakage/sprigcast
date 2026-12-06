@@ -70,6 +70,29 @@ VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi"}
 MEDIA_KEPT = 4  # pictures kept made (each at most MOST_FRAMES frames)
 MOST_FRAMES = 240  # a long GIF keeps its first 240 frames (it loops on them)
 TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
+# (user 2026-12-06 "for alerts you have twitch youtube and kick tabs and those have sub tabs for the alerts they
+# support") each place's own kinds, words, sounds and pictures. Twitch keeps the plain keys (follow_on), the others a
+# prefix (youtube_follow_on), so saved Twitch alerts carry over as they are.
+# (#1286) YouTube: new subscribers, members, milestones, gifted memberships, Super Chats and Stickers; Kick: follows,
+# subs, resubs, gifts and Kicks. Kick sends no host event, so it has no Host alert.
+PLACE_KINDS = {"twitch": KINDS, "youtube": ("follow", "sub", "resub", "gift", "cheer"),
+               "kick": ("follow", "sub", "resub", "gift", "cheer")}
+PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+PLACE_WORDS = {"youtube": {"follow": "{name} subscribed!", "sub": "{name} became a member!",
+                           "resub": "{name} has been a member for {months}!",
+                           "gift": "{name} gifted {amount} memberships!",
+                           "cheer": "{name} sent a Super Chat of {money}!"},
+               "kick": {"follow": "{name} followed!", "sub": "{name} subscribed!", "gift": "{name} gifted {subs}!",
+                        "cheer": "{name} sent {money}!"}}
+
+
+def place_key(platform: str, kind: str, part: str) -> str:
+    """The setting for one place's kind: "follow_on" on Twitch, "youtube_follow_on", "kick_raid_media"."""
+    return f"{kind}_{part}" if platform in ("twitch", "") else f"{platform}_{kind}_{part}"
+
+
+def _word(platform: str, kind: str) -> str:
+    return PLACE_WORDS.get(platform, {}).get(kind) or WORDS[kind]
 
 
 def _n(settings: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
@@ -85,10 +108,11 @@ def _plural(n: int, one: str, many: str) -> str:
 
 def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
     """Does this event get an alert with these settings?"""
-    if event.kind not in KINDS or not settings.get(f"{event.kind}_on", True):
+    if event.kind not in PLACE_KINDS.get(event.platform or "twitch", ()) or not settings.get(
+            place_key(event.platform, event.kind, "on"), True):
         return False
-    if (event.kind == "cheer" and event.platform in ("twitch", "")  # bits: a Super Chat or Kicks count otherwise
-            and event.amount < _n(settings, "min_bits", 1, 1, 1_000_000)):
+    if event.kind == "cheer" and event.platform in ("twitch", "") and event.amount < _n(settings, "min_bits", 1, 1,
+                                                                                         1_000_000):
         return False
     if event.kind == "raid" and event.amount < _n(settings, "min_raid", 1, 0, 1_000_000):
         return False
@@ -97,11 +121,12 @@ def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
 
 def words(event: StreamEvent, settings: dict[str, Any]) -> tuple[str, str]:
     """(big line, small line) of an event's card."""
-    template = str(settings.get(f"{event.kind}_text") or WORDS[event.kind])
+    template = str(settings.get(place_key(event.platform, event.kind, "text")) or _word(event.platform, event.kind))
     name = event.user or "Someone"
+    money = str(getattr(event, "money", "") or "")  # (#1286) "$5.00" for a Super Chat, "100 Kicks"
     fill = {"name": name, "amount": f"{event.amount:,}", "subs": _plural(event.amount, "sub", "subs"),
-            "bits": event.money or _plural(event.amount, "bit", "bits"), "money": event.money or f"{event.amount:,}",
-            "viewers": _plural(event.amount, "viewer", "viewers"),
+            "money": money or f"{event.amount:,}",
+            "bits": money or _plural(event.amount, "bit", "bits"), "viewers": _plural(event.amount, "viewer", "viewers"),
             "months": _plural(event.amount, "month", "months"), "reward": event.reward or "a reward",
             "tier": "Prime" if event.tier == "prime" else f"Tier {event.tier or 1}"}
     try:
@@ -378,18 +403,103 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
     return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
 
 
+# The pop-up (user 2026-12-06 "tab at the top, with the ones that are registered and when you select it shows the
+# others then sound and style is a sub of the event", "look over the net to see best format", "the alerts does not
+# have the custom gif, image or video"): as Streamlabs and StreamElements lay alerts out, the place, then its alert,
+# then that alert's Alert | Media | Sound | Style; what all alerts share (their look, the overall volume) under All
+# Alerts. An alert's Style is All Alerts' look until its "Own Look" is on.
+ALERT_NAMES = {"twitch": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Bits",
+                          "raid": "Raid", "redeem": "Points"},
+               "youtube": {"follow": "Subscriber", "sub": "Member", "resub": "Milestone", "gift": "Gift",
+                           "cheer": "Super Chat"},
+               "kick": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Kicks"}}
+_ALL = [(p, k) for p, ks in PLACE_KINDS.items() for k in ks]
+_EXTRA = {"cheer": ("min_bits",), "raid": ("min_raid",)}
+OWN_LOOK = ("text_color", "card_color", "accent_color")
+LOOK_DEFAULTS = {"text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff"}
+PER_ALERT = ("text_at", "media_size")  # an alert's own picture place and size (All Alerts had one each before)
+
+
+def _card(p: str, k: str) -> str:
+    return f"{PLACE_NAMES[p]} {ALERT_NAMES[p][k]}"
+
+
+CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "twitch" else ()))) for p, k in _ALL),
+         *((f"{_card(p, k)} Media", (place_key(p, k, "media"), place_key(p, k, "text_at"),
+                                     place_key(p, k, "media_size"))) for p, k in _ALL),
+         *((f"{_card(p, k)} Sound", (place_key(p, k, "sound"), place_key(p, k, "volume"))) for p, k in _ALL),
+         *((f"{_card(p, k)} Style", tuple(place_key(p, k, part) for part in OWN_LOOK)) for p, k in _ALL),
+         ("Sound", ("sound_level",)))
+TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], tuple(f"{_card(p, k)}{part}" for part in
+                                                           ("", " Media", " Sound", " Style"))) for k in ks))
+          for p, ks in PLACE_KINDS.items()),
+        ("All Alerts", ("Sound", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
+TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
+             for part, name in (("", "Alert"), (" Media", "Media"), (" Sound", "Sound"), (" Style", "Style"))}
+CARD_SWITCHES = {**{_card(p, k): place_key(p, k, "on") for p, k in _ALL},
+                 **{f"{_card(p, k)} Style": place_key(p, k, "own_look") for p, k in _ALL}}
+LABELS = {**{place_key(p, k, "text"): "Words" for p, k in _ALL}, **{place_key(p, k, "sound"): "Sound" for p, k in _ALL},
+          **{place_key(p, k, "media"): "GIF, Picture or Video" for p, k in _ALL},
+          **{place_key(p, k, "text_at"): "Words At" for p, k in _ALL},
+          **{place_key(p, k, "media_size"): "Picture Size" for p, k in _ALL},
+          **{place_key(p, k, "volume"): "Volume" for p, k in _ALL},
+          **{place_key(p, k, part): part.replace("_color", "").title() for p, k in _ALL for part in OWN_LOOK},
+          "min_bits": "Fewest Bits", "min_raid": "Fewest Raiders", "sound_level": "All Alerts Volume"}
+SHOWS_WHEN = {**{place_key(p, k, "text"): (place_key(p, k, "on"), (True,)) for p, k in _ALL},
+              **{place_key(p, k, part): (place_key(p, k, "own_look"), (True,)) for p, k in _ALL for part in OWN_LOOK},
+              **{place_key(p, k, part): (place_key(p, k, "media"), None) for p, k in _ALL for part in PER_ALERT},
+              "min_bits": ("cheer_on", (True,)), "min_raid": ("raid_on", (True,))}
+
+
+def event_settings(settings: dict[str, Any], event: StreamEvent) -> dict[str, Any]:
+    """The settings one alert is drawn with: its own picture place and size, and All Alerts' look unless its Own
+    Look is on (then its own colours)."""
+    out = dict(settings)
+    for part in PER_ALERT:
+        key = place_key(event.platform, event.kind, part)
+        if key in settings:
+            out[part] = settings[key]
+    if settings.get(place_key(event.platform, event.kind, "own_look")):
+        for part in OWN_LOOK:
+            value = settings.get(place_key(event.platform, event.kind, part))
+            if value:
+                out[part] = value
+    return out
+
+
+def media_of(settings: dict[str, Any], event: StreamEvent) -> str:
+    return str(settings.get(place_key(event.platform, event.kind, "media")) or "")
+
+
+def _tall(settings: dict[str, Any]) -> int:
+    return int(_n(settings, "media_size", 360, 80, 1080))
+
+
 @register(KIND)
 class AlertsSource(Source):
     label = "Alerts"
-    defaults = {**{f"{k}_on": True for k in KINDS}, **{f"{k}_text": WORDS[k] for k in KINDS},
-                **{f"{k}_sound": "" for k in KINDS}, **{f"{k}_media": "" for k in KINDS},
-                "text_at": "bottom", "media_size": 360,
+    defaults = {**{place_key(p, k, "on"): True for p, k in _ALL}, **{place_key(p, k, "text"): _word(p, k) for p, k in _ALL},
+                **{place_key(p, k, "media"): "" for p, k in _ALL},
+                **{place_key(p, k, "text_at"): "bottom" for p, k in _ALL},
+                **{place_key(p, k, "media_size"): 360 for p, k in _ALL},
+                **{place_key(p, k, "sound"): "" for p, k in _ALL}, **{place_key(p, k, "volume"): 100 for p, k in _ALL},
+                **{place_key(p, k, "own_look"): False for p, k in _ALL},
+                **{place_key(p, k, part): LOOK_DEFAULTS[part] for p, k in _ALL for part in OWN_LOOK},
                 "min_bits": 1, "min_raid": 1, "show_for": 6, "sound_level": 100,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"show_for": (2, 30, 1, "s"), "sound_level": (0, 200, 5, "%"), "min_bits": (1, 100000, 1, ""),
-              "min_raid": (1, 10000, 1, ""), "media_size": (80, 1080, 20, "px")}
-    choices = {"text_at": TEXT_AT}
+              "min_raid": (1, 10000, 1, ""),
+              **{place_key(p, k, "media_size"): (80, 1080, 20, "px") for p, k in _ALL},
+              **{place_key(p, k, "volume"): (0, 200, 5, "%") for p, k in _ALL}}
+    choices = {place_key(p, k, "text_at"): TEXT_AT for p, k in _ALL}
+    cards = CARDS
+    tabs = TABS
+    tab_names = TAB_NAMES
+    card_switches = CARD_SWITCHES
+    labels = LABELS
+    shows_when = SHOWS_WHEN
+    place_tabs = True  # only the places you're signed in to get a tab
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -408,8 +518,9 @@ class AlertsSource(Source):
         s = {**cls.defaults, **settings}
         event = simulated(simulation) if simulation else made_up("resub")
         big, small = words(event, s)
+        s = event_settings(s, event)
         card = paint_fitted(big, small, s, detail)
-        media = str(s.get(f"{event.kind}_media") or "")
+        media = media_of(s, event)
         if not media:
             return card
         try:
@@ -425,7 +536,8 @@ class AlertsSource(Source):
         from sprigcast.events import simulations_for
 
         s = {**cls.defaults, **settings}
-        return simulations_for([k for k in KINDS if s.get(f"{k}_on", True)])
+        return [sim for sim in simulations_for(KINDS) if sim[0].split(":")[1] in PLACE_KINDS.get(sim[2], ())
+                and s.get(place_key(sim[2], sim[0].split(":")[1], "on"), True)]
 
     def simulate(self, simulation: str) -> bool:
         """The made-up event waits its turn like a real one, with its card and sound; nothing reaches a platform."""
@@ -453,6 +565,7 @@ class AlertsSource(Source):
         self._shown_media: tuple | None = None  # what the last frame with a picture showed
         self._sound: np.ndarray | None = None  # what's playing, read by the mixer thread
         self._sound_at = 0
+        self._sound_volume = 1.0  # the playing alert's own Volume
         self._quiet: np.ndarray | None = None
         self.status = "waiting for an alert"
         _WALLS.add(self)  # until the engine puts it to sleep (not on air)
@@ -461,15 +574,15 @@ class AlertsSource(Source):
     def size(self) -> tuple[int, int]:
         return self._w, self._h
 
-    def _media_tall(self) -> int:
-        return int(_n(self.settings, "media_size", 360, 80, 1080))
+    def _media_tall(self, event: StreamEvent) -> int:
+        return _tall(event_settings(self.settings, event))
 
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
         self._hidden_key = None
         self._card.forget()
-        for kind in KINDS:  # read the sounds now, so the first alert of each kind isn't silent
-            SOUNDS.get(str(settings.get(f"{kind}_sound") or ""))
+        for place, kind in _ALL:  # read the sounds now, so the first alert of each isn't silent
+            SOUNDS.get(str(settings.get(place_key(place, kind, "sound")) or ""))
 
     # On air and off -----------------------------------------------------------------------------------------
 
@@ -497,13 +610,13 @@ class AlertsSource(Source):
         settings = self.settings
         if not test and not wanted(event, settings):
             return False
-        sound = str(settings.get(f"{event.kind}_sound") or "")
-        media = str(settings.get(f"{event.kind}_media") or "")
+        sound = str(settings.get(place_key(event.platform, event.kind, "sound")) or "")
+        media = media_of(settings, event)
         if media and not sound and is_video(media):
             sound = media  # a video with no sound file of its own plays its own sound
         SOUNDS.get(sound)  # start reading it while it waits
         if media and not is_video(media):
-            PICTURES.get(media, self._media_tall())
+            PICTURES.get(media, self._media_tall(event))
         with self._lock:
             if event.kind == "gift" and event.user:  # more gifts from one viewer while they wait: one card
                 for waiting in self._waiting:
@@ -534,9 +647,12 @@ class AlertsSource(Source):
                 current = self._now = self._waiting.popleft()
                 current.since = now
                 if current.media and is_video(current.media):
-                    current.player = VideoPlayer(current.media, self._media_tall())
+                    current.player = VideoPlayer(current.media, self._media_tall(current.event))
                 samples = SOUNDS.get(current.sound)
                 if samples is not None:
+                    event = current.event
+                    self._sound_volume = _n(self.settings, place_key(event.platform, event.kind, "volume"), 100, 0,
+                                            200) / 100
                     self._sound_at, self._sound = 0, samples
             return current
 
@@ -560,6 +676,7 @@ class AlertsSource(Source):
         self._hidden_key = None
         self.status = "showing an alert"
         big, small = words(showing.event, settings)
+        settings = event_settings(settings, showing.event)
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if not showing.media:
@@ -583,7 +700,7 @@ class AlertsSource(Source):
         """The picture under the words right now, and something that changes when it does."""
         if showing.player is not None:
             return showing.player.latest, showing.player.count
-        made = PICTURES.get(showing.media, self._media_tall())
+        made = PICTURES.get(showing.media, self._media_tall(showing.event))
         if not made:
             return None, None
         frames, seconds = made
@@ -610,7 +727,7 @@ class AlertsSource(Source):
         if len(block) < count:
             self._sound = None
             block = np.concatenate([block, np.zeros((count - len(block), 2), dtype=np.float32)])
-        level = _n(self.settings, "sound_level", 100, 0, 200) / 100
+        level = _n(self.settings, "sound_level", 100, 0, 200) / 100 * self._sound_volume
         return block * level if level != 1 else block.copy()
 
 

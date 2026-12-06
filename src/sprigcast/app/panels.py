@@ -18,30 +18,37 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QObject, QSettings, Qt, Signal
+from PySide6.QtCore import QObject, QSettings, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from sprigcast.app import theme
-from sprigcast.core.lang import tr
+from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import V1Menu
+from sprigcast.core.lang import tr, tt
 
 SETTINGS_KEY = "panels/state"
 MODES = ("live", "build")
 WHERE = {"live": "Live: right column", "build": "Build: left rail"}
 
 TAB_STYLE = (
-    f"QPushButton {{ background: transparent; color: {theme.MUTED}; border: none; border-radius: 12px;"
-    f" padding: 5px 12px; font-weight: 600; }}"
-    f"QPushButton:hover {{ color: {theme.TEXT}; background: {theme.RAISED}; }}"
-    f"QPushButton:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
+    f"QPushButton {{ background: transparent; color: {theme.SEG_TEXT}; border: 1px solid transparent;"
+    f" border-radius: 12px; padding: 5px 12px; font-weight: 700; }}"
+    f"QPushButton:hover {{ color: {theme.TEXT}; }}"
+    # (user 2026-12-04) the same silver pick as Live | Build
+    + theme.pick_checked("QPushButton")
 )
+TIGHT_TAB = "QPushButton { padding: 5px 8px; }"
+
+
+PANEL_ICONS = {"chat": "chat", "activity": "star", "transitions": "fade"}  # a panel's line icon in the + menu
 
 
 @dataclass
@@ -85,21 +92,42 @@ class PanelCard(QFrame):
         self.manager, self.mode = manager, mode
         self.setObjectName("panelCard")
         self.setStyleSheet(f"#panelCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 22px; }}")
-        root = QVBoxLayout(self)
+        root = self.root_box = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 14)
         root.setSpacing(10)
-        top = QHBoxLayout()
-        top.setSpacing(4)
+        top = self.top_row = QHBoxLayout()
+        top.setSpacing(6)
+        self.tight = False
+        # Version 1: the tabs share one dark pill that fills the row, with + at its end (the panels this screen
+        # can show, ticked when shown: what the Panels menu had), then ↗ and × as round buttons.
+        pill = self.tab_pill = QFrame()
+        pill.setObjectName("panelTabs")
+        pill.setStyleSheet(f"#panelTabs {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
+                           f" border-radius: 16px; }}")
+        pill_row = QHBoxLayout(pill)
+        pill_row.setContentsMargins(3, 3, 3, 3)
+        pill_row.setSpacing(2)
         self.tabs = QHBoxLayout()
-        self.tabs.setSpacing(4)
-        top.addLayout(self.tabs)
-        top.addStretch(1)
-        self.pop = QPushButton("↗")
+        self.tabs.setSpacing(2)
+        pill_row.addLayout(self.tabs, 1)
+        self.add = QPushButton("+")
+        self.add.setToolTip(tr("Panels to show here"))
+        self.add.setAccessibleName(tr("Add a panel"))
+        self.add.setStyleSheet(TAB_STYLE + "QPushButton { padding: 5px 10px; font-size: 15px; }")
+        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add.clicked.connect(self._open_add)
+        pill_row.addWidget(self.add)
+        top.addWidget(pill, 1)
+        self.pop = QPushButton()
         self.pop.setToolTip(tr("Pop out to its own window"))
-        self.pop.setStyleSheet(theme.button_style(12, "0px", extra="font-size: 14px;"))
-        self.pop.setFixedSize(26, 26)  # round, the same size as the × beside it
+        self.pop.setAccessibleName(tr("Pop out"))
+        # (user 2026-12-04) the pearl pop-out of Build's canvas, a dark arrow
+        self.pop.setIcon(icons.icon("pop-out", theme.PEARL_INK, 15))
+        self.pop.setIconSize(QSize(15, 15))
+        self.pop.setStyleSheet(theme.pearl_mute_disc(30))
+        self.pop.setFixedSize(30, 30)  # round, the same size as the × beside it
         self.pop.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.close_button = theme.make_cross(QPushButton(), 26)
+        self.close_button = theme.make_cross(QPushButton(), 30)
         self.close_button.setToolTip(tr("Hide this panel (Panels menu brings it back)"))
         for button in (self.pop, self.close_button):
             top.addWidget(button)
@@ -116,6 +144,30 @@ class PanelCard(QFrame):
         self.current: str | None = None
         self.hide()
 
+    def set_tight(self, tight: bool) -> None:
+        """A narrow column (Live on a 1024 wide screen): less edge and tab padding, so every tab name stays whole."""
+        if tight == self.tight:
+            return
+        self.tight = tight
+        edge = 10 if tight else 14
+        self.root_box.setContentsMargins(edge, 12, edge, 14 if not tight else 10)
+        self.top_row.setSpacing(4 if tight else 6)
+        self.add.setStyleSheet(TAB_STYLE + f"QPushButton {{ padding: 5px {6 if tight else 10}px; font-size: 15px; }}")
+        for button in self.buttons.values():
+            button.setStyleSheet(TAB_STYLE + (TIGHT_TAB if tight else ""))
+            button.setMinimumWidth(0)
+            button.setMinimumWidth(button.sizeHint().width())
+
+    def _open_add(self) -> None:
+
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        self.manager.fill_menu(menu, self.manager.menu_extras())
+        try:
+            menu.exec(self.add.mapToGlobal(self.add.rect().bottomLeft()))
+        finally:
+            menu.deleteLater()
+
     def show_panels(self, panels: list[Panel], active: str | None) -> None:
         for button in self.buttons.values():
             self.group.removeButton(button)
@@ -128,14 +180,16 @@ class PanelCard(QFrame):
             self.stack.removeWidget(widget)
             self.manager.shelve(widget)
         for panel in panels:
-            button = QPushButton(tr(panel.title))
+            button = QPushButton(tt(panel.title))
             button.setCheckable(True)
-            button.setStyleSheet(TAB_STYLE)
+            button.setStyleSheet(TAB_STYLE + (TIGHT_TAB if self.tight else ""))
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)  # tabs share the pill
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _=False, k=panel.key: self.manager.select(k, self.mode))
             self.group.addButton(button)
             self.tabs.addWidget(button)
             self.buttons[panel.key] = button
+            button.setMinimumWidth(button.sizeHint().width())  # a tab's name is never cut ("Cha", ":tivi")
             self.stack.addWidget(panel.widget)
             panel.widget.show()
         self.current = None
@@ -151,6 +205,8 @@ class PanelCard(QFrame):
         self.current = key
         self.buttons[key].setChecked(True)
         self.stack.setCurrentWidget(panel.widget)
+        for i in range(self.stack.count()):  # the tabs behind stay hidden (fill shows each one it shelves back)
+            self.stack.widget(i).setVisible(self.stack.widget(i) is panel.widget)
         if panel.on_show is not None and self.isVisible():
             panel.on_show()
 
@@ -168,7 +224,7 @@ class PanelWindow(QWidget):
     def __init__(self, manager: "Panels", panel: Panel):
         super().__init__(None, Qt.WindowType.Window)
         self.manager, self.key = manager, panel.key
-        self.setWindowTitle(tr("{title} · SprigCast", title=panel.title))
+        self.setWindowTitle(tt("{title} · SprigCast", title=panel.title))
         self.setObjectName("panelWindow")
         self.setStyleSheet(f"#panelWindow {{ background: {theme.BG}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -197,6 +253,7 @@ class Panels(QObject):
     """Every panel, where each one shows, and the cards that show them."""
 
     changed = Signal()
+    released = Signal(str)  # a held panel asked for by hand (menu, Show Chat): the window lets it stay
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
@@ -204,10 +261,14 @@ class Panels(QObject):
         self.cards: dict[str, PanelCard] = {m: PanelCard(self, m) for m in MODES}
         self.windows: dict[str, PanelWindow] = {}
         self._starts_in: dict[str, tuple[str, ...]] = {}  # panel -> the screens it starts shown on (add's shown_in)
+        # Panels held off screen for now, keeping their place (Chat with no place that has chat: user 2026-12-04
+        # "when the user is not using a platform with no chat ... it disappears and the canvas takes up that area")
+        self.held: set[str] = set()
         self.state = State.load()
         self.mode = "build"
         self._shelf = QWidget(parent)  # panels not on screen wait here, hidden
         self._shelf.hide()
+        self.menu_extras: Callable[[], list] = lambda: []  # Web panels… and Reset panels (the window sets it)
 
     # Panels ---------------------------------------------------------------------------
 
@@ -250,8 +311,27 @@ class Panels(QObject):
     def is_popped(self, key: str) -> bool:
         return key in self.windows
 
+    def hold(self, key: str, held: bool) -> None:
+        """Keep a panel off its card for now (its shown/active state stays), or let it back."""
+        if (key in self.held) == held:
+            return
+        (self.held.add if held else self.held.discard)(key)
+        self.refresh()
+
+    def on_screen(self, key: str, mode: str | None = None) -> bool:
+        """In its card on this screen right now, or popped out."""
+        return key in self.windows or (self.is_shown(key, mode) and key not in self.held)
+
+    def has_panels(self, mode: str) -> bool:
+        """Anything showing in this screen's card (the Live screen gives its column to the canvas when not)."""
+        return any(k in self.panels and k not in self.windows and k not in self.state.popped and k not in self.held
+                   and mode in self.panels[k].modes for k in self.state.shown[mode])
+
     def set_shown(self, key: str, shown: bool, mode: str | None = None) -> None:
         mode = mode or self.mode
+        if shown and key in self.held:  # asked for by hand: it stays, whatever held it
+            self.held.discard(key)
+            self.released.emit(key)
         keys = self.state.shown[mode]
         if shown and key not in keys:
             keys.append(key)
@@ -332,7 +412,7 @@ class Panels(QObject):
                 continue
             panels = [self.panels[k] for k in self.state.shown[mode]
                       if k in self.panels and k not in self.windows and k not in self.state.popped
-                      and mode in self.panels[k].modes]
+                      and k not in self.held and mode in self.panels[k].modes]
             card.show_panels(panels, self.state.active.get(mode))
         self.changed.emit()
 
@@ -344,16 +424,23 @@ class Panels(QObject):
         from sprigcast.app.menu_refresh import refresh
 
         offered = [p for p in self.panels.values() if self.mode in p.modes]
-        key = (tuple((p.key, p.title, self.is_shown(p.key), self.is_popped(p.key)) for p in offered),
+        key = (tuple((p.key, p.title, self.on_screen(p.key), self.is_popped(p.key)) for p in offered),
                tuple(id(a) for a in (*after_panels, *extra_actions)))
         refresh(menu, key, lambda: self._build_menu(menu, offered, extra_actions, after_panels))
 
     def _build_menu(self, menu, offered, extra_actions, after_panels) -> None:
+        from sprigcast.app.menu_look import TICKED, V1Menu, line_icon
+
         menu.clear()
+        v1 = isinstance(menu, V1Menu)
         for panel in offered:
-            on = self.is_shown(panel.key) or self.is_popped(panel.key)
-            action = menu.addAction(tr(panel.title) + (tr("  (popped out)") if self.is_popped(panel.key) else ""))
-            theme.ticked(action, on)
+            on = self.on_screen(panel.key)
+            action = menu.addAction(tt(panel.title) + (tr("  (popped out)") if self.is_popped(panel.key) else ""))
+            if v1:  # (Dew, V1 build 9) its line icon, and V1's green ✓ drawn at the right, not a plain ✓ character
+                action.setIcon(line_icon(PANEL_ICONS.get(panel.key, "window")))
+                action.setProperty(TICKED, on)  # drawn ✓, not setCheckable: top menus keep no tick column
+            else:
+                theme.ticked(action, on)
             action.triggered.connect(lambda _=False, k=panel.key, on=on: self._menu_toggle(k, not on))
         for action in after_panels:
             menu.addAction(action)

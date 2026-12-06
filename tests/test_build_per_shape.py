@@ -92,12 +92,12 @@ def test_leaves_tags_are_icons():
 
     assert tag_badges("") == []
     assert tag_badges("2 hidden here · filters · problem") == [
-        ("eye-off", theme.MUTED), ("sliders", theme.MUTED), ("warning", theme.BAD)]
-    assert tag_badges("waiting") == [("clock", theme.MUTED)]
+        ("hide", "slate"), ("funnel", "violet"), ("flag", "rose")]
+    assert tag_badges("waiting") == [("hourglass", "yellow")]
 
 
 def test_a_capture_card_is_called_one(tmp_path, monkeypatch):
-    """Adding the Elgato HD60 X from Video capture: titled Video capture, full HD, filling the canvas, its own
+    """Adding the Elgato HD60 X from Video capture: titled Video Capture when opened on a device (mockup 47), full HD, filling the canvas, its own
     icon (PC, 2026-11-19)."""
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings
@@ -115,10 +115,10 @@ def test_a_capture_card_is_called_one(tmp_path, monkeypatch):
 
     card, cam = CameraDevice(0, "Elgato HD60 X", "card"), CameraDevice(1, "Facecam MK.2", "cam")
     dialog = CameraDialog([card], {"name": card.name, "path": card.path})
-    assert dialog.heading.text() == "Video capture" and dialog.settings()["width"] == 1920
+    assert dialog.heading.text() == "Video Capture" and dialog.settings()["width"] == 1920
     dialog.deleteLater()
     dialog = CameraDialog([cam], {"name": cam.name, "path": cam.path})
-    assert dialog.heading.text() == "Camera" and dialog.settings()["width"] == 1280
+    assert dialog.heading.text() == "Video Capture" and dialog.settings()["width"] == 1280
     dialog.deleteLater()
 
     col = SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080)],

@@ -80,7 +80,7 @@ def test_twitch_account_row(fake_keyring, monkeypatch):
     assert not d.use_account.isVisibleTo(d)
     monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "surakage")
     d._show_service(d.outputs[0])
-    assert d.twitch_label.text() == "Connected as surakage" and d.use_account.isVisibleTo(d)
+    assert d.twitch_label.toolTip() == "Connected as surakage" and "surakage" in d.twitch_label.text() and d.use_account.isVisibleTo(d)
     d.use_account.setChecked(True)
     assert d.outputs[0].twitch_account
     assert not d.key_row.isVisibleTo(d)  # the key comes from the account, nothing to paste
@@ -197,9 +197,9 @@ def test_a_place_signs_in_once_then_gets_its_key_from_the_account(fake_keyring, 
         outputs=[Output(id="yt", type="stream", service="youtube", canvas="horizontal", key_ref="sprigcast/yt")],
     )
     d = StreamPage(col)
-    assert d.signin_state.text() == "Not signed in" and d.sign_in_button.text() == "Sign in"
+    assert d.signin_state.text() == "" and d.sign_in_button.text() == "Sign in"
     d._sign_in_clicked()
-    assert d.signin_state.text() == "Signed in as Sloth Bloom" and d.sign_in_button.text() == "Get key"
+    assert d.signin_state.toolTip() == "Signed in as Sloth Bloom" and d.sign_in_button.text() == "Get key"
     assert d.sign_out_button.isVisibleTo(d)  # signing out lives on the place now (no Accounts tab)
     assert d.key.text() == "yt-key" and d.apply_to(col) and col.outputs[0].account == "Sloth Bloom"
     d.key.setText("")
@@ -269,9 +269,9 @@ def test_sign_out_on_a_place_signs_the_platform_out(fake_keyring, monkeypatch):
         outputs=[Output(id="k", type="stream", service="kick", canvas="horizontal", key_ref="sprigcast/k")],
     )
     d = StreamPage(col)
-    assert d.signin_state.text() == "Signed in as slothbloom" and d.sign_out_button.isVisibleTo(d)
+    assert d.signin_state.toolTip() == "Signed in as slothbloom" and d.sign_out_button.isVisibleTo(d)
     d.sign_out_button.click()
-    assert gone == ["kick"] and d.signin_state.text() == "Not signed in"
+    assert gone == ["kick"] and d.signin_state.text() == ""
     assert not d.sign_out_button.isVisibleTo(d) and d.sign_in_button.text() == "Sign in"
 
 
@@ -292,9 +292,9 @@ def test_signing_out_of_tiktok_forgets_the_name_on_the_place(fake_keyring, monke
                         account="Sloth (@sloth)")],
     )
     d = StreamPage(col)
-    assert d.signin_state.text() == "Signed in as Sloth (@sloth)" and not d.sign_in_button.isVisibleTo(d)
+    assert d.signin_state.toolTip() == "Signed in as Sloth (@sloth)" and not d.sign_in_button.isVisibleTo(d)
     d.sign_out_button.click()
-    assert d.signin_state.text() == "Not signed in" and d.sign_in_button.text() == "Sign in"
+    assert d.signin_state.text() == "" and d.sign_in_button.text() == "Sign in"
     assert d.sign_in_button.isVisibleTo(d) and not d.sign_out_button.isVisibleTo(d)
 
 
@@ -353,7 +353,7 @@ def test_a_login_never_recorded_is_looked_up_off_the_window_thread_and_filled_in
         app.processEvents()
         time.sleep(0.01)
     assert asked_on == [False] and "surakage" in recorded
-    assert d.twitch_label.text() == "Connected as surakage" and d.use_account.isVisibleTo(d)
+    assert d.twitch_label.toolTip() == "Connected as surakage" and "surakage" in d.twitch_label.text() and d.use_account.isVisibleTo(d)
     assert not d._twitch_poll.isActive()
 
 

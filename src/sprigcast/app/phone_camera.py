@@ -3,6 +3,8 @@ sent over Wi-Fi (app/phone_server.py), and its pop-up with the QR code to scan."
 
 from __future__ import annotations
 
+import time
+
 import logging
 from typing import Any
 
@@ -11,8 +13,9 @@ from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPat
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
-from sprigcast.app.card import CardDialog, combo, section
-from sprigcast.core.lang import tr
+from sprigcast.app.card import CardDialog, combo, field_label, section
+from sprigcast.app.pick_rows import ComboSegments
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -133,6 +136,8 @@ class LiveView(QWidget):
     HEIGHT = 230
     EVERY_MS = 200
     LIMIT = 480
+    SLOWEST_MS = 1000  # a slow PC: the picture still moves, once a second
+    BUDGET_MS = 12  # a picture that takes the window longer than this slows the view down
 
     def __init__(self, source_id: str, grab, parent: QWidget | None = None):
         super().__init__(parent)
@@ -143,7 +148,8 @@ class LiveView(QWidget):
         self.setAccessibleName(tr("What SprigCast shows"))
         self.bridge = _Grabbed()
         self.bridge.got.connect(self._take)
-        self.timer = QTimer(self, interval=max(self.EVERY_MS, int(getattr(grab, "every_ms", 0) or 0)))
+        self.base_ms = max(self.EVERY_MS, int(getattr(grab, "every_ms", 0) or 0))
+        self.timer = QTimer(self, interval=self.base_ms)
         self.timer.timeout.connect(self.ask)
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -179,10 +185,26 @@ class LiveView(QWidget):
             bridge.got.emit(image)
 
         self._waiting = True
+        started = time.perf_counter()
         try:
             self.fetch(self.source_id, back, False, self.LIMIT)
         except Exception:  # noqa: BLE001
             self._waiting = False
+        self._paced((time.perf_counter() - started) * 1000.0)
+
+    def _paced(self, took_ms: float) -> None:
+        """Keep the preview a small share of the window's time (as the sound filters' view): a picture over budget
+        halves the rate, down to once a second, and quick ones bring it back. A 4 GB PC paging while live held the
+        window seconds turning pictures to RGB 15 times a second (Mikedog151, SC-LYWWRD)."""
+        now = self.timer.interval()
+        if took_ms > self.BUDGET_MS:
+            wanted = min(self.SLOWEST_MS, max(now * 2, int(took_ms * 8)))
+        elif took_ms < self.BUDGET_MS / 3:
+            wanted = max(self.base_ms, now - 50)
+        else:
+            wanted = now
+        if wanted != now:
+            self.timer.setInterval(wanted)
 
     def _take(self, image) -> None:
         self._waiting = False
@@ -221,7 +243,8 @@ class PhoneDialog(CardDialog):
 
     def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, source_id: str = "",
                  grab=None):
-        super().__init__("Phone Camera", parent, width=780)
+        super().__init__("Phone Camera", parent, width=760)
+        self.add_close()
         self.settings_in = dict(settings)
         self.code = str(settings.get("phone", ""))
         srv = server()
@@ -236,96 +259,109 @@ class PhoneDialog(CardDialog):
         columns.addLayout(right, 1)
         self.body.addLayout(columns)
 
-        frame, scan = section(tr("Scan with your phone"))
-        frame.setFixedWidth(330)
+        # (mockup 47) the code left, "Same Wi-Fi as this PC" and Copy Address beside it
+        frame, scan = section(tt("Scan with your phone"))
+        frame.setFixedWidth(326)
         left.addWidget(frame)
         holder = QHBoxLayout()
-        holder.addStretch(1)
+        holder.setSpacing(14)
         self.qr = QLabel()
         self.qr.setObjectName("phoneQr")
-        self.qr.setStyleSheet("QLabel#phoneQr { background: #ffffff; border-radius: 16px; padding: 12px; }")
-        holder.addWidget(self.qr)
-        holder.addStretch(1)
-        scan.addLayout(holder)
+        self.qr.setStyleSheet("QLabel#phoneQr { background: #ffffff; border-radius: 12px; padding: 6px; }")
+        holder.addWidget(self.qr, 0, Qt.AlignmentFlag.AlignTop)
+        side = QVBoxLayout()
+        side.setSpacing(8)
+        side.addStretch(1)
         self.address = QLabel()
         self.address.setWordWrap(True)
-        self.address.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.address.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.address.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 8px;")
-        scan.addWidget(self.address)
-        self.copy = QPushButton(tr("Copy address"))
-        self.copy.setStyleSheet(theme.button_style(17, "9px 18px"))
+        self.address.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-size: 12px;")
+        side.addWidget(self.address)
+        self.copy = QPushButton(tt("Copy address"))
+        self.copy.setStyleSheet(theme.button_style(12, "5px 12px"))
         self.copy.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy.setAutoDefault(False)
+        self.copy.setToolTip(url)
         self.copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(url))
-        scan.addWidget(self.copy, 0, Qt.AlignmentFlag.AlignHCenter)
+        side.addWidget(self.copy, 0, Qt.AlignmentFlag.AlignLeft)
+        side.addStretch(1)
+        holder.addLayout(side, 1)
+        scan.addLayout(holder)
 
-        frame, pair = section(tr("Then enter this code"))
-        frame.setFixedWidth(330)
+        frame, pair = section(tt("Then enter this code"))
+        frame.setFixedWidth(326)
         left.addWidget(frame)
+        # (mockup 47) each digit in its own box; self.pin keeps the whole code for copying and screen readers
         self.pin = QLabel()
-        self.pin.setObjectName("phonePin")
-        self.pin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.pin.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.pin.setAccessibleName(tr("Pairing code"))
-        font = self.pin.font()
-        font.setFamilies([theme.MONO_FAMILY, "monospace"])  # only one this system has (Dew row 173)
-        font.setPixelSize(34)
-        font.setWeight(font.Weight.DemiBold)
-        font.setLetterSpacing(font.SpacingType.AbsoluteSpacing, 4)
-        self.pin.setFont(font)
-        self.pin.setStyleSheet(f"QLabel#phonePin {{ color: {theme.TEXT_BRIGHT}; background: {theme.CHROME};"
-                               " border-radius: 14px; padding: 12px 18px; }")
+        self.pin.hide()
+        digits = QHBoxLayout()
+        digits.setSpacing(8)
+        self.digits: list[QLabel] = []
+        for _ in range(6):
+            box = QLabel()
+            box.setObjectName("pinDigit")
+            box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            box.setFixedSize(38, 46)
+            font = box.font()
+            font.setPixelSize(22)
+            font.setWeight(font.Weight.Black)
+            box.setFont(font)
+            box.setStyleSheet(f"QLabel#pinDigit {{ color: {theme.TEXT_BRIGHT}; background: {theme.FIELD};"
+                              f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; }}")
+            digits.addWidget(box)
+            self.digits.append(box)
+        digits.addStretch(1)
+        pair.addLayout(digits)
         pair.addWidget(self.pin)
         left.addStretch(1)
 
-        frame, show = section(tr("What SprigCast shows"))
+        frame, show = section(tt("What SprigCast shows"))
         right.addWidget(frame)
         self.view = LiveView(str(source_id), grab)
         show.addWidget(self.view)
+        self.view.setFixedHeight(172)  # (mockup 47) a wide box, the phone's picture fitted inside
 
-        frame, state = section(tr("Phone"))
+        frame, state = section(tt("Phone"))
         right.addWidget(frame)
         row = QHBoxLayout()
         row.setContentsMargins(2, 0, 2, 0)
         self.dot = QLabel()
         self.dot.setFixedSize(12, 12)
         self.status = QLabel()
-        self.status.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.status.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         row.addWidget(self.dot)
         row.addSpacing(8)
         row.addWidget(self.status, 1)
-        self.forget = QPushButton(tr("Forget phones"))
-        self.forget.setStyleSheet(theme.button_style(17, "7px 16px"))
+        self.forget = QPushButton(tt("Forget phones"))
+        self.forget.setStyleSheet(theme.button_style(12, "5px 12px"))
         self.forget.setCursor(Qt.CursorShape.PointingHandCursor)
         self.forget.setAutoDefault(False)
         self.forget.clicked.connect(self._forget)
         row.addWidget(self.forget)
         state.addLayout(row)
-        shape_row = QHBoxLayout()
-        shape_row.setContentsMargins(2, 0, 2, 0)
-        label = QLabel(tr("Shape"))
-        label.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        label = field_label(tr("Shape"))
         self.shape = combo(10)
         self.shape.addItem(tr("Follow the phone"), None)
         for name, size in SHAPES:
             self.shape.addItem(name, size)
         portrait = int(settings.get("height", 720)) > int(settings.get("width", 1280))
         self.shape.setCurrentIndex(0 if settings.get(FOLLOW, True) else 2 if portrait else 1)
-        self.shape.setFixedWidth(190)
-        shape_row.addWidget(label, 1)
-        shape_row.addWidget(self.shape)
-        state.addLayout(shape_row)
+        state.addWidget(label)
+        # (mockup 47) the three shapes side by side in one pill
+        self.shape_segments = ComboSegments(self.shape, lambda i: tt(("Follow phone", "Landscape", "Portrait")[i]))
+        state.addWidget(self.shape_segments)
+        state.addWidget(self.shape)
         self.note = QLabel(tr("Use the same Wi-Fi as this PC. The first time, your phone warns that the connection "
                            "isn't private: tap Show details (or Advanced), then visit the page."))
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
-        right.addWidget(self.note)
+        right.addWidget(self.note)  # until the phone connects: it's for the first time
         right.addStretch(1)
 
         if url:
-            self.qr.setPixmap(qr_picture(url))
-            self.address.setText(url)
+            self.qr.setPixmap(qr_picture(url, 132))
+            self.address.setText(tr("Same Wi-Fi as this PC"))
         else:
             self.qr.hide()
             self.copy.hide()
@@ -344,7 +380,11 @@ class PhoneDialog(CardDialog):
         colour = theme.ACCENT if on else theme.MUTED
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
         self.status.setText((tr("Connected and sending") if on else tr("Waiting for your phone")))
-        self.pin.setText(_pin_text(srv.pin(self.code)))  # a new one after too many wrong tries
+        pin = srv.pin(self.code)  # a new one after too many wrong tries
+        self.pin.setText(_pin_text(pin))
+        for box, digit in zip(self.digits, pin.ljust(6)):
+            box.setText(digit)
+        self.note.setVisible(not on and bool(self.address.text()) and self.qr.isVisibleTo(self))
         self.forget.setVisible(srv.paired(self.code))
 
     def _forget(self) -> None:

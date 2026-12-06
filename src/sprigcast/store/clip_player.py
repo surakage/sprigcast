@@ -320,6 +320,17 @@ class ClipPlayerSource(MediaSource):
                 "cover_size": 45, "cover_place": "outside", "raid_clips": True}
     choices = {"cover_at": CORNERS, "cover_place": COVER_PLACES}
     ranges = {"border_width": (0, 30, 1, ""), "cover_size": (20, 80, 1, "%")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Clips", ("path", "count", "shortest", "longest", "gap", "speed", "raid_clips")),
+        ("Playing", ("only_live", "play_on_start", "restart_on_show", "loop", "clear_on_end", "hw_decode")),
+        ("Border", ("border_width", "border_color")),
+        ("Cover Art", ("cover_at", "cover_size")),
+    )
+    card_switches = {"Border": "border"}
+    shows_when = {"border_width": ("border", (True,)), "border_color": ("border", (True,)),
+                  "cover_size": ("cover_at", ("bottom_right", "bottom_left", "top_right", "top_left"))}
+    units = {"shortest": "s", "longest": "s", "gap": "s", "speed": "×"}
     place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
 
     @classmethod
@@ -875,3 +886,11 @@ try:  # made now, on the window's thread (plugins load there)
         _TIMER = _make_timer()
 except Exception:  # pragma: no cover
     log.debug("clip player: no raid timer", exc_info=True)
+
+
+# (user 2026-12-05) Source.sample: the title card as a clip starts, for its Preview and its look in Build
+def _title_sample(cls, settings: dict[str, Any]):
+    return paint_fitted("That Was Close", "Clipped by a viewer", settings)
+
+
+ClipTitleSource.sample = classmethod(_title_sample)

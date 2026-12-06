@@ -51,6 +51,11 @@ def test_label_plate_reads_in_light_and_dark_mode():
 def test_art_draws_at_both_sizes(tmp_path):
     pytest.importorskip("PySide6")
     import make_dmg_background as art
+    from PySide6.QtWidgets import QApplication
+
+    # A whole QApplication, which the script uses: its own QGuiApplication would outlive this test, and a later
+    # test in the same run that makes a window would stop the run (Qt aborts on a widget without a QApplication).
+    QApplication.instance() or QApplication([])
 
     art.main(str(tmp_path))
     from PIL import Image

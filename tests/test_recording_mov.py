@@ -28,6 +28,6 @@ def test_mov_is_offered_on_a_mac_only(monkeypatch):
 def test_a_mov_repots_like_an_mkv(monkeypatch):
     page = _page(monkeypatch, True, "mov")
     assert page.container.currentData() == "mov" and page.repot.isEnabled()
-    assert page.repot_delete.text() == "Then delete the MOV"
+    assert page.repot_delete_label.text() == "Then Delete the MOV"
     page.container.setCurrentIndex(page.container.findData("mp4"))
     assert not page.repot.isEnabled()

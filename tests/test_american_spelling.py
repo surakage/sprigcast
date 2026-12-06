@@ -14,6 +14,7 @@ KEEP = {
     "output/nvenc_d3d11.py:417",  # a log line
     # custom looks also accept the British words when people type them (aliases, never shown)
     "core/style.py:83", "core/style.py:94", "core/style.py:95", "core/style.py:107", "core/style.py:483",
+    "app/restyle.py:207",  # the `colour` attribute sound dots and meters keep (an attribute name, never shown)
 }
 
 

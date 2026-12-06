@@ -144,6 +144,45 @@ def mend_general_settings(settings=None) -> int:
     return len(found)
 
 
+_general_watch = None  # the QFileSystemWatcher keep_general_mended() made (one a run)
+
+
+def keep_general_mended(settings=None) -> bool:
+    """Linux: mend the "general" settings again whenever the settings file is written by another program.
+
+    mend_general_settings() renames them in memory only. When another program writes the file (the settings copy
+    made aside 30 s in stamps it; a helper may too), Qt reads the file again at its next save, and every general/
+    setting was "General" again: Settings showed Dark while the app was Light and saved Dark back, the restart note
+    showed with nothing changed, and Optimize came back (Dew's V1 check rows 2-3, Ubuntu, 2026-12-03). Each time
+    the file changes, read it again now and give the names back. True when the watch was set up."""
+    global _general_watch
+    if not is_linux() or _general_watch is not None:
+        return False
+    from PySide6.QtCore import QFileSystemWatcher, QSettings
+
+    q = settings or QSettings()
+    path = q.fileName()
+    if not path:
+        return False
+    watch = QFileSystemWatcher()
+
+    def changed(_path: str = "") -> None:
+        q.sync()  # read what the other program wrote (and write anything of ours still waiting)
+        if mend_general_settings(q):
+            q.sync()
+        if path not in watch.files() and Path(path).exists():  # saved by replacing the file: watch the new one
+            watch.addPath(path)
+
+    watch.fileChanged.connect(changed)
+    if Path(path).exists():
+        watch.addPath(path)
+    else:
+        watch.directoryChanged.connect(lambda _d: changed())
+        watch.addPath(str(Path(path).parent))
+    _general_watch = (watch, changed)
+    return True
+
+
 def private_settings(folder: Path | None = None) -> bool:
     """Linux and macOS: only this user may read SprigCast's settings folder, which holds the Control API password
     and paired apps' keys (control/secret_store.py). True when it was (or already is) so."""
@@ -244,9 +283,31 @@ def fit_scale(work: tuple[float, float], scale: float, needs: tuple[int, int] = 
     needs 772, so there it is drawn a little under real size (0.94), never under SMALLEST_DRAWN of it."""
     if scale <= 0 or work[0] <= 0 or work[1] <= 0:
         return None
+    grow = grow_scale(work, scale)
+    if grow is not None:
+        return grow
     wanted = min(1.0, work[0] / needs[0], work[1] / needs[1])
     wanted = max(wanted, SMALLEST_DRAWN / scale)
     return None if wanted >= 0.995 else round(wanted, 3)
+
+
+# A big screen left at 100% (a 1440p or 4K monitor) drew SprigCast "horribly small": past this room it is drawn
+# larger, as if the screen were COMFORT_ROOM across, in steps of GROW_STEP (user 2026-12-03: "adjust to the size so
+# its not horribly small or ridiculously big"). A scaling the person picked themselves (125%, 150%...) is theirs.
+COMFORT_ROOM = (1920, 1040)
+GROW_FROM = 1.2  # only once it would be at least this much larger: a 1920x1200 screen stays as it is
+GROW_MOST = 2.0
+GROW_STEP = 0.05
+
+
+def grow_scale(work: tuple[float, float], scale: float) -> float | None:
+    """How much larger SprigCast draws itself on a big screen at 100%, or None to leave it alone."""
+    if scale > 1.0 or work[0] <= 0 or work[1] <= 0:
+        return None
+    wanted = min(work[0] / COMFORT_ROOM[0], work[1] / COMFORT_ROOM[1], GROW_MOST)
+    if wanted < GROW_FROM:
+        return None
+    return round(int(wanted / GROW_STEP) * GROW_STEP, 2)  # whole steps, rounded down: never past the screen
 
 
 def _windows_screen() -> tuple[tuple[float, float], float] | None:
@@ -276,7 +337,7 @@ def _windows_screen() -> tuple[tuple[float, float], float] | None:
 
 def shrink_to_fit(environ=None, screen=None, platform: str | None = None) -> str | None:
     """Before the app is made: on a small screen set to a large text size, ask Qt to draw SprigCast smaller so the
-    whole window fits (QT_SCALE_FACTOR; a value already set is left alone). Returns what was set, or None."""
+    whole window fits, and on a big screen left at 100% larger so it isn't tiny (QT_SCALE_FACTOR; a value already set is left alone). Returns what was set, or None."""
     import os
     import sys
 

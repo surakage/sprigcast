@@ -36,7 +36,7 @@ from sprigcast.core.device_makers import label as camera_label
 from sprigcast.core.edit import cover
 from sprigcast.core.scene import PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
 from sprigcast.sources.audio import device_label as sound_label
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 BLOOMS = ("Starting soon", "Just Chatting", "Gaming", "Be right back", "Ending")
 TITLES = {"Starting soon": "Starting soon", "Be right back": "Be right back", "Ending": "Thanks for watching!"}
@@ -62,6 +62,10 @@ class StarterChoice:
     names: dict[str, str] = field(default_factory=dict)  # a bloom's own name instead ("Gaming" -> "Screen")
     capture: dict | None = None  # a capture card (camera source settings): fills the Gaming bloom instead of the screen
     capture_audio: str | None = None  # the capture card's sound (an input device), added once like the mic
+    # Get started's show ("podcasts", "gaming"...): blooms laid out for it, with shared sprigs (app/starter_templates)
+    show: str | None = None
+    live: bool = True  # going live (chat and alerts spots); False: recording only
+    places: list[str] | None = None  # the places picked (the chat box needs one whose chat SprigCast shows)
 
 
 def is_fresh(collection: SceneCollection) -> bool:
@@ -90,7 +94,7 @@ def build_starter(collection: SceneCollection, choice: StarterChoice) -> list[st
                                   settings=dict(choice.camera))
         collection.sources.append(camera_src)
     webcam = None
-    if camera_src is not None:  # one Webcam sprig: move or restyle it once, every bloom follows
+    if camera_src is not None and choice.show is None:  # one Webcam sprig: move or restyle it once, every bloom follows
         cam_w, cam_h = int(choice.camera.get("width", 1280)), int(choice.camera.get("height", 720))
         scale = main.width * 0.3 / cam_w
         webcam = Scene(id=collection.new_id("part"), name="Webcam", canvas=main.id, kind="part", items=[
@@ -112,6 +116,9 @@ def build_starter(collection: SceneCollection, choice: StarterChoice) -> list[st
     made: list[str] = []
     first_ids: dict[str, str] = {}
     pictures: dict[str, SourceConfig] = {}  # one sloth source per bloom name, shared by both shapes
+    if choice.show is not None:
+        made = _build_show(collection, choice, canvases, main, camera_src, capture_src, screen_src, pictures)
+        canvases = []  # done: the plain starter below is for the Starter kit
     for canvas in canvases:
         folder = next((f for f in collection.folders_for(canvas.id) if f.name == "Main Scenes"), None) \
             or collection.add_folder(canvas.id, "Main Scenes")
@@ -168,6 +175,39 @@ def build_starter(collection: SceneCollection, choice: StarterChoice) -> list[st
         _add_sound(collection, "audio_output", desktop, "Desktop audio")
     collection.wrap_blooms()  # each bloom shows one sprig named after it, where its parts are edited
     return made
+
+
+def _build_show(collection, choice, canvases, main, camera_src, capture_src, screen_src, pictures) -> list[str]:
+    from sprigcast.app.starter_templates import build_show
+
+    def fills(name, canvas, box):
+        bx, by, bw, bh = box
+        if capture_src is not None:  # the console covers its box (cropped to its shape)
+            size = (int(choice.capture.get("width", 1920)), int(choice.capture.get("height", 1080)))
+            crop, scale = cover(size, (round(bw), round(bh)))
+            return SceneItem(source=capture_src.id, crop=crop, scale=scale, x=bx, y=by)
+        if screen_src is not None:
+            _i, w, h = choice.monitor
+            if canvas.height > canvas.width:  # a phone shape: the middle of the screen fills its box
+                crop, scale = cover((w, h), (round(bw), round(bh)))
+                return SceneItem(source=screen_src.id, crop=crop, scale=scale, x=bx, y=by)
+            fit = min(bw / max(1, w), bh / max(1, h))
+            return SceneItem(source=screen_src.id, scale=fit, x=bx + (bw - w * fit) / 2, y=by + (bh - h * fit) / 2)
+        return None
+
+    def title_items(name, canvas):
+        items = []
+        words = TITLES.get(name)
+        if words:
+            title = SourceConfig(id=collection.new_id("text"), kind="text", name=words,
+                                 settings={"text": words, "size": max(48, canvas.width // 18)})
+            collection.sources.append(title)
+            items.append(SceneItem(source=title.id, x=canvas.width * 0.08, y=canvas.height * 0.42))
+        if name in ART:
+            items.append(_sloth_item(collection, pictures, name, canvas))
+        return items
+
+    return build_show(collection, choice, canvases, main, camera_src, fills, title_items)
 
 
 def _sloth_item(collection: SceneCollection, pictures: dict[str, SourceConfig], name: str, canvas) -> SceneItem:
@@ -255,8 +295,8 @@ def combo_style() -> str:
         arrow = f"QComboBox::down-arrow {{ image: url({theme.nature_pictures()['chevron']}); width: 12px; height: 12px; }}"
     except OSError:
         arrow = ""
-    return (f"QComboBox {{ background: {theme.CHROME}; color: {theme.TEXT}; border: 1px solid {theme.EDGE_STRONG};"
-            " border-radius: 16px; padding: 6px 14px; min-height: 20px; }"
+    return (f"QComboBox {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; border: 1px solid {theme.FIELD_EDGE};"
+            " border-radius: 10px; padding: 6px 10px; min-height: 20px; font-weight: 700; }"
             f"QComboBox:focus, QComboBox:hover {{ border-color: {theme.ACCENT}; }}"
             f"QComboBox:disabled {{ color: {theme.MUTED}; background: transparent; border-color: {theme.EDGE}; }}"
             "QComboBox::drop-down { border: none; background: transparent; width: 30px; }" + arrow)
@@ -319,7 +359,7 @@ class StarterDialog(QDialog):
                  parent: QWidget | None = None, speakers: list[str] | None = None,
                  running_apps: list[str] | None = None):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setWindowTitle(tr("Starter kit"))
+        self.setWindowTitle(tt("Starter kit"))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMinimumWidth(700)
         self.cameras, self.monitors = cameras, monitors
@@ -396,7 +436,7 @@ class StarterDialog(QDialog):
         root.addLayout(form)
         root.addWidget(self._desktop_section(style, speakers or [], running_apps or []))
         # Which blooms: on/off chips in their own card, with a running count.
-        chips_card, chips = _section(tr("Blooms to make"))
+        chips_card, chips = _section(tt("Blooms to make"))
         self.bloom_count = QLabel()
         self.bloom_count.setStyleSheet(theme.MUTED_STYLE)
         chips_card.findChild(QHBoxLayout, "head").addWidget(self.bloom_count)
@@ -418,12 +458,12 @@ class StarterDialog(QDialog):
         chips.addLayout(grid)
         root.addWidget(chips_card)
         # Extras, only when they apply.
-        extras_card, extras = _section(tr("Extras"))
-        self.vertical = QCheckBox(tr("Vertical versions (TikTok, Shorts, Reels)"))
+        extras_card, extras = _section(tt("Extras"))
+        self.vertical = QCheckBox(tt("Vertical versions (TikTok, Shorts, Reels)"))
         self.vertical.setChecked(both_shapes)
         if not both_shapes:
             self.vertical.setToolTip(tr("Also switches on the vertical canvas, so you stream both shapes at once"))
-        self.replace = QCheckBox(tr("Replace the example blooms"))
+        self.replace = QCheckBox(tt("Replace the example blooms"))
         self.replace.setChecked(fresh)
         self.replace.setVisible(fresh)
         extras_row = QHBoxLayout()
@@ -449,10 +489,10 @@ class StarterDialog(QDialog):
         foot_rows.addWidget(line)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        skip = QPushButton(tr("Not now"))
+        skip = QPushButton(tt("Not now"))
         skip.setStyleSheet(theme.SMALL_PILL_STYLE)
         skip.clicked.connect(self.reject)
-        go = self.go = QPushButton(tr("Make my blooms"))
+        go = self.go = QPushButton(tt("Make my blooms"))
         go.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 9px 20px; }")
         go.setDefault(True)
         go.clicked.connect(self.accept)
@@ -473,10 +513,10 @@ class StarterDialog(QDialog):
         from sprigcast.sources.app_audio import sound_types
         from sprigcast.sources.audio import is_mixer_app_device
 
-        card, body = _section(tr("Desktop sound"))
+        card, body = _section(tt("Desktop sound"))
         head = card.findChild(QHBoxLayout, "head")
-        self.split = QPushButton(tr("By type"))
-        self.whole = QPushButton(tr("All in one"))
+        self.split = QPushButton(tt("By type"))
+        self.whole = QPushButton(tt("All in one"))
         for b, tip in ((self.split, "Games, music, voice chat... each with its own volume and mute"),
                        (self.whole, "Everything your PC plays, as one sound")):
             b.setCheckable(True)

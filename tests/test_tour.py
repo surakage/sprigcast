@@ -57,7 +57,7 @@ def test_the_tour_is_offered_once_and_never_again(window, monkeypatch):
     tour.offer(window)
     tour.offer(window)
     assert asked == [True]
-    assert any(a.text() == "Take the tour with Pip" for m in window.menuBar().actions() if m.menu()
+    assert any(a.text() == "Take the Tour with Pip" for m in window.menuBar().actions() if m.menu()
                for a in m.menu().actions())
 
 
@@ -98,11 +98,26 @@ def test_a_stop_lights_up_its_spot_and_a_try_it_stop_waits(window):
 def test_the_menus_are_lit_up_in_the_menu_bar(window):
     from sprigcast.app import tour
 
-    t = tour.Tour(window, [s for s in tour.stops() if s.area == "Menus"])
+    from PySide6.QtWidgets import QWidget
+
+    menus = [s for s in tour.stops() if s.area == "Menus"]
+    t = tour.Tour(window, menus)
+    t.start()
+    _settle()
+    chip = window.findChild(QWidget, "shelfChip")  # (V1) Gardens lights the header's garden and path chip
+    if chip is not None and chip.isVisible():
+        assert t.shade.hole is not None and t.shade.hole.contains(chip.mapTo(window, chip.rect().center()))
+    t.end()
+    t = tour.Tour(window, [s for s in menus if s.title in ("Tools", "Help")])
     t.start()
     _settle()
     bar = window.menuBar()
-    assert t.shade.hole is not None and t.shade.hole.top() <= bar.height()
+    if bar.isVisible():  # a Mac keeps its menu bar
+        assert t.shade.hole is not None and t.shade.hole.top() <= bar.height()
+    else:  # elsewhere the menus are behind the header's menu button (Version 1)
+        button = window.menu_button
+        assert t.shade.hole is not None
+        assert t.shade.hole.contains(button.mapTo(window, button.rect().center()))
     t.end()
 
 

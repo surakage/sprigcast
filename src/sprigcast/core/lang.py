@@ -85,6 +85,49 @@ def tr(text: str, /, **values) -> str:
 
 
 
+# Title Case (user rule 2026-12-02, Version 1 look): titles, card titles, tabs, segments, field labels, buttons and
+# menu items capitalize every word ("Chat Box", "Go Live"); the small joining words stay lower case unless they come
+# first or last ("Text and Shape"); units stay as written ("300 ms", "60 fps", "kbps", "dB"); a word with a capital
+# or a digit already in it (SprigCast, PNGtuber, MKV, 1080p) is kept. English only: other languages keep their own.
+SMALL_WORDS = frozenset({"a", "an", "and", "or", "of", "in", "to", "the", "on", "at", "for", "per", "by", "as", "vs", "with", "from",
+                         "into", "via", "but", "nor"})
+UNITS = frozenset({"ms", "s", "fps", "kbps", "mbps", "hz", "khz", "db", "px", "gb", "mb", "kb", "x", "min", "e.g.",
+                   "i.e."})
+
+
+def title_case(text: str) -> str:
+    """'Text and shape' -> 'Text and Shape'; 'Fade · 300 ms' keeps its unit. Words already capitalized are kept."""
+    words = text.split(" ")
+    real = [i for i, w in enumerate(words) if any(ch.isalpha() for ch in w)]
+    if not real:
+        return text
+    first, last = real[0], real[-1]
+    out = []
+    for i, word in enumerate(words):
+        lead = len(word) - len(word.lstrip("(\"'“‘[<"))
+        core = word[lead:]
+        bare = core.rstrip(".,:;!?…)\"'”’]>").lower()
+        if (not core or not core[0].isalpha() or not core[0].islower() or any(ch.isdigit() for ch in core)
+                or bare in UNITS or (bare in SMALL_WORDS and i not in (first, last))):
+            out.append(word)
+            continue
+        out.append(word[:lead] + core[0].upper() + core[1:])
+    return " ".join(out)
+
+
+def tt(text: str, /, **values) -> str:
+    """tr() for a title, tab, label, button or menu item: Title Case in English (title_case). {values} are filled in
+    after, so a name inside keeps its own case."""
+    if not isinstance(text, str):
+        return text
+    if _chosen == ENGLISH or chosen() == ENGLISH:
+        text = title_case(text)
+        # Our own words ({SHOW} = "bloom") are capitalized like the rest; a user's name keeps its own case.
+        values = {k: (title_case(v) if k.isupper() and isinstance(v, str) else v) for k, v in values.items()}
+        return tr(text, **values) if values else text
+    return tr(text, **values)
+
+
 _qt_translator = None  # kept, or Qt drops it
 
 

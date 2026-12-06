@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import QSettings
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -71,12 +71,12 @@ class Tray:
             from PySide6.QtWidgets import QMenu
 
             self.menu = QMenu(self.window)
-            self.menu.addAction(tr("Open SprigCast"), self.open)
+            self.menu.addAction(tt("Open SprigCast"), self.open)
             self.menu.addSeparator()
-            self.live_action = self.menu.addAction(tr("Go live"), self._live)
-            self.record_action = self.menu.addAction(tr("Start recording"), self._record)
+            self.live_action = self.menu.addAction(tt("Go live"), self._live)
+            self.record_action = self.menu.addAction(tt("Start recording"), self._record)
             self.menu.addSeparator()
-            self.menu.addAction(tr("Quit"), self.quit)
+            self.menu.addAction(tt("Quit"), self.quit)
             self.icon.setContextMenu(self.menu)
             self._state = (None, None)
             self.show_state(False, False)

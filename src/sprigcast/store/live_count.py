@@ -201,6 +201,11 @@ class LiveCountSource(Source):
                 "other_apps": True, "hide_when_offline": True, "blink": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Count", ("label", "hide_when_offline", "blink")),
+        ("Platforms", ("each_platform", "youtube", "twitch", "kick", "other_apps")),
+    )
     sleeps = True  # off screen it does nothing
     keeps_picture = True  # back on screen, drawn again only if the words changed meanwhile
     sharp = True  # drawn at the size it's shown
@@ -286,3 +291,13 @@ register_action("livecount.set", "Add a platform SprigCast doesn't read itself t
                 {"platform": "the platform's name, e.g. Facebook", "viewers": "how many watch there now"}, _set)
 register_action("livecount.get", "The Live count: the total, each platform's number, and whether you're live.",
                 {}, _get)
+
+
+# (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample
+def _sample(cls, settings: dict[str, Any]):
+    """A count while live (128 watching): its Preview and its look in Build while off air."""
+    big, small = words(settings, {"waiting": False, "total": 128, "each": [("Twitch", 96), ("YouTube", 32)]})
+    return paint_fitted(big, small, settings, True)
+
+
+LiveCountSource.sample = classmethod(_sample)

@@ -6,9 +6,10 @@ In Live mode the editing docks step aside; switching scenes is one click on a bi
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QDrag,
@@ -36,9 +37,10 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.terms import PARTS, cap
 from sprigcast.core.scene import SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 BUTTON_HEIGHT = 30
 BUTTON_WIDTH = (96, 190)  # each button fits its name between these, then wraps onto the next line
@@ -123,6 +125,8 @@ class BloomTile(QPushButton):
     last on-air picture is kept (Build's bloom pills show it) but not drawn here: pills keep many
     blooms on screen at once."""
 
+    streaming = False  # on air right now: the showing bloom wears pink (LivePanel.set_streaming)
+
     HEIGHT = 38
     TALL = 54  # two lines of name, for a list too narrow for it on one
     MEASURED = 400  # letters of a name ever measured: far more than two lines hold
@@ -132,10 +136,15 @@ class BloomTile(QPushButton):
         self.colour = colour
         self.thumb: QImage | None = None
         self.key = ""  # its hotkey (or 1-9 while SprigCast has focus), shown in a little chip on the right
+        self.badge_kind = ""  # "horizontal", "vertical" or "both": the little shape drawn when the word won't fit
+        self.badge = ""  # where it is showing (Horizontal, Vertical, Both): a green tag on the right while it shows
         self.on_hover: Callable[[bool], None] | None = None  # pointed at (True) or left (False): its pages open ahead
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        font = self.font()
+        font.setWeight(QFont.Weight.Bold)  # (V1 mockup: a bloom's name is heavy)
+        self.setFont(font)
         font = self.font()
         font.setPixelSize(13)
         font.setWeight(font.Weight.DemiBold)
@@ -161,6 +170,7 @@ class BloomTile(QPushButton):
                     font.setPixelSize(size)
                     if QFontMetrics(font).horizontalAdvance(longest) <= width:
                         break
+        font = theme.colour_emoji(font)  # an emoji in a name in its own colours
         self._font_for, self._name_font_now = key, font
         return font
 
@@ -204,14 +214,63 @@ class BloomTile(QPushButton):
 
     NARROW = 112  # a wrapping tile under this width gives the name the room at its edges
 
+    ROOMY = 150  # from this width a row shows its number on the left and a small picture (Version 1)
+    NUMBER_W, PIC_W, PIC_H = 22, 30, 20
+
+    def _roomy(self) -> bool:
+        return self.width() >= self.ROOMY
+
+    def _number_w(self) -> int:
+        """The number's column: 22 px for 1-9, wider for a hotkey such as Ctrl+F1 (never more than 80)."""
+        if not self.key:
+            return 0
+        if getattr(self, "_number_for", None) != self.key:
+            self._number_for = self.key
+            self._number_w_now = min(80, max(self.NUMBER_W, QFontMetrics(self._small_font()).horizontalAdvance(self.key) + 10))
+        return self._number_w_now
+
+    def _pic_left(self) -> float:
+        return 12 + self._number_w()
+
     def _text_left(self) -> float:
+        if self._roomy():
+            return self._pic_left() + self.PIC_W + 10
         return 28 if self.wrap and self.width() < self.NARROW else 32
 
     def _text_width(self) -> float:
         """Room for the name. A narrow wrapping tile (two shapes side by side on a 1024 x 768 screen) keeps less
         air at its ends: "Gameplay" behind an emoji was cut to "Gamepl…" there (sim PC row 69, 2026-11-28)."""
+        if self._roomy():
+            return self.width() - self._text_left() - 14 - self._badge_width()
         edges = 36 if self.wrap and self.width() < self.NARROW else 46
         return self.width() - edges - self._key_width()
+
+    def _badge_width(self) -> int:
+        if not (self.badge and self.isChecked() and self._roomy()):
+            return 0
+        if self._badge_small():
+            return self.SMALL_BADGE + 8
+        return self._full_badge_width()
+
+    SMALL_BADGE = 30  # the tag as a little canvas shape, when its word would push the name onto two lines
+
+    def _full_badge_width(self) -> int:
+        heavy = QFont(self._small_font())
+        heavy.setWeight(QFont.Weight.ExtraBold)  # measured as it is drawn: "Horizontal" was cut (Dew's V1 check)
+        return QFontMetrics(heavy).horizontalAdvance(self.badge) + 16 + 8
+
+    def _badge_small(self) -> bool:
+        """On a small screen the tag shows the canvas's shape, not its word, so the name stays on one line
+        (user 2026-12-04: "so it does not wrap, warp or clip"). The ring still marks it on air."""
+        if not self.badge_kind:
+            return False
+        room = self.width() - self._text_left() - 14 - self._full_badge_width()
+        return QFontMetrics(self.font()).horizontalAdvance(self.text()) > room
+
+    def set_badge(self, badge: str, kind: str = "") -> None:
+        if badge != self.badge or kind != self.badge_kind:
+            self.badge, self.badge_kind = badge, kind
+            self.update()
 
     def _tall_height(self, width: float) -> int:
         """A two-line tile's height: TALL, or more when the name's two lines need it. An emoji makes its line
@@ -234,21 +293,52 @@ class BloomTile(QPushButton):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         text = QFontMetrics(self.font()).horizontalAdvance(self.text())
-        return QSize(min(240, text + 50 + self._key_width()), self.HEIGHT)
+        return QSize(min(240, text + 50 + self._key_width() + self.PIC_W), self.HEIGHT)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(60, self.HEIGHT)
 
     def set_thumb(self, image: QImage | None) -> None:
         self.thumb = image
+        self._small_pic = None  # made again, once, at its next paint
+        if self._roomy() and self.isVisible():
+            self.update()
+
+    def _pic(self, ratio: float) -> QImage | None:
+        """The bloom's last picture at the row's little size, scaled once per new picture (not on every paint)."""
+        if self.thumb is None or self.thumb.isNull():
+            return None
+        small = getattr(self, "_small_pic", None)
+        if small is None or small.devicePixelRatio() != ratio:
+            small = self.thumb.scaled(round(self.PIC_W * ratio), round(self.PIC_H * ratio),
+                                      Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                      Qt.TransformationMode.SmoothTransformation)
+            small.setDevicePixelRatio(ratio)
+            self._small_pic = small
+        return small
 
     def set_key(self, key: str) -> None:
+        if sys.platform == "darwin" and key and not key.isdigit():  # a Mac shows its own key signs: ⌘⇧A, not Ctrl+Shift+A
+            from PySide6.QtGui import QKeySequence
+
+            key = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText) or key
         self.key = key
         self.updateGeometry()
         self.update()
 
+    def comfortable_width(self) -> int:
+        """How wide this tile wants to be: its whole name at full size and its hotkey chip beside it. Live keeps the
+        Blooms card at least this wide, so names aren't squeezed behind their keys (user's MacBook, 2026-12-03)."""
+        name = QFontMetrics(self.font()).horizontalAdvance(self.text())
+        key = 0
+        if self.key:
+            small = QFont(self.font())
+            small.setPixelSize(11)
+            key = QFontMetrics(small).horizontalAdvance(self.key) + 14 + 6
+        return 46 + name + key
+
     def _key_width(self) -> int:
-        if not self.key or 0 < self.width() < 150:
+        if not self.key or 0 < self.width() < 150 or self._roomy():  # (a roomy row shows it on the left)
             return 0  # a narrow tile gives its name the room: the key still works, and its tooltip says it
         if getattr(self, "_key_for", None) != self.key:  # measured once per key (it was on every paint)
             small = QFont(self.font())
@@ -266,6 +356,7 @@ class BloomTile(QPushButton):
     def changeEvent(self, event) -> None:  # noqa: N802
         if event.type() == event.Type.FontChange:
             self._key_for = self._shown_for = self._small = self._look = self._font_for = None  # measured again
+            self._number_for = None
         super().changeEvent(event)
 
     def _shown_text(self, width: float) -> str:
@@ -305,8 +396,9 @@ class BloomTile(QPushButton):
         ratio = self.devicePixelRatioF()
         enabled = self.isEnabled()
         hover = enabled and self.underMouse()
-        look = (self.width(), self.height(), ratio, hover, self.isChecked(), enabled, self.text(), self.key,
-                self.colour, self.wrap, theme.looks_applied)
+        pic = self.thumb.cacheKey() if self._roomy() and self.thumb is not None else 0
+        look = (self.width(), self.height(), ratio, hover, self.isChecked(), BloomTile.streaming, enabled, self.text(), self.key, self.badge,
+                self.colour, self.wrap, theme.looks_applied, pic)
         if getattr(self, "_look", None) != look:
             picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             picture.setDevicePixelRatio(ratio)
@@ -321,16 +413,58 @@ class BloomTile(QPushButton):
         p = QPainter(device)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         outer = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        radius = min(outer.height(), self.HEIGHT - 2) / 2  # a two-line tile keeps the pill's round ends
-        theme.paint_button(p, outer, radius, hover)
+        # A roomy row is a soft rounded box (the Version 1 list); a narrow tile keeps the pill's round ends.
+        radius = 10 if self._roomy() else min(outer.height(), self.HEIGHT - 2) / 2
+        if self._roomy():  # (V1 mockup: a list row is a soft raised strip with no edge; only the showing one is ringed)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.RAISED_HOVER if hover else theme.RAISED))
+            p.drawRoundedRect(outer, radius, radius)
+        else:
+            theme.paint_button(p, outer, radius, hover)
         p.setPen(Qt.PenStyle.NoPen)
         on_air = self.isChecked()
-        dot = QColor(theme.LIVE if on_air else (self.colour or theme.LEAF_OFF))
+        # Version 1: the showing bloom wears green; pink only while you are actually live (pink is for Live alone).
+        ring = theme.LIVE if BloomTile.streaming else theme.SELECT_EDGE
+        if on_air and not BloomTile.streaming:
+            p.setBrush(QColor(theme.SELECT_BG))
+            p.drawRoundedRect(outer.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
+        dot = QColor(ring if on_air else (self.colour or theme.LEAF_OFF))
         if not on_air and self.colour:
             dot = dot.lighter(260)  # folder colours arrive darkened for the old picture tiles
         p.setBrush(dot)
-        p.drawEllipse(QRectF(16, outer.center().y() - 4, 8, 8))
-        p.setPen(QColor(theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
+        if self._roomy():  # Version 1: its number, then a little picture of it (its folder colour until it has one)
+            if self.key:
+                p.save()
+                light_pick = on_air and not BloomTile.streaming and theme.mode_in_use == "light"
+                p.setPen(QColor(theme.SELECT_TEXT if light_pick else theme.MUTED))
+                p.setFont(self._small_font())
+                p.drawText(QRectF(10, 0, self._number_w(), self.height()), Qt.AlignmentFlag.AlignCenter,
+                           QFontMetrics(self._small_font()).elidedText(self.key, Qt.TextElideMode.ElideRight, self._number_w()))
+                p.restore()
+            box = QRectF(self._pic_left(), outer.center().y() - self.PIC_H / 2, self.PIC_W, self.PIC_H)
+            pic = self._pic(device.devicePixelRatio())
+            clip = QPainterPath()
+            clip.addRoundedRect(box, 4, 4)
+            if pic is not None:
+                p.save()
+                p.setClipPath(clip)
+                p.drawImage(box.topLeft() + QPointF((box.width() - pic.width() / pic.devicePixelRatio()) / 2,
+                                                    (box.height() - pic.height() / pic.devicePixelRatio()) / 2), pic)
+                p.restore()
+            else:
+                shade = QColor(self.colour).lighter(160) if self.colour else QColor(theme.STAGE_EMPTY)
+                p.setBrush(shade)
+                p.drawPath(clip)
+            if on_air:
+                p.setPen(QPen(QColor(ring), 1.5))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(clip)
+                p.setPen(Qt.PenStyle.NoPen)
+        else:
+            p.drawEllipse(QRectF(16, outer.center().y() - 4, 8, 8))
+        # On Light's deep green pick the words go white (user 2026-12-02: the pick matches Light's greens)
+        picked_ink = on_air and not BloomTile.streaming and theme.mode_in_use == "light"
+        p.setPen(QColor(theme.SELECT_TEXT if picked_ink else theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
         p.setFont(self.font())
         key_w = self._key_width()
         if key_w:
@@ -348,8 +482,32 @@ class BloomTile(QPushButton):
         p.setFont(self._name_font(text_rect.width()))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    self._shown_text(text_rect.width()))
+        badge_w = self._badge_width()
+        if badge_w:  # (V1 mockup: a small tag in the ring's color saying which canvas it is showing on)
+            tag = QRectF(outer.right() - 8 - (badge_w - 8), outer.center().y() - 10, badge_w - 8, 20)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(ring))
+            p.drawRoundedRect(tag, 6, 6)
+            if BloomTile.streaming:
+                ink = "#ffffff"
+            else:  # (user 2026-12-03 gray picks) whichever ink reads best on the gray tag
+                ink = max(("#ffffff", theme.ACCENT_TEXT, theme.TEXT_BRIGHT), key=lambda c: theme.contrast(c, ring))
+            p.setPen(QColor(ink))
+            if self._badge_small():  # the canvas's shape: wide, tall, or both side by side
+                p.setPen(QPen(QColor(ink), 1.6))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                c = tag.center()
+                shapes = {"horizontal": [(-7, -4.5, 14, 9)], "vertical": [(-4.5, -7, 9, 14)],
+                          "both": [(-9, -3.5, 10, 7), (3, -5.5, 6, 11)]}.get(self.badge_kind, [])
+                for x, y, w, h in shapes:
+                    p.drawRoundedRect(QRectF(c.x() + x, c.y() + y, w, h), 2, 2)
+            else:
+                small = QFont(self._small_font())
+                small.setWeight(QFont.Weight.ExtraBold)
+                p.setFont(small)
+                p.drawText(tag, Qt.AlignmentFlag.AlignCenter, self.badge)
         if on_air:
-            p.setPen(QPen(QColor(theme.LIVE), 2))
+            p.setPen(QPen(QColor(ring), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(outer.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
         p.end()
@@ -434,22 +592,36 @@ class LivePanel(QWidget):
         top.setContentsMargins(4, 0, 0, 0)
         title = QLabel(tr("Blooms"))
         font = title.font()
-        font.setPixelSize(16)
-        font.setWeight(font.Weight.DemiBold)
+        font.setPixelSize(17)
+        font.setWeight(font.Weight.ExtraBold)  # (V1 mockup: card titles 17 px, heavy, as Sound and Destinations)
         title.setFont(font)
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")  # as bright as its neighbors' titles
         top.addWidget(title)
         top.addStretch(1)
         # How blooms change: a pill with the transition's name; the window fills its menu.
-        self.transition_chip = QPushButton(tr("Fade"))
+        self.transition_chip = QPushButton(tt("Fade"))
         self.transition_chip.setToolTip(tr("How blooms change on air"))
-        self.transition_chip.setStyleSheet(theme.SMALL_PILL_STYLE)
+        self.transition_chip.setStyleSheet(theme.SMALL_PILL_STYLE + "QPushButton { color: transparent; }")
+        # Its words and the mockup's drawn chevron sit inside it (the button's own text stays, unseen, for screen
+        # readers and tests): a style-sheet button gave the chevron no room of its own.
+        self.chip_words = QLabel()
+        self.chip_words.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")
+        chevron = QLabel()
+        chevron.setPixmap(icons.pixmap("chevron-down", theme.TEXT, 12))
+        chevron.setStyleSheet("background: transparent;")
+        inside = QHBoxLayout(self.transition_chip)
+        inside.setContentsMargins(13, 0, 11, 0)
+        inside.setSpacing(8)
+        for part in (self.chip_words, chevron):
+            part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            inside.addWidget(part)
         self.transition_chip.setCursor(Qt.CursorShape.PointingHandCursor)
         top.addWidget(self.transition_chip)
-        self.edit_button = QPushButton(tr("Edit"))
+        self.edit_button = QPushButton(tt("Edit"))
         self.edit_button.setStyleSheet(theme.LINK_STYLE)
         self.edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.edit_button.setToolTip(tr("Drag blooms to change their order"))
+        theme.edit_icon(self.edit_button)  # (after its tooltip: Done swaps in while editing)
         self.edit_button.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit_button)
         top.addSpacing(12)
@@ -470,7 +642,7 @@ class LivePanel(QWidget):
         """Edit: drag a bloom up or down its own list. Clicks switch nothing meanwhile, so what's on air stays."""
         self.editing = on
         self._drag = None
-        self.edit_button.setText("Done" if on else "Edit")
+        theme.edit_icon(self.edit_button, on)
         ThumbPop.hide_now()
         for button in self.buttons.values():
             self._tile_look(button)
@@ -517,6 +689,11 @@ class LivePanel(QWidget):
                 button.blockSignals(True)
                 button.setChecked(scene.id == active)
                 button.blockSignals(False)
+                if isinstance(button, BloomTile):
+                    twins = getattr(self, "_twins", {}).get(scene.id, ())
+                    both = any(collection.active_scenes.get(t.canvas) == t.id for t in collection.scenes if t.id in twins)
+                    button.set_badge(tr("Both") if both else tr(canvas.id.capitalize()),
+                                     "both" if both else canvas.id)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -530,7 +707,11 @@ class LivePanel(QWidget):
             item = self.rows.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                widget.setParent(None)  # off screen now, not at the next event loop turn
+                # Into a hidden holder, never to no parent: a widget with no parent is a window of its own, and one
+                # left over from a rebuild during Get started showed as a stray "Starting soon / Be right back"
+                # window with a second dock icon until a restart (Ubuntu, Dew's V1 check row 15).
+                widget.hide()
+                widget.setParent(theme.spare_holder())  # off screen now
                 widget.deleteLater()
         self.buttons = {}
         self.state_buttons = {}
@@ -544,34 +725,42 @@ class LivePanel(QWidget):
             groups = [(f, shows) for f, shows in collection.live_scenes(canvas.id) if shows]
             if groups:
                 sections.append((canvas, groups))
-        # A list per canvas: side by side when both show, each with its shape over it.
+        # Version 1 (cleared 2026-12-01): one list for both canvases. Each bloom has one row; a tag on the showing
+        # row says where it shows (Horizontal, Vertical, or Both for a linked pair). A linked twin has no row of its
+        # own here: it switches with its partner, as ever. With one canvas picked under the stage, that canvas's
+        # blooms are listed, twins too.
         columns_box = QWidget()
-        columns = QHBoxLayout(columns_box)
-        columns.setContentsMargins(0, 0, 0, 0)
-        columns.setSpacing(16)
+        column = QVBoxLayout(columns_box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(6)
+        one_list = len(sections) > 1
+        self._twins = {}
         for canvas, groups in sections:
-            column = QVBoxLayout()
-            column.setSpacing(6)
-            if len(sections) > 1 or self.view != "both":
-                title = QLabel(canvas.id.capitalize())
-                title.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
-                head = QHBoxLayout()
-                head.setSpacing(6)
-                mark = QLabel()
-                mark.setPixmap(icons.pixmap("portrait" if canvas.height > canvas.width else "landscape", theme.MUTED, 14))
-                head.addWidget(mark)
-                head.addWidget(title, 1)
-                column.addLayout(head)
             for folder, group in groups:
+                if one_list:
+                    for scene in group:
+                        if scene.linked_to:
+                            self._twins.setdefault(scene.linked_to, []).append(scene.id)
+                    listed = {s.id for _c, gs in sections for _f, g in gs for s in g}
+                    group = [s for s in group if not (s.linked_to and s.linked_to in listed)]
+                    if not group:
+                        continue
                 if folder is not None and len(groups) > 1:  # one Live folder needs no heading
                     heading = QLabel(tr("●  {name}", name=folder.name))
                     heading.setStyleSheet(f"color: {folder.colour}; font-weight: bold; margin: 4px 0 0 4px;")
                     column.addWidget(heading)
                 self._add_list(column, group, folder.colour if folder is not None else None)
-            column.addStretch(1)
-            columns.addLayout(column, 1)
+        column.addStretch(1)
         self.rows.addWidget(columns_box)
         self._add_state_rows(collection)
+        QTimer.singleShot(0, self, self._card_follows)  # the Blooms card as wide as its names and keys
+
+    def _card_follows(self) -> None:
+        holder = self.parentWidget()
+        while holder is not None and not hasattr(holder, "_set_least"):
+            holder = holder.parentWidget()
+        if holder is not None:
+            holder._set_least()
 
     def _add_state_rows(self, collection: SceneCollection) -> None:
         """One row per sprig with Live states: a button per state, plus "As built"."""
@@ -659,7 +848,8 @@ class LivePanel(QWidget):
             if len(self.number_order) < 9 and not scene.linked_to:  # a linked twin switches with its partner's key
                 self.number_order.append(scene.id)
                 combo = combo or str(len(self.number_order))
-            button.set_key(combo)
+            # The row shows the name only (user 2026-12-04: "the shortcuts are not necessary there just the
+            # name"): the key still works and is in the tooltip, but no number or hotkey chip is drawn.
             if combo:
                 button.setToolTip(button.toolTip() + tr("\nKey: {combo}", combo=combo))
             button.clicked.connect(lambda _=False, sid=scene.id: self.on_scene(sid))
@@ -770,13 +960,34 @@ class LivePanel(QWidget):
         menu.exec(where)
         menu.deleteLater()  # a new menu each right-click: kept, each one held a window handle for good
 
+    def rename_tile(self, scene_id: str, text: str, done: Callable[[str], None]) -> bool:
+        """(user 2026-12-03 "change all in place") a bloom tile's name turns into a text box on the tile itself.
+        False when the tile isn't showing (the caller asks another way)."""
+        from PySide6.QtCore import QRect
+
+        from sprigcast.app.inline_rename import rename_in_place
+
+        tile = self.buttons.get(scene_id)
+        if tile is None or not tile.isVisible():
+            return False
+        left = max(0, int(tile._text_left()) - 9)
+        rename_in_place(tile, QRect(0, 0, tile.width(), tile.height()), left, text, done, tr("Bloom name"))
+        return True
+
     def scene_menu(self, scene_id: str) -> QMenu:
         """A bloom tile's right-click menu: things you do with a bloom while live (editing is in Build)."""
-        menu = QMenu(self)
+        menu = V1Menu("", self)
         menu.setToolTipsVisible(True)
         if self.on_project is not None:
             self.on_project(menu, scene_id)
         return menu
+
+    def set_streaming(self, on: bool) -> None:
+        """Live or not: the showing bloom's ring is pink only while live, green otherwise."""
+        if BloomTile.streaming != on:
+            BloomTile.streaming = on
+            for button in self.buttons.values():
+                button.update()
 
     def set_clock(self, text: str, live: bool) -> None:
         self.clock.setText(tr(text))

@@ -35,6 +35,7 @@ from sprigcast.core.events import (
 )
 from sprigcast.core.filters import SOUND_LEVELS, AudioChain, video_effects, with_item
 from sprigcast.core import drawn, pacing, retire
+from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
 from sprigcast.core.scene import (
     PART_KIND,
@@ -1033,7 +1034,8 @@ class Engine:
                         self.events.put(
                             SourceInfo(
                                 sizes={sid: size_of(src) for sid, src in self._sources.items()},
-                                statuses={sid: src.status for sid, src in self._sources.items()},
+                                statuses={sid: "idle" if src.idle and src.status == "ok" else src.status
+                                          for sid, src in self._sources.items()},
                             )
                         )
                     except Exception:  # the once-a-second report must never end the drawing thread
@@ -2991,6 +2993,8 @@ class Engine:
                     frame = None
                 else:
                     frame = source.video_frame()
+                    if frame is not None:  # a plugin with nothing to show now: Build shows its sample instead
+                        source.idle = type(frame) is _Clear
             except Exception as exc:  # this source's problem only: the canvas keeps its last picture of it
                 self._failing[source_id] = now + FAIL_RETRY_S
                 self._source_failed(source_id, source, "video_frame", exc)

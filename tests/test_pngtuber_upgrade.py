@@ -190,7 +190,7 @@ def test_the_settings_card_round_trips_and_saves_outfits(tuber, tmp_path):  # no
         assert d.tiles["idle"].picture is not None and d.tiles["half"].borrowed  # no half picture: talk's, dimmed
         d._pick_style("squash")
         d.strength.slider.setValue(30)  # 150%
-        d.nap.slider.setValue(0)
+        d.nap.setCurrentIndex(0)
         v = d.values()
         assert v["bounce_style"] == "squash" and v["bounce"] and v["bounce_strength"] == 1.5 and v["sleep_after"] == 0
         assert NAPS[0] == 0
