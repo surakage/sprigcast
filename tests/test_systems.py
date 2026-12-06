@@ -36,7 +36,7 @@ def test_words_and_folders_per_system(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert systems.not_yet("Virtual camera") == "unavailable: Virtual camera isn't on Linux yet"
     line = systems.start_line()
-    assert line == "Linux: not built yet here: Game capture; Virtual camera"  # X11: screens and windows are in
+    assert line == "Linux: not built yet here: Game capture"  # X11: screens, windows and v4l2loopback camera are in
     monkeypatch.setattr(systems, "has", lambda feature: False)  # Wayland with no screen-sharing portal
     assert systems.start_line() == "Linux: not built yet here: Screen, window and game capture; Virtual camera"
     assert "Microphone" not in line and "Sound from one app" not in line
