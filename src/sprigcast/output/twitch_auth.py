@@ -489,6 +489,12 @@ def make_reward(title: str, cost: int, prompt: str = "", ask_text: bool = False,
     for row in rows:
         if str(row.get("title", "")).strip().lower() in names:
             return str(row.get("id") or "")
+    # One of ours with a note after the name ("Throw a Jar (SprigCast)", named by hand when another app had the plain
+    # name): that one, not a new reward or a clash (Dew, 2026-12-06: the Jar names lived in an edited plugin copy).
+    plain = title[:45].strip().lower() + " ("
+    noted = [row for row in rows if str(row.get("title", "")).strip().lower().startswith(plain)]
+    if len(noted) == 1:
+        return str(noted[0].get("id") or "")
     # Not one of ours: a reward of this name another app made blocks it (Twitch: one reward per name). Said in plain
     # words, nothing made under another name beside it (V1 build 8 swap: six rewards refused as duplicates).
     every = helix_get(mine, scope=REWARDS_SCOPE).get("data") or []
