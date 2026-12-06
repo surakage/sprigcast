@@ -45,10 +45,11 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 2, "adds": "Source",
-          "works_with": "Twitch follows, subs, gifts, cheers, raids and channel point redemptions",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 3, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick"),
+          "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "YouTube and Kick alerts (members, Super Chats, Kicks...), your own GIF, picture or video per "
+          "new": "Grayed out in the plugin lists until you sign in to Twitch, YouTube or Kick."
                  "alert, and a Preview."}
 
 KIND = "alerts"

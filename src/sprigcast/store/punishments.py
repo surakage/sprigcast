@@ -50,7 +50,8 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 4, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 5, "adds": "Source",
+          "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
           "new": "One waiting screen effect per viewer, and quick repeat redeems are refunded quietly."}

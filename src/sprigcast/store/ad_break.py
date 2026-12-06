@@ -37,10 +37,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 2, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 3, "adds": "Source",
+          "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "New: a countdown to your Twitch ads, and while they play."}
+          "new": "Grayed out in the plugin lists until you sign in to Twitch."}
 
 KIND = "ad_break"
 H = cards.H

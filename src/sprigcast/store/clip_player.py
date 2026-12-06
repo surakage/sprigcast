@@ -52,11 +52,12 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 7, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 8, "adds": "Source",
+          "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "Cover Place: the cover can sit inside the clip's corner, so a layout cropped to the clip never cuts it."}
+          "new": "Grayed out in the plugin lists until you sign in to Twitch."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"

@@ -30,10 +30,11 @@ from sprigcast.plugin_hooks import register_chat_menu, register_hotkeys, registe
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pinned", "name": "Pinned message", "version": 2, "adds": "Source",
+PLUGIN = {"id": "pinned", "name": "Pinned message", "version": 3, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat from Twitch, YouTube and Kick",
           "about": "A chat message you pick (right-click it in the Chat panel), on stream until you unpin it.",
-          "new": "New: pin a chat message on stream."}
+          "new": "Grayed out in the plugin lists until you sign in to Twitch, YouTube or Kick."}
 
 KIND = "pinned"
 H = cards.H
