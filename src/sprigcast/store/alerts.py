@@ -216,13 +216,33 @@ class AlertsSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """A resub's card in these settings' look (the pop-up's Preview): no real alert is waited for."""
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """A resub's card (or the Simulate pick's) in these settings' look (the pop-up's Preview): no real alert is
+        waited for."""
         from sprigcast.events import sample as made_up
+        from sprigcast.events import simulated
 
         s = {**cls.defaults, **settings}
-        big, small = words(made_up("resub"), s)
+        big, small = words(simulated(simulation) if simulation else made_up("resub"), s)
         return paint_fitted(big, small, s, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        """Every kind it shows (those switched on), as each platform has it."""
+        from sprigcast.events import simulations_for
+
+        s = {**cls.defaults, **settings}
+        return simulations_for([k for k in KINDS if s.get(f"{k}_on", True)])
+
+    def simulate(self, simulation: str) -> bool:
+        """The made-up event waits its turn like a real one, with its card and sound; nothing reaches a platform."""
+        from sprigcast.events import simulated
+
+        try:
+            event = simulated(simulation)
+        except ValueError:
+            return False
+        return self.offer(event, test=True)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

@@ -197,17 +197,36 @@ class RollCallSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """A check-in's card with stand-in names (the pop-up's Preview)."""
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """A check-in's card with stand-in names (the pop-up's Preview, and its Simulate pick): nothing changes."""
+        s = {**cls.defaults, **settings}
+        big, small = cls._sample_words(s)
+        return paint_fitted(big, small, s, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("twitch:redeem", "Check-In", "twitch")]  # a channel point reward: Twitch's own
+
+    def simulate(self, simulation: str) -> bool:
+        """The card with made-up words on this leaf for its usual time: no reward, board or chat touched."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        s = {**self.defaults, **self.settings}
+        self._trial.show(self._sample_words(s), number(s, "card_seconds", 20, 1, 300))
+        self._hidden_key = None
+        return True
+
+    @classmethod
+    def _sample_words(cls, s: dict[str, Any]) -> tuple[str, str]:
         from sprigcast.community import SAMPLE_NAMES
 
-        s = {**cls.defaults, **settings}
         most = int(number(s, "names_on_card", 5, 1, 10))
         top = " · ".join(f"{i}. {n} {14 - 2 * i}" for i, n in enumerate(SAMPLE_NAMES[:most], 1))
-        return paint_fitted(f"{SAMPLE_NAMES[0]} checked in!", top, s, detail)
+        return f"{SAMPLE_NAMES[0]} checked in!", top
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
+        self._trial = community.Trial()  # a Simulate moment (simulate)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
@@ -230,7 +249,8 @@ class RollCallSource(Source):
         settings = self.settings
         self.status = (f"{len(BOOK.rows)} checked in this month" if REWARD.id
                        else "connect Twitch to make its reward")
-        if not BOOK.last_name or time.monotonic() >= BOOK.shown_until:
+        trial = self._trial.now()
+        if trial is None and (not BOOK.last_name or time.monotonic() >= BOOK.shown_until):
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None
@@ -239,7 +259,7 @@ class RollCallSource(Source):
             self._frame.release()
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
-        big, small = card_words(settings)
+        big, small = trial or card_words(settings)
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:

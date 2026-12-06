@@ -121,6 +121,45 @@ def sample(kind: str, platform: str = "twitch") -> StreamEvent:
     return StreamEvent(kind=kind, platform=platform, user=user, user_id="0", test=True, **base)
 
 
+# Simulate (user 2026-12-06: "a test button to just preview how it would look with filled in test data ... each
+# that uses twitch youtube and kick"). Each made-up event a plugin's Simulate button offers: id -> (label, kind,
+# extra). Only a plugin's Preview or its own leaf shows one; nothing goes to a platform, chat or the event bus.
+SIMULATED = {
+    "twitch:follow": ("Follow", "follow", {}),
+    "twitch:sub": ("Sub", "sub", {"tier": "1"}),
+    "twitch:resub": ("Resub", "resub", {"tier": "1", "amount": 6, "text": "Six months already!"}),
+    "twitch:gift": ("Gift Subs", "gift", {"tier": "1", "amount": 5}),
+    "twitch:cheer": ("Bits", "cheer", {"amount": 500, "text": "Cheer500 nice play"}),
+    "twitch:raid": ("Raid", "raid", {"amount": 24}),
+    "twitch:redeem": ("Channel Points", "redeem", {"reward": "Hydrate!", "amount": 500}),
+    "youtube:follow": ("Subscriber", "follow", {}),
+    "youtube:sub": ("Member", "sub", {"tier": "1"}),
+    "youtube:resub": ("Member Milestone", "resub", {"tier": "1", "amount": 3, "text": "Three months!"}),
+    "youtube:gift": ("Gift Members", "gift", {"tier": "1", "amount": 5}),
+    "kick:follow": ("Follow", "follow", {}),
+    "kick:sub": ("Sub", "sub", {"tier": "1"}),
+    "kick:gift": ("Gift Subs", "gift", {"tier": "1", "amount": 5}),
+    "kick:raid": ("Host", "raid", {"amount": 15}),
+}
+SIMULATED_USER = "SprigTester"
+
+
+def simulations_for(kinds, platforms=("twitch", "youtube", "kick")) -> list[tuple[str, str, str]]:
+    """The made-up events of these kinds, as a plugin's simulations(): [(id, label, platform)], Twitch first."""
+    return [(sid, label, sid.split(":")[0]) for sid, (label, kind, _) in SIMULATED.items()
+            if kind in kinds and sid.split(":")[0] in platforms]
+
+
+def simulated(simulation: str) -> StreamEvent:
+    """The made-up event for a Simulate id ("twitch:follow"): test=True, never sent anywhere."""
+    found = SIMULATED.get(str(simulation or ""))
+    if found is None:
+        raise ValueError(f"simulation: one of {', '.join(SIMULATED)}")
+    _label, kind, extra = found
+    return StreamEvent(kind=kind, platform=simulation.split(":")[0], user=SIMULATED_USER, user_id="0", test=True,
+                       **extra)
+
+
 def test_action(api, data: dict) -> dict:
     """The "events.test" action: {"kind": "follow"} sends a made-up follow to every plugin and app."""
     from sprigcast.control.native import ApiError

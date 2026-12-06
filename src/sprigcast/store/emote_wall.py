@@ -51,6 +51,9 @@ PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 1, "adds": "Sourc
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does
 W, H = 1920, 1080
+SAMPLE_URL = "sprigcast-sample:"  # Simulate's stand-in emotes (Village Critters), never a web address
+SAMPLE_CRITTERS = ("moplet", "budling", "bubblit", "pumpkit", "dozebat", "gemko", "hootlet", "kettlekit", "seedlet",
+                   "crumbun")
 MOVES = ("float", "slide", "zoom", "bounce", "spiral", "wobble")
 MOST_FPS = 30  # moving pictures: 30 a second is smooth, and half the work of 60
 LOOK_EVERY = 0.1  # seconds between looks at chat
@@ -172,6 +175,14 @@ class _Pictures:
         made = self._made.get(key)
         if made is not None:
             return made
+        if url.startswith(SAMPLE_URL):  # a Simulate burst: a Village Critter's picture, nothing fetched
+            from PySide6.QtGui import QImage
+
+            from sprigcast.community import sample_art
+
+            image = QImage(sample_art(url[len(SAMPLE_URL):]))
+            made = self._made[key] = ([image], None) if not image.isNull() else None
+            return made
         picture = EMOTES.get(url)
         if picture is None:
             return None
@@ -212,8 +223,9 @@ class EmoteWallSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """Emotes on their way across (the pop-up's Preview), Village Critters standing in for chat's emotes."""
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """Emotes on their way across (the pop-up's Preview and its Simulate pick), Village Critters standing in for
+        chat's emotes."""
         import random as _random
 
         from PySide6.QtCore import QRectF
@@ -242,6 +254,21 @@ class EmoteWallSource(Source):
             p.restore()
         p.end()
         return image
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [(f"{p}:chat", "Emotes in Chat", p) for p in ("twitch", "youtube", "kick")]
+
+    def simulate(self, simulation: str) -> bool:
+        """A burst of critters flies across as chat's emotes would: no chat read or sent."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        now = time.monotonic()
+        room = max(0, int(_n(self.settings, "on_screen", 50, 1, 500)) - len(self._flying))
+        for name in SAMPLE_CRITTERS[:min(10, room)]:
+            self._flying.append(spawn(f"{SAMPLE_URL}{name}", now, self.settings, self.size))
+        self._empty_sent = False
+        return True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
