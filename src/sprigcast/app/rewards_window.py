@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -30,8 +31,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast import rewards
 from sprigcast.app import icons, platform_logos, theme
-from sprigcast.app.card import FIELD_STYLE, SAVE_PILL, CardDialog, section
-from sprigcast.app.card_style import FileChip, small_button
+from sprigcast.app.card import FIELD_STYLE, CardDialog, section, section_title
 from sprigcast.app.leaf_pops import NUMBER_STYLE, ColorPill, _number, field_label
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
@@ -41,8 +41,10 @@ log = logging.getLogger(__name__)
 
 PLACE_NAMES = {"twitch": "Twitch", "kick": "Kick"}
 DEFAULT_COLOR = {"twitch": "#9147FF", "kick": "#53FC18"}
-LIST_W, FORM_W, CARD_W = 300, 420, 236
-PICTURES = "Pictures (*.png *.jpg *.jpeg *.webp *.gif)"
+LIST_W, FORM_W, CARD_W = 290, 480, 236
+COST_MOST = 1_000_000  # points
+LIMITS = (("max_per_stream", "Stream", "times", 9_999), ("max_per_viewer", "Viewer", "each", 9_999),
+          ("cooldown_s", "Cooldown", "sec", 604_800))  # "Limits" heads them: per stream, per viewer, a wait  # Twitch only; a week of seconds at most
 TEXT_BOX = (f"QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
             f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 8px; }}"
             f"QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
@@ -83,16 +85,52 @@ def _ink_on(colour: QColor) -> QColor:
     return QColor("#0b0f0d") if colour.lightnessF() > 0.78 else QColor("#ffffff")  # white on most, as the places draw it
 
 
+TWITCH_DEFAULT_ICON = "https://static-cdn.jtvnw.net/custom-reward-images/default-4.png"  # Twitch's own default
+ICONS: dict[str, bytes] = {}  # web address -> the picture's bytes, read once a run
+_ASKED: set[str] = set()
+
+
+def icon_url(reward: rewards.Reward) -> str:
+    """(user 2026-12-06) the icon the place shows: the reward's own on Twitch, else Twitch's round default.
+    Kick has no reward icons: "" (its tile keeps its colour and our glyph)."""
+    if reward.platform != "twitch":
+        return ""
+    return reward.image or TWITCH_DEFAULT_ICON
+
+
+def fetch_icon(url: str, then: Callable[[], None], run: Callable) -> None:
+    """Read a reward icon once (on a worker thread), then call `then` to repaint."""
+    if not url or url in ICONS or url in _ASKED:
+        return
+    _ASKED.add(url)
+
+    def job() -> bytes:
+        import urllib.request
+
+        with urllib.request.urlopen(url, timeout=8) as reply:  # a small PNG from Twitch's picture server
+            return reply.read(512 * 1024)
+
+    def back(data, error) -> None:
+        if error is None and data:
+            ICONS[url] = data
+            then()
+        else:
+            log.info("rewards: icon not read (%s)", type(error).__name__ if error else "empty")
+
+    run(job, back)
+
+
 def _art(reward: rewards.Reward, size: int, ratio: float) -> QPixmap:
-    """The reward's picture (your own, kept by SprigCast) or a gift drawn in the ink that reads on its colour."""
-    if reward.thumbnail:
-        picture = QPixmap(reward.thumbnail)
-        if not picture.isNull():
+    """The place's icon for it (read once from Twitch), or a round glyph in the ink that reads on its colour."""
+    data = ICONS.get(icon_url(reward))
+    if data:
+        picture = QPixmap()
+        if picture.loadFromData(data):
             picture = picture.scaled(round(size * ratio), round(size * ratio), Qt.AspectRatioMode.KeepAspectRatio,
                                      Qt.TransformationMode.SmoothTransformation)
             picture.setDevicePixelRatio(ratio)
             return picture
-    return icons.pixmap("pack:star", _ink_on(_colour(reward)).name(), size, ratio)
+    return icons.pixmap("pack:record", _ink_on(_colour(reward)).name(), size, ratio)
 
 
 class RewardTile(QWidget):
@@ -278,6 +316,44 @@ def _switch_row(box: QVBoxLayout, text: str, tip: str = "") -> Switch:
     return switch
 
 
+def _tile_button(icon: str, shade: str, tip: str, name: str) -> QPushButton:
+    """An icon-only button: its V1 tile alone (Add's green, Refresh's slate)."""
+    button = QPushButton()
+    button.setIcon(icons.tile_icon(icon, shade, 28))
+    button.setIconSize(QSize(28, 28))
+    button.setFixedSize(32, 32)
+    button.setStyleSheet(theme.bare_icon_style(28))
+    button.setToolTip(tip)
+    button.setAccessibleName(name)
+    button.setAutoDefault(False)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    return button
+
+
+def _switch_tile(text: str, tip: str) -> tuple[QFrame, Switch]:
+    """An on/off as a small tile: its name and its switch on one line (more lines can go under it)."""
+    tile = QFrame()
+    tile.setObjectName("switchTile")
+    tile.setStyleSheet(f"#switchTile {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                       " border-radius: 12px; }")
+    box = QVBoxLayout(tile)
+    box.setContentsMargins(12, 9, 10, 9)
+    box.setSpacing(8)
+    line = QHBoxLayout()
+    line.setSpacing(8)
+    name = QLabel(tt(text))
+    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;")
+    name.setToolTip(tr(tip))
+    switch = Switch()
+    switch.setToolTip(tr(tip))
+    switch.setAccessibleName(tt(text))
+    switch.setCursor(Qt.CursorShape.PointingHandCursor)
+    line.addWidget(name, 1)
+    line.addWidget(switch)
+    box.addLayout(line)
+    return tile, switch
+
+
 def _counted(text: str) -> tuple[QHBoxLayout, QLabel]:
     """A field's name with its letters count at the right ("12 / 45")."""
     row = QHBoxLayout()
@@ -318,20 +394,6 @@ class RewardsWindow(CardDialog):
         self.places.group.idClicked.connect(lambda i: self.show_place(list(PLACE_NAMES)[i]))
         top.addWidget(self.places)
         top.addStretch(1)
-        self.refresh_button = small_button("Refresh")
-        self.refresh_button.setIcon(icons.icon("pack:refresh", theme.TEXT, 16))
-        self.refresh_button.clicked.connect(lambda: self.load(self.place))
-        top.addWidget(self.refresh_button)
-        self.add = QPushButton()
-        self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 30))
-        self.add.setIconSize(QSize(30, 30))
-        self.add.setFixedSize(34, 34)
-        self.add.setStyleSheet(theme.bare_icon_style(30))
-        self.add.setToolTip(tr("Make a new reward"))
-        self.add.setAccessibleName(tt("Add"))
-        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add.clicked.connect(self.new_reward)
-        top.addWidget(self.add)
         self.body.addLayout(top)
 
         self.note = QLabel()
@@ -356,6 +418,12 @@ class RewardsWindow(CardDialog):
         card_box.addWidget(self.viewer)
         row.addWidget(card_frame, 0, Qt.AlignmentFlag.AlignTop)
         self.body.addWidget(self.main)
+        # (user 2026-12-06) Cancel and Save along the bottom, as every V1 pop-up: Cancel closes (so no red ×),
+        # Save saves the reward shown and keeps the window open for the next
+        self.save_button = self.add_buttons("Save")
+        self.save_button.clicked.disconnect()
+        self.save_button.clicked.connect(self._save)
+        self.save_button.setDefault(False)
         self.show_place("twitch")
 
     # Building ---------------------------------------------------------------------------------------------
@@ -372,8 +440,21 @@ class RewardsWindow(CardDialog):
         return frame
 
     def _list_card(self) -> QFrame:
-        frame, box = section(tt("Your Rewards"), 8)
+        frame, box = section("", 8)
         frame.setFixedWidth(LIST_W)
+        # (user 2026-12-06 "refresh just need to be an icon only and move them in the rewards area") the list's
+        # own tools beside its title: Refresh and Add as tiles
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        head.addWidget(section_title(tt("Your Rewards")))
+        head.addStretch(1)
+        self.refresh_button = _tile_button("refresh", "slate", tr("Read your rewards again"), tt("Refresh"))
+        self.refresh_button.clicked.connect(lambda: self.load(self.place))
+        head.addWidget(self.refresh_button)
+        self.add = _tile_button("add", theme.TOOL_TILES["add"], tr("Make a new reward"), tt("Add"))
+        self.add.clicked.connect(self.new_reward)
+        head.addWidget(self.add)
+        box.addLayout(head)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -428,6 +509,8 @@ class RewardsWindow(CardDialog):
         self.prompt.setPlaceholderText(tr("What viewers get, in a sentence"))
         self.prompt.textChanged.connect(self._prompt_changed)
         fields.addWidget(self.prompt)
+        # (user 2026-12-06 "shrink the boxes to match the max amount and organize it a bit more so it does not
+        # look like a list") Cost and Color side by side, the on/offs as a 2 x 2 of tiles, the limits as 3 tiles
         pair = QHBoxLayout()
         pair.setSpacing(16)
         cost_col = QVBoxLayout()
@@ -435,62 +518,65 @@ class RewardsWindow(CardDialog):
         cost_col.addWidget(field_label("Cost"))
         cost_row = QHBoxLayout()
         cost_row.setSpacing(8)
-        self.cost = _number(100, 1, 99_999_999)
+        self.cost = _number(100, 1, COST_MOST)
         self.cost.valueChanged.connect(self._changed)
         cost_row.addWidget(self.cost)
         unit = QLabel(tr("points"))
         unit.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
         cost_row.addWidget(unit)
-        cost_row.addStretch(1)
         cost_col.addLayout(cost_row)
-        pair.addLayout(cost_col, 1)
+        pair.addLayout(cost_col)
+        pair.addStretch(1)
         colour_col = QVBoxLayout()
         colour_col.setSpacing(6)
         colour_col.addWidget(field_label("Color"))
         self.colour = ColorPill(DEFAULT_COLOR["twitch"], on_change=self._changed)
+        self.colour.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.colour.setFixedWidth(150)
         colour_col.addWidget(self.colour)
-        pair.addLayout(colour_col, 1)
+        pair.addLayout(colour_col)
         fields.addLayout(pair)
-        fields.addWidget(field_label("Picture (Shown in SprigCast)"))
-        self.picture = FileChip("", tr("Choose"), PICTURES, empty=tr("None"), after=self._picture_picked)
-        fields.addWidget(self.picture)
-        self.on = _switch_row(fields, "On", "Off: viewers don't see it")
-        self.paused = _switch_row(fields, "Paused", "Viewers see it but can't redeem it for now")
-        self.ask = _switch_row(fields, "Viewers Type a Message", "They must write something to redeem it")
-        self.skip = _switch_row(fields, "Skip the Request Queue", "Redemptions are marked done right away")
-        for switch in (self.on, self.paused, self.ask, self.skip):
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(8)
+        tiles = (("On", "Off: viewers don't see it"), ("Paused", "Viewers see it but can't redeem it for now"),
+                 ("Type a Message", "Viewers must write something to redeem it"),
+                 ("Skip the Queue", "Redemptions are marked done right away"))
+        made = []
+        for n, (words, tip) in enumerate(tiles):
+            tile, switch = _switch_tile(words, tip)
+            grid.addWidget(tile, n // 2, n % 2)
+            made.append(switch)
+        self.on, self.paused, self.ask, self.skip = made
+        for switch in made:
             switch.toggled.connect(self._changed)
+        fields.addLayout(grid)
         self.limits = QWidget()
         self.limits.setStyleSheet("background: transparent;")
         limits = QVBoxLayout(self.limits)
         limits.setContentsMargins(0, 4, 0, 0)
-        limits.setSpacing(8)
-        limits.addWidget(field_label("Limits (Twitch)"))
+        limits.setSpacing(6)
+        limits.addWidget(field_label("Limits"))
+        row = QHBoxLayout()
+        row.setSpacing(8)
         self.limit_boxes = {}
-        for key, words, unit_words, most in (("max_per_stream", "Per Stream", "times", 1_000_000),
-                                             ("max_per_viewer", "Per Viewer", "times a stream", 1_000_000),
-                                             ("cooldown_s", "Cooldown", "seconds", 604_800)):
-            line = QHBoxLayout()
-            line.setSpacing(8)
-            name = QLabel(tt(words))
-            name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800;"
-                               " background: transparent;")
-            line.addWidget(name, 1)
-            number = _number(1, 1, most, width=96)  # the three boxes one width, lined up
+        for key, words, unit_words, most in LIMITS:
+            tile, switch = _switch_tile(words, "")
+            number = _number(1, 1, most)  # as wide as its biggest value
             number.valueChanged.connect(self._changed)
+            line = QHBoxLayout()
+            line.setSpacing(6)
             line.addWidget(number)
             unit = QLabel(tr(unit_words))
             unit.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-            unit.setFixedWidth(104)
             line.addWidget(unit)
-            switch = Switch()
-            switch.setCursor(Qt.CursorShape.PointingHandCursor)
-            switch.setAccessibleName(tt(words))
+            line.addStretch(1)
+            tile.layout().addLayout(line)
             switch.toggled.connect(number.setEnabled)
             switch.toggled.connect(self._changed)
-            line.addWidget(switch)
-            limits.addLayout(line)
+            row.addWidget(tile, 1)
             self.limit_boxes[key] = (switch, number)
+        limits.addLayout(row)
         fields.addWidget(self.limits)
         box.addWidget(self.fields)
         self.problem = QLabel()
@@ -506,12 +592,6 @@ class RewardsWindow(CardDialog):
         self.delete_button.clicked.connect(self._delete)
         buttons.addWidget(self.delete_button)
         buttons.addStretch(1)
-        self.save_button = QPushButton(tt("Save"))
-        self.save_button.setStyleSheet(SAVE_PILL)
-        self.save_button.setAutoDefault(False)
-        self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.save_button.clicked.connect(self._save)
-        buttons.addWidget(self.save_button)
         box.addLayout(buttons)
         return frame
 
@@ -525,6 +605,7 @@ class RewardsWindow(CardDialog):
         self.main.setVisible(not kick_off)
         self.refresh_button.setVisible(not kick_off)
         self.add.setVisible(not kick_off)
+        self.save_button.setVisible(not kick_off and self.picked is not None and self.picked.ours)
         self.limits.setVisible(place == "twitch")
         if kick_off:
             self._say("")
@@ -565,16 +646,23 @@ class RewardsWindow(CardDialog):
             row.clicked.connect(lambda _=False, r=reward: self.pick(r))
             self.rows_box.insertWidget(self.rows_box.count() - 1, row)
             self.rows.append(row)
+            fetch_icon(icon_url(reward), self._repaint, self.run)  # Twitch's icon for it, read once
         self.empty.setText(tr("No rewards yet. Press + to make one.") if not found else "")
         self.empty.setVisible(not found)
         wanted = keep or (self.picked.id if self.picked and self.picked.platform == self.place else None)
         chosen = next((r for r in found if r.id == wanted), None) or (found[0] if found else None)
         self.pick(chosen)
 
+    def _repaint(self) -> None:
+        for row in getattr(self, "rows", []):
+            row.update()
+        self.viewer.tile.update()
+
     def new_reward(self) -> None:
         draft = rewards.Reward(platform=self.place, title="", cost=100, color=DEFAULT_COLOR[self.place], ours=True)
         for row in getattr(self, "rows", []):
             row.setChecked(False)
+        fetch_icon(icon_url(draft), self._repaint, self.run)
         self.pick(draft)
         self.name.setFocus()
 
@@ -596,9 +684,6 @@ class RewardsWindow(CardDialog):
             self.prompt.setPlainText(reward.prompt)
             self.cost.setValue(max(1, reward.cost))
             self.colour.set_value(reward.color or DEFAULT_COLOR[reward.platform])
-            self.picture.set_path(reward.thumbnail)
-            self.picture.setEnabled(reward.ours and bool(reward.id))
-            self.picture.setToolTip("" if reward.id else tr("Save the reward first, then choose its picture."))
             self.on.setChecked(reward.enabled)
             self.paused.setChecked(reward.paused)
             self.ask.setChecked(reward.ask_text)
@@ -652,15 +737,6 @@ class RewardsWindow(CardDialog):
         self.problem.setText(problem)
         self.problem.setVisible(bool(problem))
         self.save_button.setEnabled(not problem and not self.busy and draft.ours)
-
-    def _picture_picked(self, path: str) -> str:
-        """Kept by SprigCast right away (the places can't take a picture from an app)."""
-        if self.picked is None or not self.picked.id:
-            raise ValueError("save first")
-        kept = rewards.set_thumbnail(self.picked.platform, self.picked.id, path)
-        self.picked.thumbnail = kept
-        self._changed()
-        return kept
 
     def _save(self) -> None:
         draft = self.draft()

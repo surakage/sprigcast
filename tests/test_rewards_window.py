@@ -32,7 +32,10 @@ def window(monkeypatch, tmp_path):
         except Exception as exc:  # noqa: BLE001
             back(None, exc)
 
+    from sprigcast.app import rewards_window
     from sprigcast.app.rewards_window import RewardsWindow
+
+    monkeypatch.setattr(rewards_window, "fetch_icon", lambda *a: None)  # no web in tests
 
     made = RewardsWindow(None, run=run)
     made.saved = saved
@@ -58,7 +61,7 @@ def test_new_reward_saves(window):
     window.new_reward()
     window.name.setText("Pick a Song")
     window.cost.setValue(800)
-    window.save_button.click()
+    window._save()
     assert window.saved[-1].title == "Pick a Song" and window.saved[-1].cost == 800 and not window.saved[-1].id
     assert any(row.reward.id == "new1" for row in window.rows)
 
@@ -69,3 +72,11 @@ def test_kick_asks_to_turn_rewards_on(window):
     window.kick_switch.setChecked(True)
     assert window.kick_off.isHidden() and not window.main.isHidden()
     assert window.limits.isHidden()  # limits are Twitch only
+
+
+def test_twitch_icon_or_default():
+    from sprigcast.app.rewards_window import TWITCH_DEFAULT_ICON, icon_url
+
+    assert icon_url(R("twitch", "1", "A", image="https://x/own.png")) == "https://x/own.png"
+    assert icon_url(R("twitch", "2", "B")) == TWITCH_DEFAULT_ICON
+    assert icon_url(R("kick", "3", "C")) == ""
