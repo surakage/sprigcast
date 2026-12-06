@@ -26,6 +26,7 @@ extern "C" {
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -947,6 +948,39 @@ void Link::session(AVFormatContext *&ctx) {
         AVPacket *p;
         ~Free() { ff.av_packet_free(&p); }
     } free_pkt{pkt};
+    // Picture checks (packet_times.h), logged: anything wrong at once (the first few), and every 5 minutes how
+    // many pictures and keyframes went out and the longest wait between keyframes.
+    const bool hevc = ctx->nb_streams > 0 && ctx->streams[0]->codecpar->codec_id == AV_CODEC_ID_HEVC;
+    const bool scan = ctx->nb_streams > 0 && (hevc || ctx->streams[0]->codecpar->codec_id == AV_CODEC_ID_H264);
+    const double key_every = static_cast<double>(core->gop) * core->fps_den / std::max(1, core->fps_num);
+    sc::PictureCheck check;
+    int told = 0;
+    double summed_at = now_s();
+    auto tell = [&](const std::string &what) {
+        if (told >= 5) return;
+        ++told;
+        sc::log_line(SC_LOG_WARNING, "stream link: " + what + (told == 5 ? " (no more of these are logged)" : ""));
+    };
+    uint64_t skipped = 0, skipped_summed = 0, skipped_at_key = 0;  // `dropped`, read under `lock`
+    auto sum_up = [&](const char *when) {
+        if (check.pictures == 0) return;
+        char line[256];
+        std::snprintf(line, sizeof line,
+                      "stream link %s: %llu pictures, %llu keyframes (longest %.1f s apart), %llu out of order, "
+                      "%llu keyframes a player can't start at, %llu skipped while behind",
+                      when, static_cast<unsigned long long>(check.pictures), static_cast<unsigned long long>(check.keys),
+                      check.longest_gap, static_cast<unsigned long long>(check.backwards),
+                      static_cast<unsigned long long>(check.not_fresh),
+                      static_cast<unsigned long long>(skipped - skipped_summed));
+        sc::log_line(SC_LOG_INFO, line);
+        check.pictures = check.keys = check.backwards = check.not_fresh = 0;
+        check.longest_gap = 0;
+        skipped_summed = skipped;
+    };
+    struct SumAtEnd {
+        std::function<void()> f;
+        ~SumAtEnd() { f(); }
+    } sum_at_end{[&] { sum_up("at the end"); }};
     for (;;) {
         std::shared_ptr<const Packet> p;
         double first = 0;
@@ -1002,7 +1036,7 @@ void Link::session(AVFormatContext *&ctx) {
             ff.av_packet_unref(pkt);
             sent = true;
         }
-        std::lock_guard<std::mutex> hold(lock);
+        std::unique_lock<std::mutex> hold(lock);
         backlog_bytes -= std::min<uint64_t>(backlog_bytes, p->size);
         if (!sent) continue;
         if (w < 0) {
@@ -1018,6 +1052,32 @@ void Link::session(AVFormatContext *&ctx) {
         bytes += p->size;
         if (p->track == 0) ++frames;
         state = SC_LINK_LIVE;
+        skipped = dropped;
+        hold.unlock();  // the checks and their log lines never hold up the writer's offer()
+        if (p->track == 0) {
+            const double gap = check.last_key >= 0 ? p->seconds - check.last_key : 0;
+            const int fresh = p->key && scan ? sc::starts_fresh(p->data.data(), p->size, hevc) : -1;
+            const int wrong = check.see(p->dts, p->key, fresh, p->seconds);
+            char line[160];
+            if (wrong == 1) {
+                std::snprintf(line, sizeof line, "a picture's decode time isn't after the last one's (%lld at %.2f s)",
+                              static_cast<long long>(p->dts), p->seconds);
+                tell(line);
+            } else if (wrong == 2) {
+                std::snprintf(line, sizeof line, "a keyframe a player can't start at (at %.2f s)", p->seconds);
+                tell(line);
+            }
+            if (p->key && gap > std::max(2 * key_every, key_every + 1.0) && skipped == skipped_at_key) {
+                std::snprintf(line, sizeof line, "%.1f s between keyframes (every %.1f s expected, at %.2f s)", gap,
+                              key_every, p->seconds);
+                tell(line);
+            }
+            if (p->key) skipped_at_key = skipped;
+            if (done_at - summed_at >= 300) {
+                sum_up("in the last 5 minutes");
+                summed_at = done_at;
+            }
+        }
     }
 }
 
