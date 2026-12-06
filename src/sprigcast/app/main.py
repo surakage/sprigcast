@@ -413,6 +413,8 @@ def run() -> None:
     app.setApplicationName("SprigCast")
     app.setOrganizationName("Slothbloom")
     app.setApplicationVersion(__version__)
+    if systems.is_linux():
+        linux_desktop.say_desktop(app.platformName())
     from sprigcast.core import lang
 
     lang.use_for_qt(app)
