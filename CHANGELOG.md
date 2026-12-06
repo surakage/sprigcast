@@ -5,7 +5,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 "Tested" means tried on a real Windows PC. Everything else passed the automated tests but still needs a try.
 
-## Beta 0.5 (not released yet)
+## Beta 0.5 (2026-12-06)
 
 SprigCast on a Mac and Linux, your phone as a camera or a screen, a Control API that other apps can build on,
 and a long list of fixes from real streams and a tester's low-end PC. Everything here was merged after Beta 0.4 and went to testers as test
@@ -316,6 +316,11 @@ builds from 2026-11-25 on.
   Reset panels puts Chat back on Live, and a settings copy only fills what it was made from (#1116, #1125, #1182,
   #1194, #1196, #1266).
 - A second copy of SprigCast leaves the first one's Control API files alone (#1200).
+- Plugins added in an open sprig go on both canvases, Chat Walkers show on a vertical canvas with their Connect
+  card back, menus show "&" in names like Break & End Guard, and removing a vertical-only plugin leaves no hidden
+  source (#1327).
+- Low-end PCs: no NVIDIA, AMD or Intel encoder check on a PC without that maker's graphics card (it froze stream
+  settings for 4.8 s), and "End the stream?" opens at once on a PC low on memory (#1330).
 
 ## Beta 0.4 (2026-11-24)
 
