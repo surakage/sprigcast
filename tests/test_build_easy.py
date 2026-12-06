@@ -250,6 +250,44 @@ def test_the_canvas_tabs_and_an_open_sprig_show_the_same_canvas(tmp_path, monkey
         w.close()
 
 
+def test_opening_a_sprig_of_the_other_shape_keeps_the_sprigs_list(tmp_path, monkeypatch):
+    """(user's recording, 2026-12-05) clicking a vertical sprig moved the canvas to Vertical and the list was made
+    again by that canvas, so a sprig only Horizontal has vanished, and came back on the next click."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.library import ROLE_ID, ROLE_ROW
+
+    col, w = _window(tmp_path, monkeypatch, "BuildSprigListKeeps")
+    try:
+        col.scenes.append(Scene(id="lone", name="Break Guard", canvas="horizontal", kind="part"))
+        col.scenes.append(Scene(id="tall", name="Alerts (Vertical)", canvas="vertical", kind="part"))
+        w.canvas_tabs.setCurrentIndex(0)
+        w.show()
+
+        def listed():
+            out, stack = set(), [w.scene_tree.invisibleRootItem()]
+            while stack:
+                item = stack.pop()
+                if item.data(0, ROLE_ROW) == "sprig":
+                    out.add(item.data(0, ROLE_ID))
+                stack.extend(item.child(i) for i in range(item.childCount()))
+            return out
+
+        w._refresh_scenes()
+        assert "lone" in listed()
+        w.selected_scene_id = "tall"
+        w._refresh_scenes()
+        w._show_part_editor()
+        w._tabs_follow("vertical", "tall")
+        QApplication.processEvents()
+        assert w.build_canvas == "vertical" and "lone" in listed()
+        w.canvas_tabs.setCurrentIndex(1)  # the tabs themselves still change what the list shows
+        w.canvas_tabs.setCurrentIndex(0)
+        assert w.sprig_canvas == "horizontal" and "lone" in listed()
+    finally:
+        w.close()
+
+
 def test_also_in_vertical_puts_the_leaf_in_the_linked_bloom_and_takes_it_out(tmp_path, monkeypatch):
     """V1 mockup 10: Also in Vertical beside the leaf's name. The linked vertical bloom gets the same leaf, scaled
     to its shape; Only Here takes it out again."""
