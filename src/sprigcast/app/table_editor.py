@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
@@ -34,6 +34,31 @@ def leaf_names(collection: Any) -> list[str]:
             if name:
                 names.add(name)
     return sorted(names, key=str.lower)
+
+
+def _fill_names(box: QComboBox, names: list[str]) -> None:
+    """A leaf column's names, put in once, keeping what's typed."""
+    if box.count() or not names:
+        return
+    typed = box.currentText()
+    box.blockSignals(True)
+    box.addItems(names)
+    box.setEditText(typed)
+    box.blockSignals(False)
+
+
+class _NamesOnUse(QObject):
+    """Puts a leaf column's names in the first time its box is clicked or typed in."""
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.FocusIn, QEvent.Type.KeyPress):
+            box = watched if isinstance(watched, QComboBox) else watched.parent()
+            if isinstance(box, QComboBox):
+                _fill_names(box, list(box.property("names") or ()))
+        return False
+
+
+_NAMES_ON_USE = _NamesOnUse()
 
 
 class _Row(QWidget):
@@ -91,8 +116,15 @@ class _Row(QWidget):
                     box.currentIndexChanged.connect(self.changed)
                 else:  # a leaf or sprig of the garden, or a name typed in (added later)
                     box.setEditable(True)
-                    for name in names:
-                        box.addItem(name, name)
+                    # Its width is set by the table: Qt sizing it to its longest of the garden's few hundred names,
+                    # every row, held Punishments' pop-up a second as it opened (Dew, V1 build 11 on the PC)
+                    box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                    box.setMinimumContentsLength(6)
+                    # the names go in when its list first opens: a few hundred items in each row's box, moved
+                    # with the card as the pop-up is put together, were most of that second
+                    box.setProperty("names", names)
+                    box.installEventFilter(_NAMES_ON_USE)
+                    box.lineEdit().installEventFilter(_NAMES_ON_USE)
                     box.setEditText(value)
                     if extra:
                         box.lineEdit().setPlaceholderText(tr(extra))
