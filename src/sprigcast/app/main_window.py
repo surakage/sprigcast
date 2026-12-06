@@ -1477,7 +1477,7 @@ class MainWindow(QMainWindow):
             here = {i.source for i in scene.items} if scene is not None else set()
             placed = {i.source for s in self.collection.scenes for i in s.items}
             seen = [c for c in self.collection.sources if c.id in placed and c.id not in here
-                    and c.kind != PART_KIND and c.kind not in self.AUDIO_KINDS]
+                    and c.kind != PART_KIND and c.kind not in self.AUDIO_KINDS and self._shows_on_canvas(c)]
             for config in sorted(seen, key=lambda c: c.name.lower()):
                 sub.addAction(literal(config.name)).triggered.connect(
                     lambda _=False, sid=config.id: self._add_mirror(sid))
@@ -6809,7 +6809,19 @@ class MainWindow(QMainWindow):
                      and c.id not in here and bool(c.settings.get("phone")) == phone]
         else:
             found = [c for c in self.collection.sources if c.kind == kind and c.id in placed and c.id not in here]
+        if kind not in self.AUDIO_KINDS and kind != "media:sound":  # sounds play on every canvas
+            found = [c for c in found if self._shows_on_canvas(c)]
         return sorted(found, key=lambda c: c.name.lower())
+
+    def _shows_on_canvas(self, config: SourceConfig, canvas_id: str | None = None) -> bool:
+        """(user 2026-12-06) on Horizontal only horizontal versions of leaves and plugins, on Vertical only
+        vertical ones: by where it's placed (a plugin's tall twin sits only in vertical layouts), so a leaf used
+        on both shapes (a camera, Alerts) is listed on both, and one placed nowhere is never hidden."""
+        if canvas_id is None:
+            scene = self._scene()
+            canvas_id = scene.canvas if scene is not None else self.build_canvas
+        shows = self.collection.canvases_showing(config)
+        return not shows or canvas_id in shows
 
     def _fill_add_kind_menu(self, sub: QMenu, kind: str, label: str) -> None:
         """One kind in + Add: New…, then what you already have of it (a leaf goes in as a mirror: the same
