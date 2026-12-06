@@ -61,6 +61,10 @@ PAGE_STYLE = (
     f"#storeNote {{ color: {theme.ACCENT}; font-size: {pop_look.NOTE_PX}px; font-weight: 700; }}"
     f"#storeWorks {{ color: {theme.TEXT}; font-size: {pop_look.NOTE_PX}px; font-weight: 700; }}"
     f'#storeNote[tone="bad"] {{ color: {theme.BAD}; }}'
+    # (user 2026-12-06) a plugin for a platform you're not signed in to: grayed out, its pill signs you in
+    f'#storeRow[dim="true"] #storeName, #storeRow[dim="true"] #storeHint, #storeRow[dim="true"] #storeWorks'
+    f' {{ color: {theme.MUTED}; }}'
+    f'#storeNote[tone="sign"] {{ color: {theme.WARN}; }}'
     + theme.button_style(17, "8px 20px", selector="QPushButton#storePill",
                          extra=f"font-size: {pop_look.BODY_PX}px; font-weight: 800; min-height: 20px;")
     + theme.SAVE_COLORS.replace("QPushButton", 'QPushButton#storePill[primary="true"]')
@@ -148,7 +152,17 @@ class StoreRow(QFrame):
     def refresh(self, *known) -> None:
         """known: (the installed version,) when it has just been read elsewhere (off the window's thread)."""
         version = known[0] if known else self.installed
-        self.button.setText((tr("Remove") if version is not None else tr("Add")))
+        # Not added yet and its platform isn't signed in: grayed out, and the pill signs you in instead of adding
+        self.needs = sign_in_needed(self.plugin) if version is None else ""
+        _restyle(self, "dim", bool(self.needs))
+        self.button.setText(tt("Sign In") if self.needs else tr("Remove") if version is not None else tr("Add"))
+        self.button.setToolTip(tr(self.needs))
+        if self.needs:
+            self.note.setText(tr(self.needs))
+            _restyle(self.note, "tone", "sign")
+            self.note.show()
+        elif self.note.property("tone") == "sign":
+            self.note.hide()
         _restyle(self.button, "primary", version is None)  # Add stands out
         _restyle(self.button, "remove", version is not None)  # Remove is red
         self.button.setEnabled(self.page.plugins_dir is not None)
@@ -166,14 +180,30 @@ class StoreRow(QFrame):
         self.note.setVisible(bool(text))
 
     def _clicked(self) -> None:
+        if getattr(self, "needs", ""):
+            self.page.sign_in.emit()
+            return
         if self.installed is None:
             self.page.install(self.plugin)
         else:
             self.page.remove(self.plugin)
 
 
+def sign_in_needed(plugin) -> str:
+    """"Sign in to Twitch" when a store plugin needs a platform you're not signed in to, else "" (main's
+    plugin_store.needs_sign_in; "" on a build from before it). Read as the store opens, QSettings only."""
+    needs = getattr(plugin_store, "needs_sign_in", None)
+    if needs is None:
+        return ""
+    try:
+        return needs(tuple(getattr(plugin, "platforms", ()) or ()))
+    except Exception:  # noqa: BLE001 - a plugin that can't say is never blocked
+        return ""
+
+
 class PluginStorePage(QWidget):
     changed = Signal()  # a plugin was added or removed: menus that list plugin sources should refresh
+    sign_in = Signal()  # a grayed-out plugin's Sign In: the window closes and Settings → Stream opens
 
     def __init__(self, plugins_dir: Path | None, report: PluginReport | None, open_plugins_folder=None,
                  collection=None, parent: QWidget | None = None, on_air: bool = False, known=None):
@@ -352,6 +382,7 @@ class PluginStoreWindow(CardWindow):
         super().__init__("Plugin store", parent, (820, 680), name="settingsWindow")
         self.setStyleSheet(window_style())
         self._args = (plugins_dir, report, open_plugins_folder, collection, on_air)
+        self.wants_sign_in = False  # a grayed-out plugin's Sign In was pressed: Settings → Stream opens after
         root = QVBoxLayout(self.card)
         root.setContentsMargins(24, 22, 24, 20)
         root.setSpacing(16)
@@ -381,7 +412,12 @@ class PluginStoreWindow(CardWindow):
         self.store = PluginStorePage(plugins_dir, report, open_plugins_folder, collection, on_air=on_air,
                                      known=known)
         self.store.changed.connect(self.changed)
+        self.store.sign_in.connect(self._sign_in)
         self._slot.addWidget(_scrolled(self.store), 1)
+
+    def _sign_in(self) -> None:
+        self.wants_sign_in = True
+        self.accept()
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)

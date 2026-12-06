@@ -509,6 +509,19 @@ def _show_sprigcast_to_captures(window) -> None:
 
 
 
+def kind_needs_sign_in(kind: str) -> str:
+    """"Sign in to Twitch" when a plugin kind needs a platform you're not signed in to, else "" (main's
+    plugin_store.kind_needs_sign_in; "" on a build from before it)."""
+    try:
+        from sprigcast.plugin_store import kind_needs_sign_in as needs
+    except ImportError:
+        return ""
+    try:
+        return needs(kind)
+    except Exception:  # noqa: BLE001 - a plugin that can't say is never blocked
+        return ""
+
+
 def keep_scroll(view, value: int) -> None:
     """A list rebuilt from scratch stays where it was scrolled to, instead of jumping back to the top: dragging a
     bloom, sprig or leaf far down the list sent the view to the top on every drop (user 2026-11-25). Set now and
@@ -7145,15 +7158,27 @@ class MainWindow(QMainWindow):
             and not getattr(source_class(kind), "menu_hidden", False)  # a part another plugin adds (Clip frame)
             and kind != "example_countdown"  # (user 2026-12-05 "remove the example countdown") a leaf made from it stays
         )
-        if self.more_menu.actions() and getattr(self.more_menu, "_entries", None) == entries:
+        # (user 2026-12-06) a plugin for a platform you're not signed in to is grayed out and asks for the sign-in;
+        # checked each time the menu opens (QSettings only), never on a timer
+        needs = {kind: kind_needs_sign_in(kind) for _label, kind in entries}
+        if self.more_menu.actions() and getattr(self.more_menu, "_entries", None) == (entries, needs):
             return  # rebuilding a menu as it opens swaps the entries under the pointer: the first click was lost
-        self.more_menu._entries = entries
+        self.more_menu._entries = (entries, needs)
         self.more_menu.clear()
+        from sprigcast.app.menu_look import DIM, NOTE, PILL
         from sprigcast.plugin_store import kind_works_with as plugin_works_with
 
         self.more_menu.setToolTipsVisible(True)
         for label, kind in entries:
             action = self.more_menu.addAction(label.replace("&", "&&"))  # "Break & End Guard": & is no shortcut
+            if needs[kind]:
+                action.setEnabled(False)  # grayed out; a click still goes to Settings → Stream to sign in
+                action.setProperty(DIM, True)
+                action.setData(lambda: self._open_settings("Stream"))
+                action.setProperty(NOTE, tr("Sign In"))
+                action.setProperty(PILL, True)
+                action.setToolTip(tr(needs[kind]))
+                continue
             works = plugin_works_with(kind)
             if works:  # what it works with or needs (user 2026-12-04)
                 action.setToolTip(tr("Works with: {what}", what=tr(works)))
@@ -9871,6 +9896,8 @@ class MainWindow(QMainWindow):
         # A removed plugin's sources stop now (and an added one's start), not at the next restart.
         window.changed.connect(self._send_whole)
         modal(window)
+        if window.wants_sign_in:  # (user 2026-12-06) a plugin needing a sign-in: Settings → Stream, to sign in
+            QTimer.singleShot(0, lambda: self._open_settings("Stream"))
         self._plugin_updates()  # an Update pressed while on air waits until the stream and recording stop
 
     def open_brand_kit(self) -> None:
