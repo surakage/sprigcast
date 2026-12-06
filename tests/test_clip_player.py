@@ -118,6 +118,23 @@ def test_a_ready_clip_plays_when_live_and_the_title_shows(cp, monkeypatch):
     assert cp.title_words(cp.NOW) == ("That jump", "Clipped by Mikedog151")
 
 
+def test_the_new_engine_starts_clips_too(cp, monkeypatch):
+    """Dew, build 48: the new engine shows a player's pictures itself and calls only engine_tick, so the clip
+    player never picked a clip (a 71 s recording on BRB, nothing played)."""
+    from sprigcast.sources.media import MediaSource
+
+    files = []
+    monkeypatch.setattr(MediaSource, "update", lambda self, s: files.append(s.get("path")) or
+                        setattr(self, "settings", dict(s)))
+    monkeypatch.setattr(MediaSource, "engine_tick", lambda self: None)
+    monkeypatch.setattr(cp.POOL, "want", lambda s: None)
+    player = create_source("clip_player", "p", {})
+    plugin_hooks.output_changed("stream", 1.0)
+    cp.POOL.ready = {"path": "/clips/b.mp4", "title": "Big save", "by": "CRGPlays"}
+    player.engine_tick()
+    assert files[-1] == "/clips/b.mp4" and cp.NOW["title"] == "Big save" and player.status == "ok"
+
+
 def test_signed_in_before_the_permission(cp, monkeypatch):
     from sprigcast.output import twitch_auth
 

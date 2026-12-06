@@ -52,11 +52,11 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 5, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 6, "adds": "Source",
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "New: when someone raids you, one of the raider's clips plays in the same frame (Raider's clip)."}
+          "new": "New: clips play on the new engine too (none started there before)."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -353,6 +353,18 @@ class ClipPlayerSource(MediaSource):
         self._skip = True
 
     def video_frame(self) -> np.ndarray | None:
+        self._step()
+        return super().video_frame()
+
+    def engine_tick(self) -> None:
+        """The new engine shows the player's pictures itself and calls only this, never video_frame: the next
+        clip is picked and started here too. Without it no clip ever played on the new engine (Dew, build 48:
+        a 71 s recording on the BRB bloom, no clip, no word why)."""
+        super().engine_tick()  # (the player's state first: the step reads it, and its status word wins)
+        self._step()
+
+    def _step(self) -> None:
+        """Once a frame on the render thread: the clip ends, waits its gap, and the next one starts."""
         settings = self.settings
         live = (output_since("stream") is not None or output_since("record") is not None
                 or not settings.get("only_live", True))
@@ -367,7 +379,7 @@ class ClipPlayerSource(MediaSource):
                 self._clip_path, self._ended_at = "", now
                 globals()["NOW"] = {**NOW, "since": -1e9}  # the border, cover and title go too
             self.status = "waits while the raid clip plays"
-            return super().video_frame()
+            return
         playing = bool(self._clip_path) and self.recent_state() in ("playing", "paused") and not self._skip
         if not playing:
             if self._ended_at is None:
@@ -385,7 +397,6 @@ class ClipPlayerSource(MediaSource):
                                             "game": ready.get("game", ""), "cover": ready.get("cover", "")}
                         super().update({**self.settings, "path": self._clip_path})
         self.status = POOL.problem or ("ok" if live else "waits until you're live or recording")
-        return super().video_frame()
 
 
 # The title card ------------------------------------------------------------------------------------------
