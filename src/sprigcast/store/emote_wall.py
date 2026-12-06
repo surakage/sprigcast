@@ -43,10 +43,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 1, "adds": "Source",
+PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 2, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": ""}
+          "new": "A Preview and Simulate in its settings."}
 
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does

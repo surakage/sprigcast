@@ -69,11 +69,10 @@ from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
-PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 6, "adds": "Source",
+PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 7, "adds": "Source",
           "works_with": "Your mic",
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
-          "new": "A new settings card with a live mic meter, half-open, yell and sleep pictures, squash, sway "
-                 "and shake, reactions for follows and subs, and outfits."}
+          "new": "A Preview in its settings."}
 
 log = logging.getLogger(__name__)
 

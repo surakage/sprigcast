@@ -1,0 +1,166 @@
+{
+ "ad_break": [
+  2,
+  "c7db4fa07296098b6af5b336f887505d87b8dc4d1201e49835c903ff8b355200"
+ ],
+ "alerts": [
+  2,
+  "bd12024016c21323c13271a2741128d5b715b688e577e24e88945a3ec5e1cd1d"
+ ],
+ "audio_visualizer": [
+  4,
+  "0f8d1cda10aa3c3304a9a7d2d3de8f7ed4a88c828fba0725c34d5961f4e6fff0"
+ ],
+ "barrel_roll": [
+  6,
+  "e586b7f591143072d85780356137bcab9a4bd8070f17f24ad003e1eb2045b416"
+ ],
+ "break_guard": [
+  5,
+  "3d2d59875e1ec1c58a47b8788fb013555c0df2e0786a31103e402847c16b7857"
+ ],
+ "chat_walkers": [
+  2,
+  "dc9ad7801895763fd6ae444294f5babc7faf81e1a6a2fb266e2ea9a993515635"
+ ],
+ "clip_player": [
+  5,
+  "cdc26c0253cf3571231e2aca037a4f2e899b50f1b198cdfa0f50fbebd57b6ad7"
+ ],
+ "countdown": [
+  7,
+  "b4e86bc3fb947f34038ebef27bc2ee838d06954034ce23fc2ed78f29e390a257"
+ ],
+ "cover_art": [
+  2,
+  "14ae8192a2e5120c4f5c3a76957c059e8d5a82a153baa029666f7f51933535db"
+ ],
+ "critter_catch": [
+  2,
+  "d730792bc5b88b4a1e1ca5cc1da2e0212ecec66df02c5c37f8dcd977ee8de641"
+ ],
+ "death_count": [
+  9,
+  "0e76367e7a53ee3acaf3b137806aa328ba0930789561674bcc6dcf3816aae5f6"
+ ],
+ "emote_wall": [
+  2,
+  "8860442562fd77d665a5f8fec2d0bee955954f9f0056b00e67433b43c14d583b"
+ ],
+ "fan_crown": [
+  3,
+  "e9dde04a4850a802380230f7da8074ddb847ba62b8dd568ebb671b31db9c0979"
+ ],
+ "first_five": [
+  3,
+  "bbe332658d031248d5b7dd3d05d7d673352cdef94264310e72b15f10f424c64b"
+ ],
+ "freeze": [
+  3,
+  "7709a61e1c0a55cda2786b5f8395acf4fb2cd38b616717d9a18cdd8aad226ae6"
+ ],
+ "gradient": [
+  1,
+  "cdce264442e127fd1ddb0f1ab7dc2a8f4b8a86e1799ab0b748c884758466d994"
+ ],
+ "hang": [
+  1,
+  "6cca98b7aba0d8a3328de550c6b9d2a4acaa79c1981561288876a274b04369f1"
+ ],
+ "hide_it": [
+  5,
+  "ee27ccb3413c1af953cc4a63413683cad8e6b6e2930a2a9d6b76f8770765b80f"
+ ],
+ "hydration": [
+  2,
+  "5835105f8a6175f48c7131603bb66417c0401aef4aad3e1223ac4f5aba387837"
+ ],
+ "instant_replay": [
+  4,
+  "6593948e3482a8691e8a133f23431ed01c7994b12311eba759952f97bf02a811"
+ ],
+ "live_captions": [
+  8,
+  "d075d5ae44595efdd89b44f44a29becf6d0c08379bc812e4ead42cff32124391"
+ ],
+ "live_count": [
+  2,
+  "187c55dccde1a741f72a76862d5bd0783ed18fa46e90a367768269ff3265a2e6"
+ ],
+ "local_time": [
+  5,
+  "bf25e467cec11f5d792cf0baf1a9f3d7bb4b589d49d2a91fb7322f4ddfae28a0"
+ ],
+ "move": [
+  4,
+  "7f137060af7c80ecf3a788635ef45e73c9801786e532c5766d32c96173eab742"
+ ],
+ "name_tag": [
+  2,
+  "dc4759b27399955a99ccd36fb6db2d4fe78c2ed56ae66161b9ebf6e1cac4f6d9"
+ ],
+ "next_stream": [
+  2,
+  "cdec22d4c2e987a7b76378c462399cad982884a7c5908f11e12b6964e5bbc589"
+ ],
+ "now_playing": [
+  9,
+  "c27121c353be7ec939199f38dd14f4e1ea48df86a63159a634cd444fdaec35a6"
+ ],
+ "pinned": [
+  2,
+  "a619b1f8374142c058ac8e9438974439f6e8fbe509c20a0788d0447dc9ce6459"
+ ],
+ "playing_now": [
+  2,
+  "770a8b19ead8aa10487fe2d55a1bbf006eda248d8d83e57ae2a83185234b3baa"
+ ],
+ "pngtuber": [
+  7,
+  "1323f399fe635cf0e951731ebcde424f9b69c2c4766cb0eeb9997d2ee939196b"
+ ],
+ "prism": [
+  1,
+  "55e2984ffac01b2106ccca9b1861c168c87ec464a85104f68479d537425265eb"
+ ],
+ "punishments": [
+  2,
+  "da185380c0330bc2c9afe3587aede099761c2db3f10a8495a9885184f455321a"
+ ],
+ "roll_call": [
+  3,
+  "fbe397de2abe2228e79c84237f12a080579034a4a22e325ef8db3479ab02c081"
+ ],
+ "slide_show": [
+  5,
+  "8c3008c6a14706389a0d5e7d124121b14a5dadb66733d3fbe03457958665b341"
+ ],
+ "snap": [
+  8,
+  "556efd7a537344e3417535d8ab36f0fb561e5188199fae6a3fa784ab41264875"
+ ],
+ "socials": [
+  2,
+  "ea2e0f9eb389c9af404901018197fa3b3e309d140fb3678c7934ed1fc5e8c902"
+ ],
+ "stream_timer": [
+  5,
+  "123b19b46c0548b8c709e493ea6e9b8f4734cf1a0280e539f4fb2d8a94512d19"
+ ],
+ "text_to_speech": [
+  2,
+  "0ab805962ad48fbff53be9849bf40f98c96ee1c0340eb990e936f4daefde17d4"
+ ],
+ "ticker": [
+  2,
+  "ab33f86a504dafe2a410a3f9ee1b74ecfdfa68c41fe947d7dc58a44409995f93"
+ ],
+ "tilt": [
+  1,
+  "182a6a5387654efebd90690e143e52353ec73685f7b6d3fb6a99b15550212b41"
+ ],
+ "word_count": [
+  2,
+  "b93dcfa94ad11dea4eeca0caaa4a3367af4f1afd6ceac5a7a0184174496e4493"
+ ]
+}

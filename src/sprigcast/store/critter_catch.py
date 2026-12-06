@@ -56,10 +56,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 1, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 2, "adds": "Source",
           "works_with": "Twitch channel points and chat (!catch also works from YouTube and Kick chat)",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "New: Critter Catch, 151 Village Critters your viewers catch with !catch or channel points."}
+          "new": "Name settings for the Jar rewards, a Preview, Simulate, and a plain note for names in use."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)

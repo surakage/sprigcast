@@ -53,7 +53,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "stream_timer", "name": "Stream timer", "version": 4, "adds": "Source",
+PLUGIN = {"id": "stream_timer", "name": "Stream timer", "version": 5, "adds": "Source",
           "works_with": "Works on its own",
           "about": "How long you've been live, a countdown or a stopwatch, in a small card on stream.",
           "new": "A Style tab: your own colors, font, text size and corners, and a custom look box."}

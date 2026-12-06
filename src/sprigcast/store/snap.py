@@ -38,10 +38,10 @@ from sprigcast.plugin_hooks import on_air, register_before_screenshot, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "snap", "name": "Snap", "version": 7, "adds": "Source",
+PLUGIN = {"id": "snap", "name": "Snap", "version": 8, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Screenshots as a polaroid: a camera pops up on stream, flashes and prints the screenshot.",
-          "new": "A Death count keeps moving while the screen holds still."}
+          "new": "A Preview in its settings."}
 
 W, H = 800, 1000  # the Snap's box
 CAM_W, CAM_TOP = 420, 70  # the camera, drawn this wide, its picture's top this far down
