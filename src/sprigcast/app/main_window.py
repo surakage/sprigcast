@@ -924,8 +924,9 @@ class MainWindow(QMainWindow):
         self._events_wanted()
 
     def _events_wanted(self) -> None:
-        """Your Twitch events (follows, subs, cheers, raids, redemptions) are read while a bloom has a source that
-        reacts to them or a plugin wants them, and Twitch is connected. Nothing wants them: no connection."""
+        """Your stream events are read while a bloom has a source that reacts to them or a plugin wants them: Twitch's
+        (follows, subs, cheers, raids, redemptions) when Twitch is connected, YouTube's and Kick's with their chat.
+        Nothing wants them: no connection."""
         from sprigcast.events import EVENT_READERS, EVENTS
         from sprigcast.output import twitch_auth
 
@@ -941,7 +942,21 @@ class MainWindow(QMainWindow):
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it
             login = twitch_auth.connected_account() or ""
-        want = bool(login) and (EVENTS.wanted() or any(s.kind in EVENT_READERS for s in self.collection.sources))
+        any_want = EVENTS.wanted() or any(s.kind in EVENT_READERS for s in self.collection.sources)
+        want = bool(login) and any_want
+        # YouTube's members, milestones, gifts and Super Chats and Kick's follows, subs, gifts and Kicks come with
+        # their chat: it's read while something wants events too. New YouTube subscribers: SubscriberWatch, only
+        # while streaming and signed in to YouTube.
+        panel = getattr(self, "chat_panel", None)
+        if panel is not None:
+            panel.hub.want("events", any_want)
+        watch = getattr(self, "youtube_subscribers", None)
+        if any_want and watch is None:
+            from sprigcast.output.youtube_subscribers import SubscriberWatch
+
+            watch = self.youtube_subscribers = SubscriberWatch(self)
+        if watch is not None:
+            watch.start() if any_want else watch.stop()
         link = getattr(self, "twitch_events", None)
         if want and link is None:
             from sprigcast.chat.twitch_events import TwitchEvents

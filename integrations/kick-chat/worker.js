@@ -17,12 +17,14 @@
 
 export const KICK_API = "https://api.kick.com/public/v1";
 export const KICK_TOKEN = "https://id.kick.com/oauth/token";
-export const EVENTS = [ // what SprigCast shows: chat lines, plus bans and subs as notices
+export const EVENTS = [ // what SprigCast shows: chat lines, bans, and follows, subs and Kicks for alerts
   { name: "chat.message.sent", version: 1 },
   { name: "moderation.banned", version: 1 },
+  { name: "channel.followed", version: 1 },
   { name: "channel.subscription.new", version: 1 },
   { name: "channel.subscription.renewal", version: 1 },
   { name: "channel.subscription.gifts", version: 1 },
+  { name: "kicks.gifted", version: 1 },
 ];
 export const CLEANUP_MS = 10 * 60 * 1000; // keep the subscription this long after the last reader leaves
 const SLUG = /^[A-Za-z0-9_-]{2,30}$/;
@@ -258,7 +260,8 @@ export class Channel {
     } catch {
       return json({ ok: true });
     }
-    const frame = JSON.stringify({ type: "event", event: request.headers.get("kick-event-type") || "", data });
+    const frame = JSON.stringify({ type: "event", event: request.headers.get("kick-event-type") || "",
+                                    id: request.headers.get("kick-event-message-id") || "", data });
     for (const socket of sockets) {
       try {
         socket.send(frame);
