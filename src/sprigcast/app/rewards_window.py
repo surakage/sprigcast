@@ -12,8 +12,10 @@ import threading
 from dataclasses import replace
 from typing import Callable
 
-from PySide6.QtCore import QObject, QRectF, QSettings, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPixmap
+import time
+
+from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QDrag, QPen, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
@@ -30,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast import rewards
-from sprigcast.app import icons, platform_logos, theme
+from sprigcast.app import icons, platform_logos, reward_folders, theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog, section, section_title
 from sprigcast.app.leaf_pops import NUMBER_STYLE, ColorPill, _number, field_label
 from sprigcast.app.live_stage import Switch
@@ -48,6 +50,7 @@ LIMITS = (("max_per_stream", "Stream", "times", 9_999), ("max_per_viewer", "View
 TEXT_BOX = (f"QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
             f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 8px; }}"
             f"QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
+RELOAD_EVERY_S = 5.0  # back to the window: the list is read again at most this often
 NOTE_CSS = "background: transparent; font-weight: 700;"
 
 
@@ -238,10 +241,14 @@ class RewardRow(QAbstractButton):
     """One reward in the list: its tile, name and cost; another app's greyed with who made it."""
 
     H = 58
+    INDENT = 18  # a reward inside a folder sits this far in
 
-    def __init__(self, reward: rewards.Reward):
+    def __init__(self, reward: rewards.Reward, indent: bool = False, move_to: Callable | None = None):
         super().__init__()
         self.reward = reward
+        self.indent = indent
+        self.move_to = move_to  # (reward, folder name or None): the window's; None for another app's reward
+        self._press: QPointF | None = None
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
@@ -253,7 +260,7 @@ class RewardRow(QAbstractButton):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        r = QRectF(self.rect()).adjusted(1 + (self.INDENT if self.indent else 0), 1, -1, -1)
         if self.isChecked() or self.underMouse():
             p.setPen(QColor(theme.SELECT_EDGE) if self.isChecked() and theme.mode_in_use == "light"
                      else Qt.PenStyle.NoPen)
@@ -289,7 +296,7 @@ class RewardRow(QAbstractButton):
         p.setFont(small)
         p.setPen(QColor(theme.LABEL))
         bits = [f"◆ {self.reward.cost:,}"]
-        if not self.reward.ours:
+        if not self.reward.ours and not self.indent:  # in Other Apps the folder already says so
             bits.append(tr("Made by another app"))
         elif not self.reward.enabled:
             bits.append(tr("Off"))
@@ -298,6 +305,150 @@ class RewardRow(QAbstractButton):
         p.drawText(QRectF(x, r.y() + 11 + metrics.height(), width, 18), Qt.AlignmentFlag.AlignLeft,
                    "  ·  ".join(bits))
         p.setOpacity(1.0)
+
+    # Into a folder: dragged onto one, or right-click > Move To --------------------------------------------
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        self._press = event.position() if event.button() == Qt.MouseButton.LeftButton else None
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if (self._press is None or self.move_to is None or not self.reward.id
+                or (event.position() - self._press).manhattanLength() < 8):
+            super().mouseMoveEvent(event)
+            return
+        self._press = None
+        self.setDown(False)
+        data = QMimeData()
+        data.setData(REWARD_MIME, self.reward.id.encode())
+        drag = QDrag(self)
+        drag.setMimeData(data)
+        drag.setPixmap(self.grab())
+        drag.setHotSpot(event.position().toPoint())
+        drag.exec(Qt.DropAction.MoveAction)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        if self.move_to is None or not self.reward.id:
+            return
+        from sprigcast.app.menu_look import TICKED, V1Menu
+
+        window = self.window()
+        folders = window.folders.names() if isinstance(window, RewardsWindow) else []
+        menu = V1Menu("", self)
+        where = window.folders.folder_of(self.reward.id) if isinstance(window, RewardsWindow) else None
+        move = menu.addMenu(tt("Move To"))
+        for name in [None, *folders]:
+            action = move.addAction(tr(name) if name else tt("No Folder"))
+            action.setProperty(TICKED, name == where)
+            action.triggered.connect(lambda _=False, n=name: self.move_to(self.reward, n))
+        menu.addSeparator()
+        menu.addAction(icons.icon("pack:folder", theme.TEXT, 16), tt("New Folder…")).triggered.connect(
+            lambda: window.new_folder(self.reward) if isinstance(window, RewardsWindow) else None)
+        menu.exec(event.globalPos())
+        menu.deleteLater()
+
+
+REWARD_MIME = "application/x-sprigcast-reward"
+
+
+class FolderRow(QAbstractButton):
+    """(user 2026-12-06) A folder in Your Rewards: its arrow, folder tile, name and how many; a click opens or shuts
+    it. Your own take rewards dropped on them; right-click renames or deletes. Other Apps is automatic."""
+
+    H = 38
+
+    def __init__(self, name: str, count: int, open_: bool, own: bool, window: "RewardsWindow"):
+        super().__init__()
+        self.name, self.count, self.open, self.own = name, count, open_, own
+        self._window = window
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.setFixedHeight(self.H)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setAcceptDrops(own)
+        self._dropping = False
+        self.setAccessibleName(tr(name))
+        self.setToolTip(tr("Rewards other apps made: only those apps can change them") if not own
+                        else tr("Drag a reward here to put it in this folder. Right-click to rename."))
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        if self.underMouse() or self._dropping:
+            p.setPen(QPen(QColor(theme.ACCENT), 1.5) if self._dropping else Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.RAISED))
+            p.drawRoundedRect(r, 10, 10)
+        # the arrow: right when shut, down when open
+        c = QPointF(r.x() + 14, r.center().y())
+        arrow = (QPolygonF([c + QPointF(-4, -3), c + QPointF(4, -3), c + QPointF(0, 3)]) if self.open
+                 else QPolygonF([c + QPointF(-2.5, -5), c + QPointF(3.5, 0), c + QPointF(-2.5, 5)]))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.LABEL))
+        p.drawPolygon(arrow)
+        ratio = max(1.0, self.devicePixelRatioF())
+        tile = icons.tile_pixmap("folder", "amber" if self.own else "slate", 24, ratio)
+        p.drawPixmap(round(r.x() + 26), round(r.center().y() - 12), tile)
+        x = r.x() + 58
+        name = QFont(self.font())
+        name.setWeight(QFont.Weight.ExtraBold)
+        p.setFont(name)
+        metrics = QFontMetrics(name)
+        count = f"{self.count}"
+        small = QFont(self.font())
+        small.setPixelSize(12)
+        small.setWeight(QFont.Weight.Bold)
+        count_w = QFontMetrics(small).horizontalAdvance(count) + 14
+        width = int(r.right() - x - count_w - 8)
+        p.setPen(QColor(theme.TEXT_BRIGHT))
+        p.drawText(QRectF(x, r.y(), width, r.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   metrics.elidedText(tr(self.name), Qt.TextElideMode.ElideRight, width))
+        pill = QRectF(r.right() - count_w - 6, r.center().y() - 10, count_w, 20)
+        p.setBrush(QColor(theme.CHROME if theme.mode_in_use != "light" else theme.EDGE))
+        p.drawRoundedRect(pill, 10, 10)
+        p.setFont(small)
+        p.setPen(QColor(theme.LABEL))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, count)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        if not self.own:
+            return
+        from sprigcast.app.menu_look import V1Menu, danger
+
+        menu = V1Menu("", self)
+        menu.addAction(icons.icon("pack:edit", theme.TEXT, 16), tt("Rename…")).triggered.connect(self.rename)
+        gone = menu.addAction(tt("Delete Folder"))
+        danger(gone)
+        gone.triggered.connect(lambda: self._window.delete_folder(self.name))
+        menu.exec(event.globalPos())
+        menu.deleteLater()
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        if self.own:
+            self.rename()
+        event.accept()
+
+    def rename(self) -> None:
+        from sprigcast.app.inline_rename import rename_in_place
+
+        rename_in_place(self, self.rect().adjusted(54, 4, -40, -4), 54, self.name,
+                        lambda new: self._window.rename_folder(self.name, new), "Folder Name")
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if self.own and event.mimeData().hasFormat(REWARD_MIME):
+            self._dropping = True
+            self.update()
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self._dropping = False
+        self.update()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        self._dropping = False
+        reward_id = bytes(event.mimeData().data(REWARD_MIME)).decode()
+        event.acceptProposedAction()
+        self._window.move_reward_id(reward_id, self.name)
 
 
 def _switch_row(box: QVBoxLayout, text: str, tip: str = "") -> Switch:
@@ -376,10 +527,10 @@ class RewardsWindow(CardDialog):
         self.lists: dict[str, list[rewards.Reward]] = {}
         self.picked: rewards.Reward | None = None
         self.busy = False
+        self._loaded_at: dict[str, float] = {}  # platform -> when its list was last read
+        self.folders = reward_folders.Folders("twitch")
         self._filling = False
 
-        top = QHBoxLayout()
-        top.setSpacing(10)
         self.places = Choice(tuple(PLACE_NAMES.items()), "twitch", pill=True, stretch=False)
         self.places.setStyleSheet(
             f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
@@ -392,9 +543,10 @@ class RewardsWindow(CardDialog):
             chip.setIcon(QIcon(platform_logos.tile(place, 18)))
             chip.setIconSize(QSize(18, 18))
         self.places.group.idClicked.connect(lambda i: self.show_place(list(PLACE_NAMES)[i]))
-        top.addWidget(self.places)
-        top.addStretch(1)
-        self.body.addLayout(top)
+        # on the title's line, after the star: one line less, so all of it fits a 1280 x 800 screen (Lichen)
+        title = self.body.itemAt(0).layout()
+        title.insertSpacing(2, 14)
+        title.insertWidget(3, self.places)
 
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -410,7 +562,7 @@ class RewardsWindow(CardDialog):
         row = QHBoxLayout(self.main)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
-        row.addWidget(self._list_card(), 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self._list_card())  # as tall as the editor beside it: the cards line up (Lichen, 1280x800)
         row.addWidget(self._form_card(), 0, Qt.AlignmentFlag.AlignTop)
         card_frame, card_box = section(tt("What Viewers See"), 10)
         card_frame.setFixedWidth(CARD_W)
@@ -420,10 +572,18 @@ class RewardsWindow(CardDialog):
         self.body.addWidget(self.main)
         # (user 2026-12-06) Cancel and Save along the bottom, as every V1 pop-up: Cancel closes (so no red ×),
         # Save saves the reward shown and keeps the window open for the next
-        self.save_button = self.add_buttons("Save")
-        self.save_button.clicked.disconnect()
-        self.save_button.clicked.connect(self._save)
-        self.save_button.setDefault(True)  # Enter in a box saves (it never closes the window: Save is _save here)
+        # (user 2026-12-06 "need a way to save an update without closing the popup") Apply sits under the reward,
+        # beside Delete, and keeps the window open; the bottom has one way out, Done (so no red ×)
+        self.done_button = self.add_buttons("Done", cancel=None, close=True)
+        self.done_button.setDefault(False)
+        self.done_button.setAutoDefault(False)
+        if getattr(self, "_cross", None) is not None:  # Done is the way out: one, not two
+            self._cross.hide()
+        # the "Saved" / "Reading" line beside Done, not a line of its own above the cards (fits 1280 x 800)
+        self.body.removeWidget(self.note)
+        self.note.setWordWrap(False)
+        self.button_row.insertWidget(0, self.note, 1)
+        self.save_button.setDefault(True)  # Enter in a box saves
         self.show_place("twitch")
 
     # Building ---------------------------------------------------------------------------------------------
@@ -451,6 +611,9 @@ class RewardsWindow(CardDialog):
         self.refresh_button = _tile_button("refresh", "slate", tr("Read your rewards again"), tt("Refresh"))
         self.refresh_button.clicked.connect(lambda: self.load(self.place))
         head.addWidget(self.refresh_button)
+        self.folder_button = _tile_button("folder", "amber", tr("Make a folder for your rewards"), tt("New Folder"))
+        self.folder_button.clicked.connect(lambda: self.new_folder())
+        head.addWidget(self.folder_button)
         self.add = _tile_button("add", theme.TOOL_TILES["add"], tr("Make a new reward"), tt("Add"))
         self.add.clicked.connect(self.new_reward)
         head.addWidget(self.add)
@@ -460,7 +623,7 @@ class RewardsWindow(CardDialog):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setFixedHeight(RewardRow.H * 8 + 7 * 4)
+        scroll.setMinimumHeight(RewardRow.H * 4 + 3 * 4)  # grows with the editor's height
         holder = QWidget()
         holder.setStyleSheet("background: transparent;")
         self.rows_box = QVBoxLayout(holder)
@@ -469,6 +632,7 @@ class RewardsWindow(CardDialog):
         self.rows_box.addStretch(1)
         scroll.setWidget(holder)
         box.addWidget(scroll)
+        self.list_scroll = scroll
         self.empty = QLabel()
         self.empty.setWordWrap(True)
         self.empty.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
@@ -505,7 +669,7 @@ class RewardsWindow(CardDialog):
         fields.addLayout(prompt_row)
         self.prompt = QPlainTextEdit()
         self.prompt.setStyleSheet(TEXT_BOX)
-        self.prompt.setFixedHeight(76)
+        self.prompt.setFixedHeight(64)
         self.prompt.setPlaceholderText(tr("What viewers get, in a sentence"))
         self.prompt.textChanged.connect(self._prompt_changed)
         fields.addWidget(self.prompt)
@@ -592,6 +756,16 @@ class RewardsWindow(CardDialog):
         self.delete_button.clicked.connect(self._delete)
         buttons.addWidget(self.delete_button)
         buttons.addStretch(1)
+        from sprigcast.app.card import PRIMARY_PILL
+
+        # (user 2026-12-06 "instead of save apply ... next to delete ... leave done by itself") Apply's sky blue:
+        # it sends the change to the platform and the window stays open; Done alone closes
+        self.save_button = QPushButton(tt("Apply"))
+        self.save_button.setStyleSheet(PRIMARY_PILL + theme.APPLY_COLORS)
+        self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_button.setToolTip(tr("Send this reward to the platform. The window stays open."))
+        self.save_button.clicked.connect(self._save)
+        buttons.addWidget(self.save_button)
         box.addLayout(buttons)
         return frame
 
@@ -604,6 +778,7 @@ class RewardsWindow(CardDialog):
         self.kick_off.setVisible(kick_off)
         self.main.setVisible(not kick_off)
         self.refresh_button.setVisible(not kick_off)
+        self.folder_button.setVisible(not kick_off)
         self.add.setVisible(not kick_off)
         self.save_button.setVisible(not kick_off and self.picked is not None and self.picked.ours)
         self.limits.setVisible(place == "twitch")
@@ -615,13 +790,20 @@ class RewardsWindow(CardDialog):
         else:
             self.load(place)
 
-    def load(self, place: str) -> None:
-        self._say(tr("Reading your {place} rewards…", place=PLACE_NAMES[place]))
-        self._busy(True)
+    def load(self, place: str, quiet: bool = False) -> None:
+        """Read the platform's rewards. quiet: in the background (back to the window, after a save): no "Reading"
+        line, and the reward being edited keeps what's typed in its form."""
+        self._loaded_at[place] = time.monotonic()
+        if not quiet:
+            self._say(tr("Reading your {place} rewards…", place=PLACE_NAMES[place]))
+            self._busy(True)
 
         def back(found, error) -> None:
-            self._busy(False)
+            if not quiet:
+                self._busy(False)
             if error is not None:
+                if quiet:
+                    return  # the list on show stays; a Refresh says what's wrong
                 self.lists.pop(place, None)
                 if place == self.place:
                     self._fill([])
@@ -629,29 +811,142 @@ class RewardsWindow(CardDialog):
                 return
             self.lists[place] = list(found or [])
             if place == self.place:
-                self._say("")
-                self._fill(self.lists[place])
+                if not quiet:
+                    self._say("")
+                self._fill(self.lists[place], keep_form=quiet)
 
         self.run(lambda: rewards.list_rewards(place), back)
 
-    def _fill(self, found: list[rewards.Reward], keep: str | None = None) -> None:
+    def changeEvent(self, event) -> None:  # noqa: N802
+        """(user 2026-12-06, a rename on Twitch didn't show) back to the window: the list is read again, at most once
+        every few seconds, so names changed or freed on Twitch count straight away."""
+        super().changeEvent(event)
+        from PySide6.QtCore import QEvent
+
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            place = getattr(self, "place", None)
+            if (place in self.lists and not self.busy
+                    and time.monotonic() - self._loaded_at.get(place, 0.0) >= RELOAD_EVERY_S):
+                self.load(place, quiet=True)
+
+    def _fill(self, found: list[rewards.Reward], keep: str | None = None, keep_form: bool = False) -> None:
+        """The list: your folders A-Z (each open one's rewards A-Z under it), then your rewards in no folder A-Z,
+        then Other Apps (rewards another app made, by themselves). keep_form: the form isn't refilled."""
+        # (user 2026-12-06) a save made the list again and it jumped to the bottom. Where it was before the first of
+        # several quick fills (a save fills it, then reads Twitch's list and fills it again).
+        was_at = getattr(self, "_list_at", None)
+        if was_at is None:
+            was_at = self._list_at = self.list_scroll.verticalScrollBar().value()
         while self.rows_box.count() > 1:
             item = self.rows_box.takeAt(0)
             if item.widget() is not None:
                 item.widget().hide()  # gone now, deleted later
                 item.widget().deleteLater()
         self.rows: list[RewardRow] = []
-        for reward in found:
-            row = RewardRow(reward)
-            row.clicked.connect(lambda _=False, r=reward: self.pick(r))
-            self.rows_box.insertWidget(self.rows_box.count() - 1, row)
-            self.rows.append(row)
-            fetch_icon(icon_url(reward), self._repaint, self.run)  # Twitch's icon for it, read once
+        self.folder_rows: list[FolderRow] = []
+        folders = self.folders = reward_folders.Folders(self.place)
+        folders.prune({r.id for r in found if r.id})
+        a_z = lambda rs: sorted(rs, key=lambda r: (r.title.lower(), r.id))  # noqa: E731
+        ours = [r for r in found if r.ours]
+        others = a_z([r for r in found if not r.ours])
+        filed = {i for ids in folders.folders.values() for i in ids}
+        for name in folders.names():
+            inside = a_z([r for r in ours if r.id in folders.folders[name]])
+            self._add_folder(name, inside, own=True)
+        for reward in a_z([r for r in ours if r.id not in filed]):
+            self._add_row(reward, indent=False)
+        if others:
+            self._add_folder(reward_folders.OTHER, others, own=False)
         self.empty.setText(tr("No rewards yet. Press + to make one.") if not found else "")
         self.empty.setVisible(not found)
         wanted = keep or (self.picked.id if self.picked and self.picked.platform == self.place else None)
-        chosen = next((r for r in found if r.id == wanted), None) or (found[0] if found else None)
+        listed = [row.reward for row in self.rows]
+        chosen = (next((r for r in found if r.id == wanted), None) or (listed[0] if listed else None)
+                  or (found[0] if found else None))
+        if (keep_form and self.picked is not None and self.picked.ours
+                and (not self.picked.id or chosen is not None and chosen.id == self.picked.id)):
+            # your reward being edited stays in the form as typed; its row and the name check use the new list
+            if self.picked.id:
+                self.picked = replace(self.picked, image=chosen.image)
+            for row in self.rows:
+                row.setChecked(bool(self.picked.id) and row.reward.id == self.picked.id)
+            self._changed()
+            self._keep_place(was_at)
+            return
         self.pick(chosen)
+        self._keep_place(was_at)
+
+    def _keep_place(self, was_at: int) -> None:
+        """After the list is made again: back where it was scrolled, and the picked reward in view. Once the new rows
+        are laid out (focus leaving a removed row had sent the list to its last row)."""
+        from PySide6.QtCore import QTimer
+
+        def put_back(last: bool) -> None:
+            holder, view = self.list_scroll.widget(), self.list_scroll.viewport()
+            holder.layout().activate()  # the new rows' height now, so the scroll bar's range is right
+            holder.resize(view.width(), max(view.height(), holder.sizeHint().height()))
+            self.list_scroll.verticalScrollBar().setValue(was_at)
+            picked = next((row for row in self.rows if row.isChecked()), None)
+            if picked is not None:
+                self.list_scroll.ensureWidgetVisible(picked, 0, 8)
+            if last:
+                self._list_at = None
+
+        put_back(False)
+        QTimer.singleShot(0, lambda: put_back(True))
+
+    def _add_folder(self, name: str, inside: list[rewards.Reward], own: bool) -> None:
+        open_ = name not in self.folders.shut
+        row = FolderRow(name, len(inside), open_, own, self)
+        row.clicked.connect(lambda _=False, n=name: self._toggle_folder(n))
+        self.rows_box.insertWidget(self.rows_box.count() - 1, row)
+        self.folder_rows.append(row)
+        if open_:
+            for reward in inside:
+                self._add_row(reward, indent=True)
+
+    def _add_row(self, reward: rewards.Reward, indent: bool) -> None:
+        row = RewardRow(reward, indent=indent, move_to=self.move_reward if reward.ours else None)
+        row.clicked.connect(lambda _=False, r=reward: self.pick(r))
+        self.rows_box.insertWidget(self.rows_box.count() - 1, row)
+        self.rows.append(row)
+        fetch_icon(icon_url(reward), self._repaint, self.run)  # Twitch's icon for it, read once
+
+    # Folders (SprigCast's own: the platforms have none) ---------------------------------------------------
+
+    def _toggle_folder(self, name: str) -> None:
+        self.folders.toggle(name)
+        self._fill(self.lists.get(self.place, []), keep_form=True)
+
+    def new_folder(self, reward: rewards.Reward | None = None) -> str:
+        """A new folder (with `reward` in it when given), its name ready to type over."""
+        name = self.folders.add(tr("New Folder"))
+        if reward is not None and reward.id:
+            self.folders.move(reward.id, name)
+        self._fill(self.lists.get(self.place, []), keep_form=True)
+        row = next((r for r in self.folder_rows if r.name == name), None)
+        if row is not None and self.isVisible():
+            row.rename()
+        return name
+
+    def rename_folder(self, old: str, new: str) -> None:
+        if self.folders.rename(old, new) != old:
+            self._fill(self.lists.get(self.place, []), keep_form=True)
+
+    def delete_folder(self, name: str) -> None:
+        self.folders.remove(name)  # its rewards stay, out of any folder
+        self._fill(self.lists.get(self.place, []), keep_form=True)
+
+    def move_reward(self, reward: rewards.Reward, name: str | None) -> None:
+        self.move_reward_id(reward.id, name)
+
+    def move_reward_id(self, reward_id: str, name: str | None) -> None:
+        if not reward_id:
+            return
+        self.folders.move(reward_id, name)
+        if name in self.folders.shut:
+            self.folders.toggle(name)  # open it, so you see where it went
+        self._fill(self.lists.get(self.place, []), keep_form=True)
 
     def _repaint(self) -> None:
         for row in getattr(self, "rows", []):
@@ -758,12 +1053,14 @@ class RewardsWindow(CardDialog):
             self._busy(False)
             if error is not None:
                 self._say(_words(error), warn=True)
+                self.load(draft.platform, quiet=True)  # (user 2026-12-06) maybe the list changed on Twitch
                 return
             listed = [r for r in self.lists.get(saved.platform, []) if r.id != saved.id] + [saved]
             self.lists[saved.platform] = sorted(listed, key=lambda r: (not r.ours, r.cost, r.title.lower()))
             self._say(tr("Saved “{name}” on {place}.", name=saved.title, place=PLACE_NAMES[saved.platform]))
             if saved.platform == self.place:
                 self._fill(self.lists[saved.platform], keep=saved.id)
+            self.load(saved.platform, quiet=True)  # what Twitch has now (another app's changes too)
 
         self.run(lambda: rewards.save(draft, others), back)
 
@@ -789,6 +1086,7 @@ class RewardsWindow(CardDialog):
             self.picked = None
             if reward.platform == self.place:
                 self._fill(self.lists[reward.platform])
+            self.load(reward.platform, quiet=True)
 
         self.run(lambda: rewards.delete(reward), back)
 
@@ -805,6 +1103,7 @@ class RewardsWindow(CardDialog):
     def _busy(self, busy: bool) -> None:
         self.busy = busy
         self.refresh_button.setEnabled(not busy)
+        self.folder_button.setEnabled(not busy)
         self.add.setEnabled(not busy)
         self.delete_button.setEnabled(not busy)
         self._changed()

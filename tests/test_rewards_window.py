@@ -10,7 +10,7 @@ R = rewards.Reward
 @pytest.fixture
 def window(monkeypatch, tmp_path):
     from PySide6.QtCore import QCoreApplication, QSettings
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QScrollArea
 
     QApplication.instance() or QApplication([])
     QCoreApplication.setOrganizationName("SprigCastRewardsTest")
@@ -22,7 +22,9 @@ def window(monkeypatch, tmp_path):
 
     def save(r, others=None):
         saved.append(r)
-        return R(**{**r.to_dict(), "id": r.id or "new1", "ours": True})
+        made = R(**{**r.to_dict(), "id": r.id or "new1", "ours": True})
+        found[r.platform] = [x for x in found[r.platform] if x.id != made.id] + [made]  # what the platform has now
+        return made
 
     monkeypatch.setattr(rewards, "save", save)
 
@@ -39,6 +41,7 @@ def window(monkeypatch, tmp_path):
 
     made = RewardsWindow(None, run=run)
     made.saved = saved
+    made.found = found
     return made
 
 
@@ -128,7 +131,7 @@ def test_boxes_type_clear_and_enter_saves(window):
 
 def test_reward_color_is_solid():
     """Twitch reward colours can't be see-through: the picker shows no Opacity and the code has no alpha."""
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QScrollArea
 
     QApplication.instance() or QApplication([])
     from sprigcast.app.color_picker import ColorPicker
@@ -136,3 +139,65 @@ def test_reward_color_is_solid():
     picker = ColorPicker("#9147ff80", None, "Color", alpha=False)
     assert picker.opacity_bar.parent() is None or picker.opacity_bar.isHidden()
     assert picker.text() == "#9147ff"
+
+
+def test_folders_hold_ours_and_other_apps_have_their_own(window):
+    """(user 2026-12-06) make folders, put rewards in them, other apps' rewards in their own folder, shut a folder,
+    everything A-Z."""
+    from sprigcast.app import reward_folders
+
+    window.found["twitch"] += [R("twitch", "2", "apple toss", 50, ours=True), R("twitch", "8", "Ad Break", 10)]
+    window.load("twitch")
+    assert [row.reward.title for row in window.rows] == ["apple toss", "Hydrate!", "Ad Break", "Highlight"]
+    assert [f.name for f in window.folder_rows] == [reward_folders.OTHER] and not window.folder_rows[0].own
+    name = window.new_folder()
+    window.move_reward_id("1", name)
+    assert [f.name for f in window.folder_rows] == ["New Folder", reward_folders.OTHER]
+    assert [(row.reward.title, row.indent) for row in window.rows][:2] == [("Hydrate!", True), ("apple toss", False)]
+    window.rename_folder(name, "Drinks")
+    window._toggle_folder("Drinks")  # shut: its rewards hide
+    assert "Hydrate!" not in [row.reward.title for row in window.rows]
+    again = reward_folders.Folders("twitch")  # kept for next time
+    assert again.folders == {"Drinks": ["1"]} and again.shut == {"Drinks"}
+    window.delete_folder("Drinks")
+    assert [row.reward.title for row in window.rows][:2] == ["apple toss", "Hydrate!"]
+
+
+def test_list_reads_again_when_back_and_keeps_typing(window, monkeypatch):
+    """(user 2026-12-06) a name freed or changed on Twitch counts once you come back to the window."""
+    from sprigcast.app import rewards_window
+
+    window.name.setText("Highlight")
+    assert "already has a reward" in window.problem.text()
+    window.found["twitch"] = [r for r in window.found["twitch"] if r.title != "Highlight"]  # deleted on Twitch
+    monkeypatch.setattr(rewards_window.time, "monotonic", lambda: 1e9)
+    window.load("twitch", quiet=True)
+    assert window.name.text() == "Highlight" and window.problem.isHidden()  # the form kept, the check is fresh
+
+
+def test_save_keeps_the_list_where_it_was(window):
+    """(user 2026-12-06) "when i hit save ... it scrolls the reward list to the bottom"."""
+    from PySide6.QtWidgets import QApplication, QScrollArea
+
+    window.found["twitch"] = [R("twitch", str(n), f"Reward {n:02}", 100 + n, ours=True) for n in range(30)]
+    window.resize(1100, 700)
+    window.show()
+    window.load("twitch")
+    for _ in range(5):
+        QApplication.processEvents()
+    window.pick(window.rows[8].reward)
+    window.rows[8].setFocus()  # clicked: the row has focus, as on the PC
+    area = window.rows[0]
+    while not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    bar = area.verticalScrollBar()
+    assert bar.maximum() > 0
+    bar.setValue(bar.maximum() // 4)
+    QApplication.processEvents()
+    before = bar.value()
+    window.cost.setValue(999)
+    window._save()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert bar.value() == before and window.picked.id == "8"
+    window.close()
