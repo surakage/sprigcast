@@ -39,14 +39,20 @@ def test_text_source_reads_file(tmp_path):
     assert src.size[0] > width_a
 
 
-def test_example_plugin_loads(tmp_path):
+def test_the_example_is_no_longer_made_and_an_old_one_is_hidden(tmp_path):
+    """(user 2026-12-06 "remove the example countdown") no example in a new plugins folder; an untouched one from an
+    earlier SprigCast stays (its countdowns keep working) but leaves the + menu."""
+    from sprigcast.plugins import HIDDEN_EXAMPLE
+
     ensure_example(tmp_path)
-    assert (tmp_path / "countdown_example.py").read_text(encoding="utf-8") == EXAMPLE
+    assert not (tmp_path / "countdown_example.py").exists()
+    (tmp_path / "countdown_example.py").write_text(EXAMPLE, encoding="utf-8")
+    ensure_example(tmp_path)
+    assert (tmp_path / "countdown_example.py").read_text(encoding="utf-8") == HIDDEN_EXAMPLE
     report = load_plugins(tmp_path)
     assert report.loaded == ["countdown_example.py"] and not report.failed
-    assert "example_countdown" in known_kinds()  # "countdown" is the Countdown store plugin's
     cls = source_class("example_countdown")
-    assert cls.label == "Example countdown" and "minutes" in cls.defaults  # the store's Countdown is "Countdown"
+    assert cls.menu_hidden and "minutes" in cls.defaults
     src = create_source("example_countdown", "c1", {**cls.defaults, "minutes": 2, "label": "Back in "})
     assert src._current_text() in ("Back in 2:00", "Back in 1:59")
     assert src.video_frame() is not None
@@ -56,12 +62,12 @@ def test_example_plugin_loads(tmp_path):
 def test_an_untouched_old_example_is_brought_up_to_date(tmp_path, which):
     """The old example took kind "countdown", the Countdown store plugin's (PC, build eac4928: source.new made the
     example's plain text and countdown.start said "Add a Countdown first"). Updated, its countdowns get the card."""
-    from sprigcast.plugins import OLD_EXAMPLES
+    from sprigcast.plugins import HIDDEN_EXAMPLE, OLD_EXAMPLES
 
     old = tmp_path / "countdown_example.py"
     old.write_text(OLD_EXAMPLES[which], encoding="utf-8")
     ensure_example(tmp_path)
-    assert old.read_text(encoding="utf-8") == EXAMPLE and '@register("countdown")' not in EXAMPLE
+    assert old.read_text(encoding="utf-8") == HIDDEN_EXAMPLE and '@register("countdown")' not in HIDDEN_EXAMPLE
     assert (tmp_path / "countdown.py").exists()  # the store Countdown, added for the countdowns made from it
     old.write_text(OLD_EXAMPLES[0] + "# mine now\n", encoding="utf-8")
     ensure_example(tmp_path)
