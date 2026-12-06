@@ -81,7 +81,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 4, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 5, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
           "new": "New: breaks and a stream limit, with no Streamer.bot."}

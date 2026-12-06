@@ -45,10 +45,11 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 1, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 2, "adds": "Source",
           "works_with": "Twitch follows, subs, gifts, cheers, raids and channel point redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "New: alerts for your Twitch events, drawn by SprigCast (no web page)."}
+          "new": "YouTube and Kick alerts (members, Super Chats, Kicks...), your own GIF, picture or video per "
+                 "alert, and a Preview."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read

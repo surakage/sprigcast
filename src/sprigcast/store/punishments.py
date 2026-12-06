@@ -50,10 +50,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 1, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 2, "adds": "Source",
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "New: Streamer Punishments, screen effects and exercises your viewers buy with channel points."}
+          "new": "A Preview and Simulate, and a plain note when another app already has a reward's name."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)

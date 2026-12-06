@@ -30,7 +30,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "name_tag", "name": "Name tag", "version": 1, "adds": "Source",
+PLUGIN = {"id": "name_tag", "name": "Name tag", "version": 2, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A lower third with your name and a short line, sliding in when its bloom comes on.",
           "new": "New: a name tag that slides in."}

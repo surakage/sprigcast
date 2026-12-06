@@ -25,7 +25,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 1, "adds": "Source",
+PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 2, "adds": "Source",
           "works_with": "Twitch or Kick category",
           "about": "The category (game) you're streaming in, from Twitch or Kick, kept up to date by itself.",
           "new": "New: your category on stream, with nothing to set up."}
