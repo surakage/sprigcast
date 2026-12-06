@@ -3982,6 +3982,7 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "plug", tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
         entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
         entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
+        entry(tools_menu, "star", tt("Rewards…")).triggered.connect(lambda: self.open_rewards())
         tools_menu.addSeparator()
         entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
@@ -9868,6 +9869,12 @@ class MainWindow(QMainWindow):
 
         open_brand_kit(self)
         self._refresh_all()  # cards using brand-… names follow the kit
+
+    def open_rewards(self) -> None:
+        """Tools → Rewards: your channel point rewards on Twitch and Kick (app/rewards_window.py)."""
+        from sprigcast.app.rewards_window import open_rewards
+
+        open_rewards(self)
 
     def open_seeds(self) -> None:
         """Tools → Seeds."""
