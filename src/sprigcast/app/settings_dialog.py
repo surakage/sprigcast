@@ -150,6 +150,7 @@ LABELS = {
     "border_width": "Border width",
     "cover_at": "Cover art",
     "cover_size": "Cover size",
+    "cover_place": "Cover place",
     "follow": "Category from",
     "effects": "Screen effects",
     "exercises": "Exercises",
