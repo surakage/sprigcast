@@ -656,6 +656,43 @@ void teardown(sc_engine &e, const std::string &why) {
         give_up(e, "more than " + std::to_string(REBUILDS_PER_MINUTE) + " rebuilds in a minute");
 }
 
+// Draws a tiny bloom (one plain picture) and its NV12 planes once on a new device, then lets them go. Software
+// renderers (Mesa's llvmpipe, Apple's) build a shader for the textures it is drawn with on its first draw: over
+// 2 s on CI machines, which inside a frame stalled every reader. Here it happens while the device is made.
+void warm(sc_device &dev) {
+    Current current(*dev.context);
+    if (!current.ok() || dev.warm_up() != SC_OK) return;
+    constexpr uint64_t WARM_SOURCE = ~0ull - 1, WARM_SCENE = ~0ull - 2;
+    const uint8_t pixels[2 * 2 * 4] = {200, 120, 40, 255, 40, 200, 120, 255, 120, 40, 200, 255, 255, 255, 255, 128};
+    sc_upload how{};
+    how.format = SC_FMT_RGBA;
+    how.width = how.height = 2;
+    how.stride = 8;
+    if (sc_source_upload(&dev, WARM_SOURCE, pixels, &how) != SC_OK) return;
+    sc_item item{};
+    item.source = WARM_SOURCE;
+    item.scale = 1.0f;
+    item.scale_y = -1.0f;
+    item.fade = 1.0f;
+    item.effects = -1;
+    sc_scene scene{WARM_SCENE, 16, 16, 0, 1};
+    sc_snapshot snap{&scene, 1, &item, 1, nullptr, 0};
+    sc_canvas *canvas = nullptr;
+    if (sc_snapshot_set(&dev, &snap) == SC_OK && sc_canvas_create(&dev, 16, 16, &canvas) == SC_OK) {
+        if (sc_canvas_render(canvas, WARM_SCENE, 0.0) == SC_OK) {
+            Target y, uv;
+            draw_nv12(*canvas, y, uv, 16, 16, 0);
+        }
+        glFinish();
+        sc_canvas_destroy(canvas);
+    }
+    const sc_snapshot none{nullptr, 0, nullptr, 0, nullptr, 0};
+    sc_snapshot_set(&dev, &none);
+    sc_source_forget(&dev, WARM_SOURCE);
+    while (glGetError() != GL_NO_ERROR) {
+    }
+}
+
 // Makes the device (again). After a fault, gives it back everything the engine kept.
 bool build(sc_engine &e) {
     const int64_t now = qpc();
@@ -673,10 +710,7 @@ bool build(sc_engine &e) {
     }
     e.dev = made;
     e.build_failures = 0;
-    {
-        Current current(*made->context);  // the programs now, not in the first frame
-        if (current.ok()) check(made->warm_up());
-    }
+    warm(*made);
     e.holds_made.clear();
     if (e.lost) {
         e.lost = false;
