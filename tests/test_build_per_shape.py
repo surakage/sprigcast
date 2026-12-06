@@ -288,3 +288,23 @@ def test_live_never_shows_the_empty_card_of_a_bloom_picked_in_build(tmp_path, mo
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_a_plugin_added_in_an_open_sprig_goes_on_each_of_its_canvases():
+    """Dew, build 51: + Add → Plugins put the plugin only on the canvas in view. Blooms hold sprigs, so it is added
+    with a sprig open: that sprig's vertical layout gets the plugin's sprig too, shaped for that canvas."""
+    from sprigcast.core.scene import SourceConfig
+    from test_control_api import _collection
+
+    col = _collection()
+    frame = col.scene("p-frame")
+    tall = col.add_shape(frame, "vertical", "p-frame-v")
+    col.sources.append(SourceConfig(id="snap", kind="color", name="Snap", settings={}))
+    made = col.own_sprig(tall, "snap", (36, 64), "Snap")  # added while looking at the vertical layout
+    placed = {c.settings.get("scene") for i in tall.items + frame.items
+              for c in col.sources if c.id == i.source and c.kind == "scene"}
+    assert made.id in placed
+    assert {s.canvas for s in col.shapes(made)} == {"horizontal", "vertical"}
+    assert made.canvas == "vertical"  # it starts where it was added
+    assert sum(1 for i in frame.items for c in col.sources if c.id == i.source and c.settings.get("scene") == made.id) == 1
+    assert sum(1 for i in tall.items for c in col.sources if c.id == i.source and c.settings.get("scene") == made.id) == 1

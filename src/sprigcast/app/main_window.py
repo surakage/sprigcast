@@ -6280,7 +6280,7 @@ class MainWindow(QMainWindow):
 
         self.more_menu.setToolTipsVisible(True)
         for label, kind in entries:
-            action = self.more_menu.addAction(tr(label))
+            action = self.more_menu.addAction(literal(tr(label)))
             works = plugin_works_with(kind)
             if works:  # what it works with or needs (user 2026-12-04)
                 action.setToolTip(tr("Works with: {what}", what=tr(works)))

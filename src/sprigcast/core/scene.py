@@ -1392,7 +1392,12 @@ class SceneCollection(BaseModel):
             return self.readable_place(shape, corner, height_share, band_share, there, own, taken)
 
         self._mark_card_box(source_id, size)
-        blooms = self.linked_with(scene.id) if scene.kind == "show" else [scene]
+        if scene.kind == "show":
+            blooms = self.linked_with(scene.id)
+        elif scene.kind == "part":  # a sprig open (blooms hold sprigs only): each of its canvas layouts gets it,
+            blooms = [scene] + [s for s in self.shapes(scene) if s is not scene]  # not only the one in view (Dew, b51)
+        else:
+            blooms = [scene]
         part = Scene(id=self.new_id("part"), name=name, canvas=scene.canvas, kind="part",
                      items=[fitted(scene.canvas, blooms[0] if blooms else scene)])
         self.scenes.append(part)
