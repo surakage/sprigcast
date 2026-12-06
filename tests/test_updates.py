@@ -450,17 +450,19 @@ def test_test_builds_default_to_both_and_check_more_often(monkeypatch):
 def test_the_prompt_names_test_builds(qt, monkeypatch):
     from PySide6.QtCore import QSettings
 
+    from sprigcast import __version__
     from sprigcast.app import updates
 
+    minor = int(__version__.split(".")[1])  # this copy's own beta, so test builds 2 and 3 are of it
     monkeypatch.setattr(updates, "test_build", lambda: 2)
-    prompt = updates.UpdatePrompt(update.release_from_json(_test_json(number=3), tests=True), False, True)
+    prompt = updates.UpdatePrompt(update.release_from_json(_test_json(minor, number=3), tests=True), False, True)
     texts = [label.text() for label in prompt.findChildren(updates.QLabel)]
-    assert "SprigCast Beta 0.5 test build 3 is ready" in texts
-    assert any(t.startswith("You have Beta 0.5 test build 2") for t in texts)
+    assert f"SprigCast Beta 0.{minor} test build 3 is ready" in texts
+    assert any(t.startswith(f"You have Beta 0.{minor} test build 2") for t in texts)
     updater, _state, shown, _ = _updater(qt, monkeypatch)
-    build = update.release_from_json(_test_json(number=3), tests=True)
+    build = update.release_from_json(_test_json(minor, number=3), tests=True)
     monkeypatch.setattr(update, "build_stamp", lambda: {"kind": "test", "test": 2})
-    QSettings().setValue(updates.SKIPPED, "test-0.5-3")
+    QSettings().setValue(updates.SKIPPED, f"test-0.{minor}-3")
     updater._on_checked(build, False, "")
     assert shown == []
     QSettings().remove(updates.SKIPPED)

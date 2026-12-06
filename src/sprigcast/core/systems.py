@@ -116,8 +116,8 @@ def start_line() -> str:
     left = list(NOT_YET)
     if has("screen_capture"):  # screens and windows are in (X11, Wayland, ScreenCaptureKit); a game's own capture isn't
         left = ["Game capture" if item == "Screen, window and game capture" else item for item in left]
-    if is_mac() and has("virtual_camera"):  # the Mac's camera extension: the line said "not built yet" and then "virtual camera on"
-        left = [item for item in left if item != "Virtual camera"]  # (V1 build 7, 2026-12-05)
+    if has("virtual_camera"):  # Mac camera extension / Linux v4l2loopback: the line said "not built yet" and then
+        left = [item for item in left if item != "Virtual camera"]  # "virtual camera on" (V1 build 7; Linux 2026-12-06)
     if not left:
         return f"{name()}: everything is built here"
     return f"{name()}: not built yet here: " + "; ".join(sorted(left))
