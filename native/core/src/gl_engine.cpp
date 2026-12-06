@@ -661,6 +661,10 @@ bool build(sc_engine &e) {
     }
     e.dev = made;
     e.build_failures = 0;
+    {
+        Current current(*made->context);  // the programs now, not in the first frame
+        if (current.ok()) check(made->warm_up());
+    }
     e.holds_made.clear();
     if (e.lost) {
         e.lost = false;

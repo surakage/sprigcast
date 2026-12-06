@@ -219,3 +219,37 @@ SC_API int sc_canvas_read_nv12(sc_canvas *canvas, uint8_t *out, int width, int h
 }
 
 }  // extern "C"
+
+// Makes every program and draws each once into a tiny picture, the way frames use them. Drivers may finish a
+// program only on its first draw (Apple's software renderer took over 2 s): the engine does this while it makes
+// its device, so that cost is never inside a frame.
+int sc_device::warm_up() {
+    int ready = prepare_outputs();
+    if (ready != SC_OK) return ready;
+    Target t;
+    ready = make_target(4, 4, t);
+    if (ready != SC_OK) return ready;
+    glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+    glViewport(0, 0, 4, 4);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(comp.program.id);
+    glUniform1i(comp.program.where("tex"), 0);  // its samplers on their own units, as gl_compositor.cpp sets them
+    glUniform1i(comp.program.where("lut"), 1);
+    glUniform1i(comp.program.where("mask"), 2);
+    glBindVertexArray(comp.program.vao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray(0);
+    glDisable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    for (Program *p : {&comp.transition, &comp.nv12}) {
+        glUseProgram(p->id);
+        draw_triangle(*p, t.fbo, 4, 4);
+    }
+    glUseProgram(0);
+    glFinish();
+    while (glGetError() != GL_NO_ERROR) {
+    }  // a warm-up draw's complaint (none expected) must not land on the first frame's checks
+    return SC_OK;
+}

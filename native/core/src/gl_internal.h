@@ -146,6 +146,7 @@ struct sc_device {
     sc::gl::Compositor comp;
     int prepare_compositor();
     int prepare_outputs();  // the transition and NV12 programs (gl_transition.cpp)
+    int warm_up();          // every program made and drawn once (gl_transition.cpp), so no frame waits on it
     ~sc_device();
 };
 
