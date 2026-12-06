@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <set>
+#include <unordered_set>
 
 namespace sc {
 
@@ -195,6 +197,37 @@ inline float shape_reach(int mode, int width, int height, float progress) {
         }
     }
     return static_cast<float>(best * 1.02);
+}
+
+// Whether nothing snapshot scene `scene_id` shows (its sprigs too) is in `changed` or moves by itself: its last
+// picture still stands (sc::scene_still, both engines). `seen` holds the sprigs walked already (a sprig shown twice
+// is looked at once); `why` is what made it change. Snap: the compositor's snapshot (scenes, items, effects, by_id).
+template <typename Snap>
+bool still_walk(const Snap &snap, uint64_t scene_id, const std::unordered_set<uint64_t> &changed,
+                std::set<uint64_t> &seen, int depth, uint64_t &why) {
+    if (depth > 16) return false;  // sprigs inside sprigs this deep: drawn, as always
+    if (!seen.insert(scene_id).second) return true;
+    auto found = snap.by_id.find(scene_id);
+    if (found == snap.by_id.end()) return false;
+    const sc_scene &scene = snap.scenes[found->second];
+    for (int i = 0; i < scene.item_count; ++i) {
+        const sc_item &it = snap.items[static_cast<size_t>(scene.first_item + i)];
+        if (changed.count(it.source) || (it.part && changed.count(it.part))) {
+            why = changed.count(it.source) ? it.source : it.part;
+            return false;
+        }
+        if (it.effects >= 0 && static_cast<size_t>(it.effects) < snap.effects.size()) {
+            const sc_effects &fx = snap.effects[static_cast<size_t>(it.effects)];
+            // Filters that move on their own, frame by frame: Scroll, a barrel roll, the Background filter.
+            if (fx.scroll[0] != 0.0f || fx.scroll[1] != 0.0f || fx.spin_turns != 0.0f || fx.move_seconds != 0.0f ||
+                fx.bg_mode != 0 || (fx.shader && fx.shader_live) || fx.tilt_spin != 0.0f) {
+                why = it.source;
+                return false;
+            }
+        }
+        if (it.part && !still_walk(snap, it.part, changed, seen, depth + 1, why)) return false;
+    }
+    return true;
 }
 
 }  // namespace sc

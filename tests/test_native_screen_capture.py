@@ -254,7 +254,7 @@ def test_without_the_engine_the_package_captures_at_once(package, monkeypatch):
         src.stop()
 
 
-@pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
+@pytest.mark.skipif(sys.platform != "win32" or not sprigcore.available(), reason="sprigcore.dll isn't built here")
 def test_the_engine_captures_the_primary_display_or_says_it_cant():
     """The real engine (CI's Windows, on WARP): a display captured and read back through the bindings. A runner with
     no desktop to capture says so (ended or refused), and nothing breaks."""

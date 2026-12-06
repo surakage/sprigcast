@@ -146,6 +146,7 @@ struct sc_device {
     sc::gl::Compositor comp;
     int prepare_compositor();
     int prepare_outputs();  // the transition and NV12 programs (gl_transition.cpp)
+    int warm_up();          // every program made and drawn once (gl_transition.cpp), so no frame waits on it
     ~sc_device();
 };
 
@@ -158,6 +159,10 @@ struct sc_canvas {
 };
 
 namespace sc::gl {
+
+// The canvas as an encoder's NV12 planes: y (R8, width x height) and uv (RG8, half each way), made or resized here,
+// scaled the way scale_mode says (SC_SCALE_*). The context must be current. (gl_transition.cpp)
+int draw_nv12(sc_canvas &canvas, Target &y, Target &uv, int width, int height, int scale_mode);
 
 // Draws snapshot scene `scene` (sprigs first) into a framebuffer. The context must be current.
 int render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene, double time);

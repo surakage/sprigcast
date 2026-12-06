@@ -1,8 +1,10 @@
 """Stream events (follows, subs, gifts, cheers, raids, channel point redemptions, going live and offline), shared by
 every plugin that reacts to them: alerts, the Emote wall's showers, redemption cards.
 
-A platform link (chat/twitch_events.py for Twitch) turns what the platform sends into a StreamEvent and calls
-EVENTS.push() on the UI thread. Plugins on the UI thread listen(); sources on the render thread read snapshot()
+A platform link turns what the platform sends into a StreamEvent and calls EVENTS.push() on the UI thread: Twitch
+(chat/twitch_events.py), YouTube members, milestones, gifted memberships and Super Chats from its chat
+(chat/youtube.py) and new subscribers (output/youtube_subscribers.py), Kick follows, subs, gifts and Kicks through
+the chat relay (chat/kick.py). Plugins on the UI thread listen(); sources on the render thread read snapshot()
 when `version` has moved, as chat sources read the chat FEED. Plain Python with a lock: no Qt here.
 
 The link runs only while something wants events: a source whose kind is in EVENT_READERS sits in a bloom, or a
@@ -39,6 +41,7 @@ class StreamEvent:
     reward: str = ""  # the channel point reward's title (redeem)
     reward_id: str = ""
     tier: str = ""  # "1", "2", "3" or "prime" (sub, resub, gift)
+    money: str = ""  # what was paid, as the platform shows it ("$5.00" for a Super Chat, "100 Kicks"): cheers
     test: bool = False  # sent by "events.test", not the platform
     id: str = ""  # the platform's id, so the same event twice (a reconnect) shows once
     ref: str = ""  # the platform's id of the thing itself: a redemption's, to fulfil or refund it
@@ -136,9 +139,11 @@ SIMULATED = {
     "youtube:sub": ("Member", "sub", {"tier": "1"}),
     "youtube:resub": ("Member Milestone", "resub", {"tier": "1", "amount": 3, "text": "Three months!"}),
     "youtube:gift": ("Gift Members", "gift", {"tier": "1", "amount": 5}),
+    "youtube:cheer": ("Super Chat", "cheer", {"amount": 5, "money": "$5.00", "text": "Love the stream!"}),
     "kick:follow": ("Follow", "follow", {}),
     "kick:sub": ("Sub", "sub", {"tier": "1"}),
     "kick:gift": ("Gift Subs", "gift", {"tier": "1", "amount": 5}),
+    "kick:cheer": ("Kicks", "cheer", {"amount": 100, "money": "100 Kicks", "text": "Full send!"}),
     "kick:raid": ("Host", "raid", {"amount": 15}),
 }
 SIMULATED_USER = "SprigTester"

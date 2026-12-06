@@ -173,6 +173,17 @@ def test_each_kind_opens_to_new_and_what_you_have(tmp_path, monkeypatch):
         w._add_new("window_capture", "Window Capture")
         QApplication.processEvents()
         assert (len(col.sources), len(col.scene("p").items)) == count
+        # Wayland: the system asks which window as the leaf shows; New… opens no "Share another?" question that
+        # took the new leaf out on No (Ubuntu test PC, build 47)
+        from sprigcast.sources import wayland_screen
+
+        monkeypatch.setattr(wayland_screen, "session", lambda environ=None: True)
+        asked = []
+        monkeypatch.setattr(w, "_window_dialog", lambda settings, had_sound: asked.append(1))
+        w._add_new("window_capture", "Window Capture")
+        QApplication.processEvents()
+        assert asked == [] and len(col.sources) == count[0] + 1
+        assert next(c for c in reversed(col.sources) if c.kind == "window_capture").settings["wayland"]
         from sprigcast.app.capture_dialog import DisplayCaptureDialog
 
         dialog = DisplayCaptureDialog({"monitor": 1}, [])

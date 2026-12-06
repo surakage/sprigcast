@@ -23,7 +23,7 @@ if(NOT WIN32)
   # packaging/build_unix.sh puts libsprigcore.dylib / libsprigcore.so in sprigcast/engine.
   # Step 2: the compositor in OpenGL (gl.cpp, gl_compositor.cpp), the system's OpenGL loaded at run time.
   add_library(sprigcore SHARED src/base.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/mixer.cpp
-              src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/move.cpp)
+              src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/gl_engine.cpp src/move.cpp)
   target_include_directories(sprigcore PUBLIC include)
   target_include_directories(sprigcore SYSTEM PRIVATE ../third_party/ffmpeg/include ../third_party/khronos)
   target_compile_options(sprigcore PRIVATE -Wall -Wextra -Werror)

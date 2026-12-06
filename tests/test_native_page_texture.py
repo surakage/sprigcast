@@ -3,6 +3,7 @@ name, copied by the engine into the page's source on its own device. No picture 
 
 from __future__ import annotations
 
+import sys
 import time
 import uuid
 
@@ -12,7 +13,9 @@ import pytest
 from sprigcast import sprigcore
 from sprigcast.app.browser_helper import FrameSlot
 
-pytestmark = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
+# Page textures are shared Direct3D textures: Windows only (app/browser_quick.py checks the same).
+pytestmark = pytest.mark.skipif(sys.platform != "win32" or not sprigcore.available(),
+                                reason="sprigcore.dll isn't built here")
 
 
 def _collection():
