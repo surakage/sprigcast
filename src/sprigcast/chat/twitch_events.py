@@ -220,7 +220,10 @@ class TwitchEvents(QObject):
                      (payload.get("subscription") or {}).get("status"))
 
     def _on_subscribed(self, missing: list, error: str) -> None:
+        from sprigcast import events
+
         self.missing = list(missing)
+        events.TWITCH_MISSING[0] = missing_words(missing) if missing and not error else ""
         if error:
             self._say(f"offline: {error}")
             return

@@ -133,3 +133,21 @@ def test_apps_test_skip_pause_and_resume(al):
     al._skip(api, {})
     source.video_frame()
     assert source._now is None
+
+
+def test_waiting_says_to_connect_twitch_again_when_follows_cant_come(al):
+    """V1 build 8: a sign-in from before Alerts can't hear follows (MissingScope); the card said only "waiting"."""
+    from sprigcast import events
+
+    src = al.AlertsSource("a1", dict(al.AlertsSource.defaults))
+    try:
+        events.TWITCH_MISSING[0] = "follows and subs"
+        src.video_frame()
+        assert src.status == "Connect Twitch again once so follows and subs show (Settings → Stream)"
+        events.TWITCH_MISSING[0] = ""
+        src._hidden_key = None
+        src.video_frame()
+        assert src.status == "waiting for an alert"
+    finally:
+        events.TWITCH_MISSING[0] = ""
+        src.stop()

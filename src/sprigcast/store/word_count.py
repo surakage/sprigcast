@@ -172,6 +172,12 @@ class WordCountSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The counter at 42 (the pop-up's Preview)."""
+        s = {**cls.defaults, **settings}
+        return paint_fitted(big_text(s, 42), str(s.get("label", "") or "").strip(), s, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()

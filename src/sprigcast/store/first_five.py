@@ -277,6 +277,16 @@ class FirstFiveSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The card as the third place is taken, with stand-in names (the pop-up's Preview)."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        names = SAMPLE_NAMES[:min(3, count_of({**cls.defaults, **settings}))] or SAMPLE_NAMES[:1]
+        big = f"{names[-1]} is {PLACES[len(names) - 1]}!"
+        return paint_fitted(big, " · ".join(f"{PLACES[i]} {n}" for i, n in enumerate(names)),
+                            {**cls.defaults, **settings}, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()

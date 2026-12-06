@@ -195,3 +195,13 @@ def settings_of(api, kind: str, defaults: dict[str, Any]) -> dict[str, Any] | No
     """The first leaf of this kind's settings (with its defaults), or None when none is added."""
     found = [s for s in api.col.sources if s.kind == kind] if api is not None else []
     return {**defaults, **found[0].settings} if found else None
+
+
+SAMPLE_NAMES = ("Moplet", "Fernbeetle", "Budling", "Kettlekit", "Hootlet")  # Village Critters stand in for viewers
+
+
+def sample_art(name: str = "moplet") -> str:
+    """A Village Critter's picture (store/assets/critters), the stand-in art of a plugin's Preview sample (a cover,
+    an emote); "" when it isn't there."""
+    path = Path(__file__).parent / "store" / "assets" / "critters" / f"{name.lower()}.webp"
+    return str(path) if path.exists() else ""

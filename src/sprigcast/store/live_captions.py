@@ -53,6 +53,8 @@ PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 7, "adds": 
 
 KIND = "live_captions"
 W, H = 1600, 220
+TALL_W, TALL_H = 1000, 340  # a vertical canvas's own card (tall_twin): fewer words a line, so they show bigger
+_LEADERS: dict[str, "LiveCaptionsSource"] = {}  # running captions by id: a vertical twin reads its leader's words
 RATE = 16_000  # what the speech model hears
 MIX_RATE = 48_000  # what SprigCast mixes at
 PARK_SECONDS = 60.0  # off air this long: the helper ends
@@ -569,9 +571,12 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
 
     from sprigcast.core import style
 
+    tall = bool(settings.get("_tall"))
+    if tall:  # a vertical canvas's twin: its own text size
+        settings = {**settings, "text_scale": settings.get("text_scale_tall", 160)}
     look = style.resolve(settings, LiveCaptionsSource.defaults)
     scale = max(0.25, min(2.0, float(detail or 1.0)))
-    w, h = max(1, int(W * scale)), max(1, int(H * scale))
+    w, h = max(1, int((TALL_W if tall else W) * scale)), max(1, int((TALL_H if tall else H) * scale))
     image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(QColor(backdrop) if backdrop else QColor(0, 0, 0, 0))
     caps = bool(settings.get("all_caps", False))
@@ -582,6 +587,8 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
     per_line = max(0, min(20, int(settings.get("words_per_line", 0) or 0)))
     pad = 28 * scale
     size = (h - pad * 2) / lines * 0.78
+    if tall:  # text_scale_tall (160%) is against the wide card's size, so the words match at 100% shown size
+        size = (H * scale - pad * 2) / lines * 0.78
     weight = int(settings.get("font_weight", 900) or 900)
     font = style.qfont(look, size, QFont.Weight(max(100, min(900, round(weight / 100) * 100))))
     font_px = font.pixelSize()
@@ -684,6 +691,7 @@ class LiveCaptionsSource(Source):
     sharp = True  # drawn at the size it's shown
     own_sprig = (W, H)
     own_sprig_corner = "bottom_center"
+    tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin source following this one, shaped for it
     channel_order = painted.Frame.channel_order
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
@@ -706,8 +714,13 @@ class LiveCaptionsSource(Source):
         self.status = "ok"
 
     @property
+    def follows(self) -> str:
+        """The captions this one is the vertical twin of ("" for captions of their own)."""
+        return str(self.settings.get("follows") or "")
+
+    @property
     def size(self) -> tuple[int, int]:
-        return W, H
+        return (TALL_W, TALL_H) if self.follows else (W, H)
 
     # On air only -----------------------------------------------------------------------------------------------
 
@@ -725,10 +738,12 @@ class LiveCaptionsSource(Source):
 
     @property
     def _draft(self) -> bool:
-        return self.id == DRAFT_ID
+        """The pop-up's preview, or a vertical twin: neither listens (a twin shows its leader's words)."""
+        return self.id == DRAFT_ID or bool(self.follows)
 
     def start(self) -> None:
         if not self._draft:
+            _LEADERS[self.id] = self
             self._listen()
 
     def wake(self) -> None:
@@ -748,6 +763,8 @@ class LiveCaptionsSource(Source):
             self._listen()
 
     def stop(self) -> None:
+        if _LEADERS.get(self.id) is self:
+            del _LEADERS[self.id]
         with self._lock:
             self._dead = True
         self._quiet()
@@ -955,12 +972,19 @@ class LiveCaptionsSource(Source):
     # Drawing -----------------------------------------------------------------------------------------------------
 
     def video_frame(self) -> np.ndarray | None:
-        if self._draft:  # the pop-up's Preview: a sample line, nothing listened to
+        settings = self.settings
+        if self.follows:  # a vertical twin: its leader's words, in its leader's look, shaped for a tall canvas
+            leader = _LEADERS.get(self.follows)
+            settings = {**(leader.settings if leader is not None else self.defaults), "_tall": True}
+            board = leader.board if leader is not None else None
+        else:
+            board = self.board
+        if self.id == DRAFT_ID:  # the pop-up's Preview: a sample line, nothing listened to
             said, hearing = SAMPLE_SAID, SAMPLE_HEARING
-        elif self.settings.get("on_screen", True):
-            said, hearing = self.board.parts(time.monotonic(), float(self.settings.get("hide_after", 4.0) or 0.0))
+        elif board is not None and settings.get("on_screen", True):
+            said, hearing = board.parts(time.monotonic(), float(settings.get("hide_after", 4.0) or 0.0))
         else:
             said, hearing = "", ""
-        key = (said, hearing, self.detail, tuple(sorted((k, str(v)) for k, v in self.settings.items())))
-        return self._card.picture(key, paint, said, dict(self.settings), self.detail, hearing,
-                                  BACKDROP if self._draft else "")
+        key = (said, hearing, self.detail, tuple(sorted((k, str(v)) for k, v in settings.items())))
+        return self._card.picture(key, paint, said, dict(settings), self.detail, hearing,
+                                  BACKDROP if self.id == DRAFT_ID else "")

@@ -37,7 +37,7 @@ import numpy as np
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
-from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent, sample
+from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
 log = logging.getLogger(__name__)
 
@@ -215,6 +215,15 @@ class AlertsSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A resub's card in these settings' look (the pop-up's Preview): no real alert is waited for."""
+        from sprigcast.events import sample as made_up
+
+        s = {**cls.defaults, **settings}
+        big, small = words(made_up("resub"), s)
+        return paint_fitted(big, small, s, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
@@ -303,7 +312,10 @@ class AlertsSource(Source):
         settings = self.settings
         showing = self._next(time.monotonic())
         if showing is None:
-            self.status = f"{len(self._waiting)} waiting" if self._waiting else "waiting for an alert"
+            missing = TWITCH_MISSING[0]
+            self.status = f"{len(self._waiting)} waiting" if self._waiting else (
+                f"Connect Twitch again once so {missing} show (Settings → Stream)" if missing
+                else "waiting for an alert")
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None

@@ -45,6 +45,15 @@ BLOOM_FADE_S = 0.25  # a sound fading out or in as its blooms go off or on air
 SAY_AGAIN_S = 60.0  # the same problem with one sound (or one output) is logged at most this often
 
 
+def source_gain(source) -> float:
+    """A sound's level for the mix. A plugin's sound with no `gain` of its own (Alerts, Text to Speech: they set their
+    level inside read_block) plays as it comes, unless muted. V1 build 8: Alerts had no `gain`, the mixer logged an
+    error each minute and played it at nothing."""
+    if not hasattr(source, "gain"):
+        return 0.0 if (getattr(source, "settings", None) or {}).get("muted") else 1.0
+    return float(source.gain)
+
+
 def to_db(value: float) -> float:
     return FLOOR_DB if value <= 10 ** (FLOOR_DB / 20) else max(FLOOR_DB, 20 * math.log10(value))
 
@@ -385,7 +394,7 @@ class Mixer:
                 if isinstance(talk, np.ndarray) or talk != 1.0:
                     block = block * talk
             try:
-                gain = float(source.gain)
+                gain = source_gain(source)
             except Exception as exc:  # a plugin's sound: quiet this block rather than the whole mix
                 self._problem(f"source {getattr(source, 'id', '?')} volume", exc)
                 gain = 0.0
