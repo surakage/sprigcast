@@ -664,7 +664,7 @@ def run() -> None:
 
     def warm_up():  # see core/warm.py
         encoders = (window.collection.recording.encoder.model_copy(), window.collection.stream_encoder.model_copy())
-        workers.run(lambda: (warm.warm(), warm.warm_encoders(*encoders), _warm_art(), warm.keep_aside()),
+        workers.run(lambda: (warm.warm(), warm.warm_encoders(*encoders), warm.warm_this_pc(), _warm_art(), warm.keep_aside()),
                     name="warm-up")
 
     from sprigcast.sources import android_screen
