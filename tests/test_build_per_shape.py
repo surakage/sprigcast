@@ -92,8 +92,8 @@ def test_leaves_tags_are_icons():
 
     assert tag_badges("") == []
     assert tag_badges("2 hidden here · filters · problem") == [
-        ("eye-off", theme.MUTED), ("sliders", theme.MUTED), ("warning", theme.BAD)]
-    assert tag_badges("waiting") == [("clock", theme.MUTED)]
+        ("pack:hide", theme.MUTED), ("pack:funnel", theme.MUTED), ("warning", theme.BAD)]
+    assert tag_badges("waiting") == [("pack:hourglass", theme.MUTED)]
 
 
 def test_a_capture_card_is_called_one(tmp_path, monkeypatch):

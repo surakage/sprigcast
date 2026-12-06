@@ -103,8 +103,43 @@ def _res(w: int, h: int, fps: str | None) -> str:
     return f"{w}×{h}" + (f" {fps} fps" if fps else "")
 
 
-def short_status(status: str) -> str:
-    """The quiet tag for a row: '' when it's working, else one or two words."""
+# Words that make a plugin's status a real problem. Any other status a plugin gives ("off air: walkers come while
+# live", "waiting for chat") is a note: said calmly in the inspector, no warning on its row (Dew, V1 build 9).
+TROUBLE = ("error", "fail", "can't", "cannot", "couldn't", "not found", "lost", "disconnected", "unplugged", "crash",
+           "denied", "expired", "invalid", "broken", "wrong")
+
+
+def is_plugin(kind: str) -> bool:
+    """A plugin's leaf (the store's or your own), not one of SprigCast's own sources (camera, screen, page...)."""
+    from sprigcast.core.source import source_class
+
+    try:
+        cls = source_class(kind) if kind else None
+    except Exception:  # noqa: BLE001
+        return False
+    module = getattr(cls, "__module__", "") or ""
+    return cls is not None and not module.startswith(("sprigcast.sources", "sprigcast.core"))
+
+
+def plugin_note(status: str, kind: str) -> str:
+    """A plugin's own word on how it's doing, as a sentence for the inspector's calm note, or '' when there is none
+    (it's working, or that's a real problem)."""
+    text = (status or "").strip()
+    if not text or not kind or _tag(text) != "problem" or not is_plugin(kind):
+        return ""
+    if any(word in text.lower() for word in TROUBLE):
+        return ""
+    text = text[:1].upper() + text[1:]
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
+def short_status(status: str, kind: str = "") -> str:
+    """The quiet tag for a row: '' when it's working (or a plugin's note), else one or two words."""
+    tag = _tag(status)
+    return "" if tag == "problem" and plugin_note(status, kind) else tag
+
+
+def _tag(status: str) -> str:
     s = (status or "").lower()
     if not s or s in ("ok", "idle") or s.startswith(("capturing", "monitoring", "listening", "sound plays on desktop")):
         return ""
@@ -123,7 +158,7 @@ def short_status(status: str) -> str:
 def plain_problem(status: str, kind: str) -> tuple[str, str] | None:
     """What's wrong with a source, in plain words, and the fix to offer: "pick" (choose it again),
     "retry" (start it again) or "" (nothing to press: it sorts itself out). None when it's fine."""
-    tag = short_status(status)
+    tag = short_status(status, kind)
     if not tag or tag in ("asleep", "starting"):
         return None
     thing = {"camera": "camera", "window_capture": "window", "game_capture": "game", "display_capture": "screen", "browser": "page",
@@ -152,7 +187,7 @@ def plain_problem(status: str, kind: str) -> tuple[str, str] | None:
     return f"Something's wrong with this {thing}: {detail}.", "retry"
 
 
-def status_summary(status: str, size: tuple[int, int] | None = None) -> str:
+def status_summary(status: str, size: tuple[int, int] | None = None, kind: str = "") -> str:
     """One short line for the inspector: '1080p120 → 720p30', 'Working · 1280×720', 'Not found'."""
     m = _CAPTURE.search(status or "")
     if m:
@@ -162,7 +197,7 @@ def status_summary(status: str, size: tuple[int, int] | None = None) -> str:
             out_w, out_h = (int(sw), int(sh)) if sw else (int(w), int(h))
             return f"{got} → {_res(out_w, out_h, using or fps)}"
         return got
-    tag = short_status(status)
+    tag = short_status(status, kind)
     if tag:
         return tag[:1].upper() + tag[1:]
     if size and size[0]:

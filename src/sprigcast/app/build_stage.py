@@ -569,10 +569,11 @@ def kind_word(kind: str) -> str:
 BADGE = 20  # one status icon's room on a row
 
 # A Leaves row's quiet tags as icons: what needs a look in warm colours, the rest quiet.
+# (user 2026-12-06) V1 pack icons where the pack has one ("pack:" names); the warning triangle stays for problems
 _BADGES = {"problem": ("warning", theme.BAD), "not found": ("warning", theme.WARN), "lost": ("warning", theme.WARN),
-           "closed": ("warning", theme.WARN), "busy": ("warning", theme.WARN), "unplugged": ("plug", theme.WARN),
-           "waiting": ("clock", theme.MUTED), "starting": ("clock", theme.MUTED), "asleep": ("moon", theme.MUTED),
-           "filters": ("sliders", theme.MUTED)}
+           "closed": ("warning", theme.WARN), "busy": ("warning", theme.WARN), "unplugged": ("pack:plug", theme.WARN),
+           "waiting": ("pack:hourglass", theme.MUTED), "starting": ("pack:hourglass", theme.MUTED),
+           "asleep": ("pack:pause", theme.MUTED), "filters": ("pack:funnel", theme.MUTED)}
 
 
 def tag_badges(tag: str) -> list[tuple[str, str]]:
@@ -580,7 +581,7 @@ def tag_badges(tag: str) -> list[tuple[str, str]]:
     out = []
     for word in (w.strip() for w in tag.split("·")):
         if word.endswith("hidden here"):
-            out.append(("eye-off", theme.MUTED))
+            out.append(("pack:hide", theme.MUTED))
         elif word in _BADGES:
             out.append(_BADGES[word])
     return out
@@ -641,12 +642,16 @@ class InsideDelegate(QStyledItemDelegate):
         quiet = theme.LABEL
         for action, slot in zip(ACTIONS, action_rects(top)):
             box = QRectF(slot.center().x() - 8, slot.center().y() - 8, 16, 16)
+            # (user 2026-12-06 "what about the leaves icons") the V1 icon pack's lock, gear and trash
             if action == "lock" and (locked or tools):
-                icons.paint_icon(p, box, "lock" if locked else "unlock", theme.ACCENT if locked else quiet)
+                if locked:
+                    icons.paint_pack(p, box, "lock", "line", theme.ACCENT)
+                else:
+                    icons.paint_icon(p, box, "unlock", quiet)  # the pack has no open lock: its own, same weight
             elif action == "settings" and tools:
-                icons.paint_icon(p, box, "gear", quiet)
+                icons.paint_pack(p, box, "gear", "line", quiet)
             elif action == "remove" and tools:
-                icons.paint_icon(p, box, "trash", quiet)
+                icons.paint_pack(p, box, "trash", "line", quiet)
         p.setFont(font)
         badges = tag_badges(index.data(ROLE_TAG) or "")  # small icons, not words (the tooltip says it)
         tag_w = BADGE * len(badges) + 6 if badges else 0
@@ -674,7 +679,11 @@ class InsideDelegate(QStyledItemDelegate):
             p.setFont(font)
         bx = top.right() - room - what_w - tag_w + 2
         for icon, tint in badges:
-            icons.paint_icon(p, QRectF(bx + 1, top.center().y() - 7, 14, 14), icon, tint, 1.5)
+            spot = QRectF(bx + 1, top.center().y() - 7, 14, 14)
+            if icon.startswith("pack:"):
+                icons.paint_pack(p, spot, icon[5:], "line", tint)
+            else:
+                icons.paint_icon(p, spot, icon, tint, 1.5)
             bx += BADGE
         children = index.data(ROLE_CHILDREN) or []
         y = top.bottom()

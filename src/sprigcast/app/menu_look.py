@@ -25,7 +25,10 @@ PAD_LEFT, PAD_RIGHT = 12, 12
 CAP_GAP, CAP_PAD, CAPS_LEFT = 3, 6, 18
 
 MENU_STYLE = (
-    "QMenu { padding: 6px; border-radius: 16px; }"
+    # (Dew, V1 build 9 on Windows: the Simulate menu was see-through, the panels' menus flat near-black with thin
+    # text) the menu's own panel, edge and words set here, never left to the app's sheet or Windows' own style
+    f"QMenu {{ padding: 6px; border-radius: 16px; background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+    f" color: {theme.TEXT}; }}"
     # rows: the mockup's bold words; the right room is where the key caps or the › go
     f"QMenu::item {{ padding: 6px 29px 6px {PAD_LEFT - 1}px; border: 1px solid transparent; border-radius: 10px;"
     " font-weight: 700; }"
@@ -123,6 +126,12 @@ class V1Menu(QMenu):
         self.setMinimumWidth(max(need, 200))
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        under = QPainter(self)  # a solid card first: nothing behind a see-through menu shows through its words
+        under.setRenderHint(QPainter.RenderHint.Antialiasing)
+        under.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        under.setBrush(QColor(theme.PANEL))
+        under.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16)
+        under.end()
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -216,7 +225,7 @@ class V1Menu(QMenu):
         font.setWeight(QFont.Weight.Black)
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.7)
         p.setFont(font)
-        p.setPen(QColor(theme.MUTED))
+        p.setPen(QColor(theme.LABEL))
         p.drawText(r.adjusted(PAD_LEFT, 0, -PAD_RIGHT, -3),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, text.replace("&", "").upper())
 
