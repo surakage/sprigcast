@@ -412,7 +412,7 @@ class SoundCard(QWidget):
             # The bars follow the loudest moment since the last update, not one short slice of it: speech and
             # a short alert sound move them right away (2026-11-21: the mic and alerts read "quiet").
             peak = levels[source_id][0]
-            meter.set_db(peak)
+            meter.set_db(peak)  # a shut type's rows too (their level is right when they open; Qt skips the paint)
             if peak > HEARD_DB:
                 self.heard[source_id] = now
             sound = self.sounds.get(source_id)
@@ -442,6 +442,7 @@ class SoundCard(QWidget):
         self.names: dict[str, QLabel] = {}
         self._muted_shown: dict[str, bool] = {}  # what each row and group head shows now
         self._lit = {}
+        self._quick = None
         old_parts, self.parts = self.parts, {}
         if not self.sounds:
             if getattr(self, "_empty", None) is None:
@@ -773,6 +774,15 @@ class SoundCard(QWidget):
         a quiet group is dimmed. Its sounds show only when you open it (or press Edit)."""
         now = time.monotonic() if now is None else now
         playing = playing or {}
+        # (Maple, Mac idle 2026-12-06: half of set_levels' time) 16 times a second nothing here changes: one cheap
+        # key of everything below decides first, and the per-type work runs only when it differs
+        heard_now = frozenset(sid for sid, at in self.heard.items() if now - at < LINGER_S)
+        quick = (id(self.rows), self.editing, frozenset(self.open_groups), heard_now, tuple(sorted(playing.items())),
+                 tuple((sid, s.group, s.muted, s.pinned, s.desktop, s.name) for sid, s in self.sounds.items()),
+                 tuple(id(part) for part in self.parts.values()), getattr(self, "more_open", None))
+        if getattr(self, "_quick", None) == quick:
+            return
+        self._quick = quick
         # Called with every meter update (20 a second): which rows show is worked out in Python and Qt is asked
         # only when it changes. Asking each row's visibility every time held the window up while live (100 ms
         # under load on the PC, 2026-11-18).
