@@ -283,17 +283,36 @@ class FanCrownSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """The crown's card with a stand-in holder (the pop-up's Preview)."""
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """The crown's card with a stand-in holder (the pop-up's Preview, and its Simulate pick): nothing changes."""
+        s = {**cls.defaults, **settings}
+        big, small = cls._sample_words(s)
+        return paint_fitted(big, small, s, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("twitch:redeem", "Crown Claim", "twitch")]  # a channel point reward: Twitch's own
+
+    def simulate(self, simulation: str) -> bool:
+        """The card with made-up words on this leaf for its usual time: no reward, board or chat touched."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        s = {**self.defaults, **self.settings}
+        self._trial.show(self._sample_words(s), _n(s, "card_seconds", 20, 1, 300))
+        self._hidden_key = None
+        return True
+
+    @classmethod
+    def _sample_words(cls, s: dict[str, Any]) -> tuple[str, str]:
         from sprigcast.community import SAMPLE_NAMES
 
-        s = {**cls.defaults, **settings}
         big = _words(str(s.get("holder_title") or HOLDER_TITLE), name=SAMPLE_NAMES[0])
         cost = next_cost(int(_n(s, "base_cost", 500, 1, 10_000_000)), s)
-        return paint_fitted(big, f"Next challenge: {cost:,} points", s, detail)
+        return big, f"Next challenge: {cost:,} points"
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
+        self._trial = community.Trial()  # a Simulate moment (simulate)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
@@ -317,7 +336,8 @@ class FanCrownSource(Source):
         holder = CROWN.holder["name"] if CROWN.holder else ""
         self.status = f"{holder} holds it" if holder else ("waiting for a claim" if REWARD.id
                                                            else "connect Twitch to make its reward")
-        if not holder or time.monotonic() >= CROWN.shown_until:
+        trial = self._trial.now()
+        if trial is None and (not holder or time.monotonic() >= CROWN.shown_until):
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None
@@ -326,7 +346,7 @@ class FanCrownSource(Source):
             self._frame.release()
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
-        big, small = card_words(settings)
+        big, small = trial or card_words(settings)
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:

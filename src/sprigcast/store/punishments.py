@@ -427,17 +427,36 @@ class PunishmentsSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """An exercise counting down, from a stand-in viewer (the pop-up's Preview)."""
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """An exercise counting down, from a stand-in viewer (the pop-up's Preview, and its Simulate pick): nothing changes."""
+        s = {**cls.defaults, **settings}
+        big, small = cls._sample_words(s)
+        return paint_fitted(big, small, s, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("twitch:redeem", "Exercise Bought", "twitch")]  # a channel point reward: Twitch's own
+
+    def simulate(self, simulation: str) -> bool:
+        """The card with made-up words on this leaf for its usual time: no reward, board or chat touched."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        s = {**self.defaults, **self.settings}
+        self._trial.show(self._sample_words(s), 8)
+        self._hidden_key = None
+        return True
+
+    @classmethod
+    def _sample_words(cls, s: dict[str, Any]) -> tuple[str, str]:
         from sprigcast.community import SAMPLE_NAMES
 
-        s = {**cls.defaults, **settings}
         first = next(iter(parse_exercises(s.get("exercises", ""))), Exercise("Push-ups", 10, 1000))
         grace = _int(str(s.get("grace", 30)), 30, 0, 3600)
-        return paint_fitted(f"{first.title} in {grace // 60}:{grace % 60:02d}", f"from {SAMPLE_NAMES[1]}", s, detail)
+        return f"{first.title} in {grace // 60}:{grace % 60:02d}", f"from {SAMPLE_NAMES[1]}"
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
+        self._trial = community.Trial()  # a Simulate moment (simulate)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
@@ -458,8 +477,9 @@ class PunishmentsSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
-        big, small = TRACK.card
-        self.status = community.taken_words(r.title for r in REWARDS.values()) or (f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed")
+        big, small = self._trial.now() or TRACK.card
+        self.status = community.taken_words(r.title for r in REWARDS.values()) or (
+            f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed")
         if not big:
             key = ("hidden", self._w)
             if key == self._hidden_key:

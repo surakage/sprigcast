@@ -220,3 +220,19 @@ def sample_art(name: str = "moplet") -> str:
     an emote); "" when it isn't there."""
     path = Path(__file__).parent / "store" / "assets" / "critters" / f"{name.lower()}.webp"
     return str(path) if path.exists() else ""
+
+
+class Trial:
+    """A Simulate moment on a live leaf: the card's words shown for a few seconds, nothing else touched."""
+
+    def __init__(self):
+        self.what = None
+        self.until = 0.0
+
+    def show(self, what, seconds: float) -> None:
+        self.what, self.until = what, time.monotonic() + max(1.0, float(seconds))
+
+    def now(self):
+        if self.what is not None and time.monotonic() >= self.until:
+            self.what = None
+        return self.what
