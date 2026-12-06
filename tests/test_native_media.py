@@ -479,6 +479,7 @@ def test_a_stinger_clip_plays_through_the_engine(player_lib, files, monkeypatch,
     from sprigcast.core.retire import RETIRER
     from sprigcast.render import stinger
 
+    monkeypatch.setenv("SPRIGCAST_ENGINE", "python")  # the switch is off, even in a run with it on
     assert isinstance(stinger.open_stinger(files["video"]), stinger.StingerPlayer)  # the switch is off
     monkeypatch.setenv("SPRIGCAST_ENGINE", "native")
     player = stinger.open_stinger(files["video"], (160, 160), 1.0)
@@ -535,6 +536,7 @@ def test_an_instant_replay_plays_through_the_engine(player_lib, files, monkeypat
     from sprigcast.core.retire import RETIRER
     from sprigcast.store import instant_replay as ir
 
+    monkeypatch.setenv("SPRIGCAST_ENGINE", "python")  # the switch is off, even in a run with it on
     assert type(ir.open_player(Path(files["video"]), (200, 200))) is ir.Player  # the switch is off
     monkeypatch.setenv("SPRIGCAST_ENGINE", "native")
     player = ir.open_player(Path(files["video"]), (200, 200), speed=0.5, skip_to=1.0).start()

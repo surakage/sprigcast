@@ -10,7 +10,7 @@ while they wait become one card ("Pal gifted 10 subs!").
     Words at       where the words sit on the picture: top, middle or bottom (bottom)
     Picture size   how tall the picture is shown (360)
     A video with sound and no sound file of its own plays its own sound.
-    Words can use {name} {subs} {bits} {viewers} {months} {reward} {tier} {amount}; their message is the small line
+    Words can use {name} {subs} {bits} {viewers} {months} {reward} {tier} {amount} {money}; their message is the small line
     Fewest bits / Fewest raiders   smaller cheers and raids get no alert (1 and 1)
     Show for       how long each card stays (6 s), Sound level (100 %)
     Style tab      the colours, font, text size and corners of SprigCast's other cards

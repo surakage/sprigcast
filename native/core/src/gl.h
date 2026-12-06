@@ -7,9 +7,11 @@
 
 #include <GL/glcorearb.h>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 namespace sc::gl {
 
@@ -77,7 +79,12 @@ namespace sc::gl {
     X(glBufferSubData, PFNGLBUFFERSUBDATAPROC)                               \
     X(glVertexAttribPointer, PFNGLVERTEXATTRIBPOINTERPROC)                   \
     X(glEnableVertexAttribArray, PFNGLENABLEVERTEXATTRIBARRAYPROC)           \
-    X(glDrawArrays, PFNGLDRAWARRAYSPROC)
+    X(glDrawArrays, PFNGLDRAWARRAYSPROC)                                     \
+    X(glMapBufferRange, PFNGLMAPBUFFERRANGEPROC)                             \
+    X(glUnmapBuffer, PFNGLUNMAPBUFFERPROC)                                   \
+    X(glFenceSync, PFNGLFENCESYNCPROC)                                       \
+    X(glClientWaitSync, PFNGLCLIENTWAITSYNCPROC)                             \
+    X(glDeleteSync, PFNGLDELETESYNCPROC)
 
 #define SC_GL_DECLARE(name, type) extern type name;
 SC_GL_FUNCTIONS(SC_GL_DECLARE)
@@ -95,20 +102,36 @@ public:
     // What draws: GL_RENDERER and GL_VERSION, and whether it's a software renderer (llvmpipe, Apple's software one).
     std::string renderer, version;
     bool software = false;
+    std::atomic<std::thread::id> holder{};  // the thread it is current on (Current), none between blocks
 };
 
-// The context made current on this thread for a block, and let go after (another thread may use it next).
+// The context made current on this thread for a block, and let go after (another thread may use it next). A block
+// inside another on the same thread (the engine's frame thread holds it for a whole frame, gl_engine.cpp) uses it
+// as it is and lets go of nothing.
 class Current {
 public:
-    explicit Current(Context &context) : context_(context), ok_(context.make_current()) {}
-    ~Current() { context_.release_current(); }
+    explicit Current(Context &context) : context_(context) {
+        const std::thread::id me = std::this_thread::get_id();
+        if (context.holder.load() == me) {
+            inner_ = ok_ = true;
+            return;
+        }
+        ok_ = context.make_current();
+        if (ok_) context.holder.store(me);
+    }
+    ~Current() {
+        if (inner_ || !ok_) return;  // a context that couldn't be made current was never taken
+        context_.holder.store(std::thread::id());
+        context_.release_current();
+    }
     Current(const Current &) = delete;
     Current &operator=(const Current &) = delete;
     bool ok() const { return ok_; }
 
 private:
     Context &context_;
-    bool ok_;
+    bool ok_ = false;
+    bool inner_ = false;
 };
 
 // Compiles and links a program from GLSL; 0 (and `why`: the driver's first complaint) when it won't.

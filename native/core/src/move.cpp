@@ -1,11 +1,13 @@
 // The Move transition's arithmetic: render/move.py frame() and the helpers it uses, in the same order, so the
 // engine and Python's compositor draw the same picture at the same progress. See move.h.
+#include "base.h"  // first: it marks this file as part of the library (SC_API exports on Windows)
 #include "move.h"
 
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <utility>
+#include <vector>
 
 namespace sc {
 namespace {
@@ -274,3 +276,38 @@ void move_frame(const MovePlan &plan, double progress, double cw, double ch, std
 }
 
 }  // namespace sc
+
+using namespace sc;
+
+// Where every piece of a Move is at `progress` (render/move.py frame()): pure arithmetic, so both engines have it.
+extern "C" SC_API int sc_move_frame(const sc_move *move, float progress, int width, int height, sc_move_piece *out,
+                         int capacity) {
+    return guarded("sc_move_frame", [&]() -> int {
+        if (!move || (capacity > 0 && !out) || capacity < 0)
+            return fail(SC_ERR_ARGUMENT, "sc_move_frame: no move, or nowhere to put its pieces");
+        MovePlan plan;
+        const char *why = nullptr;
+        if (!move_plan(*move, plan, why)) return fail(SC_ERR_ARGUMENT, std::string("sc_move_frame: ") + why);
+        std::vector<MoveDraw> draws;
+        move_frame(plan, progress, width, height, draws);
+        if (draws.size() > static_cast<size_t>(capacity))
+            return fail(SC_ERR_ARGUMENT, "sc_move_frame: too little room");
+        for (size_t i = 0; i < draws.size(); ++i) {
+            const MoveDraw &d = draws[i];
+            sc_move_piece &p = out[i];
+            p = sc_move_piece{};
+            p.source = d.source;
+            p.part = d.part;
+            for (int k = 0; k < 4; ++k) {
+                p.quad[k][0] = static_cast<float>(d.quad[k].x);
+                p.quad[k][1] = static_cast<float>(d.quad[k].y);
+                p.quad[k][2] = static_cast<float>(d.quad[k].u);
+                p.quad[k][3] = static_cast<float>(d.quad[k].v);
+            }
+            p.opacity = static_cast<float>(d.opacity);
+            p.effects = d.effects;
+            p.paired = -1;
+        }
+        return static_cast<int>(draws.size());
+    });
+}

@@ -92,3 +92,17 @@ def test_helpers_name_themselves_for_the_dock():
     src = Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "app"
     for helper in ("browser_helper.py", "plugin_helper.py"):
         assert "linux_desktop.name_app()" in (src / helper).read_text(encoding="utf-8"), helper
+
+
+def test_wayland_desktops_run_sprigcasts_windows_through_xwayland(monkeypatch):
+    monkeypatch.setattr(systems, "is_linux", lambda: True)
+    env = {"WAYLAND_DISPLAY": "wayland-0", "XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"}
+    assert linux_desktop.prefer_xwayland(env) and env["QT_QPA_PLATFORM"] == "xcb"
+    for kept in ({"QT_QPA_PLATFORM": "wayland"}, {"SPRIGCAST_NATIVE_WAYLAND": "1"}, {"DISPLAY": ""}):
+        env = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0", **kept}
+        before = dict(env)
+        assert not linux_desktop.prefer_xwayland(env) and env == before
+    env = {"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}
+    assert not linux_desktop.prefer_xwayland(env) and "QT_QPA_PLATFORM" not in env
+    monkeypatch.setattr(systems, "is_linux", lambda: False)
+    assert not linux_desktop.prefer_xwayland({"WAYLAND_DISPLAY": "w", "DISPLAY": ":0"})
