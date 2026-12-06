@@ -7064,12 +7064,13 @@ class MainWindow(QMainWindow):
         except RuntimeError:  # the + menu was rebuilt: the new Plugins menu fills itself when it opens
             return
         entries = sorted(
-            (getattr(source_class(kind), "label", None), kind)
+            (tt(tr(getattr(source_class(kind), "label", None) or "")), kind)  # (user 2026-12-05) Title Case names
             for kind in known_kinds()
             # A kind with its own + Add entry (Phone Screen) isn't listed again here (Dew's row 103).
             if kind not in BUILT_IN_KINDS and kind not in BLANK_KINDS.values()
             and getattr(source_class(kind), "label", None)
             and not getattr(source_class(kind), "menu_hidden", False)  # a part another plugin adds (Clip frame)
+            and kind != "example_countdown"  # (user 2026-12-05 "remove the example countdown") a leaf made from it stays
         )
         if self.more_menu.actions() and getattr(self.more_menu, "_entries", None) == entries:
             return  # rebuilding a menu as it opens swaps the entries under the pointer: the first click was lost
@@ -7079,7 +7080,7 @@ class MainWindow(QMainWindow):
 
         self.more_menu.setToolTipsVisible(True)
         for label, kind in entries:
-            action = self.more_menu.addAction(tr(label))
+            action = self.more_menu.addAction(label.replace("&", "&&"))  # "Break & End Guard": & is no shortcut
             works = plugin_works_with(kind)
             if works:  # what it works with or needs (user 2026-12-04)
                 action.setToolTip(tr("Works with: {what}", what=tr(works)))

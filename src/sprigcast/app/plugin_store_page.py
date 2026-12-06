@@ -297,7 +297,7 @@ class PluginStorePage(QWidget):
         row = self.rows[plugin.id]
         row.refresh()
         if error is None:
-            row.say(f"Added. Find it under + → Plugins → {plugin.name}." if plugin.adds == "Source"
+            row.say(f"Added. Find it under + → Plugins → {tt(plugin.name)}." if plugin.adds == "Source"
                     else "Added.")
         self.changed.emit()
 
@@ -322,7 +322,7 @@ class PluginStorePage(QWidget):
 
             names = ", ".join(used[:4]) + ("…" if len(used) > 4 else "")
             answer = msgbox.question(self, tr("Remove plugin"),
-                                          tr("{names} use {name}. They'll show nothing once it's gone. Remove it?", names=names, name=plugin.name))
+                                          tr("{names} use {name}. They'll show nothing once it's gone. Remove it?", names=names, name=tt(plugin.name)))
             if answer != QMessageBox.StandardButton.Yes:
                 return
         try:
