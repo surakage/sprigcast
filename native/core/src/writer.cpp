@@ -1323,6 +1323,38 @@ void ESend::session(AVFormatContext *&flv) {
         AVPacket *p;
         ~Free() { ff.av_packet_free(&p); }
     } free_pkt{pkt};
+    // Picture checks (packet_times.h) for each quality, as Link::session does them: Twitch Enhanced streams never
+    // went through those, so build 48's Enhanced test stream logged none (Dew, 2026-12-06).
+    std::vector<sc::PictureCheck> checks(pars.size());
+    int told = 0;
+    double summed_at = now_s();
+    auto tell = [&](size_t track, const std::string &what) {
+        if (told >= 5) return;
+        ++told;
+        sc::log_line(SC_LOG_WARNING, "enhanced stream quality " + std::to_string(track + 1) + ": " + what +
+                                         (told == 5 ? " (no more of these are logged)" : ""));
+    };
+    auto sum_up = [&](const char *when) {
+        for (size_t i = 0; i < checks.size(); ++i) {
+            sc::PictureCheck &check = checks[i];
+            if (check.pictures == 0) continue;
+            char line[256];
+            std::snprintf(line, sizeof line,
+                          "enhanced stream quality %zu %s: %llu pictures, %llu keyframes (longest %.1f s apart), "
+                          "%llu out of order, %llu keyframes a player can't start at",
+                          i + 1, when, static_cast<unsigned long long>(check.pictures),
+                          static_cast<unsigned long long>(check.keys), check.longest_gap,
+                          static_cast<unsigned long long>(check.backwards),
+                          static_cast<unsigned long long>(check.not_fresh));
+            sc::log_line(SC_LOG_INFO, line);
+            check.pictures = check.keys = check.backwards = check.not_fresh = 0;
+            check.longest_gap = 0;
+        }
+    };
+    struct SumAtEnd {
+        std::function<void()> f;
+        ~SumAtEnd() { f(); }
+    } sum_at_end{[&] { sum_up("at the end"); }};
     for (;;) {
         std::shared_ptr<const Encoded> p;
         {
@@ -1364,13 +1396,37 @@ void ESend::session(AVFormatContext *&flv) {
         }
         forward();
         const double spent = now_s() - began;
-        std::lock_guard<std::mutex> hold(lock);
-        backlog_bytes -= std::min<uint64_t>(backlog_bytes, p->size);
-        send_seconds += spent;
-        longest_send = std::max(longest_send, spent);
-        bytes += p->size;
-        ++packets;
-        state = SC_LINK_LIVE;
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            backlog_bytes -= std::min<uint64_t>(backlog_bytes, p->size);
+            send_seconds += spent;
+            longest_send = std::max(longest_send, spent);
+            bytes += p->size;
+            ++packets;
+            state = SC_LINK_LIVE;
+        }
+        // The checks and their log lines run after the lock is let go, so sc_esend_packet never waits on them.
+        const AVCodecParameters *par = pars[p->track];
+        if (par->codec_type == AVMEDIA_TYPE_VIDEO) {
+            const bool is_hevc = par->codec_id == AV_CODEC_ID_HEVC;
+            const bool scan = is_hevc || par->codec_id == AV_CODEC_ID_H264;
+            const double at = static_cast<double>(p->dts) * p->tb.num / p->tb.den;
+            const int fresh = p->key && scan ? sc::starts_fresh(p->data.data(), p->size, is_hevc) : -1;
+            const int wrong = checks[p->track].see(p->dts, p->key, fresh, at);
+            char line[160];
+            if (wrong == 1) {
+                std::snprintf(line, sizeof line, "a picture's decode time isn't after the last one's (%lld at %.2f s)",
+                              static_cast<long long>(p->dts), at);
+                tell(p->track, line);
+            } else if (wrong == 2) {
+                std::snprintf(line, sizeof line, "a keyframe a player can't start at (at %.2f s)", at);
+                tell(p->track, line);
+            }
+        }
+        if (began - summed_at >= 300) {
+            sum_up("in the last 5 minutes");
+            summed_at = began;
+        }
     }
 }
 

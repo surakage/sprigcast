@@ -56,11 +56,11 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 1, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 2, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "New: Text to Speech with your computer's own voices, or your own voice service."}
+          "new": "A Preview in its settings, and its sound plays again."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read

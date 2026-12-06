@@ -355,3 +355,10 @@ def test_stop_recording_too_is_off_unless_turned_on(bg, monkeypatch):
     assert stopped == [True] and recording[0] is not None
     bg.go_offline(api, {**bg.BreakGuardSource.defaults, "stop_recording": True})
     assert recording[0] is None
+
+
+def test_an_empty_break_bloom_setting_finds_be_right_back(bg):
+    """Dew, build 48: "NC Be Right Back" (and SprigCast's own "Be right back") wasn't found, only "break"/"brb"."""
+    blooms = [SimpleNamespace(name="NC Just Chatting"), SimpleNamespace(name="NC Be Right Back")]
+    api = SimpleNamespace(_blooms=lambda: blooms)
+    assert bg.find_bloom(api, "", bg.BREAK_WORDS) is blooms[1]

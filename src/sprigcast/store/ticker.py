@@ -47,7 +47,7 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ticker", "name": "News ticker", "version": 1, "adds": "Source",
+PLUGIN = {"id": "ticker", "name": "News ticker", "version": 2, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A thin bar along the bottom that scrolls your own news: schedule changes, socials, "
                    "shout-outs.",

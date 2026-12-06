@@ -462,3 +462,63 @@ def test_a_long_freeze_gets_a_report_of_threads_and_where_the_window_was(monkeyp
     pacing._freeze.update(record)
     pacing.freeze_ends(4200.0)
     assert written and written[0].startswith("freeze report:")
+
+
+def test_a_question_waiting_on_the_streamer_is_not_a_stuck_window(monkeypatch):
+    """Mikedog151, build 42 (report SC-6WN4A4): "the window has not answered for 91-164 s" while the update
+    question waited for his click."""
+    from sprigcast.core import pacing
+
+    clock = [100.0]
+    monkeypatch.setitem(pacing._ui, "clock", lambda: clock[0])
+    monkeypatch.setitem(pacing._ui, "beat", 100.0)
+    monkeypatch.setitem(pacing._ui, "ident", 1)
+    monkeypatch.setitem(pacing._ui, "where", None)
+    monkeypatch.setitem(pacing._ui, "fine", None)
+    looked = []
+    monkeypatch.setattr(pacing, "thread_stacks", lambda: looked.append(1) or {})
+    with pacing.waiting_on_user():
+        clock[0] = 200.0
+        pacing._check_window(200.0)
+        assert not looked and pacing._ui["where"] is None
+    assert pacing._ui["beat"] == 200.0 and pacing._ui.get("asking") == 0
+    pacing._check_window(200.1)
+    assert not looked  # counting starts from the answer, not from before the question
+
+
+def test_the_engine_reads_the_windows_stack_at_most_once_a_second(monkeypatch):
+    """Report SC-6WN4A4: on a PC where every frame ran slow, every frame read every thread's stack."""
+    from sprigcast.core import pacing
+    from sprigcast.render import engine
+
+    calls = []
+    monkeypatch.setattr(pacing, "window_at", lambda: calls.append(1) or "here")
+    fake = type("E", (), {})()
+    fake._marks = []
+    t = [0.0]
+    monkeypatch.setattr(engine.time, "perf_counter", lambda: t[0])
+    for frame in range(30):
+        fake._marks, fake._window_at = [("start", t[0])], ""
+        t[0] += engine.SLOW_STEP_S * 2
+        engine.Engine._mark(fake, "step")
+        t[0] += 1 / 30
+    assert 1 <= len(calls) <= 2
+
+
+def test_a_ui_burst_ends_even_when_the_window_thread_is_starved(monkeypatch):
+    """Report SC-6WN4A4: the burst's end timer ran on the window's thread; starved, it never ran, and the 0.1 ms
+    hand-over kept starving it (26 s opening Garden Check live on a 4-core PC)."""
+    import sys
+    import time
+
+    from sprigcast.app import theme
+
+    usual = sys.getswitchinterval()
+    monkeypatch.setattr(theme, "BURST_MAX_S", 0.05)
+    monkeypatch.setattr(theme, "BURST_HOLD_S", 0.05)
+    theme.ui_burst()  # (no Qt event loop runs here: the window's own timer never fires)
+    assert sys.getswitchinterval() <= theme.BURST_SWITCH_S
+    deadline = time.monotonic() + 3
+    while theme.bursting() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not theme.bursting() and sys.getswitchinterval() == usual

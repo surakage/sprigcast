@@ -472,3 +472,23 @@ def test_a_kept_answer_still_ends_the_share_while_hidden(wayland, monkeypatch):
         assert portals[0].closed and source._held is None  # it comes back on its own with the kept answer
     finally:
         source.stop()
+
+
+def test_a_share_asked_at_start_up_waits_for_sprigcasts_window(monkeypatch):
+    """Asked before GNOME knew SprigCast's window, the question opened behind it on 2 of 4 starts (build 48)."""
+    monkeypatch.setattr(wayland_screen, "PARENT_READY", threading.Event())
+    monkeypatch.setattr(wayland_screen, "PARENT_WINDOW", "")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "xcb")
+    threading.Timer(0.2, lambda: wayland_screen.set_parent("x11:4a00007")).start()
+    started = time.monotonic()
+    assert wayland_screen.wait_for_parent() == "x11:4a00007"
+    assert 0.1 < time.monotonic() - started < 5
+    monkeypatch.setattr(wayland_screen, "PARENT_READY", threading.Event())
+    monkeypatch.setattr(wayland_screen, "PARENT_WINDOW", "")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "wayland")  # native Wayland: no parent comes, nothing waits
+    started = time.monotonic()
+    assert wayland_screen.wait_for_parent() == "" and time.monotonic() - started < 0.05
+    monkeypatch.setenv("QT_QPA_PLATFORM", "xcb")
+    stop = threading.Event()
+    stop.set()
+    assert wayland_screen.wait_for_parent(stop) == ""  # a leaf hidden meanwhile doesn't wait the full 10 s

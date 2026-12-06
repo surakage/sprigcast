@@ -134,27 +134,47 @@ def taken_words(titles) -> str:
 
 
 class OwnReward:
-    """A channel point reward SprigCast made for one plugin: ensure() makes or finds it (once, on a helper thread)."""
+    """A channel point reward SprigCast made for one plugin: ensure() makes or finds it (once, on a helper thread).
 
-    def __init__(self, title: str, cost: int, prompt: str = ""):
+    Found again by the id Twitch gave it (kept in plugins-data/reward-ids.json, per Twitch account), so a reward the
+    streamer renamed on Twitch is still this one, not made again beside it. Its name changes on Twitch only when the
+    plugin's own name setting changes (Dew, 2026-12-06: names found by title alone broke on a rename)."""
+
+    def __init__(self, title: str, cost: int, prompt: str = "", key: str = ""):
         self.title, self.cost, self.prompt = title, cost, prompt
+        self.key = key or title  # stable: the reward's first name, not a name setting that may change
         self.id = ""
         self._tried = -TRY_AGAIN_S
+        self._asked = ""  # the name setting last given to ensure() once made or found
 
     def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = ()) -> None:
         from sprigcast.output import twitch_auth
 
-        if self.id or time.monotonic() - self._tried < TRY_AGAIN_S or not twitch_auth.remembered_login():
+        title, cost = title or self.title, cost or self.cost
+        if self.id:
+            if self._asked and title != self._asked:  # the name setting changed: rename it on Twitch
+                self._asked = title
+                self.change(title=title)
+                _remember(self.key, self.id, title)
+            return
+        login = twitch_auth.remembered_login()
+        if time.monotonic() - self._tried < TRY_AGAIN_S or not login:
             return
         self._tried = time.monotonic()
-        title, cost = title or self.title, cost or self.cost
 
         def make():
+            held = _remembered(self.key)
             try:
-                self.id = twitch_auth.make_reward(title, cost, self.prompt, also=also)
-                TAKEN.pop(self.title, None)
+                found = twitch_auth.make_reward(title, cost, self.prompt, also=also, known_id=held.get("id", ""))
             except twitch_auth.RewardTaken as exc:
                 TAKEN[self.title] = str(exc)
+                return
+            TAKEN.pop(self.title, None)
+            if found and held.get("id") == found and held.get("title") and held["title"] != title:
+                twitch_auth.change_reward(found, title=title[:45])  # renamed in SprigCast while it was closed
+            if found:
+                _remember(self.key, found, title)
+            self._asked, self.id = title, found
 
         twitch_call(make)
 
@@ -171,6 +191,32 @@ class OwnReward:
         if self.id:
             args = (self.id, None if title is None else title[:45], cost, paused)
             twitch_call(twitch_auth.change_reward, *(args if enabled is None else (*args, enabled)))
+
+
+def _ids_file() -> Path | None:
+    return data_file("reward-ids.json")
+
+
+def _account() -> str:
+    from sprigcast.output import twitch_auth
+
+    return str(twitch_auth.remembered_login() or "")
+
+
+def _remembered(key: str) -> dict:
+    held = load_json(_ids_file()).get(_account(), {}).get(key)
+    return held if isinstance(held, dict) else {}
+
+
+def _remember(key: str, reward_id: str, title: str) -> None:
+    path = _ids_file()
+    data = load_json(path)
+    mine = data.setdefault(_account(), {})
+    if not isinstance(mine, dict):
+        mine = data[_account()] = {}
+    if mine.get(key) != {"id": reward_id, "title": title}:
+        mine[key] = {"id": reward_id, "title": title}
+        save_json(path, data)
 
 
 # Finding the plugin's leaf every few seconds ------------------------------------------------------------------

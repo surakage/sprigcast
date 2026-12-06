@@ -42,7 +42,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_count", "name": "Live count", "version": 1, "adds": "Source",
+PLUGIN = {"id": "live_count", "name": "Live count", "version": 2, "adds": "Source",
           "works_with": "YouTube, Twitch, Kick and more",
           "about": "How many are watching right now, across YouTube, Twitch, Kick and more, in a small card.",
           "new": "New: YouTube, Twitch and Kick by themselves, and any other platform sent in by an app."}

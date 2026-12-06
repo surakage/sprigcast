@@ -50,10 +50,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 6, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 7, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "One Time in hours, minutes and seconds (5 minutes is 00:05:00); Until is gone."}
+          "new": "A Preview in its settings."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
