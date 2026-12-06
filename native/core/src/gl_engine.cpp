@@ -55,6 +55,7 @@ constexpr double HANG_S = 2.0;           // one frame this long and the watchdog
 constexpr int REBUILDS_PER_MINUTE = 5;   // more than this and the engine gives up (faulted)
 constexpr int BUILD_TRIES = 10;          // a new device that can't be made after this many tries: faulted
 constexpr int WAIT_MS = 2000;            // how long Python waits for the frame thread before giving up
+constexpr int READ_WAIT_MAX_MS = 10000;  // the most sc_engine_canvas_read waits while frames still come
 constexpr int FRAME_WAIT_MS = 500;       // how long a Python call waits for a frame to let go
 constexpr int SC_NOT_YET = 1;            // sc_source_hold: nothing to copy yet (tried again next frame)
 
@@ -1173,7 +1174,9 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         auto &still = e.still[i];
         if (!c) {
             still.valid = false;
+            at(e, "making a canvas", static_cast<uint64_t>(i));
             const int code = sc_canvas_create(e.dev, cfg.width, cfg.height, &c);
+            at(e, "drawing a canvas", static_cast<uint64_t>(i));
             check(code);
             if (code != SC_OK) continue;
         }
@@ -1956,9 +1959,18 @@ SC_API int sc_engine_canvas_read(sc_engine *engine, int index, uint8_t *out, int
         lock.unlock();
         wake(engine);
         lock.lock();
-        const bool done = engine->changed.wait_for(lock, std::chrono::milliseconds(WAIT_MS), [&] {
-            return engine->read_done[index] == ticket || engine->dead.load() || !engine->stats.running;
-        });
+        // Waits while frames keep coming (a slow card or software renderer may take seconds for one frame): gives
+        // up after WAIT_MS with no frame finished and none under way, or READ_WAIT_MAX_MS in all.
+        const auto give_up_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(READ_WAIT_MAX_MS);
+        bool done = false;
+        while (true) {
+            const uint64_t ticks = engine->stats.ticks;
+            done = engine->changed.wait_for(lock, std::chrono::milliseconds(WAIT_MS), [&] {
+                return engine->read_done[index] == ticket || engine->dead.load() || !engine->stats.running;
+            });
+            const bool going = engine->stats.ticks != ticks || engine->tick_started.load() != 0;  // mid-frame
+            if (done || !going || std::chrono::steady_clock::now() >= give_up_at) break;
+        }
         if (engine->dead.load()) return fail(SC_ERR_FAULTED, "sc_engine_canvas_read: the engine stopped");
         if (!done) return fail(SC_ERR_TIMEOUT, "sc_engine_canvas_read: no frame in 2 s");
         if (engine->read_code[index] == SC_ERR_TIMEOUT)
