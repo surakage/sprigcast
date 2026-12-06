@@ -122,6 +122,17 @@ def own_id() -> str:
     return str((twitch_auth._load() or {}).get("user_id") or "")
 
 
+TAKEN: dict[str, str] = {}  # reward title -> why Twitch won't make it (another app's reward has its name)
+
+
+def taken_words(titles) -> str:
+    """The plain words for the first of these rewards another app's reward blocks ("" when none is)."""
+    blocked = [TAKEN[t] for t in titles if t in TAKEN]
+    if not blocked:
+        return ""
+    return blocked[0] + (f" ({len(blocked) - 1} more like it.)" if len(blocked) > 1 else "")
+
+
 class OwnReward:
     """A channel point reward SprigCast made for one plugin: ensure() makes or finds it (once, on a helper thread)."""
 
@@ -139,7 +150,11 @@ class OwnReward:
         title, cost = title or self.title, cost or self.cost
 
         def make():
-            self.id = twitch_auth.make_reward(title, cost, self.prompt, also=also)
+            try:
+                self.id = twitch_auth.make_reward(title, cost, self.prompt, also=also)
+                TAKEN.pop(self.title, None)
+            except twitch_auth.RewardTaken as exc:
+                TAKEN[self.title] = str(exc)
 
         twitch_call(make)
 

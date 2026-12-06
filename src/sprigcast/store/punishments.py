@@ -459,7 +459,7 @@ class PunishmentsSource(Source):
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
         big, small = TRACK.card
-        self.status = f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed"
+        self.status = community.taken_words(r.title for r in REWARDS.values()) or (f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed")
         if not big:
             key = ("hidden", self._w)
             if key == self._hidden_key:
