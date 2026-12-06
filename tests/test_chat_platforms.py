@@ -70,9 +70,9 @@ def test_youtube_messages_super_chats_and_deletes():
     assert continuation == "NEXT" and wait == youtube.POLL_MAX and len(actions) == 2
     assert youtube.parse_chat_response({})[1] is None  # stream over
 
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication  # a whole one: a later test draws text with it
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     reader = youtube.YouTubeChat()
     got, deleted = [], []
     reader.message.connect(got.append)
@@ -108,11 +108,11 @@ def test_kick_names_events_and_emotes():
 def test_kick_reader_is_quiet_about_failures_and_slow_to_retry(monkeypatch):
     import json
 
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication  # a whole one: a later test draws text with it
 
     from sprigcast.chat import kick
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     monkeypatch.setattr(kick.KickChat, "_open", lambda self: None)  # no network in tests
     reader = kick.KickChat()
     got, cleared, states = [], [], []
@@ -155,13 +155,14 @@ def test_kick_reader_over_a_real_socket(monkeypatch):
     """The reader against a stand-in relay on this PC: connect, 'ready', a chat line, then the relay goes away."""
     import json
 
-    from PySide6.QtCore import QCoreApplication, QElapsedTimer
+    from PySide6.QtCore import QElapsedTimer
     from PySide6.QtNetwork import QHostAddress
     from PySide6.QtWebSockets import QWebSocketServer
+    from PySide6.QtWidgets import QApplication  # a whole one: a later test draws text with it
 
     from sprigcast.chat import kick
 
-    app = QCoreApplication.instance() or QCoreApplication([])
+    app = QApplication.instance() or QApplication([])
     server = QWebSocketServer("relay", QWebSocketServer.SslMode.NonSecureMode)
     assert server.listen(QHostAddress.SpecialAddress.LocalHost, 0)
     asked, clients = [], []
