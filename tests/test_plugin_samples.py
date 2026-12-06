@@ -24,12 +24,26 @@ def _leave_no_kinds_behind():
     it's installed (test_plugin_store), so the ones this file brought in go again."""
     import sys
 
+    from sprigcast import plugin_hooks
+    from sprigcast.control.native import unregister_actions
     from sprigcast.core.source import unregister_module
 
     before = set(sys.modules)
+    # Their hotkeys, menus and watchers too: an installed copy (sprigcast_plugin_pngtuber) adds its own later,
+    # and both answering listed every expression twice (test_pngtuber after this file).
+    hooks = {name: (value, list(value) if isinstance(value, list) else dict(value))
+             for name, value in vars(plugin_hooks).items()
+             if name.startswith("_") and isinstance(value, (list, dict))}
     yield
+    for value, kept in hooks.values():
+        if isinstance(value, list):
+            value[:] = kept
+        else:
+            value.clear()
+            value.update(kept)
     for name in [m for m in sys.modules if m.startswith("sprigcast.store.") and m not in before]:
         unregister_module(name)
+        unregister_actions(name)  # its Control API actions (nowplaying.get...) come with an installed copy only
         sys.modules.pop(name, None)
 
 
