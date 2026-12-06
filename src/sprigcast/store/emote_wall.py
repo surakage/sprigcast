@@ -9,7 +9,8 @@ BetterTTV and FrankerFaceZ when the Chat panel shows them) comes in, moves for a
     Show for        how long each one stays (10 s, 2 to 60)
     Size            how big, in canvas pixels (100, 20 to 400)
     Speed           how fast they move (6, 1 to 30)
-    Moves           which ways they move, picked at random for each: Float, Slide, Zoom, Bounce, Spiral, Wobble
+    Movement        Random mix (each emote picks its own way) or one way for all: Float, Slide, Zoom, Bounce,
+                    Spiral, Wobble
     Moving emotes   animated emotes animate (on)
     Twitch, YouTube, Kick   which chats it shows
 
@@ -29,8 +30,11 @@ import bisect
 import logging
 import math
 import random
+import re
 import threading
 import time
+import weakref
+from collections import deque
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,18 +47,21 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 2, "adds": "Source",
+PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 4, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": "A Preview and Simulate in its settings."}
+          "new": "Simulate and Preview fly real emotes; plain emoji fly too; Movement is one pick or Random Mix."}
 
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does
 W, H = 1920, 1080
+TALL_W, TALL_H = 1080, 1920  # a vertical canvas's own twin (tall_twin), so emotes fly across all of it
+_LEAVES: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source id -> its leaf (twins and leaders)
 SAMPLE_URL = "sprigcast-sample:"  # Simulate's stand-in emotes (Village Critters), never a web address
 SAMPLE_CRITTERS = ("moplet", "budling", "bubblit", "pumpkit", "dozebat", "gemko", "hootlet", "kettlekit", "seedlet",
                    "crumbun")
 MOVES = ("float", "slide", "zoom", "bounce", "spiral", "wobble")
+MOVEMENTS = (("random", "Random Mix"), *((m, m.title()) for m in MOVES))  # one pick (user 2026-12-06: neater)
 MOST_FPS = 30  # moving pictures: 30 a second is smooth, and half the work of 60
 LOOK_EVERY = 0.1  # seconds between looks at chat
 FADE_S = 1.0
@@ -82,8 +89,15 @@ def _n(settings: dict[str, Any], key: str, default: float, low: float, high: flo
 
 
 def chosen_moves(settings: dict[str, Any]) -> tuple[str, ...]:
-    picked = tuple(m for m in MOVES if settings.get(f"move_{m}", True))
-    return picked or ("float",)
+    """The ways emotes may move: one Movement for all, or every way at random (Random Mix). A wall from before
+    Movement keeps the ways its old switches left on."""
+    movement = settings.get("movement")
+    if movement in MOVES:
+        return (movement,)
+    if movement is None:
+        picked = tuple(m for m in MOVES if settings.get(f"move_{m}", True))
+        return picked or ("float",)
+    return MOVES
 
 
 def spawn(url: str, now: float, settings: dict[str, Any], size: tuple[int, int], rnd=random) -> Flying:
@@ -152,14 +166,48 @@ def emote_urls(message, settings: dict[str, Any]) -> list[str]:
     if message.notice or not settings.get(f"platform_{message.platform}", True):
         return []
     most = int(_n(settings, "per_message", 10, 1, 30))
-    out = []
-    for _start, _end, key in message.emotes:
+    found = []  # (where in the message, link): emotes and plain emoji in the order they were typed
+    for start, _end, key in message.emotes:
         url = emote_url(message, key)
         if url:
-            out.append(url)
-        if len(out) >= most:
-            break
-    return out
+            found.append((start, url))
+    if settings.get("plain_emoji", True):  # 😂 🔥 ❤️ typed in chat (user 2026-12-06 "plain as well")
+        taken = [(a, b) for a, b, _ in message.emotes]
+        for m in EMOJI.finditer(message.text or ""):
+            if not any(a <= m.start() <= b for a, b in taken):
+                found.append((m.start(), EMOJI_URL + m.group(0)))
+    return [url for _, url in sorted(found, key=lambda f: f[0])][:most]
+
+
+EMOJI_URL = "sprigcast-emoji:"  # a plain emoji typed in chat, drawn from the system's emoji font (never fetched)
+_MOD = "(?:\uFE0F|[\U0001F3FB-\U0001F3FF])*"  # colour variant and skin tones
+_ONE = "(?:[\U0001F300-\U0001FAFF]|[\u2600-\u27BF\u2B05-\u2B07\u2934\u2935]\uFE0F|[\u2B50\u2B55\u2764])"
+EMOJI = re.compile(f"[\U0001F1E6-\U0001F1FF]{{2}}|{_ONE}{_MOD}(?:\u200D{_ONE}{_MOD})*")  # flags, or one emoji
+EMOJI_FONTS = ["Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Twemoji", "EmojiOne Color"]
+EMOJI_PX = 112
+
+
+def paint_emoji(text: str):
+    """One plain emoji as a picture, from the system's emoji font, or None when this computer has no font for it
+    (then it isn't shown rather than a box)."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QFont, QFontMetrics, QImage, QPainter
+
+    font = QFont()
+    font.setFamilies(EMOJI_FONTS)
+    font.setPixelSize(int(EMOJI_PX * 0.8))
+    if not QFontMetrics(font).inFontUcs4(ord(text[0])):
+        return None
+    image = QImage(EMOJI_PX, EMOJI_PX, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    p = QPainter(image)
+    try:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setFont(font)
+        p.drawText(QRectF(0, 0, EMOJI_PX, EMOJI_PX), Qt.AlignmentFlag.AlignCenter, text)
+    finally:
+        p.end()
+    return image
 
 
 class _Pictures:
@@ -167,6 +215,7 @@ class _Pictures:
 
     def __init__(self):
         self._made: dict[tuple[str, bool], tuple[list, object]] = {}  # (url, animate) -> (QImages, Moving or None)
+        self._no_font: set[str] = set()  # plain emoji this computer has no font for
 
     def get(self, url: str, animate: bool):
         from sprigcast.sources.chat import EMOTES, Moving
@@ -182,6 +231,15 @@ class _Pictures:
 
             image = QImage(sample_art(url[len(SAMPLE_URL):]))
             made = self._made[key] = ([image], None) if not image.isNull() else None
+            return made
+        if url.startswith(EMOJI_URL):  # a plain emoji: drawn once from the emoji font, nothing fetched
+            if url in self._no_font:
+                return None
+            image = paint_emoji(url[len(EMOJI_URL):])
+            if image is None:
+                self._no_font.add(url)
+                return None
+            made = self._made[key] = ([image], None)
             return made
         picture = EMOTES.get(url)
         if picture is None:
@@ -204,6 +262,37 @@ def _qimage(pil):
 
 
 PICTURES = _Pictures()
+
+# Real emotes for Simulate and the Preview (user 2026-12-06: "not defaults"): what chat used lately, else the
+# channel's 7TV / BTTV / FFZ list, else Twitch's well-known emotes; Village Critters only when none can be had.
+_SEEN: dict[str, deque] = {p: deque(maxlen=40) for p in ("twitch", "youtube", "kick")}
+TWITCH_KNOWN = ("25", "354", "425618", "41", "86", "1902", "245", "81274", "58765", "28087", "64138")
+
+
+def seen(platform: str, url: str) -> None:
+    """An emote chat used on this platform (kept a while for Simulate and the Preview)."""
+    kept = _SEEN.get(platform)
+    if kept is not None and url not in kept:
+        kept.append(url)
+
+
+def real_emotes(platform: str, most: int = 30) -> list[str]:
+    """Links of real emotes from this platform: chat's latest first, then the channel's own list, then (Twitch)
+    its well-known ones. Never fetches here: pictures load on the emote cache's helper thread."""
+    out = list(reversed(_SEEN.get(platform, ())))
+    try:
+        from sprigcast.chat.extra_emotes import EXTRA
+
+        listed = [e.url for e in EXTRA.emotes(platform).values()]
+        random.Random(len(listed)).shuffle(listed)  # the same few each time, not always the list's first
+        out += [u for u in listed[:most] if u not in out]
+    except Exception:  # noqa: BLE001 (no list yet: the rest still works)
+        pass
+    if platform == "twitch":
+        from sprigcast.sources.chat import TWITCH_EMOTE
+
+        out += [TWITCH_EMOTE.format(id=i) for i in TWITCH_KNOWN]
+    return out[:most]
 _bursts: list[tuple[int, str, int]] = []  # (number, picture link, how many) asked for by apps, the last few kept
 _bursts_lock = threading.Lock()
 _burst_count = [0]
@@ -214,22 +303,26 @@ _clear = [0]
 class EmoteWallSource(Source):
     label = "Emote wall"
     defaults = {"per_message": 10, "on_screen": 50, "show_for": 10, "size": 100, "speed": 6, "animate": True,
-                **{f"move_{m}": True for m in MOVES},
-                "platform_twitch": True, "platform_youtube": True, "platform_kick": True}
+                "movement": "random",
+                "platform_twitch": True, "platform_youtube": True, "platform_kick": True, "plain_emoji": True}
     ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, ""), "show_for": (2, 60, 1, "s"),
               "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
-    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    choices = {"movement": MOVEMENTS}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes;
+    # (user 2026-12-06 "single selection or random selection, make it neater") Movement is one drop-down
     cards = (
         ("Emotes", ("per_message", "on_screen", "show_for", "size", "speed")),
-        ("Movement", ("move_float", "move_slide", "move_zoom", "move_bounce", "move_spiral", "move_wobble")),
-        ("Platforms", ("platform_twitch", "platform_youtube", "platform_kick")),
+        ("Movement", ("movement",)),
+        ("Platforms", ("platform_twitch", "platform_youtube", "platform_kick", "plain_emoji")),
     )
     card_switches = {"Movement": "animate"}
-    shows_when = {"move_float": ("animate", (True,)), "move_slide": ("animate", (True,)),
-                  "move_zoom": ("animate", (True,)), "move_bounce": ("animate", (True,)),
-                  "move_spiral": ("animate", (True,)), "move_wobble": ("animate", (True,))}
+    shows_when = {"movement": ("animate", (True,))}
+    # (user 2026-12-06 "Movement is written too many times") the tab says Movement; the card's switch says
+    # "Move Them" and the drop-down needs no name of its own
+    labels = {"movement": "", "animate": "Move Them"}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
+    tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin with its leader's settings, the canvas's shape
     channel_order = painted.Frame.channel_order
 
     @classmethod
@@ -247,7 +340,11 @@ class EmoteWallSource(Source):
         rnd = _random.Random(7)  # the same picture every time
         speed = _n(s, "speed", 6, 1, 30)
         image, p = painted.canvas(W, H, detail)
-        pictures = [QImage(sample_art(n)) for n in ("moplet", "budling", "bubblit", "pumpkit", "dozebat", "gemko")]
+        platforms = [simulation.split(":")[0]] if simulation else ["twitch", "kick", "youtube"]
+        ready = [PICTURES.get(u, False) for p in platforms for u in real_emotes(p, 12)]  # loaded ones only
+        pictures = [got[0][0] for got in ready if got and got[0]][:12]
+        if not pictures:  # none loaded yet (they load in the background for the next look): Village Critters
+            pictures = [QImage(sample_art(n)) for n in ("moplet", "budling", "bubblit", "pumpkit", "dozebat", "gemko")]
         pictures = [q for q in pictures if not q.isNull()]
         for i in range(12 if pictures else 0):
             f = spawn("", 0.0, s, (W, H), rnd)
@@ -273,12 +370,21 @@ class EmoteWallSource(Source):
         """A burst of critters flies across as chat's emotes would: no chat read or sent."""
         if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
             return False
-        now = time.monotonic()
-        room = max(0, int(_n(self.settings, "on_screen", 50, 1, 500)) - len(self._flying))
-        for name in SAMPLE_CRITTERS[:min(10, room)]:
-            self._flying.append(spawn(f"{SAMPLE_URL}{name}", now, self.settings, self.size))
-        self._empty_sent = False
+        urls = real_emotes(simulation.split(":")[0])
+        for leaf in [self, *(v for v in list(_LEAVES.values()) if v.follows == self.id)]:  # its vertical twin too
+            leaf._sample_burst(urls)
         return True
+
+    def _sample_burst(self, urls: list[str]) -> None:
+        """Ten emotes fly: that platform's real ones (real_emotes), or Village Critters when it has none yet."""
+        now = time.monotonic()
+        room = min(10, max(0, int(_n(self._look, "on_screen", 50, 1, 500)) - len(self._flying)))
+        rnd = random.Random()
+        picks = [rnd.choice(urls) for _ in range(room)] if urls else \
+            [f"{SAMPLE_URL}{name}" for name in SAMPLE_CRITTERS[:room]]
+        for url in picks:
+            self._flying.append(spawn(url, now, self._look, self.size))
+        self._empty_sent = False
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -291,10 +397,22 @@ class EmoteWallSource(Source):
         self._bursts_seen = _burst_count[0]
         self._clear_seen = _clear[0]
         self.status = "waiting for emotes in chat"
+        _LEAVES[source_id] = self
+
+    @property
+    def follows(self) -> str:
+        """The leaf this vertical twin follows ('' for a leaf of its own)."""
+        return str(self.settings.get("follows") or "")
+
+    @property
+    def _look(self) -> dict[str, Any]:
+        """Its settings: a twin's are its leader's, so changing the leaf changes both canvases."""
+        leader = _LEAVES.get(self.follows) if self.follows else None
+        return leader.settings if leader is not None else self.settings
 
     @property
     def size(self) -> tuple[int, int]:
-        return W, H
+        return (TALL_W, TALL_H) if self.follows else (W, H)
 
     def wake(self) -> None:
         self._seen_at = time.monotonic()  # what chat said while it was off screen stays unsaid
@@ -317,17 +435,18 @@ class EmoteWallSource(Source):
             self._bursts_seen = _burst_count[0]
         for url, count in asked:
             for _ in range(count):
-                self._flying.append(spawn(url, now, self.settings, self.size))
+                self._flying.append(spawn(url, now, self._look, self.size))
         if FEED.version != self._version:
             self._version, lines = FEED.snapshot()
             for line in lines:
                 if line.at <= self._seen_at:
                     continue
-                for url in emote_urls(line.message, self.settings):
-                    self._flying.append(spawn(url, now, self.settings, self.size))
+                for url in emote_urls(line.message, self._look):
+                    seen(line.message.platform, url)
+                    self._flying.append(spawn(url, now, self._look, self.size))
             if lines:
                 self._seen_at = max(self._seen_at, lines[-1].at)
-        most = int(_n(self.settings, "on_screen", 50, 1, 200))
+        most = int(_n(self._look, "on_screen", 50, 1, 200))
         self._flying = [f for f in self._flying if now - f.born < f.life][-most:]  # the oldest go first
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
@@ -344,8 +463,8 @@ class EmoteWallSource(Source):
         self._last, self._empty_sent = now, False
         self.status = f"{len(self._flying)} on screen"
         d = drawn.Drawn(*self.size)
-        speed = _n(self.settings, "speed", 6, 1, 30)
-        animate = bool(self.settings.get("animate", True))
+        speed = _n(self._look, "speed", 6, 1, 30)
+        animate = bool(self._look.get("animate", True))
         for f in self._flying:
             got = PICTURES.get(f.url, animate)
             if got is None:

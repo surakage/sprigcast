@@ -47,10 +47,10 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 3, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 4, "adds": "Source",
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "New: Fan Crown, a king of the hill crown for your Twitch viewers."}
+          "new": "A viewer redeeming again within a few seconds is refunded quietly, so the crown can't be spammed."}
 
 KIND = "fan_crown"
 EVENT_READERS.add(KIND)
@@ -207,6 +207,8 @@ def heard(event: StreamEvent, now: float | None = None, own_id: str = "") -> str
         return None
     if event.kind != "redeem" or event.platform != "twitch" or not REWARD.id or event.reward_id != REWARD.id:
         return None
+    if why := community.gated(event, KIND, REWARD):
+        return why
     _winner(CROWN.turn_month(now, settings), settings)
     reason = CROWN.why_not(event, now, settings, own_id)
     if reason:

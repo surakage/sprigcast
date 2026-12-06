@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -80,16 +81,33 @@ def load_json(path: Path | None) -> dict:
         return {}
 
 
+_SAVING = threading.RLock()  # one writer at a time: plugins save shared files (reward-ids.json) from helper threads
+
+
 def save_json(path: Path | None, data: dict) -> None:
+    """Write through a temporary file of this thread's own, then swap it in. Windows refuses the swap while another
+    thread or a virus scanner has the file open (WinError 32 / 5: Dew, build 50 lost 2 of 9 reward ids at start),
+    so it tries again a few times."""
     if path is None:
         return
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data), "utf-8")
-        tmp.replace(path)
-    except OSError:
-        log.info("community plugin: couldn't save", exc_info=True)
+    with _SAVING:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(data), "utf-8")
+            for attempt in range(SAVE_TRIES):
+                try:
+                    tmp.replace(path)
+                    return
+                except PermissionError:
+                    if attempt == SAVE_TRIES - 1:
+                        raise
+                    time.sleep(0.05 * (attempt + 1))
+        except OSError:
+            log.info("community plugin: couldn't save", exc_info=True)
+
+
+SAVE_TRIES = 6  # about 0.75 s in all
 
 
 # Twitch ------------------------------------------------------------------------------------------------------
@@ -193,6 +211,51 @@ class OwnReward:
             twitch_call(twitch_auth.change_reward, *(args if enabled is None else (*args, enabled)))
 
 
+GATE_ON = True  # tests that redeem the same thing over and over turn it off (tests/conftest.py)
+GATE_S = 5.0  # one redemption per viewer per plugin this often; quicker ones are refunded quietly
+_GATE_REFS: dict[str, float] = {}  # redemption id -> when it was first heard (time.monotonic())
+_GATE_LAST: dict[tuple[str, str], float] = {}  # (plugin, viewer) -> when their last redemption went through
+
+
+def gate(event, group: str, now: float | None = None) -> str:
+    """The spam gate every SprigCast reward goes through before its plugin looks at a redemption (user 2026-12-06
+    "make sure to gate all the redemptions from being spammed"). "" lets it through; "seen" is a redemption already
+    heard (Twitch can send one twice): do nothing with it; "too fast" is a viewer redeeming this plugin's rewards again
+    within GATE_S seconds: refund it without a chat line, so a spammer can't flood chat with refund notes either."""
+    if not GATE_ON:
+        return ""
+    now = time.monotonic() if now is None else now
+    if len(_GATE_REFS) > 2000 or len(_GATE_LAST) > 2000:  # a long stream: forget what's well past
+        for book in (_GATE_REFS, _GATE_LAST):
+            for k in [k for k, t in book.items() if now - t > 600]:
+                del book[k]
+    ref = str(getattr(event, "ref", "") or "")
+    if ref:
+        if ref in _GATE_REFS:
+            return "seen"
+        _GATE_REFS[ref] = now
+    viewer = str(getattr(event, "user_id", "") or "").strip() or str(getattr(event, "user", "") or "").lower()
+    key = (group, viewer)
+    last = _GATE_LAST.get(key)
+    if viewer and last is not None and now - last < GATE_S:
+        return "too fast"
+    _GATE_LAST[key] = now
+    return ""
+
+
+def gated(event, group: str, reward: "OwnReward") -> str:
+    """gate(), with a "too fast" redemption refunded: "" means go on, else what to return."""
+    why = gate(event, group)
+    if why == "too fast":
+        reward.settle(getattr(event, "ref", ""), False)
+    return why
+
+
+def gate_clear() -> None:
+    _GATE_REFS.clear()
+    _GATE_LAST.clear()
+
+
 def _ids_file() -> Path | None:
     return data_file("reward-ids.json")
 
@@ -210,13 +273,15 @@ def _remembered(key: str) -> dict:
 
 def _remember(key: str, reward_id: str, title: str) -> None:
     path = _ids_file()
-    data = load_json(path)
-    mine = data.setdefault(_account(), {})
-    if not isinstance(mine, dict):
-        mine = data[_account()] = {}
-    if mine.get(key) != {"id": reward_id, "title": title}:
-        mine[key] = {"id": reward_id, "title": title}
-        save_json(path, data)
+    account = _account()
+    with _SAVING:  # read, change and write as one: several plugins make their rewards at once at start
+        data = load_json(path)
+        mine = data.setdefault(account, {})
+        if not isinstance(mine, dict):
+            mine = data[account] = {}
+        if mine.get(key) != {"id": reward_id, "title": title}:
+            mine[key] = {"id": reward_id, "title": title}
+            save_json(path, data)
 
 
 # Finding the plugin's leaf every few seconds ------------------------------------------------------------------

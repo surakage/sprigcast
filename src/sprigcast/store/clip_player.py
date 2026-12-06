@@ -52,11 +52,11 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 6, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 7, "adds": "Source",
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "New: clips play on the new engine too (none started there before)."}
+          "new": "Cover Place: the cover can sit inside the clip's corner, so a layout cropped to the clip never cuts it."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -68,8 +68,10 @@ CLIP_SHARE = 0.62  # a new clip player: the clip this share of the canvas wide
 COVER_PX = (285, 380)  # the box art asked of Twitch (3:4): sharp at 1080p and 1440p
 CORNERS = (("bottom_right", "Bottom right"), ("bottom_left", "Bottom left"), ("top_right", "Top right"),
            ("top_left", "Top left"), ("off", "Off"))
+COVER_PLACES = (("outside", "Past the Edge"), ("inside", "Inside the Corner"))
+INSET = 18  # inside the corner: room between the clip's edge and the cover, in the frame's units
 FRAME = {"border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
-         "cover_size": 45}  # the clip player's frame settings, for its frame Leaf (swapped whole)
+         "cover_size": 45, "cover_place": "outside"}  # the clip player's frame settings, for its frame Leaf (swapped whole)
 KEEP_COVERS = 60
 H = cards.H
 W = 640
@@ -314,8 +316,8 @@ class ClipPlayerSource(MediaSource):
     defaults = {**MediaSource.defaults, "path": "", "loop": False, "restart_on_show": False, "clear_on_end": True,
                 "count": 20, "shortest": 5, "longest": 60, "gap": 5, "only_live": True,
                 "border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
-                "cover_size": 45, "raid_clips": True}
-    choices = {"cover_at": CORNERS}
+                "cover_size": 45, "cover_place": "outside", "raid_clips": True}
+    choices = {"cover_at": CORNERS, "cover_place": COVER_PLACES}
     ranges = {"border_width": (0, 30, 1, ""), "cover_size": (20, 80, 1, "%")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
@@ -492,18 +494,23 @@ def frame_settings(settings: dict[str, Any]) -> dict[str, Any]:
     return {"border": bool(settings.get("border", True)), "border_color": str(settings.get("border_color") or "#a970ff"),
             "border_width": _number(settings, "border_width", 6, 0, 30),
             "cover_at": at if at in dict(CORNERS) else "bottom_right",
-            "cover_size": _number(settings, "cover_size", 45, 20, 80)}
+            "cover_size": _number(settings, "cover_size", 45, 20, 80),
+            "cover_place": "inside" if settings.get("cover_place") == "inside" else "outside"}
 
 
-def cover_rect(at: str, size: float, edge: float) -> tuple[float, float, float, float] | None:
+def cover_rect(at: str, size: float, edge: float, place: str = "outside") -> tuple[float, float, float, float] | None:
     """(x, y, w, h) of the cover in the frame's units: size % of the clip's height tall, 3:4, standing out past
-    the clip's corner `at` (as far as the margin lets it), or None (Off)."""
+    the clip's corner `at` (as far as the margin lets it), or with place "inside" within the clip's corner, so a
+    layout cropped to the clip keeps all of it (user 2026-12-06: the BRB's Clips group cut it), or None (Off)."""
     if at == "off":
         return None
     h = VIDEO_H * size / 100
     w = h * 3 / 4
-    room = MARGIN - edge / 2 - 2
-    out_x, out_y = min(room, w * 0.35), min(room, h * 0.25)
+    if place == "inside":
+        out_x = out_y = -(edge / 2 + INSET)
+    else:
+        room = MARGIN - edge / 2 - 2
+        out_x, out_y = min(room, w * 0.35), min(room, h * 0.25)
     x = MARGIN + VIDEO_W + out_x - w if "right" in at else MARGIN - out_x
     y = MARGIN + VIDEO_H + out_y - h if "bottom" in at else MARGIN - out_y
     return x, y, w, h
@@ -520,7 +527,7 @@ def paint_frame(look: dict[str, Any], cover: str, detail: float = 1.0):
         clip = QPainterPath()
         clip.addRoundedRect(QRectF(MARGIN, MARGIN, VIDEO_W, VIDEO_H), 12, 12)
         shape = QPainterPath(clip)
-        box = cover_rect(look["cover_at"], look["cover_size"], edge)
+        box = cover_rect(look["cover_at"], look["cover_size"], edge, look.get("cover_place", "outside"))
         art = QImage(cover) if (box and cover) else QImage()
         art_shape = QPainterPath()
         if box and not art.isNull():
