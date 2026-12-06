@@ -13,9 +13,24 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sprigcast.core.source import Source  # noqa: E402
 
-DRAWS = ("alerts", "audio_visualizer", "chat_walkers", "clip_player", "cover_art", "critter_catch", "death_count",
-         "emote_wall", "fan_crown", "first_five", "instant_replay", "live_captions", "now_playing", "punishments",
-         "roll_call", "word_count")
+DRAWS = ("alerts", "audio_visualizer", "chat_walkers", "clip_player", "countdown", "cover_art", "critter_catch",
+         "death_count", "emote_wall", "fan_crown", "first_five", "instant_replay", "live_captions", "now_playing",
+         "pngtuber", "punishments", "roll_call", "slide_show", "snap", "text_to_speech", "word_count")
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _leave_no_kinds_behind():
+    """The store modules imported here register their kinds; later tests expect a store plugin's kind only once
+    it's installed (test_plugin_store), so the ones this file brought in go again."""
+    import sys
+
+    from sprigcast.core.source import unregister_module
+
+    before = set(sys.modules)
+    yield
+    for name in [m for m in sys.modules if m.startswith("sprigcast.store.") and m not in before]:
+        unregister_module(name)
+        sys.modules.pop(name, None)
 
 
 def _sources(name):
