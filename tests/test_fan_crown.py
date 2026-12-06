@@ -52,7 +52,8 @@ def test_prices_go_up_and_stop_at_the_top(fc):
     s = fc.FanCrownSource.defaults
     assert fc.next_cost(500, s) == 750
     assert fc.next_cost(9900, s) == 10000
-    assert fc.next_cost(500, {**s, "multiply_by": 1.25}) == 650  # 625 rounded up to 50
+    assert fc.next_cost(500, {**s, "price_mode": "multiply", "multiply_by": 1.25}) == 650  # 625 rounded up to 50
+    assert fc.next_cost(500, {**s, "multiply_by": 1.25}) == 750  # Add Points (the default): the multiplier waits
     assert fc.next_cost(500, {**s, "each_capture_adds": 0, "round_to": 1}) == 500
 
 
@@ -154,3 +155,31 @@ def test_reset_each_month_off_and_by_hand(fc):
     assert added == ["Reset This Month"]
     fc.CROWN.reset(month_too=True)
     assert fc.CROWN.board == {} and fc.CROWN.holder is None
+
+
+def test_moderators_may_take_it_off_reads_the_mod_list_and_refuses_them(fc, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    fc.MODS.update(ids=frozenset(), at=None, note="")
+    s = fc._SETTINGS
+    fc.look_mods(s, now=0.0)
+    assert not fc.calls and fc.MODS["at"] is None  # on (the default): nothing read
+    s["mods_may_take_it"] = False
+    monkeypatch.setattr(twitch_auth, "has_scope", lambda scope: False)
+    fc.look_mods(s, now=0.0)
+    assert fc.MODS["note"] == "connect Twitch again to check moderators" and not fc.calls
+    monkeypatch.setattr(twitch_auth, "has_scope", lambda scope: scope == twitch_auth.MODS_SCOPE)
+    monkeypatch.setattr(twitch_auth, "moderator_ids", lambda: {"7"})
+    fc.look_mods(s, now=fc.MODS_EVERY_S + 1)
+    assert fc.calls[-1][0] == "read"
+    monkeypatch.setattr(fc.community, "twitch_call", lambda job, *args: job(*args))
+    fc.MODS["at"] = None
+    fc.look_mods(s, now=0.0)
+    assert fc.MODS["ids"] == {"7"} and fc.MODS["note"] == ""
+    fc.calls.clear()
+    assert fc.heard(claim("Mod", "7"), MAY) == "moderators can't take it"
+    assert fc.heard(claim("Fern", "1", ref="f"), MAY + 1) == "taken"
+    fc.look_mods(s, now=1.0)  # read again only after MODS_EVERY_S
+    s["mods_may_take_it"] = True
+    fc.look_mods(s, now=2.0)
+    assert fc.MODS["ids"] == frozenset()

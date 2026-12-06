@@ -9,8 +9,10 @@ again, too soon) is refunded and chat says why.
 Each capture adds what it cost to the viewer's score this month. At the turn of the month the best (points, then
 captures, then longest reign) wins the season, chat hears it, and the crown and price start again.
 
-    Base cost (500), Each capture adds (250) or Multiply by (1.25 when above 1), Highest cost (10,000), Round up to (50)
-    Holder must be challenged (on), Cooldown per viewer (0 minutes), You may take it (on)
+    Base cost (500), Price goes up by Add Points (Each capture adds 250) or Multiply (Multiply by 1.25),
+    Highest cost (10,000), Round up to (50)
+    Holder must be challenged (on), Cooldown per viewer (0 minutes), You may take it (on), Moderators may take it
+    (on; off reads your moderator list every 10 minutes, after connecting Twitch again once)
     New crown each stream (off): the crown and price start again when you go live (the month's scores stay)
     Reset Each Month (on): the season ends on the 1st; off, scores keep adding up. Right-click → Reset This Month
     Chat says (on): Capture words, Refund words, Winner words, with {name} {cost} {next} {captures} {reason}
@@ -64,10 +66,16 @@ WINNER = "{name} won the {month} Fan Crown season with {points} points and {capt
 LOOK_EVERY_MS = 5000
 
 
+PRICE_MODES = (("add", "Add Points"), ("multiply", "Multiply"))  # StreamBridge's fixed / multiplier
+
+
 def next_cost(cost: int, settings: dict[str, Any]) -> int:
-    """The price after a capture at `cost`."""
-    times = _n(settings, "multiply_by", 1.0, 1.0, 10.0)
-    raised = cost * times if times > 1.0 else cost + _n(settings, "each_capture_adds", 250, 0, 1_000_000)
+    """The price after a capture at `cost`: Price Goes Up by adding points (Each capture adds) or by multiplying
+    (Multiply by), like StreamBridge's fixed and multiplier modes; then rounded up and capped."""
+    if settings.get("price_mode", "add") == "multiply":
+        raised = cost * _n(settings, "multiply_by", 1.25, 1.0, 10.0)
+    else:
+        raised = cost + _n(settings, "each_capture_adds", 250, 0, 1_000_000)
     step = int(_n(settings, "round_to", 50, 1, 100_000))
     raised = math.ceil(raised / step) * step
     return int(min(raised, _n(settings, "highest_cost", 10_000, 1, 10_000_000)))
@@ -131,7 +139,8 @@ class Crown:
         self.save()
         return winner
 
-    def why_not(self, event: StreamEvent, now: float, settings: dict[str, Any], own_id: str = "") -> str:
+    def why_not(self, event: StreamEvent, now: float, settings: dict[str, Any], own_id: str = "",
+                mods: set[str] | frozenset = frozenset()) -> str:
         """Why this claim can't take the crown ("" when it can)."""
         if self.holder and self.holder.get("id") == event.user_id and settings.get("holder_challenged", True):
             return "you already hold it, so someone else has to take it first"
@@ -141,6 +150,8 @@ class Crown:
             return f"you can claim it again in {math.ceil((wait - (now - last)) / 60)} min"
         if own_id and event.user_id == own_id and not settings.get("you_may_take_it", True):
             return "the streamer can't take it"
+        if event.user_id in mods and not settings.get("mods_may_take_it", True):
+            return "moderators can't take it"
         return ""
 
     def take(self, event: StreamEvent, now: float, settings: dict[str, Any]) -> tuple[int, int]:
@@ -174,6 +185,33 @@ CROWN = Crown(community.data_file("fan_crown.json"))
 CROWN.load()
 REWARD = community.OwnReward(TITLE, 500, "Take the crown!")
 _SETTINGS: dict[str, Any] = {}  # the Fan Crown leaf's settings (the first one), for the event handler
+MODS_EVERY_S = 600.0  # your moderator list is read again this often, only while Moderators may take it is off
+MODS: dict[str, Any] = {"ids": frozenset(), "at": None, "note": ""}  # note: why it couldn't be read
+
+
+def look_mods(settings: dict[str, Any], now: float | None = None) -> None:
+    """With Moderators may take it off, read who your moderators are (a helper thread, every MODS_EVERY_S); a sign-in
+    from before this needs Twitch connected again once, said on the leaf. On (the default), nothing is read."""
+    from sprigcast.output import twitch_auth
+
+    if settings.get("mods_may_take_it", True):
+        MODS.update(ids=frozenset(), at=None, note="")
+        return
+    now = time.monotonic() if now is None else now
+    if MODS["at"] is not None and now - MODS["at"] < MODS_EVERY_S:
+        return
+    MODS["at"] = now
+    if not twitch_auth.has_scope(twitch_auth.MODS_SCOPE):
+        MODS["note"] = "connect Twitch again to check moderators"
+        return
+
+    def read():
+        try:
+            MODS.update(ids=frozenset(twitch_auth.moderator_ids()), note="")
+        except Exception:  # noqa: BLE001 - kept as it was; tried again later
+            log.info("Fan Crown: couldn't read the moderator list", exc_info=True)
+
+    community.twitch_call(read)
 
 
 def _say(text: str) -> None:
@@ -210,7 +248,7 @@ def heard(event: StreamEvent, now: float | None = None, own_id: str = "") -> str
     if why := community.gated(event, KIND, REWARD):
         return why
     _winner(CROWN.turn_month(now, settings), settings)
-    reason = CROWN.why_not(event, now, settings, own_id)
+    reason = CROWN.why_not(event, now, settings, own_id, MODS["ids"])
     if reason:
         REWARD.settle(event.ref, False)
         _say(_words(str(settings.get("refund_words") or REFUND), name=event.user, reason=reason))
@@ -241,6 +279,7 @@ def look_now(api) -> None:
         return
     _SETTINGS.update(settings)
     _winner(CROWN.turn_month(time.time(), settings), settings)
+    look_mods(settings)
     holder_title = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=CROWN.holder["name"]) \
         if CROWN.holder else ""
     REWARD.ensure(str(settings.get("title") or TITLE), CROWN.price(settings),
@@ -268,14 +307,16 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 class FanCrownSource(Source):
     label = "Fan Crown"
     defaults = {"monthly_reset": True, "title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250,
-                "multiply_by": 1.0, "highest_cost": 10000, "round_to": 50, "holder_challenged": True, "cooldown": 0,
-                "you_may_take_it": True, "new_each_stream": False, "chat_says": True, "capture_words": CAPTURE,
+                "price_mode": "add", "multiply_by": 1.25, "highest_cost": 10000, "round_to": 50, "holder_challenged": True, "cooldown": 0,
+                "you_may_take_it": True, "mods_may_take_it": True, "new_each_stream": False, "chat_says": True, "capture_words": CAPTURE,
                 "refund_words": REFUND, "winner_words": WINNER, "card_seconds": 20,
                 "text_color": "#ffffff", "card_color": "#201335f0", "accent_color": "#f4cc63", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"base_cost": (1, 1_000_000, 50, ""), "each_capture_adds": (0, 100_000, 50, ""),
               "highest_cost": (1, 1_000_000, 500, ""), "round_to": (1, 10_000, 1, ""), "cooldown": (0, 1440, 1, "min"),
               "card_seconds": (0, 300, 1, "s")}
+    choices = {"price_mode": PRICE_MODES}
+    shows_when = {"each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",))}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -336,8 +377,8 @@ class FanCrownSource(Source):
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
         holder = CROWN.holder["name"] if CROWN.holder else ""
-        self.status = f"{holder} holds it" if holder else ("waiting for a claim" if REWARD.id
-                                                           else "connect Twitch to make its reward")
+        self.status = MODS["note"] or (f"{holder} holds it" if holder else (
+            "waiting for a claim" if REWARD.id else "connect Twitch to make its reward"))
         trial = self._trial.now()
         if trial is None and (not holder or time.monotonic() >= CROWN.shown_until):
             key = ("hidden", self._w)
