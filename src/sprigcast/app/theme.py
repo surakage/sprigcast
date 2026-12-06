@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 import time
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QStandardPaths, Qt
@@ -852,11 +853,27 @@ def ui_burst(starts: bool = True) -> None:
         from PySide6.QtCore import QTimer
 
         QTimer.singleShot(int(BURST_HOLD_S * 1000), _burst_over)
+        # And ended for sure from a thread of its own: the timer above runs on the window's thread, and when that
+        # thread is the one starved, the burst never ended. Every thread then swapped Python's lock every 0.1 ms,
+        # which starved the window more: Mikedog151's PC (4 cores, build 48) froze 26 s opening Garden Check while
+        # live and 8.8 s opening "End the stream?", "Python itself held up" both times (report SC-6WN4A4).
+        guard = threading.Timer(BURST_MAX_S + BURST_HOLD_S, _burst_end_for_sure)
+        guard.daemon = True
+        guard.name = "ui-burst-end"
+        guard.start()
 
 
 def bursting() -> bool:
     """Widgets are being made (a pop-up opening): the window's own repaints can wait a moment (meters)."""
     return _usual_switch is not None
+
+
+def _burst_end_for_sure() -> None:
+    global _usual_switch
+    usual = _usual_switch
+    if usual is not None and time.monotonic() - _burst_began >= BURST_MAX_S:
+        sys.setswitchinterval(usual)
+        _usual_switch = None
 
 
 def _burst_over() -> None:
