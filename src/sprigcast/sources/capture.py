@@ -90,6 +90,8 @@ class _CaptureSource(Source):
         self._cleared = False  # the window closed: show nothing (once), not its last picture, until it's back
         self._follow: tuple[int, int] | None = None  # (window, display) of a window captured with its pop-ups
         self._serial = 0
+        self._asleep = False  # sleep() said so: a Wayland share with no kept answer is held, not ended
+        self._held: tuple[tuple, wayland_screen.Share] | None = None  # (kind, cursor, pick), the open share
 
     # Subclasses say what to capture. Return None when the target is not available right now.
     def _target(self) -> dict[str, Any] | None:
@@ -110,18 +112,27 @@ class _CaptureSource(Source):
         self._thread.start()
 
     def stop(self) -> None:
+        self._asleep = False
         self._stop.set()
         self._restart.set()
         if self._thread is not None:
             self._thread.join(timeout=3)
+        self._let_go_held()
+
+    def _let_go_held(self) -> None:
+        held, self._held = self._held, None
+        if held is not None:
+            held[1].close()
 
     def sleep(self) -> None:
+        self._asleep = True
         self._stop.set()  # the supervisor ends the session on its own; don't wait for it here
         self._restart.set()
         self._frames = FrameRing()  # let the frame buffers go
         self.status = "paused (not on screen)"
 
     def wake(self) -> None:
+        self._asleep = False
         self.status = "starting"
         self.start()
 
@@ -523,9 +534,23 @@ class _CaptureSource(Source):
         """Share until stopped or the stream ends; returns why it ended ("" when stopped)."""
         pick = int(self.settings.get("pick", 0) or 0)
         token = wayland_screen.restore_token(self.id, pick)
-        share = wayland_screen.Share(int(target["wayland"]), bool(self.settings.get("cursor", True)), token)
+        key = (int(target["wayland"]), bool(self.settings.get("cursor", True)), pick)
+        held, self._held = self._held, None
+        if held is not None and held[0] == key:
+            # Shown again: the share held while it was hidden goes on. Ended and asked again, the question came
+            # back on every bloom switch when "Remember" was left off, and GNOME's portal crashed 7 times in 50
+            # switches (Ubuntu test PC, build 47).
+            try:
+                fd, node = held[1].reopen()
+                log.info("%s: screen share picks up where it was (no new question)", self.id)
+                return self._read_wayland(held[1], fd, node, key, token, stop)
+            except Exception as exc:  # noqa: BLE001 (the desktop ended it meanwhile)
+                log.info("%s: the held screen share has ended (%s); asking again", self.id, exc)
+                held[1].close()
+        elif held is not None:
+            held[1].close()  # another screen, window or pointer setting: a new share
+        share = wayland_screen.Share(key[0], key[1], token)
         self.status = "starting the screen share" if token else "waiting for your answer to the system's screen-share question"
-        grab = None
         try:
             try:
                 fd, node = share.open(stop)
@@ -538,9 +563,22 @@ class _CaptureSource(Source):
                     return "the kept screen share didn't come back"
                 return wayland_screen.CANCELLED
             except Exception as exc:  # noqa: BLE001 (no portal, no session bus)
+                share.close()
                 return f"the screen-share portal can't be reached ({exc})"
-            if share.new_token:
-                wayland_screen.keep_token(self.id, pick, share.new_token)
+        except BaseException:
+            share.close()
+            raise
+        if share.new_token:
+            wayland_screen.keep_token(self.id, pick, share.new_token)
+            token = share.new_token
+        return self._read_wayland(share, fd, node, key, token, stop)
+
+    def _read_wayland(self, share, fd: int, node: int, key: tuple, token: str, stop: threading.Event) -> str:
+        """Read the share's stream through SprigCastPipeWire until stopped or it ends. Hidden (sleep) with no
+        kept answer, the portal session is held, not ended: it costs nothing while no stream is read (the helper
+        goes), and showing the leaf again needs no new question."""
+        grab = None
+        try:
             try:
                 grab = wayland_screen.start_helper(fd, node)
             except OSError as exc:
@@ -568,7 +606,10 @@ class _CaptureSource(Source):
         finally:
             if grab is not None:
                 grab.close()
-            share.close()
+            if self._asleep and stop.is_set() and not token:
+                self._held = (key, share)
+            else:
+                share.close()
 
     # A Mac (ScreenCaptureKit) ----------------------------------------------------------------------
 

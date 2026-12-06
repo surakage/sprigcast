@@ -34,6 +34,27 @@ def name_app() -> bool:
     return True
 
 
+NATIVE_WAYLAND_ENV = "SPRIGCAST_NATIVE_WAYLAND"  # =1: SprigCast's windows stay native Wayland
+
+
+def prefer_xwayland(environ=None) -> bool:
+    """On a Wayland desktop SprigCast's windows go through XWayland (user's choice, 2026-12-05): the desktop's
+    screen-share question then opens over SprigCast (Qt can't give the portal a native Wayland parent, so it
+    opened behind on 3 of 3 starts, Ubuntu test PC build 47, row 185), and pop-outs open on the screen they were
+    on. QT_QPA_PLATFORM set by hand, SPRIGCAST_NATIVE_WAYLAND=1 or no XWayland (no DISPLAY) leave Qt's own pick.
+    True when it was set. Call before the QApplication is made."""
+    from sprigcast.core.systems import is_linux
+
+    env = os.environ if environ is None else environ
+    if not is_linux() or env.get("QT_QPA_PLATFORM") or env.get(NATIVE_WAYLAND_ENV, "") not in ("", "0"):
+        return False
+    wayland = bool(env.get("WAYLAND_DISPLAY")) or (env.get("XDG_SESSION_TYPE") or "").lower() == "wayland"
+    if not wayland or not env.get("DISPLAY"):
+        return False
+    env["QT_QPA_PLATFORM"] = "xcb"
+    return True
+
+
 def say_desktop(platform: str, environ=None) -> str:
     """One log line naming how SprigCast's window reaches the screen on Linux: Qt's platform ("wayland" or "xcb",
     which is X11 or XWayland) and the desktop's session. The share question opening behind the window (Dew row 185)

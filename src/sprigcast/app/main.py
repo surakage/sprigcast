@@ -394,6 +394,7 @@ def run() -> None:
     sys.setswitchinterval(0.001)
     from sprigcast.app import linux_desktop
 
+    linux_desktop.prefer_xwayland()  # Wayland desktops: through XWayland, so the share question opens in front
     if linux_desktop.name_app():  # before the first window: a Linux desktop called the app "python3" otherwise
         # And its entry in the apps list before that too (one small file, compared and left alone when right):
         # written later, the first start's "is ready" notice still said "sprigcast" with no icon (test build 18).

@@ -5941,6 +5941,10 @@ class MainWindow(QMainWindow):
         new = [c for c in self.collection.sources if c.id not in before and c.kind not in self.AUDIO_KINDS]
         if not new or not new[0].settings.get("blank"):
             return
+        if new[0].settings.get("wayland"):
+            # Wayland: the system asks which screen or window as the leaf shows. Opening its picker here asked
+            # "Share another screen?" by itself, and No took the new leaf out (Ubuntu test PC, build 47).
+            return
         source_id = new[0].id
 
         def pick() -> None:

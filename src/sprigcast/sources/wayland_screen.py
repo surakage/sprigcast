@@ -269,10 +269,20 @@ class Share:
         size = props.get("size")
         if size:
             self.size = (int(size[1][0]), int(size[1][1]))
+        self.node = int(node)
+        return self.reopen()
+
+    node = 0
+
+    def reopen(self) -> tuple[int, int]:
+        """(PipeWire fd, node id) for this session's stream, again: a share kept while its leaf was hidden goes on
+        with no new question (see CaptureSource's held share)."""
+        if self._conn is None or not self._session or not self.node:
+            raise Cancelled("the share has ended")
         reply = self._call("OpenPipeWireRemote", "oa{sv}", (self._session, {}))
         fd = reply[0]
         fd = fd.to_raw_fd() if hasattr(fd, "to_raw_fd") else int(fd)
-        return fd, int(node)
+        return fd, self.node
 
     def close(self) -> None:
         conn, self._conn = self._conn, None

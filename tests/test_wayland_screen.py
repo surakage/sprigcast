@@ -404,3 +404,71 @@ def test_the_helper_gets_the_desktops_own_libraries():
     env = wayland_screen.helper_env({"SPRIGCAST_LAUNCHER": "/opt/SprigCast/SprigCast",
                                      "LD_LIBRARY_PATH": "/opt/SprigCast/lib/va-fallback/drm"})
     assert "LD_LIBRARY_PATH" not in env
+
+
+def test_a_share_with_no_kept_answer_is_held_while_hidden_and_asks_nothing_when_shown(wayland, monkeypatch):
+    """"Remember" left off: a bloom switched away and back asked again each time, and GNOME's portal crashed 7 times
+    in 50 switches (Ubuntu test PC, build 47). The portal session is held while hidden instead."""
+    from jeepney import FileDescriptor
+
+    portals = []
+
+    def connect():
+        portals.append(FakePortal(token=""))
+        return portals[-1]
+
+    real = wayland_screen.Share
+    monkeypatch.setattr(wayland_screen, "Share", lambda kind, cursor, token="": real(kind, cursor, token, connect))
+    source = _source("display")
+
+    def frame_comes():
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if source._frames.take() is not None:
+                return True
+            time.sleep(0.01)
+        return False
+
+    source.start()
+    try:
+        assert frame_comes()
+        portal = portals[0]
+        source.sleep()
+        deadline = time.monotonic() + 5
+        while source._held is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert source._held is not None and not portal.closed  # held, not ended
+        portal.read_end, portal.write_end = os.pipe()  # the stream's fd, handed over again
+        portal._fd = FileDescriptor(portal.write_end)
+        source.wake()
+        assert frame_comes()
+        assert len(portals) == 1  # no new question
+        assert [name for name, _ in portal.calls].count("OpenPipeWireRemote") == 2
+        assert [name for name, _ in portal.calls].count("Start") == 1
+    finally:
+        source.stop()
+    assert source._held is None and portals[0].closed  # taken out: the share ends
+
+
+def test_a_kept_answer_still_ends_the_share_while_hidden(wayland, monkeypatch):
+    portals = []
+
+    def connect():
+        portals.append(FakePortal(token="kept"))
+        return portals[-1]
+
+    real = wayland_screen.Share
+    monkeypatch.setattr(wayland_screen, "Share", lambda kind, cursor, token="": real(kind, cursor, token, connect))
+    source = _source("display")
+    source.start()
+    try:
+        deadline = time.monotonic() + 5
+        while source._frames.take() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        source.sleep()
+        deadline = time.monotonic() + 5
+        while not portals[0].closed and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert portals[0].closed and source._held is None  # it comes back on its own with the kept answer
+    finally:
+        source.stop()
