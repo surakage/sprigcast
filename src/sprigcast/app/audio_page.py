@@ -210,6 +210,17 @@ DEVICE_BOX_W = 250  # a device list's width (Devices, Added by You, Listen Throu
 
 
 
+def device_box_width(combo: QComboBox) -> int:
+    """DEVICE_BOX_W, or wider where "Default (follows the system)" needs it in this PC's font (Lichen, Ubuntu V1
+    build 10: cut at "…syste" in all three lists): measured from the font, not counted in letters."""
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    bold = QFont(combo.font())
+    bold.setWeight(QFont.Weight.Bold)
+    words = [combo.itemText(i) for i in range(min(2, combo.count()))] or [""]
+    return max(DEVICE_BOX_W, max(QFontMetrics(bold).horizontalAdvance(w) for w in words) + 64)  # its arrow and edges
+
+
 def room_for_default(combo: QComboBox) -> None:
     """Wide enough for "Default (follows the system)" whole; a longer device name is cut, and its tooltip says it
     all (Dew's V1 check row 12: the default was cut at "…syste")."""
@@ -355,7 +366,9 @@ class ChipRow(QWidget):
         for at, chip in enumerate(chips):
             need = chip.sizeHint().width() + (self.row.spacing() if at else 0)
             last = at == len(chips) - 1 and not extra
-            if used + need <= (room + 70 if last else room) and not hidden:
+            # the last one needs no "+N more" beside it, only the + button; and the first always shows (Lichen,
+            # 1280: Background read "+1 more" instead of its one sound's name)
+            if (used + need <= (self.width() - 44 if last else room) or at == 0) and not hidden:
                 chip.setVisible(True)
                 used += need
             else:
@@ -869,7 +882,7 @@ class AudioPage(QWidget):
                                         audio.monitor_device)
         self.listen_through.setCurrentIndex(max(0, self.listen_through.findData(audio.monitor_device)))
         self.listen_through.setToolTip(tr("Sounds with Monitor On or Only play here"))
-        self.listen_through.setFixedWidth(DEVICE_BOX_W)
+        self.listen_through.setFixedWidth(device_box_width(self.listen_through))
         form.addRow(tt("Listen through"), self.listen_through)
         box.addLayout(form)
         self.windows_ducking_off = QCheckBox(tr("Stop Windows turning other apps down when a mic opens"))
@@ -949,7 +962,7 @@ class AudioPage(QWidget):
         # the list inside, which lost its bottom edge (user, test build 23).
         row.setContentsMargins(0, 1, 0, 1)
         row.setSpacing(14)
-        combo.setFixedWidth(DEVICE_BOX_W)  # short, as in mockup 30: the level bar takes the rest
+        combo.setFixedWidth(device_box_width(combo))  # short, as in mockup 30: the level bar takes the rest
         row.addWidget(combo)
         meter = LevelDots()
         self.meters[source.id] = meter
@@ -1222,11 +1235,13 @@ class AudioPage(QWidget):
         at = 2 * row  # (odd rows are the hairlines between sounds)
         from sprigcast.app.sound_card import GROUP_COLOURS
 
-        name = QLabel(source.name)
+        from sprigcast.app.live_stage import Elided
+
+        # (Lichen, Ubuntu 1280: "Deskt", "Backgrour") a long name ends in "…", never cut mid-letter; the tip has it
+        name = Elided(source.name)
         name.setObjectName("audioName")
-        name.setTextFormat(Qt.TextFormat.PlainText)
-        name.setMinimumWidth(40)  # a long name is cut short, never wider than the window; the tip has all of it
-        name.setToolTip(source.name)
+        name.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)  # its words, or less with "…"
+        name.setMinimumWidth(40)
         kind = self._sound_type.get(source.id, "")
         who = QWidget()  # the type's dot, the name, the type (mockup 31)
         who_row = QHBoxLayout(who)
@@ -1525,7 +1540,7 @@ class AudioPage(QWidget):
 
     # How each view shares the card's width (mockup 31-32): the room goes to the sound's name and the controls, so
     # no empty band opens between the last two columns (user 2026-12-02).
-    SPREAD = {"levels": {0: 2, 1: 5, 2: 3, 3: 1, 4: 1}, "routing": {0: 2, 5: 1, 6: 5}}
+    SPREAD = {"levels": {0: 3, 1: 4, 2: 3, 3: 1, 4: 1}, "routing": {0: 2, 5: 1, 6: 5}}
 
     def _spread_columns(self) -> None:
         grid = getattr(self, "_sound_grid", None)

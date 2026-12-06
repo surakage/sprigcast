@@ -1168,6 +1168,10 @@ class GettingStartedDialog(QDialog):
         around = self.sizeHint().height() - need  # the card's own parts and the shadow around it
         if room is not None and not room.isEmpty() and need + around > room.height():
             self.pages_scroll.setFixedHeight(max(200, room.height() - around))
+            # (Lichen, Ubuntu 1280 x 800) the scroll bar took its width from the cards: Tutorials and "Both" were
+            # cut at the right. The scroll keeps room for its bar beside the step.
+            bar = self.pages_scroll.verticalScrollBar().sizeHint().width()
+            self.pages_scroll.setMinimumWidth(self.pages.minimumSizeHint().width() + bar + 6)
         # Taller or shorter as rows come and go, never narrower: adjustSize() shrank the card (and every chip
         # with it) to its smallest width on the first pick (PC, 2026-11-19).
         self._card.layout().activate()  # the new step's rows count before the card is sized to them
