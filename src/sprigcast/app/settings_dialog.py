@@ -1272,12 +1272,19 @@ class SettingsDialog(CardDialog):
     def _focus_preview(self) -> None:
         """(Dew, V1 build 9: Alerts' Follow tab previewed a 6-month resub) the Preview shows the open tab's own
         made-up event: a place's tab, then one of its alerts, picks the simulation with that place and name."""
-        sims_of = getattr(self._cls, "simulations", None)
-        if not callable(sims_of) or getattr(self, "_grab", None) is None:
+        if getattr(self, "_grab", None) is None:
             return
         path = self._tab_path()
         focus = None
-        if len(path) >= 2:
+        # (Dew, V1 build 10: Punishments showed "10 Pushups" on Screen Effects) a plugin may name a sample per tab:
+        # `tab_samples = {"Screen Effects": "tab:effects"}`, handed to sample(simulation=...); the deepest open tab wins
+        tab_samples = dict(getattr(self._cls, "tab_samples", None) or {})
+        for name in reversed(path):
+            if name in tab_samples:
+                focus = tab_samples[name]
+                break
+        sims_of = getattr(self._cls, "simulations", None)
+        if focus is None and callable(sims_of) and len(path) >= 2:
             place, name = path[0].lower(), path[1]
             try:
                 sims = [sim for sim in sims_of({**self._kept, **self.values()}) if sim[2] == place]

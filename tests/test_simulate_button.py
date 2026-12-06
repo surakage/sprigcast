@@ -46,10 +46,11 @@ def test_simulate_lists_events_by_platform_and_paints_one():
     grab("x", got.append, False, 0)
     button.sim_menu.actions()[2].trigger()  # Twitch Raid
     grab("x", got.append, False, 0)
-    assert got[0][0, 0, 0] == 10 and got[1][0, 0, 0] == 200
+    mid = lambda f: f[f.shape[0] // 2, f.shape[1] // 2, 0]  # the sample sits inside a clear margin
+    assert mid(got[0]) == 10 and mid(got[1]) == 200
     grab._simulate_until = 0  # its few seconds are up: the plain sample again
     grab("x", got.append, False, 0)
-    assert got[2][0, 0, 0] == 10
+    assert mid(got[2]) == 10
 
 
 def test_no_simulations_no_button():

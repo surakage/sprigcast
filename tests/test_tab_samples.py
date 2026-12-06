@@ -1,0 +1,50 @@
+"""(Dew, V1 build 10) The Preview follows the open tab: a plugin's tab_samples name the sample for each tab, and a
+sample gets clear room round it so it never touches the Preview box's edges."""
+
+import numpy as np
+import pytest
+
+
+@pytest.fixture
+def app():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+class Grab:
+    focus = None
+    cls = None
+
+
+def test_tab_samples_follow_the_open_tab(app, monkeypatch):
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import punishments
+
+    cls = punishments.StreamerPunishmentsSource if hasattr(punishments, "StreamerPunishmentsSource") else next(
+        v for v in vars(punishments).values() if isinstance(v, type) and getattr(v, "kind", "") and hasattr(v, "cards"))
+    monkeypatch.setattr(cls, "tab_samples", {"Screen Effects": "tab:effects", "Exercises": "tab:exercises"},
+                        raising=False)
+    defaults = dict(cls.defaults)
+    dialog = SettingsDialog("Punishments", defaults, dict(defaults), cls=cls, grab=Grab())
+    dialog.show()
+    app.processEvents()
+    seen = {}
+    pages = dialog.tabs
+    for index in range(pages.count()):
+        dialog._pick_tab(index) if hasattr(dialog, "_pick_tab") else pages.setCurrentIndex(index)
+        app.processEvents()
+        dialog._focus_preview()
+        seen[pages.tabText(index)] = dialog._grab.focus
+    assert seen.get("Screen Effects") == "tab:effects" and seen.get("Exercises") == "tab:exercises"
+
+
+def test_sample_has_air_round_it():
+    from sprigcast.app.source_preview import AIR, _with_air
+
+    card = np.full((100, 400, 4), 255, np.uint8)
+    padded = _with_air(card)
+    pad = int(400 * AIR)
+    assert padded.shape == (100 + 2 * pad, 400 + 2 * pad, 4)
+    assert not padded[:pad].any() and not padded[:, :pad].any() and padded[pad, pad, 3] == 255
+    assert _with_air(None) is None
