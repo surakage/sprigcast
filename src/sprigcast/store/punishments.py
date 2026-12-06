@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 5, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 6, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "One waiting screen effect per viewer, and quick repeat redeems are refunded quietly."}
+          "new": "Costs set on Twitch show in the lists; a cost you change here goes to Twitch."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -402,7 +402,51 @@ def look_now(api) -> None:
     for exercise in parse_exercises(settings.get("exercises", "")):
         REWARDS.setdefault(exercise.title, community.OwnReward(exercise.title, exercise.cost, "An exercise"))
         REWARDS[exercise.title].ensure(exercise.title, exercise.cost)
+    _take_twitch_costs(api, settings)
     tick(api, settings, time.monotonic())
+
+
+def with_costs(text: str, costs: dict[str, int], name_of, cost_at: int) -> str:
+    """The list text with each named line's cost (field cost_at) set to costs[name]; other lines as they are."""
+    out = []
+    for line in str(text or "").splitlines():
+        parts = [p.strip() for p in line.split("|")]
+        name = name_of(parts)
+        if name in costs and parts[0]:
+            parts += [""] * (cost_at + 1 - len(parts))
+            parts[cost_at] = str(costs[name])
+            line = " | ".join(parts)
+        out.append(line)
+    return "\n".join(out)
+
+
+def _take_twitch_costs(api, settings: dict[str, Any]) -> None:
+    """A reward found on Twitch with another cost than the list says (set there by hand, or by StreamBridge): the
+    list takes Twitch's cost, so it shows what viewers pay (Dew, V1 build 11: Barrel Roll listed 150, Twitch 1000)."""
+    effects = {e.name: REWARDS[e.name] for e in parse_effects(settings.get("effects", "")) if e.name in REWARDS}
+    exercises = {x.title: REWARDS[x.title] for x in parse_exercises(settings.get("exercises", "")) if x.title in REWARDS}
+    shown = {e.name: e.cost for e in parse_effects(settings.get("effects", ""))}
+    shown.update({x.title: x.cost for x in parse_exercises(settings.get("exercises", ""))})
+    take = {name: r.live_cost for name, r in {**effects, **exercises}.items()
+            if r.live_cost and r.live_cost != shown.get(name) and r._cost_given == shown.get(name)}
+    if not take or api is None:
+        return
+    for reward in (REWARDS[name] for name in take):
+        reward._cost_given = reward.live_cost  # taken, not a change to send back
+    source = next((s for s in api.col.sources if s.kind == KIND), None)
+    if source is None:
+        return
+    new = dict(source.settings)
+    new["effects"] = with_costs(settings.get("effects", ""), {k: v for k, v in take.items() if k in effects},
+                                lambda p: p[0][:45] if p and p[0] else "", 4)
+    new["exercises"] = with_costs(settings.get("exercises", ""), {k: v for k, v in take.items() if k in exercises},
+                                  lambda p: f"{_int(p[1] if len(p) > 1 else '', 10, 1, 10_000)} {p[0][:38]}"
+                                  if p and p[0] else "", 2)
+    source.settings = new
+    log.info("punishments: %d costs taken from Twitch", len(take))
+    host = getattr(api, "host", None)
+    if host is not None:
+        host.commit("sources")  # saved, and an open settings window shows it next time
 
 
 _TIMER = community.every(1000, look_now)

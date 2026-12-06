@@ -51,11 +51,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 6, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 7, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Grayed out in the plugin lists until you sign in to Twitch, YouTube or Kick."}
+          "new": "Added from the vertical view, walkers now show there too."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -578,6 +578,10 @@ class ChatWalkersSource(Source):
         now = time.monotonic()
         if self.follows:
             return self._follow(now)
+        return self._lead(now, W, H)
+
+    def _lead(self, now: float, width: int, height: int, squeeze: float = 1.0):
+        """Read chat, walk the crowd (laid out 1920 wide) and draw it on a width x height picture."""
         if now - self.crowd.last < 1.0 / FPS - 0.002:
             return None
         dt = min(0.25, now - self.crowd.last) if self.crowd.last else 0.0
@@ -596,22 +600,25 @@ class ChatWalkersSource(Source):
             if self._empty_sent:
                 return None
             self._empty_sent = True
-            return painted.clear_frame(W, H)
+            return painted.clear_frame(width, height)
         self._empty_sent = False
         self.status = f"{len(walkers)} walking"
         for w in walkers:
             step(w, now, dt, W)
-        return paint_walkers(walkers, settings, now, W, H)
+        return paint_walkers(walkers, settings, now, width, height, squeeze)
 
     def _follow(self, now: float):
         """A vertical canvas's twin (tall_twin): its leader's walkers, along the bottom of a tall picture, their
-        walk squeezed to its width. Reads no chat and steps nobody: the leader does."""
+        walk squeezed to its width. Reads no chat and steps nobody: the leader does. A twin whose leader isn't on
+        any bloom (Chat Walkers added only to a vertical bloom: Dew, build 51) leads itself instead."""
+        leader = _LEADERS.get(self.follows)
+        if leader is None:
+            return self._lead(now, TALL_W, TALL_H, TALL_W / W)
         if now - self._drew_at < 1.0 / FPS - 0.002:
             return None
         self._drew_at = now
-        leader = _LEADERS.get(self.follows)
-        walkers = list(leader.crowd.walkers.values()) if leader is not None else []
-        self.status = leader.status if leader is not None else "waiting for its horizontal Chat Walkers"
+        walkers = list(leader.crowd.walkers.values())
+        self.status = leader.status
         if not walkers:
             if self._empty_sent:
                 return None

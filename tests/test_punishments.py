@@ -193,3 +193,28 @@ def test_the_preview_follows_the_tab(pu):
     assert cls._effect_words(s)[0].startswith("Blackout for 10s")
     assert "Push" in cls._sample_words(s)[0] or "push" in cls._sample_words(s)[0].lower()
     assert not cls.sample(s, 1.0, "tab:effects").isNull()
+
+
+def test_a_cost_set_on_twitch_shows_and_an_old_setting_never_writes_over_it(pu):
+    """Dew, V1 build 11: Barrel Roll listed 150 points while its Twitch reward cost 1000. The list takes Twitch's cost
+    (saved), and only a cost changed in SprigCast afterwards goes to Twitch."""
+    from sprigcast.core.scene import SourceConfig
+
+    settings = {**pu.PunishmentsSource.defaults, "effects": "Barrel Roll | roll | Game | 10 | 150",
+                "exercises": "Pushups | 10 | 1000"}
+    source = SourceConfig(id="pu-1", kind=pu.KIND, name="Punishments", settings=dict(settings))
+    commits = []
+    api = SimpleNamespace(col=SimpleNamespace(sources=[source]), host=SimpleNamespace(commit=commits.append),
+                          run=lambda *a: {"onAir": {}})
+    roll = community.OwnReward("Barrel Roll", 150)
+    roll.id, roll.live_cost, roll._cost_given = "r1", 1000, 150  # as found on Twitch
+    pu.REWARDS["Barrel Roll"] = roll
+    pushups = pu.REWARDS["10 Pushups"]
+    pushups.live_cost, pushups._cost_given = 1000, 1000
+    pu.look_now(api)
+    assert source.settings["effects"] == "Barrel Roll | roll | Game | 10 | 1000"
+    assert source.settings["exercises"] == "Pushups | 10 | 1000" and commits == ["sources"]
+    assert not [c for c in pu.calls if c[0] == "change_reward"]  # 150 never went to Twitch
+    source.settings = {**source.settings, "effects": "Barrel Roll | roll | Game | 10 | 800"}
+    pu.look_now(api)
+    assert ("change_reward", ("r1", None, 800, None)) in pu.calls  # changed here: Twitch follows
