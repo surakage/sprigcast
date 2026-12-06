@@ -50,10 +50,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 3, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 4, "adds": "Source",
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "The Preview shows a screen effect on the Screen Effects tab."}
+          "new": "One waiting screen effect per viewer, and quick repeat redeems are refunded quietly."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -191,8 +191,12 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     bought, reward = _bought(settings, event.reward_id)
     if bought is None:
         return None
+    if why := community.gated(event, KIND, reward):
+        return why
     viewer = event.user or "Someone"
     if isinstance(bought, Effect):
+        if event.user and any(who == viewer for _effect, who, _ref in TRACK.effects):  # one waiting effect each
+            return _refund(settings, reward, event, bought.name, "yours is still waiting")
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
             return _refund(settings, reward, event, bought.name, "too many effects are waiting")
         TRACK.effects.append((bought, viewer, event.ref))

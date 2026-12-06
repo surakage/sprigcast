@@ -116,6 +116,16 @@ def _frames_faster_than_real_time(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _reward_spam_gate_off(monkeypatch):
+    """Plugin tests redeem one reward again and again with the same redemption id; the spam gate
+    (community.gate) has its own tests in tests/test_reward_gate.py."""
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "GATE_ON", False)
+    community.gate_clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_engine_lists_left_on():
     """A native bridge a test made and never closed would leave store plugins handing over lists of pictures
     (core/drawn.py ENGINE) in the next test."""
