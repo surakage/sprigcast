@@ -112,3 +112,12 @@ def test_critter_catch_has_reward_name_settings():
     for jar in critter_catch.JARS:
         assert critter_catch.CritterCatchSource.defaults[f"{jar}_title"].startswith("Throw a")
         assert f"{jar}_title" in LABELS
+
+
+def test_our_own_reward_with_a_note_after_the_name_is_found(monkeypatch):
+    """Dew, 2026-12-06: "Throw a Jar (SprigCast)" was named by hand in an edited plugin copy, since StreamBridge
+    has "Throw a Jar". With the plain name back in settings, ours is used, not refused or made again."""
+    ours = [{"id": "j", "title": "Throw a Jar (SprigCast)"}, {"id": "h", "title": "Throw a Honey Jar (SprigCast)"}]
+    posted = _twitch(monkeypatch, ours, [*ours, {"id": "sb", "title": "Throw a Jar"}])
+    assert twitch_auth.make_reward("Throw a Jar", 500) == "j" and not posted
+    assert twitch_auth.make_reward("Throw a Honey Jar", 1500) == "h" and not posted
