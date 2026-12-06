@@ -41,6 +41,9 @@ def card_size(canvas_size: tuple[int, int] | None) -> tuple[int, int]:
         if covering:
             return min(covering, key=lambda s: s[0] * s[1])
     return (1920, 1080)
+TITLES = {"camera": "Camera", "card": "Capture Card"}  # + Add's entries (0.6: Video Capture split in two)
+NONE_FOUND = {"camera": "No cameras found, so every device is listed.",
+              "card": "No capture cards found, so every device is listed."}
 FORMAT_NAMES = {"nv12": "NV12", "yuyv422": "YUY2", "mjpeg": "MJPEG", "uyvy422": "UYVY", "bgr24": "RGB24"}
 
 
@@ -67,12 +70,14 @@ def _field(label: str, box: QWidget) -> QVBoxLayout:
 class CameraDialog(CardDialog):
     def __init__(self, cameras: list[CameraDevice], current: dict[str, Any] | None = None,
                  parent: QWidget | None = None, *, max_fps: int = 60, modes: list | None = None,
-                 canvas_size: tuple[int, int] | None = None, grab=None):
+                 canvas_size: tuple[int, int] | None = None, grab=None, only: str | None = None):
         """max_fps: the canvas frame rate (a camera faster than that only costs more); modes: what the
-        chosen camera said it offers, when it's already open (see CameraSource.modes_seen)."""
+        chosen camera said it offers, when it's already open (see CameraSource.modes_seen); only: "camera" or
+        "card" when + Add's Camera or Capture Card opened it (0.6): that kind is listed, Show All Devices the rest."""
         # (mockup 47) two columns, Picture and Device Mode left, Preview and Options right; one on a narrow screen
         self.wide = _roomy(parent)
-        super().__init__("Video Capture", parent, width=760 if self.wide else 480)
+        self.only = only if only in TITLES else None
+        super().__init__(TITLES.get(self.only, "Video Capture"), parent, width=760 if self.wide else 480)
         self.add_close()
         from sprigcast.app.game_dialog import _row
         from sprigcast.app.icons import icon
@@ -95,6 +100,10 @@ class CameraDialog(CardDialog):
 
             want = _plain(str(current.get("name") or ""))
             index = next((i for i, c in enumerate(cameras) if want and _plain(c.name) == want), 0)
+        matching = [i for i in range(len(cameras)) if self._fits(i)]
+        blank = not current.get("name") and not current.get("path")
+        if blank and matching and index not in matching:  # a new Capture Card starts on a capture card
+            index = matching[0]
         self.device.setCurrentIndex(index)
         if modes and cameras:
             self._modes[self._key(cameras[index])] = list(modes)
@@ -103,6 +112,18 @@ class CameraDialog(CardDialog):
         picture.addWidget(self.device)
         self.device_rows = ComboRows(self.device, find="Find a camera", visible=3)
         picture.addWidget(self.device_rows)
+        # (0.6) Camera lists cameras, Capture Card lists capture cards; the switch shows every device, and is on
+        # by itself when none of that kind is plugged in or the leaf already uses another kind of device.
+        self.show_all = Switch()
+        self.show_all.setChecked(not matching or index not in matching)
+        self.none_of_kind = QLabel(tr(NONE_FOUND.get(self.only, "")))
+        self.none_of_kind.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        self.none_of_kind.setVisible(bool(self.only) and not matching)
+        picture.addWidget(self.none_of_kind)
+        if self.only and len(matching) < len(cameras):
+            picture.addLayout(_row(tr("Show All Devices"), self.show_all))
+            self.show_all.toggled.connect(self._show_all_devices)
+            self._show_all_devices(self.show_all.isChecked())
 
         self.size = combo(8)
         for w, h in SIZES:
@@ -282,6 +303,17 @@ class CameraDialog(CardDialog):
         self.custom_box.setVisible(on)
         self._explain()
         self.adjustSize()
+
+    def _fits(self, index: int) -> bool:
+        """Whether a listed device is the kind this pop-up adds (any, when it isn't Camera or Capture Card)."""
+        return self.only is None or is_capture_card(self.cameras[index].name) == (self.only == "card")
+
+    def _show_all_devices(self, on: bool) -> None:
+        self.device_rows.show_only(None if on else self._fits)
+        if not on and not self._fits(self.device.currentIndex()):
+            first = next((i for i in range(len(self.cameras)) if self._fits(i)), None)
+            if first is not None:
+                self.device.setCurrentIndex(first)
 
     def _is_card(self) -> bool:
         return bool(self.cameras) and is_capture_card(self.device_choice().name)

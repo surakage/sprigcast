@@ -97,7 +97,7 @@ def test_leaves_tags_are_icons():
 
 
 def test_a_capture_card_is_called_one(tmp_path, monkeypatch):
-    """Adding the Elgato HD60 X from Video capture: titled Video Capture (both are, mockup 47), full HD, filling the canvas, its own
+    """Adding the Elgato HD60 X from Video capture: titled Video Capture when opened on a device (mockup 47), full HD, filling the canvas, its own
     icon (PC, 2026-11-19)."""
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings

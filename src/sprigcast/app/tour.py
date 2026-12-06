@@ -182,7 +182,7 @@ def _stops() -> list[Stop]:
              _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Snapping"), tr("As you drag, things snap to the canvas edges and to each other. Hold Ctrl to place "
              "freely, or right-click the canvas and pick Snapping to change it."), _attr("center"), mode="build"),
-        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then pick Video Capture Device. "
+        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then pick Camera. "
              "Next lights up once your camera is in."), _attr("add_button"), mode="build",
              done=_grew(_leaf_count, "camera")),
         Stop(tr("Build"), tr("Add your screen"), tr("Try it: press the green + again and pick Display Capture for your screen, "

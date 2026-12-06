@@ -46,8 +46,9 @@ def test_add_menu_is_a_to_z_with_the_new_entries(tmp_path, monkeypatch):
         assert middle == sorted(middle, key=str.lower)
         # User, 2026-11-20: professional names, and each entry adds one leaf (double-click picks what it shows)
         # Sounds are added from the Sound card's + (user, 2026-11-20), so they're not listed here
-        assert middle == ["Browser", "Chat", "Color", "Display Capture", "Game Capture", "Image", "Mirror", "Phone Camera", "Phone Screen", "Text",
-                          "Video Capture", "Video File", "Window Capture"]
+        # (0.6) Video Capture is Camera and Capture Card
+        assert middle == ["Browser", "Camera", "Capture Card", "Chat", "Color", "Display Capture", "Game Capture", "Image",
+                          "Mirror", "Phone Camera", "Phone Screen", "Text", "Video File", "Window Capture"]
         submenus = [a.text() for a in w.add_source_menu.actions() if a.menu() is not None]
         assert submenus == labels  # every kind opens to New… and what you have of it
         assert all(not a.icon().isNull() for a in w.add_source_menu.actions() if a.menu() is not None)
@@ -117,14 +118,15 @@ def test_add_puts_in_a_blank_leaf_and_double_click_picks_what_it_shows(tmp_path,
         w.selected_scene_id = "p"
         w._refresh_scenes()
         w._fill_add_source_menu()
-        for label in ("Window Capture", "Display Capture", "Video Capture", "Image", "Video File", "Browser"):
+        for label in ("Window Capture", "Display Capture", "Capture Card", "Image", "Video File", "Browser"):
             kind = next(k for n, k in __import__("sprigcast.app.main_window", fromlist=["x"]).BLANK_KINDS.items()
                         if n == label)
             w._add_blank(kind, label)
         added = {c.name: c for c in col.sources if c.settings.get("blank")}
-        assert set(added) == {"Window Capture", "Display Capture", "Video Capture", "Image", "Video File", "Browser"}
+        assert set(added) == {"Window Capture", "Display Capture", "Capture Card", "Image", "Video File", "Browser"}
         assert all(any(i.source == c.id for i in col.scene("p").items) for c in added.values())  # leaves now
-        assert added["Window Capture"].settings["title"] == "" and added["Video Capture"].settings["name"] == ""
+        assert added["Window Capture"].settings["title"] == "" and added["Capture Card"].settings["name"] == ""
+        assert added["Capture Card"].kind == "camera" and added["Capture Card"].settings["only"] == "card"
 
         # Double-click the display capture: pick monitor 2, and it's named after it
         display = added["Display Capture"]
@@ -322,5 +324,38 @@ def test_audio_input_and_output_list_their_devices_in_the_menu(tmp_path, monkeyp
         assert names == ["default", "USB Microphone", "Wave Link Stream"]
         w._set_sound_device(mic.id, "Wave Link Stream")
         assert mic.settings["device"] == "Wave Link Stream" and w._sound_item(mic).device == "Wave Link Stream"
+    finally:
+        w.close()
+
+
+def test_camera_and_capture_card_each_list_their_own(tmp_path, monkeypatch):
+    """(0.6) + Add's Camera lists cameras, Capture Card lists capture cards; Show All Devices lists every one, and is
+    on by itself when none of that kind is plugged in."""
+    from sprigcast.app.camera_dialog import CameraDialog
+    from sprigcast.sources.camera import CameraDevice
+
+    col, w = _window(tmp_path, monkeypatch)
+    try:
+        devices = [CameraDevice(0, "Facecam MK.2", "cam"), CameraDevice(1, "Elgato HD60 X", "card"),
+                   CameraDevice(2, "OBS Virtual Camera", "virt")]
+        card = CameraDialog(devices, {"name": "", "path": ""}, only="card")
+        assert card.heading.text() == "Capture Card" and card.device_choice().name == "Elgato HD60 X"
+        assert sorted(card.device_rows.rows) == [1] and not card.show_all.isChecked()
+        card.show_all.setChecked(True)
+        assert sorted(card.device_rows.rows) == [0, 1, 2]
+        card.device.setCurrentIndex(0)
+        card.show_all.setChecked(False)  # back to cards alone: the pick follows
+        assert card.device_choice().name == "Elgato HD60 X"
+        card.deleteLater()
+
+        cam = CameraDialog(devices, {"name": "", "path": ""}, only="camera")
+        assert cam.heading.text() == "Camera" and cam.device_choice().name == "Facecam MK.2"
+        assert sorted(cam.device_rows.rows) == [0, 2] and not cam.none_of_kind.isVisibleTo(cam)
+        cam.deleteLater()
+
+        none = CameraDialog(devices[:1], {"name": "", "path": ""}, only="card")
+        assert none.show_all.isChecked() and none.none_of_kind.isVisibleTo(none)
+        assert none.device_choice().name == "Facecam MK.2"
+        none.deleteLater()
     finally:
         w.close()
