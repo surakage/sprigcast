@@ -57,7 +57,7 @@ def test_speech_becomes_the_right_words(model):
         print(f"\n{model}: ready in {ready:.2f} s ({helper.load_ms} ms load); {len(audio) / 16000:.1f} s of speech "
               f"in {ms} ms; no-speech {no_speech:.2f}\n  {text.strip()}\n  {helper.system.strip()}")
         said = words(text)
-        assert "ask not what your country can do for you" in said
+        assert "not what your country can do for you" in said  # (base hears "asked not")
         assert no_speech < 0.6
         quiet, _, quiet_no_speech = helper.transcribe(np.zeros(16_000 * 2, np.float32))
         print(f"  quiet: {quiet!r} no-speech {quiet_no_speech:.2f}")

@@ -71,9 +71,11 @@ MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/{rev}/{file}"
 MODELS = {
     "en": ("ggml-tiny.en-q5_1.bin", 32_166_155, "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b"),
     "multi": ("ggml-tiny-q5_1.bin", 32_152_673, "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"),
-    # Sharper (a choice, off by default: about three times the work of tiny, for stronger PCs; user 2026-12-06)
-    "base-en": ("ggml-base.en-q5_1.bin", 0, ""),
-    "base-multi": ("ggml-base-q5_1.bin", 0, ""),
+    # Sharper (a choice, off by default: about 1.7 times tiny's work in CI, for stronger PCs; user 2026-12-06)
+    "base-en": ("ggml-base.en-q5_1.bin", 59_721_011,
+                "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f"),
+    "base-multi": ("ggml-base-q5_1.bin", 59_707_625,
+                   "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"),
 }
 MODEL_SIZES = (("tiny", "Light"), ("base", "Sharper (stronger PCs)"))
 TOO_SLOW = 0.8  # Sharper taking longer than this share of the speech's own length...
