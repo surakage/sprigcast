@@ -170,3 +170,16 @@ def test_simulate_flies_real_emotes_from_that_place(ew, monkeypatch):
     seven = extra_emotes.Emote("7tv-a", "https://cdn.7tv.app/emote/a/2x.webp")
     monkeypatch.setattr(extra_emotes.EXTRA, "emotes", lambda platform: {"a": seven} if platform == "youtube" else {})
     assert ew.real_emotes("youtube") == [seven.url]
+
+
+def test_plain_emoji_fly_too_in_the_order_typed(ew):
+    """User 2026-12-06 "plain as well": 😂 🔥 ❤️ typed in chat fly with the emotes, in the order they came."""
+    msg = _message(text="Kappa 😂 hi 🔥🔥 ❤️ 👍🏽 🇺🇸", emotes=[(0, 4, "25")])
+    urls = ew.emote_urls(msg, {})
+    assert urls[0] == URL
+    assert [u[len(ew.EMOJI_URL):] for u in urls[1:]] == ["😂", "🔥", "🔥", "❤️", "👍🏽", "🇺🇸"]
+    assert ew.emote_urls(msg, {"plain_emoji": False}) == [URL]
+    assert len(ew.emote_urls(_message(text="😂" * 40, emotes=[]), {"per_message": 5})) == 5
+    assert ew.emote_urls(_message(text="a ✓ b © c", emotes=[]), {}) == []  # plain symbols aren't emoji
+    got = ew.PICTURES.get(ew.EMOJI_URL + "😂", False)  # drawn, or skipped where no emoji font: never a box
+    assert got is None or got[0][0].width() == ew.EMOJI_PX

@@ -29,6 +29,7 @@ import bisect
 import logging
 import math
 import random
+import re
 import threading
 import time
 import weakref
@@ -48,7 +49,7 @@ log = logging.getLogger(__name__)
 PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 4, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": "Simulate and the Preview fly real Twitch, YouTube and Kick emotes; vertical canvases fill up."}
+          "new": "Simulate and the Preview fly real Twitch, YouTube and Kick emotes; plain emoji fly too."}
 
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does
@@ -156,14 +157,48 @@ def emote_urls(message, settings: dict[str, Any]) -> list[str]:
     if message.notice or not settings.get(f"platform_{message.platform}", True):
         return []
     most = int(_n(settings, "per_message", 10, 1, 30))
-    out = []
-    for _start, _end, key in message.emotes:
+    found = []  # (where in the message, link): emotes and plain emoji in the order they were typed
+    for start, _end, key in message.emotes:
         url = emote_url(message, key)
         if url:
-            out.append(url)
-        if len(out) >= most:
-            break
-    return out
+            found.append((start, url))
+    if settings.get("plain_emoji", True):  # 😂 🔥 ❤️ typed in chat (user 2026-12-06 "plain as well")
+        taken = [(a, b) for a, b, _ in message.emotes]
+        for m in EMOJI.finditer(message.text or ""):
+            if not any(a <= m.start() <= b for a, b in taken):
+                found.append((m.start(), EMOJI_URL + m.group(0)))
+    return [url for _, url in sorted(found, key=lambda f: f[0])][:most]
+
+
+EMOJI_URL = "sprigcast-emoji:"  # a plain emoji typed in chat, drawn from the system's emoji font (never fetched)
+_MOD = "(?:\uFE0F|[\U0001F3FB-\U0001F3FF])*"  # colour variant and skin tones
+_ONE = "(?:[\U0001F300-\U0001FAFF]|[\u2600-\u27BF\u2B05-\u2B07\u2934\u2935]\uFE0F|[\u2B50\u2B55\u2764])"
+EMOJI = re.compile(f"[\U0001F1E6-\U0001F1FF]{{2}}|{_ONE}{_MOD}(?:\u200D{_ONE}{_MOD})*")  # flags, or one emoji
+EMOJI_FONTS = ["Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Twemoji", "EmojiOne Color"]
+EMOJI_PX = 112
+
+
+def paint_emoji(text: str):
+    """One plain emoji as a picture, from the system's emoji font, or None when this computer has no font for it
+    (then it isn't shown rather than a box)."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QFont, QFontMetrics, QImage, QPainter
+
+    font = QFont()
+    font.setFamilies(EMOJI_FONTS)
+    font.setPixelSize(int(EMOJI_PX * 0.8))
+    if not QFontMetrics(font).inFontUcs4(ord(text[0])):
+        return None
+    image = QImage(EMOJI_PX, EMOJI_PX, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    p = QPainter(image)
+    try:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setFont(font)
+        p.drawText(QRectF(0, 0, EMOJI_PX, EMOJI_PX), Qt.AlignmentFlag.AlignCenter, text)
+    finally:
+        p.end()
+    return image
 
 
 class _Pictures:
@@ -171,6 +206,7 @@ class _Pictures:
 
     def __init__(self):
         self._made: dict[tuple[str, bool], tuple[list, object]] = {}  # (url, animate) -> (QImages, Moving or None)
+        self._no_font: set[str] = set()  # plain emoji this computer has no font for
 
     def get(self, url: str, animate: bool):
         from sprigcast.sources.chat import EMOTES, Moving
@@ -186,6 +222,15 @@ class _Pictures:
 
             image = QImage(sample_art(url[len(SAMPLE_URL):]))
             made = self._made[key] = ([image], None) if not image.isNull() else None
+            return made
+        if url.startswith(EMOJI_URL):  # a plain emoji: drawn once from the emoji font, nothing fetched
+            if url in self._no_font:
+                return None
+            image = paint_emoji(url[len(EMOJI_URL):])
+            if image is None:
+                self._no_font.add(url)
+                return None
+            made = self._made[key] = ([image], None)
             return made
         picture = EMOTES.get(url)
         if picture is None:
@@ -250,7 +295,7 @@ class EmoteWallSource(Source):
     label = "Emote wall"
     defaults = {"per_message": 10, "on_screen": 50, "show_for": 10, "size": 100, "speed": 6, "animate": True,
                 **{f"move_{m}": True for m in MOVES},
-                "platform_twitch": True, "platform_youtube": True, "platform_kick": True}
+                "platform_twitch": True, "platform_youtube": True, "platform_kick": True, "plain_emoji": True}
     ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, ""), "show_for": (2, 60, 1, "s"),
               "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
     sleeps = True

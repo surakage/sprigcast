@@ -197,6 +197,7 @@ LABELS = {
     "platform_twitch": "Twitch",
     "platform_youtube": "YouTube",
     "platform_kick": "Kick",
+    "plain_emoji": "Plain emoji",
     "claim_title": "Claim title",
     "claimed_title": "Claimed title",
     "claimed_words": "Claimed words",
