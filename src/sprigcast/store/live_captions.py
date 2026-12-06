@@ -556,7 +556,10 @@ def _colours(said: str, hearing: str, settings: dict[str, Any], text: str) -> li
     return out
 
 
-def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: str = ""):
+BACKDROP = "#1d2a33"  # behind the Preview's sample: a stream-like dark, so box-less looks read in Light mode too
+
+
+def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: str = "", backdrop: str = ""):
     """The captions card: the newest lines that fit, in the chosen caption style. `words` is what's been said,
     `hearing` what's still being heard (partial). Nothing said: a clear frame."""
     import dataclasses
@@ -570,7 +573,7 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
     scale = max(0.25, min(2.0, float(detail or 1.0)))
     w, h = max(1, int(W * scale)), max(1, int(H * scale))
     image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
-    image.fill(0)
+    image.fill(QColor(backdrop) if backdrop else QColor(0, 0, 0, 0))
     caps = bool(settings.get("all_caps", False))
     said, hearing = (words.upper(), hearing.upper()) if caps else (words, hearing)
     if not (said or hearing):
@@ -959,4 +962,5 @@ class LiveCaptionsSource(Source):
         else:
             said, hearing = "", ""
         key = (said, hearing, self.detail, tuple(sorted((k, str(v)) for k, v in self.settings.items())))
-        return self._card.picture(key, paint, said, dict(self.settings), self.detail, hearing)
+        return self._card.picture(key, paint, said, dict(self.settings), self.detail, hearing,
+                                  BACKDROP if self._draft else "")

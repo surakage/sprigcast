@@ -266,3 +266,6 @@ def test_the_preview_never_listens(cap, monkeypatch):
     assert calls == []
     assert draft.video_frame() is not None or draft.video_frame() is not None
     draft.stop()
+    film = cap.paint(cap.SAMPLE_SAID, {**cap.LiveCaptionsSource.defaults, **cap.CAPTION_STYLES["film"]}, 0.3,
+                     backdrop=cap.BACKDROP)
+    assert film.pixelColor(1, 1).alpha() == 255  # the Preview's backdrop: white words never sit on a light pop-up
