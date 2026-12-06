@@ -278,17 +278,35 @@ class FirstFiveSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """The card as the third place is taken, with stand-in names (the pop-up's Preview)."""
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """The card as the third place is taken, with stand-in names (the pop-up's Preview, and its Simulate pick): nothing changes."""
+        s = {**cls.defaults, **settings}
+        big, small = cls._sample_words(s)
+        return paint_fitted(big, small, s, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("twitch:redeem", "Place Claimed", "twitch")]  # a channel point reward: Twitch's own
+
+    def simulate(self, simulation: str) -> bool:
+        """The card with made-up words on this leaf for its usual time: no reward, board or chat touched."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        s = {**self.defaults, **self.settings}
+        self._trial.show(self._sample_words(s), number(s, "card_seconds", 15, 1, 300))
+        self._hidden_key = None
+        return True
+
+    @classmethod
+    def _sample_words(cls, s: dict[str, Any]) -> tuple[str, str]:
         from sprigcast.community import SAMPLE_NAMES
 
-        names = SAMPLE_NAMES[:min(3, count_of({**cls.defaults, **settings}))] or SAMPLE_NAMES[:1]
-        big = f"{names[-1]} is {PLACES[len(names) - 1]}!"
-        return paint_fitted(big, " · ".join(f"{PLACES[i]} {n}" for i, n in enumerate(names)),
-                            {**cls.defaults, **settings}, detail)
+        names = SAMPLE_NAMES[:min(3, count_of(s))] or SAMPLE_NAMES[:1]
+        return f"{names[-1]} is {PLACES[len(names) - 1]}!", " · ".join(f"{PLACES[i]} {n}" for i, n in enumerate(names))
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
+        self._trial = community.Trial()  # a Simulate moment (simulate)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
@@ -313,7 +331,8 @@ class FirstFiveSource(Source):
         self.status = (f"{min(len(BOARD.places), count)} of {count} place{'s' if count > 1 else ''} taken"
                        if all(r.id for r in REWARDS[:count])
                        else "connect Twitch to make its rewards")
-        if not BOARD.places or time.monotonic() >= BOARD.shown_until:
+        trial = self._trial.now()
+        if trial is None and (not BOARD.places or time.monotonic() >= BOARD.shown_until):
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None
@@ -322,7 +341,7 @@ class FirstFiveSource(Source):
             self._frame.release()
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
-        big, small = card_words()
+        big, small = trial or card_words()
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:

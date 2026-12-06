@@ -248,6 +248,8 @@ for. The connection closes next. Look again in a second or two: it's often a res
 | `app.optimize` | Open Optimize for this PC, as its button does. Answers at once: `opened`, or `note` saying why not (live, recording, clips on, or a pop-up open). The `optimize.finished` event (group output) says `applied`, `changes` and `restart` when it closes. | none |
 | `app.stats` | Frames per second, render time and memory. | none |
 | `plugins.list` | The plugins that are added (enabled) and the store's others (not enabled), each with the actions it brings. | none |
+| `plugins.simulate` | Show a made-up event on a plugin leaf, as its Simulate button does. Nothing is sent to a platform or chat and no count changes. | `source`, `simulation` ("twitch:follow") |
+| `plugins.simulations` | The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offers. | `source` |
 
 ### bloom
 

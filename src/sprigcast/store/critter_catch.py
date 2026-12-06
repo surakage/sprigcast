@@ -643,17 +643,47 @@ class CritterCatchSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """A wild critter's visit (the pop-up's Preview): nothing is spawned."""
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """A wild critter's visit, or (a Simulate pick) a catch (the pop-up's Preview): nothing is spawned."""
+        card = cls._sample_card({**cls.defaults, **settings}, simulation)
+        return paint(card, {**cls.defaults, **settings}, detail) if card else None
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
         s = {**cls.defaults, **settings}
+        out = [("twitch:visit", "Critter Visit", "twitch")]
+        if s.get("jar_rewards", True):
+            out.append(("twitch:redeem", "Jar Throw", "twitch"))
+        if s.get("chat_throws", True):
+            out += [(f"{p}:chat", f"!{str(s.get('command') or 'catch').lstrip('!')} in Chat", p)
+                    for p in ("twitch", "youtube", "kick")]
+        return out
+
+    def simulate(self, simulation: str) -> bool:
+        """The visit or catch on this leaf for a few seconds: nothing spawned, caught, rewarded or said in chat."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        card = self._sample_card({**self.defaults, **self.settings}, simulation)
+        if not card:
+            return False
+        self._trial.show(card, 8)
+        self._hidden = False
+        return True
+
+    @classmethod
+    def _sample_card(cls, s: dict[str, Any], simulation: str | None) -> tuple:
+        from sprigcast.community import SAMPLE_NAMES
+
         critter = find("moplet") or next(iter(village()), None)
         if critter is None:
-            return None
-        card = (critter.art, False, f"A wild {critter.name}!", f"{critter.rarity.title()} · {_hint(s)}", 0.7)
-        return paint(card, s, detail)
+            return ()
+        if simulation and not simulation.endswith(":visit"):
+            return critter.art, False, f"{SAMPLE_NAMES[1]} caught {critter.name}!", f"Field Journal #{critter.number}", None
+        return critter.art, False, f"A wild {critter.name}!", f"{critter.rarity.title()} · {_hint(s)}", 0.7
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
+        self._trial = community.Trial()  # a Simulate moment (simulate)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden = False
@@ -672,7 +702,7 @@ class CritterCatchSource(Source):
         self._frame.release()
 
     def video_frame(self) -> np.ndarray | None:
-        card = STATE.card
+        card = self._trial.now() or STATE.card
         visit = STATE.visit
         self.status = (f"{visit.critter.name} is here" if visit is not None and visit.status == "wild"
                        else "paused" if STATE.paused else "waiting")
