@@ -111,6 +111,8 @@ def test_words_to_know_dont_change_what_was_said():
         assert "ask not what your country can do for you" in words(text)
         quiet, _, no_speech = helper.transcribe(np.zeros(16_000 * 2, np.float32))
         print(f"\n  with words: {text.strip()!r}; quiet {quiet!r} no-speech {no_speech:.2f}")
-        assert not words(quiet) or no_speech > cap.NO_SPEECH or cap.only_the_prompt(quiet, ["SprigCast", "SlothBloom"])
+        # What live captions would show for it: nothing (a known filler like "you", or only the names said back).
+        shown = cap.clean(quiet)
+        assert not words(shown) or no_speech > cap.NO_SPEECH or cap.only_the_prompt(shown, ["SprigCast", "SlothBloom"])
     finally:
         helper.close()
