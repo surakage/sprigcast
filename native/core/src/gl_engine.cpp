@@ -75,6 +75,24 @@ int64_t qpc() {
 
 constexpr int64_t qpf() { return 1000000000; }
 
+// How long the computer has slept since it started, in nanoseconds: the clock that counts sleep minus the one
+// that doesn't. A jump means it just woke, and the first frames after a wake can wait seconds on the graphics
+// card waking too (a 2018 MacBook Pro, build 49: 4.1 s), which is the computer's, not a stuck engine.
+int64_t slept_ns() {
+#if defined(__APPLE__)
+    return static_cast<int64_t>(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) -
+           static_cast<int64_t>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+#elif defined(CLOCK_BOOTTIME)
+    timespec boot{}, mono{};
+    clock_gettime(CLOCK_BOOTTIME, &boot);
+    clock_gettime(CLOCK_MONOTONIC, &mono);
+    return (static_cast<int64_t>(boot.tv_sec) - mono.tv_sec) * 1000000000 + (boot.tv_nsec - mono.tv_nsec);
+#else
+    return 0;
+#endif
+}
+constexpr double WOKE_GRACE_S = 30.0;  // a long frame this soon after a wake is told as the wake, not as stuck
+
 void name_this_thread(const char *name) {
 #if defined(__APPLE__)
     pthread_setname_np(name);
@@ -532,6 +550,7 @@ struct sc_engine {
     std::atomic<bool> dead{false};
     std::atomic<int64_t> tick_started{0};
     std::atomic<bool> hung{false};
+    std::atomic<bool> hung_at_wake{false};  // that long frame came right after the computer woke from sleep
     std::atomic<const char *> doing{"between frames"};
     // The frame thread's own: which step of this frame took longest, for the slow-frame line.
     const char *step_what = nullptr, *slowest_what = nullptr;
@@ -1357,7 +1376,7 @@ void tick(sc_engine &e) {
         char line[160];
         std::snprintf(line, sizeof line, "engine: the frame thread is going again (that frame took %.1f s)",
                       static_cast<double>(end - start) / static_cast<double>(qpf()));
-        log_line(SC_LOG_WARNING, line);
+        log_line(e.hung_at_wake.exchange(false) ? SC_LOG_INFO : SC_LOG_WARNING, line);
     }
     const int sources = e.dev ? static_cast<int>(e.dev->comp.sources.size()) : 0;  // the frame thread's own
     {
@@ -1487,19 +1506,27 @@ void frame_main(sc_engine *engine) {
 void watchdog_main(sc_engine *engine) {
     sc_engine &e = *engine;
     name_this_thread("sc engine watch");
+    int64_t slept = slept_ns(), woke = 0;
     while (true) {
         {
             std::unique_lock<std::mutex> lock(e.poke_lock);
             if (e.poke.wait_for(lock, std::chrono::milliseconds(250), [&] { return e.stop.load(); })) return;
         }
+        const int64_t now = qpc(), slept_now = slept_ns();
+        if (slept_now - slept > qpf()) woke = now;  // more than 1 s of sleep since the last look: it just woke
+        slept = slept_now;
         const int64_t started = e.tick_started.load();
-        if (started && static_cast<double>(qpc() - started) > HANG_S * static_cast<double>(qpf()) &&
+        if (started && static_cast<double>(now - started) > HANG_S * static_cast<double>(qpf()) &&
             !e.hung.exchange(true)) {
+            const bool at_wake = woke && static_cast<double>(now - woke) < WOKE_GRACE_S * static_cast<double>(qpf());
+            e.hung_at_wake = at_wake;
             const uint64_t id = e.doing_id.load(std::memory_order_relaxed);
-            std::string line = "engine: one frame has taken more than 2 s (the frame thread is stuck) at: ";
+            std::string line = at_wake ? "engine: one frame has taken more than 2 s right after the computer woke "
+                                         "from sleep (waiting on the graphics card to wake) at: "
+                                       : "engine: one frame has taken more than 2 s (the frame thread is stuck) at: ";
             line += e.doing.load(std::memory_order_acquire);
             if (id) line += " (" + std::to_string(id) + ")";
-            log_line(SC_LOG_ERROR, line);
+            log_line(at_wake ? SC_LOG_INFO : SC_LOG_ERROR, line);
         }
     }
 }

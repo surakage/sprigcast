@@ -106,3 +106,21 @@ def test_the_log_and_the_pop_up_say_why_a_mac_copy_cant_update(tmp_path, monkeyp
     why = update_unix.why_not(python)
     assert "can't be written" in why and str(tmp_path) not in why  # the folder by kind, never its path
     assert updates.update_unix_hint(why) == update_unix.MOVE_TO_APPLICATIONS
+
+
+def test_a_copy_already_in_applications_is_never_told_to_move_there(tmp_path, monkeypatch):
+    """Maple, build 49: started straight from its binary in /Applications, a copy that couldn't write its folder
+    offered to move to Applications. It's there already: moving can't help, so it isn't offered."""
+    from sprigcast.app import mac_move
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    mac = tmp_path / "SprigCast.app"
+    (mac / "Contents" / "MacOS").mkdir(parents=True)
+    (mac / "Contents" / "MacOS" / "SprigCast").write_text("")
+    (mac / "Contents" / "Resources" / "python" / "bin").mkdir(parents=True)
+    python = str(mac / "Contents" / "Resources" / "python" / "bin" / "python3.12")
+    monkeypatch.setattr(update_unix, "can_replace", lambda app: False)
+    monkeypatch.setattr(update_unix, "place_kind", lambda folder: "Applications")
+    why = update_unix.why_not(python)
+    assert "can't be written" in why and update_unix.MOVE_TO_APPLICATIONS not in why
+    assert not mac_move.should_offer(python)
