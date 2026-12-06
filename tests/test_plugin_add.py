@@ -64,7 +64,7 @@ def test_the_plugins_menu_is_not_rebuilt_while_it_opens(window):
     before = list(w.more_menu.actions())
     w.more_menu.aboutToShow.emit()
     assert w.more_menu.actions() == before  # same entries under the pointer: the first click lands
-    assert any(a.text() == "Slide show" for a in before)
+    assert any(a.text() == "Slide Show" for a in before)
 
 
 def test_at_rest_the_show_lets_go_of_what_it_held(window, monkeypatch):
@@ -145,6 +145,6 @@ def test_a_plugin_installed_before_the_add_menu_opened_logs_no_error(window, cap
     w._fill_more_menu()  # what an install or update calls
     w.selected_scene_id = "p"  # editing a sprig
     w._fill_add_source_menu()  # opening + later builds the Plugins menu, filled
-    assert any(a.text() == "Slide show" for a in w.more_menu.actions())
+    assert any(a.text() == "Slide Show" for a in w.more_menu.actions())
     w._fill_more_menu()
     assert "more_menu" not in caplog.text
