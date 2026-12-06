@@ -42,6 +42,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <time.h>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -59,12 +60,17 @@ constexpr int READ_WAIT_MAX_MS = 10000;  // the most sc_engine_canvas_read waits
 constexpr int FRAME_WAIT_MS = 500;       // how long a Python call waits for a frame to let go
 constexpr int SC_NOT_YET = 1;            // sc_source_hold: nothing to copy yet (tried again next frame)
 
-// The engine's clock: nanoseconds on the clock Python's time.perf_counter() reads (Linux: CLOCK_MONOTONIC; macOS:
-// mach_absolute_time, which libc++'s steady_clock is too), so the times Python hands over (a link's start) and the
-// ones the engine gives back (when a frame was drawn) are on one clock.
+// The engine's clock: nanoseconds on the clock Python's time.perf_counter() reads, so the times Python hands over
+// (a link's start) and the ones the engine gives back (when a frame was drawn) are on one clock. Linux:
+// CLOCK_MONOTONIC (steady_clock). macOS: mach_absolute_time, which stops while the Mac sleeps; libc++'s
+// steady_clock there keeps counting through sleep (a 2018 MacBook Pro was 121,548 s ahead after a few days).
 int64_t qpc() {
+#if defined(__APPLE__)
+    return static_cast<int64_t>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW));  // mach_absolute_time, in nanoseconds
+#else
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
+#endif
 }
 
 constexpr int64_t qpf() { return 1000000000; }
@@ -1391,8 +1397,9 @@ int64_t frame_at(int64_t start, int64_t now, int num, int den) {
 // Waits until `until` (qpc), a poke or the stop, whichever comes first. True when poked or stopping.
 bool nap(sc_engine &e, int64_t until) {
     std::unique_lock<std::mutex> lock(e.poke_lock);
-    const auto deadline = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(until));
-    e.poke.wait_until(lock, deadline, [&] { return e.poked || e.stop.load(); });
+    // Waits for the time left on the engine's clock (its own, not the condition variable's: they differ on a Mac).
+    const int64_t left = std::max<int64_t>(0, until - qpc());
+    e.poke.wait_for(lock, std::chrono::nanoseconds(left), [&] { return e.poked || e.stop.load(); });
     const bool woke = e.poked || e.stop.load();
     e.poked = false;
     return woke;
