@@ -99,6 +99,8 @@ WAKE_WAIT_S = 2.0  # a switch to a bloom whose camera is closed shows the old bl
 STAGED_VIEW = "~next:"  # + canvas id: the engine's view of the bloom Build edits there (Engine._native_views)
 PYTHON_SAID_EVERY_S = 10.0  # how often the log may say who draws the picture
 PART_VIEW = "~part"  # the engine's view of the sprig open in Build
+SHOT_KINDS = frozenset({"bloom", "grab", "clean"})  # set_view(shot=True): views the engine draws for one picture
+NATIVE_PICTURE_WAIT_S = 0.5  # how long a picture waits for the engine to take its view before Python draws it
 CLEAN_VIEW = "~clean:"  # + canvas id: the engine's view of the bloom on air without Source record's left-out sources
 LATE_CARRIED = "late tick, no frame lost: the engine drew and handed on every frame itself"
 WAITED_S = 0.05  # a frame this long in which the render thread ran under half the time: it waited (_waited)
@@ -383,9 +385,52 @@ class Engine:
         those instead of its own: the Filters window's unapplied changes. room under 1 draws it that much smaller
         in the middle of the same picture (a leaned picture needs room around it). The callback runs on the
         render thread and must not block."""
+        if self._native_grab(source_id, callback, raw, limit, filters, room):
+            return
         with self._taps_lock:
             self._grabs.append((source_id, callback, raw, limit, filters, room))
         self._stirred = True
+
+    def _native_grab(self, source_id, callback, raw: bool, limit: int, filters, room: float) -> bool:
+        """grab_source from the native engine, when it draws: what's on air read from its canvas, or one source in
+        a view of its own (native_picture), on a thread of its own so nothing waits. Python's compositor drew
+        these (Snap's and the plugins' pictures, single-source screenshots), which woke it to draw the whole tick
+        next to the engine. False: Python draws it as before (raw or unapplied looks, a sprig placement, a
+        picture the engine can't take; SPRIGCAST_NO_NATIVE_SHOTS=1)."""
+        native = self._native
+        if native is None or native.failed or raw or filters is not None or room != 1.0 \
+                or os.environ.get("SPRIGCAST_NO_NATIVE_SHOTS"):
+            return False
+        collection = self._collection
+        canvases = [c for c in collection.canvases if c.enabled] or collection.canvases
+        if not canvases:
+            return False
+        if source_id is not None:
+            source = next((src for src in collection.sources if src.id == source_id), None)
+            if source is None or collection.part_of(source) is not None:
+                return False  # a sprig placement: Python draws its layout
+        self._grab_count = getattr(self, "_grab_count", 0) + 1
+        name = f"~grab-{self._grab_count}"
+
+        def work() -> None:
+            if source_id is None:
+                got = self.native_shot(canvases[0].id)
+            else:
+                got = self.native_picture(name, canvases[0].id, "grab", (source_id, int(limit)))
+            if got is None:  # the engine couldn't: Python's compositor draws it on its next tick
+                with self._taps_lock:
+                    self._grabs.append((source_id, callback, raw, limit, filters, room))
+                self._stirred = True
+                return
+            data, w, h = got
+            picture = np.frombuffer(data, dtype=np.uint8).reshape(h, w, 4)[:, :, [2, 1, 0, 3]].copy()  # BGRA -> RGBA
+            try:
+                callback(picture)
+            except Exception:
+                log.exception("grab callback for %s failed", source_id or "the stream")
+
+        threading.Thread(target=work, name="engine picture", daemon=True).start()
+        return True
 
     def _serve_grabs(self, compositor, sizes) -> None:
         with self._taps_lock:
@@ -474,7 +519,7 @@ class Engine:
             self._shot_views = self._shot_views - {name}
         else:
             views[name] = (canvas_id, kind, ref)
-            self._shot_views = (self._shot_views | {name}) if shot and kind == "bloom" else self._shot_views - {name}
+            self._shot_views = (self._shot_views | {name}) if shot and kind in SHOT_KINDS else self._shot_views - {name}
         self.views = views
         self._stirred = True
 
@@ -510,6 +555,25 @@ class Engine:
             return canvas, next((sc for sc in collection.scenes if sc.id == ref), None)
         if kind == "scene":
             return canvas, ref if isinstance(ref, Scene) else None
+        if kind == "clean":  # the bloom on air without these sources (a screenshot while Snap's polaroid is up)
+            scene = collection.active_scene(canvas_id) if canvas.enabled else None
+            return canvas, self._clean_scene(f"shot:{canvas_id}", scene, ref) if scene is not None else None
+        if kind == "grab":  # one source on its own at its own size, its longest side at most `limit` (grab_source)
+            source_id, limit = ref
+            w, h = (sizes or {}).get(source_id) or (0, 0)
+            if not w or not h or not any(src.id == source_id for src in collection.sources):
+                return canvas, None
+            made_from = (kind, canvas.id, source_id, limit, w, h)
+            cached = self._view_scenes.get(name)
+            if cached is not None and cached[0] == made_from:
+                return cached[1]
+            k = min(1.0, limit / max(w, h))
+            size = (max(1, round(w * k)), max(1, round(h * k)))
+            item = SceneItem(source=source_id, scale=k)
+            made = (canvas.model_copy(update={"width": size[0], "height": size[1]}),
+                    Scene(id=f"view:{name}", name=name, canvas=canvas_id, items=[item]))
+            self._view_scenes = {**self._view_scenes, name: (made_from, made)}
+            return made
         if kind in ("source", "draft"):
             # "draft": (source id, longest side) drawn small with its own looks (set_view_effects): the Filters
             # window. The same scene object while nothing changes, so the native engine isn't handed a new
@@ -575,7 +639,7 @@ class Engine:
             if name in views or name not in current:
                 continue
             canvas_id, kind, ref = current[name]
-            if kind != "bloom" or (canvas_id in enabled and ref == active.get(canvas_id)):
+            if kind == "bloom" and canvas_id in enabled and ref == active.get(canvas_id):
                 continue  # on air: read from its canvas as it is
             canvas, scene = self._view_scene(name, sizes)
             if canvas is not None and scene is not None:
@@ -2188,7 +2252,7 @@ class Engine:
                 if canvas_id[5:] not in self._engine_views or hidden:
                     return None
             elif hidden and hidden & self._on_air_sources(self._collection, canvas_id):
-                return None  # Snap's polaroid is up in this canvas: Python draws it without it
+                return self._native_clean_shot(canvas_id, hidden)  # Snap's polaroid is up in this canvas
             slot = native._slots.get(canvas_id)
             size = native.engine._sizes.get(slot) if slot is not None else None
             if size is None:
@@ -2197,6 +2261,48 @@ class Engine:
         except Exception as exc:  # noqa: BLE001 (the engine stopped, or the canvas changed: Python draws it)
             log.info("screenshot of %s from the native engine failed (%s): drawn here instead", canvas_id, exc)
             return None
+
+    def _native_clean_shot(self, canvas_id: str, hidden: frozenset[str]) -> tuple[bytes, int, int] | None:
+        """A screenshot of a canvas without the sources that stay out of screenshots (Snap's polaroid), drawn by the
+        native engine in a view of its own. None (Python draws it, _render_shot) mid-transition, or when one sits
+        inside a sprig (the view leaves out only the bloom's own items). SPRIGCAST_NO_NATIVE_SHOTS=1: Python."""
+        if os.environ.get("SPRIGCAST_NO_NATIVE_SHOTS") or canvas_id in self._transitions:
+            return None
+        collection = self._collection
+        scene = collection.active_scene(canvas_id)
+        if scene is None:
+            return None
+        own = {item.source for item in scene.items if item.visible}
+        if (hidden & self._on_air_sources(collection, canvas_id)) - own:
+            return None  # one is deeper, in a sprig
+        return self.native_picture(f"~shot-clean:{canvas_id}", canvas_id, "clean", frozenset(hidden))
+
+    def native_picture(self, name: str, canvas_id: str, kind: str, ref) -> tuple[bytes, int, int] | None:
+        """One picture of a view (SHOT_KINDS) drawn by the native engine in a slot of its own, for as long as it
+        takes: set, waited for (NATIVE_PICTURE_WAIT_S), read, let go. (BGRA premultiplied, width, height), or None
+        when the engine doesn't take it (Python draws it instead). Any thread but the render thread: it waits."""
+        from sprigcast.render.native_bridge import view_key
+
+        native = self._native
+        if native is None or native.failed or threading.current_thread() is self._thread:
+            return None
+        self.set_view(name, canvas_id, kind, ref, shot=True)
+        try:
+            until = time.monotonic() + NATIVE_PICTURE_WAIT_S
+            while not self.native_view_ready(name):
+                if self.native_view_ready(name) is None or time.monotonic() > until:
+                    return None
+                time.sleep(0.01)
+            slot = native._slots.get(view_key(name))
+            size = native.engine._sizes.get(slot) if slot is not None else None
+            if size is None:
+                return None
+            return native.engine.read_bgra(slot), size[0], size[1]
+        except Exception as exc:  # noqa: BLE001 (the engine stopped or the view changed: Python draws it)
+            log.info("a picture of %s from the native engine failed (%s): drawn here instead", name, exc)
+            return None
+        finally:
+            self.set_view(name, None)
 
     def _not_in_screenshots(self) -> frozenset[str]:
         """Sources that are only for show on stream and stay out of screenshots (Snap: its polaroid is the
