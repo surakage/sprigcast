@@ -626,3 +626,70 @@ def test_paired_devices_say_when_they_were_last_seen_and_only_tick_on_screen():
     assert not page._seen_timer.isActive()
     page.close()
     QSettings().clear()
+
+
+def test_looking_requests_bring_no_look_for_changes():
+    """Streamer.bot's GetStats and other reads every few seconds each brought a full look (every source's settings
+    written out for StreamBridge too): "behind" lines every 10 s, gone the moment it closed (PC, 2026-12-05)."""
+    from sprigcast.control.protocol import Op, may_change, requested
+
+    def request(kind):
+        return Op.REQUEST, {"requestType": kind, "requestId": "1"}
+
+    assert not may_change(*request("GetStats")) and not may_change(*request("GetSceneList"))
+    assert may_change(*request("SetCurrentProgramScene"))
+    batch = {"requestId": "b", "requests": [{"requestType": "GetStats"}, {"requestType": "Sleep"}]}
+    assert not may_change(Op.REQUEST_BATCH, batch) and requested(Op.REQUEST_BATCH, batch) == ["GetStats", "Sleep"]
+    batch["requests"].append({"requestType": "ToggleRecord"})
+    assert may_change(Op.REQUEST_BATCH, batch)
+    assert not may_change(Op.IDENTIFY, {"rpcVersion": 1})
+
+    session = Session(handler=lambda kind, data: {})
+    list(session.receive(json.dumps({"op": Op.IDENTIFY, "d": {"rpcVersion": 1}})))
+    list(session.receive(json.dumps({"op": Op.REQUEST, "d": {"requestType": "GetStats", "requestId": "1"}})))
+    assert session.asked == ["GetStats"] and session.may_change is False
+
+
+def test_the_half_second_watch_only_looks_at_what_changes_by_itself():
+    api, host = _api()
+    assert api.changes() == []
+    col = host.collection
+    col.scene("chat-h").items[2].visible = False  # an edit with no full look yet: waits for the next full look
+    host.live = {"seconds": 1.0}
+    col.set_active("brb-h")
+    kinds = {e[0] for e in api.changes(full=False)}
+    assert {"StreamStateChanged", "CurrentProgramSceneChanged"} <= kinds
+    assert "SceneItemEnableStateChanged" not in kinds
+    assert [e[0] for e in api.changes()] == ["SceneItemEnableStateChanged"]
+
+
+def test_the_control_log_says_what_each_app_asked(monkeypatch, caplog):
+    app = _qt()
+    from PySide6.QtCore import QUrl
+    from PySide6.QtWebSockets import QWebSocket
+
+    from sprigcast.app import control_server
+    from sprigcast.app.control_server import ControlServer
+
+    monkeypatch.setattr(control_server, "CONTROL_LOG", True)
+    monkeypatch.setattr(control_server, "LOG_EVERY_S", 0.0)
+    api, host = _api()
+    server = ControlServer(api)
+    assert server.start(0)
+    got = []
+    client = QWebSocket()
+    client.textMessageReceived.connect(lambda text: got.append(json.loads(text)))
+    caplog.set_level("INFO", logger=control_server.log.name)
+    try:
+        client.open(QUrl(f"ws://127.0.0.1:{server.port}"))
+        assert _wait(app, lambda: got)
+        client.sendTextMessage(json.dumps({"op": 1, "d": {"rpcVersion": 1}}))
+        assert _wait(app, lambda: len(got) >= 2)
+        client.sendTextMessage(json.dumps({"op": 6, "d": {"requestType": "GetStats", "requestId": "s"}}))
+        assert _wait(app, lambda: any(m["op"] == 7 for m in got))
+        assert _wait(app, lambda: "GetStats x1" in caplog.text)
+        assert _wait(app, lambda: "looks for changes" in caplog.text)
+    finally:
+        client.close()
+        _wait(app, lambda: not server.sessions, 2.0)
+        server.stop()

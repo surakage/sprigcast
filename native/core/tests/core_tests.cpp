@@ -190,6 +190,28 @@ int main() {
         dts = 5;
         CHECK(!sc::even_out_dts(std::numeric_limits<int64_t>::min(), dts) && dts == 5);
     }
+    {  // A keyframe a player can start at (Mikedog151's smeared stream, 2026-12-04): an H.264 IDR or an HEVC
+       // IDR/CRA, in Annex B or with 4-byte lengths; a P picture isn't one; another codec's bytes say nothing.
+        const uint8_t idr[] = {0, 0, 0, 1, 0x67, 0x42, 0, 0, 1, 0x68, 0xCE, 0, 0, 1, 0x65, 0x88, 0x84};
+        const uint8_t p_only[] = {0, 0, 0, 1, 0x41, 0x9A, 0x22};
+        const uint8_t lengths[] = {0, 0, 0, 2, 0x06, 0x05, 0, 0, 0, 3, 0x65, 0x88, 0x84};
+        const uint8_t hevc_cra[] = {0, 0, 1, 0x2A, 0x01, 0xAF};  // type 21
+        const uint8_t junk[] = {0x12, 0x34, 0x56, 0x78, 0x9A};
+        CHECK(sc::starts_fresh(idr, sizeof idr, false) == 1);
+        CHECK(sc::starts_fresh(p_only, sizeof p_only, false) == 0);
+        CHECK(sc::starts_fresh(lengths, sizeof lengths, false) == 1);
+        CHECK(sc::starts_fresh(hevc_cra, sizeof hevc_cra, true) == 1);
+        CHECK(sc::starts_fresh(hevc_cra, sizeof hevc_cra, false) == 0);
+        CHECK(sc::starts_fresh(junk, sizeof junk, false) == -1);
+        sc::PictureCheck check;
+        CHECK(check.see(0, true, 1, 0.0) == 0);
+        CHECK(check.see(1, false, -1, 0.033) == 0);
+        CHECK(check.see(1, false, -1, 0.066) == 1);  // the same decode time twice
+        CHECK(check.see(60, true, 0, 2.0) == 2);    // a keyframe that isn't an IDR
+        CHECK(check.see(120, true, 1, 5.0) == 0);
+        CHECK(check.pictures == 5 && check.keys == 3 && check.backwards == 1 && check.not_fresh == 1);
+        CHECK(check.longest_gap > 2.9 && check.longest_gap < 3.1);
+    }
     {  // A device whose clock runs slow (the HD60 X: 47,450 a second of 48,000) is measured and evened out; a good
        // clock, a pause with no signal and wild bursts are left alone.
         auto run = [](double per_second, double seconds, double pause_at = -1.0) {

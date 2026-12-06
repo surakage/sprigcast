@@ -4291,6 +4291,55 @@ class MainWindow(QMainWindow):
             log.info("still %s with the previews at 15 a second: previews at %d a second until it calms down",
                      why, PREVIEW_SLOW_FPS)
 
+    def _watch_gpu_hogs(self) -> None:
+        """Another app using the graphics card in bursts while frames go undrawn (busy_pc.GpuHogWatch): named once
+        the GPU meter's per-app reads line up with the missed frames, from the reads the meter takes anyway."""
+        from sprigcast.app import busy_pc, gpu_usage
+
+        counter = gpu_usage._counter
+        read_at = getattr(counter, "read_at", 0.0) if counter else 0.0
+        if not read_at or read_at == getattr(self, "_hog_read_at", 0.0):
+            return  # no new read (or no counters: not Windows)
+        self._hog_read_at = read_at
+        late = int(getattr(self.engine, "late_ticks", 0) or 0)
+        undrawn, self._hog_late = max(0, late - getattr(self, "_hog_late", late)), late
+        watch = getattr(self, "_hog_watch", None)
+        if watch is None:
+            watch = self._hog_watch = busy_pc.GpuHogWatch()
+        due = watch.feed(undrawn, list(counter.processes))
+        if due is None:
+            return
+        pid, frames, reads = due
+
+        def look() -> None:
+            import psutil
+
+            try:
+                name = psutil.Process(pid).name()
+            except Exception:  # noqa: BLE001 (gone already: nothing to name)
+                return
+            from sprigcast.core import processes
+
+            try:
+                mine = busy_pc._own_family(os.getpid(), {p.pid: p.parent for p in processes.snapshot()})
+            except OSError:
+                mine = {os.getpid()}
+            if pid in mine or name.lower().removesuffix(".exe") in busy_pc.WINDOWS_PARTS \
+                    or name.lower() in busy_pc.IGNORE:
+                log.info("graphics card: %d frames missed in %d reads while %s used it (%s, not named)", frames,
+                         reads, name, "SprigCast's own" if pid in mine else "Windows' own")
+                watch.let_off(pid)
+                return
+            speech = busy_pc.runs_speech_on_card(pid)
+            note = busy_pc.hog_message(busy_pc.friendly(name), frames, busy_pc.HOG_WINDOW_S / 60, speech)
+            log.info("graphics card shared: %s (pid %d%s) used it in %d of the reads with frames missed",
+                     name, pid, ", speech to text on the card" if speech else "", reads)
+            self._busy_note = note
+
+        from sprigcast.core import workers
+
+        workers.run(look, name="gpu-hog")
+
     def _check_busy_pc(self) -> None:
         """When the whole PC stays busy, name the other apps using it (looked up off the UI thread)."""
         from sprigcast.app import busy_pc
@@ -4308,6 +4357,7 @@ class MainWindow(QMainWindow):
             cpu = None
         gpu = self.meter.gpu_pct
         self._ease_previews(gpu, self._undrawn_share())
+        self._watch_gpu_hogs()
         watch = getattr(self, "_busy_watch", None)
         if watch is None:
             watch = self._busy_watch = busy_pc.BusyWatch()
@@ -10301,8 +10351,11 @@ class MainWindow(QMainWindow):
             output = self._output_second()
         except Exception:  # noqa: BLE001 (the word goes on from the drawing alone)
             output = {}
+        meter = getattr(self, "meter", None)
+        gpu = getattr(meter, "gpu_pct", None)
         word, cause = judge.feed(Second(fps=float(event.fps), target=float(target), late=late,
-                                        render_ms=float(event.render_ms), **output))
+                                        render_ms=float(event.render_ms),
+                                        gpu=float(gpu) if isinstance(gpu, (int, float)) else None, **output))
         if word != getattr(self, "_render_word", "Smooth"):
             log.info("status word: %s%s", word, f" ({cause})" if cause else "")
         colour = {"Struggling": theme.BAD, "Busy": theme.WARN}.get(word, theme.ACCENT)

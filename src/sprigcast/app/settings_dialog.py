@@ -67,6 +67,50 @@ PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
 SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
 
 LABELS = {
+    "stop_recording": "Stop Recording Too",
+    "effects": "Screen effects",
+    "exercises": "Exercises",
+    "grace": "Grace before an exercise",
+    "exercise_bloom": "Bloom for exercises",
+    "switch_back": "Switch back when done",
+    "most_exercises": "Most exercises per stream",
+    "waiting_effects": "Effects that can wait",
+    "effect_gap": "Gap between effects",
+    "chat_replies": "Chat replies",
+    "show_tracker": "Show what's owed",
+    "chat_throws": "Typing !catch throws a Jar",
+    "chat_cooldown": "Seconds between a viewer's throws",
+    "jar_rewards": "Jar channel point rewards",
+    "jar_cost": "Jar cost",
+    "honey_cost": "Honey Jar cost",
+    "moon_cost": "Moon Jar cost",
+    "wait_min": "Shortest wait between visits",
+    "wait_max": "Longest wait between visits",
+    "first_only": "Only the first catch counts",
+    "catch_cap": "Highest catch chance",
+    "guardian_cap": "Highest catch chance for Guardians",
+    "glimmer_odds": "Glimmer odds (1 in)",
+    "common_share": "Common visits",
+    "uncommon_share": "Uncommon visits",
+    "rare_share": "Rare visits",
+    "guardian_share": "Guardian visits",
+    "guardians_per_month": "Guardian visits per month",
+    "journal_entry": "Say the Field Journal entry",
+    "catch_again": "Catch Again (Already Caught)",
+    "say_misses": "Say misses",
+    "claim_title": "Claim title",
+    "claimed_title": "Claimed title",
+    "claimed_words": "Claimed words",
+    "say_refunds": "Say refunds",
+    "monthly_reset": "Reset Each Month",
+    "places": "Places",
+    "most_walkers": "Most Walkers",
+    "idle_minutes": "Idle Minutes",
+    "bubbles": "Show Chat Bubbles",
+    "names": "Show Names",
+    "only_caught": "Only Caught Critters",
+    "extension_code": "Extension Code",
+    "duels": "Duels",
     "youtube": "YouTube",
     "tiktok": "TikTok",
     "done_text": "End Message",
@@ -227,6 +271,8 @@ LABELS = {
     "redeem_sound": "Redeem sound",
     "min_bits": "Fewest Bits",
     "min_raid": "Fewest Raiders",
+    "save_srt": "Save Captions Beside Recordings",
+    "player_cc": "Closed Captions in the Stream (CC Button)",
 }
 
 
@@ -1073,10 +1119,10 @@ class SettingsDialog(CardDialog):
             _snug_number(box, box.textFromValue(box.value()))
             self.fields[key] = box
             return box
-        if key in ("text", "css", "custom_look", "messages"):
+        if key in ("text", "css", "custom_look", "messages", "effects", "exercises"):
             edit = QPlainTextEdit(str(value))
             edit.setStyleSheet(FIELD_STYLE)
-            edit.setFixedHeight(136 if key == "custom_look" else 110 if key == "messages" else 80)
+            edit.setFixedHeight(136 if key == "custom_look" else 110 if key in ("messages", "effects", "exercises") else 80)
             if key in self.placeholders:
                 edit.setPlaceholderText(tr(self.placeholders[key]))
             if key == "custom_look":

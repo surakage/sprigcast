@@ -81,6 +81,15 @@ cmake -S "$root/native/core" -B "$build/core" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$build/core" --config Release --target sprigcore -j 4
 cp "$build"/core/libsprigcore.* "$site/sprigcast/engine/"
 
+# 2b2. Live captions' helper (native/captions, store/live_captions.py): the helper, whisper.cpp's and ggml's libraries
+#      and the processor variants, in sprigcast/engine/captions, where live_captions.helper_path looks.
+cmake -S "$root/native/captions" -B "$build/captions" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build/captions" --config Release --target captions -j 4
+rm -rf "$site/sprigcast/engine/captions"
+mkdir -p "$site/sprigcast/engine/captions"
+cp -R "$build/captions/out/." "$site/sprigcast/engine/captions/"
+rm -f "$site/sprigcast/engine/captions/"*parakeet*
+
 # 2c. Android Screen's phone sound helper (android/sound), as build_windows.ps1 and phone-sound.yml build it: the
 #     small jar SprigCast copies to the phone, next to android_screen.py where sources/android_screen.py looks.
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"

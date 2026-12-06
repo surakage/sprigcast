@@ -26,6 +26,7 @@ extern "C" {
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -244,6 +245,9 @@ struct Core {
     void offer_files(const std::vector<std::shared_ptr<File>> &to, const std::shared_ptr<const Encoded> &p);
     void end_files(const std::vector<std::shared_ptr<File>> &gone);
     std::atomic<int> want_kbps{0}, want_max{0}, want_buffer{0};  // sc_writer_set_bitrate, applied before a picture
+    std::mutex cc_lock;
+    std::deque<std::pair<uint8_t, uint8_t>> cc;  // sc_writer_captions: CEA-608 pairs, one per picture sent
+    int64_t cc_pictures = 0;
     int held_max = 0, held_buffer = 0;  // a lower max rate waiting one picture for the bitrate (writer thread)
     bool key_next = false;  // sc_writer_keyframe: the next picture queued starts a keyframe (under `lock`)
     FramePtr i420;
@@ -264,6 +268,7 @@ struct Core {
     void write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use = nullptr);
     bool dts_told = false;  // logged once that the encoder's decode times ran ahead
     void encode_video(AVFrame *frame, bool key = false);
+    bool caption(AVFrame *frame);
     void encode_sound(Track &t, bool flush);
     void close_all(bool trailer);
     ~Core() {
@@ -545,8 +550,30 @@ void Core::encode_video(AVFrame *frame, bool key) {
         faults.pop_front();
         throw Error("encoding a picture: a deliberate fault (SPRIGCAST_WRITER_FAULT)");
     }
-    must(ff.avcodec_send_frame(venc, frame), "encoding a picture");
+    const bool captioned = frame && caption(frame);
+    const int sent = ff.avcodec_send_frame(venc, frame);
+    if (captioned) ff.av_frame_remove_side_data(frame, AV_FRAME_DATA_A53_CC);  // the frame goes back to its pool
+    must(sent, "encoding a picture");
     write_packets(venc, vstream);
+}
+
+// The next CEA-608 pair as A/53 caption data on this picture (one pair a picture, every other one above 30 fps, so
+// the 608 rate stays at about 30 pairs a second). False when none was added.
+bool Core::caption(AVFrame *frame) {
+    std::pair<uint8_t, uint8_t> pair;
+    {
+        std::lock_guard<std::mutex> hold(cc_lock);
+        const bool fast = fps_num > 31 * fps_den;
+        if (cc.empty() || (fast && (cc_pictures++ % 2))) return false;
+        pair = cc.front();
+        cc.pop_front();
+    }
+    AVFrameSideData *data = ff.av_frame_new_side_data(frame, AV_FRAME_DATA_A53_CC, 3);
+    if (!data) return false;
+    data->data[0] = 0xFC;  // marker bits, cc_valid, cc_type 0: CEA-608 field 1
+    data->data[1] = pair.first;
+    data->data[2] = pair.second;
+    return true;
 }
 
 // The video encoder failed (a graphics driver reset, a lost card): the old one is closed and let go of entirely,
@@ -947,6 +974,39 @@ void Link::session(AVFormatContext *&ctx) {
         AVPacket *p;
         ~Free() { ff.av_packet_free(&p); }
     } free_pkt{pkt};
+    // Picture checks (packet_times.h), logged: anything wrong at once (the first few), and every 5 minutes how
+    // many pictures and keyframes went out and the longest wait between keyframes.
+    const bool hevc = ctx->nb_streams > 0 && ctx->streams[0]->codecpar->codec_id == AV_CODEC_ID_HEVC;
+    const bool scan = ctx->nb_streams > 0 && (hevc || ctx->streams[0]->codecpar->codec_id == AV_CODEC_ID_H264);
+    const double key_every = static_cast<double>(core->gop) * core->fps_den / std::max(1, core->fps_num);
+    sc::PictureCheck check;
+    int told = 0;
+    double summed_at = now_s();
+    auto tell = [&](const std::string &what) {
+        if (told >= 5) return;
+        ++told;
+        sc::log_line(SC_LOG_WARNING, "stream link: " + what + (told == 5 ? " (no more of these are logged)" : ""));
+    };
+    uint64_t skipped = 0, skipped_summed = 0, skipped_at_key = 0;  // `dropped`, read under `lock`
+    auto sum_up = [&](const char *when) {
+        if (check.pictures == 0) return;
+        char line[256];
+        std::snprintf(line, sizeof line,
+                      "stream link %s: %llu pictures, %llu keyframes (longest %.1f s apart), %llu out of order, "
+                      "%llu keyframes a player can't start at, %llu skipped while behind",
+                      when, static_cast<unsigned long long>(check.pictures), static_cast<unsigned long long>(check.keys),
+                      check.longest_gap, static_cast<unsigned long long>(check.backwards),
+                      static_cast<unsigned long long>(check.not_fresh),
+                      static_cast<unsigned long long>(skipped - skipped_summed));
+        sc::log_line(SC_LOG_INFO, line);
+        check.pictures = check.keys = check.backwards = check.not_fresh = 0;
+        check.longest_gap = 0;
+        skipped_summed = skipped;
+    };
+    struct SumAtEnd {
+        std::function<void()> f;
+        ~SumAtEnd() { f(); }
+    } sum_at_end{[&] { sum_up("at the end"); }};
     for (;;) {
         std::shared_ptr<const Packet> p;
         double first = 0;
@@ -1002,7 +1062,7 @@ void Link::session(AVFormatContext *&ctx) {
             ff.av_packet_unref(pkt);
             sent = true;
         }
-        std::lock_guard<std::mutex> hold(lock);
+        std::unique_lock<std::mutex> hold(lock);
         backlog_bytes -= std::min<uint64_t>(backlog_bytes, p->size);
         if (!sent) continue;
         if (w < 0) {
@@ -1018,6 +1078,32 @@ void Link::session(AVFormatContext *&ctx) {
         bytes += p->size;
         if (p->track == 0) ++frames;
         state = SC_LINK_LIVE;
+        skipped = dropped;
+        hold.unlock();  // the checks and their log lines never hold up the writer's offer()
+        if (p->track == 0) {
+            const double gap = check.last_key >= 0 ? p->seconds - check.last_key : 0;
+            const int fresh = p->key && scan ? sc::starts_fresh(p->data.data(), p->size, hevc) : -1;
+            const int wrong = check.see(p->dts, p->key, fresh, p->seconds);
+            char line[160];
+            if (wrong == 1) {
+                std::snprintf(line, sizeof line, "a picture's decode time isn't after the last one's (%lld at %.2f s)",
+                              static_cast<long long>(p->dts), p->seconds);
+                tell(line);
+            } else if (wrong == 2) {
+                std::snprintf(line, sizeof line, "a keyframe a player can't start at (at %.2f s)", p->seconds);
+                tell(line);
+            }
+            if (p->key && gap > std::max(2 * key_every, key_every + 1.0) && skipped == skipped_at_key) {
+                std::snprintf(line, sizeof line, "%.1f s between keyframes (every %.1f s expected, at %.2f s)", gap,
+                              key_every, p->seconds);
+                tell(line);
+            }
+            if (p->key) skipped_at_key = skipped;
+            if (done_at - summed_at >= 300) {
+                sum_up("in the last 5 minutes");
+                summed_at = done_at;
+            }
+        }
     }
 }
 
@@ -2252,6 +2338,18 @@ SC_API int sc_writer_keyframe(sc_writer *w) {
         if (!w) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_keyframe: no writer");
         std::lock_guard<std::mutex> hold(w->core->lock);
         w->core->key_next = true;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_writer_captions(sc_writer *w, const uint8_t *pairs, int count) {
+    return sc::guarded("sc_writer_captions", [&]() -> int {
+        if (!w || count < 0 || (count && !pairs)) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_captions: no writer");
+        Core &c = *w->core;
+        std::lock_guard<std::mutex> hold(c.cc_lock);
+        if (c.cc.size() + static_cast<size_t>(count) > 600)
+            return sc::fail(SC_ERR_ARGUMENT, "sc_writer_captions: too many captions waiting");
+        for (int i = 0; i < count; ++i) c.cc.emplace_back(pairs[2 * i], pairs[2 * i + 1]);
         return SC_OK;
     });
 }

@@ -1,0 +1,690 @@
+"""Chat Walkers: everyone who chats walks along the bottom of your stream as a Village Critter.
+
+Add Chat Walkers (+ → Plugins → Chat Walkers): it gets a sprig of its own filling the canvas, on top, see-through.
+While you're live, each viewer who chats (Twitch, YouTube and Kick: any chat the Chat panel reads) walks in as a
+Village Critter with their name over it, wanders left and right, stops now and then, and walks off after Idle
+minutes (10) without chatting. At most Most walkers (25) at once: past that, the quietest one makes room.
+
+A new chatter gets a Common critter of their own (the same one every stream). Chat:
+    !jump                 a hop
+    !wave, !dance, !sleep a little wiggle, a dance, a nap ("z z z")
+    !walker               which critter you are, and how many you can pick from
+    !walker Moplet        walk as another critter: with Only caught critters on (the default), one in your Critter
+                          Catch Field Journal (a Glimmer only once you caught that Glimmer)
+    !duel @name           a friendly bump: one of you does a victory hop (Duels, off; a minute per viewer)
+Chat bubbles: what a walker says shows over them for a few seconds (Show chat bubbles, on).
+
+The critters are the 151 Village Critters of Critter Catch (the same pictures, shrunk once to walker size). Picks
+are kept in a small file beside your settings (platform ids, names and critter numbers only).
+
+Light: each picture is shrunk once and kept; names and bubbles are drawn once; walkers move 15 times a second as
+a list the engine draws (no picture painted in Python); nothing at all is drawn without walkers, and off air no
+walker comes.
+
+Apps: {"do": "walkers.get"} (who's walking), {"do": "walkers.test", "count": 10} (made-up walkers, even off air),
+{"do": "walkers.clear"}.
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import random
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from sprigcast import community, extension_link
+from sprigcast.chat.feed import CHAT_READERS, FEED
+from sprigcast.community import number
+from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import drawn, painted
+from sprigcast.core.source import Source, register
+from sprigcast.plugin_hooks import output_since
+
+log = logging.getLogger(__name__)
+
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 1, "adds": "Source",
+          "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
+          "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
+          "new": "New: Chat Walkers, your chatters as Village Critters walking along your stream."}
+
+KIND = "chat_walkers"
+CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
+W, H = 1920, 1080
+FPS = 15
+SPRITE = 72  # walker picture height, canvas pixels (at Size 100%), its see-through border cut off
+FLOOR = 18  # gap under the walkers' feet
+SPEED = 40.0  # canvas pixels a second at a walk
+BUBBLE_S = 5.0
+DUEL_COOLDOWN_S = 60.0
+MOST_PICKS = 5000
+ASSETS = Path(__file__).resolve().parent / "assets" / "critters"
+EMOTES = ("jump", "wave", "dance", "sleep")
+PICKED = "{name}, you're walking as {critter} now!"
+NOT_YOURS = "{name}, catch {critter} in Critter Catch first, then it can walk for you."
+WHO = "{name}, you're walking as {critter}. You can pick from {count} critter{s} with !walker <name>."
+NO_SUCH = "{name}, there's no Village Critter called {wanted}."
+DUEL_WON = "{winner} wins the friendly duel against {loser}!"
+
+
+@dataclass(frozen=True)
+class Kind:
+    num: int
+    name: str
+    rarity: str
+
+
+_VILLAGE: list[Kind] = []
+
+
+def _assets() -> Path:
+    if (ASSETS / "village.json").exists():
+        return ASSETS
+    from sprigcast import (
+        plugin_store,  # installed in the plugins folder: the art stays with SprigCast
+    )
+
+    return plugin_store.STORE_DIR / "assets" / "critters"
+
+
+def village() -> list[Kind]:
+    if not _VILLAGE:
+        rows = json.loads((_assets() / "village.json").read_text("utf-8"))
+        _VILLAGE.extend(Kind(int(r[0]), str(r[1]), str(r[2])) for r in rows)
+    return _VILLAGE
+
+
+def find(text: str) -> Kind | None:
+    wanted = str(text or "").strip().lower().lstrip("#")
+    for kind in village():
+        if kind.name.lower() == wanted or (wanted.isdigit() and kind.num == int(wanted)):
+            return kind
+    return None
+
+
+def _has(mask: str, num: int) -> bool:
+    try:
+        return bool((int(mask or "0", 16) >> num) & 1)
+    except ValueError:
+        return False
+
+
+class Journals:
+    """Critter Catch's Field Journals, read from its file (only when that file changed)."""
+
+    def __init__(self, path=None):
+        self.path = path
+        self._stamp: float | None = None
+        self.keepers: dict[str, dict] = {}
+
+    def keeper(self, key: str) -> dict:
+        path = self.path
+        if path is not None:
+            try:
+                stamp = path.stat().st_mtime if path.exists() else 0.0
+            except OSError:
+                stamp = 0.0
+            if stamp != self._stamp:
+                self._stamp = stamp
+                self.keepers = dict(community.load_json(path).get("keepers") or {})
+        return self.keepers.get(key) or {}
+
+    def caught(self, key: str, kind: Kind, glimmer: bool = False) -> bool:
+        keeper = self.keeper(key)
+        return _has(keeper.get("g" if glimmer else "v", ""), kind.num)
+
+    def count(self, key: str) -> int:
+        try:
+            return int(self.keeper(key).get("v") or "0", 16).bit_count()
+        except ValueError:
+            return 0
+
+
+class Picks:
+    """Who walks as which critter: key -> {"name", "num", "g"}. Kept between streams."""
+
+    def __init__(self, path=None):
+        self.path = path
+        self.rows: dict[str, dict] = dict(community.load_json(path).get("picks") or {})
+
+    def save(self) -> None:
+        community.save_json(self.path, {"picks": self.rows})
+
+    def of(self, key: str, name: str, rnd=random) -> tuple[int, bool]:
+        row = self.rows.get(key)
+        if row is None:
+            commons = [k for k in village() if k.rarity == "common"] or village()
+            row = self.set(key, name, rnd.choice(commons).num, False)
+        return int(row.get("num", 1)), bool(row.get("g", False))
+
+    def set(self, key: str, name: str, num: int, glimmer: bool) -> dict:
+        if key not in self.rows and len(self.rows) >= MOST_PICKS:
+            self.rows.pop(next(iter(self.rows)))
+        row = self.rows[key] = {"name": name, "num": num, "g": glimmer}
+        self.save()
+        return row
+
+
+JOURNALS = Journals(community.data_file("critter-catch.json"))
+PICKS = Picks(community.data_file("chat-walkers.json"))
+
+
+@dataclass
+class Walker:
+    key: str
+    name: str
+    num: int
+    glimmer: bool
+    x: float
+    heading: float  # -1 left, 1 right
+    seen: float  # time.monotonic() of their last chat line
+    state: str = "walk"  # walk, idle, or an emote: jump, wave, dance, sleep
+    until: float = 0.0  # when the state ends
+    started: float = 0.0
+    bubble: str = ""
+    bubble_until: float = 0.0
+    duel_at: float = field(default=-DUEL_COOLDOWN_S)
+
+
+def _settled(w: Walker, now: float, rnd=random) -> None:
+    """The walker's next plain state once an emote, a walk or a rest is over."""
+    if w.state in ("walk", "idle") and now < w.until:
+        return
+    if w.state == "walk" and rnd.random() < 0.4:
+        w.state, w.until = "idle", now + rnd.uniform(1.5, 5.0)
+    else:
+        w.state, w.until = "walk", now + rnd.uniform(3.0, 9.0)
+        if rnd.random() < 0.35:
+            w.heading = -w.heading
+    w.started = now
+
+
+def step(w: Walker, now: float, dt: float, width: float, rnd=random) -> None:
+    """Moves one walker on by dt seconds: walking turns at the edges."""
+    if w.state in EMOTES:
+        if now < w.until:
+            return  # an emote stays put
+        w.state, w.until = "walk", 0.0
+    _settled(w, now, rnd)
+    if w.state == "walk":
+        w.x += w.heading * SPEED * dt
+        half = SPRITE / 2
+        if w.x < half:
+            w.x, w.heading = half, 1.0
+        elif w.x > width - half:
+            w.x, w.heading = width - half, -1.0
+
+
+def pose(w: Walker, now: float) -> tuple[float, float, bool]:
+    """(lift in pixels, turn in degrees, facing right) at this moment."""
+    t = max(0.0, now - w.started)
+    lift, turn, right = 0.0, 0.0, w.heading > 0
+    if w.state == "walk":
+        lift = abs(math.sin(t * 9.0)) * 4.0  # a little bob per step
+    elif w.state == "jump":
+        p = min(1.0, t / 0.8)
+        lift = math.sin(p * math.pi) * SPRITE * 0.9
+    elif w.state == "wave":
+        turn = math.sin(t * 14.0) * 12.0
+    elif w.state == "dance":
+        lift = abs(math.sin(t * 7.0)) * 14.0
+        right = int(t * 4) % 2 == 0
+    elif w.state == "sleep":
+        turn = 8.0
+    return lift, turn, right
+
+
+class Crowd:
+    """The walkers on stream and what chat asked of them. Used on the render thread only."""
+
+    def __init__(self):
+        self.walkers: dict[str, Walker] = {}
+        self.seen_at: float | None = None  # chat lines up to here are done
+        self.version = -1
+        self.last = 0.0
+
+    def clear(self) -> None:
+        self.walkers.clear()
+
+    def come(self, key: str, name: str, now: float, settings: dict[str, Any], rnd=random) -> Walker:
+        w = self.walkers.get(key)
+        if w is None:
+            most = int(number(settings, "most_walkers", 25, 1, 100))
+            while len(self.walkers) >= most:
+                del self.walkers[min(self.walkers, key=lambda k: self.walkers[k].seen)]
+            num, glimmer = PICKS.of(key, name, rnd)
+            edge = rnd.random() < 0.5
+            w = Walker(key, name, num, glimmer, x=SPRITE / 2 if edge else W - SPRITE / 2,
+                       heading=1.0 if edge else -1.0, seen=now, until=now + rnd.uniform(3.0, 8.0), started=now)
+            self.walkers[key] = w
+        w.name, w.seen = name, now
+        return w
+
+    def read_chat(self, settings: dict[str, Any], now: float, live: bool) -> None:
+        if FEED.version == self.version:
+            return
+        self.version, lines = FEED.snapshot()
+        if self.seen_at is None:  # what chat said before it was added doesn't bring walkers now
+            self.seen_at = max((line.at for line in lines), default=0.0)
+            return
+        newest = self.seen_at
+        for line in lines:
+            if line.at <= self.seen_at:
+                continue
+            newest = max(newest, line.at)
+            message = line.message
+            if message.notice or not live or not message.user:
+                continue
+            key = f"{message.platform}:{message.user_id or message.user.lower()}"
+            heard(self, key, message.user, message.text, now, settings)
+        self.seen_at = newest
+
+    def tidy(self, settings: dict[str, Any], now: float) -> None:
+        idle_s = number(settings, "idle_minutes", 10, 1, 240) * 60
+        for key in [k for k, w in self.walkers.items() if now - w.seen > idle_s]:
+            del self.walkers[key]
+
+
+def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: dict[str, Any], rnd=random) -> str:
+    """One chat line: a walker comes (or stays), and a command does its thing. What it did, for tests."""
+    w = crowd.come(key, name, now, settings, rnd)
+    text = text.strip()
+    if not text.startswith("!"):
+        if settings.get("bubbles", True):
+            w.bubble, w.bubble_until = text[:60] + ("…" if len(text) > 60 else ""), now + BUBBLE_S
+        return "chat"
+    words = text[1:].split()
+    command = words[0].lower() if words else ""
+    walker_word = str(settings.get("command") or "walker").strip().lstrip("!").lower()
+    if command in EMOTES:
+        w.state, w.started = command, now
+        w.until = now + {"jump": 0.8, "wave": 2.0, "dance": 3.0, "sleep": 5.0}[command]
+        if command == "sleep":
+            w.bubble, w.bubble_until = "z z z", now + 5.0
+        return command
+    if command == walker_word:
+        return pick(w, " ".join(words[1:]), settings)
+    if command == "duel" and settings.get("duels", False) and len(words) > 1:
+        return duel(crowd, w, words[1].lstrip("@"), now, rnd)
+    return "chat"
+
+
+def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
+    current = find(str(w.num))
+    if not wanted:
+        count = len(village()) if not settings.get("only_caught", True) else JOURNALS.count(w.key)
+        _say(settings, community.words(WHO, name=w.name, critter=current.name if current else "a critter",
+                                       count=count, s="" if count == 1 else "s"))
+        return "who"
+    glimmer = wanted.lower().endswith(" glimmer") or wanted.lower().startswith("glimmer ")
+    plain = wanted.lower().replace("glimmer", "").strip()
+    kind = find(plain)
+    if kind is None:
+        _say(settings, community.words(NO_SUCH, name=w.name, wanted=plain[:30]))
+        return "no such"
+    if settings.get("only_caught", True) and not JOURNALS.caught(w.key, kind, glimmer):
+        _say(settings, community.words(NOT_YOURS, name=w.name,
+                                       critter=f"{kind.name} Glimmer" if glimmer else kind.name))
+        return "not caught"
+    w.num, w.glimmer = kind.num, glimmer
+    PICKS.set(w.key, w.name, kind.num, glimmer)
+    _say(settings, community.words(PICKED, name=w.name, critter=f"{kind.name} Glimmer" if glimmer else kind.name))
+    return "picked"
+
+
+def duel(crowd: Crowd, w: Walker, other_name: str, now: float, rnd=random) -> str:
+    other = next((o for o in crowd.walkers.values() if o.name.lower() == other_name.lower() and o is not w), None)
+    if other is None or now - w.duel_at < DUEL_COOLDOWN_S:
+        return "no duel"
+    w.duel_at = now
+    w.x = max(SPRITE / 2, min(W - SPRITE / 2, other.x - SPRITE * 0.8))
+    w.heading, other.heading = 1.0, -1.0
+    winner, loser = (w, other) if rnd.random() < 0.5 else (other, w)
+    winner.state, winner.started, winner.until = "jump", now + 0.6, now + 1.4
+    loser.state, loser.started, loser.until = "sleep", now + 0.6, now + 2.5
+    community.say(community.words(DUEL_WON, winner=winner.name, loser=loser.name))
+    return "duel"
+
+
+def _say(settings: dict[str, Any], text: str) -> None:
+    if settings.get("chat_replies", True):
+        community.say(text)
+
+
+# Pictures (made once, kept) ------------------------------------------------------------------------------------
+
+
+class _Pictures:
+    def __init__(self):
+        self.sprites: dict[tuple, Any] = {}
+        self.words: dict[tuple, Any] = {}
+
+    def sprite(self, num: int, glimmer: bool, side: int, right: bool):
+        key = (num, glimmer, side, right)
+        made = self.sprites.get(key)
+        if made is None:
+            from PySide6.QtCore import Qt
+            from PySide6.QtGui import QImage
+
+            kind = find(str(num))
+            image = QImage(str(_assets() / f"{kind.name.lower() if kind else ''}{'-glimmer' if glimmer else ''}.webp"))
+            if image.isNull():
+                return None
+            image = _trimmed(image).scaledToHeight(side, Qt.TransformationMode.SmoothTransformation)
+            if not right:  # the art faces right; a left-walker is its mirror
+                image = image.flipped(Qt.Orientation.Horizontal) if hasattr(image, "flipped") else \
+                    image.mirrored(True, False)
+            made = self.sprites[key] = image
+            if len(self.sprites) > 400:
+                self.sprites.pop(next(iter(self.sprites)))
+        return made
+
+    def label(self, text: str, size: int, bubble: bool, colours: tuple[str, str]):
+        key = (text, size, bubble, colours)
+        made = self.words.get(key)
+        if made is None:
+            made = self.words[key] = _paint_words(text, size, bubble, colours)
+            if len(self.words) > 300:
+                self.words.pop(next(iter(self.words)))
+        return made
+
+
+def _trimmed(image):
+    """The picture without its see-through border, so the name sits right over the critter's head."""
+    from PySide6.QtGui import QImage
+
+    image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    alpha = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())
+    alpha = alpha[:, 3:image.width() * 4:4]
+    rows, cols = np.flatnonzero(alpha.max(axis=1) > 8), np.flatnonzero(alpha.max(axis=0) > 8)
+    if not len(rows) or not len(cols):
+        return image
+    return image.copy(int(cols[0]), int(rows[0]), int(cols[-1] - cols[0] + 1), int(rows[-1] - rows[0] + 1))
+
+
+def _paint_words(text: str, size: int, bubble: bool, colours: tuple[str, str]):
+    """A name tag (outlined words) or a chat bubble (words on a rounded card), drawn once."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import (
+        QColor,
+        QFont,
+        QFontMetricsF,
+        QImage,
+        QPainter,
+        QPainterPath,
+        QPen,
+    )
+
+    font = QFont()
+    font.setPixelSize(size)
+    font.setBold(True)
+    metrics = QFontMetricsF(font)
+    pad = size * 0.5 if bubble else 3.0
+    w = max(8, int(metrics.horizontalAdvance(text) + pad * 2 + 2))
+    h = max(8, int(metrics.height() + pad * (1.2 if bubble else 2)))
+    image = QImage(w, h, QImage.Format.Format_RGBA8888_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    text_colour, card_colour = QColor(colours[0]), QColor(colours[1])
+    if bubble:
+        p.setBrush(card_colour)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(QRectF(0, 0, w, h), h / 2.4, h / 2.4)
+        p.setPen(text_colour)
+        p.setFont(font)
+        p.drawText(QRectF(0, 0, w, h), Qt.AlignmentFlag.AlignCenter, text)
+    else:  # outlined, so a name reads over any game
+        path = QPainterPath()
+        path.addText(pad, pad + metrics.ascent(), font, text)
+        p.setPen(QPen(QColor(0, 0, 0, 200), max(2.0, size / 6), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(path)
+        p.fillPath(path, text_colour)
+    p.end()
+    return image
+
+
+PICTURES = _Pictures()
+_ASKED: list[tuple[str, int]] = []  # ("test", n) / ("clear", 0) from apps, done on the next frame
+_SHOWN: list[dict] = []  # who's walking, for walkers.get (written on the render thread)
+
+
+@register(KIND)
+class ChatWalkersSource(Source):
+    label = "Chat Walkers"
+    defaults = {"most_walkers": 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
+                "command": "walker", "only_caught": True, "duels": False, "chat_replies": True,
+                "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
+    cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "text_color", "card_color")),
+             ("Chat", ("command", "only_caught", "duels", "chat_replies")),
+             ("Twitch Extension", ("extension_code",)))
+    placeholders = {"extension_code": "The 6-letter code from the extension's setup page"}
+    ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%")}
+    sleeps = True
+    own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
+    channel_order = painted.Frame.channel_order
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self.crowd = Crowd()
+        self._empty_sent = False
+        self.status = "waiting for chat (while you're live)"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return W, H
+
+    def wake(self) -> None:
+        self.crowd.seen_at = None  # what chat said while it was off screen brings nobody
+        self._empty_sent = False
+
+    def sleep(self) -> None:
+        self.crowd.clear()
+
+    def _asked(self, now: float) -> None:
+        while _ASKED:
+            what, count = _ASKED.pop(0)
+            if what == "clear":
+                self.crowd.clear()
+            else:
+                rnd = random.Random()
+                for i in range(count):
+                    self.crowd.come(f"test:{i}", f"Tester{i + 1}", now, self.settings, rnd)
+
+    def _extension_picks(self, now: float) -> None:
+        """Walkers viewers picked in the Twitch extension (it checked their Field Journal)."""
+        picks = extension_link.LINK.picks
+        while picks:
+            got = picks.pop(0)
+            user, kind = str(got.get("user") or ""), find(str(got.get("num") or ""))
+            if not user.isdigit() or kind is None:
+                continue
+            key = f"twitch:{user}"
+            glimmer = bool(got.get("glimmer"))
+            name = str(got.get("name") or user)[:40]
+            PICKS.set(key, name, kind.num, glimmer)
+            w = self.crowd.walkers.get(key)
+            if w is not None:
+                w.num, w.glimmer = kind.num, glimmer
+            log.info("chat walkers: a viewer picked a walker in the Twitch extension")
+
+    def video_frame(self) -> np.ndarray | drawn.Drawn | None:
+        now = time.monotonic()
+        if now - self.crowd.last < 1.0 / FPS - 0.002:
+            return None
+        dt = min(0.25, now - self.crowd.last) if self.crowd.last else 0.0
+        self.crowd.last = now
+        settings = self.settings
+        self._asked(now)
+        self._extension_picks(now)
+        live = output_since("stream") is not None
+        self.crowd.read_chat(settings, now, live)
+        self.crowd.tidy(settings, now)
+        walkers = list(self.crowd.walkers.values())
+        _SHOWN[:] = [{"name": w.name, "critter": (find(str(w.num)).name if find(str(w.num)) else ""),
+                      "glimmer": w.glimmer} for w in walkers]
+        if not walkers:
+            self.status = "waiting for chat (while you're live)" if live else "off air: walkers come while live"
+            if self._empty_sent:
+                return None
+            self._empty_sent = True
+            return painted.clear_frame(W, H)
+        self._empty_sent = False
+        self.status = f"{len(walkers)} walking"
+        side = int(SPRITE * number(settings, "size", 100, 40, 250) / 100)
+        colours = (str(settings.get("text_color") or "#f2f7f3"), str(settings.get("card_color") or "#151c19e0"))
+        floor = H - FLOOR
+        d = drawn.Drawn(W, H)
+        for w in sorted(walkers, key=lambda v: v.seen):  # the latest chatter on top
+            step(w, now, dt, W)
+            lift, turn, right = pose(w, now)
+            sprite = PICTURES.sprite(w.num, w.glimmer, side, right)
+            if sprite is None:
+                continue
+            sw, sh = sprite.width(), sprite.height()
+            top = floor - sh - lift
+            d.save()
+            d.translate(w.x, top + sh / 2)
+            if turn:
+                d.rotate(turn)
+            d.image(f"walker:{w.num}:{int(w.glimmer)}:{side}:{int(right)}", sprite, -sw / 2, -sh / 2, sw, sh)
+            d.restore()
+            y = top
+            if settings.get("names", True):
+                tag = PICTURES.label(w.name[:25], max(12, side // 5), False, colours)
+                y -= tag.height()
+                d.image(f"walker-name:{w.name}:{side}:{colours}", tag, w.x - tag.width() / 2, y, tag.width(),
+                        tag.height())
+            if w.bubble and now < w.bubble_until:
+                bubble = PICTURES.label(w.bubble, max(12, side // 5), True, colours)
+                y -= bubble.height() + 4
+                bx = max(0.0, min(W - bubble.width(), w.x - bubble.width() / 2))
+                d.image(f"walker-bubble:{w.bubble}:{side}:{colours}", bubble, bx, y, bubble.width(), bubble.height())
+        return d if drawn.wanted() else d.picture()
+
+
+# Twitch extension ----------------------------------------------------------------------------------------------
+
+
+def connect_extension(values: dict[str, Any], secrets: dict[str, str], dialog=None) -> None:
+    """Connect: swaps the setup page's code for this channel's key, then says how it went."""
+    link = extension_link.LINK
+    link.pair(str(values.get("extension_code") or ""))
+    _tell_when_done(dialog, time.monotonic() + 15.0)
+
+
+def disconnect_extension(values: dict[str, Any], secrets: dict[str, str], dialog=None) -> None:
+    extension_link.LINK.forget()
+    _tell(dialog, "Disconnected. The extension shows nothing new until you connect again.")
+
+
+def _tell_when_done(dialog, until: float) -> None:
+    from PySide6.QtCore import QTimer
+
+    status = extension_link.LINK.status
+    if status.startswith("connecting") and time.monotonic() < until:
+        QTimer.singleShot(300, lambda: _tell_when_done(dialog, until))
+        return
+    _tell(dialog, "Connected! While you're live, viewers see your walkers and boards in the extension."
+          if status == "connected" else status[:1].upper() + status[1:] + ".")
+
+
+def _tell(dialog, text: str) -> None:
+    from sprigcast.app import message
+    from sprigcast.core.lang import tr
+
+    message.information(dialog, tr("Twitch Extension"), tr(text))
+
+
+ChatWalkersSource.card_buttons = {"Twitch Extension": (("Connect", connect_extension),
+                                                       ("Disconnect", disconnect_extension))}
+
+_EXTENSION_KINDS = frozenset(extension_link.KINDS)
+
+
+def extension_look(api) -> None:
+    """Every 5 s on the UI thread: while live with Chat Walkers added, the extension hears what changed."""
+    if api is None or output_since("stream") is None or not extension_link.LINK.auth():
+        return
+    found: dict[str, dict] = {}
+    for source in api.col.sources:
+        if source.kind in _EXTENSION_KINDS and source.kind not in found:
+            found[source.kind] = source.settings
+    if KIND not in found:
+        return
+    monthly = {kind: bool(settings.get("monthly_reset", True)) for kind, settings in found.items()}
+    extension_link.LINK.tick(set(found), monthly, live=_live_parts(found))
+
+
+def _live_parts(found: dict[str, dict]) -> dict:
+    """Streamer Punishments' and Break & End Guard's state now, for the extension's tabs (only those added)."""
+    import time
+
+    now_mono, now_wall = time.monotonic(), time.time()
+    out: dict = {}
+    if "punishments" in found:
+        from sprigcast.store import punishments as p
+
+        settings = {**p.PunishmentsSource.defaults, **found["punishments"]}
+        menu = [[e.name, e.cost, "effect"] for e in p.parse_effects(settings.get("effects", ""))]
+        menu += [[x.title, x.cost, "exercise"] for x in p.parse_exercises(settings.get("exercises", ""))]
+        out["punish"] = extension_link.punish_view(menu, p.TRACK.now, list(p.TRACK.owed), dict(p.TRACK.totals),
+                                                   now_mono, now_wall)
+    if "break_guard" in found:
+        from sprigcast.store import break_guard as b
+
+        settings = {**b.BreakGuardSource.defaults, **found["break_guard"]}
+        g = b.GUARD
+        with g.lock:
+            guard = {"next_break": g.next_break if g.break_until is None else None, "break_until": g.break_until,
+                     "end_at": g.end_at if not g.ended else None, "step": g.finish_step, "raid": g.raiding}
+            picks = list(g.picks)
+        cost = int(settings.get("raid_pick_cost", 500) or 500) if settings.get("viewer_raid_picks", False) else None
+        out["stream"] = extension_link.stream_view(guard, picks, cost, now_mono, now_wall)
+    return out
+
+
+_EXTENSION_TIMER = community.every(5000, extension_look)
+
+
+# Apps ----------------------------------------------------------------------------------------------------------
+
+
+def _need(api) -> None:
+    if not any(s.kind == KIND for s in api.col.sources):
+        raise ApiError("not_found", "Add Chat Walkers first (+ → Plugins → Chat Walkers).")
+
+
+def _get(api, data):
+    _need(api)
+    return {"walkers": list(_SHOWN)}
+
+
+def _test(api, data):
+    _need(api)
+    try:
+        count = max(1, min(100, int(data.get("count", 10))))
+    except (TypeError, ValueError):
+        count = 10
+    _ASKED.append(("test", count))
+    return {"sent": count}
+
+
+def _clear(api, data):
+    _need(api)
+    _ASKED.append(("clear", 0))
+    return {}
+
+
+register_action("walkers.get", "Who's walking now, and as which critter.", {}, _get)
+register_action("walkers.test", "Made-up walkers come in (even off air), to see how it looks.",
+                {"count": "?how many (default 10)"}, _test)
+register_action("walkers.clear", "Every walker walks off.", {}, _clear)

@@ -330,6 +330,40 @@ SC_API int sc_adapter_info_get(int index, sc_adapter_info *out) {
     });
 }
 
+namespace {
+
+// SprigCast's work on the graphics card goes ahead of other apps' (Windows' "High" GPU scheduling class; "Realtime"
+// would need admin). The card was "behind" 5-6 times a minute at about 12% use once Streamer.bot and its WebView2
+// pages started on the user's PC (RTX 5060 Ti, 2026-12-05): our small frames waited in the queue behind theirs, up
+// to 724 ms, while the card itself had plenty of room. Off with SPRIGCAST_NO_GPU_PRIORITY=1. Once a process.
+void raise_gpu_priority() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    char off[8];
+    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_NO_GPU_PRIORITY", off, sizeof off);
+    if (n > 0 && n < sizeof off && off[0] == '1') {
+        log_line(SC_LOG_INFO, "device: GPU priority left as Windows set it (SPRIGCAST_NO_GPU_PRIORITY)");
+        return;
+    }
+    using SetClass = LONG(APIENTRY *)(HANDLE, int);
+    HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
+    if (!gdi) gdi = LoadLibraryW(L"gdi32.dll");
+    const auto set = gdi ? reinterpret_cast<SetClass>(
+                               reinterpret_cast<void *>(GetProcAddress(gdi, "D3DKMTSetProcessSchedulingPriorityClass")))
+                         : nullptr;
+    constexpr int HIGH = 4;  // D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH
+    const LONG status = set ? set(GetCurrentProcess(), HIGH) : -1;
+    char line[120];
+    if (status == 0) std::snprintf(line, sizeof line, "device: GPU priority High");
+    else
+        std::snprintf(line, sizeof line, "device: GPU priority unchanged (0x%08lx)",
+                      static_cast<unsigned long>(status));
+    log_line(SC_LOG_INFO, line);
+}
+
+}  // namespace
+
 SC_API int sc_device_create(int index, int flags, sc_device **out) {
     return guarded("sc_device_create", [&]() -> int {
         if (!out) return fail(SC_ERR_ARGUMENT, "sc_device_create: no output");
@@ -374,6 +408,7 @@ SC_API int sc_device_create(int index, int flags, sc_device **out) {
                                    &dev->level, &dev->context);
         }
         if (FAILED(hr)) return fail_hr(SC_ERR_DEVICE, "D3D11CreateDevice", hr);
+        if (type != D3D_DRIVER_TYPE_WARP) raise_gpu_priority();
         // An encoder session on this device works from its own thread: Direct3D keeps the two apart.
         ComPtr<ID3D11Multithread> guard;
         if (SUCCEEDED(dev->device.As(&guard))) guard->SetMultithreadProtected(TRUE);

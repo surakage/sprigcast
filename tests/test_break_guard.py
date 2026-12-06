@@ -332,3 +332,26 @@ def test_the_raid_clip_plays_once_on_the_ending_bloom_and_holds_your_clips(bg, m
     bg.look_tiktok_and_clip(api, bg.BreakGuardSource.defaults)
     assert ("hide", {"item": "browser-9", "bloom": "end1"}) in calls and held == [True, False]
     assert ("set", {"source": "browser-9", "settings": {"url": "about:blank"}}) in calls
+
+
+def test_end_in_moves_the_limit_sooner(bg):
+    """Dew, 2026-12-05: the 30-minute shortest limit made the ending slow to test; end.in brings it closer."""
+    g, s = bg.GUARD, {"every": 0, "limit": 240, "end_warn": 15}
+    assert not g.end_in(60, 0)  # not live yet
+    g.tick(s, 0.0, 1)
+    assert g.end_in(30, 10 * M)
+    assert kinds(g.tick(s, 0.0, 10 * M + 1)) == ["end_soon"]
+    assert kinds(g.tick(s, 0.0, 10 * M + 31)) == ["end"]
+
+
+def test_stop_recording_too_is_off_unless_turned_on(bg, monkeypatch):
+    """User 2026-12-05: a switch so the ending also stops a recording (off: the recording keeps going)."""
+    api, _events, stopped = _ending_api(bg, monkeypatch)
+    recording = [{"path": "x.mkv"}]
+    api.host.record_status = lambda: recording[0]
+    api.host.stop_record = lambda: recording.__setitem__(0, None)
+    monkeypatch.setattr(bg, "output_since", lambda what: 0.0)
+    bg.go_offline(api, dict(bg.BreakGuardSource.defaults))
+    assert stopped == [True] and recording[0] is not None
+    bg.go_offline(api, {**bg.BreakGuardSource.defaults, "stop_recording": True})
+    assert recording[0] is None

@@ -1,0 +1,538 @@
+"""Streamer Punishments: viewers spend channel points on short screen effects or on-camera exercises.
+
+Add Streamer Punishments (+ → Plugins → Streamer Punishments) and connect Twitch (Settings → Stream). SprigCast makes
+one channel point reward for each line of Screen effects and Exercises (its own, so it may refund them).
+
+    Screen effects, one a line:   Name | effect | leaf or sprig | seconds | cost
+        effect: blackout, pixelate (Hide it), roll (Barrel roll), freeze (Freeze), flip (Hang). Add that plugin too.
+        e.g.  Blackout | blackout | Game | 10 | 500
+    Exercises, one a line:        Name | reps | cost              e.g.  Pushups | 10 | 1000
+
+A screen effect runs at once on that leaf or sprig for its seconds, one at a time (Gap between effects, 1 s); more
+than Effects that can wait (5) are refunded, and so is one that can't run (its plugin isn't added, no such leaf).
+
+An exercise joins the owed list. When none is in progress the first one starts: a card counts down Grace (30 s) so
+you can get somewhere safe in your game, then SprigCast switches to your Bloom for exercises (empty: stay put) and
+the card says what to do. You or a moderator types !done in Twitch chat (or a Stream Deck key runs punish.done) and
+it switches back (Switch back when done, unless you've moved on). !punish next starts the next owed one, !punish off
+puts the one in progress back on the list, !punish clear clears the list, and anyone may type !punishments for this
+month's totals and what's owed. Most exercises per stream (5, all exercises together; 0 for no limit): more are
+refunded. Ending the stream puts an exercise in progress back on the list; the list and the month's totals are kept.
+The totals start again each month (Reset Each Month, on; off, they keep adding up); right-click the leaf → Reset
+This Month (or its hotkey) starts them again by hand.
+
+Light: a one-second look on the UI thread only while it's added, the card painted only when its words change, chat
+read from the Chat panel's own reader, Twitch calls on a helper thread.
+
+Apps: punish.get, punish.done, punish.next, punish.off, punish.clear, punish.resetMonth.
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from sprigcast import community
+from sprigcast.chat.feed import CHAT_READERS, FEED
+from sprigcast.community import number
+from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import cards, painted
+from sprigcast.core.source import Source, register
+from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
+from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+
+log = logging.getLogger(__name__)
+
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 1, "adds": "Source",
+          "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
+          "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
+          "new": "New: Streamer Punishments, screen effects and exercises your viewers buy with channel points."}
+
+KIND = "punishments"
+EVENT_READERS.add(KIND)
+CHAT_READERS.add(KIND)  # the moderators' !done comes from chat
+H = cards.H
+W = 900
+EFFECTS = {"blackout": "hide.blackout", "pixelate": "hide.pixelate", "roll": "roll.spin", "freeze": "freeze.start",
+           "flip": "hang.start"}
+SAMPLE_EFFECTS = "Blackout | blackout | Game | 10 | 500"
+SAMPLE_EXERCISES = "Pushups | 10 | 1000\nSquats | 20 | 1000"
+EFFECT_SAID = "{viewer} hit the stream with {name} for {seconds}s!"
+BOUGHT = "{viewer} bought {reps} {name}! Starting in {seconds}s."
+STARTS = "Time for {reps} {name} from {viewer}! A mod types !done when they're done."
+DONE = "{reps} {name} done! {name} this month: {month}."
+LEFT = "{remaining} of {limit} exercises left this stream."
+NONE_LEFT = "No exercises left this stream ({used} of {limit} used). Your points are back."
+REFUNDED = "{viewer}, {name} couldn't run: {reason}. Your points are back."
+
+
+@dataclass(frozen=True)
+class Effect:
+    name: str
+    effect: str
+    target: str
+    seconds: float
+    cost: int
+
+
+@dataclass(frozen=True)
+class Exercise:
+    name: str
+    reps: int
+    cost: int
+
+    @property
+    def title(self) -> str:
+        return f"{self.reps} {self.name}"
+
+
+def _int(text: str, default: int, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(float(text))))
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_effects(text: str) -> list[Effect]:
+    out = []
+    for line in str(text or "").splitlines():
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 3 or not parts[0] or parts[1].lower() not in EFFECTS or not parts[2]:
+            continue
+        seconds = _int(parts[3] if len(parts) > 3 else "", 10, 1, 600)
+        out.append(Effect(parts[0][:45], parts[1].lower(), parts[2], seconds,
+                          _int(parts[4] if len(parts) > 4 else "", 500, 1, 1_000_000)))
+    return out
+
+
+def parse_exercises(text: str) -> list[Exercise]:
+    out = []
+    for line in str(text or "").splitlines():
+        parts = [p.strip() for p in line.split("|")]
+        if not parts[0]:
+            continue
+        out.append(Exercise(parts[0][:38], _int(parts[1] if len(parts) > 1 else "", 10, 1, 10_000),
+                            _int(parts[2] if len(parts) > 2 else "", 1000, 1, 1_000_000)))
+    return out
+
+
+class Tracker:
+    """Effects waiting, exercises owed and in progress, and the month's totals. Changed on the UI thread only."""
+
+    def __init__(self, path=None):
+        self.path = path
+        data = community.load_json(path)
+        self.owed: list[dict] = list(data.get("owed") or [])  # {"name", "reps", "viewer"}
+        self.month = str(data.get("month") or "")
+        self.totals: dict[str, int] = dict(data.get("totals") or {})  # exercise name -> reps this month
+        self.effects: deque[tuple[Effect, str, str]] = deque()  # (effect, viewer, redemption id)
+        self.effect_until = 0.0  # time.monotonic(): the next effect may start then
+        self.now: dict | None = None  # the exercise in progress: {..., "phase": "grace" | "doing", "at", "back"}
+        self.used = 0  # exercises bought this stream
+        self.live = False
+        self.card: tuple[str, str] = ("", "")  # what the leaf shows, read by the render thread
+
+    def save(self) -> None:
+        community.save_json(self.path, {"owed": self.owed, "month": self.month, "totals": self.totals})
+
+    def turn_month(self, now: float) -> None:
+        month = community.month_of(now)
+        if month != self.month and (not self.month or _SETTINGS.get("monthly_reset", True)):
+            self.month, self.totals = month, {} if self.month else self.totals
+            self.save()
+
+    def reset_month(self, now: float) -> None:
+        """This month's totals start again now (by hand); what's owed stays."""
+        self.month, self.totals = community.month_of(now), {}
+        self.save()
+
+
+TRACK = Tracker(community.data_file("punishments.json"))
+REWARDS: dict[str, community.OwnReward] = {}  # reward title -> its reward
+_SETTINGS: dict[str, Any] = {}
+_SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
+_API = [None]
+
+
+def _say(settings: dict[str, Any], text: str) -> None:
+    if settings.get("chat_replies", True):
+        community.say(text)
+
+
+def _bought(settings: dict[str, Any], reward_id: str):
+    for effect in parse_effects(settings.get("effects", "")):
+        reward = REWARDS.get(effect.name)
+        if reward is not None and reward.id == reward_id:
+            return effect, reward
+    for exercise in parse_exercises(settings.get("exercises", "")):
+        reward = REWARDS.get(exercise.title)
+        if reward is not None and reward.id == reward_id:
+            return exercise, reward
+    return None, None
+
+
+def heard(event: StreamEvent, now: float | None = None) -> str | None:
+    """A redemption of one of our rewards: "effect", "owed", or a refund reason. None: not ours."""
+    settings = dict(_SETTINGS)
+    if not settings or event.platform != "twitch":
+        return None
+    if event.kind in ("online", "offline"):
+        live(event.kind == "online", settings)
+        return None
+    if event.kind != "redeem" or not event.reward_id:
+        return None
+    bought, reward = _bought(settings, event.reward_id)
+    if bought is None:
+        return None
+    viewer = event.user or "Someone"
+    if isinstance(bought, Effect):
+        if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
+            return _refund(settings, reward, event, bought.name, "too many effects are waiting")
+        TRACK.effects.append((bought, viewer, event.ref))
+        return "effect"
+    limit = int(number(settings, "most_exercises", 5, 0, 1000))
+    if limit and TRACK.used >= limit:
+        reward.settle(event.ref, False)
+        _say(settings, community.words(NONE_LEFT, used=TRACK.used, limit=limit))
+        return "none left"
+    reward.settle(event.ref, True)
+    TRACK.used += 1
+    TRACK.owed.append({"name": bought.name, "reps": bought.reps, "viewer": viewer})
+    TRACK.save()
+    grace = int(number(settings, "grace", 30, 0, 600))
+    _say(settings, community.words(BOUGHT, viewer=viewer, reps=bought.reps, name=bought.name, seconds=grace))
+    if limit:
+        _say(settings, community.words(LEFT, remaining=limit - TRACK.used, used=TRACK.used, limit=limit))
+    if TRACK.now is None:
+        start_next(settings, time.monotonic() if now is None else now)
+    return "owed"
+
+
+def _refund(settings, reward, event: StreamEvent, name: str, reason: str) -> str:
+    reward.settle(event.ref, False)
+    _say(settings, community.words(REFUNDED, viewer=event.user or "Someone", name=name, reason=reason))
+    return reason
+
+
+def live(on: bool, settings: dict[str, Any]) -> None:
+    if on == TRACK.live:
+        return
+    TRACK.live = on
+    if on:
+        TRACK.used = 0
+        TRACK.turn_month(time.time())
+    else:
+        put_back()
+
+
+def put_back() -> None:
+    """The exercise in progress goes back to the front of the owed list."""
+    if TRACK.now is not None:
+        TRACK.owed.insert(0, {k: TRACK.now[k] for k in ("name", "reps", "viewer")})
+        TRACK.now = None
+        TRACK.save()
+
+
+def start_next(settings: dict[str, Any], now: float) -> bool:
+    if TRACK.now is not None or not TRACK.owed:
+        return False
+    TRACK.now = {**TRACK.owed.pop(0), "phase": "grace", "at": now + number(settings, "grace", 30, 0, 600), "back": ""}
+    TRACK.save()
+    return True
+
+
+def done(settings: dict[str, Any], api=None) -> dict | None:
+    """The exercise in progress is done: counted for the month, and back to the bloom you were on."""
+    current = TRACK.now
+    if current is None:
+        return None
+    TRACK.now = None
+    TRACK.turn_month(time.time())
+    TRACK.totals[current["name"]] = int(TRACK.totals.get(current["name"], 0)) + int(current["reps"])
+    TRACK.save()
+    _say(settings, community.words(DONE, reps=int(current["reps"]), name=current["name"],
+                                   month=TRACK.totals[current["name"]]))
+    back = current.get("back")
+    if back and api is not None and settings.get("switch_back", True):
+        try:
+            on_air = api.run("bloom.current", {}).get("onAir", {})
+            target = str(settings.get("exercise_bloom") or "")
+            if any(b and target in (b.get("name"), b.get("id")) for b in on_air.values()):
+                api.run("bloom.show", {"bloom": back})
+        except ApiError as exc:
+            log.info("punishments: couldn't switch back (%s)", exc.message)
+    return current
+
+
+def _run_effect(api, effect: Effect) -> str:
+    """"" when it runs, else why not."""
+    action = EFFECTS[effect.effect]
+    data = {"seconds": effect.seconds}
+    for key in ("source", "sprig"):
+        try:
+            api.run(action, {**data, key: effect.target})
+            return ""
+        except ApiError as exc:
+            if exc.code != "not_found":
+                return exc.message
+    return f"there's no {effect.target}"
+
+
+def tick(api, settings: dict[str, Any], now: float) -> None:
+    """Once a second on the UI thread: effects, the exercise's grace countdown, chat commands, the card."""
+    live(output_since("stream") is not None, settings)
+    if TRACK.effects and now >= TRACK.effect_until and api is not None:
+        effect, viewer, ref = TRACK.effects.popleft()
+        reward = REWARDS.get(effect.name)
+        why = _run_effect(api, effect)
+        if why:
+            if reward is not None:
+                reward.settle(ref, False)
+            _say(settings, community.words(REFUNDED, viewer=viewer, name=effect.name, reason=why))
+        else:
+            if reward is not None:
+                reward.settle(ref, True)
+            _say(settings, community.words(EFFECT_SAID, viewer=viewer, name=effect.name, seconds=int(effect.seconds)))
+            TRACK.effect_until = now + effect.seconds + number(settings, "effect_gap", 1, 0, 60)
+    current = TRACK.now
+    if current is not None and current["phase"] == "grace" and now >= current["at"]:
+        current["phase"] = "doing"
+        bloom = str(settings.get("exercise_bloom") or "").strip()
+        if bloom and api is not None:
+            try:
+                on_air = api.run("bloom.current", {}).get("onAir", {})
+                first = next((b for b in on_air.values() if b), None)
+                current["back"] = first["id"] if first else ""
+                api.run("bloom.show", {"bloom": bloom})
+            except ApiError as exc:
+                log.info("punishments: couldn't switch to the exercise bloom (%s)", exc.message)
+        _say(settings, community.words(STARTS, reps=current["reps"], name=current["name"], viewer=current["viewer"]))
+    read_chat(api, settings)
+    TRACK.card = card_words(settings, now)
+
+
+def read_chat(api, settings: dict[str, Any]) -> None:
+    version = FEED.version
+    if version == _SEEN[0]:
+        return
+    _SEEN[0], lines = FEED.snapshot()
+    if _SEEN[1] is None:  # what chat said before it was added isn't a command now
+        _SEEN[1] = max((line.at for line in lines), default=0.0)
+        return
+    newest = _SEEN[1]
+    for line in lines:
+        if line.at <= _SEEN[1]:
+            continue
+        newest = max(newest, line.at)
+        message = line.message
+        if message.platform != "twitch" or message.notice:
+            continue
+        command(message.text, bool({"moderator", "broadcaster"} & set(message.badges)), settings, api)
+    _SEEN[1] = newest
+
+
+def command(text: str, boss: bool, settings: dict[str, Any], api=None) -> str:
+    """A chat command: what it did ("" for none)."""
+    words = text.strip().lower().split()
+    if not words:
+        return ""
+    if words[0] == "!punishments":
+        owed = ", ".join(f"{o['reps']} {o['name']}" for o in TRACK.owed) or "nothing"
+        month = ", ".join(f"{name} {reps}" for name, reps in TRACK.totals.items()) or "none yet"
+        _say(settings, f"Owed: {owed}. This month: {month}.")
+        return "told"
+    if not boss:
+        return ""
+    if words[0] == "!done":
+        return "done" if done(settings, api) else ""
+    if words[0] == "!punish" and len(words) > 1:
+        if words[1] == "next":
+            return "next" if start_next(settings, time.monotonic()) else ""
+        if words[1] == "off":
+            put_back()
+            return "off"
+        if words[1] == "clear":
+            TRACK.owed = []
+            TRACK.save()
+            return "clear"
+    return ""
+
+
+def card_words(settings: dict[str, Any], now: float) -> tuple[str, str]:
+    current = TRACK.now
+    if current is not None:
+        what = f"{current['reps']} {current['name']}"
+        if current["phase"] == "grace":
+            left = max(0, int(current["at"] - now + 0.999))
+            return f"{what} in {left // 60}:{left % 60:02d}", f"from {current['viewer']}"
+        return f"{what}!", f"from {current['viewer']} · a mod types !done"
+    if TRACK.owed and settings.get("show_tracker", True):
+        return f"Owed: {len(TRACK.owed)}", ", ".join(f"{o['reps']} {o['name']}" for o in TRACK.owed[:4])
+    return "", ""
+
+
+def _heard(event: StreamEvent) -> None:
+    heard(event)
+
+
+EVENTS.listen(_heard)
+
+
+def look_now(api) -> None:
+    settings = community.settings_of(api, KIND, PunishmentsSource.defaults)
+    _SETTINGS.clear()
+    if settings is None:
+        return
+    _SETTINGS.update(settings)
+    for effect in parse_effects(settings.get("effects", "")):
+        REWARDS.setdefault(effect.name, community.OwnReward(effect.name, effect.cost, "A screen effect"))
+        REWARDS[effect.name].ensure(effect.name, effect.cost)
+    for exercise in parse_exercises(settings.get("exercises", "")):
+        REWARDS.setdefault(exercise.title, community.OwnReward(exercise.title, exercise.cost, "An exercise"))
+        REWARDS[exercise.title].ensure(exercise.title, exercise.cost)
+    tick(api, settings, time.monotonic())
+
+
+_TIMER = community.every(1000, look_now)
+
+
+def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
+    look = cards.look_of(settings)
+    shown = cards.Words(big, small)
+    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+
+
+@register(KIND)
+class PunishmentsSource(Source):
+    label = "Streamer Punishments"
+    defaults = {"effects": SAMPLE_EFFECTS, "exercises": SAMPLE_EXERCISES, "grace": 30, "exercise_bloom": "",
+                "switch_back": True, "monthly_reset": True, "most_exercises": 5, "waiting_effects": 5, "effect_gap": 1, "chat_replies": True,
+                "show_tracker": True, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#ff7a6b",
+                "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
+    ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
+              "effect_gap": (0, 60, 1, "s")}
+    sleeps = True
+    keeps_picture = True
+    sharp = True
+    own_sprig = (W, H)
+    own_sprig_corner = "top_right"
+    own_sprig_height = 0.14
+    channel_order = painted.Frame.channel_order
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._frame = painted.Frame()
+        self._card = painted.Aside(self._frame)
+        self._hidden_key: tuple | None = None
+        self._w = W
+        self.status = "waiting"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self._w, H
+
+    def update(self, settings: dict[str, Any]) -> None:
+        super().update(settings)
+        self._hidden_key = None
+        self._card.forget()
+
+    def sleep(self) -> None:
+        self._frame.release()
+
+    def video_frame(self) -> np.ndarray | None:
+        settings = self.settings
+        big, small = TRACK.card
+        self.status = f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed"
+        if not big:
+            key = ("hidden", self._w)
+            if key == self._hidden_key:
+                return None
+            self._hidden_key = key
+            self._card.drop()
+            self._frame.release()
+            return painted.clear_frame(self._w, H)
+        self._hidden_key = None
+        key = (big, small, cards.look_of(settings).key, self.detail)
+        frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
+        if frame is not None:
+            self._w = int(frame.shape[1])
+        return frame
+
+
+def _settings(api) -> dict[str, Any]:
+    settings = community.settings_of(api, KIND, PunishmentsSource.defaults)
+    if settings is None:
+        raise ApiError("not_found", "Add Streamer Punishments first (+ → Plugins → Streamer Punishments).")
+    return settings
+
+
+def _get(api, data):
+    _settings(api)
+    now = TRACK.now
+    return {"now": None if now is None else {k: now[k] for k in ("name", "reps", "viewer", "phase")},
+            "owed": list(TRACK.owed), "month": dict(TRACK.totals), "used": TRACK.used, "effectsWaiting": len(TRACK.effects)}
+
+
+def _done(api, data):
+    if done(_settings(api), api) is None:
+        raise ApiError("not_allowed", "No exercise is in progress.")
+    return _get(api, data)
+
+
+def _next(api, data):
+    if not start_next(_settings(api), time.monotonic()):
+        raise ApiError("not_allowed", "One is in progress already, or nothing is owed.")
+    return _get(api, data)
+
+
+def _off(api, data):
+    _settings(api)
+    put_back()
+    return _get(api, data)
+
+
+def _clear(api, data):
+    _settings(api)
+    TRACK.owed = []
+    TRACK.save()
+    return _get(api, data)
+
+
+def _reset_month(api, data):
+    _settings(api)
+    TRACK.reset_month(time.time())
+    return _get(api, data)
+
+
+def _menu(api, source, add):
+    if source is not None and source.kind == KIND:
+        add("Reset This Month", lambda: TRACK.reset_month(time.time()))
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [("punishments:reset_month", "Streamer Punishments: Reset This Month")]
+
+
+def _run_hotkey(api, hid):
+    if hid == "punishments:reset_month":
+        TRACK.reset_month(time.time())
+    return None
+
+
+register_item_menu(_menu)
+register_hotkeys(_hotkeys, _run_hotkey)
+register_action("punish.get", "The exercise in progress, what's owed and this month's totals.", {}, _get)
+register_action("punish.done", "The exercise in progress is done (switches back to the bloom you were on).", {}, _done)
+register_action("punish.next", "Start the next owed exercise.", {}, _next)
+register_action("punish.off", "Put the exercise in progress back on the owed list.", {}, _off)
+register_action("punish.clear", "Clear the owed list.", {}, _clear)
+register_action("punish.resetMonth", "Start this month's exercise totals again.", {}, _reset_month)

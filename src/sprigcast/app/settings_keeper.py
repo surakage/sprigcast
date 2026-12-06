@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -56,7 +57,7 @@ def keep(config: Path, settings=None) -> int:
 
         live = settings if settings is not None else QSettings()
         live.setFallbacksEnabled(False)  # only SprigCast's own settings, never Qt's fallback places (HKLM, ...)
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        stamp = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {uuid.uuid4().hex[:6]}"  # unique: restore() matches it
         live.setValue(MARKER, stamp)
         live.sync()
         Path(config).mkdir(parents=True, exist_ok=True)
@@ -204,7 +205,12 @@ def _live_name(key: str) -> str:
 def restore(config: Path, settings=None) -> list[str]:
     """At start: put back any setting that's missing but was there at the last copy (any already there stay).
     The 2026-11-17 update lost the control/ and window/ groups and general/optimized while the rest stayed, so
-    each setting is checked, not only an emptied whole. Returns the keys put back (each one is logged)."""
+    each setting is checked, not only an emptied whole. Returns the keys put back (each one is logged).
+
+    Every copy stamps the same time (kept/at) into the settings and the copy. When the settings hold a different
+    stamp, the copy came from other settings: SprigCast started from a packaged app's shell (PC 2026-12-05) reads
+    and writes a registry of its own, and its copy at closing put 14 of that registry's settings into the real
+    one at the next normal start. Settings that lost their stamp with the rest still come back."""
     try:
         from PySide6.QtCore import QSettings
 
@@ -213,6 +219,11 @@ def restore(config: Path, settings=None) -> list[str]:
         live = settings if settings is not None else QSettings()
         live.setFallbacksEnabled(False)  # missing means missing here, whatever a fallback place holds
         copy = _copy_of(config)
+        made, mine = copy.value(MARKER), live.value(MARKER)
+        if made and mine and str(made) != str(mine):
+            log.warning("settings: the kept copy (%s) wasn't made from these settings (last copied %s), so "
+                        "nothing comes back from it", made, mine)
+            return []
         named = {_live_name(key): key for key in copy.allKeys()}
         back = [key for key in named if not live.contains(key) and not _never_back(key)]
         if LOCAL_KEY in back and live.contains(PASSWORD):

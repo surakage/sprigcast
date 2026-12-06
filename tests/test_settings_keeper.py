@@ -250,3 +250,20 @@ def test_on_a_mac_the_general_settings_are_never_taken_for_missing(tmp_path, liv
     del mac.values["general/optimized"]
     assert settings_keeper.restore(config, mac) == ["general/optimized"]
     assert not any(key.startswith("General/") for key in mac.values)
+
+
+def test_a_copy_made_from_other_settings_never_comes_back(tmp_path, live):
+    """PC 2026-12-05: SprigCast started from a packaged app's shell had a registry of its own; its copy at
+    closing must not fill the real settings at the next normal start."""
+    config = tmp_path / "config"
+    settings_keeper.keep(config, live)  # the real settings' last copy
+    other = QSettings(str(tmp_path / "shell-registry.ini"), QSettings.Format.IniFormat)
+    other.setValue("window/locked", True)
+    other.setValue("settings/expert", True)
+    other.sync()
+    settings_keeper.keep(config, other)  # the shell's SprigCast closing, in the same second
+    assert settings_keeper.restore(config, live) == []
+    assert not live.contains("window/locked") and not live.contains("settings/expert")
+    settings_keeper.keep(config, live)
+    live.remove("control/port")
+    assert settings_keeper.restore(config, live) == ["control/port"]  # its own copy still works

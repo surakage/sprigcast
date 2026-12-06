@@ -1,0 +1,377 @@
+"""First Five: the first viewers each stream claim 1st to 5th place with channel points (1 to 5 places, you pick).
+
+Add First Five (+ → Plugins → First Five) and connect Twitch (Settings → Stream): SprigCast makes one reward per
+place, "First Five: Claim 1st Place" up to "5th Place" (its own, so it may refund them). Places (1 to 5, user
+2026-12-05: "if they just want 1 redeem they can set it up for that"): places you don't use are hidden from
+viewers, not deleted, so turning them back on keeps their history. When you go live only 1st is open;
+each claim renames that reward ("Fern was 1st"), closes it and opens the next. A claim out of turn, or from a viewer
+who already has a place this stream, is refunded and chat says why. Going offline closes all five; going live again
+starts them fresh. Each place scores for the month (5, 4, 3, 2, 1); ties go to more 1st places, then whoever scored
+first. A card shows who just claimed and this stream's places.
+
+Kept for each viewer (user 2026-12-05 "track the data"): points, how many times they took each place, their claims
+in all and their last claim, plus each stream's places and each month's winner. Reset Each Month (on) starts the
+scores again on the 1st (the winner is said and kept); off, they add up for good. Right-click the leaf → Reset
+This Month starts them again by hand.
+
+    Places (5), Reset Each Month (on), Cost (100), Claim title "First Five: Claim {place} Place", Claimed title "{name} was {place}"
+    Claimed words {name} {place} {points}, Say refunds (on) + Refund words {name} {reason}
+    Say the winner (on) + Winner words {name} {points} {firsts} {month}, Card seconds (15), Style tab
+
+Light: nothing runs between claims; Twitch calls go on a helper thread; the month's scores are a small file beside
+your settings (Twitch ids, names and numbers).
+
+Apps: {"do": "firstfive.get"} (places this stream, month leaders with their counts, past winners), firstfive.reset
+(clears this stream's places and opens 1st again), firstfive.resetMonth (starts this month's scores again).
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+import numpy as np
+
+from sprigcast import community
+from sprigcast.community import number
+from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import cards, painted
+from sprigcast.core.source import Source, register
+from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
+from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+
+log = logging.getLogger(__name__)
+
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 2, "adds": "Source",
+          "works_with": "Twitch channel points",
+          "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
+          "new": "New: First Five, places for your earliest viewers each stream."}
+
+KIND = "first_five"
+EVENT_READERS.add(KIND)
+H = cards.H
+W = 900
+PLACES = ("1st", "2nd", "3rd", "4th", "5th")
+SCORES = (5, 4, 3, 2, 1)
+CLAIM_TITLE = "First Five: Claim {place} Place"
+CLAIMED_TITLE = "{name} was {place}"
+CLAIMED = "{name} is {place} today! +{points} for the month."
+REFUND = "{name}, that First Five claim wasn't taken: {reason}. Your points are back."
+WINNER = "{name} won the {month} First Five with {points} points and {firsts}!"
+
+
+class Board:
+    """This stream's places and the month's scores. Changed on the UI thread only."""
+
+    def __init__(self, path=None):
+        self.path = path
+        data = community.load_json(path)
+        self.month = str(data.get("month") or "")
+        self.rows: dict[str, dict] = dict(data.get("rows") or {})  # uid -> {"name", "points", "firsts", "first"}
+        self.places: list[dict] = list(data.get("places") or [])  # this stream: [{"id", "name"}], in order
+        self.winners: list[dict] = list(data.get("winners") or [])[-24:]
+        self.shown_until = 0.0
+
+    def save(self) -> None:
+        community.save_json(self.path, {"month": self.month, "rows": self.rows, "places": self.places,
+                                        "winners": self.winners[-24:]})
+
+    def turn_month(self, now: float, monthly: bool = True) -> dict | None:
+        """A new month: the old one's winner (kept, and returned to be said), scores start again. With Reset Each
+        Month off the scores keep adding up."""
+        month = community.month_of(now)
+        if not self.month:
+            self.month = month
+            return None
+        if month == self.month or not monthly:
+            return None
+        winner = None
+        if self.rows:
+            uid, row = min(self.rows.items(), key=lambda kv: (-kv[1].get("points", 0), -kv[1].get("firsts", 0),
+                                                              kv[1].get("first", 0)))
+            winner = {"month": self.month, "id": uid, **{k: row.get(k, 0) for k in ("points", "firsts")},
+                      "name": row.get("name", "")}
+            self.winners.append(winner)
+        self.month, self.rows = month, {}
+        self.save()
+        return winner
+
+    def reset_month(self, now: float) -> None:
+        """Scores start again now (by hand): no winner is said."""
+        self.month, self.rows = community.month_of(now), {}
+        self.save()
+
+    def why_not(self, uid: str, place: int, count: int = 5) -> str:
+        if any(p["id"] == uid for p in self.places):
+            return "you already have a place this stream"
+        if place >= count or len(self.places) >= count:
+            return "every place is taken" if count > 1 else "1st place is taken"
+        if place != len(self.places):
+            return f"{PLACES[len(self.places)]} place is next"
+        return ""
+
+    def claim(self, uid: str, name: str, now: float) -> int:
+        """They take the next place: its score."""
+        place = len(self.places)
+        self.places.append({"id": uid, "name": name})
+        row = self.rows.setdefault(uid, {"name": name, "points": 0, "firsts": 0, "first": now})
+        row["name"] = name
+        row["points"] = int(row.get("points", 0)) + SCORES[place]
+        row["firsts"] = int(row.get("firsts", 0)) + (1 if place == 0 else 0)
+        taken = list(row.get("taken") or [0] * len(PLACES))[:len(PLACES)]
+        taken += [0] * (len(PLACES) - len(taken))
+        taken[place] += 1
+        row["taken"] = taken  # how many times they took 1st, 2nd... 5th
+        row["claims"] = int(row.get("claims", 0)) + 1
+        row["last"] = now
+        self.save()
+        return SCORES[place]
+
+    def leaders(self, most: int = 10) -> list[dict]:
+        rows = sorted(self.rows.values(), key=lambda r: (-r.get("points", 0), -r.get("firsts", 0), r.get("first", 0)))
+        return [{"name": r.get("name", ""), "points": r.get("points", 0), "firsts": r.get("firsts", 0),
+                 "claims": r.get("claims", r.get("firsts", 0)), "taken": list(r.get("taken") or [])}
+                for r in rows[:most]]
+
+
+BOARD = Board(community.data_file("first_five.json"))
+REWARDS = [community.OwnReward(CLAIM_TITLE.format(place=p), 100, "Be one of the first five!") for p in PLACES]
+_SETTINGS: dict[str, Any] = {}
+_LIVE = [None]  # what the rewards were last set for: True live, False offline, None not yet
+_COUNT = [None]  # how many places the rewards were last set for
+
+
+def count_of(settings: dict[str, Any]) -> int:
+    """How many places are offered (1 to 5)."""
+    return int(number(settings, "places", 5, 1, len(PLACES)))
+
+
+def _title(settings: dict[str, Any], i: int) -> str:
+    if i < len(BOARD.places):
+        return community.words(str(settings.get("claimed_title") or CLAIMED_TITLE), name=BOARD.places[i]["name"],
+                               place=PLACES[i])
+    return community.words(str(settings.get("claim_title") or CLAIM_TITLE), place=PLACES[i])
+
+
+def set_rewards(settings: dict[str, Any], live: bool) -> None:
+    """Titles and which reward is open: live, only the next place; offline, none. Places not used are hidden."""
+    count = count_of(settings)
+    open_at = len(BOARD.places) if live and len(BOARD.places) < count else -1
+    for i, reward in enumerate(REWARDS):
+        if i < count:
+            reward.change(_title(settings, i), paused=i != open_at, enabled=True)
+        else:
+            reward.change(paused=True, enabled=False)
+    _LIVE[0] = live
+
+
+def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
+    if winner and settings.get("say_winner", True):
+        community.say(community.words(str(settings.get("winner_words") or WINNER), name=winner["name"],
+                                      points=winner["points"],
+                                      firsts=f"{winner['firsts']} first place{'' if winner['firsts'] == 1 else 's'}",
+                                      month=community.month_name(winner["month"])))
+
+
+def heard(event: StreamEvent, now: float | None = None) -> str | None:
+    """"taken", a refund reason, or None (not ours)."""
+    settings = dict(_SETTINGS)
+    if not settings or event.platform != "twitch":
+        return None
+    now = time.time() if now is None else now
+    monthly = bool(settings.get("monthly_reset", True))
+    if event.kind == "online":
+        _winner(BOARD.turn_month(now, monthly), settings)
+        BOARD.places = []
+        BOARD.save()
+        set_rewards(settings, True)
+        return None
+    if event.kind == "offline":
+        set_rewards(settings, False)
+        return None
+    ids = [r.id for r in REWARDS]
+    if event.kind != "redeem" or not event.reward_id or event.reward_id not in ids:
+        return None
+    place = ids.index(event.reward_id)
+    _winner(BOARD.turn_month(now, monthly), settings)
+    count = count_of(settings)
+    reason = BOARD.why_not(event.user_id, place, count)
+    if reason:
+        REWARDS[place].settle(event.ref, False)
+        if settings.get("say_refunds", True):
+            community.say(community.words(str(settings.get("refund_words") or REFUND), name=event.user,
+                                          reason=reason))
+        return reason
+    points = BOARD.claim(event.user_id, event.user, now)
+    REWARDS[place].settle(event.ref, True)
+    REWARDS[place].change(_title(settings, place), paused=True)
+    if place + 1 < count:
+        REWARDS[place + 1].change(_title(settings, place + 1), paused=False)
+    community.say(community.words(str(settings.get("claimed_words") or CLAIMED), name=event.user,
+                                  place=PLACES[place], points=points))
+    BOARD.shown_until = time.monotonic() + number(settings, "card_seconds", 15, 0, 300)
+    return "taken"
+
+
+def _heard(event: StreamEvent) -> None:
+    heard(event)
+
+
+EVENTS.listen(_heard)
+
+
+def look_now(api) -> None:
+    settings = community.settings_of(api, KIND, FirstFiveSource.defaults)
+    _SETTINGS.clear()
+    if settings is None:
+        return
+    _SETTINGS.update(settings)
+    _winner(BOARD.turn_month(time.time(), bool(settings.get("monthly_reset", True))), settings)
+    cost = int(number(settings, "cost", 100, 1, 1_000_000))
+    count = count_of(settings)
+    for i, reward in enumerate(REWARDS[:count]):  # only the places used are made (1 place: 1 reward)
+        reward.ensure(community.words(str(settings.get("claim_title") or CLAIM_TITLE), place=PLACES[i]), cost,
+                      also=(_title(settings, i),))
+    if all(r.id for r in REWARDS[:count]):
+        live = output_since("stream") is not None
+        # first look, the stream ended without word from Twitch, or Places changed: titles and what's open again
+        if _LIVE[0] is None or (_LIVE[0] and not live) or _COUNT[0] != count:
+            _COUNT[0] = count
+            set_rewards(settings, live)
+
+
+_TIMER = community.every(5000, look_now)
+
+
+def card_words() -> tuple[str, str]:
+    if not BOARD.places:
+        return "", ""
+    last = BOARD.places[-1]
+    rest = " · ".join(f"{PLACES[i]} {p['name']}" for i, p in enumerate(BOARD.places))
+    return f"{last['name']} is {PLACES[len(BOARD.places) - 1]}!", rest
+
+
+def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
+    look = cards.look_of(settings)
+    shown = cards.Words(big, small)
+    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+
+
+@register(KIND)
+class FirstFiveSource(Source):
+    label = "First Five"
+    defaults = {"places": 5, "monthly_reset": True, "cost": 100, "claim_title": CLAIM_TITLE, "claimed_title": CLAIMED_TITLE, "claimed_words": CLAIMED,
+                "say_refunds": True, "refund_words": REFUND, "say_winner": True, "winner_words": WINNER,
+                "card_seconds": 15, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#f2b84b",
+                "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
+    ranges = {"cost": (1, 1_000_000, 25, ""), "card_seconds": (0, 300, 1, "s")}
+    choices = {"places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
+    sleeps = True
+    keeps_picture = True
+    sharp = True
+    own_sprig = (W, H)
+    own_sprig_corner = "top_left"
+    own_sprig_height = 0.14
+    channel_order = painted.Frame.channel_order
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._frame = painted.Frame()
+        self._card = painted.Aside(self._frame)
+        self._hidden_key: tuple | None = None
+        self._w = W
+        self.status = "waiting for claims"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self._w, H
+
+    def update(self, settings: dict[str, Any]) -> None:
+        super().update(settings)
+        self._hidden_key = None
+        self._card.forget()
+
+    def sleep(self) -> None:
+        self._frame.release()
+
+    def video_frame(self) -> np.ndarray | None:
+        settings = self.settings
+        count = count_of(settings)
+        self.status = (f"{min(len(BOARD.places), count)} of {count} place{'s' if count > 1 else ''} taken"
+                       if all(r.id for r in REWARDS[:count])
+                       else "connect Twitch to make its rewards")
+        if not BOARD.places or time.monotonic() >= BOARD.shown_until:
+            key = ("hidden", self._w)
+            if key == self._hidden_key:
+                return None
+            self._hidden_key = key
+            self._card.drop()
+            self._frame.release()
+            return painted.clear_frame(self._w, H)
+        self._hidden_key = None
+        big, small = card_words()
+        key = (big, small, cards.look_of(settings).key, self.detail)
+        frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
+        if frame is not None:
+            self._w = int(frame.shape[1])
+        return frame
+
+
+def _settings(api) -> dict[str, Any]:
+    settings = community.settings_of(api, KIND, FirstFiveSource.defaults)
+    if settings is None:
+        raise ApiError("not_found", "Add First Five first (+ → Plugins → First Five).")
+    return settings
+
+
+def _get(api, data):
+    settings = _settings(api)
+    count = count_of(settings)
+    return {"places": [{"place": PLACES[i], "name": p["name"]} for i, p in enumerate(BOARD.places)],
+            "count": count, "month": BOARD.month, "monthly": bool(settings.get("monthly_reset", True)),
+            "leaders": BOARD.leaders(), "winners": BOARD.winners[-12:],
+            "rewards": all(r.id for r in REWARDS[:count])}
+
+
+def _reset(api, data):
+    settings = _settings(api)
+    BOARD.places = []
+    BOARD.save()
+    set_rewards(settings, output_since("stream") is not None)
+    return _get(api, data)
+
+
+def _reset_month(api, data):
+    _settings(api)
+    BOARD.reset_month(time.time())
+    return _get(api, data)
+
+
+def _menu(api, source, add):
+    if source is None or source.kind != KIND:
+        return
+    add("Reset This Month", lambda: BOARD.reset_month(time.time()))
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [("first_five:reset_month", "First Five: Reset This Month")]
+
+
+def _run_hotkey(api, hid):
+    if hid == "first_five:reset_month":
+        BOARD.reset_month(time.time())
+    return None
+
+
+register_item_menu(_menu)
+register_hotkeys(_hotkeys, _run_hotkey)
+register_action("firstfive.get", "This stream's First Five places, the month's leaderboard and past winners.", {},
+                _get)
+register_action("firstfive.resetMonth", "Start this month's First Five scores again (no winner is said).", {},
+                _reset_month)
+register_action("firstfive.reset", "Clear this stream's First Five places (1st opens again while live).", {}, _reset)

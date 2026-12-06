@@ -528,6 +528,22 @@ Python's compositor still draws, sound devices are still read and played by Pyth
 playback are WASAPI only: `audio/native_mixer.py` hands those back), and FFmpeg is PyAV's (on a Mac in
 `av/.dylibs`). Next: an OpenGL drawing engine for Mac and Linux (step 2), then capture and cameras (step 3).
 
+Step 2 is the compositor in OpenGL (`gl.cpp`, `gl_compositor.cpp`), in four parts, each behind a switch:
+
+| Part | What | State |
+| --- | --- | --- |
+| 2a | Devices, canvases, sources, looks, masks, snapshots and the bloom drawing (every effect, sprigs, held copies) | Done: draws the golden pictures exactly (`tests/test_native_compositor.py`, Linux job in `core.yml` on Mesa's software OpenGL). Nothing in the app uses it yet |
+| 2b | Transitions (fade, slide, swipe, wipe, leaf, bloom, stinger) and NV12 for the encoders (every scaling choice) | Done (`gl_transition.cpp`): every transition and NV12 golden picture exact. Still to come: the Move transition, Prism's shader files, previews' scaled copies |
+| 2c | The frame loop, wired in but off by default | |
+| 2d | On by default, after a test on the user's Mac | |
+
+How it works: the system's OpenGL is loaded at run time (Linux: `libEGL.so.1` with no window: the EGL device
+platform, then Mesa's surfaceless one, then the default display; macOS: CGL from the OpenGL framework, 4.1 core). It
+needs OpenGL 3.3, the same as the Python engine, and draws with the Python engine's own GLSL, copied word for word
+into `src/shader_gl.h` by `native/core/tools/make_gl_shaders.py` (`tests/test_native_gl.py` fails while the copy is
+out of date). Khronos' `glcorearb.h` is in `native/third_party/khronos`. The geometry both compositors share is in
+`src/compose_math.h`. `sprigcore.drawing_available()` says whether `Device` and `Canvas` work here.
+
 ## Phases
 
 Ordered by how much heavy-run stalling each removes. The plan: https://claude.ai/artifact/3zTFrUsXtNhCzszAczL7r7
@@ -547,3 +563,12 @@ user's PC, streaming and recording with a bloom switch every 15 s, sent every fr
 | 7 | Capture and camera inside the engine | Done: cameras in the engine; display, window and game capture in the capture helper (the engine itself when the helper can't); PC-tested |
 | 8 | Old Python engine kept only for PCs without a graphics card | Decided by the user 2026-11-19: the old engine stays so older systems (software renderer only) can run SprigCast. On a PC whose graphics card could run the new engine, the window warns when the old one draws (`app/engine_warning.py`: safe mode, `SPRIGCAST_ENGINE=python`, `sprigcore.dll` missing, or the engine stopped) |
 | 9 | Only if needed: Control API into the engine, screens to Qt C++ | On hold |
+
+### GPU priority (Windows)
+
+Once the first device is made, the engine asks Windows for the "High" GPU scheduling class for SprigCast
+(`D3DKMTSetProcessSchedulingPriorityClass`; "Realtime" would need admin). On the user's PC (2026-12-05) the card
+was "behind" 5-6 times a minute at about 12% use once Streamer.bot and its WebView2 pages started: SprigCast's small
+frames waited behind their work. The log says `device: GPU priority High` (or why not).
+`SPRIGCAST_NO_GPU_PRIORITY=1` leaves it as Windows set it. Late frames on a card under 40% use now say so in the
+status word's cause ("another app's work may be going first") instead of "drawn late" alone.

@@ -325,6 +325,9 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "audio_visualizer": ("bars", "orange"), "gradient": ("gradient", "magenta"), "pngtuber": ("avatar", "teal"),
     "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
     "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),
+    "alerts": ("bulb", "amber"), "chat_walkers": ("leaf", "lime"), "critter_catch": ("bug", "green"),
+    "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),
+    "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
 }
 PLUGIN_TILE = ("plugleaf", "green")  # a plugin that names no icon of its own
 
