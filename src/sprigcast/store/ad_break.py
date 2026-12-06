@@ -204,6 +204,9 @@ class AdBreakSource(Source):
                 "last_color": "#f2b84b", "text_color": "#f2f7f3", "card_color": "#151c19e0",
                 "accent_color": "#a970ff", "font": "", "text_scale": 100, "corners": "leaf",
                 "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Countdown", ("lead",)), ("Card Words", ("before_text", "during_text", "last_color")))
+    units = {"lead": "s"}
     sleeps = True
     keeps_picture = True
     sharp = True

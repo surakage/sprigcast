@@ -315,6 +315,14 @@ class CountdownSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "custom_look": ""}
     ranges = {"at_zero_wait": (0, 600, 1, " s")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Timer", ("seconds", "label", "done_text")),
+        ("At Zero", ("at_zero_bloom", "at_zero_wait", "at_zero_live_only")),
+        ("Options", ("restart_on_show", "vine", "hide_when_stopped")),
+    )
+    bloom_keys = ("at_zero_bloom",)
+    shows_when = {"at_zero_wait": ("at_zero_bloom", None), "at_zero_live_only": ("at_zero_bloom", None)}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
     keeps_picture = True  # (only if the time changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown
@@ -397,6 +405,14 @@ class CountdownTimerSource(CountdownSource):
     """A countdown made with version 1 (kind countdown_timer): the same card, left out of the + menu."""
 
     label = ""
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Timer", ("seconds", "label", "done_text")),
+        ("At Zero", ("at_zero_bloom", "at_zero_wait", "at_zero_live_only")),
+        ("Options", ("restart_on_show", "vine", "hide_when_stopped")),
+    )
+    bloom_keys = ("at_zero_bloom",)
+    shows_when = {"at_zero_wait": ("at_zero_bloom", None), "at_zero_live_only": ("at_zero_bloom", None)}
 
 
 # The API, hotkeys and right-click ----------------------------------------------------------------

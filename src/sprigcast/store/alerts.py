@@ -207,6 +207,28 @@ class AlertsSource(Source):
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"show_for": (2, 30, 1, "s"), "sound_level": (0, 200, 5, "%"), "min_bits": (1, 100000, 1, ""),
               "min_raid": (1, 10000, 1, "")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Follow", ("follow_text", "follow_sound")),
+        ("Sub", ("sub_text", "sub_sound")),
+        ("Resub", ("resub_text", "resub_sound")),
+        ("Gift", ("gift_text", "gift_sound")),
+        ("Cheer", ("cheer_text", "cheer_sound", "min_bits")),
+        ("Raid", ("raid_text", "raid_sound", "min_raid")),
+        ("Channel Points", ("redeem_text", "redeem_sound")),
+        ("Sound", ("sound_level",)),
+    )
+    card_switches = {"Follow": "follow_on", "Sub": "sub_on", "Resub": "resub_on", "Gift": "gift_on",
+                     "Cheer": "cheer_on", "Raid": "raid_on", "Channel Points": "redeem_on"}
+    labels = {**{f"{n}_text": "Words" for n in KINDS}, **{f"{n}_sound": "Sound" for n in KINDS}}
+    shows_when = {"follow_text": ("follow_on", (True,)), "follow_sound": ("follow_on", (True,)),
+                  "sub_text": ("sub_on", (True,)), "sub_sound": ("sub_on", (True,)),
+                  "resub_text": ("resub_on", (True,)), "resub_sound": ("resub_on", (True,)),
+                  "gift_text": ("gift_on", (True,)), "gift_sound": ("gift_on", (True,)),
+                  "cheer_text": ("cheer_on", (True,)), "cheer_sound": ("cheer_on", (True,)),
+                  "raid_text": ("raid_on", (True,)), "raid_sound": ("raid_on", (True,)),
+                  "redeem_text": ("redeem_on", (True,)), "redeem_sound": ("redeem_on", (True,)),
+                  "min_bits": ("cheer_on", (True,)), "min_raid": ("raid_on", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True

@@ -99,6 +99,8 @@ class NextStreamSource(Source):
     defaults = {"when": "Friday 7 PM", "label": "Next stream", "show_soon": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Next Stream", ("when", "label")),)
     sleeps = True
     keeps_picture = True
     sharp = True

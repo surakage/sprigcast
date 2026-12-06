@@ -185,6 +185,24 @@ class GoalTrackerSource(Source):
     }
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
     placeholders = {_key(n, "name"): "Follows, Subs… (empty: the kind)" for n in GOALS}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Goal 1", ("goal_1", "goal_1_from", "goal_1_name", "goal_1_count", "goal_1_target")),
+        ("Goal 2", ("goal_2", "goal_2_from", "goal_2_name", "goal_2_count", "goal_2_target")),
+        ("Goal 3", ("goal_3", "goal_3_from", "goal_3_name", "goal_3_count", "goal_3_target")),
+    )
+    shows_when = {"goal_1_from": ("goal_1", ("follows", "subs", "bits", "own")),
+                  "goal_1_name": ("goal_1", ("follows", "subs", "bits", "own")),
+                  "goal_1_count": ("goal_1", ("follows", "subs", "bits", "own")),
+                  "goal_1_target": ("goal_1", ("follows", "subs", "bits", "own")),
+                  "goal_2_from": ("goal_2", ("follows", "subs", "bits", "own")),
+                  "goal_2_name": ("goal_2", ("follows", "subs", "bits", "own")),
+                  "goal_2_count": ("goal_2", ("follows", "subs", "bits", "own")),
+                  "goal_2_target": ("goal_2", ("follows", "subs", "bits", "own")),
+                  "goal_3_from": ("goal_3", ("follows", "subs", "bits", "own")),
+                  "goal_3_name": ("goal_3", ("follows", "subs", "bits", "own")),
+                  "goal_3_count": ("goal_3", ("follows", "subs", "bits", "own")),
+                  "goal_3_target": ("goal_3", ("follows", "subs", "bits", "own"))}
     sleeps = True  # off screen it does nothing
     keeps_picture = True  # back on screen, drawn again only if a number changed meanwhile
     sharp = True  # drawn at the size it's shown

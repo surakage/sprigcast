@@ -248,6 +248,10 @@ class CoverArtSource(Source):
                 "corner_radius": 14}
     choices = {"follow": FROM}
     ranges = {"border_width": (0, 30, 1, ""), "corner_radius": (0, 60, 1, "")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Cover Art", ("follow",)), ("Border", ("border_width", "border_color", "corner_radius")))
+    card_switches = {"Border": "border"}
+    shows_when = {"border_width": ("border", (True,)), "border_color": ("border", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True

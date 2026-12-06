@@ -218,6 +218,16 @@ class EmoteWallSource(Source):
                 "platform_twitch": True, "platform_youtube": True, "platform_kick": True}
     ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, ""), "show_for": (2, 60, 1, "s"),
               "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Emotes", ("per_message", "on_screen", "show_for", "size", "speed")),
+        ("Movement", ("move_float", "move_slide", "move_zoom", "move_bounce", "move_spiral", "move_wobble")),
+        ("Platforms", ("platform_twitch", "platform_youtube", "platform_kick")),
+    )
+    card_switches = {"Movement": "animate"}
+    shows_when = {"move_float": ("animate", (True,)), "move_slide": ("animate", (True,)),
+                  "move_zoom": ("animate", (True,)), "move_bounce": ("animate", (True,)),
+                  "move_spiral": ("animate", (True,)), "move_wobble": ("animate", (True,))}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     channel_order = painted.Frame.channel_order

@@ -120,7 +120,6 @@ LABELS = {
     "chat_replies": "Chat replies",
     "show_tracker": "Show what's owed",
     "chat_throws": "Typing !catch throws a Jar",
-    "chat_cooldown": "Seconds between a viewer's throws",
     "jar_rewards": "Jar channel point rewards",
     "jar_cost": "Jar cost",
     "honey_cost": "Honey Jar cost",
@@ -314,6 +313,20 @@ LABELS = {
     "min_raid": "Fewest Raiders",
     "save_srt": "Save Captions Beside Recordings",
     "player_cc": "Closed Captions (CC Button)",  # fits the 440 px pop-up beside its switch
+    # (user 2026-12-05 "all plugins need a v1 makeover") names on every plugin's cards
+    "hw_decode": "Hardware Decoding",
+    "only_live": "Only While Live",
+    "raid_clips": "Play Raid Clips",
+    "shortest": "Shortest",
+    "longest": "Longest",
+    "gap": "Gap",
+    "lead": "Starts Before the Ad",
+    "before_text": "Before the Ad",
+    "during_text": "During the Ad",
+    "last_color": "Last Seconds Color",
+    "chat_cooldown": "Wait Between a Viewer's Throws",
+    "every_minutes": "Every",
+    "unpin_after": "Unpin After",
 }
 
 
@@ -321,9 +334,25 @@ def _label(key: str) -> str:
     return LABELS.get(key) or key.replace("_", " ").capitalize()
 
 
+UNIT_WORDS = {"(%)": "%", "(seconds)": "s", "(db)": "dB", "(s)": "s", "(px)": "px", "(minutes)": "min"}
+
+
+def _unit_split(text: str) -> tuple[str, str]:
+    """"Hide After (Seconds)" -> ("Hide After", "s"): (user 2026-12-05) a unit sits beside its box, never in a name."""
+    for words, unit in UNIT_WORDS.items():
+        if text.lower().endswith(" " + words):
+            return text[: -len(words) - 1].rstrip(), unit
+    return text, ""
+
+
 def _title_label(key: str) -> str:
-    """A field's name in Title Case (user rule): "Done text" reads "Done Text"."""
-    return tt(_label(key))
+    """A field's name in Title Case (user rule): "Done text" reads "Done Text". A unit in it goes (_unit_split)."""
+    return tt(_unit_split(_label(key))[0])
+
+
+def _label_unit(key: str) -> str:
+    """The unit a field's old name carried ("Sound level (%)" -> "%"), shown beside its box."""
+    return _unit_split(_label(key))[1]
 
 
 def _color_name(key: str) -> str:
@@ -509,6 +538,45 @@ def _bold(text: str) -> QLabel:
     return label
 
 
+def _platform_of(key: str) -> str:
+    """The place an on/off is about ("platform_twitch" and "twitch" -> "twitch"), or ""."""
+    name = key[len("platform_"):] if key.startswith("platform_") else key
+    return name if name in PLATFORM_KEYS else ""
+
+
+def _platform_grid(box: QVBoxLayout, places: list) -> None:
+    """(user 2026-12-03) places' on/offs two across, each with its official logo (a plug for other apps)."""
+    from sprigcast.app import platform_logos
+
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(22)
+    grid.setVerticalSpacing(10)
+    for i, (key, switch) in enumerate(places):
+        place = _platform_of(key) or key
+        cell = QHBoxLayout()
+        cell.setSpacing(8)
+        logo = QLabel()
+        if platform_logos.has_logo(place):
+            logo.setPixmap(platform_logos.tile(place, 20))
+        else:  # other apps: a plug, so the names line up
+            from sprigcast.app import icons
+
+            logo.setPixmap(icons.icon("plug", theme.TEXT_BRIGHT, 18).pixmap(18, 18))
+            logo.setFixedWidth(20)
+            logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setStyleSheet("background: transparent;")
+        cell.addWidget(logo)
+        name = QLabel(_title_label(key))
+        name.setStyleSheet(NAME_CSS)
+        switch.setAccessibleName(name.text())
+        cell.addWidget(name, 1)
+        cell.addWidget(switch)
+        grid.addLayout(cell, i // 2, i % 2)
+    grid.setColumnStretch(0, 1)
+    grid.setColumnStretch(1, 1)
+    box.addLayout(grid)
+
+
 def _above(text: str, widget: QWidget) -> QVBoxLayout:
     col = QVBoxLayout()
     col.setSpacing(6)
@@ -597,6 +665,7 @@ class SettingsDialog(CardDialog):
         self.choices: dict[str, Any] = dict(getattr(cls, "choices", None) or {})
         self.secrets: dict[str, str] = dict(getattr(cls, "secrets", None) or {})
         self.placeholders: dict[str, str] = dict(getattr(cls, "placeholders", None) or {})  # shown when empty
+        self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
         self.secret_fields: dict[str, QLineEdit] = {}
         secrets_after = getattr(cls, "secrets_after", None)  # the field the secrets follow (else at the end)
@@ -754,39 +823,11 @@ class SettingsDialog(CardDialog):
         official logo; a switch about all of them (Each Platform) on top."""
         if not rows:
             return
-        from sprigcast.app import platform_logos
-
         frame, box = card_section(tt("Platforms"), 10)
-        places = [(k, w) for k, w in rows if k in PLATFORM_KEYS]
         for key, switch in rows:
             if key not in PLATFORM_KEYS:
                 _switch_line(box, _title_label(key), switch)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(22)
-        grid.setVerticalSpacing(10)
-        for i, (key, switch) in enumerate(places):
-            cell = QHBoxLayout()
-            cell.setSpacing(8)
-            logo = QLabel()
-            if platform_logos.has_logo(key):
-                logo.setPixmap(platform_logos.tile(key, 20))
-            else:  # other apps: a plug, so the names line up
-                from sprigcast.app import icons
-
-                logo.setPixmap(icons.icon("plug", theme.TEXT_BRIGHT, 18).pixmap(18, 18))
-                logo.setFixedWidth(20)
-                logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            logo.setStyleSheet("background: transparent;")
-            cell.addWidget(logo)
-            name = QLabel(_title_label(key))
-            name.setStyleSheet(NAME_CSS)
-            switch.setAccessibleName(name.text())
-            cell.addWidget(name, 1)
-            cell.addWidget(switch)
-            grid.addLayout(cell, i // 2, i % 2)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        box.addLayout(grid)
+        _platform_grid(box, [(k, w) for k, w in rows if k in PLATFORM_KEYS])
         home.addWidget(frame)
 
     def _build_options(self, home: QVBoxLayout, rows: list) -> None:
@@ -984,20 +1025,54 @@ class SettingsDialog(CardDialog):
                 home: QVBoxLayout | None = None) -> None:
         """(mockup 54, user 2026-12-05 "updated to fit the current layout for version 1") each card titled, names
         above their boxes, on/offs as switch lines, a card's buttons at its foot in Apply's sky blue."""
-        named = {key for _title, keys in cards for key in keys}
+        switches = dict(getattr(cls, "card_switches", None) or {})  # a card's on/off beside its title (Follow ●)
+        named = {key for _title, keys in cards for key in keys} | set(switches.values())
         leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
         buttons = dict(getattr(cls, "card_buttons", None) or {})
         self.follows: dict[str, tuple[str, Any]] = dict(getattr(cls, "follows", None) or {})
         self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
         for key in self.follows:  # a drop-down you can also type in (a voice id of your own)
             self.choices.setdefault(key, ())
-        units = dict(getattr(cls, "units", None) or {})
+        units = {k: _label_unit(k) for k in defaults if _label_unit(k) and k not in self.ranges}
+        units.update(getattr(cls, "units", None) or {})
+        self.units = units
         for index, (title, keys) in enumerate(cards):
             keys = [k for k in keys if k in defaults or k in self.secrets] + (
                 leftover if index == len(cards) - 1 else [])
             frame, box = card_section(tt(title), 10)
+            if switches.get(title) in defaults:  # the title line holds the card's switch: what's under it follows
+                key = switches[title]
+                heading = box.itemAt(0).widget()
+                box.removeWidget(heading)
+                top = QWidget()
+                top.setStyleSheet("background: transparent;")
+                line = QHBoxLayout(top)
+                line.setContentsMargins(0, 0, 0, 0)
+                line.addWidget(heading, 1)
+                switch = self._field(key, defaults[key], settings.get(key, defaults[key]))
+                switch.setAccessibleName(tt(title))
+                line.addWidget(switch)
+                box.insertWidget(0, top)
+                self.rows[key] = top
+                keys = [key, *[k for k in keys if k != key]]
             small: list[tuple[str, QWidget]] = []  # number boxes in a row share one line (Every, Warning, Break)
+            places = [k for k in keys if _platform_of(k) and isinstance(defaults.get(k), bool)]
             for key in keys:
+                if key == switches.get(title):
+                    continue  # on the title line
+                if key in places:  # (user 2026-12-03) the places two across, each with its logo, where the first is
+                    if key == places[0]:
+                        self._small_line(box, small, units)
+                        grid = QWidget()
+                        grid.setStyleSheet("background: transparent;")
+                        lay = QVBoxLayout(grid)
+                        lay.setContentsMargins(0, 0, 0, 0)
+                        _platform_grid(lay, [(k, self._field(k, defaults[k], settings.get(k, defaults[k])))
+                                             for k in places])
+                        box.addWidget(grid)
+                        for k in places:
+                            self.rows[k] = grid
+                    continue
                 if self._plain_number(key, defaults):
                     small.append((key, self._field(key, defaults[key], settings.get(key, defaults[key]))))
                     continue
@@ -1024,6 +1099,8 @@ class SettingsDialog(CardDialog):
             widget = self.fields.get(source)
             if isinstance(widget, QComboBox):
                 widget.currentIndexChanged.connect(lambda _=0: self._follow())
+                if widget.isEditable():  # a bloom's name typed in
+                    widget.editTextChanged.connect(lambda _="": self._follow())
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(lambda _=False: self._follow())
         self._show_rows()
@@ -1047,7 +1124,7 @@ class SettingsDialog(CardDialog):
             for key, widget in part:
                 cell = QVBoxLayout()
                 cell.setSpacing(6)
-                cell.addWidget(_bold(_title_label(key)))
+                cell.addWidget(_bold(self._name(key)))
                 boxed = QHBoxLayout()
                 boxed.setSpacing(6)
                 boxed.addWidget(widget)
@@ -1089,10 +1166,29 @@ class SettingsDialog(CardDialog):
         lines = QVBoxLayout(row)
         lines.setContentsMargins(0, 0, 0, 0)
         if isinstance(defaults.get(key), bool) and key not in self.secrets:
-            _switch_line(lines, _title_label(key), widget)
+            _switch_line(lines, self._name(key), widget)
+        elif isinstance(widget, TimeBoxes):  # Hours : Minutes : Seconds name themselves
+            lines.addWidget(widget, 0, Qt.AlignmentFlag.AlignLeft)
+        elif getattr(self, "units", {}).get(key) and isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+            beside = QHBoxLayout()  # (user 2026-12-05) "Hide After  [4.00] s": the unit outside the box
+            beside.setSpacing(6)
+            beside.addWidget(widget)
+            mark = QLabel(tr(self.units[key]))
+            mark.setStyleSheet(NAME_CSS)
+            beside.addWidget(mark)
+            beside.addStretch(1)
+            column = QVBoxLayout()
+            column.setSpacing(6)
+            column.addWidget(_bold(self._name(key)))
+            column.addLayout(beside)
+            lines.addLayout(column)
         else:
-            lines.addLayout(_above(_title_label(key), widget))
+            lines.addLayout(_above(self._name(key), widget))
         return row
+
+    def _name(self, key: str) -> str:
+        """A field's name: the plugin's own for it (labels: "Words" in the Follow card), else the shared one."""
+        return tt(self.labels[key]) if key in self.labels else _title_label(key)
 
     def _value_of(self, key: str) -> Any:
         return self.values().get(key)
@@ -1133,7 +1229,9 @@ class SettingsDialog(CardDialog):
         shown: dict[str, bool] = {}
         for key, row in self.rows.items():
             rule = self.shows_when.get(key)
-            shown[key] = rule is None or values.get(rule[0]) in rule[1]
+            # a rule's values None: shown while that field has anything (a bloom picked to switch to)
+            got = values.get(rule[0]) if rule is not None else None
+            shown[key] = rule is None or (bool(got) if rule[1] is None else got in rule[1])
             row.setVisible(shown[key])
         for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
             frame.setVisible(any(shown.get(k, True) for k in keys) or not keys)
@@ -1212,8 +1310,8 @@ class SettingsDialog(CardDialog):
             except Exception:
                 options = []
             box = combo()
-            for data, label in options:
-                box.addItem(str(label), data)
+            for data, label in options:  # a fixed list's words in Title Case ("Bottom Right"); devices as named
+                box.addItem(str(label) if callable(self.choices[key]) else tt(str(label)), data)
             index = box.findData(value)
             if index < 0 and value not in (None, ""):  # a device that isn't plugged in now stays picked
                 box.addItem(str(value), value)

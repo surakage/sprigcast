@@ -725,6 +725,15 @@ class PngtuberSource(Source):
                 "sway": False, "shake": True, "blink": True, "expression_pictures": {}, "outfits": [], "outfit": ""}
     choices = {"listen_to": _listen_choices}
     placeholders = {"folder": "Sloth (built in)"}  # an empty Folder is the sample sloth
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Pictures", ("folder", "idle_picture", "talk_picture", "half_picture", "yell_picture", "blink_picture",
+                      "sleep_picture", "expression_pictures", "outfits", "outfit")),
+        ("Mic", ("listen_to", "talk_at", "yell_at", "hold", "sleep_after")),
+        ("Motion", ("bounce", "bounce_style", "bounce_strength", "sway", "shake", "blink")),
+    )
+    units = {"sleep_after": "min"}
+    shows_when = {"bounce_style": ("bounce", (True,)), "bounce_strength": ("bounce", (True,))}
     sleeps = True  # off air it stops listening and lets the pictures go
     slow_wake = True  # a switch to a bloom showing it waits (briefly) for its pictures to load again
     own_sprig = (W, H)

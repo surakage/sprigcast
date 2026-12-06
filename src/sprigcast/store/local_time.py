@@ -102,6 +102,8 @@ class LocalTimeSource(Source):
     defaults = {"show_date": True, "hour_24": False, "seconds": False, "time_zone": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Clock", ("hour_24", "seconds", "time_zone")),)
     sleeps = True  # hidden, it does nothing; shown again, it draws the time as it is then
     keeps_picture = True  # (only if the time on the card changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown
