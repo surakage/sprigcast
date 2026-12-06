@@ -1423,6 +1423,8 @@ class SettingsDialog(CardDialog):
             column.addWidget(_bold(self._name(key)))
             column.addLayout(beside)
             lines.addLayout(column)
+        elif key in (getattr(self._cls, "tables", None) or {}):  # a table names its own columns; the card, the list
+            lines.addWidget(widget)
         else:
             lines.addLayout(_above(self._name(key), widget))
         return row
@@ -1513,6 +1515,14 @@ class SettingsDialog(CardDialog):
             box = TimeBoxes(value)
             self.fields[key] = box
             return box
+        tables = dict(getattr(self._cls, "tables", None) or {})
+        if key in tables and isinstance(default, str):  # (Dew 2026-12-06) "a | b | c" lines as a table with columns
+            from sprigcast.app.table_editor import TableEditor
+
+            editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE,
+                                 add_tip=f"Add to {_title_label(key)}")
+            self.fields[key] = editor
+            return editor
         if key == "socials" and self.kind == "socials" and isinstance(default, str):  # (user 2026-12-03) rows
             import sys
 
