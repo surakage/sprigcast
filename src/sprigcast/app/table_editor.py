@@ -1,0 +1,241 @@
+"""A plugin's "one a line, parts split by |" list as a table (Dew 2026-12-06 on build 48: Streamer Punishments'
+effects and exercises were one-line boxes, "Name | effect | leaf | seconds | cost", that wrapped). Named columns,
+a box or a drop-down per part, a red trash per row and the green Add tile under them, as the Socials list does.
+
+The plugin keeps its own text: text() / setText() read and write the same lines, so saved gardens and the plugin's
+parser don't change. A plugin asks for it with `tables = {key: (column, ...)}`, each column (title, kind, extra):
+    ("Name", "text", placeholder)    ("Seconds", "number", (least, most, default))
+    ("Effect", "choice", ((value, label), ...))    ("Leaf or Sprig", "leaf", placeholder): the garden's names
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget
+
+from sprigcast.app import theme
+from sprigcast.app.card import combo
+from sprigcast.core.lang import tr, tt
+
+TRASH = 30
+NUMBER_WIDTH = 66
+STACK_OVER = 3  # more parts than this don't fit one line beside the Preview: each row stacks
+
+
+def leaf_names(collection: Any) -> list[str]:
+    """The garden's leaf and sprig names, A to Z, each once (for a column that names one)."""
+    names: set[str] = set()
+    for attr in ("sources", "scenes"):
+        for item in getattr(collection, attr, None) or ():
+            name = str(getattr(item, "name", "") or "").strip()
+            if name:
+                names.add(name)
+    return sorted(names, key=str.lower)
+
+
+class _Row(QWidget):
+    removed = Signal(object)
+    changed = Signal()
+
+    def __init__(self, columns: tuple, parts: list[str], names: list[str], field_style: str, widths: list[int],
+                 stacked: bool = False):
+        """stacked: too many parts for one line beside the Preview: each row is a framed block, the first two parts
+        on its top line and the rest under them, each with its name over its box."""
+        super().__init__()
+        self.stacked = stacked
+        if stacked:
+            self.setObjectName("tableRow")
+            self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            self.setStyleSheet(f"#tableRow {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                               " border-radius: 12px; }")
+            outer = QVBoxLayout(self)
+            outer.setContentsMargins(10, 8, 10, 10)
+            outer.setSpacing(8)
+            top, bottom = QHBoxLayout(), QHBoxLayout()
+            top.setSpacing(8)
+            bottom.setSpacing(8)
+            outer.addLayout(top)
+            outer.addLayout(bottom)
+        else:
+            line = QHBoxLayout(self)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(8)
+        self.boxes: list[QWidget] = []
+        for i, (title, kind, extra) in enumerate(columns):
+            value = parts[i] if i < len(parts) else ""
+            if kind == "number":
+                least, most, default = extra
+                box = QSpinBox()
+                box.setRange(least, most)
+                box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+                box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                from sprigcast.app.leaf_pops import NUMBER_STYLE
+
+                box.setStyleSheet(NUMBER_STYLE)  # the app's number box: bright bold digits on the dark field
+                box.setMinimumHeight(34)
+                try:
+                    box.setValue(int(float(value)))
+                except (TypeError, ValueError):
+                    box.setValue(default)
+                box.valueChanged.connect(self.changed)
+            elif kind in ("choice", "leaf"):
+                box = combo(9)
+                if kind == "choice":
+                    for key, label in extra:
+                        box.addItem(tt(label), key)
+                    at = box.findData(value.strip().lower())
+                    box.setCurrentIndex(max(0, at))
+                    box.currentIndexChanged.connect(self.changed)
+                else:  # a leaf or sprig of the garden, or a name typed in (added later)
+                    box.setEditable(True)
+                    for name in names:
+                        box.addItem(name, name)
+                    box.setEditText(value)
+                    if extra:
+                        box.lineEdit().setPlaceholderText(tr(extra))
+                    box.editTextChanged.connect(self.changed)
+            else:
+                box = QLineEdit(value)
+                if field_style:
+                    box.setStyleSheet(field_style)
+                if extra:
+                    box.setPlaceholderText(tr(extra))
+                box.setCursorPosition(0)
+                box.textChanged.connect(self.changed)
+            box.setAccessibleName(tt(title))
+            self.boxes.append(box)
+            if stacked:
+                cell = QVBoxLayout()
+                cell.setSpacing(4)
+                name = QLabel(tt(title))
+                name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+                cell.addWidget(name)
+                cell.addWidget(box)
+                (top if i < 2 else bottom).addLayout(cell, 1 if i < 2 or kind != "number" else 0)
+                if kind == "number":
+                    box.setFixedWidth(NUMBER_WIDTH + 12)
+                continue
+            if widths[i]:
+                box.setFixedWidth(widths[i])
+            line.addWidget(box, 0 if widths[i] else 1)
+        from sprigcast.app import icons
+
+        trash = QPushButton()
+        trash.setIcon(QIcon(icons.pixmap("pack:trash", theme.BAD, 17, 2.0)))
+        trash.setIconSize(QSize(17, 17))
+        trash.setFixedSize(TRASH, TRASH)
+        trash.setStyleSheet(theme.BARE_ICON_STYLE)
+        trash.setToolTip(tt("Remove"))
+        trash.setAccessibleName(tt("Remove"))
+        trash.setCursor(Qt.CursorShape.PointingHandCursor)
+        trash.setAutoDefault(False)
+        trash.clicked.connect(lambda: self.removed.emit(self))
+        if stacked:
+            top.addWidget(trash, 0, Qt.AlignmentFlag.AlignBottom)
+        else:
+            line.addWidget(trash)
+
+    def parts(self) -> list[str]:
+        out = []
+        for box in self.boxes:
+            if isinstance(box, QSpinBox):
+                out.append(str(box.value()))
+            elif isinstance(box, QComboBox) and box.isEditable():
+                out.append(box.currentText().strip())
+            elif isinstance(box, QComboBox):
+                out.append(str(box.currentData() or ""))
+            else:
+                out.append(box.text().strip())
+        return out
+
+    def line(self) -> str:
+        parts = self.parts()
+        return " | ".join(parts) if parts and parts[0] else ""  # a row with no name isn't kept
+
+
+class TableEditor(QWidget):
+    """Column names, the rows, then the green Add tile. text() is the plugin's own one-line-each list."""
+
+    textChanged = Signal(str)  # noqa: N815 (Qt's name, so the form treats it like a text box)
+
+    def __init__(self, text: str, columns: tuple, collection: Any = None, field_style: str = "",
+                 add_tip: str = "Add a row", parent: QWidget | None = None):
+        super().__init__(parent)
+        self.columns = tuple(columns)
+        self.field_style = field_style
+        self.names = leaf_names(collection)
+        # numbers and fixed lists keep a set width; text and leaf names share what's left
+        self.widths = [NUMBER_WIDTH if kind == "number" else 118 if kind in ("choice", "leaf") else 0
+                       for _t, kind, _e in self.columns]
+        self.stacked = len(self.columns) > STACK_OVER
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        for (title, _kind, _extra), width in zip(self.columns, self.widths):
+            name = QLabel(tt(title))
+            name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+            if width:
+                name.setFixedWidth(width)
+                name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            head.addWidget(name, 0 if width else 1)
+        head.addSpacing(TRASH)
+        if not self.stacked:  # a stacked row names each part over its own box
+            box.addLayout(head)
+        else:
+            for i in reversed(range(head.count())):
+                widget = head.itemAt(i).widget()
+                if widget is not None:
+                    widget.deleteLater()
+        self.rows_box = QVBoxLayout()
+        self.rows_box.setSpacing(8)
+        box.addLayout(self.rows_box)
+        from sprigcast.app.pngtuber_dialog import _add_tile
+
+        self.add = _add_tile(add_tip)
+        self.add.clicked.connect(lambda: self._add_row([], focus=True))
+        box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
+        self.rows: list[_Row] = []
+        self.setText(text)
+
+    def _add_row(self, parts: list[str], focus: bool = False) -> None:
+        row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked)
+        row.removed.connect(self._remove)
+        row.changed.connect(lambda: self.textChanged.emit(self.text()))
+        self.rows.append(row)
+        self.rows_box.addWidget(row)
+        if focus:
+            row.boxes[0].setFocus()
+            self.textChanged.emit(self.text())
+        self._fit()
+
+    def _remove(self, row: _Row) -> None:
+        self.rows.remove(row)
+        row.setParent(None)
+        row.deleteLater()
+        self.textChanged.emit(self.text())
+        self._fit()
+
+    def _fit(self) -> None:
+        top = self.window()
+        if top is not None and top is not self and top.isVisible():
+            QTimer.singleShot(0, top, top.adjustSize)
+
+    def text(self) -> str:
+        return "\n".join(line for line in (r.line() for r in self.rows) if line)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        for row in list(self.rows):
+            row.setParent(None)
+            row.deleteLater()
+        self.rows = []
+        for raw in str(text or "").splitlines():
+            parts = [p.strip() for p in raw.split("|")]
+            if parts and parts[0]:
+                self._add_row(parts)
+        if not self.rows:
+            self._add_row([])
