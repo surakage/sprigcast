@@ -261,3 +261,22 @@ def test_a_source_drawn_less_often_is_named():
     findings = examine(_checkup(slow_sources={"cam": 12.4, "gone": 30.0}))
     slow = [f for f in findings if "slow to draw" in f.text]
     assert len(slow) == 1 and slow[0].level == "info" and slow[0].text.startswith("Webcam is slow to draw (12 ms")
+
+
+def test_a_plugins_news_never_stops_go_live_and_its_trouble_only_warns(monkeypatch):
+    """Dew, build 48: Go Live was refused by "Streamer Punishments isn't working (nothing owed)"."""
+    from types import SimpleNamespace as NS
+
+    from sprigcast.app import doctor
+    from sprigcast.core import source
+
+    plugin = type("Punish", (), {"__module__": "sprigcast_plugin_punishments"})
+    monkeypatch.setitem(source._REGISTRY, "test_punish", plugin)
+    names = ("Idle", "Owed", "Taken", "Cam")
+    check = NS(collection=NS(sources=[NS(id=n, name=n, kind="camera" if n == "Cam" else "test_punish")
+                                      for n in names]),
+               statuses={"Idle": "nothing owed", "Owed": "2 owed",
+                         "Taken": 'Twitch already has a reward named "Pie" that another app made',
+                         "Cam": "camera not found"})
+    found = {f.text.split(" ")[0]: f.level for f in doctor._sources(check)}
+    assert found == {"Taken": "warning", "Cam": "bad"}  # a built-in leaf that's broken still stops it

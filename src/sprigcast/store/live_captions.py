@@ -45,7 +45,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 7, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 8, "adds": "Source",
           "works_with": "Your mic",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
           "new": "Caption styles (Leaf, Broadcast, Film, Word Pop, Karaoke...) with a live preview, and the CC button "

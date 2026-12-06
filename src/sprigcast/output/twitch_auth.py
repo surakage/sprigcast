@@ -475,18 +475,27 @@ def own_reward(title: str, cost: int, prompt: str) -> str:
 
 
 def make_reward(title: str, cost: int, prompt: str = "", ask_text: bool = False, per_viewer_per_stream: int = 0,
-                also: tuple[str, ...] = ()) -> str:
-    """The id of a reward SprigCast made, found by its title (or one of the `also` titles it may have now, such as
-    "Pal holds the Fan Crown"), or made now. Only rewards SprigCast made are looked at: their redemptions are the
-    ones it may fulfil or refund."""
+                also: tuple[str, ...] = (), known_id: str = "") -> str:
+    """The id of a reward SprigCast made, found by the id it had before (known_id: still there whatever the streamer
+    renamed it on Twitch), else by its title (or one of the `also` titles it may have now, such as "Pal holds the Fan
+    Crown"), or made now. Only rewards SprigCast made are looked at: their redemptions are the ones it may fulfil or
+    refund."""
     def mine(uid: str) -> str:
         return f"/channel_points/custom_rewards?broadcaster_id={uid}"
 
     names = {t.strip().lower() for t in (title, *also) if t}
     rows = helix_get(lambda uid: mine(uid) + "&only_manageable_rewards=true", scope=REWARDS_SCOPE).get("data") or []
+    if known_id and any(str(row.get("id") or "") == known_id for row in rows):
+        return known_id
     for row in rows:
         if str(row.get("title", "")).strip().lower() in names:
             return str(row.get("id") or "")
+    # One of ours with a note after the name ("Throw a Jar (SprigCast)", named by hand when another app had the plain
+    # name): that one, not a new reward or a clash (Dew, 2026-12-06: the Jar names lived in an edited plugin copy).
+    plain = title[:45].strip().lower() + " ("
+    noted = [row for row in rows if str(row.get("title", "")).strip().lower().startswith(plain)]
+    if len(noted) == 1:
+        return str(noted[0].get("id") or "")
     # Not one of ours: a reward of this name another app made blocks it (Twitch: one reward per name). Said in plain
     # words, nothing made under another name beside it (V1 build 8 swap: six rewards refused as duplicates).
     every = helix_get(mine, scope=REWARDS_SCOPE).get("data") or []

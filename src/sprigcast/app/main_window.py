@@ -10270,7 +10270,8 @@ class MainWindow(QMainWindow):
             if systems.is_linux() and QApplication.platformName() == "xcb":  # (XWayland: the portal's question
                 from sprigcast.sources import wayland_screen  # opens over this window, row 185)
 
-                wayland_screen.PARENT_WINDOW = f"x11:{int(self.winId()):x}"
+                handle = f"x11:{int(self.winId()):x}"  # given once the desktop has it on screen (build 48)
+                QTimer.singleShot(750, self, lambda: wayland_screen.set_parent(handle))
 
     def reopen_projectors(self) -> list:
         """Open the pop-outs that were open last time (Settings → General → Projectors → Reopen them next

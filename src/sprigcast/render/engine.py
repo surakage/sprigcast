@@ -86,6 +86,7 @@ FIRST_UPLOAD_BYTES = 24 * 1024 * 1024  # first pictures after a wake copied to t
 WAKE_BUDGET_S = 0.004  # waking sources takes at most about this of one tick; the rest wake on the next ticks
 WAKE_LOG_S = 0.003  # a source this slow on a frame that woke some is named in the "waking frame" log line
 SLOW_STEP_S = 0.008  # a step of a frame this long: note where the window's thread is (the late-frame line says)
+WINDOW_LOOK_S = 1.0  # ...at most this often (reading the stacks holds Python's lock)
 LATE_LOG_EVERY_S = 10.0  # late-frame log lines at most this often (the rest are counted in the next one)
 GPU_STALL_S = 0.3  # the card behind this long stopped the whole app (the window too): log who was using it
 GPU_SKIP_MAX_S = 2.0  # the card stuck longer than this (a lost device?): draw anyway, waiting as before
@@ -2815,9 +2816,15 @@ class Engine:
     def _mark(self, name: str) -> None:
         now = time.perf_counter()
         marks = self._marks
-        if marks and now - marks[-1][1] >= SLOW_STEP_S and not getattr(self, "_window_at", ""):
+        if (marks and now - marks[-1][1] >= SLOW_STEP_S and not getattr(self, "_window_at", "")
+                and now - getattr(self, "_window_looked", float("-inf")) >= WINDOW_LOOK_S):
             # Settings opening made "sprigs" take 14 ms on the PC (2026-11-17) with nothing slow in the step
             # itself: it waited for Python's lock. Where the window's thread is right after says who held it.
+            # At most once every WINDOW_LOOK_S: reading every thread's stack holds Python's lock (~4 ms on a fast
+            # PC, ~15 ms on Mikedog151's E2-7110), and on a PC where every frame runs slow it was asked every frame,
+            # taking the lock from the window exactly when it was already behind (build 48, a 26 s freeze opening
+            # Garden Check while live, report SC-6WN4A4).
+            self._window_looked = now
             self._window_at = pacing.window_at()
         marks.append((name, now))
 

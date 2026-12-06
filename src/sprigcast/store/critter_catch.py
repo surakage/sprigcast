@@ -4,9 +4,9 @@ Add Critter Catch (+ → Plugins → Critter Catch) and connect Twitch (Settings
 wanders in every 6 to 12 minutes (Shortest / Longest wait) and stays a while (Common 90 s, Uncommon 75, Rare 60,
 Guardian 120). Viewers throw a Jar by typing !catch in chat (any chat the Chat panel reads; Seconds between a
 viewer's throws, 30), or with channel point rewards SprigCast makes (its own, so it may refund them): Throw a Jar
-(500), Throw a Honey Jar (1,500, 1.5 times the catch chance) and Throw a Moon Jar (4,000, 2.5 times). The rewards
-are open only while a critter is on screen; one that can't throw (the critter just left, you caught it already) is
-refunded.
+(500), Throw a Honey Jar (1,500, 1.5 times the catch chance) and Throw a Moon Jar (4,000, 2.5 times), each
+renamed with its own setting (Jar reward name...; a rename on Twitch stays too). The rewards are open only while
+a critter is on screen; one that can't throw (the critter just left, you caught it already) is refunded.
 
 Each throw is rolled: the critter's catch rate times the Jar, at most Highest catch chance (90%; Guardians 25%).
 Everyone whose Jar lands adds it to their Field Journal (or only the first, then it leaves). A miss can scare it off
@@ -56,10 +56,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 1, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 2, "adds": "Source",
           "works_with": "Twitch channel points and chat (!catch also works from YouTube and Kick chat)",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "New: Critter Catch, 151 Village Critters your viewers catch with !catch or channel points."}
+          "new": "Name settings for the Jar rewards, a Preview, Simulate, and a plain note for names in use."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -584,8 +584,9 @@ def look_now(api) -> None:
     _SETTINGS.update(settings)
     if settings.get("jar_rewards", True):
         for jar, (jar_name, _bonus, cost, prompt) in JARS.items():
-            title = REWARD_TITLE.format(jar=jar_name)
-            reward = REWARDS.setdefault(jar, community.OwnReward(title, cost, prompt))
+            first = REWARD_TITLE.format(jar=jar_name)
+            title = str(settings.get(f"{jar}_title") or first).strip() or first
+            reward = REWARDS.setdefault(jar, community.OwnReward(first, cost, prompt, key=f"critter_catch:{jar}"))
             reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)))
     tick(settings, time.monotonic())
 
@@ -622,7 +623,8 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0):
 class CritterCatchSource(Source):
     label = "Critter Catch"
     defaults = {"command": "catch", "chat_throws": True, "chat_cooldown": 30, "jar_rewards": True,
-                "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "wait_min": 6, "wait_max": 12,
+                "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Jar",
+                "honey_title": "Throw a Honey Jar", "moon_title": "Throw a Moon Jar", "wait_min": 6, "wait_max": 12,
                 "first_only": False, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
                 "common_share": 55, "uncommon_share": 30, "rare_share": 12, "guardian_share": 3,
                 "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "say_misses": False,

@@ -47,7 +47,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 2, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 3, "adds": "Source",
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
           "new": "New: Fan Crown, a king of the hill crown for your Twitch viewers."}

@@ -1,0 +1,174 @@
+{
+ "ad_break": [
+  2,
+  "ba99a60103fae390aa18763e0ddc70f367eadb9e890ed6f2b54e774a53654faa"
+ ],
+ "alerts": [
+  2,
+  "6f91de5256f6492dd685cbc5d9985ae2dace4d61e841303d78bec63cea7a7596"
+ ],
+ "audio_visualizer": [
+  4,
+  "0fdeec20d74dc52e01f95cb252d89be89b4288ca0112dfcb88f681c18c1e568d"
+ ],
+ "barrel_roll": [
+  6,
+  "e586b7f591143072d85780356137bcab9a4bd8070f17f24ad003e1eb2045b416"
+ ],
+ "break_guard": [
+  6,
+  "3bb378842bdb3bc22655d196facbd1be8d653def582cdce6b3a0e36c45bd29b1"
+ ],
+ "chat_walkers": [
+  2,
+  "dc9ad7801895763fd6ae444294f5babc7faf81e1a6a2fb266e2ea9a993515635"
+ ],
+ "clip_player": [
+  6,
+  "c14379a21c5c00f59d8186bc1324e3f092d1488dc572a3a518ca0a34f7a26a71"
+ ],
+ "countdown": [
+  7,
+  "ebf3b863bc5b52e6ac903532ff56e21b571dbfefcb4dbc2d599fa65134309cd2"
+ ],
+ "cover_art": [
+  2,
+  "a1021807cdfeb692892fc6bdbed7cdebe67845058f4e70192fac896f0c506ea1"
+ ],
+ "critter_catch": [
+  2,
+  "e1ea69e7ff9d0799c0459598e98eb1cc664ba16936b78fea7b2d22a98f58236d"
+ ],
+ "death_count": [
+  9,
+  "47eb7137e6f6da0244a19542432bbf0e8101af152241e4cc35d39b5714f2e511"
+ ],
+ "emote_wall": [
+  2,
+  "962e3aadffacb8972fc2a6f6521107abcfe23891af2adfdcbce8d668862a893a"
+ ],
+ "fan_crown": [
+  3,
+  "12442e3f9c0fd91a0641a80e58657a8e2e31c8870578a67f0ebcbedd6a91e486"
+ ],
+ "first_five": [
+  3,
+  "5b814583e32e584b35acd0a01cd4604f145afd06b33b26e652e55da2e3ebcdfd"
+ ],
+ "freeze": [
+  3,
+  "7709a61e1c0a55cda2786b5f8395acf4fb2cd38b616717d9a18cdd8aad226ae6"
+ ],
+ "goal_tracker": [
+  1,
+  "9aeee7d64551ec7c9a52019c71783f95ae774780a8999f679f6a4c237981678c"
+ ],
+ "gradient": [
+  1,
+  "d23eaf0ab9abe92334aa424f7ae1dee17cc3cc9d2d9ec0e67011b9a697765342"
+ ],
+ "hang": [
+  1,
+  "6cca98b7aba0d8a3328de550c6b9d2a4acaa79c1981561288876a274b04369f1"
+ ],
+ "hide_it": [
+  5,
+  "ee27ccb3413c1af953cc4a63413683cad8e6b6e2930a2a9d6b76f8770765b80f"
+ ],
+ "hydration": [
+  2,
+  "a5cd0cae4b04fc93e34696ddd0d5f35061e519ffc49e038fc19643587f15cffb"
+ ],
+ "instant_replay": [
+  4,
+  "91b3e14798e65e1c672005806ba8346b1fbf16a703da47db8416c977f953e190"
+ ],
+ "live_captions": [
+  8,
+  "545a7c24967e056ab453ec5bc88d31180190e0dbe2340ca2e53f1bba99aecafb"
+ ],
+ "live_count": [
+  2,
+  "be9777fccb7db0d5ca0dfae0745ee079a3e97cc0bdbe5fde5b79c84dd6712640"
+ ],
+ "local_time": [
+  5,
+  "50d1a025563ae7d2dce7283ff8a637106ffa8458e3f06295629d273b0dfd9fb6"
+ ],
+ "move": [
+  4,
+  "7f137060af7c80ecf3a788635ef45e73c9801786e532c5766d32c96173eab742"
+ ],
+ "name_tag": [
+  2,
+  "21e8079ecb491a0e2d255776db943c2a742f8b4e0badbdb75bec943b4a50cc1b"
+ ],
+ "next_stream": [
+  2,
+  "76bdfae9e202ad85e516399f6261d6d57c6a3bce7e516e2c9bc51a2939ed2d8c"
+ ],
+ "now_playing": [
+  9,
+  "0c5f042dca2a93a733630f297d914038039789a1b2de387905f343c53ab53609"
+ ],
+ "pinned": [
+  2,
+  "e91e3a04f1a720ab09003aef7c6c9363153a2cfd9bc31f53555d77c48c8f6e3e"
+ ],
+ "playing_now": [
+  2,
+  "5df0c8b8d5a0ff0bb08d2686913b293682fa03af56b8de157e818be193e29320"
+ ],
+ "pngtuber": [
+  7,
+  "12e30039c5db563389e7b8bd39a5b1d7caea26be9cdec8f2e6e5b9dd10d5d907"
+ ],
+ "prism": [
+  1,
+  "55e2984ffac01b2106ccca9b1861c168c87ec464a85104f68479d537425265eb"
+ ],
+ "punishments": [
+  2,
+  "b8127d071cde60fe6d387d919124c3aca124bc571744fe07ab80f3858f66a358"
+ ],
+ "roll_call": [
+  3,
+  "3ae9ed11fab284b49548a4ffdfb7b624ce8ca0c1ab70c9787c087f657599c329"
+ ],
+ "slide_show": [
+  5,
+  "d0875e09e22e994d55b5628f32eaa2571f6db1181bb50e80c2166c4294823521"
+ ],
+ "snap": [
+  8,
+  "e335c5c4ecaa91d08e6fd0fb51f41837f44c74fb9c762d5421057600b4838d06"
+ ],
+ "socials": [
+  2,
+  "4c93bf2b93803d3fb24fd2f13bfb877350135f78fa2c9e6b5519f151880be88b"
+ ],
+ "sponsors": [
+  1,
+  "e16b10cf1a1d473d969db1f34e4cba4135ae470dbaeb7a6119e9aec0b783e59a"
+ ],
+ "stream_timer": [
+  5,
+  "56268f94de3189b3b24da3adc003883bbf3e154147a1241f84c37dd9390ca8c4"
+ ],
+ "text_to_speech": [
+  2,
+  "0ab805962ad48fbff53be9849bf40f98c96ee1c0340eb990e936f4daefde17d4"
+ ],
+ "ticker": [
+  2,
+  "5a673d314125ff63d90f8599695e095afce18e7dcb5873319258130789c19cc2"
+ ],
+ "tilt": [
+  1,
+  "182a6a5387654efebd90690e143e52353ec73685f7b6d3fb6a99b15550212b41"
+ ],
+ "word_count": [
+  2,
+  "f9eab04a21b40855d671b96e9c19d73cab1c22c42d5e1d00827a556e37fe9f44"
+ ]
+}

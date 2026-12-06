@@ -35,7 +35,7 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import workers
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "audio_visualizer", "name": "Audio visualizer", "version": 3, "adds": "Source",
+PLUGIN = {"id": "audio_visualizer", "name": "Audio visualizer", "version": 4, "adds": "Source",
           "works_with": "Any mic or sound in SprigCast",
           "about": "Bars, a wave, a circle or a line that move with your mic, music or the whole stream.",
           "new": "Lighter: drawn by SprigCast's engine."}

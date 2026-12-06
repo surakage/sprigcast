@@ -766,7 +766,7 @@ def test_the_load_check_reads_the_cpu_the_card_and_the_drawing(monkeypatch):
                                  {"draw_ms": 6.5, "fps": 59.8, "target": 60, "gpu": 44.0},
                                  {"draw_ms": 30.0, "fps": 60.0, "target": 60, "gpu": 97.0}]  # one spike doesn't count
     said = optimize._check_load(p)
-    assert said == "CPU 91% in use, graphics card 44%, a frame takes 6.5 ms to draw"
+    assert said == "CPU 91% · graphics 44% · 6.5 ms a frame"
     assert p.extra[optimize.BUSY] == 91.4 and p.extra[optimize.DRAW_MS] == 6.5 and p.extra[optimize.GPU_BUSY] == 44.0
     assert "load" in [ch.key for ch in optimize.CHECKS]
     monkeypatch.undo()
@@ -903,3 +903,15 @@ def test_a_game_that_already_fills_the_card_is_said_not_room_left(monkeypatch):
     assert "room left" not in text and "can't keep this PC in the green" in text and "75%" in text
     assert "frame rate" in text
     w.reject()
+
+
+
+def test_how_busy_result_is_short_enough_to_fit(monkeypatch):
+    """Lichen, build 48 (Ubuntu 1280x800): the "How busy this PC is" result ran past the Optimize window's right
+    edge. It's kept short instead of wrapping (the UI keeps its look at every size)."""
+    monkeypatch.setattr(optimize, "cpu_busy", lambda: 34.0)
+    p = optimize.PcProfile()
+    p.extra[optimize.SAMPLES] = [{"gpu": 20.0, "draw_ms": 4.2, "fps": 40, "target": 60}] * 3
+    said = optimize._check_load(p)
+    assert said == "CPU 34% · graphics 20% · 4.2 ms a frame · 67% frames on time"
+    assert len(said) <= 60

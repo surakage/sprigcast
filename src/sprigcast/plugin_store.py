@@ -182,6 +182,13 @@ def install(plugins_dir: Path, plugin: StorePlugin, report: PluginReport | None 
 RETIRED = ("auto_clip", "background_remover")
 
 
+def _differs(a: Path, b: Path) -> bool:
+    try:
+        return a.read_bytes() != b.read_bytes()
+    except OSError:
+        return False
+
+
 def refresh_installed(plugins_dir: Path | None) -> list[str]:
     """Bring store plugins you added up to the version that ships with this SprigCast (before they
     load, at start), and delete retired ones. Your own plugins and ones you never added are left alone.
@@ -203,6 +210,11 @@ def refresh_installed(plugins_dir: Path | None) -> list[str]:
             shutil.copyfile(plugin.file, installed_path(plugins_dir, plugin.id))
             log.info("plugin store: updated %s v%d -> v%d", plugin.id, have, plugin.version)
             updated.append(plugin.id)
+        elif have == plugin.version and _differs(plugin.file, installed_path(plugins_dir, plugin.id)):
+            # The same version made another way (a V1 build and a test build on one PC share the plugins folder):
+            # this SprigCast's own copy, quietly, so each build runs the plugin it was made with (Dew, V1 build 9).
+            shutil.copyfile(plugin.file, installed_path(plugins_dir, plugin.id))
+            log.info("plugin store: %s v%d matched to this build's copy", plugin.id, have)
     updated_at_start[:] = updated
     return updated
 

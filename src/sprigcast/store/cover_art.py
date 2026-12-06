@@ -28,7 +28,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "cover_art", "name": "Cover art", "version": 1, "adds": "Source",
+PLUGIN = {"id": "cover_art", "name": "Cover art", "version": 2, "adds": "Source",
           "works_with": "Twitch or Kick category",
           "about": "The box art of the game you're streaming in, from Twitch or Kick, kept up to date by itself.",
           "new": "New: your category's box art on stream."}

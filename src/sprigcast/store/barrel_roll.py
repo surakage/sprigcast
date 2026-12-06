@@ -17,7 +17,7 @@ from sprigcast.core.filters import Field, register_filter
 from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, on_air, place_on_air, place_targets,
                                     register_hotkeys, target_by_id)
 
-PLUGIN = {"id": "barrel_roll", "name": "Barrel Roll", "version": 5, "adds": "Effect",
+PLUGIN = {"id": "barrel_roll", "name": "Barrel Roll", "version": 6, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
           "about": "Spin a sprig round and round for a few seconds, then it lands back exactly where it was.",
           "new": "No right-click entry: add Barrel roll as a filter, then spin it with its hotkey or an app."}
