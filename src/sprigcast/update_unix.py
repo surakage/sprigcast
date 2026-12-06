@@ -98,7 +98,10 @@ def why_not(executable: str | None = None) -> str:
         return ""
     if "/Volumes/" in str(app):
         return "it runs from the disk image. " + MOVE_TO_APPLICATIONS
-    return f"its folder ({place_kind(app.parent)}) can't be written by this account. " + (
+    kind = place_kind(app.parent)
+    if kind in ("Applications", "your Applications"):  # already there (Maple, build 49: a direct start asked to move)
+        return f"its folder ({kind}) can't be written by this account. Ask the Mac's administrator to update it."
+    return f"its folder ({kind}) can't be written by this account. " + (
         MOVE_TO_APPLICATIONS if sys.platform == "darwin" else "Move the SprigCast folder somewhere you can write.")
 
 
