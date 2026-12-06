@@ -1165,11 +1165,22 @@ class SettingsDialog(CardDialog):
         return pages
 
     def _picks(self, names: list[str], pages: QTabWidget, logos: bool = False) -> QWidget:
-        picks = crisp_pill(Choice(tuple(enumerate(names)), 0, pill=True))
+        picks = Choice(tuple(enumerate(names)), 0, pill=True)
+        # (user 2026-12-06 "use the live and build style for the tabs") the header's Live | Build pill: a sunken
+        # strip with an edge, bold words, the picked tab in the silver "where you are" fill
+        picks.setStyleSheet(
+            f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+            f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 14px;"
+            f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
+            f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}"
+            + theme.pick_checked("#segmented QPushButton"))
+        picks.layout().setContentsMargins(4, 4, 4, 4)
+        from sprigcast.app.segmented import room_for_bold
         from sprigcast.app import platform_logos
 
         for chip in picks.group.buttons():
             chip.setMinimumHeight(30)
+            room_for_bold(chip)
             place = chip.text().lower()
             if logos and platform_logos.has_logo(place):  # the places' tabs carry their logos
                 chip.setIcon(QIcon(platform_logos.tile(place, 18)))
