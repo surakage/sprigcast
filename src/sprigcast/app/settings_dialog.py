@@ -1336,6 +1336,8 @@ class SettingsDialog(CardDialog):
                 key = switches[title]
                 heading = box.itemAt(0).widget()
                 box.removeWidget(heading)
+                if self.labels.get(key):  # (user 2026-12-06 "Movement is written too many times") the switch's own
+                    heading.setText(tt(self.labels[key]))  # words on the title line, not the tab's name again
                 top = QWidget()
                 top.setStyleSheet("background: transparent;")
                 line = QHBoxLayout(top)
@@ -1538,6 +1540,8 @@ class SettingsDialog(CardDialog):
             column.addLayout(beside)
             lines.addLayout(column)
         elif key in (getattr(self._cls, "tables", None) or {}):  # a table names its own columns; the card, the list
+            lines.addWidget(widget)
+        elif key in self.labels and not self.labels[key]:  # labels {key: ""}: the box alone, its card names it
             lines.addWidget(widget)
         else:
             lines.addLayout(_above(self._name(key), widget))
