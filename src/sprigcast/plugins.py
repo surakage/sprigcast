@@ -130,20 +130,28 @@ OLD_EXAMPLE = EXAMPLE.replace(_NEW_DOC, _OLD_DOC).replace(_NEW_LAB, _OLD_LAB).re
 OLD_EXAMPLES = (OLD_EXAMPLE, EXAMPLE.replace(_NEW_KIND, _OLD_KIND))  # before #532, and #532 itself
 
 
-def ensure_example(folder: Path) -> None:
-    """Create the plugins folder with an example the first time, and bring an untouched old one up to date.
+# (user 2026-12-06 "remove the example countdown") the example isn't written any more and isn't in the + menu. An
+# untouched copy an earlier SprigCast wrote is kept, hidden from the menu, so countdowns already made from it go on.
+HIDDEN_EXAMPLE = EXAMPLE.replace(
+    '    label = "Example countdown"\n',
+    '    label = "Example countdown"\n    menu_hidden = True  # no longer offered; ones already added keep working\n')
 
-    The old example was kind "countdown": a countdown made from it is drawn by the Countdown store plugin now, so
+
+def ensure_example(folder: Path) -> None:
+    """Create the plugins folder, and hide an untouched example an earlier SprigCast wrote there.
+
+    The oldest example was kind "countdown": a countdown made from it is drawn by the Countdown store plugin now, so
     that plugin is added for you (its card, with the same minutes) when an old example is updated."""
     folder.mkdir(parents=True, exist_ok=True)
     example = folder / "countdown_example.py"
-    if not any(folder.glob("*.py")) and not example.exists():
-        example.write_text(EXAMPLE, encoding="utf-8")
-    elif example.exists():
-        try:
-            if example.read_text(encoding="utf-8") not in OLD_EXAMPLES:
-                return
-            example.write_text(EXAMPLE, encoding="utf-8")
+    if not example.exists():
+        return
+    try:
+        text = example.read_text(encoding="utf-8")
+        if text not in (EXAMPLE, *OLD_EXAMPLES):
+            return  # yours now: left alone
+        example.write_text(HIDDEN_EXAMPLE, encoding="utf-8")
+        if text in OLD_EXAMPLES:
             store = Path(__file__).parent / "store" / "countdown.py"
             target = folder / "countdown.py"
             if store.exists() and not target.exists():
@@ -151,8 +159,8 @@ def ensure_example(folder: Path) -> None:
 
                 shutil.copyfile(store, target)
                 log.info("plugins: the old countdown example is the Countdown store plugin's card now")
-        except (OSError, ValueError):
-            log.warning("could not update the countdown example", exc_info=True)
+    except (OSError, ValueError):
+        log.warning("could not update the countdown example", exc_info=True)
 
 
 def _store_last(paths: list[Path]) -> list[Path]:
