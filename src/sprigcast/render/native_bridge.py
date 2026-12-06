@@ -27,7 +27,7 @@ import weakref
 
 from sprigcast import sprigcore
 from sprigcast.core import drawn, painted
-from sprigcast.core.scene import Scene, SceneCollection, item_key
+from sprigcast.core.scene import HUG, PART_KIND, Scene, SceneCollection, item_key
 from sprigcast.render import native_snapshot
 from sprigcast.render.native_snapshot import SceneDraw
 
@@ -506,7 +506,9 @@ class NativeCanvases:
                                              {cid: r.outgoing for cid, r in running.items()}, views, held)
         ended = [self._item_holds.pop(k)[1] for k, (token, _id) in list(self._item_holds.items())
                  if holds.get(k) != token]
-        built = native_snapshot.build(draws, effects, parts, self._hold_items(draws, parts, holds), split)
+        hugs = {c.id: tuple(c.settings[HUG]) for c in collection.sources
+                if c.kind == PART_KIND and c.settings.get(HUG)}  # plugin cards cropped to hug: drawn straight
+        built = native_snapshot.build(draws, effects, parts, self._hold_items(draws, parts, holds), split, hugs)
         self._guard("snapshot", native_snapshot.hand_over, self.engine, built, self.resources)
         for held_id in ended:  # let go once no snapshot draws from them: no frame without the item's picture
             self._guard("forget", self.engine.forget, held_id)
