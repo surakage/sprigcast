@@ -1,0 +1,88 @@
+"""Tools → Audio Split (0.6): one strip per channel, every change applied at once (Bramble, on audio/split.py)."""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import QApplication
+
+from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig
+
+
+def _garden() -> SceneCollection:
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal")])
+    col.sources += [
+        SourceConfig(id="mic", kind="audio_input", name="Mic", settings={"device": "Mic", "volume_db": -3.0}),
+        SourceConfig(id="mic2", kind="audio_input", name="Mic 2", settings={"device": "Mic 2", "volume_db": -9.0}),
+        SourceConfig(id="m", kind="app_audio", name="Music",
+                     settings={"preset": "music", "apps": ["spotify.exe"], "volume_db": -12.0}),
+    ]
+    return col
+
+
+def _window(col, **kw):
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.audio_split_window import AudioSplitWindow
+
+    calls = []
+    window = AudioSplitWindow(col, None, changed=lambda: calls.append(1), names=["Game", "Music", "Voice"], **kw)
+    return window, calls
+
+
+def test_one_strip_per_channel_and_where_it_goes():
+    col = _garden()
+    window, calls = _window(col)
+    try:
+        assert list(window.strips) == ["Game", "Music", "Voice"]
+        voice = window.strips["Voice"]
+        assert voice.where.value() == "stream" and voice.stream.isEnabled() and not voice.ears.isEnabled()
+        voice.where._clicked("me")
+        assert col.source("mic").settings["monitor"] == "only" and col.source("mic2").settings["monitor"] == "only"
+        assert not voice.stream.isEnabled() and voice.ears.isEnabled() and calls
+        voice.ears.setValue(-6)  # headphones only: the stream's level stays
+        assert col.source("mic").settings["monitor_db"] == -6.0 and col.source("mic").settings["volume_db"] == -3.0
+    finally:
+        window.deleteLater()
+
+
+def test_stream_volume_moves_the_channel_together():
+    col = _garden()
+    window, _calls = _window(col)
+    try:
+        window.strips["Voice"].stream.setValue(0)  # the first sound's -3 to 0: each goes up 3
+        assert col.source("mic").settings["volume_db"] == 0.0 and col.source("mic2").settings["volume_db"] == -6.0
+    finally:
+        window.deleteLater()
+
+
+def test_apps_move_between_channels():
+    col = _garden()
+    window, _calls = _window(col, running=lambda: ["spotify.exe", "Overwatch.exe"])
+    try:
+        window.put_app("Game", "spotify.exe")
+        game = next(s for s in col.sources if s.kind == "app_audio" and s.settings.get("group") == "Game"
+                    or s.settings.get("preset") == "games")
+        assert "spotify.exe" in game.settings["apps"] and "spotify.exe" not in col.source("m").settings["apps"]
+        texts = [w.text() for w in window.strips["Game"].findChildren(__import__("PySide6.QtWidgets").QtWidgets.QLabel)]
+        assert "Spotify" in texts
+        window.take_out("spotify.exe")
+        assert "spotify.exe" not in game.settings["apps"]
+    finally:
+        window.deleteLater()
+
+
+def test_plus_lists_apps_open_now_and_devices(monkeypatch):
+    from sprigcast.app import menu_look
+
+    col = _garden()
+    window, _calls = _window(col, running=lambda: ["spotify.exe", "Overwatch.exe"], inputs=lambda: ["Elgato HD60 X"])
+    seen = {}
+    monkeypatch.setattr(menu_look.V1Menu, "exec", lambda self, *a: seen.setdefault("menu", self))
+    try:
+        strip = window.strips["Game"]
+        window.add_menu(strip, strip.findChild(__import__("PySide6.QtWidgets").QtWidgets.QPushButton, ""))
+        texts = [a.text() for a in seen["menu"].actions()]
+        assert "Overwatch" in texts and "Spotify" in texts and "Devices" in texts
+        spotify = next(a for a in seen["menu"].actions() if a.text() == "Spotify")
+        assert spotify.property(menu_look.NOTE) == "Music"  # where it is now
+    finally:
+        window.deleteLater()

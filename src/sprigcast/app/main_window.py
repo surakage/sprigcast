@@ -4004,6 +4004,7 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
         entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
         entry(tools_menu, "star", tt("Rewards…")).triggered.connect(lambda: self.open_rewards())
+        entry(tools_menu, "mixer", tt("Audio Split…")).triggered.connect(lambda: self.open_audio_split())
         tools_menu.addSeparator()
         entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
@@ -9924,6 +9925,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.rewards_window import open_rewards
 
         open_rewards(self)
+
+    def open_audio_split(self) -> None:
+        """Tools → Audio Split (0.6): sound split into channels, each with its own headphone volume."""
+        from sprigcast.app.audio_split_window import open_audio_split
+
+        open_audio_split(self)
 
     def open_seeds(self) -> None:
         """Tools → Seeds."""
