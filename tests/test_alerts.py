@@ -167,4 +167,7 @@ def test_each_place_has_its_own_alerts():
     assert not alerts.wanted(StreamEvent(kind="cheer", platform="kick", user="Pal", amount=5), s)  # no Kick bits
     host = StreamEvent(kind="raid", platform="kick", user="Pal", amount=3)
     assert alerts.words(host, s)[0] == "Pal is hosting with 3 viewers!"
-    assert [t for t, _ in alerts.AlertsSource.tabs] == ["Twitch", "YouTube", "Kick", "Sound"]
+    assert [t for t, _ in alerts.AlertsSource.tabs] == ["Twitch", "YouTube", "Kick", "All Alerts"]
+    s["kick_raid_own_look"], s["kick_raid_card_color"] = True, "#123456"
+    assert alerts.event_settings(s, host)["card_color"] == "#123456"  # its Own Look
+    assert alerts.event_settings(s, member)["card_color"] == s["card_color"]  # All Alerts' look

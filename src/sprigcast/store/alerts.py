@@ -233,16 +233,39 @@ def _card(p: str, k: str) -> str:
     return f"{PLACE_NAMES[p]} {ALERT_NAMES[p][k]}"
 
 
-CARDS = (*((_card(p, k), (place_key(p, k, "text"), place_key(p, k, "sound"),
-                          *(_EXTRA.get(k, ()) if p == "twitch" else ()))) for p, k in _ALL),
+# (user 2026-12-06 "tab at the top, with the ones that are registered and when you select it shows the others then
+# sound and style is a sub of the event", "look over the net to see best format") as Streamlabs and StreamElements
+# lay alerts out: place, then its alert, then that alert's Alert | Sound | Style; what all alerts share (their
+# look, the overall sound level) under All Alerts. An alert's Style is All Alerts' look until "Own Look" is on.
+OWN_LOOK = ("text_color", "card_color", "accent_color")
+LOOK_DEFAULTS = {"text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff"}
+CARDS = (*((card, (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "twitch" else ())))
+           for p, k in _ALL for card in (_card(p, k),)),
+         *((f"{_card(p, k)} Sound", (place_key(p, k, "sound"), place_key(p, k, "volume"))) for p, k in _ALL),
+         *((f"{_card(p, k)} Style", tuple(place_key(p, k, part) for part in OWN_LOOK)) for p, k in _ALL),
          ("Sound", ("sound_level",)))
-TABS = (*((PLACE_NAMES[p], tuple(_card(p, k) for k in ks)) for p, ks in PLACE_KINDS.items()), ("Sound", ("Sound",)))
-TAB_NAMES = {_card(p, k): ALERT_NAMES[p][k] for p, k in _ALL}
-CARD_SWITCHES = {_card(p, k): place_key(p, k, "on") for p, k in _ALL}
+TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], (_card(p, k), f"{_card(p, k)} Sound", f"{_card(p, k)} Style"))
+                                 for k in ks)) for p, ks in PLACE_KINDS.items()),
+        ("All Alerts", ("Sound", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
+TAB_NAMES = {**{_card(p, k): "Alert" for p, k in _ALL}, **{f"{_card(p, k)} Sound": "Sound" for p, k in _ALL},
+             **{f"{_card(p, k)} Style": "Style" for p, k in _ALL}}
+CARD_SWITCHES = {**{_card(p, k): place_key(p, k, "on") for p, k in _ALL},
+                 **{f"{_card(p, k)} Style": place_key(p, k, "own_look") for p, k in _ALL}}
 LABELS = {**{place_key(p, k, "text"): "Words" for p, k in _ALL}, **{place_key(p, k, "sound"): "Sound" for p, k in _ALL},
-          "min_bits": "Fewest Bits", "min_raid": "Fewest Raiders"}
-SHOWS_WHEN = {**{place_key(p, k, part): (place_key(p, k, "on"), (True,)) for p, k in _ALL for part in ("text", "sound")},
+          **{place_key(p, k, "volume"): "Volume" for p, k in _ALL},
+          **{place_key(p, k, part): part.replace("_color", "").title() for p, k in _ALL for part in OWN_LOOK},
+          "min_bits": "Fewest Bits", "min_raid": "Fewest Raiders", "sound_level": "All Alerts Volume"}
+SHOWS_WHEN = {**{place_key(p, k, "text"): (place_key(p, k, "on"), (True,)) for p, k in _ALL},
+              **{place_key(p, k, part): (place_key(p, k, "own_look"), (True,)) for p, k in _ALL for part in OWN_LOOK},
               "min_bits": ("cheer_on", (True,)), "min_raid": ("raid_on", (True,))}
+
+
+def event_settings(settings: dict[str, Any], event: StreamEvent) -> dict[str, Any]:
+    """The settings an alert is drawn with: All Alerts' look, or that alert's own colours when Own Look is on."""
+    if not settings.get(place_key(event.platform, event.kind, "own_look")):
+        return settings
+    own = {part: settings.get(place_key(event.platform, event.kind, part)) for part in OWN_LOOK}
+    return {**settings, **{part: value for part, value in own.items() if value}}
 
 
 @register(KIND)
@@ -251,11 +274,17 @@ class AlertsSource(Source):
     defaults = {**{place_key(p, k, "on"): True for p, ks in PLACE_KINDS.items() for k in ks},
                 **{place_key(p, k, "text"): _word(p, k) for p, ks in PLACE_KINDS.items() for k in ks},
                 **{place_key(p, k, "sound"): "" for p, ks in PLACE_KINDS.items() for k in ks},
+                **{place_key(p, k, "volume"): 100 for p, ks in PLACE_KINDS.items() for k in ks},
+                **{place_key(p, k, "own_look"): False for p, ks in PLACE_KINDS.items() for k in ks},
+                **{place_key(p, k, part): LOOK_DEFAULTS[part] for p, ks in PLACE_KINDS.items() for k in ks
+                   for part in OWN_LOOK},
                 "min_bits": 1, "min_raid": 1, "show_for": 6, "sound_level": 100,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"show_for": (2, 30, 1, "s"), "sound_level": (0, 200, 5, "%"), "min_bits": (1, 100000, 1, ""),
-              "min_raid": (1, 10000, 1, "")}
+              "min_raid": (1, 10000, 1, ""),
+              **{place_key(p, k, "volume"): (0, 200, 5, "%") for p, ks in PLACE_KINDS.items() for k in ks}}
+    place_tabs = True  # only the places you're signed in to get a tab
     # (user 2026-12-06) a tab per place, its alerts as sub-tabs; each alert's card holds its switch, words, sound
     cards = CARDS
     tabs = TABS
@@ -279,8 +308,9 @@ class AlertsSource(Source):
         from sprigcast.events import simulated
 
         s = {**cls.defaults, **settings}
-        big, small = words(simulated(simulation) if simulation else made_up("resub"), s)
-        return paint_fitted(big, small, s, detail)
+        event = simulated(simulation) if simulation else made_up("resub")
+        big, small = words(event, s)
+        return paint_fitted(big, small, event_settings(s, event), detail)
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -314,6 +344,7 @@ class AlertsSource(Source):
         self._w = W
         self._sound: np.ndarray | None = None  # what's playing, read by the mixer thread
         self._sound_at = 0
+        self._sound_volume = 1.0  # the playing alert's own Volume
         self._quiet: np.ndarray | None = None
         self.status = "waiting for an alert"
         _WALLS.add(self)  # until the engine puts it to sleep (not on air)
@@ -383,6 +414,9 @@ class AlertsSource(Source):
                 current.since = now
                 samples = SOUNDS.get(current.sound)
                 if samples is not None:
+                    event = current.event
+                    self._sound_volume = _n(self.settings, place_key(event.platform, event.kind, "volume"), 100, 0,
+                                            200) / 100
                     self._sound_at, self._sound = 0, samples
             return current
 
@@ -404,6 +438,7 @@ class AlertsSource(Source):
         self._hidden_key = None
         self.status = "showing an alert"
         big, small = words(showing.event, settings)
+        settings = event_settings(settings, showing.event)
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
@@ -424,7 +459,7 @@ class AlertsSource(Source):
         if len(block) < count:
             self._sound = None
             block = np.concatenate([block, np.zeros((count - len(block), 2), dtype=np.float32)])
-        level = _n(self.settings, "sound_level", 100, 0, 200) / 100
+        level = _n(self.settings, "sound_level", 100, 0, 200) / 100 * self._sound_volume
         return block * level if level != 1 else block.copy()
 
 
