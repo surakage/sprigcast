@@ -38,6 +38,8 @@ namespace {
 
 constexpr int RATE = 48000;
 [[maybe_unused]] constexpr auto RETRY = std::chrono::seconds(2);
+// Opening "everything but SprigCast" while Python's reader of it still closes: up to 15 tries 200 ms apart (3 s).
+[[maybe_unused]] constexpr auto HANDOVER_RETRY = std::chrono::milliseconds(200);
 [[maybe_unused]] constexpr auto DEFAULT_CHECK = std::chrono::seconds(2);
 const std::wstring TEST_TONE = L"sprigcast-test-tone";
 
@@ -108,6 +110,8 @@ struct sc_capture {
     std::wstring device;  // empty: the Windows default
     bool loopback = false;
     bool others = false;  // loopback 2: every process's sound but this one's
+    int handover_tries = 15;    // quiet quick retries while Python's reader hands "everything but SprigCast" over
+    bool quick_retry = false;   // the last others_session() asked for one of them
     std::atomic<bool> stop{false};
     std::thread thread;
     std::mutex lock;  // guards the stats below
@@ -477,10 +481,20 @@ struct sc_capture {
                                             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
                                         10000000, 0, &want, nullptr);
         if (FAILED(hr)) {
+            // Taking over from Python's reader: Windows refuses a second "everything but SprigCast" with
+            // E_UNEXPECTED until Python's closes, which takes a moment on a slow PC. Try again shortly and quietly
+            // instead of warning and leaving the desktop sound silent for 2 s (Mikedog151, build 48, report
+            // SC-6WN4A4: the retry 2 s later worked).
+            if (hr == E_UNEXPECTED && handover_tries > 0) {
+                --handover_tries;
+                quick_retry = true;
+                return false;
+            }
             set_state(SC_CAPTURE_FAILED,
                       "starting the desktop sound without SprigCast failed (" + std::to_string(hr) + ")", name);
             return false;
         }
+        handover_tries = 0;  // started once: a later refusal is a real one
         HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         ComPtr<IAudioCaptureClient> reader;
         if (!ready || FAILED(client->SetEventHandle(ready)) ||
@@ -537,7 +551,8 @@ struct sc_capture {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (others) {
             while (!stop) {
-                if (!others_session()) wait(RETRY);
+                quick_retry = false;
+                if (!others_session()) wait(quick_retry ? HANDOVER_RETRY : RETRY);
             }
         } else {
             ComPtr<IMMDeviceEnumerator> devices;
