@@ -1196,18 +1196,48 @@ class SettingsDialog(CardDialog):
         pages.setObjectName("formTabs")
         pages.tabBar().hide()
         pages.setStyleSheet("QTabWidget#formTabs::pane { border: none; background: transparent; }")
+        # (Dew, V1 build 11 on the PC: Alerts' pop-up held the app 1.4 s as it opened) a tab's cards go onto its
+        # page the first time it's shown: moving every card of 22 tabs into its page up front was most of the open
+        # (each move restyles the whole card). Until then a card is parked: out of the layout, hidden.
+        if not hasattr(self, "_waiting_pages"):
+            self._waiting_pages: dict[int, tuple[QVBoxLayout, Any]] = {}
+            self._parked: dict[QWidget, bool] = {}  # a parked card: whether it should show once it's put in
         for name, node in members:
             page, box = _page()
-            if isinstance(node, list):
-                inner = self._pages(node)
-                box.addWidget(self._picks([self._sub_names.get(n, n) for n, _ in node], inner))
-                box.addWidget(inner)
-            else:
-                box.addWidget(node)
-            box.addStretch(1)
+            for frame in self._frames_in(node):
+                self._park(frame)
             pages.addTab(page, name)
+            self._waiting_pages[id(page)] = (box, node)
         self._fit_page(pages, 0)
         return pages
+
+    def _park(self, frame: QWidget) -> None:
+        if frame in self._parked:
+            return
+        self._parked[frame] = not frame.isHidden()
+        layout = frame.parentWidget().layout() if frame.parentWidget() is not None else None
+        if layout is not None:
+            layout.removeWidget(frame)
+        frame.hide()
+
+    def _fill_page(self, page: QWidget) -> None:
+        """A tab's page gets its cards (or its sub-tabs) the first time it's shown."""
+        waiting = getattr(self, "_waiting_pages", {}).pop(id(page), None)
+        if waiting is None:
+            return
+        box, node = waiting
+        if isinstance(node, list):
+            inner = self._pages(node)
+            box.addWidget(self._picks([self._sub_names.get(n, n) for n, _ in node], inner))
+            box.addWidget(inner)
+        else:
+            box.addWidget(node)
+            node.setVisible(self._parked.pop(node, True))
+        box.addStretch(1)
+
+    def _frame_shown(self, frame: QWidget) -> bool:
+        parked = getattr(self, "_parked", {})
+        return parked[frame] if frame in parked else not frame.isHidden()
 
     def _picks(self, names: list[str], pages: QTabWidget, logos: bool = False) -> QWidget:
         picks = Choice(tuple(enumerate(names)), 0, pill=True)
@@ -1254,6 +1284,7 @@ class SettingsDialog(CardDialog):
 
     def _fit_page(self, pages: QTabWidget, index: int) -> None:
         """The pop-up as tall as the tab shown, not the tallest one (Captions' Style Rules left a gap on Listening)."""
+        self._fill_page(pages.widget(index))
         for i in range(pages.count()):
             pages.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
                                           if i == index else QSizePolicy.Policy.Ignored)
@@ -1344,7 +1375,7 @@ class SettingsDialog(CardDialog):
             return
         gone = getattr(self, "unregistered", set())
         for button, frames in zip(self.tab_buttons, self.tab_frames):
-            button.setVisible(button.text() not in gone and any(not f.isHidden() for f in frames))
+            button.setVisible(button.text() not in gone and any(self._frame_shown(f) for f in frames))
         current = self.tabs.currentIndex() if self.tabs is not None else 0
         if self.tab_buttons[current].isHidden():
             shown = [i for i, b in enumerate(self.tab_buttons) if not b.isHidden()]
@@ -1640,8 +1671,13 @@ class SettingsDialog(CardDialog):
             got = values.get(rule[0]) if rule is not None else None
             shown[key] = rule is None or (bool(got) if rule[1] is None else got in rule[1])
             row.setVisible(shown[key])
+        parked = getattr(self, "_parked", {})
         for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
-            frame.setVisible(any(shown.get(k, True) for k in keys) or not keys)
+            want = any(shown.get(k, True) for k in keys) or not keys
+            if frame in parked:
+                parked[frame] = want  # shown (or not) when its tab first opens
+            else:
+                frame.setVisible(want)
         self._sync_tabs()
         if self.isVisible():
             self.adjustSize()
