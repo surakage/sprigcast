@@ -10,7 +10,7 @@ R = rewards.Reward
 @pytest.fixture
 def window(monkeypatch, tmp_path):
     from PySide6.QtCore import QCoreApplication, QSettings
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QScrollArea
 
     QApplication.instance() or QApplication([])
     QCoreApplication.setOrganizationName("SprigCastRewardsTest")
@@ -131,7 +131,7 @@ def test_boxes_type_clear_and_enter_saves(window):
 
 def test_reward_color_is_solid():
     """Twitch reward colours can't be see-through: the picker shows no Opacity and the code has no alpha."""
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QScrollArea
 
     QApplication.instance() or QApplication([])
     from sprigcast.app.color_picker import ColorPicker
@@ -173,3 +173,31 @@ def test_list_reads_again_when_back_and_keeps_typing(window, monkeypatch):
     monkeypatch.setattr(rewards_window.time, "monotonic", lambda: 1e9)
     window.load("twitch", quiet=True)
     assert window.name.text() == "Highlight" and window.problem.isHidden()  # the form kept, the check is fresh
+
+
+def test_save_keeps_the_list_where_it_was(window):
+    """(user 2026-12-06) "when i hit save ... it scrolls the reward list to the bottom"."""
+    from PySide6.QtWidgets import QApplication, QScrollArea
+
+    window.found["twitch"] = [R("twitch", str(n), f"Reward {n:02}", 100 + n, ours=True) for n in range(30)]
+    window.resize(1100, 700)
+    window.show()
+    window.load("twitch")
+    for _ in range(5):
+        QApplication.processEvents()
+    window.pick(window.rows[8].reward)
+    window.rows[8].setFocus()  # clicked: the row has focus, as on the PC
+    area = window.rows[0]
+    while not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    bar = area.verticalScrollBar()
+    assert bar.maximum() > 0
+    bar.setValue(bar.maximum() // 4)
+    QApplication.processEvents()
+    before = bar.value()
+    window.cost.setValue(999)
+    window._save()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert bar.value() == before and window.picked.id == "8"
+    window.close()

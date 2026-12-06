@@ -632,6 +632,7 @@ class RewardsWindow(CardDialog):
         self.rows_box.addStretch(1)
         scroll.setWidget(holder)
         box.addWidget(scroll)
+        self.list_scroll = scroll
         self.empty = QLabel()
         self.empty.setWordWrap(True)
         self.empty.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
@@ -831,6 +832,11 @@ class RewardsWindow(CardDialog):
     def _fill(self, found: list[rewards.Reward], keep: str | None = None, keep_form: bool = False) -> None:
         """The list: your folders A-Z (each open one's rewards A-Z under it), then your rewards in no folder A-Z,
         then Other Apps (rewards another app made, by themselves). keep_form: the form isn't refilled."""
+        # (user 2026-12-06) a save made the list again and it jumped to the bottom. Where it was before the first of
+        # several quick fills (a save fills it, then reads Twitch's list and fills it again).
+        was_at = getattr(self, "_list_at", None)
+        if was_at is None:
+            was_at = self._list_at = self.list_scroll.verticalScrollBar().value()
         while self.rows_box.count() > 1:
             item = self.rows_box.takeAt(0)
             if item.widget() is not None:
@@ -865,8 +871,29 @@ class RewardsWindow(CardDialog):
             for row in self.rows:
                 row.setChecked(bool(self.picked.id) and row.reward.id == self.picked.id)
             self._changed()
+            self._keep_place(was_at)
             return
         self.pick(chosen)
+        self._keep_place(was_at)
+
+    def _keep_place(self, was_at: int) -> None:
+        """After the list is made again: back where it was scrolled, and the picked reward in view. Once the new rows
+        are laid out (focus leaving a removed row had sent the list to its last row)."""
+        from PySide6.QtCore import QTimer
+
+        def put_back(last: bool) -> None:
+            holder, view = self.list_scroll.widget(), self.list_scroll.viewport()
+            holder.layout().activate()  # the new rows' height now, so the scroll bar's range is right
+            holder.resize(view.width(), max(view.height(), holder.sizeHint().height()))
+            self.list_scroll.verticalScrollBar().setValue(was_at)
+            picked = next((row for row in self.rows if row.isChecked()), None)
+            if picked is not None:
+                self.list_scroll.ensureWidgetVisible(picked, 0, 8)
+            if last:
+                self._list_at = None
+
+        put_back(False)
+        QTimer.singleShot(0, lambda: put_back(True))
 
     def _add_folder(self, name: str, inside: list[rewards.Reward], own: bool) -> None:
         open_ = name not in self.folders.shut
