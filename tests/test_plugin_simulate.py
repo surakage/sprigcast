@@ -69,6 +69,7 @@ def test_each_simulation_paints_and_shows_on_the_leaf(name):
 
 
 def test_alerts_offers_only_the_kinds_switched_on():
+    """Each place has its own switch (Twitch keeps follow_on; Kick has kick_follow_on)."""
     cls = _cls("alerts")
-    ids = {sid for sid, _, _ in cls.simulations({"follow_on": False})}
+    ids = {sid for sid, _, _ in cls.simulations({"follow_on": False, "kick_follow_on": False})}
     assert "twitch:follow" not in ids and "kick:follow" not in ids and "twitch:raid" in ids
