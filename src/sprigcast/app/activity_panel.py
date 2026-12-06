@@ -203,7 +203,9 @@ class ActivityPanel(QWidget):
     def _open_menu(self) -> None:
         menu = V1Menu("", self)
         theme.rounded_menus(menu)
-        clear = menu.addAction(tt("Clear"))
+        from sprigcast.app.menu_look import danger
+
+        clear = danger(menu.addAction(tt("Clear")))  # (Dew, V1 build 9) red with its trash icon, as V1's Remove rows
         clear.setEnabled(bool(self.events))
         clear.triggered.connect(self.clear)
         menu.exec(self.more.mapToGlobal(self.more.rect().bottomLeft()))

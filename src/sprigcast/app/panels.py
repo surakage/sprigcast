@@ -48,6 +48,9 @@ TAB_STYLE = (
 TIGHT_TAB = "QPushButton { padding: 5px 8px; }"
 
 
+PANEL_ICONS = {"chat": "chat", "activity": "star", "transitions": "fade"}  # a panel's line icon in the + menu
+
+
 @dataclass
 class Panel:
     key: str
@@ -426,11 +429,18 @@ class Panels(QObject):
         refresh(menu, key, lambda: self._build_menu(menu, offered, extra_actions, after_panels))
 
     def _build_menu(self, menu, offered, extra_actions, after_panels) -> None:
+        from sprigcast.app.menu_look import TICKED, V1Menu, line_icon
+
         menu.clear()
+        v1 = isinstance(menu, V1Menu)
         for panel in offered:
             on = self.on_screen(panel.key)
             action = menu.addAction(tt(panel.title) + (tr("  (popped out)") if self.is_popped(panel.key) else ""))
-            theme.ticked(action, on)
+            if v1:  # (Dew, V1 build 9) its line icon, and V1's green ✓ drawn at the right, not a plain ✓ character
+                action.setIcon(line_icon(PANEL_ICONS.get(panel.key, "window")))
+                action.setProperty(TICKED, on)  # drawn ✓, not setCheckable: top menus keep no tick column
+            else:
+                theme.ticked(action, on)
             action.triggered.connect(lambda _=False, k=panel.key, on=on: self._menu_toggle(k, not on))
         for action in after_panels:
             menu.addAction(action)
