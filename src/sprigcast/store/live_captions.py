@@ -295,6 +295,65 @@ def clean(text: str) -> str:
     return "" if text.lower() in HALLUCINATIONS or (text.startswith("[") and text.endswith("]")) else text
 
 
+def known_words(setting: str) -> list[str]:
+    """The streamer's own names (Words To Know, commas between): channel, brand, game, friends."""
+    return [w.strip() for w in str(setting or "").split(",") if w.strip()][:20]
+
+
+def _letters(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+
+def fix_words(text: str, known: list[str]) -> str:
+    """Words the speech model heard close to one of the streamer's own names, in that name's spelling (V1 build 8:
+    "SlothBloom" came out as "Slough Bloom"). One or two words heard together are tried against each name; only a
+    near match (a few letters off, names of 5 letters or more) is changed, so ordinary words stay as said."""
+    if not text or not known:
+        return text
+    import difflib
+
+    names = [(name, _letters(name)) for name in known if len(_letters(name)) >= 5]
+    if not names:
+        return text
+    words = text.split()
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        done = False
+        for span in (2, 1):
+            if i + span > len(words):
+                continue
+            heard = " ".join(words[i:i + span])
+            core = heard.strip(".,!?;:\"'()")
+            letters = _letters(core)
+            if len(letters) < 5:
+                continue
+            for name, target in names:
+                if letters == target and core == name:
+                    break
+                if abs(len(letters) - len(target)) <= 2 and \
+                        difflib.SequenceMatcher(None, letters, target).ratio() >= 0.8:
+                    # the name, with the punctuation that was around what was heard
+                    start = heard.index(core) if core in heard else 0
+                    out.append(heard[:start] + name + heard[start + len(core):])
+                    i += span
+                    done = True
+                    break
+            if done:
+                break
+        if not done:
+            out.append(words[i])
+            i += 1
+    return " ".join(out)
+
+
+def only_the_prompt(text: str, known: list[str]) -> bool:
+    """The model said back the names it was told to expect and nothing else (it can, on a cough or a hum)."""
+    said = [_letters(w) for w in text.replace(",", " ").split() if _letters(w)]
+    names = {_letters(w) for name in known for w in name.split() if _letters(w)}
+    return bool(said) and all(w in names for w in said)
+
+
 class Board:
     """The words on the card: the last few things you said, then what you're saying now."""
 
@@ -403,12 +462,15 @@ class Helper:
     """SprigCastCaptions, running: transcribe(audio) → (text, ms, no-speech chance)."""
 
     def __init__(self, exe: Path, model: Path, language: str, threads: int = THREADS, timeout: float = 60.0,
-                 flash: bool = True):
+                 flash: bool = True, words: list[str] | None = None):
         flags = 0
         if sys.platform == "win32":
             flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
-        self.proc = subprocess.Popen([str(exe), "--model", str(model), "--language", language,
-                                      "--threads", str(threads), "--flash", "1" if flash else "0"],
+        args = [str(exe), "--model", str(model), "--language", language, "--threads", str(threads),
+                "--flash", "1" if flash else "0"]
+        if words:  # the streamer's own names: the model expects them, so it spells them right more often
+            args += ["--prompt", ", ".join(words) + "."]
+        self.proc = subprocess.Popen(args,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      creationflags=flags)
         self._lock = threading.Lock()
@@ -518,7 +580,7 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0):
 class LiveCaptionsSource(Source):
     label = "Live captions"
     defaults = {"listen_to": "", "language": "en", "lines": 2, "hide_after": 4.0, "save_srt": True,
-                "player_cc": True, "on_screen": True,
+                "player_cc": True, "words_to_know": "SprigCast, SlothBloom", "on_screen": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19d9", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     choices = {
@@ -549,6 +611,7 @@ class LiveCaptionsSource(Source):
         self._srt: SrtWriter | None = None
         self._srt_session = None
         self._hidden = False
+        self._cc_on = False  # this one told cc608 the stream carries closed captions
         self.status = "ok"
 
     @property
@@ -587,7 +650,7 @@ class LiveCaptionsSource(Source):
             self._drop_helper()
 
     def update(self, settings: dict[str, Any]) -> None:
-        keys = ("listen_to", "language")
+        keys = ("listen_to", "language", "words_to_know")
         before = {k: self.settings.get(k) for k in keys}
         super().update(settings)
         self._card.forget()
@@ -640,6 +703,11 @@ class LiveCaptionsSource(Source):
         self.ear.blocks.clear()
         self.ear.ready.set()
         self.board.clear()
+        if self._cc_on:
+            from sprigcast.output import cc608
+
+            self._cc_on = False
+            cc608.wanted(False)
 
     def _drop_helper(self) -> None:
         helper, self._helper, self._helper_key = self._helper, None, None
@@ -677,7 +745,8 @@ class LiveCaptionsSource(Source):
             return None
         language = str(self.settings.get("language", "en") or "en")
         which = model_for(language)
-        key = (str(exe), which, language)
+        words = known_words(self.settings.get("words_to_know", ""))
+        key = (str(exe), which, language, tuple(words))
         if self._helper is not None and self._helper_key == key and self._helper.alive():
             return self._helper
         self._drop_helper()
@@ -688,7 +757,7 @@ class LiveCaptionsSource(Source):
             progress(0, 1)
             fetch_model(which, progress=progress, cancel=stop)
         self.status = "Loading the speech model"
-        helper = Helper(exe, model_file(which), language)
+        helper = Helper(exe, model_file(which), language, words=words)
         log.info("captions: ready in %d ms (%s)", helper.load_ms, helper.system.strip()[:120])
         self._helper, self._helper_key = helper, key
         return helper
@@ -725,6 +794,11 @@ class LiveCaptionsSource(Source):
         segmenter = Segmenter()
         keeps_up = True  # partial lines only while the PC turns speech into words well ahead of time
         self.status = "Listening"
+        if self.settings.get("player_cc", True):
+            from sprigcast.output import cc608
+
+            self._cc_on = True
+            cc608.wanted(True)
         while not stop.is_set():
             self.ear.ready.wait(0.25)
             self.ear.ready.clear()
@@ -765,15 +839,22 @@ class LiveCaptionsSource(Source):
                 keeps_up = ms < seconds * 1000 * 0.35
                 if no_speech > NO_SPEECH:
                     text = ""
+                known = known_words(self.settings.get("words_to_know", ""))
+                if known and only_the_prompt(text, known):
+                    text = ""
+                text = fix_words(text, known)
                 if stop.is_set():
                     break
                 shown = self.board.say(text, final, time.monotonic(),
                                        float(self.settings.get("hide_after", 4.0) or 0.0))
                 self.status = "Listening"
-                if final and shown and self.settings.get("player_cc", True):
+                if self.settings.get("player_cc", True):  # the CC button in YouTube's and Facebook's players
                     from sprigcast.output import cc608
 
-                    cc608.say(shown)  # the CC button in YouTube's and Facebook's players
+                    if final:
+                        cc608.say(shown)  # the words not sent yet (and the next line starts afresh)
+                    elif shown:
+                        cc608.hearing(shown)  # the words that have settled go out now, not at the line's end
                 if final and shown:
                     writer = self._srt_for_now()
                     if writer is not None:

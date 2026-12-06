@@ -97,6 +97,7 @@ LABELS = {
     "listen_to": "Mic",
     "save_srt": "Save Captions Beside Recordings",
     "player_cc": "Closed Captions in the Stream (CC Button)",
+    "words_to_know": "Words To Know",
     "on_screen": "Show on Screen",
     "color": "Color",
     "peak_color": "Peak color",

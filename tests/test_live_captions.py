@@ -215,3 +215,18 @@ def test_a_model_stuck_repeating_itself_is_said_once(cap):
                                  "can do for your country.")
     assert cap.clean("go go go team") == "go team"
     assert cap.clean("Hello chat, how are you") == "Hello chat, how are you"
+
+
+def test_words_to_know_come_out_spelled_as_written():
+    """V1 build 8: "SlothBloom" came out as "Slough Bloom". Near misses of the streamer's own names take the name's
+    spelling; ordinary words stay; the model saying back only the names is dropped."""
+    from sprigcast.store import live_captions as cap
+
+    known = cap.known_words("SprigCast, SlothBloom, ,")
+    assert known == ["SprigCast", "SlothBloom"]
+    assert cap.fix_words("welcome to Slough Bloom, everyone", known) == "welcome to SlothBloom, everyone"
+    assert cap.fix_words("I stream with spring cast.", known) == "I stream with SprigCast."
+    for plain in ("the sloth is blooming", "we spring forward", "I love cats", ""):
+        assert cap.fix_words(plain, known) == plain
+    assert cap.only_the_prompt("SprigCast, SlothBloom.", known)
+    assert not cap.only_the_prompt("hello SprigCast", known)
