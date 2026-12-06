@@ -402,11 +402,6 @@ class OptimizeWizard(CardWindow):
         self.check_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.check_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.check_list.setStyleSheet(LIST_STYLE)
-        # Long results ("How busy this PC is: ...") wrap instead of running off the right edge (Lichen, build 48,
-        # Ubuntu 1280x800).
-        self.check_list.setWordWrap(True)
-        self.check_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.check_list.setResizeMode(QListWidget.ResizeMode.Adjust)
         box.addSpacing(8)
         box.addWidget(self.check_list, 1)
         box.addSpacing(8)

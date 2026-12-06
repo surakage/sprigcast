@@ -766,7 +766,7 @@ def test_the_load_check_reads_the_cpu_the_card_and_the_drawing(monkeypatch):
                                  {"draw_ms": 6.5, "fps": 59.8, "target": 60, "gpu": 44.0},
                                  {"draw_ms": 30.0, "fps": 60.0, "target": 60, "gpu": 97.0}]  # one spike doesn't count
     said = optimize._check_load(p)
-    assert said == "CPU 91% in use, graphics card 44%, a frame takes 6.5 ms to draw"
+    assert said == "CPU 91% · graphics 44% · 6.5 ms a frame"
     assert p.extra[optimize.BUSY] == 91.4 and p.extra[optimize.DRAW_MS] == 6.5 and p.extra[optimize.GPU_BUSY] == 44.0
     assert "load" in [ch.key for ch in optimize.CHECKS]
     monkeypatch.undo()
@@ -905,19 +905,13 @@ def test_a_game_that_already_fills_the_card_is_said_not_room_left(monkeypatch):
     w.reject()
 
 
-def test_check_results_wrap_instead_of_running_off_the_edge(monkeypatch):
-    """Lichen, build 48 (Ubuntu 1280x800): the "How busy this PC is" result ran past the window's right edge."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication
 
-    from sprigcast.app.wizard import OptimizeWizard
-
-    QApplication.instance() or QApplication([])
-    long_result = "busy now: " + "a game, a browser and a chat app are using the graphics card " * 3
-    monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("load", "How busy this PC is", lambda p: long_result)])
-    w = OptimizeWizard(_collection(), run_in_thread=False)
-    w.test_upload.setChecked(False)
-    w.start_checks()
-    assert w.check_list.wordWrap()
-    assert w.check_list.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-    assert long_result.strip()[:20] in w.check_list.item(0).text()
+def test_how_busy_result_is_short_enough_to_fit(monkeypatch):
+    """Lichen, build 48 (Ubuntu 1280x800): the "How busy this PC is" result ran past the Optimize window's right
+    edge. It's kept short instead of wrapping (the UI keeps its look at every size)."""
+    monkeypatch.setattr(optimize, "cpu_busy", lambda: 34.0)
+    p = optimize.PcProfile()
+    p.extra[optimize.SAMPLES] = [{"gpu": 20.0, "draw_ms": 4.2, "fps": 40, "target": 60}] * 3
+    said = optimize._check_load(p)
+    assert said == "CPU 34% · graphics 20% · 4.2 ms a frame · 67% frames on time"
+    assert len(said) <= 60
