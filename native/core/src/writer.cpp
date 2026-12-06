@@ -1408,10 +1408,10 @@ void ESend::session(AVFormatContext *&flv) {
         // The checks and their log lines run after the lock is let go, so sc_esend_packet never waits on them.
         const AVCodecParameters *par = pars[p->track];
         if (par->codec_type == AVMEDIA_TYPE_VIDEO) {
-            const bool hevc = par->codec_id == AV_CODEC_ID_HEVC;
-            const bool scan = hevc || par->codec_id == AV_CODEC_ID_H264;
+            const bool is_hevc = par->codec_id == AV_CODEC_ID_HEVC;
+            const bool scan = is_hevc || par->codec_id == AV_CODEC_ID_H264;
             const double at = static_cast<double>(p->dts) * p->tb.num / p->tb.den;
-            const int fresh = p->key && scan ? sc::starts_fresh(p->data.data(), p->size, hevc) : -1;
+            const int fresh = p->key && scan ? sc::starts_fresh(p->data.data(), p->size, is_hevc) : -1;
             const int wrong = checks[p->track].see(p->dts, p->key, fresh, at);
             char line[160];
             if (wrong == 1) {
