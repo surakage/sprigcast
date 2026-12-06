@@ -219,6 +219,7 @@ class SampleGrab:
         self._frame = None
         self.simulation: str | None = None  # (user 2026-12-05) a made-up event shown for a few seconds
         self._simulate_until = 0.0
+        self.focus: str | None = None  # the open tab's made-up event, shown when no Simulate pick is (Dew, V1 b9)
 
     def simulate(self, simulation: str | None, seconds: float = SIMULATE_S) -> None:
         import time
@@ -238,9 +239,10 @@ class SampleGrab:
 
         if self.simulation is not None and time.monotonic() > self._simulate_until:
             self.simulation = None  # back to the plain sample
-        key = repr((sorted(settings.items(), key=lambda kv: kv[0]), self.simulation))
+        simulation = self.simulation or self.focus
+        key = repr((sorted(settings.items(), key=lambda kv: kv[0]), simulation))
         if key != self._key:
-            self._key, self._frame = key, _as_rgba(self.cls, settings, self.simulation)
+            self._key, self._frame = key, _as_rgba(self.cls, settings, simulation)
         back(self._frame)
 
     def stop(self) -> None:
@@ -270,6 +272,17 @@ def _as_rgba(cls, settings: dict, simulation: str | None = None):
     if getattr(cls, "channel_order", "RGBA") == "BGRA":
         made = made[..., [2, 1, 0, 3]]
     return np.ascontiguousarray(made)
+
+
+def sample_qimage(cls, settings: dict, simulation: str | None = None):
+    """The plugin's sample as a QImage (Before and After), or None."""
+    from PySide6.QtGui import QImage
+
+    rgba = _as_rgba(cls, settings, simulation)
+    if rgba is None:
+        return None
+    h, w = rgba.shape[:2]
+    return QImage(rgba.tobytes(), w, h, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 
 
 def with_draft(collection, draft):

@@ -103,11 +103,32 @@ def _res(w: int, h: int, fps: str | None) -> str:
     return f"{w}×{h}" + (f" {fps} fps" if fps else "")
 
 
-def short_status(status: str) -> str:
-    """The quiet tag for a row: '' when it's working, else one or two words."""
+# A plugin's status is mostly news ("nothing owed", "3 walking", "off air: walkers come while live"): only words like
+# these mean something is wrong (Dew, build 48: Go Live refused by "nothing owed"; V1 build 9: Chat Walkers off air
+# showed a warning and "Something's wrong with this source").
+PLUGIN_TROUBLE = ("can't", "couldn't", "isn't", "aren't", "already has", "connect ", "add a", "problem", "error",
+                  "failed", "no model", "is off")
+
+
+def from_a_plugin(kind: str) -> bool:
+    """A leaf a plugin made (the store's or your own): loaded from the plugins folder (plugins.load_plugin_file)."""
+    from sprigcast.core.source import source_class
+
+    return getattr(source_class(kind), "__module__", "").startswith("sprigcast_plugin_")
+
+
+def plugin_trouble(status: str) -> bool:
+    s = (status or "").lower()
+    return any(word in s for word in PLUGIN_TROUBLE)
+
+
+def short_status(status: str, kind: str = "") -> str:
+    """The quiet tag for a row: '' when it's working, else one or two words. A plugin's (kind) news is no tag."""
     s = (status or "").lower()
     if not s or s in ("ok", "idle") or s.startswith(("capturing", "monitoring", "listening", "sound plays on desktop")):
         return ""
+    if kind and from_a_plugin(kind):
+        return "problem" if plugin_trouble(s) else ""
     if s.startswith("video can't play"):  # the page works; one video on it doesn't (sources/browser.py)
         return "no video"
     if s.startswith(("loading", "getting")):  # getting ready (a plugin fetching what it needs)
@@ -120,10 +141,20 @@ def short_status(status: str) -> str:
     return "problem"
 
 
+def plugin_note(status: str, kind: str) -> str:
+    """(V1) A plugin's own news as a sentence for the inspector's calm info note ("Waiting: walkers come when you go
+    live."), or '' (it's working, it isn't a plugin, or that's real trouble: then it's a problem)."""
+    text = (status or "").strip()
+    if not text or text.lower() in ("ok", "idle") or not kind or not from_a_plugin(kind) or plugin_trouble(text):
+        return ""
+    text = text[:1].upper() + text[1:]
+    return text if text.endswith((".", "!", "?", ")")) else text + "."
+
+
 def plain_problem(status: str, kind: str) -> tuple[str, str] | None:
     """What's wrong with a source, in plain words, and the fix to offer: "pick" (choose it again),
     "retry" (start it again) or "" (nothing to press: it sorts itself out). None when it's fine."""
-    tag = short_status(status)
+    tag = short_status(status, kind)
     if not tag or tag in ("asleep", "starting"):
         return None
     thing = {"camera": "camera", "window_capture": "window", "game_capture": "game", "display_capture": "screen", "browser": "page",
@@ -152,7 +183,7 @@ def plain_problem(status: str, kind: str) -> tuple[str, str] | None:
     return f"Something's wrong with this {thing}: {detail}.", "retry"
 
 
-def status_summary(status: str, size: tuple[int, int] | None = None) -> str:
+def status_summary(status: str, size: tuple[int, int] | None = None, kind: str = "") -> str:
     """One short line for the inspector: '1080p120 → 720p30', 'Working · 1280×720', 'Not found'."""
     m = _CAPTURE.search(status or "")
     if m:
@@ -162,7 +193,7 @@ def status_summary(status: str, size: tuple[int, int] | None = None) -> str:
             out_w, out_h = (int(sw), int(sh)) if sw else (int(w), int(h))
             return f"{got} → {_res(out_w, out_h, using or fps)}"
         return got
-    tag = short_status(status)
+    tag = short_status(status, kind)
     if tag:
         return tag[:1].upper() + tag[1:]
     if size and size[0]:

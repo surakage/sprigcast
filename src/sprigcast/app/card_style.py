@@ -45,6 +45,7 @@ BRAND_FILES = "SprigCast Brand Kit (*.sprigcast-brand)"
 FONT_FILES = "Fonts (*.ttf *.otf)"
 PICTURE_FILES = "Pictures (*.png *.jpg *.jpeg *.webp *.svg)"
 PREVIEW_W = 136  # each of Before and After, at most this wide on the card
+SAMPLE_H = 96  # a plugin's own picture (its sample) in Before and After, at most this tall
 BRAND = "Brand"  # the Looks list's entry made from the Brand kit
 
 
@@ -355,8 +356,19 @@ class StyleExtras:
 
     def _shot(self, settings: dict[str, Any]) -> QPixmap:
         ratio = self.form.devicePixelRatioF() or 1.0
+        from sprigcast.app.source_preview import has_sample, sample_qimage
+
+        cls = getattr(self.form, "_cls", None)
+        if has_sample(cls):  # (Dew, V1 build 9) the plugin's own picture, as its Preview, not a 12:34 card
+            image = sample_qimage(cls, settings, getattr(self.form, "preview_focus", None))
+            if image is not None:
+                picture = QPixmap.fromImage(image).scaled(round(PREVIEW_W * ratio), round(SAMPLE_H * ratio),
+                                                          Qt.AspectRatioMode.KeepAspectRatio,
+                                                          Qt.TransformationMode.SmoothTransformation)
+                picture.setDevicePixelRatio(ratio)
+                return picture
         try:
-            picture = card_picture(settings, 48, ratio, getattr(self.form, "_cls", None))
+            picture = card_picture(settings, 48, ratio, cls)
         except Exception:  # noqa: BLE001  (a preview never stops the pop-up)
             log.warning("style: couldn't draw the preview", exc_info=True)
             return QPixmap()
@@ -367,7 +379,7 @@ class StyleExtras:
 
     def refresh(self) -> None:
         now = self.settings()
-        key = tuple(sorted((k, str(v)) for k, v in now.items()))
+        key = (tuple(sorted((k, str(v)) for k, v in now.items())), getattr(self.form, "preview_focus", None))
         if key == self._drawn:
             return
         self._drawn = key

@@ -202,8 +202,8 @@ def _dot(colour: str, size: int = 12) -> QIcon:
     p.end()
     return QIcon(pix)
 from sprigcast.app.sound_card import GROUP_COLOURS, GROUPS, Sound, auto_group, type_of, use_types
-from sprigcast.app.names import (ask_name, plain_problem, short_name, short_status, sound_name, sound_name_is_ours,
-                                 status_summary, window_name)
+from sprigcast.app.names import (ask_name, plain_problem, plugin_note, short_name, short_status, sound_name,
+                                 sound_name_is_ours, status_summary, window_name)
 
 log = logging.getLogger(__name__)
 HYBRID_PREVIEW = (1280, 720)  # a hybrid laptop's previews: at most this many pixels each, 15 a second
@@ -2633,6 +2633,24 @@ class MainWindow(QMainWindow):
         problem_box.addWidget(self.prop_fix, 0, Qt.AlignmentFlag.AlignLeft)
         self.prop_problem.hide()
         top.addWidget(self.prop_problem)
+        # A plugin's own word on how it's doing ("Off air: walkers come while live."): an info note, not a problem
+        self.prop_note = QFrame()
+        self.prop_note.setObjectName("propNote")
+        self.prop_note.setStyleSheet(f"#propNote {{ background: {theme.CARD}; border: 1px solid {theme.EDGE};"
+                                     " border-radius: 14px; }")
+        note_row = QHBoxLayout(self.prop_note)
+        note_row.setContentsMargins(12, 10, 12, 10)
+        note_row.setSpacing(10)
+        note_icon = QLabel()
+        note_icon.setPixmap(icons.tile_icon("info", "blue", 22).pixmap(22, 22))
+        note_icon.setStyleSheet("background: transparent;")
+        note_row.addWidget(note_icon, 0, Qt.AlignmentFlag.AlignTop)
+        self.prop_note_text = QLabel()
+        self.prop_note_text.setWordWrap(True)
+        self.prop_note_text.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+        note_row.addWidget(self.prop_note_text, 1)
+        self.prop_note.hide()
+        top.addWidget(self.prop_note)
         # A camera another app makes (Camera Hub, OBS...): the real one is much lighter on the GPU.
         self.prop_vcam = QFrame()
         self.prop_vcam.setObjectName("propVcam")
@@ -5213,8 +5231,8 @@ class MainWindow(QMainWindow):
         if any(f.enabled for f in config.filters):
             tags.append("filters")
         status = self.source_statuses.get(source_id, "ok")
-        if short_status(status):
-            tags.append(short_status(status))
+        if short_status(status, config.kind):  # a plugin's own note ("off air: ...") is no problem badge
+            tags.append(short_status(status, config.kind))
         row.setData(ROLE_NAME, config.name)
         row.setData(ROLE_TAG, " · ".join(tags))  # only what needs saying: problems, hidden bits, filters
         row.setData(ROLE_SPRIG, config.kind == PART_KIND)
@@ -5314,7 +5332,7 @@ class MainWindow(QMainWindow):
         hidden = len(self.collection.hidden_here(config)) if config.kind == PART_KIND else 0
         if hidden:
             label += f"   · {hidden} hidden here"
-        tag = short_status(self.source_statuses.get(source_id, "ok"))
+        tag = short_status(self.source_statuses.get(source_id, "ok"), config.kind)
         return f"{label}   ({tag})" if tag else label
 
     def _refresh_source_labels(self) -> None:
@@ -5412,7 +5430,8 @@ class MainWindow(QMainWindow):
         """Short: '1080p120 → 720p30'. The full status is the label's tooltip."""
         status = self.source_statuses.get(source_id, "")
         self.prop_status.setToolTip(tr(status))
-        return status_summary(status, self.source_sizes.get(source_id))
+        config = self.collection.source(source_id)
+        return status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
 
     def _refresh_properties(self) -> None:
         item = self._item()
@@ -5465,6 +5484,9 @@ class MainWindow(QMainWindow):
             self.prop_status.setVisible(bool(self.prop_status.text()))  # no empty line's gap
             self._problem_for = (item.source, self.source_statuses.get(item.source, ""))
             problem = plain_problem(self._problem_for[1], config.kind)
+            note = plugin_note(self._problem_for[1], config.kind)  # (Dew, V1 build 9) a plugin's calm word
+            self.prop_note_text.setText(tr(note))
+            self.prop_note.setVisible(bool(note))
             self.prop_problem.setVisible(problem is not None)
             if problem is not None:
                 self.prop_problem_text.setText(tr(problem[0]))
@@ -5485,6 +5507,7 @@ class MainWindow(QMainWindow):
             self.prop_open_sprig.hide()
             self._filters_stretch.show()  # after a sprig, Filters alone filled the whole row (tester row 78)
             self.prop_problem.hide()
+            self.prop_note.hide()
             self.prop_vcam.hide()
             self.prop_name.clear()
             self.prop_extra.setText("")
