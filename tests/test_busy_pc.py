@@ -256,3 +256,44 @@ def test_sprigcasts_own_helpers_are_never_another_app_to_close():
 
     parents = {10: 1, 11: 10, 12: 11, 20: 1, 21: 20}  # 10 is SprigCast; 11 its page helper, 12 that one's child
     assert busy_pc._own_family(10, parents) == {10, 11, 12}
+
+
+def test_an_app_using_the_card_whenever_frames_are_missed_is_named_once():
+    """Streamer.bot's Speech to Text ran Whisper on the card every 5 s: 293 frames missed in 10 idle minutes, none
+    with it off (PC, 2026-12-05). An app busy only now and then, or nobody, is never named."""
+    from sprigcast.app.busy_pc import HOG_MIN_BEHIND, GpuHogWatch
+
+    t = [0.0]
+    watch = GpuHogWatch(clock=lambda: t[0], me=1)
+    bot, game = (50, "Compute", 30.0), (60, "3D", 40.0)
+    due = None
+    for i in range(HOG_MIN_BEHIND * 2):
+        t[0] += 3.0
+        missed = 5 if i % 2 else 0
+        due = watch.feed(missed, [(1, "3D", 20.0), bot] + ([game] if i % 4 == 1 else [])) or due
+    assert due == (50, 5 * HOG_MIN_BEHIND, HOG_MIN_BEHIND)
+    t[0] += 3.0
+    assert watch.feed(5, [bot]) is None  # said once, then not again for a while
+    watch.let_off(50)
+    for _ in range(HOG_MIN_BEHIND):
+        t[0] += 3.0
+        assert watch.feed(5, [bot]) is None  # let off: never named again
+
+
+def test_nobody_is_named_when_frames_go_missing_with_no_app_on_the_card():
+    from sprigcast.app.busy_pc import HOG_MIN_BEHIND, GpuHogWatch
+
+    t = [0.0]
+    watch = GpuHogWatch(clock=lambda: t[0], me=1)
+    for i in range(HOG_MIN_BEHIND * 3):
+        t[0] += 3.0
+        assert watch.feed(4, [(1, "3D", 60.0)] + ([(70, "3D", 9.0)] if i % 3 == 0 else [])) is None
+
+
+def test_the_hog_message_says_what_to_do():
+    from sprigcast.app.busy_pc import hog_message
+
+    said = hog_message("Streamer.bot", 293, 5, True)
+    assert "Streamer.bot keeps using your graphics card" in said and "293 frames" in said
+    assert "speech to text" in said
+    assert "Closing it" in hog_message("Game", 40, 5, False)

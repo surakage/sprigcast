@@ -238,3 +238,81 @@ def spike_line(apps: list[tuple[str, float]], cpu: float | None) -> str:
     """The log line for a pinned CPU: who had it."""
     who = ", ".join(f"{name} {pct:.0f}%" for name, pct in apps) or "no single app stood out"
     return f"PC CPU {cpu or 0:.0f}% for {SPIKE_FOR_S:.0f} s or more (SprigCast not counted); heaviest: {who}"
+
+
+# Another app using the graphics card in bursts while SprigCast misses frames. On the user's PC (2026-12-05, build
+# 46) Streamer.bot's Speech to Text ran Whisper on the card every 5 s, even in silence: 293 frames went undrawn in
+# 10 idle minutes with it on, none with it off, while the whole card read far from busy and SprigCast's own work
+# stayed quick. Nothing said why. GpuHogWatch lines up the GPU meter's per-app reads (every few seconds, already
+# taken) with the frames the engine left undrawn, and names an app only when it was using the card at most of the
+# moments frames were missed, over several minutes: never a guess.
+HOG_PCT = 3.0  # an app at this share of an engine, in a meter read, counts as using the card then
+HOG_WINDOW_S = 300.0  # reads looked at
+HOG_MIN_BEHIND = 6  # reads with frames undrawn needed before anyone is named
+HOG_MATCH = 0.7  # the share of those reads the app must have been using the card in
+HOG_EVERY_S = 1800.0  # said at most this often
+# A DLL of these names in the app: it runs speech to text on the graphics card (whisper.cpp's GPU builds).
+SPEECH_DLLS = ("whisper", "ggml-vulkan", "ggml-cuda")
+
+
+class GpuHogWatch:
+    """feed() each new GPU meter read; it returns (pid, frames undrawn in the window, reads behind) when an app is
+    due to be named, else None."""
+
+    def __init__(self, clock=time.monotonic, me: int | None = None):
+        self._clock = clock
+        self._me = os.getpid() if me is None else me
+        self._reads: list[tuple[float, int, frozenset[int]]] = []  # (when, frames undrawn, pids using the card)
+        self._said = float("-inf")
+        self.ignore: set[int] = set()  # SprigCast's own helpers and Windows' parts, once found to be the one
+
+    def let_off(self, pid: int) -> None:
+        """Not an app to name (SprigCast's own helper, a part of Windows): left out from now on, and another
+        app may be named at once."""
+        self.ignore.add(pid)
+        self._reads = [(when, frames, pids - {pid}) for when, frames, pids in self._reads]
+        self._said = float("-inf")
+
+    def feed(self, undrawn: int, processes: list[tuple[int, str, float]]) -> tuple[int, int, int] | None:
+        now = self._clock()
+        using = frozenset(pid for pid, _kind, pct in processes if pct >= HOG_PCT and pid != self._me and pid not in self.ignore)
+        self._reads.append((now, max(0, int(undrawn)), using))
+        self._reads = [r for r in self._reads if now - r[0] <= HOG_WINDOW_S]
+        if now - self._said < HOG_EVERY_S:
+            return None
+        behind = [r for r in self._reads if r[1] > 0]
+        if len(behind) < HOG_MIN_BEHIND:
+            return None
+        counts: dict[int, int] = {}
+        for _when, _frames, pids in behind:
+            for pid in pids:
+                counts[pid] = counts.get(pid, 0) + 1
+        if not counts:
+            return None
+        pid, hits = max(counts.items(), key=lambda kv: kv[1])
+        if hits < HOG_MATCH * len(behind):
+            return None
+        self._said = now
+        return pid, sum(r[1] for r in behind), len(behind)
+
+
+def runs_speech_on_card(pid: int) -> bool:
+    """Whether the app has a GPU speech-to-text library loaded (Windows lists each DLL it mapped)."""
+    try:
+        import psutil
+
+        return any(any(part in os.path.basename(m.path).lower() for part in SPEECH_DLLS)
+                   for m in psutil.Process(pid).memory_maps(grouped=True))
+    except Exception:  # noqa: BLE001 (gone, or not allowed to look: then it isn't said)
+        return False
+
+
+def hog_message(name: str, frames: int, minutes: float, speech: bool) -> str:
+    """"Streamer.bot keeps using your graphics card in bursts, and SprigCast missed 290 frames over the last 5
+    minutes at those moments. Its speech to text runs on the graphics card: ..." """
+    text = (f"{name} keeps using your graphics card in bursts, and SprigCast missed {frames} frames at those "
+            f"moments over the last {minutes:.0f} minutes.")
+    if speech:
+        return text + (" Its speech to text runs on the graphics card: turn it off, switch it to the CPU or a "
+                       "smaller model, or use SprigCast's own.")
+    return text + " Closing it, or pausing what it's doing, gives SprigCast the card back."
