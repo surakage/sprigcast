@@ -164,11 +164,12 @@ def test_each_place_has_its_own_alerts():
     s["youtube_sub_on"] = False
     assert not alerts.wanted(member, s)
     assert alerts.wanted(StreamEvent(kind="sub", platform="twitch", user="Pal"), s)  # Twitch's own switch
-    assert not alerts.wanted(StreamEvent(kind="cheer", platform="kick", user="Pal", amount=5), s)  # no Kick bits
-    host = StreamEvent(kind="raid", platform="kick", user="Pal", amount=3)
-    assert alerts.words(host, s)[0] == "Pal is hosting with 3 viewers!"
+    assert not alerts.wanted(StreamEvent(kind="raid", platform="kick", user="Pal", amount=5), s)  # no Kick hosts
+    host = StreamEvent(kind="cheer", platform="kick", user="Pal", amount=100)
+    assert alerts.words(host, s)[0] == "Pal sent 100!"  # Kicks (the money line comes with #1286)
+    assert alerts.wanted(host, {**s, "min_bits": 500})  # Fewest Bits is Twitch's alone
     assert [t for t, _ in alerts.AlertsSource.tabs] == ["Twitch", "YouTube", "Kick", "All Alerts"]
-    s["kick_raid_own_look"], s["kick_raid_card_color"] = True, "#123456"
+    s["kick_cheer_own_look"], s["kick_cheer_card_color"] = True, "#123456"
     assert alerts.event_settings(s, host)["card_color"] == "#123456"  # its Own Look
     assert alerts.event_settings(s, member)["card_color"] == s["card_color"]  # All Alerts' look
 
