@@ -23,6 +23,7 @@ NOTE = "menuNote"  # a few small words at a row's right (a chat's channel name),
 PILL = "menuPill"  # with NOTE: the words sit in a little rounded pill ("Soon") instead
 PAD_LEFT, PAD_RIGHT = 12, 12
 CAP_GAP, CAP_PAD, CAPS_LEFT = 3, 6, 18
+MIN_WIDE = 160  # a short menu (one Clear row) stays snug (Dew, V1 build 9: 200 left Clear alone in a wide box)
 
 MENU_STYLE = (
     "QMenu { padding: 6px; border-radius: 16px; }"
@@ -120,7 +121,7 @@ class V1Menu(QMenu):
                      + (CAPS_LEFT + self._caps_width(caps) if caps else 0) + 30 + 12
                      + (CAPS_LEFT + self._note_width(note) if note else 0))
             need = max(need, width)
-        self.setMinimumWidth(max(need, 200))
+        self.setMinimumWidth(max(need, MIN_WIDE))
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)

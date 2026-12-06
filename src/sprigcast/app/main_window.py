@@ -3946,6 +3946,10 @@ class MainWindow(QMainWindow):
         self.custom_docks_action = QAction(tt("Web panels…"), self)
         self.custom_docks_action.setToolTip(tr("A web page as a panel: activity feed, Streamer.bot, TikFinity…"))
         self.custom_docks_action.triggered.connect(lambda: self._edit_custom_docks())
+        from sprigcast.app.menu_look import line_icon
+
+        self.reset_layout_action.setIcon(line_icon("refresh"))  # (Dew, V1 build 9) icons in the panels' + menu
+        self.custom_docks_action.setIcon(line_icon("globe"))
         self.docks_menu.aboutToShow.connect(self._fill_docks_menu)
         self._fill_docks_menu()
 
