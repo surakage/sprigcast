@@ -563,12 +563,15 @@ class RewardsWindow(CardDialog):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
         row.addWidget(self._list_card())  # as tall as the editor beside it: the cards line up (Lichen, 1280x800)
-        row.addWidget(self._form_card(), 0, Qt.AlignmentFlag.AlignTop)
+        # (Lichen, Ubuntu V1 build 11: the cards still floated) all three cards as tall as the row, their
+        # contents at the top
+        row.addWidget(self._form_card())
         card_frame, card_box = section(tt("What Viewers See"), 10)
         card_frame.setFixedWidth(CARD_W)
         self.viewer = ViewerCard()
         card_box.addWidget(self.viewer)
-        row.addWidget(card_frame, 0, Qt.AlignmentFlag.AlignTop)
+        card_box.addStretch(1)
+        row.addWidget(card_frame)
         self.body.addWidget(self.main)
         # (user 2026-12-06) Cancel and Save along the bottom, as every V1 pop-up: Cancel closes (so no red ×),
         # Save saves the reward shown and keeps the window open for the next
@@ -747,6 +750,7 @@ class RewardsWindow(CardDialog):
         self.problem.setWordWrap(True)
         self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
         box.addWidget(self.problem)
+        box.addStretch(1)  # Delete and Apply at the card's foot when the card is taller than its fields
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         self.delete_button = QPushButton(tt("Delete"))

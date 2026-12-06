@@ -1263,6 +1263,30 @@ class SettingsDialog(CardDialog):
             QTimer.singleShot(0, self, self._fit_in_place)
         self._focus_preview()
 
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if not getattr(self, "_room_made", False):
+            self._room_made = True
+            self._room_for_tallest_tab()
+
+    def _room_for_tallest_tab(self) -> None:
+        """Placed once, as it opens, so its tallest tab fits on the screen below its top: a taller tab then grows
+        the pop-up downward and it never moves (Lichen, Ubuntu V1 build 11: Live Captions' Style tab, 693 px at
+        1280x800, pushed the pop-up up the screen and the tabs slid from under the pointer)."""
+        if self.tabs is None or self.tabs.count() < 2:
+            return
+        from sprigcast.app.card import screen_room
+
+        room = screen_room(self)
+        page = self.tabs.currentWidget()
+        if room is None or page is None:
+            return
+        tallest = max(self.tabs.widget(i).sizeHint().height() for i in range(self.tabs.count()))
+        grows = max(0, tallest - page.sizeHint().height())
+        over = self.frameGeometry().bottom() + grows - room.bottom()
+        if over > 0:
+            self.move(self.x(), max(room.top(), self.y() - over))
+
     def _fit_in_place(self) -> None:
         """As tall as the tab now shown, its top where it was: the tabs stay under the pointer (Lichen, Ubuntu:
         Live Captions' pop-up moved with each tab, so the tabs slid away from the mouse)."""

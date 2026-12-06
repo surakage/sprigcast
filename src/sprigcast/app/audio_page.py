@@ -1294,8 +1294,11 @@ class AudioPage(QWidget):
         sync.setSingleStep(10)
         sync.setSuffix(" ms")
         sync.setValue(int(st.get("delay_ms", 0) or 0))
-        sync.setFixedWidth(80)
         sync.setAlignment(Qt.AlignmentFlag.AlignHCenter)  # (the theme then gives the number room on both sides)
+        # As wide as "2000 ms" in this PC's font, every row the same (Lichen, Ubuntu V1 build 11: the rows made
+        # before the window showed were widened to Qt's hint, 116 px, the rest stayed 80); fit_texts leaves it
+        sync.setFixedWidth(self._delay_width(sync))
+        sync.setProperty("snug", True)
         sync.setToolTip(tr("Hold this sound back to line it up with a camera that runs late"))
         grid.addWidget(sync, at, 4)
         self._cells[source.id] = [(0, who), (1, volume), (2, side), (3, mono), (4, sync)]
@@ -1304,6 +1307,18 @@ class AudioPage(QWidget):
             self.__dict__.setdefault("_first_halves", {})[source.id] = (volume, mono, balance, sync)
             return
         self._row_rest(grid, row, source, tracks, st, volume, mono, balance, sync)
+
+    def _delay_width(self, box) -> int:
+        """The Delay boxes' one width: its longest value in its own bold, its padding, its number room, its edge."""
+        if getattr(self, "_delay_w", None) is None:
+            from PySide6.QtGui import QFont, QFontMetrics
+
+            from sprigcast.app.theme import NUMBER_PAD
+
+            bold = QFont(box.font())
+            bold.setWeight(QFont.Weight.DemiBold)
+            self._delay_w = max(80, QFontMetrics(bold).horizontalAdvance("2000 ms") + 2 * 10 + NUMBER_PAD + 4)
+        return self._delay_w
 
     def _row_rest(self, grid, row, source, tracks, st, volume, mono, balance, sync) -> None:
         hear = QComboBox()
