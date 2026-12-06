@@ -59,7 +59,7 @@ log = logging.getLogger(__name__)
 PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 2, "adds": "Source",
           "works_with": "Twitch channel points and chat (!catch also works from YouTube and Kick chat)",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "A Preview and Simulate, and a plain note when another app already has a Jar reward's name."}
+          "new": "Name settings for the Jar rewards, a Preview and Simulate, and a plain note when another app has a name."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
