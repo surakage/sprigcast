@@ -680,6 +680,11 @@ class InsideDelegate(QStyledItemDelegate):
         colour = theme.TEXT_BRIGHT if selected else theme.TEXT_BRIGHT if shown else theme.LABEL
         p.setPen(QColor(colour))
         width = int(top.right() - room - x - tag_w - what_w - 8)
+        if badges and tools and metrics.horizontalAdvance(name) > width:
+            # (Lichen, Ubuntu 1280x800: "Vi…", "Im…") while the row's tools show, the name before the small badges
+            # (they come back when the pointer leaves; the tooltip says them too)
+            badges, tag_w = [], 0
+            width = int(top.right() - room - x - what_w - 8)
         p.drawText(QRectF(x, top.y(), width, top.height()), Qt.AlignmentFlag.AlignVCenter,
                    metrics.elidedText(name, Qt.TextElideMode.ElideRight, width))
         if what:

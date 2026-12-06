@@ -136,6 +136,8 @@ def fit_texts(root: QWidget) -> int:
     for box in root.findChildren(QWidget):
         if box.minimumWidth() != box.maximumWidth() or box.maximumWidth() <= 0 or box.isHidden():
             continue  # sized by its layout, which already asks for its words
+        if box.property("snug"):
+            continue  # already sized from its own words in this PC's font (Qt's hint for a spin box overshoots)
         need = 0
         if isinstance(box, QLabel):
             if box.wordWrap() or not box.text() or box.pixmap() is not None and not box.pixmap().isNull():

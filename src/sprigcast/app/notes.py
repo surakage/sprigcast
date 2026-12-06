@@ -88,14 +88,15 @@ class Notes(QFrame):
         # (112 px), so a one-line note stood 174 px tall over the preview and its buttons (Lichen, Ubuntu 1280x800)
         self.layout().activate()
         self.setFixedHeight(max(self.minimumSizeHint().height(), self.layout().totalHeightForWidth(width)))
-        # At the foot of the canvas card when the window names one, so it never sits over Sound's faders under it
-        # (Build: "Offline. Last stream 0:00:09" covered the Music fader; PC, V1 build 3). Else the window's foot.
+        # At the top of the canvas card when the window names one: never over Sound's faders under the card
+        # (Build: "Offline. Last stream 0:00:09" covered the Music fader; PC, V1 build 3), and never over the
+        # buttons along the card's foot (Live's Both strip; Lichen, Ubuntu V1 build 11). Else the window's foot.
         anchor = getattr(window, "notes_anchor", lambda: None)()
         if anchor is not None and anchor.isVisible() and anchor.width() >= self.width() + 2 * MARGIN:
             from PySide6.QtCore import QPoint
 
-            foot = anchor.mapTo(window, QPoint(anchor.width() // 2, anchor.height()))
-            self.move(foot.x() - self.width() // 2, foot.y() - self.height() - MARGIN)
+            top = anchor.mapTo(window, QPoint(anchor.width() // 2, 0))
+            self.move(top.x() - self.width() // 2, top.y() + MARGIN)
             return
         self.move((window.width() - self.width()) // 2, window.height() - self.height() - MARGIN)
 
