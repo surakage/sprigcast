@@ -82,7 +82,7 @@ def _words_right(look: style.Style, art: bool = False) -> float:
 
 def cased(text: str, case: str) -> str:
     return text.upper() if case == "upper" else text.lower() if case == "lower" else text
-BIG_ALONE, BIG_WITH_LINE, SMALL = 100, 86, 34
+BIG_ALONE, BIG_WITH_LINE, SMALL = 100, 86, 40  # small 40 at full strength (user 2026-12-06: easier to read)
 
 
 def clock_text(seconds: float) -> str:
@@ -601,7 +601,7 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     block = cap + (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0)
     top = y + (h - block) / 2
     soft = QColor(SOFT) if look.text == PLAIN.text else QColor(ink)  # their own text colour: the line in it too
-    soft.setAlphaF(0.82 * ink.alphaF())
+    soft.setAlphaF(ink.alphaF())
     if look.label:  # "label: #4fc3f7"
         soft = style.qcolor(look.label)
     bar = QRectF(words_left + 2, 0, room - 2, vine_h)

@@ -475,6 +475,9 @@ def own_reward(title: str, cost: int, prompt: str) -> str:
     return make_reward(title, cost, prompt, ask_text=True, per_viewer_per_stream=1)
 
 
+COSTS: dict[str, int] = {}  # reward id -> its cost on Twitch when last looked (make_reward)
+
+
 def make_reward(title: str, cost: int, prompt: str = "", ask_text: bool = False, per_viewer_per_stream: int = 0,
                 also: tuple[str, ...] = (), known_id: str = "") -> str:
     """The id of a reward SprigCast made, found by the id it had before (known_id: still there whatever the streamer
@@ -486,6 +489,9 @@ def make_reward(title: str, cost: int, prompt: str = "", ask_text: bool = False,
 
     names = {t.strip().lower() for t in (title, *also) if t}
     rows = helix_get(lambda uid: mine(uid) + "&only_manageable_rewards=true", scope=REWARDS_SCOPE).get("data") or []
+    for row in rows:  # what each costs on Twitch now: a cost the streamer set there is shown, never written over
+        if row.get("id") and isinstance(row.get("cost"), int):
+            COSTS[str(row["id"])] = int(row["cost"])
     if known_id and any(str(row.get("id") or "") == known_id for row in rows):
         return known_id
     for row in rows:

@@ -162,6 +162,8 @@ class OwnReward:
         self.title, self.cost, self.prompt = title, cost, prompt
         self.key = key or title  # stable: the reward's first name, not a name setting that may change
         self.id = ""
+        self.live_cost: int | None = None  # what it costs on Twitch, read when found (the streamer may set it there)
+        self._cost_given: int | None = None  # the plugin's cost setting last given to ensure() once made or found
         self._tried = -TRY_AGAIN_S
         self._asked = ""  # the name setting last given to ensure() once made or found
 
@@ -174,6 +176,9 @@ class OwnReward:
                 self._asked = title
                 self.change(title=title)
                 _remember(self.key, self.id, title)
+            if self._cost_given is not None and cost != self._cost_given:  # the cost setting changed: on Twitch too
+                self.change(cost=cost)  # (a cost set on Twitch is never written over by an old setting: only a
+                # change made in SprigCast goes there. Dew, V1 build 11)
             return
         login = twitch_auth.remembered_login()
         if time.monotonic() - self._tried < TRY_AGAIN_S or not login:
@@ -192,6 +197,8 @@ class OwnReward:
                 twitch_auth.change_reward(found, title=title[:45])  # renamed in SprigCast while it was closed
             if found:
                 _remember(self.key, found, title)
+            self.live_cost = twitch_auth.COSTS.get(found) if found else None
+            self._cost_given = cost
             self._asked, self.id = title, found
 
         twitch_call(make)
@@ -207,6 +214,8 @@ class OwnReward:
         from sprigcast.output import twitch_auth
 
         if self.id:
+            if cost is not None:  # (Fan Crown's price after a claim) the cost ensure() compares against
+                self._cost_given = self.live_cost = cost
             args = (self.id, None if title is None else title[:45], cost, paused)
             twitch_call(twitch_auth.change_reward, *(args if enabled is None else (*args, enabled)))
 

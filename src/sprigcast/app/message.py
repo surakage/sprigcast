@@ -156,9 +156,24 @@ def confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, d
     return picked
 
 
-def _show(parent: QWidget | None, title: str, text: str, kind: str, buttons, default) -> Button:
-    from sprigcast.app.modal import modal
+class Prepared:
+    """A card built ahead and kept, shown with ask() as often as needed: "End the stream?" is built while the
+    stream starts, so asking makes no window. On a PC out of memory building it held the window 21 s while the PC
+    paged (Mikedog151, SC-LYWWRD). drop() lets it go."""
 
+    def __init__(self, card: "MessageCard", made: dict, text: str, title: str, kind: str) -> None:
+        self.card, self.made, self.text, self.title, self.kind = card, made, text, title, kind
+
+    def drop(self) -> None:
+        try:
+            self.card.deleteLater()
+        except RuntimeError:  # already gone with its window
+            pass
+
+
+def prepare(parent: QWidget | None, title: str, text: str, kind: str = "ask", buttons=None,
+            default=None) -> Prepared:
+    buttons = (Button.Yes | Button.No) if buttons is None else buttons
     card = MessageCard(tr(title), tr(text), parent, kind)
     made = {}
     for which in ORDER:
@@ -166,15 +181,37 @@ def _show(parent: QWidget | None, title: str, text: str, kind: str, buttons, def
             made[which] = card.add_button(NAMES[which], primary=which in GO)
     if default in made:
         card.set_default(made[default])
+    return Prepared(card, made, text, title, kind)
+
+
+def prepare_confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, danger: bool = True,
+                    log_as: str = "") -> Prepared:
+    """confirm()'s card built ahead (End the Stream?, made while the stream settles): ask() it, Yes = the step."""
+    card = MessageCard(tr(title), tr(text), parent, "ask")
+    no = card.add_button(stay)
+    yes = card.add_button(go, primary=not danger, danger=danger)
+    return Prepared(card, {Button.No: no, Button.Yes: yes}, log_as or title, title, "ask")
+
+
+def ask(prepared: Prepared, keep: bool = True) -> Button:
+    """Show a prepared card and wait for the answer. keep: it stays built for the next time."""
+    from sprigcast.app.modal import modal
+
+    card, made, text, kind = prepared.card, prepared.made, prepared.text, prepared.kind
+    card.clicked, card._shown_at = None, None
     if kind == "ask":
-        log.info("asked: %s", text.splitlines()[0][:80] if text else title)
-    modal(card)
+        log.info("asked: %s", text.splitlines()[0][:80] if text else prepared.title)
+    modal(card, keep=keep)
     picked = next((which for which, button in made.items() if button is card.clicked), None)
     if picked is None:  # Esc: the way out, else the only button
         picked = next((which for which in ORDER if which in made and which not in GO), next(iter(made)))
     if kind == "ask":
         log.info("answered: %s", NAMES.get(picked, "?"))
     return picked
+
+
+def _show(parent: QWidget | None, title: str, text: str, kind: str, buttons, default) -> Button:
+    return ask(prepare(parent, title, text, kind, buttons, default), keep=False)
 
 
 def information(parent: QWidget | None, title: str, text: str, buttons=Button.Ok, default=Button.NoButton) -> Button:

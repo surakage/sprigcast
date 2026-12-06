@@ -195,3 +195,20 @@ def test_movement_is_one_pick_or_a_random_mix(ew):
     assert ew.chosen_moves({"movement": "spiral"}) == ("spiral",)
     rnd = random.Random(3)
     assert {ew.spawn(URL, 0.0, {"movement": "zoom"}, (1920, 1080), rnd).move for _ in range(20)} == {"zoom"}
+
+
+def test_removing_a_plugin_added_only_on_vertical_takes_its_unplaced_leader_too(ew):
+    """Dew, build 51: a plugin added in a vertical-only bloom makes a tall twin that follows a leader no bloom shows.
+    sprig.remove took the twin and left the leader in the garden for good."""
+    from sprigcast.core.scene import SourceConfig
+    from test_control_api import _collection
+
+    col = _collection()
+    col.sources.append(SourceConfig(id="ew", kind="emote_wall", name="Emote wall", settings={}))
+    made = col.own_sprig(col.scene("solo-v"), "ew", (1920, 1080), "Emote wall")
+    twin = made.items[0].source
+    assert twin != "ew" and any(s.id == "ew" for s in col.sources)
+    gone = col.remove_sprig(made)
+    ids = {s.id for s in col.sources}
+    assert "ew" not in ids and twin not in ids
+    assert "Emote wall (vertical)" in gone

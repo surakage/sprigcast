@@ -258,6 +258,24 @@ def test_older_amd_graphics_skips_the_amd_encoder_check(monkeypatch):
     assert "h264_amf" in tried and "h264_qsv" in tried
 
 
+def test_an_encoder_whose_maker_has_no_card_here_is_never_opened(monkeypatch):
+    """Mikedog151, SC-LYWWRD: opening stream settings tried NVENC on an AMD-only PC and held the window 4.8 s."""
+    from sprigcast.output import recorder
+
+    opened = []
+    monkeypatch.setattr(recorder, "_nvenc_ok", None)
+    monkeypatch.setattr(recorder, "_works", {})
+    monkeypatch.setattr(recorder, "_gpus", None)
+    monkeypatch.setattr(recorder, "_try_encoder", lambda codec, *a, **k: opened.append(codec) or True)
+    monkeypatch.setattr(recorder, "direct_nvenc_ok", lambda: opened.append("direct") or True)
+    monkeypatch.setattr(lowend, "gpu_names", lambda: ("AMD Radeon(TM) R2 Graphics",))
+    assert not recorder.nvenc_works() and not recorder.encoder_works("hevc_nvenc")
+    assert not recorder.encoder_works("h264_qsv") and opened == []
+    monkeypatch.setattr(recorder, "_gpus", None)
+    monkeypatch.setattr(lowend, "gpu_names", lambda: ())  # cards unknown (Mac, Linux): tried as before
+    assert recorder.encoder_works("h264_amf") and opened
+
+
 def test_auto_already_on_x264_needs_no_encoder_row():
     p = optimize.PcProfile(**{**MIKEDOG, "codec": "libx264"}, upload_kbps=10000)
     p.extra["gpus"], p.extra["hdd"] = ("AMD Radeon(TM) R2 Graphics",), False
