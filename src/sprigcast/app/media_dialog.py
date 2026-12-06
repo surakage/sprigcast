@@ -243,7 +243,10 @@ class MediaDialog(CardDialog):
         self.rows["ends"][0].setEnabled(not self.loop.isChecked())
 
     def _pick_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, tr("Choose {what}", what=self.what), self.path.text(), file_filter(self.only))
+        from sprigcast.app.open_folder import pick_start
+
+        start = pick_start(self.path.text(), self.only or "video")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Choose {what}", what=self.what), start, file_filter(self.only))
         if path:
             self.path.setText(path)
             self.path.setCursorPosition(0)
