@@ -400,11 +400,14 @@ class GearWatch(QObject):
 BLANK_KINDS = {
     "Application Audio": "app_audio", "Audio File": "media:sound",
     "Audio Input": "audio_input",
-    "Audio Output": "audio_output", "Browser": "browser", "Chat": "chat", "Color": "color",
+    "Audio Output": "audio_output", "Browser": "browser", "Camera": "camera:camera", "Capture Card": "camera:card",
+    "Chat": "chat", "Color": "color",
     "Display Capture": "display_capture", "Game Capture": "game_capture", "Image": "image",
     "Phone Camera": "browser:phone", "Phone Screen": "android_screen", "Text": "text",
-    "Video Capture": "camera", "Video File": "media:video", "Window Capture": "window_capture",
+    "Video File": "media:video", "Window Capture": "window_capture",
 }
+# (0.6) Video Capture became Camera and Capture Card: a blank leaf saved by an older build still gets its name
+BLANK_NAMES = {**BLANK_KINDS, "Video Capture": "camera"}
 def kind_here(kind: str) -> bool:
     """Whether + Add offers this kind on this system (user 2026-11-29: only what works here is shown)."""
     if kind in ("display_capture", "window_capture"):
@@ -456,7 +459,7 @@ def first_place(size: tuple[int, int], free: tuple[int, int, int, int]) -> tuple
     return fit_window((fx + (fw - width) // 2, fy + (fh - height) // 2, width, height), free)
 
 
-ADD_ICON_KINDS = {"media:video": "media", "media:sound": "sound_file", "browser:phone": "phone"}  # + Add's chips for the two file entries
+ADD_ICON_KINDS = {"camera:camera": "camera", "camera:card": "capture_card", "media:video": "media", "media:sound": "sound_file", "browser:phone": "phone"}  # + Add's chips for the two file entries
 BLANK_TIPS = {
     "Application Audio": "The sound of the apps you pick: games, music, voice chat…",
     "Audio File": "Music or a sound clip from your PC: a leaf that plays while its bloom is on air, with its strip in Sound",
@@ -470,7 +473,8 @@ BLANK_TIPS = {
     # One entry for every phone (user 2026-11-29): Android everywhere, iPhones and iPads too on a Mac
     "Phone Screen": ("An Android phone's or iPhone's screen over its USB cable, for mobile games"
                      if sys.platform == "darwin" else "An Android phone's screen over its USB cable, for mobile games"),
-    "Video Capture": "A webcam, capture card or virtual camera",
+    "Camera": "A webcam, or a camera another app makes",
+    "Capture Card": "A console or second PC through a capture card (Elgato, AVerMedia...)",
     "Video File": "A video, with its own sound",
     "Window Capture": "One app's window",
 }
@@ -6803,6 +6807,11 @@ class MainWindow(QMainWindow):
             found = [c for c in self.collection.sources if c.kind == "media" and c.id in placed and c.id not in here
                      and (c.settings.get("only") == "sound" if not c.settings.get("path")
                           else is_sound_file(str(c.settings["path"]))) == sound]
+        elif kind in ("camera:camera", "camera:card"):  # Camera and Capture Card each list their own
+            card = kind == "camera:card"
+            found = [c for c in self.collection.sources if c.kind == "camera" and c.id in placed and c.id not in here
+                     and (c.settings.get("only") == "card" if not c.settings.get("name")
+                          else is_capture_card(str(c.settings["name"]))) == card]
         elif kind in ("browser", "browser:phone"):  # Phone Camera leaves are listed as their own kind
             phone = kind == "browser:phone"
             found = [c for c in self.collection.sources if c.kind == "browser" and c.id in placed
@@ -6914,8 +6923,11 @@ class MainWindow(QMainWindow):
             settings.update(mode="any", cursor=False)
         elif kind == "window_capture":
             settings.update(title="", process="", cursor=True)
-        elif kind == "camera":
+        elif kind.startswith("camera"):  # Camera or Capture Card: its pop-up lists that kind first
             settings.update(name="", path="")
+            if ":" in kind:
+                settings["only"] = kind.split(":")[1]
+            kind = "camera"
         elif kind == "image":
             settings.update(path="")
         elif kind == "color":
@@ -7475,7 +7487,8 @@ class MainWindow(QMainWindow):
         modes = getattr(source, "modes_seen", None) or None
         grab = self._draft_grab("camera", source_id)
         dialog = CameraDialog(cameras, current, self, max_fps=self._camera_max_fps(),
-                              canvas_size=self._camera_canvas_size(), modes=modes, grab=grab)
+                              canvas_size=self._camera_canvas_size(), modes=modes, grab=grab,
+                              only=(current or {}).get("only"))
         try:
             return dialog.settings() if modal(dialog) else None
         finally:
@@ -8003,7 +8016,7 @@ class MainWindow(QMainWindow):
         if config.kind == PART_KIND:
             self._open_part_item()
             return False
-        blank = config.settings.get("blank") and next((k for k, v in BLANK_KINDS.items() if config.name == k), None)
+        blank = config.settings.get("blank") and next((k for k, v in BLANK_NAMES.items() if config.name == k), None)
         before = dict(config.settings)
         if config.kind == "app_audio":
             self._pick_app_sound_apps(config.id)
@@ -8155,6 +8168,8 @@ class MainWindow(QMainWindow):
                 config.name = _name_from(config.settings, config.name, config.kind)
         if blank and config.settings != before:
             self._name_after_pick(config, blank)
+            if config.kind == "camera":  # a capture card picked from + Add brings its own sound, as Add camera does
+                self._pair_capture_card_sound(config)
         self._changed()
         if config.kind == "android_screen" and config.settings.get("sound", True) != before.get("sound", True):
             self._refresh_audio_soon()  # Phone sound switched: listed in Sound or not

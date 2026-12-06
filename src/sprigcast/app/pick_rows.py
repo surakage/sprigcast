@@ -129,6 +129,7 @@ class ComboRows(QWidget):
         self.group = group
         self.visible = visible
         self.on_look = on_look
+        self.shows: Callable[[int], bool] | None = None  # which items are listed (None: all); see show_only
         self.rows: dict[int, PickRow] = {}
         self.setStyleSheet("background: transparent;")
         col = QVBoxLayout(self)
@@ -187,7 +188,8 @@ class ComboRows(QWidget):
 
     def _items(self) -> list[int]:
         """The combo's real items (separators and empty rows left out), in the order they show."""
-        items = [i for i in range(self.combo.count()) if self.combo.itemData(i) is not None]
+        items = [i for i in range(self.combo.count()) if self.combo.itemData(i) is not None
+                 and (self.shows is None or self.shows(i))]
         current = self.combo.currentIndex()
         order = [key for key, _ in self.groups] if self.groups and self.group else []
 
@@ -198,6 +200,11 @@ class ComboRows(QWidget):
 
         items.sort(key=place)
         return items
+
+    def show_only(self, shows: Callable[[int], bool] | None) -> None:
+        """List only the items shows(index) keeps (None: every item), e.g. capture cards alone."""
+        self.shows = shows
+        self.rebuild()
 
     def rebuild(self) -> None:
         self._pending = False
