@@ -271,6 +271,21 @@ def test_the_preview_never_listens(cap, monkeypatch):
     assert film.pixelColor(1, 1).alpha() == 255  # the Preview's backdrop: white words never sit on a light pop-up
 
 
+def test_words_to_know_come_out_spelled_as_written():
+    """V1 build 8: "SlothBloom" came out as "Slough Bloom". Near misses of the streamer's own names take the name's
+    spelling; ordinary words stay; the model saying back only the names is dropped."""
+    from sprigcast.store import live_captions as cap
+
+    known = cap.known_words("SprigCast, SlothBloom, ,")
+    assert known == ["SprigCast", "SlothBloom"]
+    assert cap.fix_words("welcome to Slough Bloom, everyone", known) == "welcome to SlothBloom, everyone"
+    assert cap.fix_words("I stream with spring cast.", known) == "I stream with SprigCast."
+    for plain in ("the sloth is blooming", "we spring forward", "I love cats", ""):
+        assert cap.fix_words(plain, known) == plain
+    assert cap.only_the_prompt("SprigCast, SlothBloom.", known)
+    assert not cap.only_the_prompt("hello SprigCast", known)
+
+
 def test_a_vertical_canvas_gets_its_own_bigger_card(cap):
     """Build 47: on the vertical canvas the wide card's words were tiny (shown at 0.6). Added to a bloom linked to a
     vertical one, captions get a twin there, shaped for it, that shows the same words with nothing listening."""
