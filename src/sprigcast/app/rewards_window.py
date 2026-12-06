@@ -531,8 +531,6 @@ class RewardsWindow(CardDialog):
         self.folders = reward_folders.Folders("twitch")
         self._filling = False
 
-        top = QHBoxLayout()
-        top.setSpacing(10)
         self.places = Choice(tuple(PLACE_NAMES.items()), "twitch", pill=True, stretch=False)
         self.places.setStyleSheet(
             f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
@@ -545,9 +543,10 @@ class RewardsWindow(CardDialog):
             chip.setIcon(QIcon(platform_logos.tile(place, 18)))
             chip.setIconSize(QSize(18, 18))
         self.places.group.idClicked.connect(lambda i: self.show_place(list(PLACE_NAMES)[i]))
-        top.addWidget(self.places)
-        top.addStretch(1)
-        self.body.addLayout(top)
+        # on the title's line, after the star: one line less, so all of it fits a 1280 x 800 screen (Lichen)
+        title = self.body.itemAt(0).layout()
+        title.insertSpacing(2, 14)
+        title.insertWidget(3, self.places)
 
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -563,7 +562,7 @@ class RewardsWindow(CardDialog):
         row = QHBoxLayout(self.main)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
-        row.addWidget(self._list_card(), 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self._list_card())  # as tall as the editor beside it: the cards line up (Lichen, 1280x800)
         row.addWidget(self._form_card(), 0, Qt.AlignmentFlag.AlignTop)
         card_frame, card_box = section(tt("What Viewers See"), 10)
         card_frame.setFixedWidth(CARD_W)
@@ -580,6 +579,10 @@ class RewardsWindow(CardDialog):
         self.done_button.setAutoDefault(False)
         if getattr(self, "_cross", None) is not None:  # Done is the way out: one, not two
             self._cross.hide()
+        # the "Saved" / "Reading" line beside Done, not a line of its own above the cards (fits 1280 x 800)
+        self.body.removeWidget(self.note)
+        self.note.setWordWrap(False)
+        self.button_row.insertWidget(0, self.note, 1)
         self.save_button.setDefault(True)  # Enter in a box saves
         self.show_place("twitch")
 
@@ -620,7 +623,7 @@ class RewardsWindow(CardDialog):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setFixedHeight(RewardRow.H * 8 + 7 * 4)
+        scroll.setMinimumHeight(RewardRow.H * 4 + 3 * 4)  # grows with the editor's height
         holder = QWidget()
         holder.setStyleSheet("background: transparent;")
         self.rows_box = QVBoxLayout(holder)
@@ -665,7 +668,7 @@ class RewardsWindow(CardDialog):
         fields.addLayout(prompt_row)
         self.prompt = QPlainTextEdit()
         self.prompt.setStyleSheet(TEXT_BOX)
-        self.prompt.setFixedHeight(76)
+        self.prompt.setFixedHeight(64)
         self.prompt.setPlaceholderText(tr("What viewers get, in a sentence"))
         self.prompt.textChanged.connect(self._prompt_changed)
         fields.addWidget(self.prompt)
