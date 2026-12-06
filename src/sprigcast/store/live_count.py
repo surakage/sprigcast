@@ -201,6 +201,11 @@ class LiveCountSource(Source):
                 "other_apps": True, "hide_when_offline": True, "blink": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Count", ("label", "hide_when_offline", "blink")),
+        ("Platforms", ("each_platform", "youtube", "twitch", "kick", "other_apps")),
+    )
     sleeps = True  # off screen it does nothing
     keeps_picture = True  # back on screen, drawn again only if the words changed meanwhile
     sharp = True  # drawn at the size it's shown

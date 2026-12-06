@@ -51,6 +51,18 @@ class Source(ABC):
         idle: painted on the window's thread, never sent to the stream. None: Build shows a plain stand-in."""
         return None
 
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        """The made-up platform events its Simulate button offers, as (id, label, platform): ("twitch:follow",
+        "Follow", "twitch"). sample(settings, simulation=id) paints one; simulate(id) shows one on the leaf. []: it
+        reacts to no Twitch, YouTube or Kick event, so there's no button."""
+        return []
+
+    def simulate(self, simulation: str) -> bool:
+        """Show a made-up event (simulations()) on this leaf now, as it would look: nothing is sent to a platform or
+        chat, and no count, board or reward changes. False when it has no such simulation."""
+        return False
+
     def sleep(self) -> None:
         """Stop working and let go of frames. Must not block: called on the render thread."""
 

@@ -24,10 +24,11 @@ import logging
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetrics
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon
 from PySide6.QtWidgets import (
     QFormLayout,
     QAbstractSpinBox,
+    QButtonGroup,
     QCheckBox,
     QFrame,
     QComboBox,
@@ -54,6 +55,7 @@ from sprigcast.app.card import section as card_section
 from sprigcast.app.leaf_pops import NUMBER_STYLE, _number, crisp_pill
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
+from sprigcast.app.segmented import segmented_style
 from sprigcast.core import style
 from sprigcast.core.lang import tr, tt
 
@@ -61,10 +63,12 @@ log = logging.getLogger(__name__)
 
 LOOKS_ACROSS = 3  # ready-made looks a row
 FORM_WIDTH = 440
+TAB_LEFT, TAB_RIGHT = 340, 500  # (user 2026-12-06) the wide plugin pop-up: Preview and tabs | one tab
 
 
 PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
 SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
+MEDIA_FILES = "GIFs, pictures and videos (*.gif *.png *.jpg *.jpeg *.webp *.apng *.bmp *.mp4 *.webm *.mov *.mkv *.m4v)"
 
 LABELS = {
     # Break & End Guard (user 2026-12-05 "one long list"): its titled cards
@@ -120,7 +124,6 @@ LABELS = {
     "chat_replies": "Chat replies",
     "show_tracker": "Show what's owed",
     "chat_throws": "Typing !catch throws a Jar",
-    "chat_cooldown": "Seconds between a viewer's throws",
     "jar_rewards": "Jar channel point rewards",
     "jar_cost": "Jar cost",
     "honey_cost": "Honey Jar cost",
@@ -182,6 +185,23 @@ LABELS = {
     "save_polaroid_copy": "Save a polaroid copy",
     "freeze_screen": "Freeze the screen while it prints",
     "listen_to": "Mic",
+    "save_srt": "Save Captions Beside Recordings",
+    "player_cc": "Closed Captions in the Stream (CC Button)",
+    "words_to_know": "Words To Know",
+    "caption_style": "Caption Style",
+    "word_color": "Spoken Word Color",
+    "word_on": "Light the Newest Word",
+    "word_fill": "Keep Said Words Lit",
+    "text_outline": "Outline",
+    "text_shadow": "Shadow",
+    "box_opacity": "Box Opacity",
+    "words_per_line": "Words per Line",
+    "place": "Place",
+    "text_scale_tall": "Text Size (Vertical)",
+    "font_weight": "Weight",
+    "corner_sizes": "Corner Sizes",
+    "bar_color": "Accent Bar Color",
+    "on_screen": "Show on Screen",
     "color": "Color",
     "peak_color": "Peak color",
     "talk_at": "Talks above (dB)",
@@ -292,28 +312,51 @@ LABELS = {
     "follow_on": "Follow alerts",
     "follow_text": "Follow words",
     "follow_sound": "Follow sound",
+    "follow_media": "Follow picture",
     "sub_on": "Sub alerts",
     "sub_text": "Sub words",
     "sub_sound": "Sub sound",
+    "sub_media": "Sub picture",
     "resub_on": "Resub alerts",
     "resub_text": "Resub words",
     "resub_sound": "Resub sound",
+    "resub_media": "Resub picture",
     "gift_on": "Gift alerts",
     "gift_text": "Gift words",
     "gift_sound": "Gift sound",
+    "gift_media": "Gift picture",
     "cheer_on": "Cheer alerts",
     "cheer_text": "Cheer words",
     "cheer_sound": "Cheer sound",
+    "cheer_media": "Cheer picture",
     "raid_on": "Raid alerts",
     "raid_text": "Raid words",
     "raid_sound": "Raid sound",
+    "raid_media": "Raid picture",
     "redeem_on": "Redeem alerts",
     "redeem_text": "Redeem words",
     "redeem_sound": "Redeem sound",
+    "redeem_media": "Redeem picture",
     "min_bits": "Fewest Bits",
+    "text_at": "Words At",
+    "media_size": "Picture Size",
     "min_raid": "Fewest Raiders",
     "save_srt": "Save Captions Beside Recordings",
     "player_cc": "Closed Captions (CC Button)",  # fits the 440 px pop-up beside its switch
+    # (user 2026-12-05 "all plugins need a v1 makeover") names on every plugin's cards
+    "hw_decode": "Hardware Decoding",
+    "only_live": "Only While Live",
+    "raid_clips": "Play Raid Clips",
+    "shortest": "Shortest",
+    "longest": "Longest",
+    "gap": "Gap",
+    "lead": "Starts Before the Ad",
+    "before_text": "Before the Ad",
+    "during_text": "During the Ad",
+    "last_color": "Last Seconds Color",
+    "chat_cooldown": "Wait Between a Viewer's Throws",
+    "every_minutes": "Every",
+    "unpin_after": "Unpin After",
 }
 
 
@@ -321,9 +364,25 @@ def _label(key: str) -> str:
     return LABELS.get(key) or key.replace("_", " ").capitalize()
 
 
+UNIT_WORDS = {"(%)": "%", "(seconds)": "s", "(db)": "dB", "(s)": "s", "(px)": "px", "(minutes)": "min"}
+
+
+def _unit_split(text: str) -> tuple[str, str]:
+    """"Hide After (Seconds)" -> ("Hide After", "s"): (user 2026-12-05) a unit sits beside its box, never in a name."""
+    for words, unit in UNIT_WORDS.items():
+        if text.lower().endswith(" " + words):
+            return text[: -len(words) - 1].rstrip(), unit
+    return text, ""
+
+
 def _title_label(key: str) -> str:
-    """A field's name in Title Case (user rule): "Done text" reads "Done Text"."""
-    return tt(_label(key))
+    """A field's name in Title Case (user rule): "Done text" reads "Done Text". A unit in it goes (_unit_split)."""
+    return tt(_unit_split(_label(key))[0])
+
+
+def _label_unit(key: str) -> str:
+    """The unit a field's old name carried ("Sound level (%)" -> "%"), shown beside its box."""
+    return _unit_split(_label(key))[1]
 
 
 def _color_name(key: str) -> str:
@@ -509,6 +568,45 @@ def _bold(text: str) -> QLabel:
     return label
 
 
+def _platform_of(key: str) -> str:
+    """The place an on/off is about ("platform_twitch" and "twitch" -> "twitch"), or ""."""
+    name = key[len("platform_"):] if key.startswith("platform_") else key
+    return name if name in PLATFORM_KEYS else ""
+
+
+def _platform_grid(box: QVBoxLayout, places: list) -> None:
+    """(user 2026-12-03) places' on/offs two across, each with its official logo (a plug for other apps)."""
+    from sprigcast.app import platform_logos
+
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(22)
+    grid.setVerticalSpacing(10)
+    for i, (key, switch) in enumerate(places):
+        place = _platform_of(key) or key
+        cell = QHBoxLayout()
+        cell.setSpacing(8)
+        logo = QLabel()
+        if platform_logos.has_logo(place):
+            logo.setPixmap(platform_logos.tile(place, 20))
+        else:  # other apps: a plug, so the names line up
+            from sprigcast.app import icons
+
+            logo.setPixmap(icons.icon("plug", theme.TEXT_BRIGHT, 18).pixmap(18, 18))
+            logo.setFixedWidth(20)
+            logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setStyleSheet("background: transparent;")
+        cell.addWidget(logo)
+        name = QLabel(_title_label(key))
+        name.setStyleSheet(NAME_CSS)
+        switch.setAccessibleName(name.text())
+        cell.addWidget(name, 1)
+        cell.addWidget(switch)
+        grid.addLayout(cell, i // 2, i % 2)
+    grid.setColumnStretch(0, 1)
+    grid.setColumnStretch(1, 1)
+    box.addLayout(grid)
+
+
 def _above(text: str, widget: QWidget) -> QVBoxLayout:
     col = QVBoxLayout()
     col.setSpacing(6)
@@ -597,6 +695,7 @@ class SettingsDialog(CardDialog):
         self.choices: dict[str, Any] = dict(getattr(cls, "choices", None) or {})
         self.secrets: dict[str, str] = dict(getattr(cls, "secrets", None) or {})
         self.placeholders: dict[str, str] = dict(getattr(cls, "placeholders", None) or {})  # shown when empty
+        self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
         self.secret_fields: dict[str, QLineEdit] = {}
         secrets_after = getattr(cls, "secrets_after", None)  # the field the secrets follow (else at the end)
@@ -610,6 +709,8 @@ class SettingsDialog(CardDialog):
         self.fields: dict[str, Any] = {}
         self.look_note: QLabel | None = None
         self.tabs: QTabWidget | None = None
+        self.tab_buttons: list[QPushButton] = []  # the wide pop-up's tabs at the left (_tabify)
+        self.tab_frames: list[list[QWidget]] = []  # the cards on each tab, to hide a tab whose cards all hide
         styled = [k for k in style.style_keys(defaults) if k not in self.secrets]
         if len(styled) < 2 or len(styled) == len(defaults):  # a colour or two alone stays on one page
             styled = []
@@ -694,6 +795,11 @@ class SettingsDialog(CardDialog):
                 self._show_page(0, fit=False)
             if self.looks and self.look_tiles is None:
                 self._add_looks()
+        self.preview_home: QVBoxLayout | None = None
+        if _store_plugin(cls):  # (user 2026-12-06 "way too long make it wider and utilize tabs")
+            from sprigcast.app.source_preview import wants_preview
+
+            self._tabify(cls, grab is not None and wants_preview(cls))
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
         self.ok = self.add_buttons(tr("Save"))
@@ -754,39 +860,11 @@ class SettingsDialog(CardDialog):
         official logo; a switch about all of them (Each Platform) on top."""
         if not rows:
             return
-        from sprigcast.app import platform_logos
-
         frame, box = card_section(tt("Platforms"), 10)
-        places = [(k, w) for k, w in rows if k in PLATFORM_KEYS]
         for key, switch in rows:
             if key not in PLATFORM_KEYS:
                 _switch_line(box, _title_label(key), switch)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(22)
-        grid.setVerticalSpacing(10)
-        for i, (key, switch) in enumerate(places):
-            cell = QHBoxLayout()
-            cell.setSpacing(8)
-            logo = QLabel()
-            if platform_logos.has_logo(key):
-                logo.setPixmap(platform_logos.tile(key, 20))
-            else:  # other apps: a plug, so the names line up
-                from sprigcast.app import icons
-
-                logo.setPixmap(icons.icon("plug", theme.TEXT_BRIGHT, 18).pixmap(18, 18))
-                logo.setFixedWidth(20)
-                logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            logo.setStyleSheet("background: transparent;")
-            cell.addWidget(logo)
-            name = QLabel(_title_label(key))
-            name.setStyleSheet(NAME_CSS)
-            switch.setAccessibleName(name.text())
-            cell.addWidget(name, 1)
-            cell.addWidget(switch)
-            grid.addLayout(cell, i // 2, i % 2)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        box.addLayout(grid)
+        _platform_grid(box, [(k, w) for k, w in rows if k in PLATFORM_KEYS])
         home.addWidget(frame)
 
     def _build_options(self, home: QVBoxLayout, rows: list) -> None:
@@ -907,6 +985,9 @@ class SettingsDialog(CardDialog):
     def _show_page(self, index: int, fit: bool = True) -> None:
         if self.tabs is None:
             return
+        if self.tab_buttons:  # the wide, tabbed plugin pop-up: the list at the left picks
+            self._pick_tab(index)
+            return
         for i in range(self.tabs.count()):  # the dialog fits the page shown, not the taller one
             self.tabs.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
                                               if i == index else QSizePolicy.Policy.Ignored)
@@ -977,6 +1058,206 @@ class SettingsDialog(CardDialog):
         else:
             widget.setText(str(value))
 
+    # The wide plugin pop-up (user 2026-12-06 "the plugins popup are way too long make it wider and utilize tabs",
+    # "for alerts you have twitch youtube and kick tabs and those have sub tabs", "do the same for others instead
+    # of having each on one page also show the preview box"): the Preview and a list of tabs on the left, one tab's
+    # cards on the right. A plugin's `tabs` ((tab, (card title, ...)), ...) groups cards: a tab of several shows
+    # them as sub-tabs in a pill along its top. Cards not named there get a tab each; the look is the Style tab.
+
+    def _section_frames(self, box: QVBoxLayout) -> list[QWidget]:
+        out = []
+        for i in range(box.count()):
+            widget = box.itemAt(i).widget()
+            if widget is not None and widget is not getattr(self, "page_picker", None) and widget is not self.tabs:
+                out.append(widget)
+        return out
+
+    def _card_title(self, frame: QWidget) -> str:
+        for title, (known, _keys) in self.card_frames.items():
+            if known is frame:
+                return title
+        label = frame.findChild(QLabel, "sectionTitle")
+        return label.text() if label is not None else tt("Settings")
+
+    def _tabify(self, cls: type, previewed: bool) -> None:
+        body = self.body
+        style_page = None
+        if self.tabs is not None:  # Settings | Style: the cards come off the Settings page
+            frames = self._section_frames(self._settings_box)
+            style_page = self.tabs.widget(1)
+        else:
+            frames = [body.itemAt(i).widget() for i in range(1, body.count()) if body.itemAt(i).widget() is not None]
+        named = [(self._card_title(f), f) for f in frames]
+        looks = [(self._card_title(f), f) for f in self._section_frames(style_page.layout())] if style_page else []
+        for _t, frame in looks:
+            frame.setVisible(True)  # off the old pill's hidden page
+        by_title = {**dict(looks), **dict(named)}  # a plugin's `tabs` may place Style's cards too (All Alerts)
+        placed: set[str] = set()
+
+        def resolve(entry) -> tuple[str, Any] | None:
+            """A `tabs` entry: a card's title, or (tab, (entries...)) for a tab with sub-tabs."""
+            if isinstance(entry, str):
+                if entry not in by_title:
+                    return None
+                placed.add(entry)
+                return entry, by_title[entry]
+            name, members = entry
+            kids = [k for k in (resolve(m) for m in members) if k is not None]
+            if not kids:
+                return None
+            return (name, kids[0][1]) if len(kids) == 1 and not isinstance(kids[0][1], list) else (name, kids)
+
+        groups: list[tuple[str, Any]] = [g for g in (resolve(e) for e in (getattr(cls, "tabs", None) or ())) if g]
+        rest = [(t, f) for t, f in named if t not in placed]
+        for title, frame in rest:  # the rest in their own order, a tab each (a Looks card heads the first)
+            if title == tt("Looks") and groups:
+                first_name, first = groups[0]
+                groups[0] = (first_name, [(title, frame), *(first if isinstance(first, list) else [(first_name, first)])])
+                continue
+            groups.append((title, frame))
+        looks = [(t, f) for t, f in looks if t not in placed]
+        # (user 2026-12-06 "organize the other plugins too") a plugin's own look cards (Clip Title's Colors and
+        # Style Rules) join one Style tab at the end, as every plugin's look does
+        style_titles = {tt(t) for t in ("Colors", "Text and Shape", "Style Rules", "Before and After")}
+        looks += [(n, node) for n, node in groups if n in style_titles and not isinstance(node, list)]
+        groups = [(n, node) for n, node in groups if not (n in style_titles and not isinstance(node, list))]
+        if looks:  # Style's cards as its sub-tabs (Looks, Colors, Text and Shape, Style Rules)
+            if looks:
+                groups.append((tt("Style"), looks if len(looks) > 1 else looks[0][1]))
+        if not groups or (len(groups) == 1 and not isinstance(groups[0][1], list) and not previewed):
+            return  # one card and nothing to preview (Snap): the plain narrow pop-up
+        # short names so Style's sub-tabs fit one pill beside the Preview
+        self._sub_names = {tt("Before and After"): tt("Before/After"), tt("Text and Shape"): tt("Text"),
+                           tt("Style Rules"): tt("Rules"), **dict(getattr(cls, "tab_names", None) or {})}
+
+        stack = self._pages([(n, node) for n, node in groups])
+        self.tab_frames = [self._frames_in(node) for _n, node in groups]
+        for widget in (getattr(self, "page_picker", None), self.tabs):
+            if widget is not None:
+                body.removeWidget(widget)
+                widget.hide()
+                widget.deleteLater()
+        self.tabs = stack
+
+        if stack.count() > 1:  # (user 2026-12-06 "just tab at the top") the tabs in one pill across the top
+            self.top_picks = self._picks([n for n, _ in groups], stack, logos=True)
+            self.tab_buttons = list(self.top_picks.group.buttons())
+            body.addWidget(self.top_picks)
+        left = QVBoxLayout()
+        left.setSpacing(14)
+        self.preview_home = left
+        left.addStretch(1)
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        holder.setFixedWidth(TAB_LEFT)
+        holder.setLayout(left)
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        if previewed:
+            row.addWidget(holder, 0, Qt.AlignmentFlag.AlignTop)
+            stack.setFixedWidth(TAB_RIGHT)
+        else:  # nothing to preview: the tabs use the whole width
+            holder.hide()
+            stack.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT)
+        row.addWidget(stack, 1, Qt.AlignmentFlag.AlignTop)
+        body.addLayout(row)
+        self._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48)
+        if getattr(cls, "place_tabs", False):
+            self._registered_only([n for n, _ in groups])
+        self._pick_tab(0)
+        self._sync_tabs()
+
+    def _frames_in(self, node) -> list[QWidget]:
+        if isinstance(node, list):
+            return [f for _n, kid in node for f in self._frames_in(kid)]
+        return [node]
+
+    def _pages(self, members: list[tuple[str, Any]]) -> QTabWidget:
+        """A tab's pages (bar hidden): a card each, or a page of sub-tabs with their own pill along its top."""
+        pages = _FitTabs()
+        pages.setObjectName("formTabs")
+        pages.tabBar().hide()
+        pages.setStyleSheet("QTabWidget#formTabs::pane { border: none; background: transparent; }")
+        for name, node in members:
+            page, box = _page()
+            if isinstance(node, list):
+                inner = self._pages(node)
+                box.addWidget(self._picks([self._sub_names.get(n, n) for n, _ in node], inner))
+                box.addWidget(inner)
+            else:
+                box.addWidget(node)
+            box.addStretch(1)
+            pages.addTab(page, name)
+        self._fit_page(pages, 0)
+        return pages
+
+    def _picks(self, names: list[str], pages: QTabWidget, logos: bool = False) -> QWidget:
+        picks = Choice(tuple(enumerate(names)), 0, pill=True)
+        # (user 2026-12-06 "use the live and build style for the tabs") the header's Live | Build pill: a sunken
+        # strip with an edge, bold words, the picked tab in the silver "where you are" fill
+        picks.setStyleSheet(
+            f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+            f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 14px;"
+            f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
+            f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}"
+            + theme.pick_checked("#segmented QPushButton"))
+        picks.layout().setContentsMargins(4, 4, 4, 4)
+        from sprigcast.app.segmented import room_for_bold
+        from sprigcast.app import platform_logos
+
+        for chip in picks.group.buttons():
+            chip.setMinimumHeight(30)
+            room_for_bold(chip)
+            place = chip.text().lower()
+            if logos and platform_logos.has_logo(place):  # the places' tabs carry their logos
+                chip.setIcon(QIcon(platform_logos.tile(place, 18)))
+                chip.setIconSize(QSize(18, 18))
+        picks.group.idClicked.connect(lambda i, t=pages: self._pick_tab(i) if t is self.tabs else self._fit_page(t, i))
+        return picks
+
+    def _registered_only(self, names: list[str]) -> None:
+        """(user 2026-12-06 "with the one that are registered") only the places you're signed in to get a tab;
+        signed in nowhere yet, all of them show, so you can set them up before connecting."""
+        from sprigcast.app import accounts_page
+
+        places = {n: n.lower() for n in names if n.lower() in ("twitch", "youtube", "kick")}
+        try:
+            mine = {n for n, place in places.items() if accounts_page.signed_in_as(place)}
+        except Exception:  # noqa: BLE001
+            mine = set()
+        self.unregistered = set(places) - mine if mine else set()
+
+    def _pick_tab(self, index: int) -> None:
+        if self.tabs is None or not 0 <= index < self.tabs.count():
+            return
+        self._fit_page(self.tabs, index)
+        if self.tab_buttons:
+            self.tab_buttons[index].setChecked(True)
+
+    def _fit_page(self, pages: QTabWidget, index: int) -> None:
+        """The pop-up as tall as the tab shown, not the tallest one (Captions' Style Rules left a gap on Listening)."""
+        for i in range(pages.count()):
+            pages.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+                                          if i == index else QSizePolicy.Policy.Ignored)
+        pages.setCurrentIndex(index)
+        pages.updateGeometry()
+        if self.isVisible():
+            QTimer.singleShot(0, self, self.adjustSize)
+
+    def _sync_tabs(self) -> None:
+        """A tab whose cards are all hidden (Your Key with a free voice), or a place you aren't signed in to,
+        hides; off it, the first shown is picked."""
+        if not self.tab_buttons:
+            return
+        gone = getattr(self, "unregistered", set())
+        for button, frames in zip(self.tab_buttons, self.tab_frames):
+            button.setVisible(button.text() not in gone and any(not f.isHidden() for f in frames))
+        current = self.tabs.currentIndex() if self.tabs is not None else 0
+        if self.tab_buttons[current].isHidden():
+            shown = [i for i, b in enumerate(self.tab_buttons) if not b.isHidden()]
+            if shown:
+                self._pick_tab(shown[0])
+
     # A plugin's own cards (`cards`, Text to Speech): titled cards in its order, rows that show only for a pick
     # (`shows_when`), drop-downs that follow another (`follows`), buttons under a card (`card_buttons`) ----------
 
@@ -984,20 +1265,55 @@ class SettingsDialog(CardDialog):
                 home: QVBoxLayout | None = None) -> None:
         """(mockup 54, user 2026-12-05 "updated to fit the current layout for version 1") each card titled, names
         above their boxes, on/offs as switch lines, a card's buttons at its foot in Apply's sky blue."""
-        named = {key for _title, keys in cards for key in keys}
+        switches = dict(getattr(cls, "card_switches", None) or {})  # a card's on/off beside its title (Follow ●)
+        named = {key for _title, keys in cards for key in keys} | set(switches.values())
         leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
         buttons = dict(getattr(cls, "card_buttons", None) or {})
-        self.follows: dict[str, tuple[str, Any]] = dict(getattr(cls, "follows", None) or {})
+        follows = getattr(cls, "follows", None)  # (a source's own `follows` property, a vertical twin's, isn't it)
+        self.follows: dict[str, tuple[str, Any]] = dict(follows) if isinstance(follows, dict) else {}
         self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
         for key in self.follows:  # a drop-down you can also type in (a voice id of your own)
             self.choices.setdefault(key, ())
-        units = dict(getattr(cls, "units", None) or {})
+        units = {k: _label_unit(k) for k in defaults if _label_unit(k) and k not in self.ranges}
+        units.update(getattr(cls, "units", None) or {})
+        self.units = units
         for index, (title, keys) in enumerate(cards):
             keys = [k for k in keys if k in defaults or k in self.secrets] + (
                 leftover if index == len(cards) - 1 else [])
             frame, box = card_section(tt(title), 10)
+            if switches.get(title) in defaults:  # the title line holds the card's switch: what's under it follows
+                key = switches[title]
+                heading = box.itemAt(0).widget()
+                box.removeWidget(heading)
+                top = QWidget()
+                top.setStyleSheet("background: transparent;")
+                line = QHBoxLayout(top)
+                line.setContentsMargins(0, 0, 0, 0)
+                line.addWidget(heading, 1)
+                switch = self._field(key, defaults[key], settings.get(key, defaults[key]))
+                switch.setAccessibleName(tt(title))
+                line.addWidget(switch)
+                box.insertWidget(0, top)
+                self.rows[key] = top
+                keys = [key, *[k for k in keys if k != key]]
             small: list[tuple[str, QWidget]] = []  # number boxes in a row share one line (Every, Warning, Break)
+            places = [k for k in keys if _platform_of(k) and isinstance(defaults.get(k), bool)]
             for key in keys:
+                if key == switches.get(title):
+                    continue  # on the title line
+                if key in places:  # (user 2026-12-03) the places two across, each with its logo, where the first is
+                    if key == places[0]:
+                        self._small_line(box, small, units)
+                        grid = QWidget()
+                        grid.setStyleSheet("background: transparent;")
+                        lay = QVBoxLayout(grid)
+                        lay.setContentsMargins(0, 0, 0, 0)
+                        _platform_grid(lay, [(k, self._field(k, defaults[k], settings.get(k, defaults[k])))
+                                             for k in places])
+                        box.addWidget(grid)
+                        for k in places:
+                            self.rows[k] = grid
+                    continue
                 if self._plain_number(key, defaults):
                     small.append((key, self._field(key, defaults[key], settings.get(key, defaults[key]))))
                     continue
@@ -1024,6 +1340,8 @@ class SettingsDialog(CardDialog):
             widget = self.fields.get(source)
             if isinstance(widget, QComboBox):
                 widget.currentIndexChanged.connect(lambda _=0: self._follow())
+                if widget.isEditable():  # a bloom's name typed in
+                    widget.editTextChanged.connect(lambda _="": self._follow())
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(lambda _=False: self._follow())
         self._show_rows()
@@ -1047,7 +1365,7 @@ class SettingsDialog(CardDialog):
             for key, widget in part:
                 cell = QVBoxLayout()
                 cell.setSpacing(6)
-                cell.addWidget(_bold(_title_label(key)))
+                cell.addWidget(_bold(self._name(key)))
                 boxed = QHBoxLayout()
                 boxed.setSpacing(6)
                 boxed.addWidget(widget)
@@ -1089,10 +1407,29 @@ class SettingsDialog(CardDialog):
         lines = QVBoxLayout(row)
         lines.setContentsMargins(0, 0, 0, 0)
         if isinstance(defaults.get(key), bool) and key not in self.secrets:
-            _switch_line(lines, _title_label(key), widget)
+            _switch_line(lines, self._name(key), widget)
+        elif isinstance(widget, TimeBoxes):  # Hours : Minutes : Seconds name themselves
+            lines.addWidget(widget, 0, Qt.AlignmentFlag.AlignLeft)
+        elif getattr(self, "units", {}).get(key) and isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+            beside = QHBoxLayout()  # (user 2026-12-05) "Hide After  [4.00] s": the unit outside the box
+            beside.setSpacing(6)
+            beside.addWidget(widget)
+            mark = QLabel(tr(self.units[key]))
+            mark.setStyleSheet(NAME_CSS)
+            beside.addWidget(mark)
+            beside.addStretch(1)
+            column = QVBoxLayout()
+            column.setSpacing(6)
+            column.addWidget(_bold(self._name(key)))
+            column.addLayout(beside)
+            lines.addLayout(column)
         else:
-            lines.addLayout(_above(_title_label(key), widget))
+            lines.addLayout(_above(self._name(key), widget))
         return row
+
+    def _name(self, key: str) -> str:
+        """A field's name: the plugin's own for it (labels: "Words" in the Follow card), else the shared one."""
+        return tt(self.labels[key]) if key in self.labels else _title_label(key)
 
     def _value_of(self, key: str) -> Any:
         return self.values().get(key)
@@ -1133,10 +1470,13 @@ class SettingsDialog(CardDialog):
         shown: dict[str, bool] = {}
         for key, row in self.rows.items():
             rule = self.shows_when.get(key)
-            shown[key] = rule is None or values.get(rule[0]) in rule[1]
+            # a rule's values None: shown while that field has anything (a bloom picked to switch to)
+            got = values.get(rule[0]) if rule is not None else None
+            shown[key] = rule is None or (bool(got) if rule[1] is None else got in rule[1])
             row.setVisible(shown[key])
         for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
             frame.setVisible(any(shown.get(k, True) for k in keys) or not keys)
+        self._sync_tabs()
         if self.isVisible():
             self.adjustSize()
 
@@ -1212,8 +1552,8 @@ class SettingsDialog(CardDialog):
             except Exception:
                 options = []
             box = combo()
-            for data, label in options:
-                box.addItem(str(label), data)
+            for data, label in options:  # a fixed list's words in Title Case ("Bottom Right"); devices as named
+                box.addItem(str(label) if callable(self.choices[key]) else tt(str(label)), data)
             index = box.findData(value)
             if index < 0 and value not in (None, ""):  # a device that isn't plugged in now stays picked
                 box.addItem(str(value), value)
@@ -1294,6 +1634,8 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, PICTURE_FILES))
         if key.endswith("_sound"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
+        if key.endswith("_media"):
+            return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, MEDIA_FILES))
         if key == "folder":
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_folder(edit))
         return edit

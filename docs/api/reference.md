@@ -12,7 +12,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
 ## Contents
 
 - [Actions](#actions)
-  - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist)
+  - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
@@ -192,6 +192,22 @@ The plugins that are added (enabled) and the store's others (not enabled), each 
 
 ```json
 {"id": "1", "do": "plugins.list"}
+```
+
+#### `plugins.simulate`
+
+Show a made-up event on a plugin leaf, as its Simulate button does: {"source", "simulation": "twitch:follow"}. Nothing is sent to a platform or chat and no count changes.
+
+```json
+{"id": "1", "do": "plugins.simulate"}
+```
+
+#### `plugins.simulations`
+
+The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offers: {"source"} answers {"simulations": [{"id", "label", "platform"}]}.
+
+```json
+{"id": "1", "do": "plugins.simulations"}
 ```
 
 ### bloom

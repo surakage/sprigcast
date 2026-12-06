@@ -248,6 +248,10 @@ class CoverArtSource(Source):
                 "corner_radius": 14}
     choices = {"follow": FROM}
     ranges = {"border_width": (0, 30, 1, ""), "corner_radius": (0, 60, 1, "")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Cover Art", ("follow",)), ("Border", ("border_width", "border_color", "corner_radius")))
+    card_switches = {"Border": "border"}
+    shows_when = {"border_width": ("border", (True,)), "border_color": ("border", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -255,6 +259,13 @@ class CoverArtSource(Source):
     own_sprig_corner = "bottom_right"
     own_sprig_height = 0.3
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A stand-in cover in these settings' border (the pop-up's Preview)."""
+        from sprigcast.community import sample_art
+
+        return paint_art(sample_art("pumpkit"), {**cls.defaults, **settings}, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

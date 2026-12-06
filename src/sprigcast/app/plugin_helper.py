@@ -477,6 +477,9 @@ def serve() -> None:
     root = logging.getLogger()
     root.setLevel(logging.INFO)
     root.addHandler(_PipeLog(emit))
+    from sprigcast.app import linux_desktop
+
+    linux_desktop.name_app()  # a window it shows sits under SprigCast's own dock icon, not its own (Dew row 208)
     app = QGuiApplication([sys.argv[0] if sys.argv else "sprigcast-plugins"])
     app.setOrganizationName("Slothbloom")
     app.setApplicationName("SprigCast")

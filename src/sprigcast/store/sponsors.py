@@ -97,6 +97,12 @@ class SponsorsSource(Source):
     defaults = {"folder": "", "seconds": 8.0, "transition": "fade", "shuffle": False, "every_minutes": 0,
                 "width": 900, "height": 240}
     choices = {"transition": TRANSITIONS}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Banners", ("folder", "seconds", "every_minutes", "transition", "shuffle")),
+        ("Size", ("width", "height")),
+    )
+    units = {"seconds": "s", "every_minutes": "min", "width": "px", "height": "px"}
     sleeps = True
     keeps_picture = True  # back on screen it shows the banner it had and goes on from there
     own_sprig = (900, 240)

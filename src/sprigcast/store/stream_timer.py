@@ -331,6 +331,14 @@ class StreamTimerSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "custom_look": ""}
     choices = {"mode": MODES, "count_from": COUNT_FROM}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Timer", ("mode", "count_from", "minutes", "until", "label", "done_text")),
+        ("Options", ("restart_on_show", "hide_when_stopped")),
+    )
+    shows_when = {"count_from": ("mode", ("uptime",)), "minutes": ("mode", ("countdown",)),
+                  "until": ("mode", ("countdown",))}
+    units = {"minutes": "min"}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
     keeps_picture = True  # (only if the time changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown

@@ -350,7 +350,10 @@ def add_preview(dialog, grab, settings: Callable[[], dict | None], beside: bool 
     view.setFixedHeight(214)
     view.setAccessibleName(tr("Preview"))
     box.addWidget(view)
-    if beside and _short_screen(dialog):
+    home = getattr(dialog, "preview_home", None)
+    if home is not None:  # the wide, tabbed plugin pop-up: the Preview heads its left column, above the tabs
+        home.insertWidget(0, frame)
+    elif beside and _short_screen(dialog):
         _put_beside(dialog, frame)
     else:
         dialog.body.insertWidget(1, frame)  # under the heading

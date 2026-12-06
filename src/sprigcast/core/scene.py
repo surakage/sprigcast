@@ -1366,11 +1366,32 @@ class SceneCollection(BaseModel):
         their tabs and captions (app/safe_zones.py). It starts in a free spot: if another plugin's sprig is
         already in that corner it takes the next free one, and a band narrows, then rises, to clear what's
         there (see _free_spot). Returns the sprig."""
+        twin_of: dict[str, str] = {}  # a portrait canvas's own source (tall_twin), made once
+
+        def tall_twin(canvas_id: str) -> tuple[str, tuple[int, int]]:
+            """A class with tall_twin (Live captions) draws for a portrait canvas through a twin source of its
+            own, shaped for it, that follows this one (one picture per source, so one shape can't suit both)."""
+            from sprigcast.core.source import source_class
+
+            config = next((c for c in self.sources if c.id == source_id), None)
+            cls = source_class(config.kind) if config is not None else None
+            twin = getattr(cls, "tall_twin", None)
+            canvas = self.canvas(canvas_id)
+            if not twin or canvas.height <= canvas.width:
+                return source_id, size
+            if source_id not in twin_of:
+                made = SourceConfig(id=self.new_source_id(config.kind), kind=config.kind,
+                                    name=f"{name} (vertical)", settings={"follows": source_id})
+                self.sources.append(made)
+                twin_of[source_id] = made.id
+            return twin_of[source_id], tuple(twin)
+
         def fitted(canvas_id: str, there: Scene | None) -> SceneItem:
             if there is None:
                 there = Scene(id="", name="", canvas=canvas_id)
             taken = self.overlay_boxes(there, canvas_id) if corner else []
-            return self.readable_place(size, corner, height_share, band_share, there, source_id, taken)
+            own, shape = tall_twin(canvas_id)
+            return self.readable_place(shape, corner, height_share, band_share, there, own, taken)
 
         self._mark_card_box(source_id, size)
         blooms = self.linked_with(scene.id) if scene.kind == "show" else [scene]

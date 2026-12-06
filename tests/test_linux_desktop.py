@@ -74,3 +74,21 @@ def test_cpu_drawing_leaves_a_core_for_the_window(monkeypatch):
     monkeypatch.setattr(systems, "is_linux", lambda: False)
     env = {}
     assert systems.spare_a_core(env, cores=8) is None and env == {}
+
+
+def test_say_desktop_names_xwayland_wayland_and_x11():
+    from sprigcast.app.linux_desktop import say_desktop
+
+    wl = {"XDG_SESSION_TYPE": "wayland", "XDG_CURRENT_DESKTOP": "ubuntu:GNOME", "WAYLAND_DISPLAY": "wayland-0"}
+    assert say_desktop("xcb", wl) == "desktop: ubuntu:GNOME, wayland session; SprigCast's windows use XWayland (Qt xcb)"
+    assert "use Wayland (Qt wayland)" in say_desktop("wayland", wl)
+    assert "x11 session; SprigCast's windows use X11 (Qt xcb)" in say_desktop("xcb", {"XDG_SESSION_TYPE": "x11"})
+    assert "desktop: unknown, wayland session" in say_desktop("wayland", {"WAYLAND_DISPLAY": "wayland-0"})
+
+
+def test_helpers_name_themselves_for_the_dock():
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "app"
+    for helper in ("browser_helper.py", "plugin_helper.py"):
+        assert "linux_desktop.name_app()" in (src / helper).read_text(encoding="utf-8"), helper

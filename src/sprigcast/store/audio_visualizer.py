@@ -417,11 +417,25 @@ class AudioVisualizerSource(Source):
     defaults = {"sound": listen.MIX, "style": "bars", "color": "#4fd88f", "peak_color": "#bff3d6",
                 "bars": 48, "smoothing": 0.6, "mirror": False, "sensitivity": 1.0}
     choices = {"sound": _sounds, "style": STYLES}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Sound", ("sound", "sensitivity", "smoothing")), ("Bars", ("style", "bars", "mirror")))
     sleeps = True  # off air it stops listening and draws nothing
     own_sprig = (W, H)
     own_sprig_corner = "bottom_center"
     own_sprig_band = 0.5  # half the width of a landscape canvas: lively, not a wall of bars
     channel_order = "pBGRA"  # premultiplied B, G, R, A, drawn by Painter
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """Its look as if music played (the pop-up's Preview): nothing is listened to."""
+        s = {**cls.defaults, **settings}
+        look_now, count, _, _, mirror = look(s)
+        x = np.linspace(0.0, 1.0, count, dtype=np.float32)
+        bands = np.clip(0.2 + 0.7 * np.abs(np.sin(x * 9.0 + 0.4)) * (1.0 - 0.45 * x), 0.0, 1.0).astype(np.float32)
+        wave = (0.7 * np.sin(np.linspace(0.0, 6 * np.pi, 256)) * np.hanning(256)).astype(np.float32)
+        if mirror:
+            bands, wave = mirrored(bands), mirrored(wave)
+        return Painter().paint(look_now, bands, wave, s).copy()
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

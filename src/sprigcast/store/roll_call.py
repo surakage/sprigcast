@@ -188,6 +188,12 @@ class RollCallSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#7ed87a", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Check-In", ("title", "cost", "names_on_card", "card_seconds", "monthly_reset")),
+        ("Chat", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")),
+    )
+    shows_when = {"already_words": ("say_already", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -196,8 +202,37 @@ class RollCallSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """A check-in's card with stand-in names (the pop-up's Preview, and its Simulate pick): nothing changes."""
+        s = {**cls.defaults, **settings}
+        big, small = cls._sample_words(s)
+        return paint_fitted(big, small, s, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("twitch:redeem", "Check-In", "twitch")]  # a channel point reward: Twitch's own
+
+    def simulate(self, simulation: str) -> bool:
+        """The card with made-up words on this leaf for its usual time: no reward, board or chat touched."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        s = {**self.defaults, **self.settings}
+        self._trial.show(self._sample_words(s), number(s, "card_seconds", 20, 1, 300))
+        self._hidden_key = None
+        return True
+
+    @classmethod
+    def _sample_words(cls, s: dict[str, Any]) -> tuple[str, str]:
+        from sprigcast.community import SAMPLE_NAMES
+
+        most = int(number(s, "names_on_card", 5, 1, 10))
+        top = " · ".join(f"{i}. {n} {14 - 2 * i}" for i, n in enumerate(SAMPLE_NAMES[:most], 1))
+        return f"{SAMPLE_NAMES[0]} checked in!", top
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
+        self._trial = community.Trial()  # a Simulate moment (simulate)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
@@ -220,7 +255,8 @@ class RollCallSource(Source):
         settings = self.settings
         self.status = (f"{len(BOOK.rows)} checked in this month" if REWARD.id
                        else "connect Twitch to make its reward")
-        if not BOOK.last_name or time.monotonic() >= BOOK.shown_until:
+        trial = self._trial.now()
+        if trial is None and (not BOOK.last_name or time.monotonic() >= BOOK.shown_until):
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None
@@ -229,7 +265,7 @@ class RollCallSource(Source):
             self._frame.release()
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
-        big, small = card_words(settings)
+        big, small = trial or card_words(settings)
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:

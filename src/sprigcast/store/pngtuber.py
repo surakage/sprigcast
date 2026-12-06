@@ -725,6 +725,19 @@ class PngtuberSource(Source):
                 "sway": False, "shake": True, "blink": True, "expression_pictures": {}, "outfits": [], "outfit": ""}
     choices = {"listen_to": _listen_choices}
     placeholders = {"folder": "Sloth (built in)"}  # an empty Folder is the sample sloth
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Pictures", ("folder", "idle_picture", "talk_picture", "half_picture")),
+        ("More Pictures", ("yell_picture", "blink_picture", "sleep_picture")),
+        ("Outfits", ("expression_pictures", "outfits", "outfit")),
+        ("Mic", ("listen_to", "talk_at", "yell_at", "hold", "sleep_after")),
+        ("Motion", ("bounce", "bounce_style", "bounce_strength", "sway", "shake", "blink")),
+    )
+    # (user 2026-12-06 "organize the other plugins too") the pictures as sub-tabs of one Pictures tab
+    tabs = (("Pictures", ("Pictures", "More Pictures", "Outfits")),)
+    tab_names = {"Pictures": "Main", "More Pictures": "Yell, Blink, Sleep"}
+    units = {"sleep_after": "min"}
+    shows_when = {"bounce_style": ("bounce", (True,)), "bounce_strength": ("bounce", (True,))}
     sleeps = True  # off air it stops listening and lets the pictures go
     slow_wake = True  # a switch to a bloom showing it waits (briefly) for its pictures to load again
     own_sprig = (W, H)
@@ -738,6 +751,25 @@ class PngtuberSource(Source):
         if "listen_to" in settings:
             settings["listen_to"] = check_listen(col, settings["listen_to"])
         return settings
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The model's resting picture (the sample sloth with no folder), as it sits in its box (the Preview).
+        Only that one picture is opened; nothing listens."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage
+
+        s = {**cls.defaults, **settings}
+        found = scan(model_folder(s), picked_pictures(s), own_expressions(s))
+        states = found.get(DEFAULT) or next(iter(found.values()), {})
+        path = states.get("idle") or states.get("talk")
+        if path is None:
+            path = _sample() / "idle.webp"
+        image = QImage(str(path))
+        if image.isNull():
+            return None
+        tall = max(80, round(360 * detail))
+        return image.scaled(tall, tall, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

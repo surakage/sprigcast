@@ -354,6 +354,9 @@ class TickerSource(Source):
         "Canopy": {"text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f"},
         "Daylight": {"text_color": "#14201a", "card_color": "#f4f7f2ee", "accent_color": "#2f9e63"},
     }
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Messages", ("messages", "label", "separator")), ("Motion", ("speed", "bar_height")))
+    units = {"bar_height": "px"}
     sleeps = True
     sharp = True  # drawn at the size it's shown
     own_sprig = (W, BAR_H)

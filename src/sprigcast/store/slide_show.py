@@ -97,12 +97,43 @@ def prepare(path: Path, box: tuple[int, int]) -> np.ndarray | None:
 class SlideShowSource(Source):
     label = "Slide show"
     defaults = {"folder": "", "seconds": 5.0, "shuffle": False, "loop": True, "width": 1920, "height": 1080}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Pictures", ("folder", "seconds", "shuffle", "loop")), ("Size", ("width", "height")))
+    units = {"seconds": "s", "width": "px", "height": "px"}
     sleeps = True
     # Asleep, its texture stays: back on screen it shows the slide it had (no decode, no upload) and moves on
     # when that slide's time is up. Made and sent again on every wake it took 40 ms of the PC's switch frame
     # (2026-11-18 heavy run, "slideshow-1 40.6").
     keeps_picture = True
     fills_canvas = True  # added from + → Plugins it starts at 0, 0 the size of the canvas
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The folder's first picture (a Village Critter with none), fitted to the slide's shape (the Preview)."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage
+
+        from sprigcast.community import sample_art
+
+        s = {**cls.defaults, **settings}
+        w, h = int(s.get("width", 1920) or 1920), int(s.get("height", 1080) or 1080)
+        scale = min(640 / max(1, w), 640 / max(1, h)) * detail
+        box_w, box_h = max(2, round(w * scale)), max(2, round(h * scale))
+        first = next(iter(pictures_in(str(s.get("folder", "")))), None)
+        image = QImage(str(first)) if first is not None else QImage()
+        if image.isNull():
+            image = QImage(sample_art("budling"))
+        out = QImage(box_w, box_h, QImage.Format.Format_ARGB32_Premultiplied)
+        out.fill(Qt.GlobalColor.transparent)
+        if not image.isNull():
+            from PySide6.QtGui import QPainter
+
+            fitted = image.scaled(box_w, box_h, Qt.AspectRatioMode.KeepAspectRatio,
+                                  Qt.TransformationMode.SmoothTransformation)
+            p = QPainter(out)
+            p.drawImage((box_w - fitted.width()) // 2, (box_h - fitted.height()) // 2, fitted)
+            p.end()
+        return out
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

@@ -335,9 +335,31 @@ class _Job:
 class SnapSource(Source):
     label = "Snap"
     defaults = {"seconds": 6.0, "flash": True, "freeze_screen": True, "save_polaroid_copy": False}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Snap", ("seconds", "flash", "freeze_screen", "save_polaroid_copy")),)
+    units = {"seconds": "s"}
     sleeps = False  # a screenshot can come while it's hidden; it costs nothing until then
     in_screenshots = False  # only for show: a screenshot taken while a polaroid is up doesn't have it in
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A printed polaroid of a stand-in screenshot (a Village Critter), as it's held up (the Preview)."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor, QImage, QPainter
+
+        from sprigcast.community import sample_art
+
+        shot = QImage(640, 360, QImage.Format.Format_RGBA8888)
+        shot.fill(QColor(32, 58, 44))
+        art = QImage(sample_art("moplet"))
+        if not art.isNull():
+            art = art.scaled(300, 300, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            p = QPainter(shot)
+            p.drawImage((640 - art.width()) // 2, (360 - art.height()) // 2, art)
+            p.end()
+        card, _window = compose(to_array(shot), max(160, round(520 * detail)))
+        return card
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

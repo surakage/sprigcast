@@ -317,7 +317,36 @@ class ClipPlayerSource(MediaSource):
                 "cover_size": 45, "raid_clips": True}
     choices = {"cover_at": CORNERS}
     ranges = {"border_width": (0, 30, 1, ""), "cover_size": (20, 80, 1, "%")}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (
+        ("Clips", ("path", "count", "shortest", "longest", "gap", "speed", "raid_clips")),
+        ("Playing", ("only_live", "play_on_start", "restart_on_show", "loop", "clear_on_end", "hw_decode")),
+        ("Border", ("border_width", "border_color")),
+        ("Cover Art", ("cover_at", "cover_size")),
+    )
+    card_switches = {"Border": "border"}
+    shows_when = {"border_width": ("border", (True,)), "border_color": ("border", (True,)),
+                  "cover_size": ("cover_at", ("bottom_right", "bottom_left", "top_right", "top_left"))}
+    units = {"shortest": "s", "longest": "s", "gap": "s", "speed": "×"}
     place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The clip's frame and the game's cover in their corner, round a stand-in clip (the pop-up's Preview)."""
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QLinearGradient
+
+        from sprigcast.community import sample_art
+
+        image, p = painted.canvas(FRAME_W, FRAME_H, detail)
+        shade = QLinearGradient(MARGIN, MARGIN, MARGIN + VIDEO_W, MARGIN + VIDEO_H)
+        shade.setColorAt(0, QColor("#1d3b2e"))
+        shade.setColorAt(1, QColor("#0d1613"))
+        p.fillRect(QRectF(MARGIN + 4, MARGIN + 4, VIDEO_W - 8, VIDEO_H - 8), shade)
+        frame = paint_frame(frame_settings({**cls.defaults, **settings}), sample_art("pumpkit"), detail)
+        p.drawImage(QRectF(0, 0, FRAME_W, FRAME_H), frame)
+        p.end()
+        return image
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, {**settings, "path": "", "loop": False, "clear_on_end": True})
@@ -397,6 +426,13 @@ class ClipTitleSource(Source):
     own_sprig_corner = "bottom_left"
     own_sprig_height = 0.12
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A clip's title card (the pop-up's Preview)."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        return paint_fitted("That Was So Close", f"Clipped by {SAMPLE_NAMES[0]}", {**cls.defaults, **settings}, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

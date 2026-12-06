@@ -133,3 +133,140 @@ def test_apps_test_skip_pause_and_resume(al):
     al._skip(api, {})
     source.video_frame()
     assert source._now is None
+
+
+def test_waiting_says_to_connect_twitch_again_when_follows_cant_come(al):
+    """V1 build 8: a sign-in from before Alerts can't hear follows (MissingScope); the card said only "waiting"."""
+    from sprigcast import events
+
+    src = al.AlertsSource("a1", dict(al.AlertsSource.defaults))
+    try:
+        events.TWITCH_MISSING[0] = "follows and subs"
+        src.video_frame()
+        assert src.status == "Connect Twitch again once so follows and subs show (Settings → Stream)"
+        events.TWITCH_MISSING[0] = ""
+        src._hidden_key = None
+        src.video_frame()
+        assert src.status == "waiting for an alert"
+    finally:
+        events.TWITCH_MISSING[0] = ""
+        src.stop()
+
+
+def test_each_place_has_its_own_alerts():
+    """(user 2026-12-06) Twitch, YouTube and Kick tabs, each with the alerts that place has."""
+    from sprigcast.events import StreamEvent
+    from sprigcast.store import alerts
+
+    s = dict(alerts.AlertsSource.defaults)
+    member = StreamEvent(kind="sub", platform="youtube", user="Pal")
+    assert alerts.wanted(member, s) and alerts.words(member, s)[0] == "Pal became a member!"
+    s["youtube_sub_on"] = False
+    assert not alerts.wanted(member, s)
+    assert alerts.wanted(StreamEvent(kind="sub", platform="twitch", user="Pal"), s)  # Twitch's own switch
+    assert not alerts.wanted(StreamEvent(kind="cheer", platform="kick", user="Pal", amount=5), s)  # no Kick bits
+    host = StreamEvent(kind="raid", platform="kick", user="Pal", amount=3)
+    assert alerts.words(host, s)[0] == "Pal is hosting with 3 viewers!"
+    assert [t for t, _ in alerts.AlertsSource.tabs] == ["Twitch", "YouTube", "Kick", "All Alerts"]
+    s["kick_raid_own_look"], s["kick_raid_card_color"] = True, "#123456"
+    assert alerts.event_settings(s, host)["card_color"] == "#123456"  # its Own Look
+    assert alerts.event_settings(s, member)["card_color"] == s["card_color"]  # All Alerts' look
+
+
+def _gif(path, colours=((255, 0, 0), (0, 0, 255))):
+    from PIL import Image
+
+    frames = [Image.new("RGBA", (40, 20), (*c, 255)) for c in colours]
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=100, loop=0)
+
+
+def test_a_gif_is_read_at_its_height_frame_by_frame(al, tmp_path):
+    path = tmp_path / "party.gif"
+    _gif(path)
+    frames, seconds = al.read_picture(str(path), 60)
+    assert len(frames) == 2 and frames[0].shape == (60, 120, 4) and seconds == [0.1, 0.1]
+    assert tuple(frames[0][30, 60]) == (0, 0, 255, 255)  # red, as B, G, R, A
+    assert tuple(frames[1][30, 60]) == (255, 0, 0, 255)
+
+
+def test_the_words_sit_at_the_top_middle_or_bottom_of_the_picture(al):
+    picture = np.zeros((100, 60, 4), dtype=np.uint8)
+    picture[...] = (0, 255, 0, 255)
+    card = np.zeros((20, 80, 4), dtype=np.uint8)
+    card[...] = (255, 255, 255, 255)
+    for at, row in (("top", 0), ("middle", 40), ("bottom", 80)):
+        out = al.with_picture(card, picture, at)
+        assert out.shape == (100, 80, 4)
+        assert tuple(out[row + 10, 40]) == (255, 255, 255, 255)  # the words
+        assert tuple(out[row + 10, 0]) == (255, 255, 255, 255)  # wider than the picture: still all there
+        assert tuple(out[(row + 50) % 100, 40]) == (0, 255, 0, 255)  # the picture around them
+        assert not out[(row + 50) % 100, 5, 3]  # beside the picture: see-through
+
+
+def test_an_alert_with_a_gif_shows_the_words_on_it_and_moves(al, tmp_path, monkeypatch):
+    path = tmp_path / "party.gif"
+    _gif(path)
+    clock = [100.0]
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
+    made = al.read_picture(str(path), 400)
+    monkeypatch.setattr(al.PICTURES, "get", lambda p, tall: made if p == str(path) and tall == 400 else None)
+    source = create_source("alerts", "a", {"follow_media": str(path), "follow_media_size": 400, "follow_text_at": "top"})
+    source.offer(ev("follow"))
+    first = source.video_frame()
+    assert first is not None and first.shape[0] == 400 and source.size[1] == 400
+    assert tuple(first[399, first.shape[1] // 2]) == (0, 0, 255, 255)  # red under the words, at the bottom
+    assert source.video_frame() is None  # the same GIF frame: nothing new
+    clock[0] += 0.15
+    second = source.video_frame()
+    assert second is not None and tuple(second[399, second.shape[1] // 2]) == (255, 0, 0, 255)  # blue now
+    clock[0] += 10
+    gone = source.video_frame()
+    assert gone is not None and gone.shape[0] == 400 and not gone[..., 3].any()
+    source.sleep()
+
+
+def test_a_video_alert_plays_its_own_sound_when_it_has_none(al):
+    source = create_source("alerts", "a", {"raid_media": "/x/clip.mp4"})
+    source.offer(ev("raid", amount=5))
+    assert source._waiting[0].sound == "/x/clip.mp4" and source._waiting[0].media == "/x/clip.mp4"
+    source.offer(ev("raid", amount=5), test=True)
+    source.settings["raid_sound"] = "/x/horn.wav"
+    source.offer(ev("raid", amount=5))
+    assert source._waiting[-1].sound == "/x/horn.wav"
+    source.stop()
+
+
+def test_the_preview_shows_the_picture_with_the_words(al, tmp_path):
+    path = tmp_path / "party.gif"
+    _gif(path)
+    plain = al.AlertsSource.sample({})
+    shown = al.AlertsSource.sample({"resub_media": str(path), "resub_media_size": 300})
+    assert plain.height() == al.H and shown.height() == 300
+    broken = al.AlertsSource.sample({"resub_media": str(tmp_path / "gone.gif")})
+    assert broken.height() == al.H
+
+
+def test_a_video_plays_while_its_alert_shows(al, tmp_path):
+    import time
+
+    av = pytest.importorskip("av")
+    path = tmp_path / "clip.mp4"
+    with av.open(str(path), "w") as box:
+        stream = box.add_stream("mpeg4", rate=10)
+        stream.width, stream.height, stream.pix_fmt = 64, 32, "yuv420p"
+        for i in range(5):
+            picture = np.zeros((32, 64, 3), dtype=np.uint8)
+            picture[..., 0] = 200
+            for packet in stream.encode(av.VideoFrame.from_ndarray(picture, format="rgb24")):
+                box.mux(packet)
+        for packet in stream.encode():
+            box.mux(packet)
+    assert al.first_picture(str(path), 100).shape == (100, 200, 4)
+    player = al.VideoPlayer(str(path), 100)
+    for _ in range(100):
+        if player.latest is not None:
+            break
+        time.sleep(0.02)
+    player.stop()
+    assert player.latest is not None and player.latest.shape == (100, 200, 4) and player.count >= 1
+    assert player.latest[50, 100, 2] > 150  # red

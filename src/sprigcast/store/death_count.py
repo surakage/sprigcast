@@ -147,9 +147,20 @@ class _Job:
 class DeathCountSource(Source):
     label = "Death count"
     defaults = {"count": 0, "label": "Deaths", "seconds": 3.0}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Counter", ("count", "label", "seconds")),)
+    units = {"seconds": "s"}
     sleeps = False  # a death can come while it's hidden; it costs nothing until then
     holds_still = False  # Snap's freeze leaves it moving: a death while a polaroid is up rises then, not after
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The stone risen with its number (the pop-up's Preview): nothing waits for a death."""
+        source = cls("pop-up-sample", {**cls.defaults, **settings})
+        n = count_of(source.settings) or 7
+        job = _Job(n, n)
+        return source.paint(job, cls._still_from(job) + 0.05)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

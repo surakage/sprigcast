@@ -135,6 +135,9 @@ class HydrationSource(Source):
                 "label": "Hydration check", "text_color": "#f2f7f3", "card_color": "#151c19e0",
                 "accent_color": "#5cc8f0", "font": "", "text_scale": 100, "corners": "leaf",
                 "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Reminder", ("every", "text", "label", "count_sips")),)
+    units = {"every": "min"}
     sleeps = True  # off screen it does nothing
     keeps_picture = True
     sharp = True

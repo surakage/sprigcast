@@ -1022,12 +1022,27 @@ class NowPlayingSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "font": "", "corners": "round",
                 "show_dot": True, "custom_look": ""}
     choices = {"style": STYLES, "sound": _sounds, "slide_speed": SPEEDS}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Music", ("only_from", "sound", "sound_bars")), ("Motion", ("style", "slide_speed")))
     sleeps = True  # off screen it stops listening to Windows altogether
     sharp = True  # drawn at the size it's shown
     own_sprig = (W, H)
     own_sprig_corner = "bottom_left"
     own_sprig_height = 0.14  # starts readable: the card about a seventh of the canvas tall
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A song playing, part way in, with its bars (the pop-up's Preview): no app is asked what plays."""
+        s = {**cls.defaults, **settings}
+        track = Track("Leafy Afternoon", "SlothBloom", album="Canopy Days", length=204.0, position=71.0)
+        timed = bool(s.get("show_time", True))
+        base, lay, words = still(track, s, detail, timed)
+        levels = None
+        if lay.bars is not None and s.get("sound_bars", True):
+            x = np.linspace(0.0, 1.0, lay.bar_count, dtype=np.float32)
+            levels = (0.3 + 0.6 * np.abs(np.sin(x * 7.0 + 0.6))).astype(np.float32)
+        return frame(base, lay, words, s, detail, 0.0, 71.0 if timed else None, track.length, levels)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

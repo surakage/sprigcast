@@ -122,6 +122,17 @@ def own_id() -> str:
     return str((twitch_auth._load() or {}).get("user_id") or "")
 
 
+TAKEN: dict[str, str] = {}  # reward title -> why Twitch won't make it (another app's reward has its name)
+
+
+def taken_words(titles) -> str:
+    """The plain words for the first of these rewards another app's reward blocks ("" when none is)."""
+    blocked = [TAKEN[t] for t in titles if t in TAKEN]
+    if not blocked:
+        return ""
+    return blocked[0] + (f" ({len(blocked) - 1} more like it.)" if len(blocked) > 1 else "")
+
+
 class OwnReward:
     """A channel point reward SprigCast made for one plugin: ensure() makes or finds it (once, on a helper thread)."""
 
@@ -139,7 +150,11 @@ class OwnReward:
         title, cost = title or self.title, cost or self.cost
 
         def make():
-            self.id = twitch_auth.make_reward(title, cost, self.prompt, also=also)
+            try:
+                self.id = twitch_auth.make_reward(title, cost, self.prompt, also=also)
+                TAKEN.pop(self.title, None)
+            except twitch_auth.RewardTaken as exc:
+                TAKEN[self.title] = str(exc)
 
         twitch_call(make)
 
@@ -195,3 +210,29 @@ def settings_of(api, kind: str, defaults: dict[str, Any]) -> dict[str, Any] | No
     """The first leaf of this kind's settings (with its defaults), or None when none is added."""
     found = [s for s in api.col.sources if s.kind == kind] if api is not None else []
     return {**defaults, **found[0].settings} if found else None
+
+
+SAMPLE_NAMES = ("Moplet", "Fernbeetle", "Budling", "Kettlekit", "Hootlet")  # Village Critters stand in for viewers
+
+
+def sample_art(name: str = "moplet") -> str:
+    """A Village Critter's picture (store/assets/critters), the stand-in art of a plugin's Preview sample (a cover,
+    an emote); "" when it isn't there."""
+    path = Path(__file__).parent / "store" / "assets" / "critters" / f"{name.lower()}.webp"
+    return str(path) if path.exists() else ""
+
+
+class Trial:
+    """A Simulate moment on a live leaf: the card's words shown for a few seconds, nothing else touched."""
+
+    def __init__(self):
+        self.what = None
+        self.until = 0.0
+
+    def show(self, what, seconds: float) -> None:
+        self.what, self.until = what, time.monotonic() + max(1.0, float(seconds))
+
+    def now(self):
+        if self.what is not None and time.monotonic() >= self.until:
+            self.what = None
+        return self.what

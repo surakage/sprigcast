@@ -164,6 +164,8 @@ class WordCountSource(Source):
     defaults = {"word": "GG", "once_per_message": True, "label": "said in chat this stream",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    cards = (("Counter", ("word", "label", "once_per_message")),)
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -171,6 +173,12 @@ class WordCountSource(Source):
     own_sprig_corner = "top_right"
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The counter at 42 (the pop-up's Preview)."""
+        s = {**cls.defaults, **settings}
+        return paint_fitted(big_text(s, 42), str(s.get("label", "") or "").strip(), s, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

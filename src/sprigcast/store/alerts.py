@@ -5,7 +5,11 @@ your Twitch events comes in (Connect Twitch in Settings → Stream), the card sh
 with that kind's sound, then hides. Alerts wait their turn: they never stack, and gifts from one viewer that come
 while they wait become one card ("Pal gifted 10 subs!").
 
-    For each kind (Follow, Sub, Resub, Gift, Cheer, Raid, Redeem): on or off, its words, and a sound file
+    For each kind (Follow, Sub, Resub, Gift, Cheer, Raid, Redeem): on or off, its words, a sound file, and a
+    picture: a GIF, an image (PNG, JPG, WebP) or a video (MP4, WebM with see-through, MOV) shown with the words on it
+    Words at       where the words sit on the picture: top, middle or bottom (bottom)
+    Picture size   how tall the picture is shown (360)
+    A video with sound and no sound file of its own plays its own sound.
     Words can use {name} {subs} {bits} {viewers} {months} {reward} {tier} {amount}; their message is the small line
     Fewest bits / Fewest raiders   smaller cheers and raids get no alert (1 and 1)
     Show for       how long each card stays (6 s), Sound level (100 %)
@@ -37,7 +41,7 @@ import numpy as np
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
-from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent, sample
+from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +63,31 @@ MOST_WAITING = 30  # a raid of follow bots doesn't queue an hour of cards: the o
 SOUND_RATE = 48000
 SOUND_MOST_S = 15.0
 SOUNDS_KEPT = 8
+PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".apng", ".bmp"}
+VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi"}
+MEDIA_KEPT = 4  # pictures kept made (each at most MOST_FRAMES frames)
+MOST_FRAMES = 240  # a long GIF keeps its first 240 frames (it loops on them)
+TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
+# (user 2026-12-06 "for alerts you have twitch youtube and kick tabs and those have sub tabs for the alerts they
+# support") each place's own kinds, words, sounds and pictures. Twitch keeps the plain keys (follow_on), the others a
+# prefix (youtube_follow_on), so saved Twitch alerts carry over as they are.
+PLACE_KINDS = {"twitch": KINDS, "youtube": ("follow", "sub", "resub", "gift"),
+               "kick": ("follow", "sub", "gift", "raid")}
+PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+PLACE_WORDS = {"youtube": {"follow": "{name} subscribed!", "sub": "{name} became a member!",
+                           "resub": "{name} has been a member for {months}!",
+                           "gift": "{name} gifted {amount} memberships!"},
+               "kick": {"follow": "{name} followed!", "sub": "{name} subscribed!", "gift": "{name} gifted {subs}!",
+                        "raid": "{name} is hosting with {viewers}!"}}
+
+
+def place_key(platform: str, kind: str, part: str) -> str:
+    """The setting for one place's kind: "follow_on" on Twitch, "youtube_follow_on", "kick_raid_media"."""
+    return f"{kind}_{part}" if platform in ("twitch", "") else f"{platform}_{kind}_{part}"
+
+
+def _word(platform: str, kind: str) -> str:
+    return PLACE_WORDS.get(platform, {}).get(kind) or WORDS[kind]
 
 
 def _n(settings: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
@@ -74,7 +103,8 @@ def _plural(n: int, one: str, many: str) -> str:
 
 def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
     """Does this event get an alert with these settings?"""
-    if event.kind not in KINDS or not settings.get(f"{event.kind}_on", True):
+    if event.kind not in PLACE_KINDS.get(event.platform or "twitch", ()) or not settings.get(
+            place_key(event.platform, event.kind, "on"), True):
         return False
     if event.kind == "cheer" and event.amount < _n(settings, "min_bits", 1, 1, 1_000_000):
         return False
@@ -85,7 +115,7 @@ def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
 
 def words(event: StreamEvent, settings: dict[str, Any]) -> tuple[str, str]:
     """(big line, small line) of an event's card."""
-    template = str(settings.get(f"{event.kind}_text") or WORDS[event.kind])
+    template = str(settings.get(place_key(event.platform, event.kind, "text")) or _word(event.platform, event.kind))
     name = event.user or "Someone"
     fill = {"name": name, "amount": f"{event.amount:,}", "subs": _plural(event.amount, "sub", "subs"),
             "bits": _plural(event.amount, "bit", "bits"), "viewers": _plural(event.amount, "viewer", "viewers"),
@@ -168,6 +198,172 @@ def read_sound(path: str) -> np.ndarray:
 SOUNDS = _Sounds()
 
 
+# Pictures: a GIF, an image or a video under the words -----------------------------------------------------------
+
+def is_video(path: str) -> bool:
+    from pathlib import Path
+
+    return Path(path).suffix.lower() in VIDEO_EXTS
+
+
+def premultiplied_bgra(rgba: np.ndarray) -> np.ndarray:
+    """An RGBA picture as the card's frames are: B, G, R, A with the colours multiplied by alpha."""
+    out = np.empty_like(rgba)
+    alpha = rgba[..., 3:4].astype(np.uint16)
+    out[..., :3] = ((rgba[..., 2::-1].astype(np.uint16) * alpha + 127) // 255).astype(np.uint8)
+    out[..., 3] = rgba[..., 3]
+    return out
+
+
+def read_picture(path: str, tall: int) -> tuple[list[np.ndarray], list[float]]:
+    """A GIF or image: its frames (premultiplied BGRA, `tall` pixels high) and each one's seconds."""
+    from PIL import Image, ImageSequence
+
+    frames, seconds = [], []
+    with Image.open(path) as image:
+        for i, frame in enumerate(ImageSequence.Iterator(image)):
+            if i >= MOST_FRAMES:
+                break
+            rgba = frame.convert("RGBA")
+            w = max(1, round(rgba.width * tall / max(1, rgba.height)))
+            rgba = rgba.resize((w, tall), Image.Resampling.LANCZOS)
+            frames.append(premultiplied_bgra(np.asarray(rgba, dtype=np.uint8)))
+            seconds.append(max(0.02, float(frame.info.get("duration", 100) or 100) / 1000))
+    if not frames:
+        raise ValueError("no picture in it")
+    return frames, seconds
+
+
+class _Pictures:
+    """path, height -> (frames, seconds) of a GIF or image, read on a helper thread and kept (the newest few)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._kept: OrderedDict[tuple, tuple | None] = OrderedDict()
+        self._reading: set[tuple] = set()
+
+    def get(self, path: str, tall: int):
+        key = (path, tall)
+        if not path:
+            return None
+        with self._lock:
+            if key in self._kept:
+                self._kept.move_to_end(key)
+                return self._kept[key]
+            if key in self._reading:
+                return None
+            self._reading.add(key)
+        from sprigcast.core import workers
+
+        workers.run(self._read, key, name="alert-picture")
+        return None
+
+    def _read(self, key: tuple) -> None:
+        made = None
+        try:
+            made = read_picture(*key)
+        except Exception as exc:  # noqa: BLE001 (gone, not a picture...)
+            log.info("alert picture not read (%s)", type(exc).__name__)  # no file names in the log
+        with self._lock:
+            self._reading.discard(key)
+            self._kept[key] = made
+            while len(self._kept) > MEDIA_KEPT:
+                self._kept.popitem(last=False)
+
+
+PICTURES = _Pictures()
+
+
+class VideoPlayer:
+    """A video played once while its alert shows: decoded on a thread of its own at its own pace, the newest
+    picture kept (premultiplied BGRA, `tall` pixels high). Nothing is kept once the alert ends."""
+
+    def __init__(self, path: str, tall: int):
+        self.path, self.tall = path, tall
+        self.latest: np.ndarray | None = None
+        self.count = 0  # pictures shown so far (a new one each time it goes up)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="Alert video", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            import av
+
+            with av.open(self.path) as box:
+                stream = next(s for s in box.streams if s.type == "video")
+                stream.thread_type = "AUTO"
+                started = None
+                for frame in box.decode(stream):
+                    if self._stop.is_set():
+                        return
+                    w = max(2, round(frame.width * self.tall / max(1, frame.height)) // 2 * 2)
+                    rgba = frame.to_ndarray(format="rgba", width=w, height=self.tall)
+                    at = float(frame.time or 0.0)
+                    if started is None:
+                        started = time.monotonic() - at
+                    wait = started + at - time.monotonic()
+                    if wait > 0 and self._stop.wait(min(wait, 1.0)):
+                        return
+                    self.latest = premultiplied_bgra(rgba)
+                    self.count += 1
+        except Exception as exc:  # noqa: BLE001 (gone, not a video...)
+            log.info("alert video not played (%s)", type(exc).__name__)
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+def first_picture(path: str, tall: int) -> np.ndarray:
+    """The first picture of a GIF, image or video, `tall` pixels high (the Preview's)."""
+    if not is_video(path):
+        return read_picture(path, tall)[0][0]
+    import av
+
+    with av.open(path) as box:
+        stream = next(s for s in box.streams if s.type == "video")
+        for frame in box.decode(stream):
+            w = max(2, round(frame.width * tall / max(1, frame.height)) // 2 * 2)
+            return premultiplied_bgra(frame.to_ndarray(format="rgba", width=w, height=tall))
+    raise ValueError("no picture in it")
+
+
+def as_image(pixels: np.ndarray):
+    """Premultiplied BGRA pixels as a QImage of their own."""
+    from PySide6.QtGui import QImage
+
+    h, w = pixels.shape[:2]
+    data = np.ascontiguousarray(pixels)
+    return QImage(data.data, w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
+
+
+def over(under: np.ndarray, top: np.ndarray, x: int, y: int) -> None:
+    """Premultiplied `top` drawn onto `under` at x, y (cut to fit), in place."""
+    h, w = under.shape[:2]
+    th, tw = top.shape[:2]
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(w, x + tw), min(h, y + th)
+    if x1 <= x0 or y1 <= y0:
+        return
+    part = top[y0 - y:y1 - y, x0 - x:x1 - x]
+    region = under[y0:y1, x0:x1]
+    keep = 255 - part[..., 3:4].astype(np.uint16)
+    region[...] = (part + (region.astype(np.uint16) * keep + 127) // 255).astype(np.uint8)
+
+
+def with_picture(card: np.ndarray, picture: np.ndarray | None, text_at: str) -> np.ndarray:
+    """The picture with the card's words on it: the card at its top, middle or bottom, both centred."""
+    if picture is None:
+        return card
+    ch, cw = card.shape[:2]
+    ph, pw = picture.shape[:2]
+    w, h = max(cw, pw), max(ch, ph)
+    out = np.zeros((h, w, 4), dtype=np.uint8)
+    out[(h - ph) // 2:(h - ph) // 2 + ph, (w - pw) // 2:(w - pw) // 2 + pw] = picture
+    y = 0 if text_at == "top" else (h - ch) // 2 if text_at == "middle" else h - ch
+    over(out, card, (w - cw) // 2, y)
+    return out
+
+
 # The queue and the card --------------------------------------------------------------------------------------
 
 @dataclass
@@ -175,6 +371,8 @@ class Showing:
     event: StreamEvent
     since: float = 0.0  # time.monotonic() it came on screen (0: waiting)
     sound: str = ""
+    media: str = ""  # its picture: a GIF, an image or a video ("": the card alone)
+    player: Any = None  # the video playing while it shows (VideoPlayer)
     extra: list[str] = field(default_factory=list)
 
 
@@ -197,16 +395,102 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
     return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
 
 
+# The pop-up (user 2026-12-06 "tab at the top, with the ones that are registered and when you select it shows the
+# others then sound and style is a sub of the event", "look over the net to see best format", "the alerts does not
+# have the custom gif, image or video"): as Streamlabs and StreamElements lay alerts out, the place, then its alert,
+# then that alert's Alert | Media | Sound | Style; what all alerts share (their look, the overall volume) under All
+# Alerts. An alert's Style is All Alerts' look until its "Own Look" is on.
+ALERT_NAMES = {"twitch": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Bits",
+                          "raid": "Raid", "redeem": "Points"},
+               "youtube": {"follow": "Subscriber", "sub": "Member", "resub": "Milestone", "gift": "Gift"},
+               "kick": {"follow": "Follow", "sub": "Sub", "gift": "Gift", "raid": "Host"}}
+_ALL = [(p, k) for p, ks in PLACE_KINDS.items() for k in ks]
+_EXTRA = {"cheer": ("min_bits",), "raid": ("min_raid",)}
+OWN_LOOK = ("text_color", "card_color", "accent_color")
+LOOK_DEFAULTS = {"text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff"}
+PER_ALERT = ("text_at", "media_size")  # an alert's own picture place and size (All Alerts had one each before)
+
+
+def _card(p: str, k: str) -> str:
+    return f"{PLACE_NAMES[p]} {ALERT_NAMES[p][k]}"
+
+
+CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "twitch" else ()))) for p, k in _ALL),
+         *((f"{_card(p, k)} Media", (place_key(p, k, "media"), place_key(p, k, "text_at"),
+                                     place_key(p, k, "media_size"))) for p, k in _ALL),
+         *((f"{_card(p, k)} Sound", (place_key(p, k, "sound"), place_key(p, k, "volume"))) for p, k in _ALL),
+         *((f"{_card(p, k)} Style", tuple(place_key(p, k, part) for part in OWN_LOOK)) for p, k in _ALL),
+         ("Sound", ("sound_level",)))
+TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], tuple(f"{_card(p, k)}{part}" for part in
+                                                           ("", " Media", " Sound", " Style"))) for k in ks))
+          for p, ks in PLACE_KINDS.items()),
+        ("All Alerts", ("Sound", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
+TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
+             for part, name in (("", "Alert"), (" Media", "Media"), (" Sound", "Sound"), (" Style", "Style"))}
+CARD_SWITCHES = {**{_card(p, k): place_key(p, k, "on") for p, k in _ALL},
+                 **{f"{_card(p, k)} Style": place_key(p, k, "own_look") for p, k in _ALL}}
+LABELS = {**{place_key(p, k, "text"): "Words" for p, k in _ALL}, **{place_key(p, k, "sound"): "Sound" for p, k in _ALL},
+          **{place_key(p, k, "media"): "GIF, Picture or Video" for p, k in _ALL},
+          **{place_key(p, k, "text_at"): "Words At" for p, k in _ALL},
+          **{place_key(p, k, "media_size"): "Picture Size" for p, k in _ALL},
+          **{place_key(p, k, "volume"): "Volume" for p, k in _ALL},
+          **{place_key(p, k, part): part.replace("_color", "").title() for p, k in _ALL for part in OWN_LOOK},
+          "min_bits": "Fewest Bits", "min_raid": "Fewest Raiders", "sound_level": "All Alerts Volume"}
+SHOWS_WHEN = {**{place_key(p, k, "text"): (place_key(p, k, "on"), (True,)) for p, k in _ALL},
+              **{place_key(p, k, part): (place_key(p, k, "own_look"), (True,)) for p, k in _ALL for part in OWN_LOOK},
+              **{place_key(p, k, part): (place_key(p, k, "media"), None) for p, k in _ALL for part in PER_ALERT},
+              "min_bits": ("cheer_on", (True,)), "min_raid": ("raid_on", (True,))}
+
+
+def event_settings(settings: dict[str, Any], event: StreamEvent) -> dict[str, Any]:
+    """The settings one alert is drawn with: its own picture place and size, and All Alerts' look unless its Own
+    Look is on (then its own colours)."""
+    out = dict(settings)
+    for part in PER_ALERT:
+        key = place_key(event.platform, event.kind, part)
+        if key in settings:
+            out[part] = settings[key]
+    if settings.get(place_key(event.platform, event.kind, "own_look")):
+        for part in OWN_LOOK:
+            value = settings.get(place_key(event.platform, event.kind, part))
+            if value:
+                out[part] = value
+    return out
+
+
+def media_of(settings: dict[str, Any], event: StreamEvent) -> str:
+    return str(settings.get(place_key(event.platform, event.kind, "media")) or "")
+
+
+def _tall(settings: dict[str, Any]) -> int:
+    return int(_n(settings, "media_size", 360, 80, 1080))
+
+
 @register(KIND)
 class AlertsSource(Source):
     label = "Alerts"
-    defaults = {**{f"{k}_on": True for k in KINDS}, **{f"{k}_text": WORDS[k] for k in KINDS},
-                **{f"{k}_sound": "" for k in KINDS},
+    defaults = {**{place_key(p, k, "on"): True for p, k in _ALL}, **{place_key(p, k, "text"): _word(p, k) for p, k in _ALL},
+                **{place_key(p, k, "media"): "" for p, k in _ALL},
+                **{place_key(p, k, "text_at"): "bottom" for p, k in _ALL},
+                **{place_key(p, k, "media_size"): 360 for p, k in _ALL},
+                **{place_key(p, k, "sound"): "" for p, k in _ALL}, **{place_key(p, k, "volume"): 100 for p, k in _ALL},
+                **{place_key(p, k, "own_look"): False for p, k in _ALL},
+                **{place_key(p, k, part): LOOK_DEFAULTS[part] for p, k in _ALL for part in OWN_LOOK},
                 "min_bits": 1, "min_raid": 1, "show_for": 6, "sound_level": 100,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"show_for": (2, 30, 1, "s"), "sound_level": (0, 200, 5, "%"), "min_bits": (1, 100000, 1, ""),
-              "min_raid": (1, 10000, 1, "")}
+              "min_raid": (1, 10000, 1, ""),
+              **{place_key(p, k, "media_size"): (80, 1080, 20, "px") for p, k in _ALL},
+              **{place_key(p, k, "volume"): (0, 200, 5, "%") for p, k in _ALL}}
+    choices = {place_key(p, k, "text_at"): TEXT_AT for p, k in _ALL}
+    cards = CARDS
+    tabs = TABS
+    tab_names = TAB_NAMES
+    card_switches = CARD_SWITCHES
+    labels = LABELS
+    shows_when = SHOWS_WHEN
+    place_tabs = True  # only the places you're signed in to get a tab
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -214,6 +498,46 @@ class AlertsSource(Source):
     own_sprig_corner = "top_right"
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """A resub's card (or the Simulate pick's) in these settings' look (the pop-up's Preview): no real alert is
+        waited for."""
+        from sprigcast.events import sample as made_up
+        from sprigcast.events import simulated
+
+        s = {**cls.defaults, **settings}
+        event = simulated(simulation) if simulation else made_up("resub")
+        big, small = words(event, s)
+        s = event_settings(s, event)
+        card = paint_fitted(big, small, s, detail)
+        media = media_of(s, event)
+        if not media:
+            return card
+        try:
+            picture = first_picture(media, int(_n(s, "media_size", 360, 80, 1080) * detail))
+        except Exception as exc:  # noqa: BLE001 (gone, not a picture...): the words alone
+            log.info("alert picture not read (%s)", type(exc).__name__)
+            return card
+        return as_image(with_picture(painted.Frame()(card).copy(), picture, str(s.get("text_at") or "bottom")))
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        """Every kind it shows (those switched on), as each platform has it."""
+        from sprigcast.events import simulations_for
+
+        s = {**cls.defaults, **settings}
+        return [sim for sim in simulations_for(KINDS) if s.get(place_key(sim[2], sim[0].split(":")[1], "on"), True)]
+
+    def simulate(self, simulation: str) -> bool:
+        """The made-up event waits its turn like a real one, with its card and sound; nothing reaches a platform."""
+        from sprigcast.events import simulated
+
+        try:
+            event = simulated(simulation)
+        except ValueError:
+            return False
+        return self.offer(event, test=True)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -226,22 +550,29 @@ class AlertsSource(Source):
         self._skip = False
         self._hidden_key: tuple | None = None
         self._w = W
+        self._h = H
+        self._card_px: np.ndarray | None = None  # the words' card, kept while a picture moves under it
+        self._shown_media: tuple | None = None  # what the last frame with a picture showed
         self._sound: np.ndarray | None = None  # what's playing, read by the mixer thread
         self._sound_at = 0
+        self._sound_volume = 1.0  # the playing alert's own Volume
         self._quiet: np.ndarray | None = None
         self.status = "waiting for an alert"
         _WALLS.add(self)  # until the engine puts it to sleep (not on air)
 
     @property
     def size(self) -> tuple[int, int]:
-        return self._w, H
+        return self._w, self._h
+
+    def _media_tall(self, event: StreamEvent) -> int:
+        return _tall(event_settings(self.settings, event))
 
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
         self._hidden_key = None
         self._card.forget()
-        for kind in KINDS:  # read the sounds now, so the first alert of each kind isn't silent
-            SOUNDS.get(str(settings.get(f"{kind}_sound") or ""))
+        for place, kind in _ALL:  # read the sounds now, so the first alert of each isn't silent
+            SOUNDS.get(str(settings.get(place_key(place, kind, "sound")) or ""))
 
     # On air and off -----------------------------------------------------------------------------------------
 
@@ -253,8 +584,11 @@ class AlertsSource(Source):
         _WALLS.discard(self)
         with self._lock:
             self._waiting.clear()
+            if self._now is not None and self._now.player is not None:
+                self._now.player.stop()
             self._now = None
         self._sound = None
+        self._card_px = None
         self._frame.release()
 
     def stop(self) -> None:
@@ -266,15 +600,20 @@ class AlertsSource(Source):
         settings = self.settings
         if not test and not wanted(event, settings):
             return False
-        sound = str(settings.get(f"{event.kind}_sound") or "")
+        sound = str(settings.get(place_key(event.platform, event.kind, "sound")) or "")
+        media = media_of(settings, event)
+        if media and not sound and is_video(media):
+            sound = media  # a video with no sound file of its own plays its own sound
         SOUNDS.get(sound)  # start reading it while it waits
+        if media and not is_video(media):
+            PICTURES.get(media, self._media_tall(event))
         with self._lock:
             if event.kind == "gift" and event.user:  # more gifts from one viewer while they wait: one card
                 for waiting in self._waiting:
                     if waiting.event.kind == "gift" and waiting.event.user_id == event.user_id:
                         waiting.event = replace(waiting.event, amount=waiting.event.amount + event.amount)
                         return True
-            self._waiting.append(Showing(event, sound=sound))
+            self._waiting.append(Showing(event, sound=sound, media=media))
             while len(self._waiting) > MOST_WAITING:
                 self._waiting.popleft()
         return True
@@ -288,14 +627,22 @@ class AlertsSource(Source):
         with self._lock:
             current = self._now
             if current is not None and (self._skip or now - current.since >= _n(self.settings, "show_for", 6, 2, 30)):
+                if current.player is not None:
+                    current.player.stop()
+                    current.player = None
                 self._now, current, self._ended_at = None, None, now
                 self._sound = None
             self._skip = False
             if current is None and self._waiting and not _PAUSED[0] and now - self._ended_at >= GAP_S:
                 current = self._now = self._waiting.popleft()
                 current.since = now
+                if current.media and is_video(current.media):
+                    current.player = VideoPlayer(current.media, self._media_tall(current.event))
                 samples = SOUNDS.get(current.sound)
                 if samples is not None:
+                    event = current.event
+                    self._sound_volume = _n(self.settings, place_key(event.platform, event.kind, "volume"), 100, 0,
+                                            200) / 100
                     self._sound_at, self._sound = 0, samples
             return current
 
@@ -303,22 +650,58 @@ class AlertsSource(Source):
         settings = self.settings
         showing = self._next(time.monotonic())
         if showing is None:
-            self.status = f"{len(self._waiting)} waiting" if self._waiting else "waiting for an alert"
-            key = ("hidden", self._w)
+            missing = TWITCH_MISSING[0]
+            self.status = f"{len(self._waiting)} waiting" if self._waiting else (
+                f"Connect Twitch again once so {missing} show (Settings → Stream)" if missing
+                else "waiting for an alert")
+            key = ("hidden", self._w, self._h)
             if key == self._hidden_key:
                 return None
             self._hidden_key = key
             self._card.drop()
+            self._card_px = None
+            self._shown_media = None
             self._frame.release()
-            return painted.clear_frame(self._w, H)
+            return painted.clear_frame(self._w, self._h)
         self._hidden_key = None
         self.status = "showing an alert"
         big, small = words(showing.event, settings)
+        settings = event_settings(settings, showing.event)
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
+        if not showing.media:
+            if frame is not None:
+                self._w, self._h = int(frame.shape[1]), H
+            return frame
         if frame is not None:
-            self._w = int(frame.shape[1])
-        return frame
+            self._card_px = np.array(frame)  # kept: the picture under it changes on its own
+        if self._card_px is None:
+            return None
+        picture, which = self._picture_now(showing)
+        shown = (id(self._card_px), which)
+        if shown == self._shown_media:
+            return None  # nothing new: GIF frame, video picture and words as last time
+        self._shown_media = shown
+        out = with_picture(self._card_px, picture, str(settings.get("text_at") or "bottom"))
+        self._w, self._h = int(out.shape[1]), int(out.shape[0])
+        return out
+
+    def _picture_now(self, showing: Showing) -> tuple[np.ndarray | None, Any]:
+        """The picture under the words right now, and something that changes when it does."""
+        if showing.player is not None:
+            return showing.player.latest, showing.player.count
+        made = PICTURES.get(showing.media, self._media_tall(showing.event))
+        if not made:
+            return None, None
+        frames, seconds = made
+        if len(frames) == 1:
+            return frames[0], (showing.media, 0)
+        at = (time.monotonic() - showing.since) % sum(seconds)
+        for i, s in enumerate(seconds):
+            if at < s:
+                return frames[i], (showing.media, i)
+            at -= s
+        return frames[-1], (showing.media, len(frames) - 1)
 
     # Sound (mixer thread) -------------------------------------------------------------------------------------
 
@@ -334,7 +717,7 @@ class AlertsSource(Source):
         if len(block) < count:
             self._sound = None
             block = np.concatenate([block, np.zeros((count - len(block), 2), dtype=np.float32)])
-        level = _n(self.settings, "sound_level", 100, 0, 200) / 100
+        level = _n(self.settings, "sound_level", 100, 0, 200) / 100 * self._sound_volume
         return block * level if level != 1 else block.copy()
 
 

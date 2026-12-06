@@ -398,6 +398,10 @@ class CardDialog(QDialog):
         close.clicked.connect(self.reject)
         top.addWidget(close)
         self.body.insertLayout(0, top)
+        self._cross = close
+        # (user 2026-12-05 "some popups with an x makes no sense if there is already a cancel button") Cancel does
+        # what the × does: a pop-up with Cancel shows no ×
+        close.setVisible(not getattr(self, "has_cancel", False))
         return close
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -445,6 +449,9 @@ class CardDialog(QDialog):
             no.setAutoDefault(False)
             no.clicked.connect(self.reject)
             buttons.append(no)
+            self.has_cancel = True
+            if getattr(self, "_cross", None) is not None:  # Cancel does the ×'s job: one way out, not two
+                self._cross.hide()
         yes = QPushButton(tt(primary))
         yes.setStyleSheet(PRIMARY_PILL + theme.CANCEL_COLORS if close
                           else SAVE_PILL if primary in ("Save", tr("Save")) else PRIMARY_PILL)
