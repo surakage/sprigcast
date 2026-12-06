@@ -591,7 +591,9 @@ class GardenCheck(QPushButton):
 
     def _paint_dot(self) -> None:
         colour = theme.LIVE if self.on_air else {"warning": theme.WARN, "bad": theme.BAD}.get(self.level, theme.ACCENT)
-        self.dot.setStyleSheet(f"background: {colour}; border-radius: 5px;")
+        style = f"background: {colour}; border-radius: 5px;"
+        if self.dot.styleSheet() != style:  # set_numbers runs every 2 s: a restyle only when the colour changes
+            self.dot.setStyleSheet(style)
 
     def _show_parts(self) -> None:
         """Offline and well: this PC's settings. Live, or anything to watch: the numbers and the bars."""

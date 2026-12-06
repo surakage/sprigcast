@@ -4259,7 +4259,9 @@ class MainWindow(QMainWindow):
         self.live_side.stats.setText(describe(self.last_resources))
         warning = ram_warning(self.last_resources)
         self._refresh_garden(bool(warning))
-        self.meter_label.setStyleSheet(f"color: {theme.WARN}" if warning else "")
+        style = f"color: {theme.WARN}" if warning else ""
+        if self.meter_label.styleSheet() != style:  # every 2 s: restyle only when the warning comes or goes
+            self.meter_label.setStyleSheet(style)
         self.meter_label.setToolTip(tr(warning or self._meter_tip))
         if warning and not self._warned_ram:
             log.warning(warning)
