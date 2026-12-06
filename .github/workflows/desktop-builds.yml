@@ -25,7 +25,7 @@ on:
         default: ""
   pull_request:
     paths: ["packaging/build_unix.sh", "packaging/unix/**", "packaging/smoke.py", "packaging/notices.py",
-            "packaging/prune_mac.py", "packaging/prune.py", "packaging/qt_check.py",
+            "packaging/prune_mac.py", "packaging/prune_linux.py", "packaging/prune.py", "packaging/qt_check.py",
             ".github/workflows/desktop-builds.yml", "src/sprigcast/core/systems.py", "pyproject.toml", "uv.lock"]
 
 concurrency:

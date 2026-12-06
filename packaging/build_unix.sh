@@ -154,6 +154,11 @@ find "$build/python" -type d \( -name tests -o -name test \) -path '*site-packag
 if [ "$system" = macos ]; then
   "$python" -I "$here/prune_mac.py" "$build/python" "$arch"
 fi
+# Linux: the same Qt modules as Windows and Mac (prune_linux.py). The Linux download kept all of PySide6 until
+# test build 48 (600 MB unpacked); this takes it to about 335 MB.
+if [ "$system" = linux ]; then
+  "$python" -I "$here/prune_linux.py" "$build/python"
+fi
 
 # SprigCast's license and every bundled part's license.
 # Compiled ahead, as the Windows installer's files are: without it every start compiled each file again (start-up

@@ -2,6 +2,7 @@
 thread hands over to it and takes back from it."""
 
 import sys
+import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -1509,10 +1510,102 @@ def test_a_screenshot_of_a_canvas_the_engine_draws_is_read_from_the_engine():
     assert taps == ["shot:v"]  # the one the engine doesn't draw comes from Python, as before
     engine._sources["snap"] = SimpleNamespace(in_screenshots=False)
     # PC run 2026-11-18: a Snap source anywhere sent every screenshot to Python's compositor. Only one on air in
-    # the canvas does now (Python draws the canvas without it).
+    # the canvas does now; one inside a sprig still has Python draw the canvas without it.
     assert engine.native_shot("h") is not None
     engine._on_air_sources = lambda collection, canvas_id=None: {"snap"} if canvas_id == "h" else set()
     assert engine.native_shot("h") is None
+
+
+def _ticking(engine, fake, until, seconds=2.0):
+    """Ticks the render thread's work here until until() is true (a picture taken on another thread waits for it)."""
+    import time as _time
+
+    end, i = _time.monotonic() + seconds, 0
+    while not until() and _time.monotonic() < end:
+        engine._tick(fake, 10.0 + i / 60)
+        i += 1
+        _time.sleep(0.005)
+
+
+def _fake_engine_reads(native, sizes):
+    """The native engine's slots read back as BGRA (10, 20, 30, 255), at the size each view's canvas has."""
+    from types import SimpleNamespace
+
+    from sprigcast.render.native_bridge import view_key
+
+    def read_bgra(slot):
+        w, h = sizes[slot]
+        return bytes([10, 20, 30, 255]) * (w * h)
+
+    native.engine = SimpleNamespace(_sizes=sizes, read_bgra=read_bgra)
+    real_sync = native.sync
+
+    def sync(*a, **kw):  # each view it is shown gets a slot at its canvas's size
+        out = real_sync(*a, **kw)
+        native.seen_views = {**getattr(native, "seen_views", {}), **native.views}
+        for name, (canvas, _scene) in native.views.items():
+            slot = native._slots.setdefault(view_key(name), 10 + len(native._slots))
+            sizes[slot] = (canvas.width, canvas.height)
+        return out
+
+    native.sync = sync
+
+
+def test_a_sources_picture_is_drawn_by_the_engine_and_python_draws_nothing():
+    """Windows leftovers (user 2026-12-05): a single-source screenshot or a plugin's grab_picture woke Python's
+    compositor to draw the whole tick next to the engine. The engine draws the source alone in a view of its own,
+    at its own size (its longest side at most the limit), read back once; the view goes away after."""
+    from types import SimpleNamespace
+
+    engine, fake = _build_engine(), FakeCompositor()
+    native = engine._native
+    native._slots = {}
+    _fake_engine_reads(native, {})
+    engine._sources["red"] = SimpleNamespace(id="red", size=(40, 20), asleep=False, video_frame=lambda: None)
+    got = []
+    engine.grab_source("red", got.append, limit=20)
+    _ticking(engine, fake, lambda: got)
+    assert got, "no picture"
+    picture = got[0]
+    assert picture.shape == (10, 20, 4) and tuple(picture[0, 0]) == (30, 20, 10, 255)  # RGBA out
+    assert "grab" not in fake.rendered and not engine._grabs
+    _ticking(engine, fake, lambda: not native.views, 0.5)
+    assert not any(name.startswith("~grab") for name in native.views) and not engine._shot_views
+
+
+def test_a_picture_the_engine_cant_take_is_drawn_by_python_as_before(monkeypatch):
+    """Raw pictures and unapplied looks (the Filters window), a sprig placement, or SPRIGCAST_NO_NATIVE_SHOTS=1:
+    Python's compositor, on its next tick."""
+    engine, fake = _build_engine(), FakeCompositor()
+    seen = []
+    engine.grab_source("red", seen.append, raw=True)
+    engine.grab_source("cam", seen.append)  # a sprig placement
+    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_SHOTS", "1")
+    engine.grab_source("red", seen.append)
+    assert [g[0] for g in engine._grabs] == ["red", "cam", "red"]
+
+
+def test_a_screenshot_with_snaps_polaroid_up_is_drawn_by_the_engine_without_it():
+    """Windows leftovers: with Snap's polaroid on air every screenshot was drawn by Python's compositor. The engine
+    draws the bloom on air without it in a view of its own."""
+    from types import SimpleNamespace
+
+    engine, fake = _build_engine(), FakeCompositor()
+    native = engine._native
+    native._slots = {"h": 0}
+    sizes = {0: (64, 36)}
+    _fake_engine_reads(native, sizes)
+    engine._sources["red"] = SimpleNamespace(id="red", size=(8, 8), asleep=False, in_screenshots=False,
+                                             video_frame=lambda: None)
+    result = []
+    worker = threading.Thread(target=lambda: result.append(engine.native_shot("h")))
+    worker.start()
+    _ticking(engine, fake, lambda: not worker.is_alive())
+    worker.join(1)
+    assert result and result[0] is not None and result[0][1:] == (64, 36)
+    _canvas, scene = native.seen_views["~shot-clean:h"]
+    assert [(i.source, i.visible) for i in scene.items] == [("cam", True), ("red", False)]  # without the polaroid
+    assert "shot:h" not in fake.rendered
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' own thread list (runs in CI with the engine checks)")
