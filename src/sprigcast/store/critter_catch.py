@@ -56,10 +56,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 3, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 4, "adds": "Source",
           "works_with": "Twitch channel points and chat (!catch also works from YouTube and Kick chat)",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "The Jar rewards show on Twitch only while a critter is out, and hide again when it leaves."}
+          "new": "Jar rewards show only while a critter is out; quick repeat redeems are refunded quietly."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -541,7 +541,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
 
 def open_rewards(settings: dict[str, Any]) -> None:
     """The Jar rewards show on Twitch only while a critter is on screen (and while they're turned on); with no critter
-    they're hidden, not just paused (user 2026-12-06). Twitch is told only when that changes: a visit's start and end."""
+    they're hidden, not just paused (user 2026-12-06). Twitch is told only when that changes: a visit start or end."""
     wild = STATE.visit is not None and STATE.visit.status == "wild"
     for jar, reward in REWARDS.items():
         want = wild and bool(settings.get("jar_rewards", True))

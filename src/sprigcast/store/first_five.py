@@ -45,10 +45,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 3, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 4, "adds": "Source",
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "New: First Five, places for your earliest viewers each stream."}
+          "new": "Only the next place shows on Twitch, each once the one before is claimed; quick repeats refunded."}
 
 KIND = "first_five"
 EVENT_READERS.add(KIND)

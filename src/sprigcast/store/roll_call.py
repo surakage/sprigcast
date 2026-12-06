@@ -36,10 +36,10 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 3, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 4, "adds": "Source",
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "New: Roll Call, a daily check-in for your Twitch viewers."}
+          "new": "A viewer redeeming again within a few seconds is refunded quietly, so Roll Call can't be spammed."}
 
 KIND = "roll_call"
 EVENT_READERS.add(KIND)
