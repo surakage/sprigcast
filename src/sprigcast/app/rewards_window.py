@@ -423,7 +423,7 @@ class RewardsWindow(CardDialog):
         self.save_button = self.add_buttons("Save")
         self.save_button.clicked.disconnect()
         self.save_button.clicked.connect(self._save)
-        self.save_button.setDefault(False)
+        self.save_button.setDefault(True)  # Enter in a box saves (it never closes the window: Save is _save here)
         self.show_place("twitch")
 
     # Building ---------------------------------------------------------------------------------------------
@@ -530,7 +530,7 @@ class RewardsWindow(CardDialog):
         colour_col = QVBoxLayout()
         colour_col.setSpacing(6)
         colour_col.addWidget(field_label("Color"))
-        self.colour = ColorPill(DEFAULT_COLOR["twitch"], on_change=self._changed)
+        self.colour = ColorPill(DEFAULT_COLOR["twitch"], on_change=self._changed, alpha=False)
         self.colour.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.colour.setFixedWidth(150)
         colour_col.addWidget(self.colour)
@@ -716,10 +716,18 @@ class RewardsWindow(CardDialog):
 
     def _prompt_changed(self) -> None:
         text = self.prompt.toPlainText()
-        if len(text) > rewards.PROMPT_MAX:  # a box has no maxLength: cut what's typed past it
+        if len(text) > rewards.PROMPT_MAX:  # a box has no maxLength: drop what's typed past it
+            # what was just typed or pasted past the limit is dropped where it went in, the rest of the text
+            # stays whole and the caret stays there (never jumps to the end)
+            at = self.prompt.textCursor().position()
+            over = len(text) - rewards.PROMPT_MAX
+            if at >= over:
+                text, at = text[:at - over] + text[at:], at - over
+            else:
+                text = text[:rewards.PROMPT_MAX]
+            self.prompt.setPlainText(text)
             cursor = self.prompt.textCursor()
-            self.prompt.setPlainText(text[:rewards.PROMPT_MAX])
-            cursor.setPosition(rewards.PROMPT_MAX)
+            cursor.setPosition(at)
             self.prompt.setTextCursor(cursor)
             return
         self._changed()

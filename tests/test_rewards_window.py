@@ -80,3 +80,59 @@ def test_twitch_icon_or_default():
     assert icon_url(R("twitch", "1", "A", image="https://x/own.png")) == "https://x/own.png"
     assert icon_url(R("twitch", "2", "B")) == TWITCH_DEFAULT_ICON
     assert icon_url(R("kick", "3", "C")) == ""
+
+
+def test_boxes_type_clear_and_enter_saves(window):
+    """(user 2026-12-06 "make sure the inputs dont have the input bug") Every number box clears with Delete from any
+    pick of its text and is typed over (no hidden character, no thousands comma); the name keeps its caret; Enter
+    in a box saves and the window stays open."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    window.show()
+    boxes = [window.cost, *(number for _switch, number in window.limit_boxes.values())]
+    for switch, _number in window.limit_boxes.values():
+        switch.setChecked(True)
+    for box in boxes:
+        line = box.lineEdit()
+        assert box.prefix() == "" and not box.isGroupSeparatorShown()
+        for start in range(3):
+            box.setValue(250)
+            line.setSelection(start, len(line.text()) - start)
+            QTest.keyClick(line, Qt.Key.Key_Delete)
+            assert line.text() == "250"[:start]
+        box.setValue(250)
+        line.selectAll()
+        QTest.keyClicks(line, "1200")
+        assert line.text() == "1200"
+    window.cost.setValue(5000)
+    assert window.cost.lineEdit().text() == "5000"  # never "5,000"
+    window.name.setText("Hydrate")
+    window.name.setCursorPosition(3)
+    QTest.keyClicks(window.name, "X")
+    assert window.name.text() == "HydXrate" and window.name.cursorPosition() == 4
+    window.prompt.setPlainText("a" * 199)
+    cursor = window.prompt.textCursor()
+    cursor.setPosition(50)
+    window.prompt.setTextCursor(cursor)
+    QTest.keyClicks(window.prompt, "bc")  # past 200: the extra "c" is dropped, the caret stays where typing was
+    assert window.prompt.toPlainText() == "a" * 50 + "b" + "a" * 149 and window.prompt.textCursor().position() == 51
+    before = len(window.saved)
+    window.cost.setFocus()
+    QTest.keyClick(window.cost.lineEdit(), Qt.Key.Key_Return)
+    assert len(window.saved) == before + 1 and window.isVisible()
+    window.name.setFocus()
+    QTest.keyClick(window.name, Qt.Key.Key_Return)
+    assert len(window.saved) == before + 2 and window.isVisible()
+
+
+def test_reward_color_is_solid():
+    """Twitch reward colours can't be see-through: the picker shows no Opacity and the code has no alpha."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.color_picker import ColorPicker
+
+    picker = ColorPicker("#9147ff80", None, "Color", alpha=False)
+    assert picker.opacity_bar.parent() is None or picker.opacity_bar.isHidden()
+    assert picker.text() == "#9147ff"

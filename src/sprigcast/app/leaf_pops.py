@@ -179,9 +179,11 @@ class ColorPill(QPushButton):
     A see-through colour shows Clear over a checker. optional: it may be none (shown as None; right-click to
     clear it)."""
 
-    def __init__(self, value: str, on_change=None, optional: bool = False, parent: QWidget | None = None):
+    def __init__(self, value: str, on_change=None, optional: bool = False, parent: QWidget | None = None,
+                 alpha: bool = True):
         super().__init__(parent)
         self.optional = optional
+        self.alpha = alpha  # False: a solid colour only, the picker shows no Opacity (a Twitch reward's colour)
         self.on_change = on_change
         self._value = str(value or "").strip()
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -223,9 +225,9 @@ class ColorPill(QPushButton):
         from sprigcast.app.color_picker import hex_of, pick_color
 
         current = _qcolor(self._value) if self._value else QColor("#ffffff")
-        picked = pick_color(current if current.isValid() else QColor("#ffffff"), self, tr("Color"))
+        picked = pick_color(current if current.isValid() else QColor("#ffffff"), self, tr("Color"), alpha=self.alpha)
         if picked.isValid():
-            self.set_value(hex_of(picked))
+            self.set_value(hex_of(picked, alpha=self.alpha))
             if self.on_change:
                 self.on_change()
 
