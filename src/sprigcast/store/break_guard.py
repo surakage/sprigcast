@@ -41,7 +41,8 @@ stream):
     channel:manage:redemptions permissions: if you connected Twitch before SprigCast asked for them, connect Twitch
     once more in Settings → Stream.
 
-Break bloom and Ending bloom: a bloom's name; empty finds one with "break" or "brb" (or "end") in its name.
+Break bloom and Ending bloom: a bloom's name; empty finds one with "break", "brb" or
+"be right back" (or "end") in its name.
 Every 0 turns breaks off, Stream limit 0 the limit.
 
 From a hotkey (Tools → Hotkeys → Plugins), a right-click on it, the Stream Deck or an app:
@@ -81,10 +82,10 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 5, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 6, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "New: breaks and a stream limit, with no Streamer.bot."}
+          "new": "New: with no Break bloom set, a bloom named \"Be right back\" is found too."}
 
 KIND = "break_guard"
 H = cards.H
@@ -416,6 +417,8 @@ def find_bloom(api, name: str, words: tuple[str, ...]):
     return None
 
 
+# "be right back": SprigCast's own starter bloom, and "NC Be Right Back" on the PC, which "brb" missed (Dew, build 48)
+BREAK_WORDS = ("break", "brb", "be right back")
 _back: dict[str, str] = {}  # canvas -> bloom on air before the break
 
 
@@ -764,7 +767,7 @@ def stop_ending(api) -> None:
 def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> None:
     now = time.monotonic()
     GUARD.start(settings, now, None if minutes is None else minutes * 60.0)
-    bloom = find_bloom(api, settings.get("break_bloom", ""), ("break", "brb"))
+    bloom = find_bloom(api, settings.get("break_bloom", ""), BREAK_WORDS)
     if bloom is None:
         _note(api, tr("Break started"), "Name your Break bloom in Break & End Guard to switch to it.")
     else:
