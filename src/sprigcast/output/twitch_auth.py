@@ -293,6 +293,16 @@ class MissingScope(TwitchAuthError):
     """Signed in before SprigCast asked for this permission: connect Twitch again once."""
 
 
+class RewardTaken(TwitchAuthError):
+    """Your channel already has a reward of this name that another app made (Streamer.bot, StreamBridge...):
+    Twitch allows one reward per name, and only the app that made a reward may change it."""
+
+    def __init__(self, title: str):
+        self.title = title
+        super().__init__(f'Twitch already has a reward named "{title}" that another app made (Streamer.bot or '
+                         "StreamBridge?). Turn that one off or rename it on Twitch, or give this one another name.")
+
+
 def has_scope(scope: str) -> bool:
     tokens = _load()
     return bool(tokens) and scope in (tokens.get("scope") or [])
@@ -476,6 +486,11 @@ def make_reward(title: str, cost: int, prompt: str = "", ask_text: bool = False,
     for row in rows:
         if str(row.get("title", "")).strip().lower() in names:
             return str(row.get("id") or "")
+    # Not one of ours: a reward of this name another app made blocks it (Twitch: one reward per name). Said in plain
+    # words, nothing made under another name beside it (V1 build 8 swap: six rewards refused as duplicates).
+    every = helix_get(mine, scope=REWARDS_SCOPE).get("data") or []
+    if any(str(row.get("title", "")).strip().lower() == title[:45].strip().lower() for row in every):
+        raise RewardTaken(title[:45])
     body: dict = {"title": title[:45], "cost": max(1, int(cost))}
     if prompt:
         body["prompt"] = prompt[:200]
@@ -483,7 +498,12 @@ def make_reward(title: str, cost: int, prompt: str = "", ask_text: bool = False,
         body["is_user_input_required"] = True
     if per_viewer_per_stream:
         body.update(is_max_per_user_per_stream_enabled=True, max_per_user_per_stream=int(per_viewer_per_stream))
-    reply = helix_send("POST", mine, body, scope=REWARDS_SCOPE)
+    try:
+        reply = helix_send("POST", mine, body, scope=REWARDS_SCOPE)
+    except TwitchAuthError as exc:
+        if "duplicate" in str(exc).lower():  # made between the look and the POST
+            raise RewardTaken(title[:45]) from exc
+        raise
     return str((reply.get("data") or [{}])[0].get("id") or "")
 
 

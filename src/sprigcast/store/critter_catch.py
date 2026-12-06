@@ -704,8 +704,9 @@ class CritterCatchSource(Source):
     def video_frame(self) -> np.ndarray | None:
         card = self._trial.now() or STATE.card
         visit = STATE.visit
-        self.status = (f"{visit.critter.name} is here" if visit is not None and visit.status == "wild"
-                       else "paused" if STATE.paused else "waiting")
+        self.status = community.taken_words(r.title for r in REWARDS.values()) or (
+            f"{visit.critter.name} is here" if visit is not None and visit.status == "wild"
+            else "paused" if STATE.paused else "waiting")
         if not card:
             if self._hidden:
                 return None
