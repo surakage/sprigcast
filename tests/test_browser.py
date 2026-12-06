@@ -498,11 +498,11 @@ def test_a_page_that_didnt_load_tries_again_on_its_own(monkeypatch):
     "can't be reached" page on the canvas and never came back. Now it shows nothing and loads again."""
     import time
 
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication  # a whole one: a later test draws text with it
 
     from sprigcast.app import browser_host
 
-    app = QCoreApplication.instance() or QCoreApplication([])
+    app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(browser_host, "RETRY_FIRST_S", 0.05)
 
     class Page:
