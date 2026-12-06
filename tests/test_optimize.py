@@ -903,3 +903,21 @@ def test_a_game_that_already_fills_the_card_is_said_not_room_left(monkeypatch):
     assert "room left" not in text and "can't keep this PC in the green" in text and "75%" in text
     assert "frame rate" in text
     w.reject()
+
+
+def test_check_results_wrap_instead_of_running_off_the_edge(monkeypatch):
+    """Lichen, build 48 (Ubuntu 1280x800): the "How busy this PC is" result ran past the window's right edge."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.wizard import OptimizeWizard
+
+    QApplication.instance() or QApplication([])
+    long_result = "busy now: " + "a game, a browser and a chat app are using the graphics card " * 3
+    monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("load", "How busy this PC is", lambda p: long_result)])
+    w = OptimizeWizard(_collection(), run_in_thread=False)
+    w.test_upload.setChecked(False)
+    w.start_checks()
+    assert w.check_list.wordWrap()
+    assert w.check_list.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    assert long_result.strip()[:20] in w.check_list.item(0).text()
