@@ -49,6 +49,12 @@ jobs:
             curl -fsSL -o "models/$f" "https://huggingface.co/ggerganov/whisper.cpp/resolve/$rev/$f"
             python -c "import hashlib,os,sys; p=sys.argv[1]; print('MODEL', sys.argv[2], os.path.basename(p), os.path.getsize(p), hashlib.sha256(open(p,'rb').read()).hexdigest())" "models/$f" "$rev"
           done
+          # Sharper (base), at the revision live_captions.py pins (MODEL_REV): its size and SHA-256 go in MODELS
+          pinned=$(python -c "import re; print(re.search(r'MODEL_REV = \"(\\w+)\"', open('src/sprigcast/store/live_captions.py').read()).group(1))")
+          for f in ggml-base.en-q5_1.bin ggml-base-q5_1.bin; do
+            curl -fsSL -o "models/$f" "https://huggingface.co/ggerganov/whisper.cpp/resolve/$pinned/$f"
+            python -c "import hashlib,os,sys; p=sys.argv[1]; print('MODEL', sys.argv[2], os.path.basename(p), os.path.getsize(p), hashlib.sha256(open(p,'rb').read()).hexdigest())" "models/$f" "$pinned"
+          done
       - name: Speech into words through the helper
         shell: bash
         run: |
@@ -57,6 +63,7 @@ jobs:
           export SPRIGCAST_CAPTIONS_HELPER="$(full "$exe")"
           export SPRIGCAST_CAPTIONS_MODEL="$(full models/ggml-tiny.en-q5_1.bin)"
           export SPRIGCAST_CAPTIONS_MODEL_MULTI="$(full models/ggml-tiny-q5_1.bin)"
+          export SPRIGCAST_CAPTIONS_MODEL_BASE="$(full models/ggml-base.en-q5_1.bin)"
           export SPRIGCAST_CAPTIONS_SAMPLE="$(full build/captions/_deps/whisper-src/samples/jfk.wav)"
           uv sync --frozen
           set -o pipefail

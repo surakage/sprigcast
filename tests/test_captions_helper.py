@@ -15,6 +15,7 @@ import pytest
 HELPER = os.environ.get("SPRIGCAST_CAPTIONS_HELPER", "")
 MODEL = os.environ.get("SPRIGCAST_CAPTIONS_MODEL", "")
 MULTI = os.environ.get("SPRIGCAST_CAPTIONS_MODEL_MULTI", "")
+BASE = os.environ.get("SPRIGCAST_CAPTIONS_MODEL_BASE", "")  # Sharper (base.en): the choice for stronger PCs
 SAMPLE = os.environ.get("SPRIGCAST_CAPTIONS_SAMPLE", "")
 
 pytestmark = pytest.mark.skipif(not (HELPER and MODEL and SAMPLE and Path(HELPER).is_file()),
@@ -41,11 +42,11 @@ def words(text: str) -> str:
     return " ".join("".join(c for c in text.lower() if c.isalpha() or c == " ").split())
 
 
-@pytest.mark.parametrize("model", ["en", "multi"])
+@pytest.mark.parametrize("model", ["en", "multi", "base-en"])
 def test_speech_becomes_the_right_words(model):
-    path = MODEL if model == "en" else MULTI
+    path = {"en": MODEL, "multi": MULTI, "base-en": BASE}[model]
     if not path:
-        pytest.skip("no multilingual model here")
+        pytest.skip(f"no {model} model here")
     cap = helper_module()
     started = time.monotonic()
     helper = cap.Helper(Path(HELPER), Path(path), "en")

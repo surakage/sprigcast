@@ -2,6 +2,7 @@
 
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -342,3 +343,41 @@ def test_a_new_sentence_or_a_short_breath_starts_a_fresh_card(cap):
     board.say("third part", True, 4.0, 4.0)
     board.say("goes on", False, 4.5, 4.0)  # no breath, no sentence end: the line goes on
     assert board.text(4.6, 4.0) == "third part goes on"
+
+
+def test_sharper_is_a_choice_and_light_stays_the_default(cap):
+    """User 2026-12-06: a sharper model, but only as a choice, so captions don't eat up resources."""
+    assert cap.LiveCaptionsSource.defaults["speech_model"] == "tiny"
+    assert cap.model_for("en") == "en" and cap.model_for("fr") == "multi"
+    assert cap.model_for("en", "base") == "base-en" and cap.model_for("fr", "base") == "base-multi"
+    assert all(cap.MODELS[w][0].startswith("ggml-base") for w in ("base-en", "base-multi"))
+
+
+def test_sharper_too_slow_on_this_pc_goes_back_to_light(cap, monkeypatch, tmp_path):
+    made = []
+
+    class FakeHelper:
+        load_ms, system = 1, ""
+
+        def __init__(self, exe, model, language, words=()):
+            made.append(Path(model).name)
+
+        def alive(self):
+            return True
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cap, "Helper", FakeHelper)
+    monkeypatch.setattr(cap, "helper_path", lambda: tmp_path / "helper")
+    monkeypatch.setattr(cap, "model_ready", lambda which, folder=None: True)
+    monkeypatch.setattr(cap, "model_file", lambda which, folder=None: tmp_path / cap.MODELS[which][0])
+    source = cap.LiveCaptionsSource("cc", {**cap.LiveCaptionsSource.defaults, "speech_model": "base"})
+    source._get_helper(threading.Event())
+    assert made == ["ggml-base.en-q5_1.bin"] and source._listening_words() == "Listening"
+    source._too_slow = True
+    source._get_helper(threading.Event())
+    assert made[-1] == "ggml-tiny.en-q5_1.bin" and "Sharper too slow" in source._listening_words()
+    source.settings["speech_model"] = "tiny"  # picked again by hand: the next Sharper gets a new try
+    source._get_helper(threading.Event())
+    assert not source._too_slow

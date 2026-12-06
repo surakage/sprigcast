@@ -99,6 +99,7 @@ LABELS = {
     "save_srt": "Save Captions Beside Recordings",
     "player_cc": "Closed Captions in the Stream (CC Button)",
     "words_to_know": "Words To Know",
+    "speech_model": "Speech Model",
     "caption_style": "Caption Style",
     "word_color": "Spoken Word Color",
     "word_on": "Light the Newest Word",
