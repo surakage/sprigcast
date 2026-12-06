@@ -151,3 +151,20 @@ def test_waiting_says_to_connect_twitch_again_when_follows_cant_come(al):
     finally:
         events.TWITCH_MISSING[0] = ""
         src.stop()
+
+
+def test_each_place_has_its_own_alerts():
+    """(user 2026-12-06) Twitch, YouTube and Kick tabs, each with the alerts that place has."""
+    from sprigcast.events import StreamEvent
+    from sprigcast.store import alerts
+
+    s = dict(alerts.AlertsSource.defaults)
+    member = StreamEvent(kind="sub", platform="youtube", user="Pal")
+    assert alerts.wanted(member, s) and alerts.words(member, s)[0] == "Pal became a member!"
+    s["youtube_sub_on"] = False
+    assert not alerts.wanted(member, s)
+    assert alerts.wanted(StreamEvent(kind="sub", platform="twitch", user="Pal"), s)  # Twitch's own switch
+    assert not alerts.wanted(StreamEvent(kind="cheer", platform="kick", user="Pal", amount=5), s)  # no Kick bits
+    host = StreamEvent(kind="raid", platform="kick", user="Pal", amount=3)
+    assert alerts.words(host, s)[0] == "Pal is hosting with 3 viewers!"
+    assert [t for t, _ in alerts.AlertsSource.tabs] == ["Twitch", "YouTube", "Kick", "Sound"]

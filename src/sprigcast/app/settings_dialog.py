@@ -24,10 +24,11 @@ import logging
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetrics
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon
 from PySide6.QtWidgets import (
     QFormLayout,
     QAbstractSpinBox,
+    QButtonGroup,
     QCheckBox,
     QFrame,
     QComboBox,
@@ -54,6 +55,7 @@ from sprigcast.app.card import section as card_section
 from sprigcast.app.leaf_pops import NUMBER_STYLE, _number, crisp_pill
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
+from sprigcast.app.segmented import segmented_style
 from sprigcast.core import style
 from sprigcast.core.lang import tr, tt
 
@@ -61,6 +63,7 @@ log = logging.getLogger(__name__)
 
 LOOKS_ACROSS = 3  # ready-made looks a row
 FORM_WIDTH = 440
+TAB_LEFT, TAB_RIGHT = 340, 500  # (user 2026-12-06) the wide plugin pop-up: Preview and tabs | one tab
 
 
 PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
@@ -679,6 +682,8 @@ class SettingsDialog(CardDialog):
         self.fields: dict[str, Any] = {}
         self.look_note: QLabel | None = None
         self.tabs: QTabWidget | None = None
+        self.tab_buttons: list[QPushButton] = []  # the wide pop-up's tabs at the left (_tabify)
+        self.tab_frames: list[list[QWidget]] = []  # the cards on each tab, to hide a tab whose cards all hide
         styled = [k for k in style.style_keys(defaults) if k not in self.secrets]
         if len(styled) < 2 or len(styled) == len(defaults):  # a colour or two alone stays on one page
             styled = []
@@ -763,6 +768,11 @@ class SettingsDialog(CardDialog):
                 self._show_page(0, fit=False)
             if self.looks and self.look_tiles is None:
                 self._add_looks()
+        self.preview_home: QVBoxLayout | None = None
+        if _store_plugin(cls):  # (user 2026-12-06 "way too long make it wider and utilize tabs")
+            from sprigcast.app.source_preview import wants_preview
+
+            self._tabify(cls, grab is not None and wants_preview(cls))
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
         self.ok = self.add_buttons(tr("Save"))
@@ -948,6 +958,9 @@ class SettingsDialog(CardDialog):
     def _show_page(self, index: int, fit: bool = True) -> None:
         if self.tabs is None:
             return
+        if self.tab_buttons:  # the wide, tabbed plugin pop-up: the list at the left picks
+            self._pick_tab(index)
+            return
         for i in range(self.tabs.count()):  # the dialog fits the page shown, not the taller one
             self.tabs.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
                                               if i == index else QSizePolicy.Policy.Ignored)
@@ -1018,6 +1031,176 @@ class SettingsDialog(CardDialog):
         else:
             widget.setText(str(value))
 
+    # The wide plugin pop-up (user 2026-12-06 "the plugins popup are way too long make it wider and utilize tabs",
+    # "for alerts you have twitch youtube and kick tabs and those have sub tabs", "do the same for others instead
+    # of having each on one page also show the preview box"): the Preview and a list of tabs on the left, one tab's
+    # cards on the right. A plugin's `tabs` ((tab, (card title, ...)), ...) groups cards: a tab of several shows
+    # them as sub-tabs in a pill along its top. Cards not named there get a tab each; the look is the Style tab.
+
+    def _section_frames(self, box: QVBoxLayout) -> list[QWidget]:
+        out = []
+        for i in range(box.count()):
+            widget = box.itemAt(i).widget()
+            if widget is not None and widget is not getattr(self, "page_picker", None) and widget is not self.tabs:
+                out.append(widget)
+        return out
+
+    def _card_title(self, frame: QWidget) -> str:
+        for title, (known, _keys) in self.card_frames.items():
+            if known is frame:
+                return title
+        label = frame.findChild(QLabel, "sectionTitle")
+        return label.text() if label is not None else tt("Settings")
+
+    def _tabify(self, cls: type, previewed: bool) -> None:
+        body = self.body
+        style_page = None
+        if self.tabs is not None:  # Settings | Style: the cards come off the Settings page, Style stays one tab
+            frames = self._section_frames(self._settings_box)
+            style_page = self.tabs.widget(1)
+        else:
+            frames = [body.itemAt(i).widget() for i in range(1, body.count()) if body.itemAt(i).widget() is not None]
+        named = [(self._card_title(f), f) for f in frames]
+        groups: list[tuple[str, list[tuple[str, QWidget]]]] = []
+        wanted = tuple(getattr(cls, "tabs", None) or ())
+        by_title = dict(named)
+        placed: set[str] = set()
+        for tab, titles in wanted:
+            members = [(t, by_title[t]) for t in titles if t in by_title]
+            if members:
+                groups.append((tab, members))
+                placed.update(t for t, _ in members)
+        for title, frame in named:  # the rest in their own order, a tab each (a Looks card joins the first)
+            if title in placed:
+                continue
+            if title == tt("Looks") and groups:
+                groups[0][1].insert(0, (title, frame))
+                continue
+            groups.append((title, [(title, frame)]))
+        if style_page is not None:  # Style's cards as its sub-tabs (Looks, Colors, Text and Shape, Style Rules)
+            looks = [(self._card_title(f), f) for f in self._section_frames(style_page.layout())]
+            if looks:
+                groups.append((tt("Style"), looks))
+        if not groups or (len(groups) == 1 and len(groups[0][1]) == 1 and not previewed):
+            return  # one card and nothing to preview (Snap): the plain narrow pop-up
+        sub_names = dict(getattr(cls, "tab_names", None) or {})
+
+        stack = _FitTabs()  # the pages; the list at the left picks
+        stack.setObjectName("formTabs")
+        stack.tabBar().hide()
+        stack.setStyleSheet("QTabWidget#formTabs::pane { border: none; background: transparent; }")
+        for tab, members in groups:
+            page, box = _page()
+            frames_here = [frame for _t, frame in members]
+            for _t, frame in members:
+                if frame.parent() is style_page:
+                    frame.setVisible(True)  # off the old pill's hidden page
+            if len(members) > 1 and not (len(members) == 2 and members[0][0] == tt("Looks")):
+                inner = _FitTabs()
+                inner.setObjectName("formTabs")
+                inner.tabBar().hide()
+                inner.setStyleSheet(stack.styleSheet())
+                picks = crisp_pill(Choice(tuple((i, sub_names.get(t, t)) for i, (t, _f) in enumerate(members)), 0,
+                                          pill=True))
+                for chip in picks.group.buttons():
+                    chip.setMinimumHeight(30)
+                picks.group.idClicked.connect(lambda i, t=inner: self._fit_page(t, i))
+                box.addWidget(picks)
+                for _t, frame in members:
+                    sub, sub_box = _page()
+                    sub_box.addWidget(frame)
+                    sub_box.addStretch(1)
+                    inner.addTab(sub, _t)
+                box.addWidget(inner)
+                self._fit_page(inner, 0)
+                page.sub_picks = picks  # type: ignore[attr-defined]
+                page.sub_pages = inner  # type: ignore[attr-defined]
+            else:
+                for _t, frame in members:
+                    box.addWidget(frame)
+            box.addStretch(1)
+            stack.addTab(page, tab)
+            self.tab_frames.append(frames_here)
+        for widget in (getattr(self, "page_picker", None), self.tabs):
+            if widget is not None:
+                body.removeWidget(widget)
+                widget.hide()
+                widget.deleteLater()
+        self.tabs = stack
+
+        left = QVBoxLayout()
+        left.setSpacing(14)
+        self.preview_home = left
+        if stack.count() > 1:
+            listing = QFrame()
+            listing.setObjectName("segmented")
+            listing.setStyleSheet(segmented_style() + "QFrame#segmented QPushButton { text-align: left;"
+                                  " padding: 8px 14px; }")
+            col = QVBoxLayout(listing)
+            col.setContentsMargins(4, 4, 4, 4)
+            col.setSpacing(2)
+            group = QButtonGroup(listing)
+            for i, (tab, _members) in enumerate(groups):
+                button = QPushButton(tab)
+                button.setCheckable(True)
+                button.setAutoDefault(False)
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setMinimumHeight(34)
+                place = tab.lower()
+                from sprigcast.app import platform_logos
+
+                if platform_logos.has_logo(place):
+                    button.setIcon(QIcon(platform_logos.tile(place, 18)))
+                    button.setIconSize(QSize(18, 18))
+                group.addButton(button, i)
+                col.addWidget(button)
+                self.tab_buttons.append(button)
+            group.idClicked.connect(self._pick_tab)
+            left.addWidget(listing)
+        left.addStretch(1)
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        holder.setFixedWidth(TAB_LEFT)
+        holder.setLayout(left)
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        row.addWidget(holder, 0, Qt.AlignmentFlag.AlignTop)
+        stack.setFixedWidth(TAB_RIGHT)
+        row.addWidget(stack, 1, Qt.AlignmentFlag.AlignTop)
+        body.addLayout(row)
+        self._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48)
+        self._pick_tab(0)
+        self._sync_tabs()
+
+    def _pick_tab(self, index: int) -> None:
+        if self.tabs is None or not 0 <= index < self.tabs.count():
+            return
+        self._fit_page(self.tabs, index)
+        if self.tab_buttons:
+            self.tab_buttons[index].setChecked(True)
+
+    def _fit_page(self, pages: QTabWidget, index: int) -> None:
+        """The pop-up as tall as the tab shown, not the tallest one (Captions' Style Rules left a gap on Listening)."""
+        for i in range(pages.count()):
+            pages.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+                                          if i == index else QSizePolicy.Policy.Ignored)
+        pages.setCurrentIndex(index)
+        pages.updateGeometry()
+        if self.isVisible():
+            QTimer.singleShot(0, self, self.adjustSize)
+
+    def _sync_tabs(self) -> None:
+        """A tab whose cards are all hidden (Your Key with a free voice) hides; off it, the first shown is picked."""
+        if not self.tab_buttons:
+            return
+        for button, frames in zip(self.tab_buttons, self.tab_frames):
+            button.setVisible(any(not f.isHidden() for f in frames))
+        current = self.tabs.currentIndex() if self.tabs is not None else 0
+        if self.tab_buttons[current].isHidden():
+            shown = [i for i, b in enumerate(self.tab_buttons) if not b.isHidden()]
+            if shown:
+                self._pick_tab(shown[0])
+
     # A plugin's own cards (`cards`, Text to Speech): titled cards in its order, rows that show only for a pick
     # (`shows_when`), drop-downs that follow another (`follows`), buttons under a card (`card_buttons`) ----------
 
@@ -1029,7 +1212,8 @@ class SettingsDialog(CardDialog):
         named = {key for _title, keys in cards for key in keys} | set(switches.values())
         leftover = [k for k in defaults if k not in named] + [k for k in self.secrets if k not in named]
         buttons = dict(getattr(cls, "card_buttons", None) or {})
-        self.follows: dict[str, tuple[str, Any]] = dict(getattr(cls, "follows", None) or {})
+        follows = getattr(cls, "follows", None)  # (a source's own `follows` property, a vertical twin's, isn't it)
+        self.follows: dict[str, tuple[str, Any]] = dict(follows) if isinstance(follows, dict) else {}
         self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
         for key in self.follows:  # a drop-down you can also type in (a voice id of your own)
             self.choices.setdefault(key, ())
@@ -1235,6 +1419,7 @@ class SettingsDialog(CardDialog):
             row.setVisible(shown[key])
         for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
             frame.setVisible(any(shown.get(k, True) for k in keys) or not keys)
+        self._sync_tabs()
         if self.isVisible():
             self.adjustSize()
 

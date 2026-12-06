@@ -35,6 +35,6 @@ def test_break_guard_opens_on_titled_cards(store_imports_undone):
     assert not dialog.rows["raid_pick_cost"].isVisible()  # only with Viewer Raid Picks on
     dialog.fields["viewer_raid_picks"].setChecked(True)
     app.processEvents()
-    assert dialog.rows["raid_pick_cost"].isVisible()
+    assert not dialog.rows["raid_pick_cost"].isHidden()  # on the Raid tab, not the one showing
     assert dialog.tabs is not None  # the card's look stays on Style
     dialog.close()

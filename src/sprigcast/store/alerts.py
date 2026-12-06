@@ -54,6 +54,28 @@ KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem")
 WORDS = {"follow": "{name} followed!", "sub": "{name} subscribed!", "resub": "{name} subscribed for {months}!",
          "gift": "{name} gifted {subs}!", "cheer": "{name} cheered {bits}!", "raid": "{name} is raiding with {viewers}!",
          "redeem": "{name} redeemed {reward}"}
+# (user 2026-12-06 "for alerts you have twitch youtube and kick tabs and those have sub tabs for the alerts they
+# support") each place's own kinds, words and sounds. Twitch keeps the plain keys (follow_on), the others a prefix
+# (youtube_follow_on), so saved Twitch alerts carry over as they are.
+PLACE_KINDS = {"twitch": KINDS, "youtube": ("follow", "sub", "resub", "gift"),
+               "kick": ("follow", "sub", "gift", "raid")}
+PLACE_WORDS = {"youtube": {"follow": "{name} subscribed!", "sub": "{name} became a member!",
+                           "resub": "{name} has been a member for {months}!",
+                           "gift": "{name} gifted {amount} memberships!"},
+               "kick": {"follow": "{name} followed!", "sub": "{name} subscribed!", "gift": "{name} gifted {subs}!",
+                        "raid": "{name} is hosting with {viewers}!"}}
+
+
+def place_key(platform: str, kind: str, part: str) -> str:
+    """The setting for one place's kind: "follow_on" on Twitch, "youtube_follow_on", "kick_raid_text"."""
+    return f"{kind}_{part}" if platform in ("twitch", "") else f"{platform}_{kind}_{part}"
+
+
+def _word(platform: str, kind: str) -> str:
+    return PLACE_WORDS.get(platform, {}).get(kind) or WORDS[kind]
+
+
+PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
 GAP_S = 0.6  # hidden between two alerts, so the next reads as new
 MOST_WAITING = 30  # a raid of follow bots doesn't queue an hour of cards: the oldest waiting go
 SOUND_RATE = 48000
@@ -74,7 +96,8 @@ def _plural(n: int, one: str, many: str) -> str:
 
 def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
     """Does this event get an alert with these settings?"""
-    if event.kind not in KINDS or not settings.get(f"{event.kind}_on", True):
+    if event.kind not in PLACE_KINDS.get(event.platform or "twitch", ()) or not settings.get(
+            place_key(event.platform, event.kind, "on"), True):
         return False
     if event.kind == "cheer" and event.amount < _n(settings, "min_bits", 1, 1, 1_000_000):
         return False
@@ -85,7 +108,7 @@ def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
 
 def words(event: StreamEvent, settings: dict[str, Any]) -> tuple[str, str]:
     """(big line, small line) of an event's card."""
-    template = str(settings.get(f"{event.kind}_text") or WORDS[event.kind])
+    template = str(settings.get(place_key(event.platform, event.kind, "text")) or _word(event.platform, event.kind))
     name = event.user or "Someone"
     fill = {"name": name, "amount": f"{event.amount:,}", "subs": _plural(event.amount, "sub", "subs"),
             "bits": _plural(event.amount, "bit", "bits"), "viewers": _plural(event.amount, "viewer", "viewers"),
@@ -197,38 +220,49 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
     return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
 
 
+# The pop-up: a card per place's alert (its switch on the title line), grouped in a tab per place
+ALERT_NAMES = {"twitch": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Bits",
+                          "raid": "Raid", "redeem": "Points"},
+               "youtube": {"follow": "Subscriber", "sub": "Member", "resub": "Milestone", "gift": "Gift"},
+               "kick": {"follow": "Follow", "sub": "Sub", "gift": "Gift", "raid": "Host"}}
+_ALL = [(p, k) for p, ks in PLACE_KINDS.items() for k in ks]
+_EXTRA = {"cheer": ("min_bits",), "raid": ("min_raid",)}
+
+
+def _card(p: str, k: str) -> str:
+    return f"{PLACE_NAMES[p]} {ALERT_NAMES[p][k]}"
+
+
+CARDS = (*((_card(p, k), (place_key(p, k, "text"), place_key(p, k, "sound"),
+                          *(_EXTRA.get(k, ()) if p == "twitch" else ()))) for p, k in _ALL),
+         ("Sound", ("sound_level",)))
+TABS = (*((PLACE_NAMES[p], tuple(_card(p, k) for k in ks)) for p, ks in PLACE_KINDS.items()), ("Sound", ("Sound",)))
+TAB_NAMES = {_card(p, k): ALERT_NAMES[p][k] for p, k in _ALL}
+CARD_SWITCHES = {_card(p, k): place_key(p, k, "on") for p, k in _ALL}
+LABELS = {**{place_key(p, k, "text"): "Words" for p, k in _ALL}, **{place_key(p, k, "sound"): "Sound" for p, k in _ALL},
+          "min_bits": "Fewest Bits", "min_raid": "Fewest Raiders"}
+SHOWS_WHEN = {**{place_key(p, k, part): (place_key(p, k, "on"), (True,)) for p, k in _ALL for part in ("text", "sound")},
+              "min_bits": ("cheer_on", (True,)), "min_raid": ("raid_on", (True,))}
+
+
 @register(KIND)
 class AlertsSource(Source):
     label = "Alerts"
-    defaults = {**{f"{k}_on": True for k in KINDS}, **{f"{k}_text": WORDS[k] for k in KINDS},
-                **{f"{k}_sound": "" for k in KINDS},
+    defaults = {**{place_key(p, k, "on"): True for p, ks in PLACE_KINDS.items() for k in ks},
+                **{place_key(p, k, "text"): _word(p, k) for p, ks in PLACE_KINDS.items() for k in ks},
+                **{place_key(p, k, "sound"): "" for p, ks in PLACE_KINDS.items() for k in ks},
                 "min_bits": 1, "min_raid": 1, "show_for": 6, "sound_level": 100,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"show_for": (2, 30, 1, "s"), "sound_level": (0, 200, 5, "%"), "min_bits": (1, 100000, 1, ""),
               "min_raid": (1, 10000, 1, "")}
-    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
-    cards = (
-        ("Follow", ("follow_text", "follow_sound")),
-        ("Sub", ("sub_text", "sub_sound")),
-        ("Resub", ("resub_text", "resub_sound")),
-        ("Gift", ("gift_text", "gift_sound")),
-        ("Cheer", ("cheer_text", "cheer_sound", "min_bits")),
-        ("Raid", ("raid_text", "raid_sound", "min_raid")),
-        ("Channel Points", ("redeem_text", "redeem_sound")),
-        ("Sound", ("sound_level",)),
-    )
-    card_switches = {"Follow": "follow_on", "Sub": "sub_on", "Resub": "resub_on", "Gift": "gift_on",
-                     "Cheer": "cheer_on", "Raid": "raid_on", "Channel Points": "redeem_on"}
-    labels = {**{f"{n}_text": "Words" for n in KINDS}, **{f"{n}_sound": "Sound" for n in KINDS}}
-    shows_when = {"follow_text": ("follow_on", (True,)), "follow_sound": ("follow_on", (True,)),
-                  "sub_text": ("sub_on", (True,)), "sub_sound": ("sub_on", (True,)),
-                  "resub_text": ("resub_on", (True,)), "resub_sound": ("resub_on", (True,)),
-                  "gift_text": ("gift_on", (True,)), "gift_sound": ("gift_on", (True,)),
-                  "cheer_text": ("cheer_on", (True,)), "cheer_sound": ("cheer_on", (True,)),
-                  "raid_text": ("raid_on", (True,)), "raid_sound": ("raid_on", (True,)),
-                  "redeem_text": ("redeem_on", (True,)), "redeem_sound": ("redeem_on", (True,)),
-                  "min_bits": ("cheer_on", (True,)), "min_raid": ("raid_on", (True,))}
+    # (user 2026-12-06) a tab per place, its alerts as sub-tabs; each alert's card holds its switch, words, sound
+    cards = CARDS
+    tabs = TABS
+    tab_names = TAB_NAMES
+    card_switches = CARD_SWITCHES
+    labels = LABELS
+    shows_when = SHOWS_WHEN
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -254,7 +288,8 @@ class AlertsSource(Source):
         from sprigcast.events import simulations_for
 
         s = {**cls.defaults, **settings}
-        return simulations_for([k for k in KINDS if s.get(f"{k}_on", True)])
+        return [sim for sim in simulations_for(KINDS)
+                if s.get(place_key(sim[2], sim[0].split(":")[1], "on"), True)]
 
     def simulate(self, simulation: str) -> bool:
         """The made-up event waits its turn like a real one, with its card and sound; nothing reaches a platform."""
@@ -291,8 +326,9 @@ class AlertsSource(Source):
         super().update(settings)
         self._hidden_key = None
         self._card.forget()
-        for kind in KINDS:  # read the sounds now, so the first alert of each kind isn't silent
-            SOUNDS.get(str(settings.get(f"{kind}_sound") or ""))
+        for place, kinds in PLACE_KINDS.items():  # read the sounds now, so the first alert of each isn't silent
+            for kind in kinds:
+                SOUNDS.get(str(settings.get(place_key(place, kind, "sound")) or ""))
 
     # On air and off -----------------------------------------------------------------------------------------
 
@@ -317,7 +353,7 @@ class AlertsSource(Source):
         settings = self.settings
         if not test and not wanted(event, settings):
             return False
-        sound = str(settings.get(f"{event.kind}_sound") or "")
+        sound = str(settings.get(place_key(event.platform, event.kind, "sound")) or "")
         SOUNDS.get(sound)  # start reading it while it waits
         with self._lock:
             if event.kind == "gift" and event.user:  # more gifts from one viewer while they wait: one card
