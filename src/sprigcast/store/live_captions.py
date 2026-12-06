@@ -45,11 +45,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 8, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 9, "adds": "Source",
           "works_with": "Your mic",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
-          "new": "Caption styles (Leaf, Broadcast, Film, Word Pop, Karaoke...) with a live preview, and the CC button "
-                 "in YouTube's and Facebook's players."}
+          "new": "Cleaner card: a new sentence starts a fresh card. Speech Model: Sharper, for stronger PCs."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -72,7 +71,15 @@ MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/{rev}/{file}"
 MODELS = {
     "en": ("ggml-tiny.en-q5_1.bin", 32_166_155, "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b"),
     "multi": ("ggml-tiny-q5_1.bin", 32_152_673, "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"),
+    # Sharper (a choice, off by default: about 1.7 times tiny's work in CI, for stronger PCs; user 2026-12-06)
+    "base-en": ("ggml-base.en-q5_1.bin", 59_721_011,
+                "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f"),
+    "base-multi": ("ggml-base-q5_1.bin", 59_707_625,
+                   "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"),
 }
+MODEL_SIZES = (("tiny", "Light"), ("base", "Sharper (stronger PCs)"))
+TOO_SLOW = 0.8  # Sharper taking longer than this share of the speech's own length...
+TOO_SLOW_TIMES = 3  # ...this many lines in a row goes back to Light, so captions never fall behind or load the PC
 
 LANGUAGES = (("en", "English"), ("auto", "Any (detect)"), ("ar", "Arabic"), ("zh", "Chinese"), ("nl", "Dutch"),
              ("fr", "French"), ("de", "German"), ("hi", "Hindi"), ("id", "Indonesian"), ("it", "Italian"),
@@ -108,8 +115,9 @@ def models_folder() -> Path:
     return Path(base) / "speech"
 
 
-def model_for(language: str) -> str:
-    return "en" if language == "en" else "multi"
+def model_for(language: str, size: str = "tiny") -> str:
+    which = "en" if language == "en" else "multi"
+    return f"base-{which}" if size == "base" else which
 
 
 def model_file(which: str, folder: Path | None = None) -> Path:
@@ -365,6 +373,7 @@ class Board:
     """The words on the card: the last few things you said, then what you're saying now."""
 
     KEEP = 6
+    FRESH_AFTER = 1.5  # seconds of quiet between two things said that start a fresh card
 
     def __init__(self):
         self.done: list[str] = []
@@ -378,6 +387,11 @@ class Board:
         with self.lock:
             text = clean(text)
             if hide_after > 0 and not self.partial and now - self.changed > hide_after:
+                self.done = []
+            elif text and not self.partial and self.done and (
+                    self.done[-1].endswith((".", "!", "?")) or now - self.changed >= self.FRESH_AFTER):
+                # A new sentence, or words after a short breath, start a fresh card: with short gaps the card
+                # kept the old words in front of the new ones (Dew and the user, build 48: "not as clean").
                 self.done = []
             if final:
                 if text:
@@ -730,7 +744,7 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
 @register(KIND)
 class LiveCaptionsSource(Source):
     label = "Live captions"
-    defaults = {"listen_to": "", "language": "en", "lines": 2, "words_per_line": 7, "place": "bc", "all_caps": False,
+    defaults = {"listen_to": "", "language": "en", "speech_model": "tiny", "lines": 2, "words_per_line": 7, "place": "bc", "all_caps": False,
                 "hide_after": 4.0, "save_srt": True, "player_cc": True, "words_to_know": "SprigCast, SlothBloom",
                 "on_screen": True,
                 "caption_style": "leaf", "text_color": "#f2f7f3", "word_color": "#4fd88f", "word_on": True,
@@ -741,6 +755,7 @@ class LiveCaptionsSource(Source):
     choices = {
         "listen_to": _sounds,
         "language": LANGUAGES,
+        "speech_model": MODEL_SIZES,
         "lines": ((1, "1"), (2, "2"), (3, "3")),
         "place": PLACES,
         "caption_style": tuple(STYLE_NAMES.items()),
@@ -771,6 +786,8 @@ class LiveCaptionsSource(Source):
         self._heard: str | None = None  # the sound id listened to now
         self._helper: Helper | None = None
         self._helper_key: tuple | None = None
+        self._too_slow = False  # Sharper fell behind on this PC: Light until the setting changes again
+        self._slow_lines = 0
         self._srt: SrtWriter | None = None
         self._srt_session = None
         self._hidden = False
@@ -832,7 +849,7 @@ class LiveCaptionsSource(Source):
             self._drop_helper()
 
     def update(self, settings: dict[str, Any]) -> None:
-        keys = ("listen_to", "language", "words_to_know")
+        keys = ("listen_to", "language", "speech_model", "words_to_know")
         before = {k: self.settings.get(k) for k in keys}
         super().update(settings)
         self._card.forget()
@@ -926,7 +943,10 @@ class LiveCaptionsSource(Source):
             self.status = "Captions aren't in this SprigCast build"
             return None
         language = str(self.settings.get("language", "en") or "en")
-        which = model_for(language)
+        size = str(self.settings.get("speech_model", "tiny") or "tiny")
+        if size != "base":
+            self._too_slow = False
+        which = model_for(language, "tiny" if self._too_slow else size)
         words = known_words(self.settings.get("words_to_know", ""))
         key = (str(exe), which, language, tuple(words))
         if self._helper is not None and self._helper_key == key and self._helper.alive():
@@ -943,6 +963,9 @@ class LiveCaptionsSource(Source):
         log.info("captions: ready in %d ms (%s)", helper.load_ms, helper.system.strip()[:120])
         self._helper, self._helper_key = helper, key
         return helper
+
+    def _listening_words(self) -> str:
+        return "Listening (Light: Sharper too slow here)" if self._too_slow else "Listening"
 
     def _srt_for_now(self):
         """The captions file for the recording running now, if Save beside recordings is on."""
@@ -975,7 +998,7 @@ class LiveCaptionsSource(Source):
             return
         segmenter = Segmenter()
         keeps_up = True  # partial lines only while the PC turns speech into words well ahead of time
-        self.status = "Listening"
+        self.status = self._listening_words()
         if self.settings.get("player_cc", True):
             from sprigcast.output import cc608
 
@@ -1019,6 +1042,17 @@ class LiveCaptionsSource(Source):
                     continue
                 seconds = len(audio) / RATE
                 keeps_up = ms < seconds * 1000 * 0.35
+                if final and self._helper_key and str(self._helper_key[1]).startswith("base-"):
+                    self._slow_lines = self._slow_lines + 1 if ms > seconds * 1000 * TOO_SLOW else 0
+                    if self._slow_lines >= TOO_SLOW_TIMES:
+                        log.info("captions: Sharper took %d ms for %.1f s of speech; back to Light", ms, seconds)
+                        self._too_slow, self._slow_lines = True, 0
+                        try:
+                            helper = self._get_helper(stop)
+                        except Exception:  # noqa: BLE001
+                            return
+                        if helper is None:
+                            return
                 if no_speech > NO_SPEECH:
                     text = ""
                 known = known_words(self.settings.get("words_to_know", ""))
@@ -1029,7 +1063,7 @@ class LiveCaptionsSource(Source):
                     break
                 shown = self.board.say(text, final, time.monotonic(),
                                        float(self.settings.get("hide_after", 4.0) or 0.0))
-                self.status = "Listening"
+                self.status = self._listening_words()
                 if self.settings.get("player_cc", True):  # the CC button in YouTube's and Facebook's players
                     from sprigcast.output import cc608
 
