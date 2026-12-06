@@ -20,6 +20,7 @@ from sprigcast.app import icon_pack, icons, theme
 GROUP = "menuGroup"  # an action with this property set is a group heading (disabled, drawn small)
 DANGER = "menuDanger"  # an action with this property set is drawn in red (Remove, V1 mockup 40)
 NOTE = "menuNote"  # a few small words at a row's right (a chat's channel name), before its ✓
+TICKED = "menuTicked"  # V1's green ✓ at the right without making the action checkable (top menus keep no tick column)
 PILL = "menuPill"  # with NOTE: the words sit in a little rounded pill ("Soon") instead
 PAD_LEFT, PAD_RIGHT = 12, 12
 CAP_GAP, CAP_PAD, CAPS_LEFT = 3, 6, 18
@@ -142,7 +143,7 @@ class V1Menu(QMenu):
                 continue
             if action.property(NOTE):
                 self._paint_note(p, r, action, picked)
-            if action.isCheckable() and action.isChecked() and action.menu() is None:
+            if ((action.isCheckable() and action.isChecked()) or action.property(TICKED)) and action.menu() is None:
                 p.setPen(QPen(QColor(theme.SELECT_TEXT if picked else theme.ACCENT), 2))
                 x, y = r.right() - PAD_RIGHT - 12, r.center().y()
                 p.drawPolyline([QPointF(x, y), QPointF(x + 4, y + 4), QPointF(x + 11, y - 4)])

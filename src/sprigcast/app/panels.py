@@ -429,7 +429,7 @@ class Panels(QObject):
         refresh(menu, key, lambda: self._build_menu(menu, offered, extra_actions, after_panels))
 
     def _build_menu(self, menu, offered, extra_actions, after_panels) -> None:
-        from sprigcast.app.menu_look import V1Menu, line_icon
+        from sprigcast.app.menu_look import TICKED, V1Menu, line_icon
 
         menu.clear()
         v1 = isinstance(menu, V1Menu)
@@ -438,8 +438,7 @@ class Panels(QObject):
             action = menu.addAction(tt(panel.title) + (tr("  (popped out)") if self.is_popped(panel.key) else ""))
             if v1:  # (Dew, V1 build 9) its line icon, and V1's green ✓ drawn at the right, not a plain ✓ character
                 action.setIcon(line_icon(PANEL_ICONS.get(panel.key, "window")))
-                action.setCheckable(True)
-                action.setChecked(on)
+                action.setProperty(TICKED, on)  # drawn ✓, not setCheckable: top menus keep no tick column
             else:
                 theme.ticked(action, on)
             action.triggered.connect(lambda _=False, k=panel.key, on=on: self._menu_toggle(k, not on))
