@@ -33,6 +33,7 @@ DRAFT_ID = "pop-up-preview"  # the draft leaf's id: only ever in the engine's co
 WAKE_VIEW = "pop-up-preview"  # a view of it nothing taps: keeps it awake with the Python engine
 OWN_DEVICE = ("camera", "game_capture")  # one leaf at a time can have the device (or the game's hook)
 EVERY_MS = 300  # how often the pop-up's choices are looked at
+ON_AIR_EVERY_MS = 200  # the preview's pace while live or recording: 5 pictures a second, not 15
 SIMULATE_S = 5.0  # a simulated event stays in the Preview this long
 # A screen or window a leaf already captures is shown from that leaf, not from a second capture of it: on the Mac
 # each pop-up started its own screen helper (10 helpers in one run, build 36), and on Wayland a second capture asks
@@ -57,6 +58,14 @@ def behind_a_virtual_camera(collection, settings: dict) -> str | None:
     return None
 
 
+def _pace(window, grab) -> None:
+    """While live or recording the pop-up's preview comes 5 times a second, not 15: each picture is copied off the
+    render thread and turned to RGB on the window's, and on a 4 GB PC paging while live that held the window for
+    seconds (Mikedog151, SC-LYWWRD, the camera pop-up opened from Build while live)."""
+    if getattr(window, "streaming", None) is not None or getattr(window, "recording", None) is not None:
+        grab.every_ms = max(grab.every_ms, ON_AIR_EVERY_MS)
+
+
 def same_choices(saved: dict, chosen: dict) -> bool:
     """Every choice the pop-up shows is what this leaf already has (keys the pop-up doesn't show don't count)."""
     return bool(chosen) and all(saved.get(key) == value for key, value in chosen.items())
@@ -79,6 +88,7 @@ class DraftGrab:
         self.source_id = source_id  # the leaf being edited (None: a new one)
         self.engine = window.engine
         self.grab = EngineGrab(self.engine, window.collection)
+        _pace(window, self.grab)
         self.every_ms = self.grab.every_ms
         self.target: str | None = None  # the leaf the pictures are of
         self._shown: tuple | None = None
@@ -169,6 +179,7 @@ class LeafGrab:
 
         self.source_id = source_id
         self.grab = EngineGrab(window.engine, window.collection)
+        _pace(window, self.grab)
         self.every_ms = self.grab.every_ms
 
     def show(self, _settings: dict) -> None:

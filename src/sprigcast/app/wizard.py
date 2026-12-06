@@ -400,8 +400,11 @@ class OptimizeWizard(CardWindow):
         self.pages = QStackedWidget()
         self.pages.addWidget(self._start_page(first_run))
         self.pages.addWidget(self._check_page())
-        self.pages.addWidget(self._result_page())
-        self.pages.addWidget(self._done_page())  # Auto setup's: what it set, and why it fits
+        # (Mikedog151, SC-LYWWRD: 4.5 s to open on a 4 GB PC that was paging) the suggestions and Auto setup's done
+        # page are made when first needed, after the checks: opening shows only Checking (or Start)
+        self._later_built = False
+        self.pages.addWidget(QWidget())
+        self.pages.addWidget(QWidget())
 
         self.back = QPushButton(tt("Back"))
         self.back.clicked.connect(self._back)
@@ -450,6 +453,29 @@ class OptimizeWizard(CardWindow):
             QTimer.singleShot(0, self.start_checks)
 
     # Pages -------------------------------------------------------------------------
+
+    LATER = frozenset({"_spacer", "change_list", "chips", "details_button", "done_changes", "done_facts", "done_note",
+                       "done_pc", "done_rows", "done_title", "done_upload", "done_why", "follows", "grow_label",
+                       "headline", "notes", "pc_gauge", "stage_title", "stages", "test_again", "upload",
+                       "upload_gauge", "upload_label", "upload_row"})
+
+    def __getattr__(self, name: str):
+        """A part of the suggestions or done page asked for before they're made: both are made then."""
+        if name in OptimizeWizard.LATER and not self.__dict__.get("_later_built", True):
+            self._build_later()
+            return getattr(self, name)
+        raise AttributeError(name)
+
+    def _build_later(self) -> None:
+        if self._later_built:
+            return
+        self._later_built = True
+        for index, make in ((2, self._result_page), (3, self._done_page)):
+            stand_in = self.pages.widget(index)
+            self.pages.insertWidget(index, make())
+            self.pages.removeWidget(stand_in)
+            stand_in.deleteLater()
+
 
     def _start_page(self, first_run: bool) -> QWidget:
         page = QWidget()
@@ -759,6 +785,7 @@ class OptimizeWizard(CardWindow):
         self._run_next()
 
     def show_plan(self) -> None:
+        self._build_later()
         p = self.profile
         if p.hardware:
             x264 = "x264 not timed (graphics card encoder)"

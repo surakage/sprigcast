@@ -3,6 +3,8 @@ sent over Wi-Fi (app/phone_server.py), and its pop-up with the QR code to scan."
 
 from __future__ import annotations
 
+import time
+
 import logging
 from typing import Any
 
@@ -134,6 +136,8 @@ class LiveView(QWidget):
     HEIGHT = 230
     EVERY_MS = 200
     LIMIT = 480
+    SLOWEST_MS = 1000  # a slow PC: the picture still moves, once a second
+    BUDGET_MS = 12  # a picture that takes the window longer than this slows the view down
 
     def __init__(self, source_id: str, grab, parent: QWidget | None = None):
         super().__init__(parent)
@@ -144,7 +148,8 @@ class LiveView(QWidget):
         self.setAccessibleName(tr("What SprigCast shows"))
         self.bridge = _Grabbed()
         self.bridge.got.connect(self._take)
-        self.timer = QTimer(self, interval=max(self.EVERY_MS, int(getattr(grab, "every_ms", 0) or 0)))
+        self.base_ms = max(self.EVERY_MS, int(getattr(grab, "every_ms", 0) or 0))
+        self.timer = QTimer(self, interval=self.base_ms)
         self.timer.timeout.connect(self.ask)
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -180,10 +185,26 @@ class LiveView(QWidget):
             bridge.got.emit(image)
 
         self._waiting = True
+        started = time.perf_counter()
         try:
             self.fetch(self.source_id, back, False, self.LIMIT)
         except Exception:  # noqa: BLE001
             self._waiting = False
+        self._paced((time.perf_counter() - started) * 1000.0)
+
+    def _paced(self, took_ms: float) -> None:
+        """Keep the preview a small share of the window's time (as the sound filters' view): a picture over budget
+        halves the rate, down to once a second, and quick ones bring it back. A 4 GB PC paging while live held the
+        window seconds turning pictures to RGB 15 times a second (Mikedog151, SC-LYWWRD)."""
+        now = self.timer.interval()
+        if took_ms > self.BUDGET_MS:
+            wanted = min(self.SLOWEST_MS, max(now * 2, int(took_ms * 8)))
+        elif took_ms < self.BUDGET_MS / 3:
+            wanted = max(self.base_ms, now - 50)
+        else:
+            wanted = now
+        if wanted != now:
+            self.timer.setInterval(wanted)
 
     def _take(self, image) -> None:
         self._waiting = False
