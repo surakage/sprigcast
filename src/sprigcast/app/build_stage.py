@@ -566,14 +566,23 @@ def kind_word(kind: str) -> str:
     return tr(" ".join(w[:1].upper() + w[1:] for w in words.split())) if words else ""  # Title Case
 
 
-BADGE = 20  # one status icon's room on a row
+BADGE = 22  # one status tile's room on a row
 
 # A Leaves row's quiet tags as icons: what needs a look in warm colours, the rest quiet.
-# (user 2026-12-06) V1 pack icons where the pack has one ("pack:" names); the warning triangle stays for problems
-_BADGES = {"problem": ("warning", theme.BAD), "not found": ("warning", theme.WARN), "lost": ("warning", theme.WARN),
-           "closed": ("warning", theme.WARN), "busy": ("warning", theme.WARN), "unplugged": ("pack:plug", theme.WARN),
-           "waiting": ("pack:hourglass", theme.MUTED), "starting": ("pack:hourglass", theme.MUTED),
-           "asleep": ("pack:pause", theme.MUTED), "filters": ("pack:funnel", theme.MUTED)}
+# (user 2026-12-06 "give it more of a v1 update") a row's status as small V1 tiles: (pack icon, tile colour)
+_BADGES = {"problem": ("flag", "rose"), "not found": ("flag", "amber"), "lost": ("flag", "amber"),
+           "closed": ("flag", "amber"), "busy": ("flag", "amber"), "unplugged": ("plug", "amber"),
+           "waiting": ("hourglass", "yellow"), "starting": ("hourglass", "yellow"), "asleep": ("pause", "slate"),
+           "filters": ("funnel", "violet")}
+TOOL_TILE = 22  # a row's lock, settings and remove tiles
+BADGE_TILE = 18  # a row's status tiles
+
+
+def _paint_tile(p: QPainter, r: QRectF, name: str, shade: str) -> None:
+    """One pack icon on its tile, from the kept pictures, on whole screen pixels (crisp at any scale)."""
+    ratio = max(1.0, p.device().devicePixelRatioF()) if p.device() is not None else 1.0
+    pix = icons.tile_pixmap(name, shade, round(r.width()), ratio, bold=True)
+    p.drawPixmap(QPointF(round(r.x() * ratio) / ratio, round(r.y() * ratio) / ratio), pix)
 
 
 def tag_badges(tag: str) -> list[tuple[str, str]]:
@@ -581,7 +590,7 @@ def tag_badges(tag: str) -> list[tuple[str, str]]:
     out = []
     for word in (w.strip() for w in tag.split("·")):
         if word.endswith("hidden here"):
-            out.append(("pack:hide", theme.MUTED))
+            out.append(("hide", "slate"))
         elif word in _BADGES:
             out.append(_BADGES[word])
     return out
@@ -642,22 +651,24 @@ class InsideDelegate(QStyledItemDelegate):
         quiet = theme.LABEL
         for action, slot in zip(ACTIONS, action_rects(top)):
             box = QRectF(slot.center().x() - 8, slot.center().y() - 8, 16, 16)
-            # (user 2026-12-06 "what about the leaves icons") the V1 icon pack's lock, gear and trash
+            # (user 2026-12-06 "give it more of a v1 update") each tool on its own V1 tile, coloured by its job as
+            # everywhere else: lock amber, settings orange, remove rose; an open lock a quiet slate tile
+            tile = None
             if action == "lock" and (locked or tools):
-                if locked:
-                    icons.paint_pack(p, box, "lock", "line", theme.ACCENT)
-                else:
-                    icons.paint_icon(p, box, "unlock", quiet)  # the pack has no open lock: its own, same weight
+                tile = ("lock", "amber" if locked else "slate")
             elif action == "settings" and tools:
-                icons.paint_pack(p, box, "gear", "line", quiet)
+                tile = ("gear", theme.TOOL_TILES["settings"])
             elif action == "remove" and tools:
-                icons.paint_pack(p, box, "trash", "line", quiet)
+                tile = ("trash", "rose")
+            if tile is not None:
+                _paint_tile(p, QRectF(slot.center().x() - TOOL_TILE / 2, slot.center().y() - TOOL_TILE / 2,
+                                      TOOL_TILE, TOOL_TILE), *tile)
         p.setFont(font)
         badges = tag_badges(index.data(ROLE_TAG) or "")  # small icons, not words (the tooltip says it)
         tag_w = BADGE * len(badges) + 6 if badges else 0
         # Room for the row's icons only while they show: an idle, unlocked row gives the name that width too, so
         # names aren't cut very short (Dew's V1 check row 16).
-        room = lock_w if tools or locked else 6
+        room = lock_w + (6 if locked and not tools else 0) if tools or locked else 6  # a gap before the lock tile
         # What it is ("Text", "Color"), quiet, where the row's tools go when you point at it.
         what = "" if tools else kind_word(index.data(ROLE_KIND) or ("scene" if sprig else ""))
         small = QFont(option.font)
@@ -678,12 +689,8 @@ class InsideDelegate(QStyledItemDelegate):
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, what)
             p.setFont(font)
         bx = top.right() - room - what_w - tag_w + 2
-        for icon, tint in badges:
-            spot = QRectF(bx + 1, top.center().y() - 7, 14, 14)
-            if icon.startswith("pack:"):
-                icons.paint_pack(p, spot, icon[5:], "line", tint)
-            else:
-                icons.paint_icon(p, spot, icon, tint, 1.5)
+        for icon, shade in badges:  # small V1 tiles too (a problem rose, a wait yellow, filters violet)
+            _paint_tile(p, QRectF(bx + 1, top.center().y() - BADGE_TILE / 2, BADGE_TILE, BADGE_TILE), icon, shade)
             bx += BADGE
         children = index.data(ROLE_CHILDREN) or []
         y = top.bottom()
