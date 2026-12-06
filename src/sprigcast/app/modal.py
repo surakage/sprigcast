@@ -13,9 +13,10 @@ import logging
 log = logging.getLogger(__name__)
 
 
-def modal(dialog) -> int:
+def modal(dialog, keep: bool = False) -> int:
     """dialog.exec(), then delete it once control returns to the window's event loop. Reading its answers right
-    after (dialog.values(), dialog.account) is fine: it's only deleted later."""
+    after (dialog.values(), dialog.account) is fine: it's only deleted later. keep: a card built ahead to be shown
+    again (message.prepare) stays, hidden."""
     from sprigcast.app.theme import ui_burst
 
     ui_burst()  # showing it lays out and polishes every widget: Python's lock comes back quickly meanwhile
@@ -34,7 +35,7 @@ def modal(dialog) -> int:
         _depth -= 1
         if watch is not None:
             watch.stop()
-        delete = getattr(dialog, "deleteLater", None)  # stand-ins in tests may not have it
+        delete = None if keep else getattr(dialog, "deleteLater", None)  # stand-ins in tests may not have it
         if delete is not None:
             delete()
         if _depth == 0 and _closing is not None:
