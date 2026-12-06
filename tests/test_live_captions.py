@@ -269,3 +269,47 @@ def test_the_preview_never_listens(cap, monkeypatch):
     film = cap.paint(cap.SAMPLE_SAID, {**cap.LiveCaptionsSource.defaults, **cap.CAPTION_STYLES["film"]}, 0.3,
                      backdrop=cap.BACKDROP)
     assert film.pixelColor(1, 1).alpha() == 255  # the Preview's backdrop: white words never sit on a light pop-up
+
+
+def test_a_vertical_canvas_gets_its_own_bigger_card(cap):
+    """Build 47: on the vertical canvas the wide card's words were tiny (shown at 0.6). Added to a bloom linked to a
+    vertical one, captions get a twin there, shaped for it, that shows the same words with nothing listening."""
+    from sprigcast.core.scene import SourceConfig
+    from test_control_api import _collection
+
+    col = _collection()
+    col.sources.append(SourceConfig(id="cc", kind=cap.KIND, name="Live captions", settings={}))
+    cls = cap.LiveCaptionsSource
+    part = col.own_sprig(col.scene("chat-h"), "cc", cls.own_sprig, "Live captions", cls.own_sprig_corner)
+    shapes = {col.canvas(s.canvas).height > col.canvas(s.canvas).width: s for s in col.shapes(part)}
+    assert shapes[False].items[0].source == "cc"
+    twin_id = shapes[True].items[0].source
+    twin = next(s for s in col.sources if s.id == twin_id)
+    assert twin.kind == cap.KIND and twin.settings == {"follows": "cc"}
+
+    leader = cls("cc", dict(cls.defaults))
+    follower = cls(twin_id, dict(twin.settings))
+    assert follower.size == (cap.TALL_W, cap.TALL_H) and leader.size == (cap.W, cap.H)
+    calls = []
+    leader._listen = lambda: calls.append("leader")
+    follower._listen = lambda: calls.append("follower")
+    leader.start()
+    follower.start()
+    assert calls == ["leader"]  # one listener
+    leader.board.say("hello there everyone", True, time.monotonic(), 4.0)
+    wide = cap.paint("hello there everyone", dict(cls.defaults), 1.0)
+    tall = cap.paint("hello there everyone", {**cls.defaults, "_tall": True}, 1.0)
+    assert (tall.width(), tall.height()) == (cap.TALL_W, cap.TALL_H)
+
+    def text_height(image):
+        rows = [y for y in range(image.height()) if any(image.pixelColor(x, y).alpha() for x in
+                                                        range(0, image.width(), 6))]
+        return rows[-1] - rows[0]
+    assert text_height(tall) > text_height(wide)  # bigger words (text_scale_tall)
+    for _ in range(100):
+        if follower.video_frame() is not None:
+            break
+        time.sleep(0.01)
+    leader.stop()
+    follower.stop()
+    assert "cc" not in cap._LEADERS
