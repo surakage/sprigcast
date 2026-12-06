@@ -434,8 +434,11 @@ class Updater(QObject):
         prompt.go_button.clicked.connect(lambda: self._go(release))
         dialog.finished.connect(lambda _code: setattr(self, "_cancel", self._downloading()))
         self._dialog, self._prompt = dialog, prompt
+        from sprigcast.core import pacing
+
         try:
-            modal(dialog)
+            with pacing.waiting_on_user():  # its wait for an answer isn't a window that stopped answering
+                modal(dialog)
         finally:
             self._dialog = self._prompt = None
 

@@ -20,6 +20,7 @@ import contextlib
 import gc
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -306,10 +307,13 @@ _stack_file = None
 _stack_lock = threading.Lock()
 
 
+_STACK_HEAD = re.compile(r"(?:Current thread|Thread) 0x([0-9a-fA-F]+)")
+_STACK_LINE = re.compile(r'\s+File "(.*)", line (\d+) in (.*)$')
+
+
 def thread_stacks() -> dict[int, list[tuple[str, int, str]]]:
     """Thread ident -> [(file, line, function), ...], innermost first, for every Python thread."""
     import faulthandler
-    import re
     import tempfile
 
     global _stack_file
@@ -326,12 +330,13 @@ def thread_stacks() -> dict[int, list[tuple[str, int, str]]]:
             return {}
     stacks: dict[int, list[tuple[str, int, str]]] = {}
     current: list[tuple[str, int, str]] | None = None
+    head_re, at_re = _STACK_HEAD, _STACK_LINE
     for line in text.splitlines():
-        head = re.match(r"(?:Current thread|Thread) 0x([0-9a-fA-F]+)", line)
+        head = head_re.match(line)
         if head:
             current = stacks.setdefault(int(head.group(1), 16), [])
             continue
-        at = re.match(r'\s+File "(.*)", line (\d+) in (.*)$', line)
+        at = at_re.match(line)
         if at and current is not None:
             current.append((at.group(1), int(at.group(2)), at.group(3)))
     mine = stacks.get(threading.get_ident())
@@ -1073,9 +1078,26 @@ def _long_stall(now: float, beat: float, ident) -> None:
                 busy_stacks({ident, threading.get_ident()}))
 
 
+@contextlib.contextmanager
+def waiting_on_user():
+    """A question the streamer answers in their own time (the update offer at start): the window isn't stuck
+    meanwhile, whatever the beat says. Mikedog151's log said "the window has not answered for 91-164 s" while the
+    update question waited for his click (report SC-6WN4A4): the beat didn't come while that pop-up was up."""
+    _ui["asking"] = _ui.get("asking", 0) + 1
+    try:
+        yield
+    finally:
+        _ui["asking"] -= 1
+        if _ui["beat"] is not None:
+            _ui["beat"], _ui["where"] = _ui["clock"](), None  # counting starts again from the answer
+            _freeze.clear()  # (a freeze counted while it waited was the wait)
+
+
 def _check_window(now: float) -> None:
     import threading
 
+    if _ui.get("asking"):
+        return
     beat, ident, fine = _ui["beat"], _ui["ident"], _ui.get("fine")
     limit = UI_STALL_MS if fine is None else fine / 2
     if beat is not None and _ui["where"] is not None:
