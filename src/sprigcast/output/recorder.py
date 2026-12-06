@@ -1475,6 +1475,9 @@ class Recorder:
             if writer is not None:
                 writer.close()
             return False
+        from sprigcast.output import cc608
+
+        cc608.attach(writer)  # Live captions' closed captions go into the video (CEA-608), when it's on
         log.info("%s: written by the engine (%s, %dx%d at %d fps%s)", self.path.stem, self.codec, self.out_width,
                  self.out_height, self.fps, ", encoder on the engine's graphics device" if self.card_upload
                  else ", frames on the graphics card" if writer.on_card else "")

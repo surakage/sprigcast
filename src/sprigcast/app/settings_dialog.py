@@ -271,6 +271,8 @@ LABELS = {
     "redeem_sound": "Redeem sound",
     "min_bits": "Fewest Bits",
     "min_raid": "Fewest Raiders",
+    "save_srt": "Save Captions Beside Recordings",
+    "player_cc": "Closed Captions in the Stream (CC Button)",
 }
 
 

@@ -463,9 +463,11 @@ def _until(test, seconds=10.0):
         time.sleep(0.01)
 
 
-def test_a_link_sends_the_writers_packets_without_python(player_lib, tmp_path):  # noqa: F811
+def test_a_link_sends_the_writers_packets_without_python(player_lib, tmp_path, caplog):  # noqa: F811
     """A stream sent by the engine (sc_link): it connects by itself, asks for a keyframe and starts there with times
-    from zero; sound from before that keyframe is left out; finish() sends what waits and closes properly."""
+    from zero; sound from before that keyframe is left out; finish() sends what waits and closes properly. At the
+    end it logs its picture checks (Mikedog151's smeared stream, 2026-12-04): all in order, a real keyframe."""
+    caplog.set_level("INFO")
     writer = sprigcore.Writer(str(tmp_path / "streams.nut"), "libx264", W, H, fps=30,
                               video_options={"preset": "ultrafast", "forced-idr": "1"}, video_kbps=300,
                               keyframe_frames=300, audio_tracks=2, queue_frames=120, packets=True)
@@ -488,6 +490,11 @@ def test_a_link_sends_the_writers_packets_without_python(player_lib, tmp_path): 
         if link is not None:
             link.close()
         writer.close()
+    sprigcore.drain_log()
+    sums = [r.getMessage() for r in caplog.records if "engine: stream link at the end:" in r.getMessage()]
+    assert len(sums) == 1, [r.getMessage() for r in caplog.records]
+    assert "1 keyframes" in sums[0] and ", 0 out of order, 0 keyframes a player can't start at, 0 skipped" in sums[0]
+    assert not [r for r in caplog.records if "engine: stream link: " in r.getMessage()]
     with av.open(str(sent)) as f:
         assert len(f.streams.audio) == 1
         video = list(f.demux(video=0))
@@ -832,3 +839,33 @@ def test_a_canvas_is_drawn_only_as_often_as_its_places_take_frames(player_lib, t
     finally:
         writer.close()
         bridge.close()
+
+
+def test_closed_captions_go_into_the_video_one_pair_a_picture(player_lib, tmp_path):  # noqa: F811
+    """Live captions' CEA-608 pairs (output/cc608.py) come back out of the file as each picture's A/53 caption data,
+    the way the YouTube and Facebook players read them for their CC button."""
+    from sprigcast.output import cc608
+
+    path = tmp_path / "cc.mp4"
+    writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_kbps=300, keyframe_frames=30,
+                              video_options={"preset": "ultrafast"}, audio_tracks=0, queue_frames=120)
+    pairs = cc608.line_pairs("hello from SprigCast")
+    try:
+        assert writer.captions(pairs)
+        assert not writer.captions(b"\x80\x80" * 700)  # too many waiting: refused, never held up
+        for n in range(len(pairs) // 2 + 10):
+            assert writer.video(nv12(100), n) == sprigcore.SC_OK
+        assert finished(writer).state_name == "finished"
+    finally:
+        writer.close()
+    got = bytearray()
+    with av.open(str(path)) as f:
+        for frame in f.decode(video=0):
+            side = frame.side_data
+            for kind in list(side):
+                if "A53" in str(kind).upper():
+                    blob = bytes(side[kind])
+                    for i in range(0, len(blob) - 2, 3):
+                        if blob[i] & 0x03 == 0 and blob[i] & 0x04:  # field 1, valid
+                            got += blob[i + 1:i + 3]
+    assert bytes(got) == pairs

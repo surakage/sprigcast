@@ -512,6 +512,7 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0):
 class LiveCaptionsSource(Source):
     label = "Live captions"
     defaults = {"listen_to": "", "language": "en", "lines": 2, "hide_after": 4.0, "save_srt": True,
+                "player_cc": True, "on_screen": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19d9", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     choices = {
@@ -721,6 +722,10 @@ class LiveCaptionsSource(Source):
         while not stop.is_set():
             self.ear.ready.wait(0.25)
             self.ear.ready.clear()
+            if self.settings.get("player_cc", True):
+                from sprigcast.output import cc608
+
+                cc608.clear(float(self.settings.get("hide_after", 4.0) or 4.0))
             if stop.is_set():
                 break
             block = self.ear.take()
@@ -758,6 +763,10 @@ class LiveCaptionsSource(Source):
                     break
                 shown = self.board.say(text, final, time.monotonic())
                 self.status = "Listening"
+                if final and shown and self.settings.get("player_cc", True):
+                    from sprigcast.output import cc608
+
+                    cc608.say(shown)  # the CC button in YouTube's and Facebook's players
                 if final and shown:
                     writer = self._srt_for_now()
                     if writer is not None:
@@ -769,7 +778,7 @@ class LiveCaptionsSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         hide_after = float(self.settings.get("hide_after", 4.0) or 0.0)
-        words = self.board.text(time.monotonic(), hide_after)
+        words = self.board.text(time.monotonic(), hide_after) if self.settings.get("on_screen", True) else ""
         from sprigcast.core import style
 
         look = style.resolve(self.settings, self.defaults)
