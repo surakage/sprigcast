@@ -246,6 +246,10 @@ def save(r: Reward, others: list[Reward] | None = None) -> Reward:
     if r.id and not r.ours:
         raise RewardError("Another app made this reward, so only that app can change it.")
     problem = check(r, others or [])
+    if problem and others and " already has a reward named " in problem:
+        # The window's list may be old: a reward deleted or renamed on Twitch or Kick since (user 2026-12-06: deleted
+        # "Barrel roll" on Twitch, renaming ours to it still said taken). Ask again before saying no.
+        problem = check(r, list_rewards(r.platform))
     if problem:
         raise RewardError(problem)
     saved = _twitch_save(r) if r.platform == "twitch" else _kick_save(r)

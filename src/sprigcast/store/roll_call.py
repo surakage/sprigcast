@@ -36,10 +36,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 3, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 5, "adds": "Source",
+          "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "New: Roll Call, a daily check-in for your Twitch viewers."}
+          "new": "A viewer redeeming again within a few seconds is refunded quietly, so Roll Call can't be spammed."}
 
 KIND = "roll_call"
 EVENT_READERS.add(KIND)
@@ -130,6 +131,8 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
         return None
     if event.kind != "redeem" or event.platform != "twitch" or not REWARD.id or event.reward_id != REWARD.id:
         return None
+    if why := community.gated(event, KIND, REWARD):
+        return why
     _winner(BOOK.turn_month(now, bool(settings.get("monthly_reset", True))), settings)
     if not BOOK.check_in(event.user_id, event.user, now):
         REWARD.settle(event.ref, False)

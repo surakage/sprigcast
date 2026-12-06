@@ -58,6 +58,7 @@ def cc(tmp_path, monkeypatch):
     from sprigcast.output import twitch_auth
 
     monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
+    monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "me")
     module.calls = calls
     yield module
     module._SETTINGS.clear()
@@ -107,21 +108,39 @@ def test_a_visit_comes_while_live_and_leaves(cc):
     plugin_hooks.output_changed("stream", 1.0)
     cc.tick(s, 10.0)
     assert 10 + 6 * 60 <= cc.STATE.next_at <= 10 + 12 * 60
-    assert ("change_reward", ("jar", None, None, True)) in cc.calls  # a new reward starts open: closed till a visit
+    assert ("change_reward", ("jar", None, None, False, False)) in cc.calls  # a new reward starts shown: hidden till a visit
     cc.calls.clear()
     cc.tick(s, cc.STATE.next_at)
     visit = cc.STATE.visit
     assert visit is not None and visit.status == "wild"
     assert said(cc)[-1].startswith("A wild ") or said(cc)[-1].startswith("A shimmering")
-    assert ("change_reward", ("jar", None, None, False)) in cc.calls  # the Jars open with a critter on screen
+    assert ("change_reward", ("jar", None, None, False, True)) in cc.calls  # the Jars show with a critter on screen
     big, small = cc.STATE.card[2:4]
     assert big.startswith("A wild") and small == "Uncommon · !catch or a Jar reward" or "!catch or a Jar reward" in small
     cc.tick(s, visit.ends + 0.1)
     assert visit.status == "left" and said(cc)[-1].endswith("Watch for the next visitor!")
-    assert ("change_reward", ("jar", None, None, True)) in cc.calls
+    assert ("change_reward", ("jar", None, None, False, False)) in cc.calls  # gone again with the critter
     assert cc.STATE.card[2].endswith("wandered off")
     cc.tick(s, visit.ends + 10)
     assert cc.STATE.card == () and cc.STATE.visit is None
+
+
+def test_paused_keeps_the_jars_hidden_and_a_critter_already_out_keeps_them_shown(cc):
+    s = cc._SETTINGS
+    plugin_hooks.output_changed("stream", 1.0)
+    cc.tick(s, 10.0)
+    cc.tick(s, cc.STATE.next_at)
+    visit = cc.STATE.visit
+    cc.calls.clear()
+    assert cc.boss_command("pause", "", s, visit.ends - 5) == "pause"
+    cc.tick(s, visit.ends - 4)
+    assert not [c for c in cc.calls if c[0] == "change_reward"]  # the critter on screen can still be caught
+    cc.tick(s, visit.ends + 0.1)
+    assert ("change_reward", ("jar", None, None, False, False)) in cc.calls
+    cc.calls.clear()
+    for t in range(1, 30):
+        cc.tick(s, visit.ends + 60 * t)  # paused: no visit, so the Jars stay hidden and Twitch isn't asked again
+    assert cc.STATE.visit is None and not [c for c in cc.calls if c[0] == "change_reward"]
 
 
 def test_throws_catch_miss_cooldown_and_journal(cc):
@@ -174,11 +193,17 @@ def test_chat_commands(cc, monkeypatch):
     cc.read_chat(s, 1.0)
     assert cc.STATE.visit is None  # viewers can't send one
     FEED.push(ChatMessage("youtube", "Mod", "!catch spawn Wispurr", user_id="3", badges=("moderator",)))
+    cc.read_chat(s, 1.5)
+    assert cc.STATE.visit is None  # Twitch only (user 2026-12-06): YouTube and Kick chat are left alone
+    FEED.push(ChatMessage("twitch", "Mod", "!catch spawn Wispurr", user_id="3", badges=("moderator",)))
     cc.read_chat(s, 2.0)
     assert cc.STATE.visit.critter.name == "Wispurr"
     FEED.push(ChatMessage("kick", "Pal", "!catch", user_id="4"))
+    cc.read_chat(s, 2.5)
+    assert "kick:4" not in cc.STATE.visit.last_throw
+    FEED.push(ChatMessage("twitch", "Pal", "!catch", user_id="4"))
     cc.read_chat(s, 3.0)
-    assert "kick:4" in cc.STATE.visit.last_throw
+    assert "twitch:4" in cc.STATE.visit.last_throw
     assert cc.command("!catch journal", "Pal", "kick:9", False, s, 4.0) == "journal"
     assert said(cc)[-1] == ("Pal's Field Journal: 0 of 151 critters (0/52 Common, 0/55 Uncommon, 0/40 Rare, "
                             "0/4 Guardian), 0 Glimmer. 0 caught this month.")
@@ -264,3 +289,12 @@ def test_reset_each_month_and_by_hand(cc):
     assert added == ["Reset This Month"]
     assert cc._hotkeys(SimpleNamespace(sources=[SimpleNamespace(kind="critter_catch")])) == [
         ("critter_catch:reset_month", "Critter Catch: Reset This Month")]
+
+
+def test_no_visits_without_twitch(cc, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "")
+    plugin_hooks.output_changed("stream", 1.0)
+    cc.tick(cc._SETTINGS, 10.0)
+    assert not cc.STATE.live and cc.STATE.next_at is None  # live elsewhere, not signed in to Twitch: no critters

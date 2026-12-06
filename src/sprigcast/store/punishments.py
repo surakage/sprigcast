@@ -50,10 +50,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 2, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 5, "adds": "Source",
+          "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A Preview and Simulate, and a plain note when another app already has a reward's name."}
+          "new": "One waiting screen effect per viewer, and quick repeat redeems are refunded quietly."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -191,8 +192,12 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     bought, reward = _bought(settings, event.reward_id)
     if bought is None:
         return None
+    if why := community.gated(event, KIND, reward):
+        return why
     viewer = event.user or "Someone"
     if isinstance(bought, Effect):
+        if event.user and any(who == viewer for _effect, who, _ref in TRACK.effects):  # one waiting effect each
+            return _refund(settings, reward, event, bought.name, "yours is still waiting")
         if len(TRACK.effects) >= int(number(settings, "waiting_effects", 5, 0, 50)):
             return _refund(settings, reward, event, bought.name, "too many effects are waiting")
         TRACK.effects.append((bought, viewer, event.ref))
@@ -444,12 +449,23 @@ class PunishmentsSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    tab_samples = {"Screen Effects": "tab:effects", "Exercises": "tab:exercises"}  # the Preview follows the tab
+
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
-        """An exercise counting down, from a stand-in viewer (the pop-up's Preview, and its Simulate pick): nothing changes."""
+        """An exercise counting down, from a stand-in viewer (the pop-up's Preview, and its Simulate pick); on the
+        Screen Effects tab, the first effect landing (Dew, V1 build 10: every tab showed the exercise). Nothing
+        changes."""
         s = {**cls.defaults, **settings}
-        big, small = cls._sample_words(s)
+        big, small = cls._effect_words(s) if simulation == "tab:effects" else cls._sample_words(s)
         return paint_fitted(big, small, s, detail)
+
+    @classmethod
+    def _effect_words(cls, s: dict[str, Any]) -> tuple[str, str]:
+        from sprigcast.community import SAMPLE_NAMES
+
+        first = next(iter(parse_effects(s.get("effects", ""))), Effect("Blackout", "blackout", "Game", 10, 500))
+        return f"{first.name} for {int(first.seconds)}s", f"from {SAMPLE_NAMES[1]}"
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:

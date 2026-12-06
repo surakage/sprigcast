@@ -52,9 +52,22 @@ def test_going_live_opens_only_first(ff):
     changes = [c[1] for c in ff.calls if c[0] == "change_reward"]
     assert changes[0] == ("R1", "First Five: Claim 1st Place", None, False, True)
     assert all(c[3] is True for c in changes[1:]) and len(changes) == 5
+    assert [c[4] for c in changes] == [True, False, False, False, False]  # only 1st shows; the rest wait their turn
     ff.calls.clear()
     ff.heard(StreamEvent("offline", "twitch"), MAY + 9000)
     assert all(c[1][3] is True for c in ff.calls)
+
+
+def test_the_stream_ending_puts_the_names_back_and_hides_every_place(ff):
+    ff.heard(StreamEvent("online", "twitch"), MAY)
+    ff.heard(claim(1), MAY + 10)
+    ff.heard(claim(2, "Moss", "2", ref="m"), MAY + 20)
+    ff.calls.clear()
+    ff.heard(StreamEvent("offline", "twitch"), MAY + 9000)
+    changes = [c[1] for c in ff.calls if c[0] == "change_reward"]
+    assert changes == [(f"R{i}", f"First Five: Claim {p} Place", None, True, False)
+                       for i, p in enumerate(ff.PLACES, 1)]  # claim names back, all hidden
+    assert [p["name"] for p in ff.BOARD.places] == ["Fern", "Moss"]  # the card and apps still know this stream's
 
 
 def test_claims_in_turn(ff):
@@ -62,7 +75,7 @@ def test_claims_in_turn(ff):
     ff.calls.clear()
     assert ff.heard(claim(1), MAY + 10) == "taken"
     assert ff.calls == [("settle", ("R1", "x", True)), ("change_reward", ("R1", "Fern was 1st", None, True)),
-                        ("change_reward", ("R2", "First Five: Claim 2nd Place", None, False)),
+                        ("change_reward", ("R2", "First Five: Claim 2nd Place", None, False, True)),
                         ("send_chat", ("me", "Fern is 1st today! +5 for the month."))]
     ff.calls.clear()
     assert ff.heard(claim(2, ref="y"), MAY + 20) == "you already have a place this stream"

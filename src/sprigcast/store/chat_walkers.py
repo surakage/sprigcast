@@ -34,6 +34,7 @@ import logging
 import math
 import random
 import time
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -50,14 +51,17 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 4, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 6, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "The Twitch Extension card shows whether it's connected, with only the button that fits."}
+          "new": "Grayed out in the plugin lists until you sign in to Twitch, YouTube or Kick."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
 W, H = 1920, 1080
+TALL_W, TALL_H = 1080, 1920  # a vertical canvas's own twin (tall_twin), so walkers walk its whole bottom
+_LEADERS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source id -> its leaf (twins follow it)
 FPS = 15
 SPRITE = 72  # walker picture height, canvas pixels (at Size 100%), its see-through border cut off
 FLOOR = 18  # gap under the walkers' feet
@@ -470,6 +474,7 @@ class ChatWalkersSource(Source):
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%")}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
+    tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin following this one, drawn the canvas's shape
     channel_order = painted.Frame.channel_order
 
     @classmethod
@@ -521,11 +526,19 @@ class ChatWalkersSource(Source):
         super().__init__(source_id, settings)
         self.crowd = Crowd()
         self._empty_sent = False
+        self._drew_at = 0.0
         self.status = "waiting for chat (while you're live)"
+        if not self.follows:
+            _LEADERS[source_id] = self
+
+    @property
+    def follows(self) -> str:
+        """The leaf this vertical twin follows ('' for a leaf of its own)."""
+        return str(self.settings.get("follows") or "")
 
     @property
     def size(self) -> tuple[int, int]:
-        return W, H
+        return (TALL_W, TALL_H) if self.follows else (W, H)
 
     def wake(self) -> None:
         self.crowd.seen_at = None  # what chat said while it was off screen brings nobody
@@ -563,6 +576,8 @@ class ChatWalkersSource(Source):
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         now = time.monotonic()
+        if self.follows:
+            return self._follow(now)
         if now - self.crowd.last < 1.0 / FPS - 0.002:
             return None
         dt = min(0.25, now - self.crowd.last) if self.crowd.last else 0.0
@@ -584,40 +599,64 @@ class ChatWalkersSource(Source):
             return painted.clear_frame(W, H)
         self._empty_sent = False
         self.status = f"{len(walkers)} walking"
-        side = int(SPRITE * number(settings, "size", 100, 40, 250) / 100)
-        colours = (str(settings.get("text_color") or "#f2f7f3"), str(settings.get("card_color") or "#151c19e0"))
-        floor = H - FLOOR
-        d = drawn.Drawn(W, H)
-        for w in sorted(walkers, key=lambda v: v.seen):  # the latest chatter on top
+        for w in walkers:
             step(w, now, dt, W)
-            lift, turn, right = pose(w, now)
-            sprite = PICTURES.sprite(w.num, w.glimmer, side, right)
-            if sprite is None:
-                continue
-            sw, sh = sprite.width(), sprite.height()
-            top = floor - sh - lift
-            d.save()
-            d.translate(w.x, top + sh / 2)
-            if turn:
-                d.rotate(turn)
-            d.image(f"walker:{w.num}:{int(w.glimmer)}:{side}:{int(right)}", sprite, -sw / 2, -sh / 2, sw, sh)
-            d.restore()
-            y = top
-            if settings.get("names", True):
-                tag = PICTURES.label(w.name[:25], max(12, side // 5), False, colours)
-                y -= tag.height()
-                d.image(f"walker-name:{w.name}:{side}:{colours}", tag, w.x - tag.width() / 2, y, tag.width(),
-                        tag.height())
-            if w.bubble and now < w.bubble_until:
-                bubble = PICTURES.label(w.bubble, max(12, side // 5), True, colours)
-                y -= bubble.height() + 4
-                bx = max(0.0, min(W - bubble.width(), w.x - bubble.width() / 2))
-                d.image(f"walker-bubble:{w.bubble}:{side}:{colours}", bubble, bx, y, bubble.width(), bubble.height())
-        return d if drawn.wanted() else d.picture()
+        return paint_walkers(walkers, settings, now, W, H)
 
+    def _follow(self, now: float):
+        """A vertical canvas's twin (tall_twin): its leader's walkers, along the bottom of a tall picture, their
+        walk squeezed to its width. Reads no chat and steps nobody: the leader does."""
+        if now - self._drew_at < 1.0 / FPS - 0.002:
+            return None
+        self._drew_at = now
+        leader = _LEADERS.get(self.follows)
+        walkers = list(leader.crowd.walkers.values()) if leader is not None else []
+        self.status = leader.status if leader is not None else "waiting for its horizontal Chat Walkers"
+        if not walkers:
+            if self._empty_sent:
+                return None
+            self._empty_sent = True
+            return painted.clear_frame(TALL_W, TALL_H)
+        self._empty_sent = False
+        return paint_walkers(walkers, leader.settings, now, TALL_W, TALL_H, TALL_W / W)
+
+
+def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: int, height: int,
+                  squeeze: float = 1.0):
+    """The walkers on a width x height picture, along its bottom; squeeze maps their x (laid out 1920 wide)."""
+    side = int(SPRITE * number(settings, "size", 100, 40, 250) / 100)
+    colours = (str(settings.get("text_color") or "#f2f7f3"), str(settings.get("card_color") or "#151c19e0"))
+    floor = height - FLOOR
+    d = drawn.Drawn(width, height)
+    for w in sorted(walkers, key=lambda v: v.seen):  # the latest chatter on top
+        x = w.x * squeeze
+        lift, turn, right = pose(w, now)
+        sprite = PICTURES.sprite(w.num, w.glimmer, side, right)
+        if sprite is None:
+            continue
+        sw, sh = sprite.width(), sprite.height()
+        top = floor - sh - lift
+        d.save()
+        d.translate(x, top + sh / 2)
+        if turn:
+            d.rotate(turn)
+        d.image(f"walker:{w.num}:{int(w.glimmer)}:{side}:{int(right)}", sprite, -sw / 2, -sh / 2, sw, sh)
+        d.restore()
+        y = top
+        if settings.get("names", True):
+            tag = PICTURES.label(w.name[:25], max(12, side // 5), False, colours)
+            y -= tag.height()
+            d.image(f"walker-name:{w.name}:{side}:{colours}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
+        if w.bubble and now < w.bubble_until:
+            bubble = PICTURES.label(w.bubble, max(12, side // 5), True, colours)
+            y -= bubble.height() + 4
+            bx = max(0.0, min(width - bubble.width(), x - bubble.width() / 2))
+            d.image(f"walker-bubble:{w.bubble}:{side}:{colours}", bubble, bx, y, bubble.width(), bubble.height())
+    return d if drawn.wanted() else d.picture()
 
 def _off_air_words() -> str:
     """Off air is normal (V1 build 9 showed it as a problem): say when walkers come, and the Twitch extension's step."""
+    extension_link.LINK.auth()  # the saved key (read once a run), so a paired extension says so after a restart
     if extension_link.LINK.status == "connected":
         return "Waiting: walkers come when you go live (Twitch extension paired)"
     return "Waiting: walkers come when you go live. Twitch extension: paste its code in Twitch Extension, then Connect"
@@ -662,6 +701,7 @@ ChatWalkersSource.card_buttons = {"Twitch Extension": (("Connect", connect_exten
 
 def extension_card_status() -> tuple[bool, str]:
     """(linked, words) for the Twitch Extension card: plain "Connected" when paired, else what the link says."""
+    extension_link.LINK.auth()  # the saved key, read once a run: paired shows as connected off air too (Dew, V1 b10)
     status = extension_link.LINK.status
     return status.startswith("connected"), "" if status == "connected" else status[:1].upper() + status[1:]
 

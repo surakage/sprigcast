@@ -72,3 +72,19 @@ def test_kick_has_its_own_fields(monkeypatch):
     assert (r.id, r.prompt, r.ours) == ("7", "A hug", True)
     body = rewards._kick_body(r)
     assert body["description"] == "A hug" and "max_per_stream" not in body
+
+
+def test_a_name_freed_on_twitch_since_the_list_was_read_can_be_used(twitch, monkeypatch):
+    """User 2026-12-06: deleted another app's "Barrel roll" on Twitch, then renaming ours to it still said taken
+    (the window's list was old). A clash is checked again against a fresh list before saying no."""
+    old = rewards.list_rewards("twitch")
+    ours = old[0]
+    ours.title = "Viewer Attack: Rock"  # taken in the old list...
+    fresh = [r for r in old if r.ours]  # ...but gone from Twitch now
+    monkeypatch.setattr(rewards, "list_rewards", lambda platform: fresh)
+    saved = rewards.save(ours, old)
+    assert twitch[-1][0] == "PATCH" and saved.title == "Viewer Attack: Rock"
+    still = [*fresh, rewards.Reward("twitch", id="b", title="Viewer Attack: Rock", ours=False)]
+    monkeypatch.setattr(rewards, "list_rewards", lambda platform: still)
+    with pytest.raises(rewards.RewardError, match="another app"):
+        rewards.save(ours, old)

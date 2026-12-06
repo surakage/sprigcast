@@ -47,9 +47,10 @@ SHIELD_SCOPE = "moderator:manage:shield_mode"
 FOLLOWERS_SCOPE = "moderator:read:followers"  # new follows on the Activity tab (chat/follows.py)
 # Stream events for plugins (alerts, the Emote wall's showers): follows, subs and gifts, and cheers.
 EVENT_SCOPES = ("moderator:read:followers", "channel:read:subscriptions", "bits:read")
+MODS_SCOPE = "moderation:read"  # Fan Crown's "Moderators may take it" (off): who your moderators are
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
           + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
-          + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} " + " ".join(EVENT_SCOPES))
+          + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} {MODS_SCOPE} " + " ".join(EVENT_SCOPES))
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
@@ -532,6 +533,22 @@ def change_reward(reward_id: str, title: str | None = None, cost: int | None = N
     if body:
         helix_send("PATCH", lambda uid: f"/channel_points/custom_rewards?broadcaster_id={uid}"
                    f"&id={urllib.parse.quote(reward_id)}", body, scope=REWARDS_SCOPE)
+
+
+def moderator_ids() -> set[str]:
+    """The Twitch user ids of your channel's moderators (needs MODS_SCOPE: MissingScope until Twitch is connected
+    again). Up to 100 a page, every page."""
+    ids: set[str] = set()
+    after = ""
+    for _page in range(50):
+        reply = helix_get(lambda uid: f"/moderation/moderators?broadcaster_id={uid}&first=100"
+                          + (f"&after={urllib.parse.quote(after)}" if after else ""), scope=MODS_SCOPE)
+        ids.update(str(row.get("user_id") or "") for row in reply.get("data") or [])
+        after = str((reply.get("pagination") or {}).get("cursor") or "")
+        if not after:
+            break
+    ids.discard("")
+    return ids
 
 
 def settle(reward_id: str, redemption_id: str, keep: bool) -> None:

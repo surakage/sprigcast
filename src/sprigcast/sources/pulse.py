@@ -90,6 +90,9 @@ def skip_wav_header(data: bytes) -> bytes | None:
     return data[at + 8:]
 
 
+MAX_SAMPLE = 16.0  # +24 dB: past this a "sample" is not sound (see Parec._only_sound)
+
+
 def tool_name() -> str:
     return "pw-record" if tools() == "pipewire" else "parec"
 
@@ -269,7 +272,7 @@ class Parec:
                 whole = len(data) - len(data) % 8
                 left = data[whole:]
                 if whole:
-                    self.ring.write(np.frombuffer(data[:whole], dtype=np.float32).reshape(-1, 2).copy())
+                    self.ring.write(self._only_sound(np.frombuffer(data[:whole], dtype=np.float32).reshape(-1, 2)))
         except (OSError, ValueError):
             pass
         self.alive = False
@@ -277,6 +280,23 @@ class Parec:
             self.error = said_why((self.proc.stderr.read() or b"").decode("utf-8", "replace"))
         except (OSError, ValueError):
             self.error = ""
+
+    _junk_said = False
+
+    def _only_sound(self, frames: np.ndarray) -> np.ndarray:
+        """The samples, with anything no sound can be (not a number, or past +24 dB) silenced. When PipeWire
+        restarted, pw-record's own words came through as samples: a "+646 dB" peak and the master at 0 dB, 3 of 3
+        times (Ubuntu test PC, build 50). One max per chunk keeps this cheap."""
+        peak = float(np.max(np.abs(frames))) if frames.size else 0.0
+        if np.isfinite(peak) and peak <= MAX_SAMPLE:
+            return frames.copy()
+        clean = np.nan_to_num(frames, nan=0.0, posinf=0.0, neginf=0.0)
+        clean[np.abs(clean) > MAX_SAMPLE] = 0.0
+        if not self._junk_said:
+            self._junk_said = True
+            log.warning("%s for %s sent something that isn't sound (peak %s); it was silenced", self.tool,
+                        self.owner, "not a number" if not np.isfinite(peak) else f"{peak:.3g}")
+        return clean
 
     def close(self) -> None:
         self.alive = False

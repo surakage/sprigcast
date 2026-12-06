@@ -160,6 +160,17 @@ def warm_encoders(recording=None, stream=None) -> None:
         log.info("warm-up: encoder check failed: %s", exc)
 
 
+def warm_this_pc() -> None:
+    """Ask Windows for the processor's name in the background (Enhanced Broadcasting sends it to Twitch on going
+    live; asked then, the WMI lookup froze the window 0.3 s, Dew build 50). Never raises."""
+    try:
+        from sprigcast.output import enhanced
+
+        enhanced.processor_name()
+    except Exception as exc:  # noqa: BLE001 (asked again when going live)
+        log.info("warm-up: processor name not found: %s", exc)
+
+
 WINDOWS_STORE = "keyring.backends.Windows.WinVaultKeyring"
 
 

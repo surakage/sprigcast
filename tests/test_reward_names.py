@@ -121,3 +121,41 @@ def test_our_own_reward_with_a_note_after_the_name_is_found(monkeypatch):
     posted = _twitch(monkeypatch, ours, [*ours, {"id": "sb", "title": "Throw a Jar"}])
     assert twitch_auth.make_reward("Throw a Jar", 500) == "j" and not posted
     assert twitch_auth.make_reward("Throw a Honey Jar", 1500) == "h" and not posted
+
+
+def test_rewards_made_at_once_at_start_all_keep_their_ids(monkeypatch, tmp_path):
+    """Dew, build 50: plugins made their rewards together at start and reward-ids.json kept 7 of 9 (Windows
+    refused one write while another had the file). Each read-change-write is one at a time now."""
+    import threading
+
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "_ids_file", lambda: tmp_path / "reward-ids.json")
+    monkeypatch.setattr(community, "_account", lambda: "me")
+    threads = [threading.Thread(target=community._remember, args=(f"r{i}", f"id{i}", f"Title {i}"))
+               for i in range(9)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    kept = community.load_json(tmp_path / "reward-ids.json")["me"]
+    assert sorted(kept) == [f"r{i}" for i in range(9)]
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_a_refused_swap_is_tried_again(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from sprigcast import community
+
+    real, refused = Path.replace, []
+
+    def flaky(self, target):
+        if not refused:
+            refused.append(1)
+            raise PermissionError(32, "in use")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", flaky)
+    community.save_json(tmp_path / "x.json", {"a": 1})
+    assert refused and community.load_json(tmp_path / "x.json") == {"a": 1}

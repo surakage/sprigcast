@@ -134,6 +134,17 @@ def _windows_version() -> dict:
     return info
 
 
+_PROCESSOR: list[str] = []  # platform.processor(), asked once: on Windows it's a WMI query (~0.3 s)
+
+
+def processor_name() -> str:
+    """The processor's name, kept for the run. Asked on the warm-up worker at start (warm_this_pc), so going live
+    doesn't freeze the window while Windows looks it up (Dew, build 50: 0.3 s at stream start)."""
+    if not _PROCESSOR:
+        _PROCESSOR.append(platform.processor() or "")
+    return _PROCESSOR[0]
+
+
 def capabilities() -> dict:
     """What GetClientConfiguration wants to know about this PC."""
     import psutil
@@ -148,7 +159,7 @@ def capabilities() -> dict:
             cpu["speed"] = int(freq.max)
     except Exception:
         pass
-    name = platform.processor()
+    name = processor_name()
     if name:
         cpu["name"] = name
     memory = psutil.virtual_memory()
