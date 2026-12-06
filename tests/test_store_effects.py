@@ -769,6 +769,10 @@ def test_apps_hear_which_plugin_to_add_and_which_are_on(added):
     assert listed["barrel_roll"]["enabled"] is True and listed["barrel_roll"]["version"] >= 3
     assert {"id", "name", "version", "enabled"} <= set(listed["barrel_roll"])
     assert listed["hide_it"]["enabled"] is False
+    assert listed["live_captions"]["enabled"] is False
+    added("live_captions")  # brings no actions, only a source (Dew, build 47: listed as not enabled)
+    listed = {p["id"]: p for p in api.run("plugins.list", {})["plugins"]}
+    assert listed["live_captions"]["enabled"] is True
 
 
 def test_effects_take_up_to_ten_minutes_and_name_what_is_missing(added):

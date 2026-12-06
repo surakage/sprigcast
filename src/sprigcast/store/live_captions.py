@@ -306,9 +306,13 @@ class Board:
         self.changed = 0.0
         self.lock = threading.Lock()
 
-    def say(self, text: str, final: bool, now: float) -> str:
+    def say(self, text: str, final: bool, now: float, hide_after: float = 0.0) -> str:
+        """`hide_after`: after that long quiet the card has cleared, so what's said next starts a fresh card (build
+        47: the old lines came back with the new ones after every pause)."""
         with self.lock:
             text = clean(text)
+            if hide_after > 0 and not self.partial and now - self.changed > hide_after:
+                self.done = []
             if final:
                 if text:
                     self.done = (self.done + [text])[-self.KEEP:]
@@ -325,6 +329,7 @@ class Board:
     def text(self, now: float, hide_after: float) -> str:
         with self.lock:
             if hide_after > 0 and not self.partial and now - self.changed > hide_after:
+                self.done = []  # the card cleared: nothing of it comes back
                 return ""
             return " ".join([*self.done, self.partial]).strip()
 
@@ -397,12 +402,13 @@ class HelperGone(RuntimeError):
 class Helper:
     """SprigCastCaptions, running: transcribe(audio) → (text, ms, no-speech chance)."""
 
-    def __init__(self, exe: Path, model: Path, language: str, threads: int = THREADS, timeout: float = 60.0):
+    def __init__(self, exe: Path, model: Path, language: str, threads: int = THREADS, timeout: float = 60.0,
+                 flash: bool = True):
         flags = 0
         if sys.platform == "win32":
             flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
         self.proc = subprocess.Popen([str(exe), "--model", str(model), "--language", language,
-                                      "--threads", str(threads)],
+                                      "--threads", str(threads), "--flash", "1" if flash else "0"],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      creationflags=flags)
         self._lock = threading.Lock()
@@ -761,7 +767,8 @@ class LiveCaptionsSource(Source):
                     text = ""
                 if stop.is_set():
                     break
-                shown = self.board.say(text, final, time.monotonic())
+                shown = self.board.say(text, final, time.monotonic(),
+                                       float(self.settings.get("hide_after", 4.0) or 0.0))
                 self.status = "Listening"
                 if final and shown and self.settings.get("player_cc", True):
                     from sprigcast.output import cc608

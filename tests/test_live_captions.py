@@ -81,6 +81,21 @@ def test_the_board_keeps_the_newest_and_drops_made_up_words(cap):
     assert board.text(9.0, 4.0) == ""  # quiet for a while: the card clears
 
 
+def test_after_a_pause_the_card_starts_fresh(cap):
+    """Build 47 (user's test): after a pause the old words came back with the new ones."""
+    board = cap.Board()
+    board.say("How is everybody doing today?", True, 1.0, 4.0)
+    board.say("Hello everyone", True, 10.0, 4.0)  # spoken after the card cleared, nobody drew it meanwhile
+    assert board.text(10.5, 4.0) == "Hello everyone"
+    board.say("this is", False, 11.0, 4.0)
+    assert board.text(11.5, 4.0) == "Hello everyone this is"  # no pause: the line goes on
+    board.say("this is a test", True, 12.0, 4.0)
+    assert board.text(17.0, 4.0) == ""  # drawn while cleared
+    board.say("Awesome", True, 18.0, 4.0)
+    assert board.text(18.5, 4.0) == "Awesome"
+    assert cap.Board().say("kept", True, 1.0) == "kept"  # no hide_after: as before
+
+
 def test_wrap_keeps_the_last_lines(cap):
     lines = cap.wrap("one two three four five six", lambda s: len(s) <= 9, 2)
     assert lines == ["four five", "six"]

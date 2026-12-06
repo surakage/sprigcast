@@ -4,6 +4,7 @@ Runs where the helper and the speech model are built and fetched (.github/workfl
 SPRIGCAST_CAPTIONS_HELPER, SPRIGCAST_CAPTIONS_MODEL, SPRIGCAST_CAPTIONS_MODEL_MULTI and SPRIGCAST_CAPTIONS_SAMPLE)."""
 
 import os
+import sys
 import time
 import wave
 from pathlib import Path
@@ -69,16 +70,27 @@ def test_speech_becomes_the_right_words(model):
 
 
 def test_memory_stays_small():
+    """Used memory (RSS) and, on Windows, memory set aside (private bytes: build 47 showed 647 MB with ~100 MB
+    used), with flash attention (the default) and without, for the same line."""
     psutil = pytest.importorskip("psutil")
     cap = helper_module()
-    helper = cap.Helper(Path(HELPER), Path(MODEL), "en")
-    try:
-        helper.transcribe(speech())
-        rss = psutil.Process(helper.proc.pid).memory_info().rss / 1e6
-        print(f"\nhelper memory after a line: {rss:.0f} MB")
-        assert rss < 200  # the old captions helper took 210 MB
-    finally:
-        helper.close()
+    seen = {}
+    for flash in (True, False):
+        helper = cap.Helper(Path(HELPER), Path(MODEL), "en", flash=flash)
+        try:
+            text, ms, _ = helper.transcribe(speech())
+            info = psutil.Process(helper.proc.pid).memory_info()
+            private = getattr(info, "private", 0) or getattr(info, "vms", 0)
+            seen[flash] = (info.rss / 1e6, private / 1e6, ms, words(text))
+        finally:
+            helper.close()
+    for flash, (rss, private, ms, said) in seen.items():
+        print(f"\nflash {flash}: used {rss:.0f} MB, set aside {private:.0f} MB, line in {ms} ms")
+    rss, private, ms, said = seen[True]
+    assert "ask not what your country can do for you" in said  # flash attention hears the same words
+    assert rss < 200  # the old captions helper took 210 MB
+    if sys.platform == "win32":
+        assert private <= seen[False][1]
 
 
 def test_a_wrong_model_file_says_so(tmp_path):
