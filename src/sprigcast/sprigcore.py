@@ -240,8 +240,11 @@ def move_frame(spec: MoveSpec, progress: float, width: int, height: int) -> list
 
 
 def use_native_move() -> bool:
-    """True when the engine draws Move transitions itself; SPRIGCAST_NO_NATIVE_MOVE=1 leaves them to Python."""
-    return not os.environ.get("SPRIGCAST_NO_NATIVE_MOVE")
+    """True when the engine draws Move transitions itself; SPRIGCAST_NO_NATIVE_MOVE=1 leaves them to Python. The
+    OpenGL engine (macOS, Linux) doesn't draw a Move yet: Python's compositor does there."""
+    if os.environ.get("SPRIGCAST_NO_NATIVE_MOVE"):
+        return False
+    return sys.platform == "win32" or not available()
 
 
 STINGER_MODE = 8  # SC_TRANSITION_STINGER
@@ -324,12 +327,23 @@ def dll_path() -> Path:
     return Path(__file__).resolve().parent / "engine" / DLL_NAME
 
 
+# Functions only the Direct3D 11 engine has (Windows): libsprigcore's OpenGL engine on macOS and Linux goes without.
+_WINDOWS_ONLY = frozenset({
+    "sc_background_info", "sc_canvas_render_move", "sc_d3d_device_luid", "sc_page_target_create",
+    "sc_page_target_handles", "sc_page_target_begin", "sc_page_target_end", "sc_page_target_read",
+    "sc_page_target_fill", "sc_page_target_destroy",
+})
+
+
 @functools.cache
 def _lib():
-    """The loaded DLL with its functions typed, or None (not Windows, not built, or an older interface)."""
-    if sys.platform != "win32":
+    """The loaded DLL with its functions typed, or None (not built, or an older interface). macOS and Linux: the
+    engine's frame loop in libsprigcore (OpenGL, native/core/src/gl_engine.cpp), only while it is asked for
+    (SPRIGCAST_ENGINE=native: off by default there until it is tested on a Mac, docs/native-engine.md step 2c)."""
+    unix = sys.platform != "win32"
+    if unix and engine_choice() != "native":
         return None
-    path = dll_path()
+    path = parts_path() if unix else dll_path()
     if not path.is_file():
         log.info("native engine: %s isn't there; using the Python engine", path)
         return None
@@ -337,6 +351,9 @@ def _lib():
         lib = ctypes.CDLL(str(path))
     except OSError as e:
         log.warning("native engine: couldn't load %s (%s); using the Python engine", path, e)
+        return None
+    if unix and not hasattr(lib, "sc_engine_create"):
+        log.warning("native engine: %s has no frame loop; using the Python engine", path)
         return None
     c_int, c_float, vp = ctypes.c_int, ctypes.c_float, ctypes.c_void_p
     out = ctypes.POINTER(vp)
@@ -434,6 +451,8 @@ def _lib():
     sigs.update(_media_sigs())
     try:
         for name, (restype, argtypes) in sigs.items():
+            if unix and name in _WINDOWS_ONLY and not hasattr(lib, name):
+                continue  # Direct3D's own: nothing calls them off Windows
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = restype, argtypes
     except AttributeError as e:
@@ -498,6 +517,8 @@ def why_python() -> str:
         return "SPRIGCAST_ENGINE=python"
     if sys.platform == "win32" and software_only():
         return "no graphics driver here, only a software renderer"
+    if sys.platform != "win32":
+        return "the new engine is off on this system until it's tested (SPRIGCAST_ENGINE=native turns it on)"
     return "the engine is built for Windows only"
 
 
@@ -601,7 +622,7 @@ def background_status() -> dict | None:
     """How the Background filter's person finder is doing (state: BACKGROUND_STATES; gpu_ms: graphics card time a
     mask, None before it's measured; per_second: masks a second). None without the native engine."""
     lib = _lib()
-    if lib is None:
+    if lib is None or not hasattr(lib, "sc_background_info"):  # (the OpenGL engine has no person finder yet)
         return None
     info = BackgroundStatus()
     if lib.sc_background_info(ctypes.byref(info)) != SC_OK:
@@ -1064,6 +1085,7 @@ class Engine:
         self._sizes: dict[int, tuple[int, int]] = {}
         self._previews: set[int] = set()
         self._seen: dict[int, ctypes.c_uint64] = {}
+        self._take_buffers: dict[int, ctypes.Array] = {}  # take()'s, one per canvas
         drain_log()
         self.set_rate(*fps)
 
@@ -1277,7 +1299,10 @@ class Engine:
         """The newest watched picture of canvas ``index`` at width x height and the engine time it was drawn,
         or None when nothing newer has come back. Never waits."""
         seq = self._seen.setdefault(index, ctypes.c_uint64(0))
-        out = ctypes.create_string_buffer(width * height * 4)
+        size = width * height * 4
+        out = self._take_buffers.get(index)
+        if out is None or len(out) != size:  # kept per canvas: no new (zeroed) buffer every call, ~60 a second
+            out = self._take_buffers[index] = ctypes.create_string_buffer(size)
         fresh, drawn = ctypes.c_int(0), ctypes.c_double(0.0)
         _check(_need().sc_engine_canvas_take(self.handle, index, out, width, height, ctypes.byref(seq),
                                              ctypes.byref(fresh), ctypes.byref(drawn)))

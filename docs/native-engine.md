@@ -534,7 +534,7 @@ Step 2 is the compositor in OpenGL (`gl.cpp`, `gl_compositor.cpp`), in four part
 | --- | --- | --- |
 | 2a | Devices, canvases, sources, looks, masks, snapshots and the bloom drawing (every effect, sprigs, held copies) | Done: draws the golden pictures exactly (`tests/test_native_compositor.py`, Linux job in `core.yml` on Mesa's software OpenGL). Nothing in the app uses it yet |
 | 2b | Transitions (fade, slide, swipe, wipe, leaf, bloom, stinger) and NV12 for the encoders (every scaling choice) | Done (`gl_transition.cpp`): every transition and NV12 golden picture exact. Still to come: the Move transition, Prism's shader files, previews' scaled copies |
-| 2c | The frame loop, wired in but off by default | |
+| 2c | The frame loop, wired in but off by default | Done (`gl_engine.cpp`): the same `sc_engine_*` calls as Windows, so `render/native_bridge.py` drives both. Every OpenGL call runs on the engine's own frame thread (its context is never made current on Python's threads, where moderngl has its own). Previews and outputs are read back through pixel buffers with fences (held frames and `late` mean the same as on Windows). Off by default: `SPRIGCAST_ENGINE=native` turns it on. Still Python or Windows-only for now: the Move transition, Prism's shader files, the Backdrop filter, screen and window capture, cameras, browser page textures |
 | 2d | On by default, after a test on the user's Mac | |
 
 How it works: the system's OpenGL is loaded at run time (Linux: `libEGL.so.1` with no window: the EGL device

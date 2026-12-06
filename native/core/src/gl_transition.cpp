@@ -145,11 +145,30 @@ int render_transition(sc_canvas &canvas, uint64_t from, uint64_t to, double time
 }
 
 int read_nv12(sc_canvas &canvas, uint8_t *out, int width, int height, int scale_mode) {
+    int drawn = draw_nv12(canvas, canvas.y_plane, canvas.uv_plane, width, height, scale_mode);
+    if (drawn != SC_OK) return drawn;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, canvas.y_plane.fbo);
+    glReadPixels(0, 0, width, height, GL_RED, GL_UNSIGNED_BYTE, out);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, canvas.uv_plane.fbo);
+    glReadPixels(0, 0, width / 2, height / 2, GL_RG, GL_UNSIGNED_BYTE, out + static_cast<size_t>(width) * height);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR) return fail(SC_ERR_DEVICE, "sc_canvas_read_nv12: OpenGL error " + std::to_string(error));
+    return SC_OK;
+}
+
+}  // namespace
+
+// The canvas as NV12 planes, drawn into y (R8, width x height) and uv (RG8, half each way), made or resized here.
+int sc::gl::draw_nv12(sc_canvas &canvas, Target &y, Target &uv, int width, int height, int scale_mode) {
     sc_device &dev = *canvas.device;
     int ready = dev.prepare_outputs();
     if (ready != SC_OK) return ready;
-    int made = fit(canvas.y_plane, width, height, GL_R8, GL_RED);
-    if (made == SC_OK) made = fit(canvas.uv_plane, width / 2, height / 2, GL_RG8, GL_RG);
+    int made = fit(y, width, height, GL_R8, GL_RED);
+    if (made == SC_OK) made = fit(uv, width / 2, height / 2, GL_RG8, GL_RG);
     if (made != SC_OK) return made;
     Program &p = dev.comp.nv12;
     glUseProgram(p.id);
@@ -159,32 +178,18 @@ int read_nv12(sc_canvas &canvas, uint8_t *out, int width, int height, int scale_
     struct Plane {
         Target *target;
         int w, h, chroma;
-        GLenum format;
-        size_t offset;
     };
-    const size_t y_size = static_cast<size_t>(width) * height;
-    const Plane planes[] = {{&canvas.y_plane, width, height, 0, GL_RED, 0},
-                            {&canvas.uv_plane, width / 2, height / 2, 1, GL_RG, y_size}};
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    const Plane planes[] = {{&y, width, height, 0}, {&uv, width / 2, height / 2, 1}};
     for (const Plane &plane : planes) {
         glUseProgram(p.id);
         glUniform2f(p.where("out_size"), static_cast<float>(plane.w), static_cast<float>(plane.h));
         glUniform1i(p.where("chroma"), plane.chroma);
         bind(0, canvas.target.texture.id);
         draw_triangle(p, plane.target->fbo, plane.w, plane.h);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, plane.target->fbo);
-        glReadPixels(0, 0, plane.w, plane.h, plane.format, GL_UNSIGNED_BYTE, out + plane.offset);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     }
-    glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glUseProgram(0);
-    const GLenum error = glGetError();
-    if (error != GL_NO_ERROR) return fail(SC_ERR_DEVICE, "sc_canvas_read_nv12: OpenGL error " + std::to_string(error));
     return SC_OK;
 }
-
-}  // namespace
 
 int sc_device::prepare_outputs() {
     int ready = prepare_compositor();
@@ -214,3 +219,37 @@ SC_API int sc_canvas_read_nv12(sc_canvas *canvas, uint8_t *out, int width, int h
 }
 
 }  // extern "C"
+
+// Makes every program and draws each once into a tiny picture, the way frames use them. Drivers may finish a
+// program only on its first draw (Apple's software renderer took over 2 s): the engine does this while it makes
+// its device, so that cost is never inside a frame.
+int sc_device::warm_up() {
+    int ready = prepare_outputs();
+    if (ready != SC_OK) return ready;
+    Target t;
+    ready = make_target(4, 4, t);
+    if (ready != SC_OK) return ready;
+    glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+    glViewport(0, 0, 4, 4);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(comp.program.id);
+    glUniform1i(comp.program.where("tex"), 0);  // its samplers on their own units, as gl_compositor.cpp sets them
+    glUniform1i(comp.program.where("lut"), 1);
+    glUniform1i(comp.program.where("mask"), 2);
+    glBindVertexArray(comp.program.vao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray(0);
+    glDisable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    for (Program *p : {&comp.transition, &comp.nv12}) {
+        glUseProgram(p->id);
+        draw_triangle(*p, t.fbo, 4, 4);
+    }
+    glUseProgram(0);
+    glFinish();
+    while (glGetError() != GL_NO_ERROR) {
+    }  // a warm-up draw's complaint (none expected) must not land on the first frame's checks
+    return SC_OK;
+}
