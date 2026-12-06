@@ -45,11 +45,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 8, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 9, "adds": "Source",
           "works_with": "Your mic",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
-          "new": "Caption styles (Leaf, Broadcast, Film, Word Pop, Karaoke...) with a live preview, and the CC button "
-                 "in YouTube's and Facebook's players."}
+          "new": "Cleaner card: each new sentence, or words after a short breath, start a fresh card."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -365,6 +364,7 @@ class Board:
     """The words on the card: the last few things you said, then what you're saying now."""
 
     KEEP = 6
+    FRESH_AFTER = 1.5  # seconds of quiet between two things said that start a fresh card
 
     def __init__(self):
         self.done: list[str] = []
@@ -378,6 +378,11 @@ class Board:
         with self.lock:
             text = clean(text)
             if hide_after > 0 and not self.partial and now - self.changed > hide_after:
+                self.done = []
+            elif text and not self.partial and self.done and (
+                    self.done[-1].endswith((".", "!", "?")) or now - self.changed >= self.FRESH_AFTER):
+                # A new sentence, or words after a short breath, start a fresh card: with short gaps the card
+                # kept the old words in front of the new ones (Dew and the user, build 48: "not as clean").
                 self.done = []
             if final:
                 if text:

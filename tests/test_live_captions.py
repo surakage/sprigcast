@@ -328,3 +328,17 @@ def test_a_vertical_canvas_gets_its_own_bigger_card(cap):
     leader.stop()
     follower.stop()
     assert "cc" not in cap._LEADERS
+
+
+def test_a_new_sentence_or_a_short_breath_starts_a_fresh_card(cap):
+    """Build 48 (Dew and the user): with short gaps the card kept growing with the old words."""
+    board = cap.Board()
+    board.say("This is the first one.", True, 1.0, 4.0)
+    board.say("and the", False, 1.4, 4.0)  # straight on, but the last one ended a sentence
+    assert board.text(1.5, 4.0) == "and the"
+    board.say("and the second", True, 2.0, 4.0)
+    board.say("third", False, 3.6, 4.0)  # a breath of 1.6 s
+    assert board.text(3.7, 4.0) == "third"
+    board.say("third part", True, 4.0, 4.0)
+    board.say("goes on", False, 4.5, 4.0)  # no breath, no sentence end: the line goes on
+    assert board.text(4.6, 4.0) == "third part goes on"
