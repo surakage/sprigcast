@@ -4579,8 +4579,8 @@ class MainWindow(QMainWindow):
         if any(f.enabled for f in config.filters):
             tags.append("filters")
         status = self.source_statuses.get(source_id, "ok")
-        if short_status(status):
-            tags.append(short_status(status))
+        if short_status(status, config.kind):
+            tags.append(short_status(status, config.kind))
         row.setData(ROLE_NAME, config.name)
         row.setData(ROLE_TAG, " · ".join(tags))  # only what needs saying: problems, hidden bits, filters
         row.setData(ROLE_SPRIG, config.kind == PART_KIND)
@@ -4680,7 +4680,7 @@ class MainWindow(QMainWindow):
         hidden = len(self.collection.hidden_here(config)) if config.kind == PART_KIND else 0
         if hidden:
             label += f"   · {hidden} hidden here"
-        tag = short_status(self.source_statuses.get(source_id, "ok"))
+        tag = short_status(self.source_statuses.get(source_id, "ok"), config.kind)
         return f"{label}   ({tag})" if tag else label
 
     def _refresh_source_labels(self) -> None:

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, theme
 from sprigcast.app.card import CardWindow
 from sprigcast.app.destinations import problem
+from sprigcast.app.names import from_a_plugin, plugin_trouble
 from sprigcast.core.scene import SceneCollection
 from sprigcast.output.stream import SERVICES
 from sprigcast.core.lang import tr
@@ -47,11 +48,6 @@ LOW_DISK_GB = 10.0
 # Statuses that are fine, by how they start (any case). paused: asleep while off screen (#87); listening,
 # loading, getting: a plugin listening, or getting what it needs ready.
 OK_STATUSES = ("ok", "starting", "capturing", "waiting", "paused", "listening", "loading", "getting")
-# A plugin's status is mostly news ("nothing owed", "3 walking", "Moss holds it"): only words like these mean
-# something is wrong, and even then the stream itself is fine, so it's a warning, never a reason to stop Go Live
-# (Dew, build 48: "Streamer Punishments isn't working (nothing owed)" refused Go Live).
-PLUGIN_TROUBLE = ("can't", "couldn't", "isn't", "aren't", "already has", "connect ", "add a", "problem", "error",
-                  "failed", "no model", "is off")
 
 
 @dataclass
@@ -368,20 +364,13 @@ def _sources(c: Checkup) -> list[Finding]:
                 "its format isn't supported"
             found.append(Finding("warning", tr("Sources"), tr("{name}: a video on its page can't play ({what}). The rest of the page still shows.", name=s.name, what=what)))
             continue
-        if status and not status.lower().startswith(OK_STATUSES) and _from_a_plugin(getattr(s, "kind", "")):
-            if any(word in status.lower() for word in PLUGIN_TROUBLE):
+        if status and not status.lower().startswith(OK_STATUSES) and from_a_plugin(getattr(s, "kind", "")):
+            if plugin_trouble(status):
                 found.append(Finding("warning", tr("Sources"), tr("{name} needs a look ({value}): open it in Sources.", name=s.name, value=plain_why(status))))
             continue
         if status and not status.lower().startswith(OK_STATUSES):
             found.append(Finding("bad", tr("Sources"), tr("{name} isn't working ({value}): check it's plugged in or open, or edit it in Sources.", name=s.name, value=plain_why(status))))
     return found
-
-
-def _from_a_plugin(kind: str) -> bool:
-    """A leaf a plugin made (the store's or your own): loaded from the plugins folder (plugins.load_plugin_file)."""
-    from sprigcast.core.source import source_class
-
-    return getattr(source_class(kind), "__module__", "").startswith("sprigcast_plugin_")
 
 
 OVERSIZED = 2.5  # a device delivering this many times the pixels its source uses gets a hint (1440p for 720p: 4)

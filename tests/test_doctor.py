@@ -280,3 +280,16 @@ def test_a_plugins_news_never_stops_go_live_and_its_trouble_only_warns(monkeypat
                          "Cam": "camera not found"})
     found = {f.text.split(" ")[0]: f.level for f in doctor._sources(check)}
     assert found == {"Taken": "warning", "Cam": "bad"}  # a built-in leaf that's broken still stops it
+
+
+def test_a_plugins_news_gets_no_problem_tag_on_its_row(monkeypatch):
+    """V1 build 9: Chat Walkers off air showed a warning and "Something's wrong with this source"."""
+    from sprigcast.app.names import plain_problem, short_status
+    from sprigcast.core import source
+
+    monkeypatch.setitem(source._REGISTRY, "test_walk", type("Walk", (), {"__module__": "sprigcast_plugin_walk"}))
+    off_air = "Waiting: walkers come when you go live"
+    assert short_status("off air: walkers come while live", "test_walk") == ""
+    assert plain_problem(off_air, "test_walk") is None
+    assert short_status("couldn't speak: no voice", "test_walk") == "problem"
+    assert short_status("camera not found", "camera") == "not found"  # built-in leaves as before
