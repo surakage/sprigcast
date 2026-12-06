@@ -68,8 +68,13 @@ KICK_POWERS = "kick/chat_powers"  # QSettings
 def kick_scopes() -> str:
     from PySide6.QtCore import QSettings
 
+    from sprigcast.rewards import KICK_REWARDS, KICK_REWARDS_SCOPES
+
     on = QSettings().value(KICK_POWERS, False, type=bool)
-    return f"{KICK_SCOPES} {KICK_CHAT_SCOPES}" if on else KICK_SCOPES
+    scopes = f"{KICK_SCOPES} {KICK_CHAT_SCOPES}" if on else KICK_SCOPES
+    if QSettings().value(KICK_REWARDS, False, type=bool):  # asked for once Kick rewards are turned on (Rewards)
+        scopes += f" {KICK_REWARDS_SCOPES}"
+    return scopes
 
 
 def _powers_refused(service: str) -> None:
@@ -79,6 +84,11 @@ def _powers_refused(service: str) -> None:
     if service == "kick" and QSettings().value(KICK_POWERS, False, type=bool):
         QSettings().setValue(KICK_POWERS, False)
         log.info("sign-in: kick didn't finish with chat and moderation asked for; next sign-in asks without them")
+    from sprigcast.rewards import KICK_REWARDS
+
+    if service == "kick" and QSettings().value(KICK_REWARDS, False, type=bool):
+        QSettings().setValue(KICK_REWARDS, False)
+        log.info("sign-in: kick didn't finish with rewards asked for; next sign-in asks without them")
 
 # TikTok Login Kit for Desktop: only shows which account is connected. TikTok has no public stream key or LIVE
 # chat API (both are partner-only), so a TikTok sign-in reads no key: the key is still pasted from LIVE Producer.
