@@ -774,8 +774,10 @@ class NativeApi:
         store = _store_action_plugins()
         for plugin in catalog():
             if plugin.id not in found:
+                # Added but bringing no actions (Live captions, a source): its module is loaded all the same
+                added = f"sprigcast_plugin_{plugin.id}" in sys.modules
                 found[plugin.id] = {"id": plugin.id, "plugin": plugin.id, "name": plugin.name, "version": plugin.version,
-                                    "enabled": False, "actions": sorted(a for a, n in store.items() if n == plugin.name)}
+                                    "enabled": added, "actions": sorted(a for a, n in store.items() if n == plugin.name)}
         return {"plugins": sorted(found.values(), key=lambda p: (not p["enabled"], str(p["name"]).lower()))}
 
     @action("app.stats", "Frames per second, render time and memory.")

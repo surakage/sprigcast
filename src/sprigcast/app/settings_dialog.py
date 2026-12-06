@@ -67,6 +67,19 @@ PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
 SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
 
 LABELS = {
+    "caption_style": "Caption Style",
+    "word_color": "Spoken Word Color",
+    "word_on": "Light the Newest Word",
+    "word_fill": "Keep Said Words Lit",
+    "text_outline": "Outline",
+    "text_shadow": "Shadow",
+    "box_opacity": "Box Opacity",
+    "words_per_line": "Words per Line",
+    "place": "Place",
+    "text_scale_tall": "Text Size (Vertical)",
+    "font_weight": "Weight",
+    "corner_sizes": "Corner Sizes",
+    "bar_color": "Accent Bar Color",
     "stop_recording": "Stop Recording Too",
     "effects": "Screen effects",
     "exercises": "Exercises",
@@ -272,7 +285,7 @@ LABELS = {
     "min_bits": "Fewest Bits",
     "min_raid": "Fewest Raiders",
     "save_srt": "Save Captions Beside Recordings",
-    "player_cc": "Closed Captions in the Stream (CC Button)",
+    "player_cc": "Closed Captions (CC Button)",  # fits the 440 px pop-up beside its switch
 }
 
 
@@ -520,6 +533,13 @@ class SettingsDialog(CardDialog):
         self._cls = cls
         self.ranges: dict[str, tuple] = dict(getattr(cls, "ranges", None) or {})
         self.looks: dict[str, dict] = dict(getattr(cls, "looks", None) or {})
+        from sprigcast.app import look_tiles
+
+        # (user 2026-12-05) looks the plugin can draw itself show as picture tiles on Style, not a list of names
+        self.tile_key = (look_tiles.look_key(self.looks, defaults, dict(getattr(cls, "choices", None) or {}))
+                         if callable(getattr(cls, "sample", None)) else None)
+        self.look_tiles = None
+        off_form = {self.tile_key, *(getattr(cls, "tile_hides", None) or ())} if self.tile_key else set()
         self._kept = {k: v for k, v in settings.items() if k not in defaults}  # what the form doesn't show
         self.choices: dict[str, Any] = dict(getattr(cls, "choices", None) or {})
         self.secrets: dict[str, str] = dict(getattr(cls, "secrets", None) or {})
@@ -563,6 +583,10 @@ class SettingsDialog(CardDialog):
                     except (TypeError, ValueError):
                         value = default
                 widget = self._field(key, default, value)
+                if key in off_form:  # set by the look tiles, kept and saved, never a row of its own
+                    widget.setParent(self)
+                    widget.hide()
+                    continue
                 if key in TIPS:
                     (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
                 groups[self._group(key, default)].append((key, widget))
@@ -596,14 +620,18 @@ class SettingsDialog(CardDialog):
             if not styled:
                 self._build_options(self._settings_box, groups["options"])
             self._build_rules(style_box, groups["rules"])
-            if self.extras is not None:
+            if self.tile_key and styled:  # the plugin's own looks, drawn: no shared card looks, no clock Before/After
+                frame, self.look_tiles = look_tiles.tiles_card(
+                    self, cls, self.tile_key, settings.get(self.tile_key, defaults.get(self.tile_key)), self._use_look)
+                style_box.insertWidget(0, frame)
+            elif self.extras is not None:
                 style_box.insertWidget(0, self.extras.looks_card())
                 style_box.insertWidget(1, self.extras.before_after_card())
             if styled:
                 self._settings_box.addStretch(1)
                 style_box.addStretch(1)
                 self._show_page(0, fit=False)
-            if self.looks:
+            if self.looks and self.look_tiles is None:
                 self._add_looks()
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
@@ -851,6 +879,8 @@ class SettingsDialog(CardDialog):
         for key, value in values.items():
             if key in self.fields:
                 self._set(key, value)
+        if self.look_tiles is not None and self.tile_key in values:
+            self.look_tiles.pick(values[self.tile_key])
 
     def _check_look(self) -> None:
         """Name the custom look lines that are skipped (they fall back to the plugin's own look)."""
