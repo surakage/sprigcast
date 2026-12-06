@@ -188,6 +188,7 @@ LABELS = {
     "on_screen": "On screen",
     "show_for": "Show for",
     "animate": "Moving emotes",
+    "movement": "Movement",
     "move_float": "Float",
     "move_slide": "Slide",
     "move_zoom": "Zoom",

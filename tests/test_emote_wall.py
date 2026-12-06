@@ -183,3 +183,15 @@ def test_plain_emoji_fly_too_in_the_order_typed(ew):
     assert ew.emote_urls(_message(text="a ✓ b © c", emotes=[]), {}) == []  # plain symbols aren't emoji
     got = ew.PICTURES.get(ew.EMOJI_URL + "😂", False)  # drawn, or skipped where no emoji font: never a box
     assert got is None or got[0][0].width() == ew.EMOJI_PX
+
+
+def test_movement_is_one_pick_or_a_random_mix(ew):
+    """User 2026-12-06: the six switches didn't say whether they mix or all happen at once. Movement is one pick:
+    Random Mix (each emote its own way) or one way for every emote."""
+    cls = type(create_source("emote_wall", "x", {}))
+    assert cls.defaults["movement"] == "random" and dict(cls.choices["movement"])["random"] == "Random Mix"
+    assert not any(k.startswith("move_") for k in cls.defaults)
+    assert ew.chosen_moves({"movement": "random"}) == ew.MOVES
+    assert ew.chosen_moves({"movement": "spiral"}) == ("spiral",)
+    rnd = random.Random(3)
+    assert {ew.spawn(URL, 0.0, {"movement": "zoom"}, (1920, 1080), rnd).move for _ in range(20)} == {"zoom"}

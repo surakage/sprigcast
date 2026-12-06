@@ -9,7 +9,8 @@ BetterTTV and FrankerFaceZ when the Chat panel shows them) comes in, moves for a
     Show for        how long each one stays (10 s, 2 to 60)
     Size            how big, in canvas pixels (100, 20 to 400)
     Speed           how fast they move (6, 1 to 30)
-    Moves           which ways they move, picked at random for each: Float, Slide, Zoom, Bounce, Spiral, Wobble
+    Movement        Random mix (each emote picks its own way) or one way for all: Float, Slide, Zoom, Bounce,
+                    Spiral, Wobble
     Moving emotes   animated emotes animate (on)
     Twitch, YouTube, Kick   which chats it shows
 
@@ -49,7 +50,7 @@ log = logging.getLogger(__name__)
 PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 4, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": "Simulate and the Preview fly real Twitch, YouTube and Kick emotes; plain emoji fly too."}
+          "new": "Simulate and Preview fly real emotes; plain emoji fly too; Movement is one pick or Random Mix."}
 
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does
@@ -60,6 +61,7 @@ SAMPLE_URL = "sprigcast-sample:"  # Simulate's stand-in emotes (Village Critters
 SAMPLE_CRITTERS = ("moplet", "budling", "bubblit", "pumpkit", "dozebat", "gemko", "hootlet", "kettlekit", "seedlet",
                    "crumbun")
 MOVES = ("float", "slide", "zoom", "bounce", "spiral", "wobble")
+MOVEMENTS = (("random", "Random Mix"), *((m, m.title()) for m in MOVES))  # one pick (user 2026-12-06: neater)
 MOST_FPS = 30  # moving pictures: 30 a second is smooth, and half the work of 60
 LOOK_EVERY = 0.1  # seconds between looks at chat
 FADE_S = 1.0
@@ -87,8 +89,15 @@ def _n(settings: dict[str, Any], key: str, default: float, low: float, high: flo
 
 
 def chosen_moves(settings: dict[str, Any]) -> tuple[str, ...]:
-    picked = tuple(m for m in MOVES if settings.get(f"move_{m}", True))
-    return picked or ("float",)
+    """The ways emotes may move: one Movement for all, or every way at random (Random Mix). A wall from before
+    Movement keeps the ways its old switches left on."""
+    movement = settings.get("movement")
+    if movement in MOVES:
+        return (movement,)
+    if movement is None:
+        picked = tuple(m for m in MOVES if settings.get(f"move_{m}", True))
+        return picked or ("float",)
+    return MOVES
 
 
 def spawn(url: str, now: float, settings: dict[str, Any], size: tuple[int, int], rnd=random) -> Flying:
@@ -294,8 +303,9 @@ _clear = [0]
 class EmoteWallSource(Source):
     label = "Emote wall"
     defaults = {"per_message": 10, "on_screen": 50, "show_for": 10, "size": 100, "speed": 6, "animate": True,
-                **{f"move_{m}": True for m in MOVES},
+                "movement": "random",
                 "platform_twitch": True, "platform_youtube": True, "platform_kick": True, "plain_emoji": True}
+    choices = {"movement": MOVEMENTS}
     ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, ""), "show_for": (2, 60, 1, "s"),
               "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
     sleeps = True
