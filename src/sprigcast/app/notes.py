@@ -82,8 +82,12 @@ class Notes(QFrame):
                    or [0])
         want = max([want, *(w.sizeHint().width() for w in self._kept if not w.isHidden())])
         margins = self.layout().contentsMargins()
-        self.setFixedWidth(max(160, min(room, want + margins.left() + margins.right() + 2)))  # as wide as its words
-        self.adjustSize()
+        width = max(160, min(room, want + margins.left() + margins.right() + 2))
+        self.setFixedWidth(width)  # as wide as its words
+        # As tall as its lines at that width: adjustSize() asked the wrapping label for its height at its narrowest
+        # (112 px), so a one-line note stood 174 px tall over the preview and its buttons (Lichen, Ubuntu 1280x800)
+        self.layout().activate()
+        self.setFixedHeight(max(self.minimumSizeHint().height(), self.layout().totalHeightForWidth(width)))
         # At the foot of the canvas card when the window names one, so it never sits over Sound's faders under it
         # (Build: "Offline. Last stream 0:00:09" covered the Music fader; PC, V1 build 3). Else the window's foot.
         anchor = getattr(window, "notes_anchor", lambda: None)()

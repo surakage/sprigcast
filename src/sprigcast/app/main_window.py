@@ -2754,7 +2754,7 @@ class MainWindow(QMainWindow):
         self.bounds_mode.setFixedHeight(36)
         # As narrow as its longest choice needs, not its first-drawn width (a 960 window clipped the card)
         self.bounds_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.bounds_mode.setMinimumContentsLength(8)
+        self.bounds_mode.setMinimumContentsLength(4)  # a long choice elides in a narrow inspector, never cut off
         self.bounds_mode.setCursor(Qt.CursorShape.PointingHandCursor)
         for key, text in (("off", "Off"), ("fit", "Fit inside"), ("fill", "Fill and crop"),
                           ("fill_same", "Fill, fit when turned"), ("stretch", "Stretch")):
@@ -2776,9 +2776,17 @@ class MainWindow(QMainWindow):
         crop = section(tt("Crop"))
         self.crop_spin: dict[int, QDoubleSpinBox] = {}
         crop_fields = []
+        # The labels as wide as the longest ("Bottom"), measured in their own bold, so all four boxes match: "Bottom"
+        # + 12 in the plain font made the pair wider than a narrow inspector, and its right side was cut off when
+        # the scroll bar showed (Lichen, Ubuntu 1280x800)
+        from PySide6.QtGui import QFont
+
+        bold = QFont(self.font())
+        bold.setBold(True)
+        side_w = max(QFontMetrics(bold).horizontalAdvance(tr(word)) for word in ("Left", "Top", "Right", "Bottom")) + 4
         for i, label in enumerate(("Left", "Top", "Right", "Bottom")):
             made = NumberField(label, 0, 20000, 0, "", lambda value, side=i: self._on_crop_edited(side, int(value)),
-                               label_width=QFontMetrics(self.font()).horizontalAdvance(tr("Bottom")) + 12)
+                               label_width=side_w)
             made.setToolTip(tr("Or hold Alt and drag a side on the canvas"))
             self.crop_spin[i] = made.box
             crop_fields.append(made)
