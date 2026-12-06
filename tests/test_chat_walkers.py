@@ -133,3 +133,17 @@ def test_off_air_says_when_walkers_come_and_how_to_pair(cw):
         assert "paired" in walkers._off_air_words()
     finally:
         extension_link.LINK.status = was
+
+
+def test_extension_card_status_says_connected_or_what_the_link_says(monkeypatch):
+    from sprigcast import extension_link
+    from sprigcast.store import chat_walkers
+
+    assert chat_walkers.ChatWalkersSource.card_status["Twitch Extension"] is chat_walkers.extension_card_status
+    monkeypatch.setattr(extension_link.LINK, "status", "connected")
+    assert chat_walkers.extension_card_status() == (True, "")
+    monkeypatch.setattr(extension_link.LINK, "status", "connected, but the helper answered 500")
+    assert chat_walkers.extension_card_status() == (True, "Connected, but the helper answered 500")
+    monkeypatch.setattr(extension_link.LINK, "status", "not connected: get a code from the extension's setup page")
+    linked, words = chat_walkers.extension_card_status()
+    assert not linked and words.startswith("Not connected")
