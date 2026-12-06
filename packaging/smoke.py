@@ -226,8 +226,9 @@ def main() -> int:
         failed.append(f"nothing was written to {day_log}")
     elif "graphics: " not in text:
         failed.append("the log doesn't say which graphics it drew with: the renderer didn't start")
-    elif sys.platform != "win32" and "engine parts: libsprigcore" not in text:
-        # macOS and Linux: the engine's player, mixer and writers (libsprigcore) must be in the download and load.
+    elif sys.platform != "win32" and "engine parts: libsprigcore" not in text and "native engine: loaded" not in text:
+        # macOS and Linux: the engine's player, mixer and writers (libsprigcore) must be in the download and load,
+        # either as parts beside Python's drawing or as the whole engine (SPRIGCAST_ENGINE=native).
         failed.append("the log doesn't say the engine's parts loaded (libsprigcore): Python did all the work")
     failed += problems(text)
     if size(crash_log) > crash_from:

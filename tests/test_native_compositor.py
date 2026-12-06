@@ -3,6 +3,7 @@
 The pictures in tests/native_golden are today's compositor's drawing of the cases in tests/native_cases.py.
 The engine must draw the same; today's compositor must still draw them too, or they are remade."""
 
+import sys
 import time
 
 import numpy as np
@@ -117,8 +118,9 @@ def test_golden_nv12_matches_todays_compositor(python_compositor, shape):
 needs_engine = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
 # Device and Canvas: the engine on Windows, its OpenGL compositor on macOS and Linux (docs/native-engine.md).
 needs_drawing = pytest.mark.skipif(not sprigcore.drawing_available(), reason="libsprigcore isn't built here")
-# Only the OpenGL compositor: Prism's shader files come in a later step.
-GL_ONLY = not sprigcore.available() and sprigcore.drawing_available()
+# The OpenGL compositor (macOS, Linux; its engine too, with SPRIGCAST_ENGINE=native): Prism's shader files come in a
+# later step.
+GL_ONLY = sys.platform != "win32" and sprigcore.drawing_available()
 
 
 def not_on_gl_yet(case):
@@ -156,6 +158,7 @@ def test_native_nv12_is_what_todays_compositor_gives_encoders(device, shape, tmp
 
 
 @needs_engine
+@pytest.mark.skipif(GL_ONLY, reason="the OpenGL engine doesn't compile Prism's shader files yet")
 def test_a_shader_file_the_card_wont_take_says_why_and_the_picture_is_drawn_as_it_is(device, tmp_path):
     """The reader passes anything shaped like a shader; the graphics card's compiler has the last word."""
     bad = tmp_path / "bad.shader"

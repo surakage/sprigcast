@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 import time
 from dataclasses import dataclass, field
 from collections.abc import Callable
@@ -352,7 +353,7 @@ def _background_status(_source_id: str) -> str:
         return "Not on the old engine"
     status = sprigcore.background_status()
     if status is None:
-        return ""
+        return "" if sys.platform == "win32" else "Windows only for now"  # the OpenGL engine has no person finder yet
     if status["state"] == "no_card":
         return "This graphics card can't run it"
     if status["state"] == "too_slow":

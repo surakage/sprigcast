@@ -5,6 +5,7 @@ The engine runs native/core/models/selfie-wide.scseg, made by native/core/tools/
 the same program in numpy (run_program). The engine's mask must match it."""
 
 import importlib.util
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -120,7 +121,9 @@ def test_the_model_finds_the_person():
 
 # ---- the engine ------------------------------------------------------------------------------------------------
 
-needs_engine = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
+# The person finder runs on Direct3D only: the OpenGL engine (Mac, Linux) leaves the filter off and says so.
+needs_engine = pytest.mark.skipif(sys.platform != "win32" or not sprigcore.available(),
+                                  reason="sprigcore.dll isn't built here")
 
 
 @pytest.fixture(scope="module")

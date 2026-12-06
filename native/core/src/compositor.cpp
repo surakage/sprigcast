@@ -947,38 +947,6 @@ bool sc::has_scene(sc_device &dev, uint64_t scene) {
     return snap && snap->by_id.count(scene);
 }
 
-namespace {
-
-// See sc::scene_still. `seen` holds the sprigs walked already (a sprig shown twice is looked at once).
-bool still_walk(const Snapshot &snap, uint64_t scene_id, const std::unordered_set<uint64_t> &changed,
-                std::set<uint64_t> &seen, int depth, uint64_t &why) {
-    if (depth > 16) return false;  // sprigs inside sprigs this deep: drawn, as always
-    if (!seen.insert(scene_id).second) return true;
-    auto found = snap.by_id.find(scene_id);
-    if (found == snap.by_id.end()) return false;
-    const sc_scene &scene = snap.scenes[found->second];
-    for (int i = 0; i < scene.item_count; ++i) {
-        const sc_item &it = snap.items[static_cast<size_t>(scene.first_item + i)];
-        if (changed.count(it.source) || (it.part && changed.count(it.part))) {
-            why = changed.count(it.source) ? it.source : it.part;
-            return false;
-        }
-        if (it.effects >= 0 && static_cast<size_t>(it.effects) < snap.effects.size()) {
-            const sc_effects &fx = snap.effects[static_cast<size_t>(it.effects)];
-            // Filters that move on their own, frame by frame: Scroll, a barrel roll, the Background filter.
-            if (fx.scroll[0] != 0.0f || fx.scroll[1] != 0.0f || fx.spin_turns != 0.0f || fx.move_seconds != 0.0f ||
-                fx.bg_mode != 0 || (fx.shader && fx.shader_live) || fx.tilt_spin != 0.0f) {
-                why = it.source;
-                return false;
-            }
-        }
-        if (it.part && !still_walk(snap, it.part, changed, seen, depth + 1, why)) return false;
-    }
-    return true;
-}
-
-}  // namespace
-
 bool sc::scene_still(sc_device &dev, uint64_t scene, const std::unordered_set<uint64_t> &changed, uint64_t *why) {
     std::shared_ptr<const Snapshot> snap;
     {
@@ -1297,38 +1265,6 @@ SC_API int sc_canvas_render_move(sc_canvas *canvas, const sc_move *move, double 
         if (!move_plan(*move, plan, why)) return fail(SC_ERR_ARGUMENT, std::string("sc_canvas_render_move: ") + why);
         std::lock_guard<std::mutex> lock(canvas->device->lock);
         return render_move(*canvas, plan, time, progress);
-    });
-}
-
-SC_API int sc_move_frame(const sc_move *move, float progress, int width, int height, sc_move_piece *out,
-                         int capacity) {
-    return guarded("sc_move_frame", [&]() -> int {
-        if (!move || (capacity > 0 && !out) || capacity < 0)
-            return fail(SC_ERR_ARGUMENT, "sc_move_frame: no move, or nowhere to put its pieces");
-        MovePlan plan;
-        const char *why = nullptr;
-        if (!move_plan(*move, plan, why)) return fail(SC_ERR_ARGUMENT, std::string("sc_move_frame: ") + why);
-        std::vector<MoveDraw> draws;
-        move_frame(plan, progress, width, height, draws);
-        if (draws.size() > static_cast<size_t>(capacity))
-            return fail(SC_ERR_ARGUMENT, "sc_move_frame: too little room");
-        for (size_t i = 0; i < draws.size(); ++i) {
-            const MoveDraw &d = draws[i];
-            sc_move_piece &p = out[i];
-            p = sc_move_piece{};
-            p.source = d.source;
-            p.part = d.part;
-            for (int k = 0; k < 4; ++k) {
-                p.quad[k][0] = static_cast<float>(d.quad[k].x);
-                p.quad[k][1] = static_cast<float>(d.quad[k].y);
-                p.quad[k][2] = static_cast<float>(d.quad[k].u);
-                p.quad[k][3] = static_cast<float>(d.quad[k].v);
-            }
-            p.opacity = static_cast<float>(d.opacity);
-            p.effects = d.effects;
-            p.paired = -1;
-        }
-        return static_cast<int>(draws.size());
     });
 }
 
