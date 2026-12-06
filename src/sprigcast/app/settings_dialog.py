@@ -67,6 +67,47 @@ PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
 SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
 
 LABELS = {
+    # Break & End Guard (user 2026-12-05 "one long list"): its titled cards
+    "every": "Every",
+    "warn": "Warning",
+    "break_minutes": "Break Length",
+    "auto_break": "Start Breaks by Themselves",
+    "halfway": "One Break at Halfway",
+    "show_break_in": "Show Break In",
+    "break_bloom": "Break Bloom",
+    "back_to": "Back To",
+    "limit": "Stream Limit",
+    "end_warn": "End Warning",
+    "end_bloom": "Ending Bloom",
+    "auto_end": "Switch to Ending",
+    "go_offline": "Go Offline After",
+    "break_ads": "Ads on Breaks",
+    "end_ad": "Ad at the End",
+    "ad_seconds": "Ad Length",
+    "no_ad_wait": "No-Ad Wait",
+    "raid_to": "Raid These First",
+    "raid_followed": "Raid Channels I Follow",
+    "raid_category": "Raid My Category",
+    "raid_clip": "Play a Raid Clip",
+    "viewer_raid_picks": "Viewer Raid Picks",
+    "raid_pick_cost": "Raid Pick Cost",
+    "start_bloom": "Starting Soon Bloom",
+    "tiktok_after_starting": "TikTok After Starting",
+    "tiktok_breaks": "TikTok Off on Breaks",
+    "tiktok_off_at_ending": "TikTok Off at Ending",
+    "caption_style": "Caption Style",
+    "word_color": "Spoken Word Color",
+    "word_on": "Light the Newest Word",
+    "word_fill": "Keep Said Words Lit",
+    "text_outline": "Outline",
+    "text_shadow": "Shadow",
+    "box_opacity": "Box Opacity",
+    "words_per_line": "Words per Line",
+    "place": "Place",
+    "text_scale_tall": "Text Size (Vertical)",
+    "font_weight": "Weight",
+    "corner_sizes": "Corner Sizes",
+    "bar_color": "Accent Bar Color",
     "stop_recording": "Stop Recording Too",
     "effects": "Screen effects",
     "exercises": "Exercises",
@@ -272,7 +313,7 @@ LABELS = {
     "min_bits": "Fewest Bits",
     "min_raid": "Fewest Raiders",
     "save_srt": "Save Captions Beside Recordings",
-    "player_cc": "Closed Captions in the Stream (CC Button)",
+    "player_cc": "Closed Captions (CC Button)",  # fits the 440 px pop-up beside its switch
 }
 
 
@@ -487,6 +528,31 @@ def _centred(text: str, box: QWidget) -> QVBoxLayout:
     return col
 
 
+def _store_plugin(cls) -> bool:
+    """A Plugin store plugin: from SprigCast's own store folder, or the copy installed in the plugins folder (loaded
+    as sprigcast_plugin_<its store id>, plugins.load_plugin_file)."""
+    module = str(getattr(cls, "__module__", "") or "")
+    if module.startswith("sprigcast.store"):
+        return True
+    if not module.startswith("sprigcast_plugin_"):
+        return False
+    try:
+        from sprigcast.plugin_store import catalog
+
+        return module[len("sprigcast_plugin_"):] in {p.id for p in catalog()}
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _bloom_names(collection) -> list[str]:
+    """The garden's blooms, A-Z (what a plugin's bloom picker lists)."""
+    try:
+        names = {s.name for s in collection.scenes if getattr(s, "kind", "show") == "show" and s.name}
+    except AttributeError:  # no garden (a test)
+        return []
+    return sorted(names, key=str.lower)
+
+
 def _is_small(widget: QWidget) -> bool:
     """A number box on its own: a few of them share a row."""
     return isinstance(widget, QAbstractSpinBox)
@@ -520,14 +586,22 @@ class SettingsDialog(CardDialog):
         self._cls = cls
         self.ranges: dict[str, tuple] = dict(getattr(cls, "ranges", None) or {})
         self.looks: dict[str, dict] = dict(getattr(cls, "looks", None) or {})
+        from sprigcast.app import look_tiles
+
+        # (user 2026-12-05) looks the plugin can draw itself show as picture tiles on Style, not a list of names
+        self.tile_key = (look_tiles.look_key(self.looks, defaults, dict(getattr(cls, "choices", None) or {}))
+                         if callable(getattr(cls, "sample", None)) else None)
+        self.look_tiles = None
+        off_form = {self.tile_key, *(getattr(cls, "tile_hides", None) or ())} if self.tile_key else set()
         self._kept = {k: v for k, v in settings.items() if k not in defaults}  # what the form doesn't show
         self.choices: dict[str, Any] = dict(getattr(cls, "choices", None) or {})
         self.secrets: dict[str, str] = dict(getattr(cls, "secrets", None) or {})
         self.placeholders: dict[str, str] = dict(getattr(cls, "placeholders", None) or {})  # shown when empty
+        self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
         self.secret_fields: dict[str, QLineEdit] = {}
         secrets_after = getattr(cls, "secrets_after", None)  # the field the secrets follow (else at the end)
         hides = set(getattr(cls, "form_hides", None) or ()) - set(getattr(cls, "form_shows", None) or ())
-        card_plugin = "custom_look" in defaults and str(getattr(cls, "__module__", "")).startswith("sprigcast.store")
+        card_plugin = "custom_look" in defaults and _store_plugin(cls)
         if card_plugin:  # (user 2026-12-04) cards have no icon now; a font file has its own row on Style
             hides |= {"show_badge", "font_file"}
         defaults = {k: v for k, v in defaults.items() if k not in hides}  # drawn from their defaults (text plugins)
@@ -555,7 +629,10 @@ class SettingsDialog(CardDialog):
 
             groups: dict[str, list[tuple[str, QWidget]]] = {g: [] for g in ("timer", "main", "platforms", "options",
                                                                             "colors", "shape", "rules")}
+            carded = bool(cards)  # (user 2026-12-05 "one long list") titled cards on Settings, the look on Style
             for key, default in defaults.items():
+                if carded and key not in styled:
+                    continue  # made by _carded below
                 value = settings.get(key, default)
                 if key == "seconds" and isinstance(default, float) and "seconds" not in settings and "minutes" in settings:
                     try:  # a countdown saved before kept minutes
@@ -563,6 +640,10 @@ class SettingsDialog(CardDialog):
                     except (TypeError, ValueError):
                         value = default
                 widget = self._field(key, default, value)
+                if key in off_form:  # set by the look tiles, kept and saved, never a row of its own
+                    widget.setParent(self)
+                    widget.hide()
+                    continue
                 if key in TIPS:
                     (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
                 groups[self._group(key, default)].append((key, widget))
@@ -587,23 +668,31 @@ class SettingsDialog(CardDialog):
                 self.body.addWidget(self.tabs)
             else:
                 self._settings_box = style_box = self.body
-            self._build_main(self._settings_box, groups["timer"], groups["main"])
-            self._build_platforms(self._settings_box, groups["platforms"])
-            if styled:
+            if carded:
+                self._carded(cls, cards, {k: v for k, v in defaults.items() if k not in styled}, settings,
+                             home=self._settings_box)
+            else:
+                self._build_main(self._settings_box, groups["timer"], groups["main"])
+                self._build_platforms(self._settings_box, groups["platforms"])
+            if styled and not carded:
                 self._build_options(self._settings_box, groups["options"])
             self._build_colors(style_box, groups["colors"])
             self._build_shape(style_box, groups["shape"])
             if not styled:
                 self._build_options(self._settings_box, groups["options"])
             self._build_rules(style_box, groups["rules"])
-            if self.extras is not None:
+            if self.tile_key and styled:  # the plugin's own looks, drawn: no shared card looks, no clock Before/After
+                frame, self.look_tiles = look_tiles.tiles_card(
+                    self, cls, self.tile_key, settings.get(self.tile_key, defaults.get(self.tile_key)), self._use_look)
+                style_box.insertWidget(0, frame)
+            elif self.extras is not None:
                 style_box.insertWidget(0, self.extras.looks_card())
                 style_box.insertWidget(1, self.extras.before_after_card())
             if styled:
                 self._settings_box.addStretch(1)
                 style_box.addStretch(1)
                 self._show_page(0, fit=False)
-            if self.looks:
+            if self.looks and self.look_tiles is None:
                 self._add_looks()
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
@@ -851,6 +940,8 @@ class SettingsDialog(CardDialog):
         for key, value in values.items():
             if key in self.fields:
                 self._set(key, value)
+        if self.look_tiles is not None and self.tile_key in values:
+            self.look_tiles.pick(values[self.tile_key])
 
     def _check_look(self) -> None:
         """Name the custom look lines that are skipped (they fall back to the plugin's own look)."""
@@ -889,7 +980,8 @@ class SettingsDialog(CardDialog):
     # A plugin's own cards (`cards`, Text to Speech): titled cards in its order, rows that show only for a pick
     # (`shows_when`), drop-downs that follow another (`follows`), buttons under a card (`card_buttons`) ----------
 
-    def _carded(self, cls: type, cards: tuple, defaults: dict[str, Any], settings: dict[str, Any]) -> None:
+    def _carded(self, cls: type, cards: tuple, defaults: dict[str, Any], settings: dict[str, Any],
+                home: QVBoxLayout | None = None) -> None:
         """(mockup 54, user 2026-12-05 "updated to fit the current layout for version 1") each card titled, names
         above their boxes, on/offs as switch lines, a card's buttons at its foot in Apply's sky blue."""
         named = {key for _title, keys in cards for key in keys}
@@ -899,15 +991,23 @@ class SettingsDialog(CardDialog):
         self.shows_when: dict[str, tuple[str, tuple]] = dict(getattr(cls, "shows_when", None) or {})
         for key in self.follows:  # a drop-down you can also type in (a voice id of your own)
             self.choices.setdefault(key, ())
+        units = dict(getattr(cls, "units", None) or {})
         for index, (title, keys) in enumerate(cards):
-            keys = list(keys) + (leftover if index == len(cards) - 1 else [])
+            keys = [k for k in keys if k in defaults or k in self.secrets] + (
+                leftover if index == len(cards) - 1 else [])
             frame, box = card_section(tt(title), 10)
+            small: list[tuple[str, QWidget]] = []  # number boxes in a row share one line (Every, Warning, Break)
             for key in keys:
+                if self._plain_number(key, defaults):
+                    small.append((key, self._field(key, defaults[key], settings.get(key, defaults[key]))))
+                    continue
+                self._small_line(box, small, units)
                 row = self._card_row(key, defaults, settings)
                 if row is None:
                     continue
                 box.addWidget(row)
                 self.rows[key] = row
+            self._small_line(box, small, units)
             for text, job in buttons.get(title, ()):
                 button = QPushButton(tt(text))
                 button.setStyleSheet(theme.button_style(16, "7px 18px") + theme.APPLY_COLORS)  # Apply/Test: sky blue
@@ -915,7 +1015,7 @@ class SettingsDialog(CardDialog):
                 button.setAutoDefault(False)  # Enter means Save
                 button.clicked.connect(lambda _=False, j=job: j(self.values(), self.typed_secrets(), self))
                 box.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
-            self.body.addWidget(frame)
+            (home if home is not None else self.body).addWidget(frame)
             self.card_frames[title] = (frame, [k for k in keys if k in self.rows])
         for key, (source, fill) in self.follows.items():
             self._refill(key, fill, self._value_of(source))
@@ -927,6 +1027,41 @@ class SettingsDialog(CardDialog):
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(lambda _=False: self._follow())
         self._show_rows()
+
+    def _plain_number(self, key: str, defaults: dict[str, Any]) -> bool:
+        """A whole number with no slider or list of its own: a small box that shares a line."""
+        value = defaults.get(key)
+        return (isinstance(value, int) and not isinstance(value, bool) and key not in self.ranges
+                and key not in self.choices and key not in self.secrets)
+
+    def _small_line(self, box: QVBoxLayout, small: list, units: dict) -> None:
+        """Up to three small boxes side by side, each name over its box and its unit (min) beside it, outside."""
+        across = 2 if any(units.get(k) for k, _ in small) else 3  # a unit beside each box: two fit the pop-up
+        while small:
+            part, small[:] = small[:across], small[across:]
+            row = QWidget()
+            row.setStyleSheet("background: transparent;")
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(18)
+            for key, widget in part:
+                cell = QVBoxLayout()
+                cell.setSpacing(6)
+                cell.addWidget(_bold(_title_label(key)))
+                boxed = QHBoxLayout()
+                boxed.setSpacing(6)
+                boxed.addWidget(widget)
+                unit = units.get(key, "")
+                if unit:
+                    mark = QLabel(tr(unit))
+                    mark.setStyleSheet(NAME_CSS)
+                    boxed.addWidget(mark)
+                boxed.addStretch(1)
+                cell.addLayout(boxed)
+                line.addLayout(cell)
+                self.rows[key] = row
+            line.addStretch(1)
+            box.addWidget(row)
 
     def _card_row(self, key: str, defaults: dict[str, Any], settings: dict[str, Any]) -> QWidget | None:
         """One row: an on/off as its name and switch, anything else its name above its box."""
@@ -1019,6 +1154,21 @@ class SettingsDialog(CardDialog):
         return rows
 
     def _field(self, key: str, default: Any, value: Any) -> QWidget:
+        if key in self.bloom_keys and isinstance(default, str):  # (user 2026-12-05) a bloom picker, not a text box
+            box = combo()
+            box.setEditable(True)
+            box.addItem("", "")
+            for name in _bloom_names(self.collection):
+                box.addItem(name, name)
+            index = box.findData(str(value or ""))
+            if index >= 0:
+                box.setCurrentIndex(index)
+            else:  # a bloom renamed or gone since: its name stays
+                box.setEditText(str(value or ""))
+            if key in self.placeholders and box.lineEdit() is not None:
+                box.lineEdit().setPlaceholderText(tr(self.placeholders[key]))
+            self.fields[key] = box
+            return box
         if key == "seconds" and isinstance(default, float) and self.kind in COUNTDOWN_KINDS:  # (mockup 54) H : M : S
             box = TimeBoxes(value)
             self.fields[key] = box

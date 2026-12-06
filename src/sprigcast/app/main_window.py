@@ -626,6 +626,10 @@ class MainWindow(QMainWindow):
         canvas_ids = [c.id for c in collection.canvases]
         saved = QSettings().value("build/canvas", canvas_ids[0])
         self.build_canvas: str = saved if saved in canvas_ids else canvas_ids[0]
+        # The canvas whose sprigs the Sprigs list shows: only the canvas tabs change it. Opening a sprig made for
+        # the other shape moves the canvas there (_tabs_follow), and re-listing by that canvas made a sprig of
+        # this one vanish from under the mouse and come back on the next click (user's recording, 2026-12-05).
+        self.sprig_canvas: str = self.build_canvas
         self.selected_folder_id: str | None = None  # the folder last picked in the Scenes list
         if self.selected_scene_id is not None:
             self.selected_scene_id = collection.active_scenes.get(self.build_canvas, self.selected_scene_id)
@@ -2425,7 +2429,7 @@ class MainWindow(QMainWindow):
         # What the library listed: this shape's blooms and sprigs only (#623). Checked against everything, a
         # sprig or sprig folder of the other shape made every drop look wrong and it was put back (PC, 2026-11-20).
         bloom_groups = self.collection.grouped_scenes(self.build_canvas)
-        sprig_groups = self.collection.grouped_parts_on(self.build_canvas)
+        sprig_groups = self._listed_sprigs()
         shows = [s for _f, group in bloom_groups for s in group]
         parts = [p for _f, group in sprig_groups for p in group]
         show_folders = [f.id for f, _g in bloom_groups if f is not None]
@@ -3738,7 +3742,7 @@ class MainWindow(QMainWindow):
         if canvas_id == self.build_canvas:
             return
         self._exit_in_place()
-        self.build_canvas = canvas_id
+        self.build_canvas = self.sprig_canvas = canvas_id
         self.selected_folder_id = None
         QSettings().setValue("build/canvas", canvas_id)
         scene = self._scene()
@@ -4981,6 +4985,18 @@ class MainWindow(QMainWindow):
         if getattr(self, "mode", "build") == "live":
             QTimer.singleShot(0, self._fit_tiles)
 
+    def _listed_sprigs(self) -> list:
+        """The Sprigs list: the sprigs with a layout made for the tab's canvas, by folder. (user 2026-12-05
+        "vertical sprigs should only show on the vertical list") a vertical sprig placed in a horizontal bloom
+        stays off the Horizontal list; a folder whose sprigs are all the other shape's is left out."""
+        canvas = self.sprig_canvas
+        out = []
+        for folder, parts in self.collection.grouped_parts_on(canvas):
+            here = [p for p in parts if any(s.canvas == canvas for s in self.collection.shapes(p))]
+            if folder is None or here or not parts:
+                out.append((folder, here))
+        return out
+
     def _refresh_scenes(self) -> None:
         """Build's left rail: Blooms (this shape's, by folder), then Sprigs (by folder)."""
         self._updating = True
@@ -5039,7 +5055,7 @@ class MainWindow(QMainWindow):
         selected = self._scene()
         selected_part = self.collection.main_part(selected) if selected is not None and selected.kind == "part" else None
         users = self.collection.part_users()
-        for folder, parts in self.collection.grouped_parts_on(canvas_id):  # this shape's sprigs only
+        for folder, parts in self._listed_sprigs():  # the tab's shape's sprigs only
             holder = sprigs if folder is None else folder_row(sprigs, folder, len(parts))
             for part in parts:
                 uses = len(users.get(part.id, ()))
@@ -7064,12 +7080,13 @@ class MainWindow(QMainWindow):
         except RuntimeError:  # the + menu was rebuilt: the new Plugins menu fills itself when it opens
             return
         entries = sorted(
-            (getattr(source_class(kind), "label", None), kind)
+            (tt(tr(getattr(source_class(kind), "label", None) or "")), kind)  # (user 2026-12-05) Title Case names
             for kind in known_kinds()
             # A kind with its own + Add entry (Phone Screen) isn't listed again here (Dew's row 103).
             if kind not in BUILT_IN_KINDS and kind not in BLANK_KINDS.values()
             and getattr(source_class(kind), "label", None)
             and not getattr(source_class(kind), "menu_hidden", False)  # a part another plugin adds (Clip frame)
+            and kind != "example_countdown"  # (user 2026-12-05 "remove the example countdown") a leaf made from it stays
         )
         if self.more_menu.actions() and getattr(self.more_menu, "_entries", None) == entries:
             return  # rebuilding a menu as it opens swaps the entries under the pointer: the first click was lost
@@ -7079,7 +7096,7 @@ class MainWindow(QMainWindow):
 
         self.more_menu.setToolTipsVisible(True)
         for label, kind in entries:
-            action = self.more_menu.addAction(tr(label))
+            action = self.more_menu.addAction(label.replace("&", "&&"))  # "Break & End Guard": & is no shortcut
             works = plugin_works_with(kind)
             if works:  # what it works with or needs (user 2026-12-04)
                 action.setToolTip(tr("Works with: {what}", what=tr(works)))

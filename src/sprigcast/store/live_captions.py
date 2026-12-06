@@ -14,8 +14,11 @@ It listens only:
     mic is never opened twice;
     while that sound is unmuted: muted, nothing is heard and nothing is written.
 
-Settings: Listen to, Language, Lines (1-3), Hide after (seconds of quiet before the words go), Save beside recordings
-(a captions file, .srt, next to each recording, timed to it), and the Style tab's colours, font, text size and corners.
+Settings: Listen to, Language, Lines (1-3), Words per line, Place, All caps, Hide after (seconds of quiet before the
+words go), Save beside recordings (a captions file, .srt, next to each recording, timed to it), and the Style tab: a
+Caption style to start from (CAPTION_STYLES: Leaf, Broadcast, Soft Box, Film, Word Pop, Karaoke, Bubble, Accent Bar),
+colours (the newest word lit, said words kept lit), box opacity, outline, shadow, font, weight, text size (and its
+size on a vertical canvas), corners and an accent bar. The pop-up's Preview shows a sample line, never listening.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -42,10 +45,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 6, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 7, "adds": "Source",
           "works_with": "Your mic",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
-          "new": "Back, and much lighter: a 31 MB model in a small helper, captions files beside recordings."}
+          "new": "Caption styles (Leaf, Broadcast, Film, Word Pop, Karaoke...) with a live preview, and the CC button "
+                 "in YouTube's and Facebook's players."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -56,6 +60,7 @@ THREADS = 2
 EXE = "SprigCastCaptions.exe" if sys.platform == "win32" else "SprigCastCaptions"
 ENV_EXE = "SPRIGCAST_CAPTIONS_HELPER"  # the helper program, if not in the engine's captions folder (tests, source)
 ENV_MODEL = "SPRIGCAST_CAPTIONS_MODEL"  # a model file already on disk (tests)
+DRAFT_ID = "pop-up-preview"  # app/source_preview.py's draft leaf: shows a sample line, never listens
 NO_SPEECH = 0.6  # above this, Whisper's "nobody is talking" wins and nothing is shown
 
 # The speech models: whisper.cpp's tiny Whisper, 5-bit (MIT). English-only is sharper for English; the other speaks
@@ -306,9 +311,13 @@ class Board:
         self.changed = 0.0
         self.lock = threading.Lock()
 
-    def say(self, text: str, final: bool, now: float) -> str:
+    def say(self, text: str, final: bool, now: float, hide_after: float = 0.0) -> str:
+        """`hide_after`: after that long quiet the card has cleared, so what's said next starts a fresh card (build
+        47: the old lines came back with the new ones after every pause)."""
         with self.lock:
             text = clean(text)
+            if hide_after > 0 and not self.partial and now - self.changed > hide_after:
+                self.done = []
             if final:
                 if text:
                     self.done = (self.done + [text])[-self.KEEP:]
@@ -322,26 +331,35 @@ class Board:
         with self.lock:
             self.done, self.partial = [], ""
 
+    def parts(self, now: float, hide_after: float) -> tuple[str, str]:
+        """(what's been said, what's still being heard): the card colours them apart (word_fill)."""
+        with self.lock:
+            if hide_after > 0 and not self.partial and now - self.changed > hide_after:
+                self.done = []
+                return "", ""
+            return " ".join(self.done).strip(), self.partial.strip()
+
     def text(self, now: float, hide_after: float) -> str:
         with self.lock:
             if hide_after > 0 and not self.partial and now - self.changed > hide_after:
+                self.done = []  # the card cleared: nothing of it comes back
                 return ""
             return " ".join([*self.done, self.partial]).strip()
 
 
-def wrap(words: str, fits: Callable[[str], bool], lines: int) -> list[str]:
-    """Break the words into lines that fit and keep the last `lines` of them (the newest words)."""
+def wrap(words: str, fits: Callable[[str], bool], lines: int, per_line: int = 0) -> list[str]:
+    """Break the words into lines that fit (and hold at most `per_line` words, 0: as many as fit) and keep the last
+    `lines` of them (the newest words)."""
     out: list[str] = []
-    line = ""
+    line: list[str] = []
     for word in words.split():
-        attempt = f"{line} {word}" if line else word
-        if line and not fits(attempt):
-            out.append(line)
-            line = word
-        else:
-            line = attempt
+        full = bool(per_line) and len(line) >= per_line
+        if line and (full or not fits(" ".join([*line, word]))):
+            out.append(" ".join(line))
+            line = []
+        line.append(word)
     if line:
-        out.append(line)
+        out.append(" ".join(line))
     return out[-max(1, lines):]
 
 
@@ -397,12 +415,13 @@ class HelperGone(RuntimeError):
 class Helper:
     """SprigCastCaptions, running: transcribe(audio) → (text, ms, no-speech chance)."""
 
-    def __init__(self, exe: Path, model: Path, language: str, threads: int = THREADS, timeout: float = 60.0):
+    def __init__(self, exe: Path, model: Path, language: str, threads: int = THREADS, timeout: float = 60.0,
+                 flash: bool = True):
         flags = 0
         if sys.platform == "win32":
             flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
         self.proc = subprocess.Popen([str(exe), "--model", str(model), "--language", language,
-                                      "--threads", str(threads)],
+                                      "--threads", str(threads), "--flash", "1" if flash else "0"],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      creationflags=flags)
         self._lock = threading.Lock()
@@ -466,10 +485,87 @@ def _sounds() -> list[tuple[str, str]]:
     return [("", "My mic"), *listen.sounds()]
 
 
-def paint(words: str, settings: dict[str, Any], detail: float = 1.0):
-    """The captions card: the newest lines that fit, in the Style tab's look. Nothing said: a clear frame."""
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QFontMetricsF, QImage, QPainter
+# Caption styles: ready-made looks (the Style tab's Looks and V1's tiles), each the settings it writes. Sizes are
+# as at a 30 px font (outline, corner_sizes) and scale with the words.
+CAPTION_STYLES: dict[str, dict[str, Any]] = {
+    "leaf": {"caption_style": "leaf", "text_color": "#f2f7f3", "word_color": "#4fd88f", "word_on": True,
+             "word_fill": False, "card_color": "#151c19", "box_opacity": 85, "text_outline": 0, "text_shadow": False,
+             "all_caps": False, "font": "", "font_weight": 900, "corners": "leaf", "corner_sizes": "",
+             "bar_color": "", "words_per_line": 7, "lines": 2},
+    "broadcast": {"caption_style": "broadcast", "text_color": "#ffffff", "word_color": "#ffffff", "word_on": False,
+                  "word_fill": False, "card_color": "#000000", "box_opacity": 100, "text_outline": 0,
+                  "text_shadow": False, "all_caps": False, "font": "Courier New", "font_weight": 700,
+                  "corners": "square", "corner_sizes": "0 0 0 0", "bar_color": "", "words_per_line": 8, "lines": 2},
+    "soft_box": {"caption_style": "soft_box", "text_color": "#ffffff", "word_color": "#ffe066", "word_on": False,
+                 "word_fill": False, "card_color": "#080808", "box_opacity": 75, "text_outline": 0,
+                 "text_shadow": False, "all_caps": False, "font": "", "font_weight": 700, "corners": "round",
+                 "corner_sizes": "8 8 8 8", "bar_color": "", "words_per_line": 8, "lines": 2},
+    "film": {"caption_style": "film", "text_color": "#ffffff", "word_color": "#ffffff", "word_on": False,
+             "word_fill": False, "card_color": "#000000", "box_opacity": 0, "text_outline": 0, "text_shadow": True,
+             "all_caps": False, "font": "", "font_weight": 800, "corners": "square", "corner_sizes": "",
+             "bar_color": "", "words_per_line": 9, "lines": 2},
+    "word_pop": {"caption_style": "word_pop", "text_color": "#ffffff", "word_color": "#ffd400", "word_on": True,
+                 "word_fill": False, "card_color": "#000000", "box_opacity": 0, "text_outline": 5,
+                 "text_shadow": True, "all_caps": True, "font": "", "font_weight": 900, "corners": "square",
+                 "corner_sizes": "", "bar_color": "", "words_per_line": 2, "lines": 1},
+    "karaoke": {"caption_style": "karaoke", "text_color": "#9fb3a7", "word_color": "#ffffff", "word_on": True,
+                "word_fill": True, "card_color": "#0b1a12", "box_opacity": 60, "text_outline": 2,
+                "text_shadow": False, "all_caps": False, "font": "", "font_weight": 900, "corners": "round",
+                "corner_sizes": "12 12 12 12", "bar_color": "", "words_per_line": 6, "lines": 1},
+    "bubble": {"caption_style": "bubble", "text_color": "#16211b", "word_color": "#2fbf71", "word_on": True,
+               "word_fill": False, "card_color": "#f2f7f3", "box_opacity": 96, "text_outline": 0,
+               "text_shadow": False, "all_caps": False, "font": "", "font_weight": 800, "corners": "round",
+               "corner_sizes": "18 18 18 4", "bar_color": "", "words_per_line": 7, "lines": 2},
+    "accent_bar": {"caption_style": "accent_bar", "text_color": "#f2f7f3", "word_color": "#b18cff", "word_on": True,
+                   "word_fill": False, "card_color": "#1b1530", "box_opacity": 90, "text_outline": 0,
+                   "text_shadow": False, "all_caps": False, "font": "", "font_weight": 800, "corners": "round",
+                   "corner_sizes": "4 12 12 4", "bar_color": "#9b6bff", "words_per_line": 7, "lines": 2},
+}
+STYLE_NAMES = {"leaf": "Leaf", "broadcast": "Broadcast", "soft_box": "Soft Box", "film": "Film",
+               "word_pop": "Word Pop", "karaoke": "Karaoke", "bubble": "Bubble", "accent_bar": "Accent Bar"}
+PLACES = (("tl", "Top Left"), ("tc", "Top"), ("tr", "Top Right"), ("ml", "Left"), ("mc", "Middle"),
+          ("mr", "Right"), ("bl", "Bottom Left"), ("bc", "Bottom"), ("br", "Bottom Right"))
+SAMPLE_SAID = "Welcome back to the garden everyone, tonight we are planting"
+SAMPLE_HEARING = "a brand new build"
+FONT_PX = 30.0  # the size CAPTION_STYLES' outline and corner sizes are given at
+
+
+def _corner_sizes(text: Any) -> tuple[float, float, float, float] | None:
+    try:
+        parts = [max(0.0, float(v)) for v in str(text or "").replace("px", " ").split()]
+    except ValueError:
+        return None
+    if not parts:
+        return None
+    while len(parts) < 4:
+        parts.append(parts[-1] if len(parts) != 3 else parts[1])
+    return tuple(parts[:4])  # type: ignore[return-value]
+
+
+def _colours(said: str, hearing: str, settings: dict[str, Any], text: str) -> list[tuple[str, str]]:
+    """Each word with its colour: the newest one lit (word_on), and with word_fill what's been said stays lit while
+    what's still being heard is in the text colour."""
+    from sprigcast.core import style
+
+    word = style.colour(settings.get("word_color")) or text
+    on, fill = bool(settings.get("word_on", True)), bool(settings.get("word_fill", False))
+    done, heard = said.split(), hearing.split()
+    out = [(w, word if fill else text) for w in done] + [(w, text) for w in heard]
+    if on and out:
+        out[-1] = (out[-1][0], word)
+    return out
+
+
+BACKDROP = "#1d2a33"  # behind the Preview's sample: a stream-like dark, so box-less looks read in Light mode too
+
+
+def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: str = "", backdrop: str = ""):
+    """The captions card: the newest lines that fit, in the chosen caption style. `words` is what's been said,
+    `hearing` what's still being heard (partial). Nothing said: a clear frame."""
+    import dataclasses
+
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 
     from sprigcast.core import style
 
@@ -477,31 +573,85 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0):
     scale = max(0.25, min(2.0, float(detail or 1.0)))
     w, h = max(1, int(W * scale)), max(1, int(H * scale))
     image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
-    image.fill(0)
-    if not words:
+    image.fill(QColor(backdrop) if backdrop else QColor(0, 0, 0, 0))
+    caps = bool(settings.get("all_caps", False))
+    said, hearing = (words.upper(), hearing.upper()) if caps else (words, hearing)
+    if not (said or hearing):
         return image
     lines = max(1, min(3, int(settings.get("lines", 2) or 2)))
+    per_line = max(0, min(20, int(settings.get("words_per_line", 0) or 0)))
     pad = 28 * scale
     size = (h - pad * 2) / lines * 0.78
-    font = style.qfont(look, size)
+    weight = int(settings.get("font_weight", 900) or 900)
+    font = style.qfont(look, size, QFont.Weight(max(100, min(900, round(weight / 100) * 100))))
+    font_px = font.pixelSize()
+    em = font_px / FONT_PX
+    bar_w = 0.3 * font_px if style.colour(settings.get("bar_color")) else 0.0
     metrics = QFontMetricsF(font)
-    room = w - pad * 2 - 24 * scale
-    shown = wrap(words, lambda line: metrics.horizontalAdvance(line) <= room, lines)
+    room = w - pad * 2 - 24 * scale - bar_w
+    coloured = _colours(said, hearing, settings, look.text)
+    shown = wrap(" ".join(word for word, _ in coloured), lambda line: metrics.horizontalAdvance(line) <= room,
+                 lines, per_line)
+    coloured = coloured[len(coloured) - sum(len(line.split()) for line in shown):]  # the words that show
     line_h = metrics.height()
     text_w = max(metrics.horizontalAdvance(line) for line in shown)
-    box_w = min(w, text_w + pad * 2 + 24 * scale)
+    opacity = max(0, min(100, int(settings.get("box_opacity", 85) if settings.get("box_opacity") is not None
+                                  else 85)))
+    box_w = min(w, text_w + pad * 2 + 24 * scale + bar_w)
     box_h = min(h, line_h * len(shown) + pad * 2 - 8 * scale)
-    rect = QRectF((w - box_w) / 2, h - box_h, box_w, box_h)
+    place = str(settings.get("place") or "bc")
+    vertical, across = (place + "bc")[0], (place + "bc")[1]
+    x = {"l": 0.0, "r": w - box_w}.get(across, (w - box_w) / 2)
+    y = {"t": 0.0, "m": (h - box_h) / 2}.get(vertical, h - box_h)
+    rect = QRectF(x, y, box_w, box_h)
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-    style.draw_card(p, rect, 22 * scale, look)
-    p.setFont(font)
-    p.setPen(style.qcolor(look.text))
-    y = rect.top() + (box_h - line_h * len(shown)) / 2
+    if opacity > 0:
+        card = QColor(style.qcolor(look.card))
+        card.setAlpha(round(255 * opacity / 100))
+        sizes = _corner_sizes(settings.get("corner_sizes"))
+        drawn = dataclasses.replace(look, corners="each", corner_each=tuple(v * em for v in sizes)) if sizes \
+            else look
+        outline = style.draw_card(p, rect, 22 * scale, drawn, card=card)
+        if bar_w:
+            p.save()
+            p.setClipPath(outline)
+            p.fillRect(QRectF(rect.left(), rect.top(), bar_w, rect.height()), style.qcolor(style.colour(
+                settings.get("bar_color")) or look.accent))
+            p.restore()
+    stroke = max(0.0, min(8.0, float(settings.get("text_outline", 0) or 0))) * em * 2 / 3
+    shadow = bool(settings.get("text_shadow", False))
+    space = metrics.horizontalAdvance(" ")
+    top = rect.top() + (box_h - line_h * len(shown)) / 2
+    inner_left, inner_w = rect.left() + bar_w, rect.width() - bar_w
+    k = 0
     for line in shown:
-        p.drawText(QRectF(rect.left(), y, rect.width(), line_h), int(Qt.AlignmentFlag.AlignCenter), line)
-        y += line_h
+        count = len(line.split())
+        line_words = coloured[k:k + count]
+        k += count
+        width = metrics.horizontalAdvance(line)
+        left = {"l": inner_left + pad, "r": inner_left + inner_w - pad - width}.get(
+            across, inner_left + (inner_w - width) / 2)
+        base = top + metrics.ascent()
+        path_all = QPainterPath()
+        pieces = []
+        cursor = left
+        for word, colour in line_words:
+            path = QPainterPath()
+            path.addText(QPointF(cursor, base), font, word)
+            pieces.append((path, colour))
+            path_all.addPath(path)
+            cursor += metrics.horizontalAdvance(word) + space
+        if shadow:
+            for offset, alpha in ((0.08, 120), (0.05, 90)):
+                p.fillPath(path_all.translated(0, font_px * offset), QColor(0, 0, 0, alpha))
+        if stroke > 0:
+            p.strokePath(path_all, QPen(QColor(0, 0, 0), stroke * 2, Qt.PenStyle.SolidLine,
+                                        Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        for path, colour in pieces:
+            p.fillPath(path, QBrush(style.qcolor(style.colour(colour) or colour)))
+        top += line_h
     p.end()
     return image
 
@@ -511,15 +661,25 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0):
 @register(KIND)
 class LiveCaptionsSource(Source):
     label = "Live captions"
-    defaults = {"listen_to": "", "language": "en", "lines": 2, "hide_after": 4.0, "save_srt": True,
-                "player_cc": True, "on_screen": True,
-                "text_color": "#f2f7f3", "card_color": "#151c19d9", "accent_color": "#4fd88f", "font": "",
-                "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    defaults = {"listen_to": "", "language": "en", "lines": 2, "words_per_line": 7, "place": "bc", "all_caps": False,
+                "hide_after": 4.0, "save_srt": True, "player_cc": True, "on_screen": True,
+                "caption_style": "leaf", "text_color": "#f2f7f3", "word_color": "#4fd88f", "word_on": True,
+                "word_fill": False, "card_color": "#151c19", "box_opacity": 85, "text_outline": 0,
+                "text_shadow": False, "font_weight": 900, "corner_sizes": "", "bar_color": "",
+                "accent_color": "#4fd88f", "font": "", "text_scale": 100, "text_scale_tall": 160, "corners": "leaf",
+                "custom_look": ""}
     choices = {
         "listen_to": _sounds,
         "language": LANGUAGES,
         "lines": ((1, "1"), (2, "2"), (3, "3")),
+        "place": PLACES,
+        "caption_style": tuple(STYLE_NAMES.items()),
+        "font_weight": ((400, "Regular"), (700, "Bold"), (800, "Extra Bold"), (900, "Black")),
     }
+    ranges = {"words_per_line": (0, 12, 1, ""), "box_opacity": (0, 100, 5, "%"), "text_outline": (0, 8, 1, "px"),
+              "text_scale_tall": (50, 250, 5, "%")}
+    looks = {STYLE_NAMES[k]: v for k, v in sorted(CAPTION_STYLES.items(), key=lambda kv: STYLE_NAMES[kv[0]])}
+    preview = True  # the pop-up shows a sample line in the chosen look, with no listening
     sleeps = True  # off air it stops listening; a minute later the helper ends too
     sharp = True  # drawn at the size it's shown
     own_sprig = (W, H)
@@ -551,12 +711,29 @@ class LiveCaptionsSource(Source):
 
     # On air only -----------------------------------------------------------------------------------------------
 
+    tile_hides = ("corner_sizes",)  # V1's look tiles set it; no row of its own (app/look_tiles.py)
+
+    @classmethod
+    def tile_sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """Two words on one line for a look's tile in V1's Style page (app/look_tiles.py)."""
+        return paint("Hello", {**cls.defaults, **settings, "lines": 1, "words_per_line": 0}, detail, "garden")
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """A sample line in these settings' look (the pop-up's Preview, V1's tiles): nothing is listened to."""
+        return paint(SAMPLE_SAID, {**cls.defaults, **settings}, detail, SAMPLE_HEARING)
+
+    @property
+    def _draft(self) -> bool:
+        return self.id == DRAFT_ID
+
     def start(self) -> None:
-        self._listen()
+        if not self._draft:
+            self._listen()
 
     def wake(self) -> None:
         self._card.forget()
-        if not self._hidden:
+        if not self._hidden and not self._draft:
             self._listen()
 
     def sleep(self) -> None:
@@ -567,7 +744,7 @@ class LiveCaptionsSource(Source):
         self._hidden = hidden
         if hidden:
             self._quiet()
-        else:
+        elif not self._draft:
             self._listen()
 
     def stop(self) -> None:
@@ -585,7 +762,7 @@ class LiveCaptionsSource(Source):
         before = {k: self.settings.get(k) for k in keys}
         super().update(settings)
         self._card.forget()
-        if {k: settings.get(k) for k in keys} != before and self._want.is_set():
+        if {k: settings.get(k) for k in keys} != before and self._want.is_set() and not self._draft:
             self._quiet()
             self._listen()
 
@@ -761,7 +938,8 @@ class LiveCaptionsSource(Source):
                     text = ""
                 if stop.is_set():
                     break
-                shown = self.board.say(text, final, time.monotonic())
+                shown = self.board.say(text, final, time.monotonic(),
+                                       float(self.settings.get("hide_after", 4.0) or 0.0))
                 self.status = "Listening"
                 if final and shown and self.settings.get("player_cc", True):
                     from sprigcast.output import cc608
@@ -777,10 +955,12 @@ class LiveCaptionsSource(Source):
     # Drawing -----------------------------------------------------------------------------------------------------
 
     def video_frame(self) -> np.ndarray | None:
-        hide_after = float(self.settings.get("hide_after", 4.0) or 0.0)
-        words = self.board.text(time.monotonic(), hide_after) if self.settings.get("on_screen", True) else ""
-        from sprigcast.core import style
-
-        look = style.resolve(self.settings, self.defaults)
-        key = (words, self.detail, int(self.settings.get("lines", 2) or 2), look.key)
-        return self._card.picture(key, paint, words, dict(self.settings), self.detail)
+        if self._draft:  # the pop-up's Preview: a sample line, nothing listened to
+            said, hearing = SAMPLE_SAID, SAMPLE_HEARING
+        elif self.settings.get("on_screen", True):
+            said, hearing = self.board.parts(time.monotonic(), float(self.settings.get("hide_after", 4.0) or 0.0))
+        else:
+            said, hearing = "", ""
+        key = (said, hearing, self.detail, tuple(sorted((k, str(v)) for k, v in self.settings.items())))
+        return self._card.picture(key, paint, said, dict(self.settings), self.detail, hearing,
+                                  BACKDROP if self._draft else "")

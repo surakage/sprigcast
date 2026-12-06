@@ -450,6 +450,9 @@ class StreamPage(QWidget):
         twitch.addWidget(self.twitch_button, 0, Qt.AlignmentFlag.AlignLeft)
         twitch.addWidget(self.twitch_label, 0, Qt.AlignmentFlag.AlignLeft)
         twitch.addStretch(1)
+        self.twitch_reconnect = _reconnect_button()  # (user 2026-12-05) a fresh sign-in without signing out
+        self.twitch_reconnect.clicked.connect(self._twitch_reconnect)
+        twitch.addWidget(self.twitch_reconnect, 0, Qt.AlignmentFlag.AlignRight)
         twitch.addWidget(self.twitch_sign_out, 0, Qt.AlignmentFlag.AlignRight)
         # V1 mockup: the account line spans the card (no "Account" label); the label is kept, never shown.
         self._spare = QWidget()  # never shown: holds what the V1 layout leaves out
@@ -502,6 +505,9 @@ class StreamPage(QWidget):
         signin.addWidget(self.sign_in_button)
         signin.addWidget(self.signin_state)
         signin.addStretch(1)
+        self.reconnect_button = _reconnect_button()
+        self.reconnect_button.clicked.connect(lambda: self._sign_in_clicked(again=True))
+        signin.addWidget(self.reconnect_button)
         signin.addWidget(self.sign_out_button)
         self.signin_label = QLabel(tr("Account"), self._spare)  # (V1: the account line spans the card)
         form.addRow(self.signin_row)
@@ -1010,6 +1016,7 @@ class StreamPage(QWidget):
             self.signin_state.setVisible(bool(name))  # (user 2026-12-02: no "Not signed in" words; the red button says it)
             self.sign_in_button.setStyleSheet(theme.REMOVE_PILL if not central else _GO_PILL)
             self.sign_out_button.setVisible(bool(central))
+            self.reconnect_button.setVisible(bool(central))
             # TikTok shares no key with apps: its sign-in only shows which account is connected.
             self.sign_in_button.setVisible(gives_key or not central)
             self.sign_in_button.setText((tr("Get key") if central else tr("Sign in")))
@@ -1029,6 +1036,7 @@ class StreamPage(QWidget):
             self.twitch_button.setStyleSheet(theme.REMOVE_PILL)
             self.twitch_button.setVisible(not account)
             self.twitch_sign_out.setVisible(bool(account))
+            self.twitch_reconnect.setVisible(bool(account))
 
     def _fit_list(self) -> None:
         """The place list as tall as its cards (so + Add place sits under the last), scrolling once it can't be."""
@@ -1233,9 +1241,27 @@ class StreamPage(QWidget):
             self._saved_keys.setdefault(ref, value)
         return self.keys[ref]
 
-    def _sign_in_clicked(self) -> None:
+    def _twitch_reconnect(self) -> None:
+        """Twitch's sign-in again over the one there (new permissions, a token gone stale): the new tokens replace
+        the old, so places, rewards and settings stay. Signing out is only Sign out's job."""
+        output = self._current()
+        if output is None:
+            return
+        from sprigcast.app.twitch_connect import TwitchConnectDialog
+
+        log.info("stream: Twitch reconnect asked for")
+        dialog = TwitchConnectDialog(self)
+        if not modal(dialog):
+            return
+        if dialog.stream_key:
+            self.key.setText(dialog.stream_key)
+        self._show_service(output)
+        self._edited()
+
+    def _sign_in_clicked(self, again: bool = False) -> None:
         """YouTube or Kick: fill in the key (and Kick's server). Signed in to the platform already, straight from
-        the account; otherwise sign in once, which signs in Stream details and chat too."""
+        the account; otherwise sign in once, which signs in Stream details and chat too. again (Reconnect): the
+        sign-in runs once more over the one there, nothing signed out first."""
         output = self._current()
         if output is None:
             return
@@ -1243,7 +1269,7 @@ class StreamPage(QWidget):
         from sprigcast.output import service_signin, stream_details
 
         vertical = output.service == "youtube" and output.canvas == "vertical"  # its own key for Dual stream
-        if stream_details.account(output.service or "") and output.service in service_signin.GIVES_KEY:
+        if not again and stream_details.account(output.service or "") and output.service in service_signin.GIVES_KEY:
             self._key_from_account(output, vertical)
             return
         extra = {"begin": lambda s: service_signin.begin(s, vertical=True)} if vertical else {}
@@ -1358,3 +1384,21 @@ class StreamPage(QWidget):
             if all(o.id != output.id for o in collection.outputs):
                 collection.outputs.append(output)
         return True
+
+
+def _reconnect_button() -> QPushButton:
+    """Reconnect: an icon button beside Sign out, teal (its own job colour), the refresh arrow in white."""
+    from sprigcast.app import icons
+
+    button = QPushButton()
+    button.setIcon(icons.icon("pack:refresh", "#ffffff", 16))
+    button.setStyleSheet(theme.color_disc(30, RECONNECT_HUE))
+    button.setFixedSize(30, 30)
+    button.setToolTip(tr("Reconnect: sign in again without signing out (new permissions, an expired sign-in)"))
+    button.setAccessibleName(tr("Reconnect"))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    return button
+
+
+RECONNECT_HUE = "#1f9e98"  # teal: reconnecting is its own job (colour sheet, one colour per job)

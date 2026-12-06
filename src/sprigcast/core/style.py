@@ -62,7 +62,10 @@ OWN_FONT = ["Nunito", *system_fonts.sans()]  # SprigCast's, then this system's o
 
 # The keys that go on the Style tab of a plugin's settings (show_* ones too).
 STYLE_KEYS = ("text_color", "card_color", "accent_color", "bubble_color", "background_color", "outline_color",
-              "font", "font_file", "text_scale", "corners", "custom_look", "chat_look")
+              "font", "font_file", "text_scale", "corners", "custom_look", "chat_look",
+              # Live captions' look (store/live_captions.py CAPTION_STYLES)
+              "caption_style", "word_color", "word_on", "word_fill", "text_outline", "text_shadow", "box_opacity",
+              "font_weight", "corner_sizes", "bar_color", "text_scale_tall")
 
 MOST_LOOK = 4000  # characters read from a custom look; the rest is ignored
 MOST_RULES = 64

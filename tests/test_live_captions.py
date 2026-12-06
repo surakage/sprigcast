@@ -81,6 +81,21 @@ def test_the_board_keeps_the_newest_and_drops_made_up_words(cap):
     assert board.text(9.0, 4.0) == ""  # quiet for a while: the card clears
 
 
+def test_after_a_pause_the_card_starts_fresh(cap):
+    """Build 47 (user's test): after a pause the old words came back with the new ones."""
+    board = cap.Board()
+    board.say("How is everybody doing today?", True, 1.0, 4.0)
+    board.say("Hello everyone", True, 10.0, 4.0)  # spoken after the card cleared, nobody drew it meanwhile
+    assert board.text(10.5, 4.0) == "Hello everyone"
+    board.say("this is", False, 11.0, 4.0)
+    assert board.text(11.5, 4.0) == "Hello everyone this is"  # no pause: the line goes on
+    board.say("this is a test", True, 12.0, 4.0)
+    assert board.text(17.0, 4.0) == ""  # drawn while cleared
+    board.say("Awesome", True, 18.0, 4.0)
+    assert board.text(18.5, 4.0) == "Awesome"
+    assert cap.Board().say("kept", True, 1.0) == "kept"  # no hide_after: as before
+
+
 def test_wrap_keeps_the_last_lines(cap):
     lines = cap.wrap("one two three four five six", lambda s: len(s) <= 9, 2)
     assert lines == ["four five", "six"]
@@ -200,3 +215,57 @@ def test_a_model_stuck_repeating_itself_is_said_once(cap):
                                  "can do for your country.")
     assert cap.clean("go go go team") == "go team"
     assert cap.clean("Hello chat, how are you") == "Hello chat, how are you"
+
+
+def test_every_caption_style_draws_a_sample(cap):
+    """Each ready-made look (V1's tiles, the Style tab's Looks) draws the sample line without listening."""
+    from PySide6.QtGui import QImage
+
+    assert set(cap.CAPTION_STYLES) == set(cap.STYLE_NAMES)
+    for key, values in cap.CAPTION_STYLES.items():
+        assert values["caption_style"] == key and set(values) <= set(cap.LiveCaptionsSource.defaults)
+        image = cap.LiveCaptionsSource.sample(values, 0.5)
+        assert isinstance(image, QImage) and not image.isNull()
+        drawn = sum(1 for x in range(0, image.width(), 8) for y in range(0, image.height(), 8)
+                    if image.pixelColor(x, y).alpha())
+        assert drawn > 20, key
+
+
+def test_the_newest_word_and_said_words_are_lit(cap):
+    plain = {"text_color": "#ffffff", "word_color": "#ffd400", "word_on": True, "word_fill": False}
+    assert cap._colours("one two", "three", plain, "#ffffffff") == [
+        ("one", "#ffffffff"), ("two", "#ffffffff"), ("three", "#ffd400ff")]
+    fill = {**plain, "word_fill": True}
+    assert cap._colours("one two", "three four", fill, "#ffffffff") == [
+        ("one", "#ffd400ff"), ("two", "#ffd400ff"), ("three", "#ffffffff"), ("four", "#ffd400ff")]
+    assert cap._colours("one", "", {**plain, "word_on": False}, "#ffffffff") == [("one", "#ffffffff")]
+
+
+def test_words_per_line_and_place(cap):
+    assert cap.wrap("a b c d e f g", lambda s: True, 3, per_line=2) == ["c d", "e f", "g"]
+    assert cap.wrap("a b c d e f g", lambda s: True, 2) == ["a b c d e f g"]
+
+    def left_edge(place):
+        image = cap.paint("hello there", {**cap.LiveCaptionsSource.defaults, "place": place}, 0.5)
+        cols = [x for x in range(image.width()) if any(image.pixelColor(x, y).alpha()
+                                                        for y in range(0, image.height(), 4))]
+        return cols[0], cols[-1], image.width()
+
+    l0, _, width = left_edge("bl")
+    _, r1, _ = left_edge("br")
+    c0, c1, _ = left_edge("bc")
+    assert l0 < 4 and r1 > width - 5 and abs((c0 + c1) / 2 - width / 2) < 6
+
+
+def test_the_preview_never_listens(cap, monkeypatch):
+    calls = []
+    monkeypatch.setattr(cap.LiveCaptionsSource, "_listen", lambda self: calls.append(self.id))
+    draft = cap.LiveCaptionsSource(cap.DRAFT_ID, dict(cap.LiveCaptionsSource.defaults))
+    draft.start()
+    draft.wake()
+    assert calls == []
+    assert draft.video_frame() is not None or draft.video_frame() is not None
+    draft.stop()
+    film = cap.paint(cap.SAMPLE_SAID, {**cap.LiveCaptionsSource.defaults, **cap.CAPTION_STYLES["film"]}, 0.3,
+                     backdrop=cap.BACKDROP)
+    assert film.pixelColor(1, 1).alpha() == 255  # the Preview's backdrop: white words never sit on a light pop-up
