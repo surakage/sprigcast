@@ -395,7 +395,7 @@ class Library(QFrame):
         layout.setContentsMargins(12, 14, 12, 12)
         layout.setSpacing(10)
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Find a bloom or sprig"))
+        self.search.setPlaceholderText(tr("Search"))  # (Lichen, 1280: "Find a bloom or s…" was cut)
         self.search.setClearButtonEnabled(True)
         # Never the window's first focus: Build opened with its caret blinking here, a repaint every 0.5 s all day
         # (Mac idle check 2026-12-06). A click or Ctrl+F still puts you in it.

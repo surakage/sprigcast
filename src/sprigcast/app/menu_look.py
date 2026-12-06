@@ -83,6 +83,11 @@ class V1Menu(QMenu):
     def __init__(self, title: str = "", parent: QWidget | None = None):
         super().__init__(title, parent)
         self.setStyleSheet(MENU_STYLE)
+        # its own rounded card on a clear window: without this, the corners outside the card were the window's
+        # square black (Lichen, Ubuntu V1 build 10: Destinations' + menu)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint
+                            | Qt.WindowType.NoDropShadowWindowHint)
         self.aboutToShow.connect(self._ready)
 
     def heading(self, text: str, before: QAction | None = None) -> QAction:

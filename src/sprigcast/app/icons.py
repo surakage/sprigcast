@@ -837,6 +837,18 @@ def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = Fal
     return pix
 
 
+def _screen_ratios() -> tuple[float, ...]:
+    """The pixel ratios of the screens there are (and 1): a tile is drawn only for those. All seven possible ones
+    for every tile made opening a window take seconds on a slow Linux PC (Lichen, V1 build 10: 4 of 5 freezes)."""
+    from PySide6.QtGui import QGuiApplication
+
+    try:
+        found = {round(float(screen.devicePixelRatio()), 2) for screen in QGuiApplication.screens()}
+    except Exception:  # noqa: BLE001 (no screens yet: the usual two)
+        found = {2.0}
+    return tuple(sorted({1.0, *found}))
+
+
 def tile_icon(name: str, kind: str | None = None, size: int = 20, bold: bool = True) -> QIcon:
     """A QIcon of the pack's `name` on its tile (tile_pixmap), in `kind`'s colour (default: the icon's own).
     (user 2026-12-04 "the same dark shadow border around the edge and able to pop more") every tile wears the leaf
@@ -845,7 +857,7 @@ def tile_icon(name: str, kind: str | None = None, size: int = 20, bold: bool = T
     key = ("tile", name, kind, size, bold)
     if key not in _cache:
         made = QIcon()
-        for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):  # buttons: no glow, as every button (patch 86)
+        for ratio in _screen_ratios():  # buttons: no glow, as every button (patch 86)
             made.addPixmap(tile_pixmap(name, kind, size, ratio, bold, glow=False))
         _cache[key] = made
     return _cache[key]

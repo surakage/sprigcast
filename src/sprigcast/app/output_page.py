@@ -1177,7 +1177,13 @@ class CameraTab(QWidget):
                     self.shows.addItem(tr("Source: {name}", name=source.name), f"source:{source.id}")
         current = self.shows.findData(camera_choice())
         self.shows.setCurrentIndex(max(0, current))
-        self.shows.setFixedWidth(CAMERA_BOX_W)  # the mockup's width, not the card's (V1 mockup 35)
+        from sprigcast.app.card import ARROW_W, FIELD_SIDES, _metrics
+
+        # the mockup's width, not the card's (V1 mockup 35); wider where this PC's font needs it for the first
+        # choice, and its list as wide as its longest choice (Lichen, Ubuntu: "Shows" was cut at both sizes)
+        self.shows.setFixedWidth(max(CAMERA_BOX_W, _metrics(self.shows).horizontalAdvance(self.shows.itemText(0))
+                                     + FIELD_SIDES + ARROW_W))
+        self.shows.view().setMinimumWidth(self.shows.view().sizeHintForColumn(0) + 24)
         form.addRow(tt("Shows"), self.shows)
         self.sound = QComboBox()
         self.sound.addItem(tr("Not sent"), "")

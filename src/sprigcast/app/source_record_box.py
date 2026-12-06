@@ -46,10 +46,16 @@ class SourceRecordBox(QGroupBox):
         flow = FlowLayout(holder, spacing=8)
         self.ticks: dict = {}
         hidden = set(settings.source_record_hide)
+        # One pill per name: a bloom's horizontal and vertical parts (or a sprig in both shapes) are two sources
+        # with one name, and were listed twice (Lichen, Ubuntu V1 build 10). Its pill leaves out all of them.
+        by_name: dict[str, list[str]] = {}
         for source in pickable(collection):
-            tick = pick_pill(literal(source.name))
-            tick.setChecked(source.id in hidden)
-            self.ticks[source.id] = tick
+            by_name.setdefault(source.name, []).append(source.id)
+        for title, ids in by_name.items():
+            tick = pick_pill(literal(title))
+            tick.setChecked(any(i in hidden for i in ids))
+            for source_id in ids:
+                self.ticks[source_id] = tick
             flow.addWidget(tick)
         box.addWidget(holder)
         if not self.ticks:
