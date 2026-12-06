@@ -32,6 +32,7 @@ import random
 import threading
 import time
 import weakref
+from collections import deque
 from dataclasses import dataclass
 from typing import Any
 
@@ -44,10 +45,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 3, "adds": "Source",
+PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 4, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": "On a vertical canvas emotes fly across the whole picture, not a band."}
+          "new": "Simulate and the Preview fly real Twitch, YouTube and Kick emotes; vertical canvases fill up."}
 
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does
@@ -207,6 +208,37 @@ def _qimage(pil):
 
 
 PICTURES = _Pictures()
+
+# Real emotes for Simulate and the Preview (user 2026-12-06: "not defaults"): what chat used lately, else the
+# channel's 7TV / BTTV / FFZ list, else Twitch's well-known emotes; Village Critters only when none can be had.
+_SEEN: dict[str, deque] = {p: deque(maxlen=40) for p in ("twitch", "youtube", "kick")}
+TWITCH_KNOWN = ("25", "354", "425618", "41", "86", "1902", "245", "81274", "58765", "28087", "64138")
+
+
+def seen(platform: str, url: str) -> None:
+    """An emote chat used on this platform (kept a while for Simulate and the Preview)."""
+    kept = _SEEN.get(platform)
+    if kept is not None and url not in kept:
+        kept.append(url)
+
+
+def real_emotes(platform: str, most: int = 30) -> list[str]:
+    """Links of real emotes from this platform: chat's latest first, then the channel's own list, then (Twitch)
+    its well-known ones. Never fetches here: pictures load on the emote cache's helper thread."""
+    out = list(reversed(_SEEN.get(platform, ())))
+    try:
+        from sprigcast.chat.extra_emotes import EXTRA
+
+        listed = [e.url for e in EXTRA.emotes(platform).values()]
+        random.Random(len(listed)).shuffle(listed)  # the same few each time, not always the list's first
+        out += [u for u in listed[:most] if u not in out]
+    except Exception:  # noqa: BLE001 (no list yet: the rest still works)
+        pass
+    if platform == "twitch":
+        from sprigcast.sources.chat import TWITCH_EMOTE
+
+        out += [TWITCH_EMOTE.format(id=i) for i in TWITCH_KNOWN]
+    return out[:most]
 _bursts: list[tuple[int, str, int]] = []  # (number, picture link, how many) asked for by apps, the last few kept
 _bursts_lock = threading.Lock()
 _burst_count = [0]
@@ -241,7 +273,11 @@ class EmoteWallSource(Source):
         rnd = _random.Random(7)  # the same picture every time
         speed = _n(s, "speed", 6, 1, 30)
         image, p = painted.canvas(W, H, detail)
-        pictures = [QImage(sample_art(n)) for n in ("moplet", "budling", "bubblit", "pumpkit", "dozebat", "gemko")]
+        platforms = [simulation.split(":")[0]] if simulation else ["twitch", "kick", "youtube"]
+        ready = [PICTURES.get(u, False) for p in platforms for u in real_emotes(p, 12)]  # loaded ones only
+        pictures = [got[0][0] for got in ready if got and got[0]][:12]
+        if not pictures:  # none loaded yet (they load in the background for the next look): Village Critters
+            pictures = [QImage(sample_art(n)) for n in ("moplet", "budling", "bubblit", "pumpkit", "dozebat", "gemko")]
         pictures = [q for q in pictures if not q.isNull()]
         for i in range(12 if pictures else 0):
             f = spawn("", 0.0, s, (W, H), rnd)
@@ -267,15 +303,20 @@ class EmoteWallSource(Source):
         """A burst of critters flies across as chat's emotes would: no chat read or sent."""
         if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
             return False
+        urls = real_emotes(simulation.split(":")[0])
         for leaf in [self, *(v for v in list(_LEAVES.values()) if v.follows == self.id)]:  # its vertical twin too
-            leaf._sample_burst()
+            leaf._sample_burst(urls)
         return True
 
-    def _sample_burst(self) -> None:
+    def _sample_burst(self, urls: list[str]) -> None:
+        """Ten emotes fly: that platform's real ones (real_emotes), or Village Critters when it has none yet."""
         now = time.monotonic()
-        room = max(0, int(_n(self._look, "on_screen", 50, 1, 500)) - len(self._flying))
-        for name in SAMPLE_CRITTERS[:min(10, room)]:
-            self._flying.append(spawn(f"{SAMPLE_URL}{name}", now, self._look, self.size))
+        room = min(10, max(0, int(_n(self._look, "on_screen", 50, 1, 500)) - len(self._flying)))
+        rnd = random.Random()
+        picks = [rnd.choice(urls) for _ in range(room)] if urls else \
+            [f"{SAMPLE_URL}{name}" for name in SAMPLE_CRITTERS[:room]]
+        for url in picks:
+            self._flying.append(spawn(url, now, self._look, self.size))
         self._empty_sent = False
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
@@ -334,6 +375,7 @@ class EmoteWallSource(Source):
                 if line.at <= self._seen_at:
                     continue
                 for url in emote_urls(line.message, self._look):
+                    seen(line.message.platform, url)
                     self._flying.append(spawn(url, now, self._look, self.size))
             if lines:
                 self._seen_at = max(self._seen_at, lines[-1].at)

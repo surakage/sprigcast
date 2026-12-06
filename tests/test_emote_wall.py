@@ -146,3 +146,27 @@ def test_a_vertical_canvas_gets_a_twin_its_own_shape(ew):
     assert twin.size == (ew.TALL_W, ew.TALL_H) and leader.size == (ew.W, ew.H)
     assert twin._look["size"] == 150  # the leader's settings
     assert leader.simulate("twitch:chat") and twin._flying and leader._flying
+
+
+def test_simulate_flies_real_emotes_from_that_place(ew, monkeypatch):
+    """User 2026-12-06: Simulate should use real Twitch, YouTube and Kick emotes, "not defaults": chat's latest
+    for that place, else the channel's own list, else Twitch's well-known ones; critters only when none."""
+    from sprigcast.chat import extra_emotes
+
+    for kept in ew._SEEN.values():
+        kept.clear()
+    monkeypatch.setattr(extra_emotes.EXTRA, "emotes", lambda platform: {})
+    cls = type(create_source("emote_wall", "x", {}))
+    leaf = cls("w1", dict(cls.defaults))
+    assert leaf.simulate("twitch:chat")
+    assert all(f.url.startswith("https://static-cdn.jtvnw.net/") for f in leaf._flying)
+    leaf._flying.clear()
+    assert leaf.simulate("kick:chat")  # nothing from Kick yet: critters stand in
+    assert all(f.url.startswith(ew.SAMPLE_URL) for f in leaf._flying)
+    ew.seen("kick", "https://files.kick.com/emotes/1/fullsize")
+    leaf._flying.clear()
+    assert leaf.simulate("kick:chat")
+    assert {f.url for f in leaf._flying} == {"https://files.kick.com/emotes/1/fullsize"}
+    seven = extra_emotes.Emote("7tv-a", "https://cdn.7tv.app/emote/a/2x.webp")
+    monkeypatch.setattr(extra_emotes.EXTRA, "emotes", lambda platform: {"a": seven} if platform == "youtube" else {})
+    assert ew.real_emotes("youtube") == [seven.url]
