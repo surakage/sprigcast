@@ -31,6 +31,7 @@ import math
 import random
 import threading
 import time
+import weakref
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,14 +44,16 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 2, "adds": "Source",
+PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 3, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": "A Preview and Simulate in its settings."}
+          "new": "On a vertical canvas emotes fly across the whole picture, not a band."}
 
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does
 W, H = 1920, 1080
+TALL_W, TALL_H = 1080, 1920  # a vertical canvas's own twin (tall_twin), so emotes fly across all of it
+_LEAVES: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source id -> its leaf (twins and leaders)
 SAMPLE_URL = "sprigcast-sample:"  # Simulate's stand-in emotes (Village Critters), never a web address
 SAMPLE_CRITTERS = ("moplet", "budling", "bubblit", "pumpkit", "dozebat", "gemko", "hootlet", "kettlekit", "seedlet",
                    "crumbun")
@@ -220,6 +223,7 @@ class EmoteWallSource(Source):
               "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
+    tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin with its leader's settings, the canvas's shape
     channel_order = painted.Frame.channel_order
 
     @classmethod
@@ -263,12 +267,16 @@ class EmoteWallSource(Source):
         """A burst of critters flies across as chat's emotes would: no chat read or sent."""
         if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
             return False
-        now = time.monotonic()
-        room = max(0, int(_n(self.settings, "on_screen", 50, 1, 500)) - len(self._flying))
-        for name in SAMPLE_CRITTERS[:min(10, room)]:
-            self._flying.append(spawn(f"{SAMPLE_URL}{name}", now, self.settings, self.size))
-        self._empty_sent = False
+        for leaf in [self, *(v for v in list(_LEAVES.values()) if v.follows == self.id)]:  # its vertical twin too
+            leaf._sample_burst()
         return True
+
+    def _sample_burst(self) -> None:
+        now = time.monotonic()
+        room = max(0, int(_n(self._look, "on_screen", 50, 1, 500)) - len(self._flying))
+        for name in SAMPLE_CRITTERS[:min(10, room)]:
+            self._flying.append(spawn(f"{SAMPLE_URL}{name}", now, self._look, self.size))
+        self._empty_sent = False
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -281,10 +289,22 @@ class EmoteWallSource(Source):
         self._bursts_seen = _burst_count[0]
         self._clear_seen = _clear[0]
         self.status = "waiting for emotes in chat"
+        _LEAVES[source_id] = self
+
+    @property
+    def follows(self) -> str:
+        """The leaf this vertical twin follows ('' for a leaf of its own)."""
+        return str(self.settings.get("follows") or "")
+
+    @property
+    def _look(self) -> dict[str, Any]:
+        """Its settings: a twin's are its leader's, so changing the leaf changes both canvases."""
+        leader = _LEAVES.get(self.follows) if self.follows else None
+        return leader.settings if leader is not None else self.settings
 
     @property
     def size(self) -> tuple[int, int]:
-        return W, H
+        return (TALL_W, TALL_H) if self.follows else (W, H)
 
     def wake(self) -> None:
         self._seen_at = time.monotonic()  # what chat said while it was off screen stays unsaid
@@ -307,17 +327,17 @@ class EmoteWallSource(Source):
             self._bursts_seen = _burst_count[0]
         for url, count in asked:
             for _ in range(count):
-                self._flying.append(spawn(url, now, self.settings, self.size))
+                self._flying.append(spawn(url, now, self._look, self.size))
         if FEED.version != self._version:
             self._version, lines = FEED.snapshot()
             for line in lines:
                 if line.at <= self._seen_at:
                     continue
-                for url in emote_urls(line.message, self.settings):
-                    self._flying.append(spawn(url, now, self.settings, self.size))
+                for url in emote_urls(line.message, self._look):
+                    self._flying.append(spawn(url, now, self._look, self.size))
             if lines:
                 self._seen_at = max(self._seen_at, lines[-1].at)
-        most = int(_n(self.settings, "on_screen", 50, 1, 200))
+        most = int(_n(self._look, "on_screen", 50, 1, 200))
         self._flying = [f for f in self._flying if now - f.born < f.life][-most:]  # the oldest go first
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
@@ -334,8 +354,8 @@ class EmoteWallSource(Source):
         self._last, self._empty_sent = now, False
         self.status = f"{len(self._flying)} on screen"
         d = drawn.Drawn(*self.size)
-        speed = _n(self.settings, "speed", 6, 1, 30)
-        animate = bool(self.settings.get("animate", True))
+        speed = _n(self._look, "speed", 6, 1, 30)
+        animate = bool(self._look.get("animate", True))
         for f in self._flying:
             got = PICTURES.get(f.url, animate)
             if got is None:

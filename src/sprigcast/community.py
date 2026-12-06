@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -80,16 +81,33 @@ def load_json(path: Path | None) -> dict:
         return {}
 
 
+_SAVING = threading.RLock()  # one writer at a time: plugins save shared files (reward-ids.json) from helper threads
+
+
 def save_json(path: Path | None, data: dict) -> None:
+    """Write through a temporary file of this thread's own, then swap it in. Windows refuses the swap while another
+    thread or a virus scanner has the file open (WinError 32 / 5: Dew, build 50 lost 2 of 9 reward ids at start),
+    so it tries again a few times."""
     if path is None:
         return
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data), "utf-8")
-        tmp.replace(path)
-    except OSError:
-        log.info("community plugin: couldn't save", exc_info=True)
+    with _SAVING:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(data), "utf-8")
+            for attempt in range(SAVE_TRIES):
+                try:
+                    tmp.replace(path)
+                    return
+                except PermissionError:
+                    if attempt == SAVE_TRIES - 1:
+                        raise
+                    time.sleep(0.05 * (attempt + 1))
+        except OSError:
+            log.info("community plugin: couldn't save", exc_info=True)
+
+
+SAVE_TRIES = 6  # about 0.75 s in all
 
 
 # Twitch ------------------------------------------------------------------------------------------------------
@@ -210,13 +228,15 @@ def _remembered(key: str) -> dict:
 
 def _remember(key: str, reward_id: str, title: str) -> None:
     path = _ids_file()
-    data = load_json(path)
-    mine = data.setdefault(_account(), {})
-    if not isinstance(mine, dict):
-        mine = data[_account()] = {}
-    if mine.get(key) != {"id": reward_id, "title": title}:
-        mine[key] = {"id": reward_id, "title": title}
-        save_json(path, data)
+    account = _account()
+    with _SAVING:  # read, change and write as one: several plugins make their rewards at once at start
+        data = load_json(path)
+        mine = data.setdefault(account, {})
+        if not isinstance(mine, dict):
+            mine = data[account] = {}
+        if mine.get(key) != {"id": reward_id, "title": title}:
+            mine[key] = {"id": reward_id, "title": title}
+            save_json(path, data)
 
 
 # Finding the plugin's leaf every few seconds ------------------------------------------------------------------

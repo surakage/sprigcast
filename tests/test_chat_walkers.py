@@ -147,3 +147,18 @@ def test_extension_card_status_says_connected_or_what_the_link_says(monkeypatch)
     monkeypatch.setattr(extension_link.LINK, "status", "not connected: get a code from the extension's setup page")
     linked, words = chat_walkers.extension_card_status()
     assert not linked and words.startswith("Not connected")
+
+
+def test_a_vertical_twin_draws_the_leaders_walkers_along_its_bottom(cw):
+    """Dew, build 50: on the vertical canvas walkers walked in a 1080x608 band. The twin shows the same walkers on a
+    tall picture; it reads no chat itself."""
+    leader = cw.ChatWalkersSource("cwl", dict(cw.ChatWalkersSource.defaults))
+    twin = cw.ChatWalkersSource("cwt", {"follows": "cwl"})
+    assert twin.size == (cw.TALL_W, cw.TALL_H) and cw.ChatWalkersSource.tall_twin == (cw.TALL_W, cw.TALL_H)
+    assert leader.simulate("twitch:chat")
+    leader.video_frame()
+    assert leader.crowd.walkers and not twin.crowd.walkers
+    frame = twin.video_frame()
+    picture = frame.paint() if hasattr(frame, "paint") else frame
+    size = (picture.width(), picture.height()) if hasattr(picture, "width") else (picture.shape[1], picture.shape[0])
+    assert size == (cw.TALL_W, cw.TALL_H)

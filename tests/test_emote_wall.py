@@ -125,3 +125,24 @@ def test_apps_send_a_burst_and_clear(ew, monkeypatch):
     later = create_source("emote_wall", "f", {})
     later.video_frame()
     assert later._flying == []  # a wall added later doesn't replay old bursts
+
+
+def test_a_vertical_canvas_gets_a_twin_its_own_shape(ew):
+    """Dew, build 50: on the vertical canvas the wall was a 1080x608 band (emotes cut at its edges). A twin
+    shaped for it flies emotes across the whole picture, with its leader's settings and Simulate."""
+    from sprigcast.core.scene import SourceConfig
+    from test_control_api import _collection
+
+    col = _collection()
+    col.sources.append(SourceConfig(id="ew", kind="emote_wall", name="Emote wall", settings={}))
+    cls = ew.EmoteWallSource if hasattr(ew, "EmoteWallSource") else type(create_source("emote_wall", "x", {}))
+    part = col.own_sprig(col.scene("chat-h"), "ew", cls.own_sprig, "Emote wall")
+    tall = next(s for s in col.shapes(part) if col.canvas(s.canvas).height > col.canvas(s.canvas).width)
+    twin_id = tall.items[0].source
+    twin_cfg = next(s for s in col.sources if s.id == twin_id)
+    assert twin_cfg.settings == {"follows": "ew"}
+    leader = cls("ew", {**cls.defaults, "size": 150})
+    twin = cls(twin_id, dict(twin_cfg.settings))
+    assert twin.size == (ew.TALL_W, ew.TALL_H) and leader.size == (ew.W, ew.H)
+    assert twin._look["size"] == 150  # the leader's settings
+    assert leader.simulate("twitch:chat") and twin._flying and leader._flying
