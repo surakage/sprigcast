@@ -832,3 +832,33 @@ def test_a_canvas_is_drawn_only_as_often_as_its_places_take_frames(player_lib, t
     finally:
         writer.close()
         bridge.close()
+
+
+def test_closed_captions_go_into_the_video_one_pair_a_picture(player_lib, tmp_path):  # noqa: F811
+    """Live captions' CEA-608 pairs (output/cc608.py) come back out of the file as each picture's A/53 caption data,
+    the way the YouTube and Facebook players read them for their CC button."""
+    from sprigcast.output import cc608
+
+    path = tmp_path / "cc.mp4"
+    writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_kbps=300, keyframe_frames=30,
+                              video_options={"preset": "ultrafast"}, audio_tracks=0, queue_frames=120)
+    pairs = cc608.line_pairs("hello from SprigCast")
+    try:
+        assert writer.captions(pairs)
+        assert not writer.captions(b"\x80\x80" * 700)  # too many waiting: refused, never held up
+        for n in range(len(pairs) // 2 + 10):
+            assert writer.video(nv12(100), n) == sprigcore.SC_OK
+        assert finished(writer).state_name == "finished"
+    finally:
+        writer.close()
+    got = bytearray()
+    with av.open(str(path)) as f:
+        for frame in f.decode(video=0):
+            side = frame.side_data
+            for kind in list(side):
+                if "A53" in str(kind).upper():
+                    blob = bytes(side[kind])
+                    for i in range(0, len(blob) - 2, 3):
+                        if blob[i] & 0x03 == 0 and blob[i] & 0x04:  # field 1, valid
+                            got += blob[i + 1:i + 3]
+    assert bytes(got) == pairs

@@ -244,6 +244,9 @@ struct Core {
     void offer_files(const std::vector<std::shared_ptr<File>> &to, const std::shared_ptr<const Encoded> &p);
     void end_files(const std::vector<std::shared_ptr<File>> &gone);
     std::atomic<int> want_kbps{0}, want_max{0}, want_buffer{0};  // sc_writer_set_bitrate, applied before a picture
+    std::mutex cc_lock;
+    std::deque<std::pair<uint8_t, uint8_t>> cc;  // sc_writer_captions: CEA-608 pairs, one per picture sent
+    int64_t cc_pictures = 0;
     int held_max = 0, held_buffer = 0;  // a lower max rate waiting one picture for the bitrate (writer thread)
     bool key_next = false;  // sc_writer_keyframe: the next picture queued starts a keyframe (under `lock`)
     FramePtr i420;
@@ -264,6 +267,7 @@ struct Core {
     void write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use = nullptr);
     bool dts_told = false;  // logged once that the encoder's decode times ran ahead
     void encode_video(AVFrame *frame, bool key = false);
+    bool caption(AVFrame *frame);
     void encode_sound(Track &t, bool flush);
     void close_all(bool trailer);
     ~Core() {
@@ -545,8 +549,30 @@ void Core::encode_video(AVFrame *frame, bool key) {
         faults.pop_front();
         throw Error("encoding a picture: a deliberate fault (SPRIGCAST_WRITER_FAULT)");
     }
-    must(ff.avcodec_send_frame(venc, frame), "encoding a picture");
+    const bool captioned = frame && caption(frame);
+    const int sent = ff.avcodec_send_frame(venc, frame);
+    if (captioned) ff.av_frame_remove_side_data(frame, AV_FRAME_DATA_A53_CC);  // the frame goes back to its pool
+    must(sent, "encoding a picture");
     write_packets(venc, vstream);
+}
+
+// The next CEA-608 pair as A/53 caption data on this picture (one pair a picture, every other one above 30 fps, so
+// the 608 rate stays at about 30 pairs a second). False when none was added.
+bool Core::caption(AVFrame *frame) {
+    std::pair<uint8_t, uint8_t> pair;
+    {
+        std::lock_guard<std::mutex> hold(cc_lock);
+        const bool fast = fps_num > 31 * fps_den;
+        if (cc.empty() || (fast && (cc_pictures++ % 2))) return false;
+        pair = cc.front();
+        cc.pop_front();
+    }
+    AVFrameSideData *data = ff.av_frame_new_side_data(frame, AV_FRAME_DATA_A53_CC, 3);
+    if (!data) return false;
+    data->data[0] = 0xFC;  // marker bits, cc_valid, cc_type 0: CEA-608 field 1
+    data->data[1] = pair.first;
+    data->data[2] = pair.second;
+    return true;
 }
 
 // The video encoder failed (a graphics driver reset, a lost card): the old one is closed and let go of entirely,
@@ -2252,6 +2278,18 @@ SC_API int sc_writer_keyframe(sc_writer *w) {
         if (!w) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_keyframe: no writer");
         std::lock_guard<std::mutex> hold(w->core->lock);
         w->core->key_next = true;
+        return SC_OK;
+    });
+}
+
+SC_API int sc_writer_captions(sc_writer *w, const uint8_t *pairs, int count) {
+    return sc::guarded("sc_writer_captions", [&]() -> int {
+        if (!w || count < 0 || (count && !pairs)) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_captions: no writer");
+        Core &c = *w->core;
+        std::lock_guard<std::mutex> hold(c.cc_lock);
+        if (c.cc.size() + static_cast<size_t>(count) > 600)
+            return sc::fail(SC_ERR_ARGUMENT, "sc_writer_captions: too many captions waiting");
+        for (int i = 0; i < count; ++i) c.cc.emplace_back(pairs[2 * i], pairs[2 * i + 1]);
         return SC_OK;
     });
 }

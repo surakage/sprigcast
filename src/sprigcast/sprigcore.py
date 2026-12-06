@@ -1662,6 +1662,7 @@ def _media_sigs() -> dict:
         "sc_writer_packet_take": (c_int, [vp, ctypes.POINTER(WriterPacket), vp, c_int]),
         "sc_writer_set_bitrate": (c_int, [vp, c_int, c_int, c_int]),
         "sc_writer_keyframe": (c_int, [vp]),
+        "sc_writer_captions": (c_int, [vp, ctypes.c_char_p, c_int]),
         "sc_link_open": (c_int, [vp, ctypes.POINTER(LinkConfig), ctypes.POINTER(vp)]),
         "sc_link_stats_get": (c_int, [vp, ctypes.POINTER(LinkStats)]),
         "sc_link_finish": (c_int, [vp]),
@@ -2135,6 +2136,14 @@ class Writer:
     def keyframe(self) -> None:
         """The next picture is a keyframe."""
         _check(self._call(self._lib.sc_writer_keyframe))
+
+    def captions(self, pairs: bytes) -> bool:
+        """CEA-608 byte pairs (output/cc608.py) for the next pictures, one pair a picture. False when too many
+        already wait (they're dropped, never held up)."""
+        if len(pairs) % 2:
+            raise ValueError("captions come in byte pairs")
+        code = self._call(self._lib.sc_writer_captions, bytes(pairs), len(pairs) // 2)
+        return code == 0
 
     def audio(self, block, track: int = 0) -> int:
         """Queue sound for ``track``: (n, 2) float32, 48 kHz, following the last block."""
