@@ -14,8 +14,6 @@ You don't need to install Python: SprigCast brings its own (3.12). A plugin can 
 
 Files whose name starts with `_` are skipped. A plugin that fails to load is skipped too, and its error shows under **Your plugins** in Tools → Plugin store and in the log (`Documents\SprigCast\Logs`). It never stops SprigCast.
 
-The first start puts `countdown_example.py` in the folder: a small working plugin to copy from.
-
 ## Start here: Hello sprig
 
 [hello_sprig.py](plugins/hello_sprig.py) is the smallest plugin that shows every basic part, with a comment on each
