@@ -23,6 +23,9 @@ log = logging.getLogger(__name__)
 KEEP = 50
 KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem", "online", "offline")
 EVENT_READERS: set[str] = set()  # source kinds that react to stream events (their plugins add themselves)
+# What Twitch won't send because the sign-in predates its permission ("follows and subs"; "" when none), set by the
+# events link (chat/twitch_events.py): a plugin waiting for those says to connect Twitch again once.
+TWITCH_MISSING = [""]
 
 
 @dataclass(frozen=True)

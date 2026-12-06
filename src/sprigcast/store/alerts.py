@@ -37,7 +37,7 @@ import numpy as np
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
-from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent, sample
+from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
 log = logging.getLogger(__name__)
 
@@ -312,7 +312,10 @@ class AlertsSource(Source):
         settings = self.settings
         showing = self._next(time.monotonic())
         if showing is None:
-            self.status = f"{len(self._waiting)} waiting" if self._waiting else "waiting for an alert"
+            missing = TWITCH_MISSING[0]
+            self.status = f"{len(self._waiting)} waiting" if self._waiting else (
+                f"Connect Twitch again once so {missing} show (Settings → Stream)" if missing
+                else "waiting for an alert")
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None
