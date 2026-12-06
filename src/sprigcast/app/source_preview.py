@@ -33,6 +33,7 @@ DRAFT_ID = "pop-up-preview"  # the draft leaf's id: only ever in the engine's co
 WAKE_VIEW = "pop-up-preview"  # a view of it nothing taps: keeps it awake with the Python engine
 OWN_DEVICE = ("camera", "game_capture")  # one leaf at a time can have the device (or the game's hook)
 EVERY_MS = 300  # how often the pop-up's choices are looked at
+SIMULATE_S = 5.0  # a simulated event stays in the Preview this long
 # A screen or window a leaf already captures is shown from that leaf, not from a second capture of it: on the Mac
 # each pop-up started its own screen helper (10 helpers in one run, build 36), and on Wayland a second capture asks
 # the desktop's "share your screen" question again, behind the window (Dew row 185).
@@ -216,6 +217,14 @@ class SampleGrab:
         self._settings: dict | None = None
         self._key: str | None = None
         self._frame = None
+        self.simulation: str | None = None  # (user 2026-12-05) a made-up event shown for a few seconds
+        self._simulate_until = 0.0
+
+    def simulate(self, simulation: str | None, seconds: float = SIMULATE_S) -> None:
+        import time
+
+        self.simulation = simulation
+        self._simulate_until = time.monotonic() + seconds
 
     def show(self, settings: dict) -> None:
         self._settings = dict(settings)
@@ -225,22 +234,27 @@ class SampleGrab:
         if settings is None:
             back(None)
             return
-        key = repr(sorted(settings.items(), key=lambda kv: kv[0]))
+        import time
+
+        if self.simulation is not None and time.monotonic() > self._simulate_until:
+            self.simulation = None  # back to the plain sample
+        key = repr((sorted(settings.items(), key=lambda kv: kv[0]), self.simulation))
         if key != self._key:
-            self._key, self._frame = key, _as_rgba(self.cls, settings)
+            self._key, self._frame = key, _as_rgba(self.cls, settings, self.simulation)
         back(self._frame)
 
     def stop(self) -> None:
         self._settings = self._frame = None
 
 
-def _as_rgba(cls, settings: dict):
-    """The sample as a premultiplied RGBA array, or None."""
+def _as_rgba(cls, settings: dict, simulation: str | None = None):
+    """The sample as a premultiplied RGBA array, or None. simulation: that made-up event painted in."""
     import numpy as np
     from PySide6.QtGui import QImage
 
     try:
-        made = cls.sample({**dict(getattr(cls, "defaults", {}) or {}), **settings})
+        full = {**dict(getattr(cls, "defaults", {}) or {}), **settings}
+        made = cls.sample(full, simulation=simulation) if simulation else cls.sample(full)
     except Exception:  # a sample never gets in the form's way
         log.exception("pop-up preview: the %s sample could not be painted", getattr(cls, "kind", "?"))
         return None
@@ -316,7 +330,22 @@ def add_preview(dialog, grab, settings: Callable[[], dict | None], beside: bool 
     from sprigcast.app.card import section
     from sprigcast.app.phone_camera import LiveView
 
-    frame, box = section(tt("Preview"))
+    sims = simulations_of(getattr(grab, "cls", None), settings) if hasattr(grab, "simulate") else []
+    if sims:  # (user 2026-12-05) a Simulate icon at the side of the title
+        from PySide6.QtWidgets import QHBoxLayout
+
+        from sprigcast.app.card import section_title
+
+        frame, box = section("")
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.addWidget(section_title(tt("Preview")))
+        head.addStretch(1)
+        dialog.simulate_button = simulate_button(sims, grab.simulate, dialog)
+        head.addWidget(dialog.simulate_button)
+        box.addLayout(head)
+    else:
+        frame, box = section(tt("Preview"))
     view = LiveView(DRAFT_ID, grab)
     view.setFixedHeight(214)
     view.setAccessibleName(tr("Preview"))
@@ -343,3 +372,56 @@ def add_preview(dialog, grab, settings: Callable[[], dict | None], beside: bool 
     QTimer.singleShot(0, dialog, look)
     dialog.preview_timer = timer
     return view
+
+
+SIMULATE_HUE = "#3a8fd0"  # Test's sky blue (colour sheet: Apply/Test)
+PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
+
+
+def simulations_of(cls, settings: Callable[[], dict | None] | dict | None = None) -> list[tuple[str, str, str]]:
+    """The plugin's made-up events [(id, label, platform)] (Source.simulations), [] for none or on a failure."""
+    ask = getattr(cls, "simulations", None)
+    if not callable(ask):
+        return []
+    try:
+        now = settings() if callable(settings) else settings
+        return [tuple(s) for s in (ask(dict(now or getattr(cls, "defaults", {}) or {})) or ())]
+    except Exception:  # noqa: BLE001
+        log.info("pop-up preview: %s's simulations couldn't be listed", getattr(cls, "kind", "?"), exc_info=True)
+        return []
+
+
+def simulate_button(sims: list[tuple[str, str, str]], run: Callable[[str], None], parent: QWidget | None = None):
+    """An icon button (sky blue, a play mark) whose menu lists the events by platform, each with its logo: a pick
+    shows that event with made-up data. Nothing reaches a platform, chat or a saved count."""
+    from PySide6.QtWidgets import QPushButton
+
+    from sprigcast.app import icons, platform_logos, theme
+    from sprigcast.app.menu_look import V1Menu
+
+    button = QPushButton(parent)
+    button.setIcon(icons.icon("pack:play", "#ffffff", 15))
+    button.setStyleSheet(theme.color_disc(30, SIMULATE_HUE))
+    button.setFixedSize(30, 30)
+    button.setToolTip(tr("Simulate: show an event with test data"))
+    button.setAccessibleName(tr("Simulate"))
+    button.setAutoDefault(False)
+    from PySide6.QtCore import Qt
+
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    menu = V1Menu("", button)
+    seen: list[str] = []
+    for _id, _label, platform in sims:
+        if platform not in seen:
+            seen.append(platform)
+    for platform in seen:
+        menu.heading(tr(PLATFORM_NAMES.get(platform, platform.title())).upper())
+        for sim_id, label, where in sims:
+            if where != platform:
+                continue
+            action = menu.addAction(platform_logos.icon(platform, 18), tt(label))
+            action.triggered.connect(lambda _=False, i=sim_id: run(i))
+    button.setMenu(menu)
+    button.sims = sims
+    button.sim_menu = menu
+    return button
