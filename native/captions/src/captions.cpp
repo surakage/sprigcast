@@ -1,6 +1,6 @@
 // SprigCastCaptions: turns speech into words with whisper.cpp, in a program of its own (store/live_captions.py).
 //
-//   SprigCastCaptions --model <ggml model file> [--language en] [--threads 2] [--flash 1]
+//   SprigCastCaptions --model <ggml model file> [--language en] [--threads 2] [--flash 1] [--prompt "Names."]
 //
 // Talks over its standard input and output, so a crash or a hang takes only this program down:
 //   out, once:   {"ready": true, "load_ms": 180, "system": "..."}   or   {"error": "..."} and it ends
@@ -126,12 +126,15 @@ int run(int argc, char **argv) {
     // Flash attention: the attention is worked out in pieces, never as a whole 1500 x 1500 table per head, so the
     // memory set aside for a line is far smaller (build 47 on Windows: 647 MB set aside, ~100 MB used).
     bool flash = true;
+    // The streamer's own names (Words To Know): told to the model before each line, so it spells them as written.
+    std::string prompt;
     for (int i = 1; i + 1 < argc; i += 2) {
         std::string key = argv[i];
         if (key == "--model") model = argv[i + 1];
         else if (key == "--language") language = argv[i + 1];
         else if (key == "--threads") threads = std::max(1, std::min(8, std::atoi(argv[i + 1])));
         else if (key == "--flash") flash = std::atoi(argv[i + 1]) != 0;
+        else if (key == "--prompt") prompt = std::string(argv[i + 1]).substr(0, 400);
     }
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
@@ -195,6 +198,7 @@ int run(int argc, char **argv) {
         params.suppress_blank = true;
         params.suppress_nst = true;      // no "[music]" or "(laughs)"
         params.temperature_inc = 0.0f;   // one pass: never a slow retry while live
+        if (!prompt.empty()) params.initial_prompt = prompt.c_str();
         // About as many words as fit in what was said (a few a second): a model stuck repeating itself stops there.
         params.max_tokens = std::min(96, static_cast<int>(audio.size() / 16000.0 * 5.0) + 10);
         // Only as much of the 30-second window as was said (50 steps a second, a little extra): a short line costs
