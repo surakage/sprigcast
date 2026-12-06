@@ -54,7 +54,7 @@ log = logging.getLogger(__name__)
 PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 5, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "On a vertical canvas walkers walk along its whole bottom, not a band."}
+          "new": "On a vertical canvas walkers walk along its whole bottom. A paired Twitch extension shows as connected after a restart."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -655,6 +655,7 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
 
 def _off_air_words() -> str:
     """Off air is normal (V1 build 9 showed it as a problem): say when walkers come, and the Twitch extension's step."""
+    extension_link.LINK.auth()  # the saved key (read once a run), so a paired extension says so after a restart
     if extension_link.LINK.status == "connected":
         return "Waiting: walkers come when you go live (Twitch extension paired)"
     return "Waiting: walkers come when you go live. Twitch extension: paste its code in Twitch Extension, then Connect"
@@ -699,6 +700,7 @@ ChatWalkersSource.card_buttons = {"Twitch Extension": (("Connect", connect_exten
 
 def extension_card_status() -> tuple[bool, str]:
     """(linked, words) for the Twitch Extension card: plain "Connected" when paired, else what the link says."""
+    extension_link.LINK.auth()  # the saved key, read once a run: paired shows as connected off air too (Dew, V1 b10)
     status = extension_link.LINK.status
     return status.startswith("connected"), "" if status == "connected" else status[:1].upper() + status[1:]
 
