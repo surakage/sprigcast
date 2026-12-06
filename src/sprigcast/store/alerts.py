@@ -71,14 +71,17 @@ TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
 # (user 2026-12-06 "for alerts you have twitch youtube and kick tabs and those have sub tabs for the alerts they
 # support") each place's own kinds, words, sounds and pictures. Twitch keeps the plain keys (follow_on), the others a
 # prefix (youtube_follow_on), so saved Twitch alerts carry over as they are.
-PLACE_KINDS = {"twitch": KINDS, "youtube": ("follow", "sub", "resub", "gift"),
-               "kick": ("follow", "sub", "gift", "raid")}
+# (#1286) YouTube: new subscribers, members, milestones, gifted memberships, Super Chats and Stickers; Kick: follows,
+# subs, resubs, gifts and Kicks. Kick sends no host event, so it has no Host alert.
+PLACE_KINDS = {"twitch": KINDS, "youtube": ("follow", "sub", "resub", "gift", "cheer"),
+               "kick": ("follow", "sub", "resub", "gift", "cheer")}
 PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
 PLACE_WORDS = {"youtube": {"follow": "{name} subscribed!", "sub": "{name} became a member!",
                            "resub": "{name} has been a member for {months}!",
-                           "gift": "{name} gifted {amount} memberships!"},
+                           "gift": "{name} gifted {amount} memberships!",
+                           "cheer": "{name} sent a Super Chat of {money}!"},
                "kick": {"follow": "{name} followed!", "sub": "{name} subscribed!", "gift": "{name} gifted {subs}!",
-                        "raid": "{name} is hosting with {viewers}!"}}
+                        "cheer": "{name} sent {money}!"}}
 
 
 def place_key(platform: str, kind: str, part: str) -> str:
@@ -106,7 +109,8 @@ def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
     if event.kind not in PLACE_KINDS.get(event.platform or "twitch", ()) or not settings.get(
             place_key(event.platform, event.kind, "on"), True):
         return False
-    if event.kind == "cheer" and event.amount < _n(settings, "min_bits", 1, 1, 1_000_000):
+    if event.kind == "cheer" and event.platform in ("twitch", "") and event.amount < _n(settings, "min_bits", 1, 1,
+                                                                                         1_000_000):
         return False
     if event.kind == "raid" and event.amount < _n(settings, "min_raid", 1, 0, 1_000_000):
         return False
@@ -117,8 +121,10 @@ def words(event: StreamEvent, settings: dict[str, Any]) -> tuple[str, str]:
     """(big line, small line) of an event's card."""
     template = str(settings.get(place_key(event.platform, event.kind, "text")) or _word(event.platform, event.kind))
     name = event.user or "Someone"
+    money = str(getattr(event, "money", "") or "")  # (#1286) "$5.00" for a Super Chat, "100 Kicks"
     fill = {"name": name, "amount": f"{event.amount:,}", "subs": _plural(event.amount, "sub", "subs"),
-            "bits": _plural(event.amount, "bit", "bits"), "viewers": _plural(event.amount, "viewer", "viewers"),
+            "money": money or f"{event.amount:,}",
+            "bits": money or _plural(event.amount, "bit", "bits"), "viewers": _plural(event.amount, "viewer", "viewers"),
             "months": _plural(event.amount, "month", "months"), "reward": event.reward or "a reward",
             "tier": "Prime" if event.tier == "prime" else f"Tier {event.tier or 1}"}
     try:
@@ -402,8 +408,9 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 # Alerts. An alert's Style is All Alerts' look until its "Own Look" is on.
 ALERT_NAMES = {"twitch": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Bits",
                           "raid": "Raid", "redeem": "Points"},
-               "youtube": {"follow": "Subscriber", "sub": "Member", "resub": "Milestone", "gift": "Gift"},
-               "kick": {"follow": "Follow", "sub": "Sub", "gift": "Gift", "raid": "Host"}}
+               "youtube": {"follow": "Subscriber", "sub": "Member", "resub": "Milestone", "gift": "Gift",
+                           "cheer": "Super Chat"},
+               "kick": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Kicks"}}
 _ALL = [(p, k) for p, ks in PLACE_KINDS.items() for k in ks]
 _EXTRA = {"cheer": ("min_bits",), "raid": ("min_raid",)}
 OWN_LOOK = ("text_color", "card_color", "accent_color")
@@ -527,7 +534,8 @@ class AlertsSource(Source):
         from sprigcast.events import simulations_for
 
         s = {**cls.defaults, **settings}
-        return [sim for sim in simulations_for(KINDS) if s.get(place_key(sim[2], sim[0].split(":")[1], "on"), True)]
+        return [sim for sim in simulations_for(KINDS) if sim[0].split(":")[1] in PLACE_KINDS.get(sim[2], ())
+                and s.get(place_key(sim[2], sim[0].split(":")[1], "on"), True)]
 
     def simulate(self, simulation: str) -> bool:
         """The made-up event waits its turn like a real one, with its card and sound; nothing reaches a platform."""
