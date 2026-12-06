@@ -58,6 +58,7 @@ LOOKS_ACROSS = 3  # ready-made looks a row
 
 PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
 SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
+MEDIA_FILES = "GIFs, pictures and videos (*.gif *.png *.jpg *.jpeg *.webp *.apng *.bmp *.mp4 *.webm *.mov *.mkv *.m4v)"
 
 LABELS = {
     "most_walkers": "Most Walkers",
@@ -256,25 +257,34 @@ LABELS = {
     "follow_on": "Follow alerts",
     "follow_text": "Follow words",
     "follow_sound": "Follow sound",
+    "follow_media": "Follow picture",
     "sub_on": "Sub alerts",
     "sub_text": "Sub words",
     "sub_sound": "Sub sound",
+    "sub_media": "Sub picture",
     "resub_on": "Resub alerts",
     "resub_text": "Resub words",
     "resub_sound": "Resub sound",
+    "resub_media": "Resub picture",
     "gift_on": "Gift alerts",
     "gift_text": "Gift words",
     "gift_sound": "Gift sound",
+    "gift_media": "Gift picture",
     "cheer_on": "Cheer alerts",
     "cheer_text": "Cheer words",
     "cheer_sound": "Cheer sound",
+    "cheer_media": "Cheer picture",
     "raid_on": "Raid alerts",
     "raid_text": "Raid words",
     "raid_sound": "Raid sound",
+    "raid_media": "Raid picture",
     "redeem_on": "Redeem alerts",
     "redeem_text": "Redeem words",
     "redeem_sound": "Redeem sound",
+    "redeem_media": "Redeem picture",
     "min_bits": "Fewest Bits",
+    "text_at": "Words At",
+    "media_size": "Picture Size",
     "min_raid": "Fewest Raiders",
 }
 
@@ -705,6 +715,8 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, PICTURE_FILES))
         if key.endswith("_sound"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
+        if key.endswith("_media"):
+            return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, MEDIA_FILES))
         if key == "folder":
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_folder(edit))
         return edit
