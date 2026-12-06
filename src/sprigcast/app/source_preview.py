@@ -242,11 +242,24 @@ class SampleGrab:
         simulation = self.simulation or self.focus
         key = repr((sorted(settings.items(), key=lambda kv: kv[0]), simulation))
         if key != self._key:
-            self._key, self._frame = key, _as_rgba(self.cls, settings, simulation)
+            self._key, self._frame = key, _with_air(_as_rgba(self.cls, settings, simulation))
         back(self._frame)
 
     def stop(self) -> None:
         self._settings = self._frame = None
+
+
+AIR = 0.06  # see-through room round a sample, of its longer side: the card never touches the Preview box's edges
+
+
+def _with_air(rgba):
+    """(Dew, V1 build 10: Punishments' card touched the box edges) the sample with a clear margin all round."""
+    if rgba is None:
+        return None
+    import numpy as np
+
+    pad = max(4, int(max(rgba.shape[:2]) * AIR))
+    return np.pad(rgba, ((pad, pad), (pad, pad), (0, 0)))
 
 
 def _as_rgba(cls, settings: dict, simulation: str | None = None):
