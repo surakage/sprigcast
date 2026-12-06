@@ -739,6 +739,25 @@ class PngtuberSource(Source):
             settings["listen_to"] = check_listen(col, settings["listen_to"])
         return settings
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The model's resting picture (the sample sloth with no folder), as it sits in its box (the Preview).
+        Only that one picture is opened; nothing listens."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage
+
+        s = {**cls.defaults, **settings}
+        found = scan(model_folder(s), picked_pictures(s), own_expressions(s))
+        states = found.get(DEFAULT) or next(iter(found.values()), {})
+        path = states.get("idle") or states.get("talk")
+        if path is None:
+            path = _sample() / "idle.webp"
+        image = QImage(str(path))
+        if image.isNull():
+            return None
+        tall = max(80, round(360 * detail))
+        return image.scaled(tall, tall, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._lock = threading.Lock()
