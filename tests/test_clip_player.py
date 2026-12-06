@@ -293,3 +293,15 @@ def test_it_waits_for_the_raid_clip_and_stops_when_the_stream_and_recording_end(
     plugin_hooks.output_changed("record", None)  # off air and not recording: the clip stops
     player.video_frame()
     assert stops == [True, True]
+
+
+def test_the_cover_can_sit_inside_the_clips_corner(cp):
+    """User 2026-12-06: on BRB the imported Clips group is cropped to the clip, so the cover standing out past its
+    edge was cut. Cover Place "Inside the Corner" keeps all of it within the clip."""
+    for at in ("bottom_right", "bottom_left", "top_right", "top_left"):
+        x, y, w, h = cp.cover_rect(at, 45, 6, "inside")
+        assert cp.MARGIN <= x and x + w <= cp.MARGIN + cp.VIDEO_W
+        assert cp.MARGIN <= y and y + h <= cp.MARGIN + cp.VIDEO_H
+    assert cp.frame_settings({"cover_place": "inside"})["cover_place"] == "inside"
+    assert cp.frame_settings({"cover_place": "nonsense"})["cover_place"] == "outside"
+    assert cp.ClipPlayerSource.choices["cover_place"] == cp.COVER_PLACES
