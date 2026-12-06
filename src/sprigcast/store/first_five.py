@@ -157,14 +157,17 @@ def _title(settings: dict[str, Any], i: int) -> str:
 
 
 def set_rewards(settings: dict[str, Any], live: bool) -> None:
-    """Titles and which reward is open: live, only the next place; offline, none. Places not used are hidden."""
+    """Titles and what viewers see (user 2026-12-06: one place shows at a time, the next appears once it's claimed):
+    places taken this stream show with their Keeper's name, closed; live, the next place shows, open; places after it
+    stay hidden until their turn, and so do places not used."""
     count = count_of(settings)
-    open_at = len(BOARD.places) if live and len(BOARD.places) < count else -1
+    taken = len(BOARD.places)
+    open_at = taken if live and taken < count else -1
     for i, reward in enumerate(REWARDS):
-        if i < count:
-            reward.change(_title(settings, i), paused=i != open_at, enabled=True)
-        else:
+        if i >= count:
             reward.change(paused=True, enabled=False)
+        else:
+            reward.change(_title(settings, i), paused=i != open_at, enabled=i < taken or i == open_at)
     _LIVE[0] = live
 
 
@@ -196,6 +199,8 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     if event.kind != "redeem" or not event.reward_id or event.reward_id not in ids:
         return None
     place = ids.index(event.reward_id)
+    if why := community.gated(event, KIND, REWARDS[place]):
+        return why
     _winner(BOARD.turn_month(now, monthly), settings)
     count = count_of(settings)
     reason = BOARD.why_not(event.user_id, place, count)
@@ -209,7 +214,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     REWARDS[place].settle(event.ref, True)
     REWARDS[place].change(_title(settings, place), paused=True)
     if place + 1 < count:
-        REWARDS[place + 1].change(_title(settings, place + 1), paused=False)
+        REWARDS[place + 1].change(_title(settings, place + 1), paused=False, enabled=True)  # the next place appears
     community.say(community.words(str(settings.get("claimed_words") or CLAIMED), name=event.user,
                                   place=PLACES[place], points=points))
     BOARD.shown_until = time.monotonic() + number(settings, "card_seconds", 15, 0, 300)

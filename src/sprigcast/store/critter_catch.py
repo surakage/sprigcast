@@ -416,6 +416,8 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     jar = next((j for j, reward in REWARDS.items() if reward.id and reward.id == event.reward_id), None)
     if jar is None:
         return None
+    if why := community.gated(event, KIND, REWARDS[jar]):
+        return why
     name = event.user or "Someone"
     key = f"twitch:{event.user_id or name.lower()}"
     result = throw(settings, key, name, jar, time.monotonic() if now is None else now, paid=True)

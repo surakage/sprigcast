@@ -207,6 +207,8 @@ def heard(event: StreamEvent, now: float | None = None, own_id: str = "") -> str
         return None
     if event.kind != "redeem" or event.platform != "twitch" or not REWARD.id or event.reward_id != REWARD.id:
         return None
+    if why := community.gated(event, KIND, REWARD):
+        return why
     _winner(CROWN.turn_month(now, settings), settings)
     reason = CROWN.why_not(event, now, settings, own_id)
     if reason:

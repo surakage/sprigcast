@@ -130,6 +130,8 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
         return None
     if event.kind != "redeem" or event.platform != "twitch" or not REWARD.id or event.reward_id != REWARD.id:
         return None
+    if why := community.gated(event, KIND, REWARD):
+        return why
     _winner(BOOK.turn_month(now, bool(settings.get("monthly_reset", True))), settings)
     if not BOOK.check_in(event.user_id, event.user, now):
         REWARD.settle(event.ref, False)

@@ -85,11 +85,13 @@ def test_lines_are_read(pu):
 def test_an_effect_runs_then_waits_its_turn(pu):
     api = Api()
     assert pu.heard(buy("Blackout")) == "effect"
-    assert pu.heard(buy("Blackout", ref="y")) == "effect"
+    assert pu.heard(buy("Blackout", ref="w")) == "yours is still waiting"  # one waiting effect per viewer
+    assert ("settle", ("Blackout", "w", False)) in pu.calls
+    assert pu.heard(buy("Blackout", user="Moss", ref="y")) == "effect"
     pu.tick(api, pu._SETTINGS, 100.0)
     assert api.ran[0] == ("hide.blackout", {"seconds": 10, "source": "Game"})
     assert ("settle", ("Blackout", "x", True)) in pu.calls
-    assert said(pu) == ["Fern hit the stream with Blackout for 10s!"]
+    assert said(pu)[-1] == "Fern hit the stream with Blackout for 10s!"
     pu.tick(api, pu._SETTINGS, 105.0)
     assert len([r for r in api.ran if r[0] == "hide.blackout"]) == 1  # still running
     pu.tick(api, pu._SETTINGS, 111.0)
