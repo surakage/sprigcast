@@ -10,7 +10,7 @@ while they wait become one card ("Pal gifted 10 subs!").
     Words at       where the words sit on the picture: top, middle or bottom (bottom)
     Picture size   how tall the picture is shown (360)
     A video with sound and no sound file of its own plays its own sound.
-    Words can use {name} {subs} {bits} {viewers} {months} {reward} {tier} {amount}; their message is the small line
+    Words can use {name} {subs} {bits} {viewers} {months} {reward} {tier} {amount} {money}; their message is the small line
     Fewest bits / Fewest raiders   smaller cheers and raids get no alert (1 and 1)
     Show for       how long each card stays (6 s), Sound level (100 %)
     Style tab      the colours, font, text size and corners of SprigCast's other cards
@@ -85,7 +85,8 @@ def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
     """Does this event get an alert with these settings?"""
     if event.kind not in KINDS or not settings.get(f"{event.kind}_on", True):
         return False
-    if event.kind == "cheer" and event.amount < _n(settings, "min_bits", 1, 1, 1_000_000):
+    if (event.kind == "cheer" and event.platform in ("twitch", "")  # bits: a Super Chat or Kicks count otherwise
+            and event.amount < _n(settings, "min_bits", 1, 1, 1_000_000)):
         return False
     if event.kind == "raid" and event.amount < _n(settings, "min_raid", 1, 0, 1_000_000):
         return False
@@ -97,7 +98,8 @@ def words(event: StreamEvent, settings: dict[str, Any]) -> tuple[str, str]:
     template = str(settings.get(f"{event.kind}_text") or WORDS[event.kind])
     name = event.user or "Someone"
     fill = {"name": name, "amount": f"{event.amount:,}", "subs": _plural(event.amount, "sub", "subs"),
-            "bits": _plural(event.amount, "bit", "bits"), "viewers": _plural(event.amount, "viewer", "viewers"),
+            "bits": event.money or _plural(event.amount, "bit", "bits"), "money": event.money or f"{event.amount:,}",
+            "viewers": _plural(event.amount, "viewer", "viewers"),
             "months": _plural(event.amount, "month", "months"), "reward": event.reward or "a reward",
             "tier": "Prime" if event.tier == "prime" else f"Tier {event.tier or 1}"}
     try:

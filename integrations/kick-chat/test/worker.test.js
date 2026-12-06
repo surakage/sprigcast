@@ -190,6 +190,7 @@ test("only webhooks Kick signed are passed on, once each, to everyone reading th
     const events = socket.sent.filter((f) => f.type === "event");
     assert.equal(events.length, 1);
     assert.equal(events[0].event, "chat.message.sent");
+    assert.equal(events[0].id, "m1"); // Kick's message id: SprigCast shows an alert once even if two relays pass it on
     assert.equal(events[0].data.content, "hi");
   }
   const forged = await signed(pair, body, { id: "m2" });

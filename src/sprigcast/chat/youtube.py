@@ -202,6 +202,55 @@ def message_from_item(item: dict) -> ChatMessage | None:
     return None
 
 
+def _number(text: str) -> float:
+    """The first number in YouTube's words ("Gifted 5 memberships", "$1,234.50", "Member for 3 months")."""
+    m = re.search(r"\d[\d,]*(?:\.\d+)?", text or "")
+    try:
+        return float(m.group(0).replace(",", "")) if m else 0.0
+    except ValueError:
+        return 0.0
+
+
+def event_from_item(item: dict):
+    """A chat item that is a stream event (a new member, a membership milestone, gifted memberships, a Super Chat or
+    Super Sticker) -> StreamEvent for alerts; None for everything else (plain chat, a gift received)."""
+    from sprigcast.events import StreamEvent
+
+    for kind, body in item.items():
+        if not isinstance(body, dict):
+            continue
+        user = _simple(body.get("authorName")).lstrip("@")
+        common = {"platform": "youtube", "user": user, "user_id": str(body.get("authorExternalChannelId") or ""),
+                  "id": "yt-" + str(body.get("id") or "")} if body.get("id") else None
+        if common is None:
+            continue
+        if kind == "liveChatMembershipItemRenderer":
+            milestone = _simple(body.get("headerPrimaryText"))  # "Member for 6 months": a milestone
+            message = _runs(body.get("message", {}).get("runs", []), [], {})
+            if milestone:
+                months = int(_number(milestone)) * (12 if "year" in milestone.lower() else 1)
+                return StreamEvent(kind="resub", tier="1", amount=max(1, months), text=message, **common)
+            return StreamEvent(kind="sub", tier="1", text=message, **common)
+        if kind == "liveChatSponsorshipsGiftPurchaseAnnouncementRenderer":
+            header = body.get("header", {}).get("liveChatSponsorshipsHeaderRenderer", {})
+            gifter = _simple(header.get("authorName")).lstrip("@") or user
+            count = int(_number(_simple(header.get("primaryText"))))
+            return StreamEvent(kind="gift", tier="1", amount=max(1, count), **{**common, "user": gifter})
+        if kind in ("liveChatPaidMessageRenderer", "liveChatPaidStickerRenderer"):
+            money = _simple(body.get("purchaseAmountText"))
+            message = _runs(body.get("message", {}).get("runs", []), [], {})
+            return StreamEvent(kind="cheer", amount=max(1, round(_number(money))), money=money, text=message,
+                               **common)
+    return None
+
+
+def _push(event) -> None:
+    if event is not None:
+        from sprigcast.events import EVENTS
+
+        EVENTS.push(event)  # the same id twice (a reconnect reading chat again) shows once
+
+
 class YouTubeChat(QObject):
     """Follows one channel: waits for it to go live, reads chat while it is, then waits again."""
 
@@ -295,7 +344,7 @@ class YouTubeChat(QObject):
             return
         self._stage, self._tries = "poll", 0
         self.status.emit("live")
-        self._handle(actions)
+        self._handle(actions, fresh=False)  # what chat already held: shown, but no alert for an old Super Chat
         self._timer.start(int(POLL_MIN * 1000))
 
     def _polled(self, page: str) -> None:
@@ -314,13 +363,16 @@ class YouTubeChat(QObject):
         self.status.emit("live")
         self._timer.start(int(wait * 1000))
 
-    def _handle(self, actions: list) -> None:
+    def _handle(self, actions: list, fresh: bool = True) -> None:
         for action in actions:
             if "addChatItemAction" in action:
-                message = message_from_item(action["addChatItemAction"].get("item", {}))
+                item = action["addChatItemAction"].get("item", {})
+                message = message_from_item(item)
                 if message is not None and message.id not in self._seen:
                     self._seen = (self._seen + [message.id])[-500:]
                     self.message.emit(message)
+                    if message.notice and fresh:  # members, milestones, gifts and Super Chats are stream events too
+                        _push(event_from_item(item))
             elif "markChatItemAsDeletedAction" in action:
                 self.deleted.emit(action["markChatItemAsDeletedAction"].get("targetItemId", ""))
             elif "markChatItemsByAuthorAsDeletedAction" in action:

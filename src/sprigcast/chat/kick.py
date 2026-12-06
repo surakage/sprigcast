@@ -12,7 +12,8 @@ Light and safe, like the other readers:
 * a failure is a quiet status ("offline: <why>") and a slow retry, never a dialog, and never near the stream.
 
 Relay messages (JSON text frames): {"type": "ready", "user_id", "slug"}, {"type": "error", "why"},
-{"type": "event", "event": "<Kick event type>", "data": {<Kick's webhook payload>}}, and "pong".
+{"type": "event", "event": "<Kick event type>", "id": "<Kick's message id>", "data": {<Kick's webhook payload>}},
+and "pong". Follows, subs, gifted subs and Kicks also go out as stream events (alerts).
 """
 
 from __future__ import annotations
@@ -90,6 +91,11 @@ def message_from_event(event: str, data: dict) -> ChatMessage | None:
     elif event == "channel.subscription.renewal":
         months = data.get("duration")
         text = f"{_name(data.get('subscriber'))} subscribed" + (f" for {months} months" if months else " again")
+    elif event == "kicks.gifted":
+        gift = data.get("gift") if isinstance(data.get("gift"), dict) else {}
+        text = f"{_name(data.get('sender'))} sent {int(gift.get('amount') or 0):,} Kicks"
+        if gift.get("message"):
+            text += f": {gift['message']}"
     elif event == "channel.subscription.gifts":
         gifted = data.get("giftees") or []
         who = "Someone" if (data.get("gifter") or {}).get("is_anonymous") else _name(data.get("gifter"))
@@ -97,6 +103,42 @@ def message_from_event(event: str, data: dict) -> ChatMessage | None:
     else:
         return None
     return ChatMessage(platform="kick", user="", text=text, notice=True)
+
+
+def event_from_kick(event: str, data: dict, event_id: str = ""):
+    """A Kick webhook that is a stream event (a follow, a sub, a renewal, gifted subs, Kicks) -> StreamEvent for
+    alerts; None for the rest. event_id: Kick's message id, so the same webhook twice shows once."""
+    from sprigcast.events import StreamEvent
+
+    def who(person) -> tuple[str, str]:
+        if not isinstance(person, dict) or person.get("is_anonymous"):
+            return "", ""
+        return str(person.get("username") or ""), str(person.get("user_id") or "")
+
+    common = {"platform": "kick", "id": f"kick-{event_id}" if event_id else ""}
+    if event == "channel.followed":
+        user, uid = who(data.get("follower"))
+        return StreamEvent(kind="follow", user=user, user_id=uid, **common) if user else None
+    if event == "channel.subscription.new":
+        user, uid = who(data.get("subscriber"))
+        return StreamEvent(kind="sub", user=user, user_id=uid, tier="1", **common)
+    if event == "channel.subscription.renewal":
+        user, uid = who(data.get("subscriber"))
+        months = int(data.get("duration") or 0)
+        return StreamEvent(kind="resub", user=user, user_id=uid, tier="1", amount=max(1, months), **common)
+    if event == "channel.subscription.gifts":
+        user, uid = who(data.get("gifter"))
+        count = len(data.get("giftees") or [])
+        return StreamEvent(kind="gift", user=user, user_id=uid, tier="1", amount=max(1, count), **common)
+    if event == "kicks.gifted":
+        user, uid = who(data.get("sender"))
+        gift = data.get("gift") if isinstance(data.get("gift"), dict) else {}
+        amount = int(gift.get("amount") or 0)
+        if amount <= 0:
+            return None
+        return StreamEvent(kind="cheer", user=user, user_id=uid, amount=amount, money=f"{amount:,} Kicks",
+                           text=str(gift.get("message") or ""), reward=str(gift.get("name") or ""), **common)
+    return None
 
 
 class KickChat(QObject):
@@ -214,6 +256,11 @@ class KickChat(QObject):
                 if user_id:
                     self.cleared.emit(str(user_id))
                 return
+            stream_event = event_from_kick(event, data, str(frame.get("id") or ""))
+            if stream_event is not None:
+                from sprigcast.events import EVENTS
+
+                EVENTS.push(stream_event)
             message = message_from_event(event, data)
             if message is None:
                 return
