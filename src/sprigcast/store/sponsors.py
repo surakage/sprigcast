@@ -103,6 +103,40 @@ class SponsorsSource(Source):
     own_sprig_corner = "bottom_right"
     own_sprig_height = 0.16
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The pop-up's Preview: the folder's first banner in the box (premultiplied RGBA), or a dashed "Your
+        banner here" box the size banners get when no folder is picked yet. Nothing starts."""
+        w = max(16, min(3840, int(settings.get("width", 900) or 900)))
+        h = max(16, min(2160, int(settings.get("height", 240) or 240)))
+        banners = banners_in(str(settings.get("folder", "") or ""))
+        if banners:
+            made = fitted(banners[0], (w, h))
+            if made is not None:
+                alpha = made[..., 3:4].astype(np.uint16)
+                made[..., :3] = (made[..., :3].astype(np.uint16) * alpha // 255).astype(np.uint8)
+                return made
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
+
+        image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        p = QPainter(image)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        edge = max(2.0, h / 60)
+        box = QRectF(edge, edge, w - 2 * edge, h - 2 * edge)
+        p.setBrush(QColor(21, 28, 25, 200))
+        p.setPen(QPen(QColor("#4fd88f"), edge, Qt.PenStyle.DashLine))
+        p.drawRoundedRect(box, h / 10, h / 10)
+        font = QFont("Nunito")
+        font.setPixelSize(max(10, int(h * 0.2)))
+        font.setWeight(QFont.Weight.ExtraBold)
+        p.setFont(font)
+        p.setPen(QColor("#f2f7f3"))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, "Your banner here")
+        p.end()
+        return image
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._lock = threading.Lock()
