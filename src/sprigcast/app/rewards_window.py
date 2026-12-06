@@ -572,7 +572,7 @@ class RewardsWindow(CardDialog):
         self.body.addWidget(self.main)
         # (user 2026-12-06) Cancel and Save along the bottom, as every V1 pop-up: Cancel closes (so no red ×),
         # Save saves the reward shown and keeps the window open for the next
-        # (user 2026-12-06 "need a way to save an update without closing the popup") Save sits under the reward,
+        # (user 2026-12-06 "need a way to save an update without closing the popup") Apply sits under the reward,
         # beside Delete, and keeps the window open; the bottom has one way out, Done (so no red ×)
         self.done_button = self.add_buttons("Done", cancel=None, close=True)
         self.done_button.setDefault(False)
@@ -755,12 +755,14 @@ class RewardsWindow(CardDialog):
         self.delete_button.clicked.connect(self._delete)
         buttons.addWidget(self.delete_button)
         buttons.addStretch(1)
-        from sprigcast.app.card import SAVE_PILL
+        from sprigcast.app.card import PRIMARY_PILL
 
-        self.save_button = QPushButton(tt("Save"))
-        self.save_button.setStyleSheet(SAVE_PILL)
+        # (user 2026-12-06 "instead of save apply ... next to delete ... leave done by itself") Apply's sky blue:
+        # it sends the change to the platform and the window stays open; Done alone closes
+        self.save_button = QPushButton(tt("Apply"))
+        self.save_button.setStyleSheet(PRIMARY_PILL + theme.APPLY_COLORS)
         self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.save_button.setToolTip(tr("Save this reward on the platform. The window stays open."))
+        self.save_button.setToolTip(tr("Send this reward to the platform. The window stays open."))
         self.save_button.clicked.connect(self._save)
         buttons.addWidget(self.save_button)
         box.addLayout(buttons)
