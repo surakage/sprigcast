@@ -181,3 +181,13 @@ def test_reset_each_month_and_by_hand(pu):
     assert added == ["Reset This Month"]
     assert pu._hotkeys(SimpleNamespace(sources=[SimpleNamespace(kind="punishments")])) == [
         ("punishments:reset_month", "Streamer Punishments: Reset This Month")]
+
+
+def test_the_preview_follows_the_tab(pu):
+    """Dew, V1 build 10: the Preview showed the exercise on every tab. Screen Effects shows an effect landing."""
+    cls = pu.PunishmentsSource
+    assert cls.tab_samples["Screen Effects"] == "tab:effects"
+    s = dict(cls.defaults)
+    assert cls._effect_words(s)[0].startswith("Blackout for 10s")
+    assert "Push" in cls._sample_words(s)[0] or "push" in cls._sample_words(s)[0].lower()
+    assert not cls.sample(s, 1.0, "tab:effects").isNull()
