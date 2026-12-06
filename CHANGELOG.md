@@ -5,6 +5,10 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 "Tested" means tried on a real Windows PC. Everything else passed the automated tests but still needs a try.
 
+## Beta 0.6 (not released yet)
+
+The Version 1 look, and everything merged after Beta 0.5. Goes to testers as 0.6 test builds.
+
 ## Beta 0.5 (2026-12-06)
 
 SprigCast on a Mac and Linux, your phone as a camera or a screen, a Control API that other apps can build on,
