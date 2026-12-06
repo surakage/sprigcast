@@ -107,6 +107,34 @@ class SlideShowSource(Source):
     keeps_picture = True
     fills_canvas = True  # added from + → Plugins it starts at 0, 0 the size of the canvas
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The folder's first picture (a Village Critter with none), fitted to the slide's shape (the Preview)."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage
+
+        from sprigcast.community import sample_art
+
+        s = {**cls.defaults, **settings}
+        w, h = int(s.get("width", 1920) or 1920), int(s.get("height", 1080) or 1080)
+        scale = min(640 / max(1, w), 640 / max(1, h)) * detail
+        box_w, box_h = max(2, round(w * scale)), max(2, round(h * scale))
+        first = next(iter(pictures_in(str(s.get("folder", "")))), None)
+        image = QImage(str(first)) if first is not None else QImage()
+        if image.isNull():
+            image = QImage(sample_art("budling"))
+        out = QImage(box_w, box_h, QImage.Format.Format_ARGB32_Premultiplied)
+        out.fill(Qt.GlobalColor.transparent)
+        if not image.isNull():
+            from PySide6.QtGui import QPainter
+
+            fitted = image.scaled(box_w, box_h, Qt.AspectRatioMode.KeepAspectRatio,
+                                  Qt.TransformationMode.SmoothTransformation)
+            p = QPainter(out)
+            p.drawImage((box_w - fitted.width()) // 2, (box_h - fitted.height()) // 2, fitted)
+            p.end()
+        return out
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._order: list[Path] = []

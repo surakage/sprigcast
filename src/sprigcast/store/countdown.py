@@ -332,6 +332,15 @@ class CountdownSource(Source):
     own_sprig_height = 0.14  # starts readable: the card about a seventh of the canvas tall
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The card at its full time, a third of the vine gone (the pop-up's Preview): nothing starts counting."""
+        s = {**cls.defaults, **settings}
+        text = clock_text(seconds_of(s))
+        label = str(s.get("label", "") or "").strip()
+        vine = 0.66 if s.get("vine", True) else None
+        return paint_fitted(text, label, s, True, vine, vine is not None, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()

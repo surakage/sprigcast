@@ -68,6 +68,7 @@ TAB_LEFT, TAB_RIGHT = 340, 500  # (user 2026-12-06) the wide plugin pop-up: Prev
 
 PICTURE_FILES = "Pictures (*.png *.gif *.webp *.apng)"
 SOUND_FILES = "Sounds (*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus)"
+MEDIA_FILES = "GIFs, pictures and videos (*.gif *.png *.jpg *.jpeg *.webp *.apng *.bmp *.mp4 *.webm *.mov *.mkv *.m4v)"
 
 LABELS = {
     # Break & End Guard (user 2026-12-05 "one long list"): its titled cards
@@ -184,6 +185,23 @@ LABELS = {
     "save_polaroid_copy": "Save a polaroid copy",
     "freeze_screen": "Freeze the screen while it prints",
     "listen_to": "Mic",
+    "save_srt": "Save Captions Beside Recordings",
+    "player_cc": "Closed Captions in the Stream (CC Button)",
+    "words_to_know": "Words To Know",
+    "caption_style": "Caption Style",
+    "word_color": "Spoken Word Color",
+    "word_on": "Light the Newest Word",
+    "word_fill": "Keep Said Words Lit",
+    "text_outline": "Outline",
+    "text_shadow": "Shadow",
+    "box_opacity": "Box Opacity",
+    "words_per_line": "Words per Line",
+    "place": "Place",
+    "text_scale_tall": "Text Size (Vertical)",
+    "font_weight": "Weight",
+    "corner_sizes": "Corner Sizes",
+    "bar_color": "Accent Bar Color",
+    "on_screen": "Show on Screen",
     "color": "Color",
     "peak_color": "Peak color",
     "talk_at": "Talks above (dB)",
@@ -294,25 +312,34 @@ LABELS = {
     "follow_on": "Follow alerts",
     "follow_text": "Follow words",
     "follow_sound": "Follow sound",
+    "follow_media": "Follow picture",
     "sub_on": "Sub alerts",
     "sub_text": "Sub words",
     "sub_sound": "Sub sound",
+    "sub_media": "Sub picture",
     "resub_on": "Resub alerts",
     "resub_text": "Resub words",
     "resub_sound": "Resub sound",
+    "resub_media": "Resub picture",
     "gift_on": "Gift alerts",
     "gift_text": "Gift words",
     "gift_sound": "Gift sound",
+    "gift_media": "Gift picture",
     "cheer_on": "Cheer alerts",
     "cheer_text": "Cheer words",
     "cheer_sound": "Cheer sound",
+    "cheer_media": "Cheer picture",
     "raid_on": "Raid alerts",
     "raid_text": "Raid words",
     "raid_sound": "Raid sound",
+    "raid_media": "Raid picture",
     "redeem_on": "Redeem alerts",
     "redeem_text": "Redeem words",
     "redeem_sound": "Redeem sound",
+    "redeem_media": "Redeem picture",
     "min_bits": "Fewest Bits",
+    "text_at": "Words At",
+    "media_size": "Picture Size",
     "min_raid": "Fewest Raiders",
     "save_srt": "Save Captions Beside Recordings",
     "player_cc": "Closed Captions (CC Button)",  # fits the 440 px pop-up beside its switch
@@ -1607,6 +1634,8 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, PICTURE_FILES))
         if key.endswith("_sound"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
+        if key.endswith("_media"):
+            return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, MEDIA_FILES))
         if key == "folder":
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_folder(edit))
         return edit

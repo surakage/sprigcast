@@ -34,6 +34,19 @@ def name_app() -> bool:
     return True
 
 
+def say_desktop(platform: str, environ=None) -> str:
+    """One log line naming how SprigCast's window reaches the screen on Linux: Qt's platform ("wayland" or "xcb",
+    which is X11 or XWayland) and the desktop's session. The share question opening behind the window (Dew row 185)
+    depends on it, and no log said which one a test PC ran (Linux Office, 2026-12-06)."""
+    env = os.environ if environ is None else environ
+    session = (env.get("XDG_SESSION_TYPE") or "").lower() or ("wayland" if env.get("WAYLAND_DISPLAY") else "unknown")
+    desktop = env.get("XDG_CURRENT_DESKTOP") or "unknown"
+    how = {"xcb": "XWayland" if session == "wayland" else "X11", "wayland": "Wayland"}.get(platform, platform)
+    line = f"desktop: {desktop}, {session} session; SprigCast's windows use {how} (Qt {platform})"
+    log.info(line)
+    return line
+
+
 def applications_dir(environ=None) -> Path:
     env = os.environ if environ is None else environ
     base = env.get("XDG_DATA_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".local", "share")

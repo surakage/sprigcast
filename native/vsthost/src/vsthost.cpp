@@ -754,6 +754,12 @@ void open_editor() {
                     x11.InternAtom(x_display, "UTF8_STRING", False), 8, PropModeReplace,
                     reinterpret_cast<const unsigned char *>(title.data()), static_cast<int>(title.size()));
     x11.SetWMProtocols(x_display, x_window, &wm_delete, 1);
+    // WM_CLASS "sprigcast": the desktop files the window under SprigCast's own dock icon (its entry's
+    // StartupWMClass) instead of a second, plain one (Ubuntu test PC, Dew row 208). Two NUL-ended strings.
+    static const char wm_class[] = "sprigcast\0sprigcast";
+    x11.ChangeProperty(x_display, x_window, x11.InternAtom(x_display, "WM_CLASS", False),
+                    x11.InternAtom(x_display, "STRING", False), 8, PropModeReplace,
+                    reinterpret_cast<const unsigned char *>(wm_class), static_cast<int>(sizeof(wm_class)));
     if (view->canResize() != kResultTrue) {  // a fixed-size plugin: the window manager keeps it that size
         XSizeHints *hints = x11.AllocSizeHints();
         if (hints) {

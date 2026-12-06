@@ -684,6 +684,24 @@ class TextToSpeechSource(Source):
     listed_sound = True  # its own strip in Sound: fader, mute, ducking
     sleeps = True
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """What it would read, and in which voice, on a card (the Preview). It shows nothing on stream: it's a
+        voice. Nothing is spoken here."""
+        from sprigcast.community import SAMPLE_NAMES
+        from sprigcast.core import cards
+
+        s = {**cls.defaults, **settings}
+        engine = ENGINES.get(str(s.get("engine") or "system"), ("Computer voice", ""))[0]
+        voice = str(s.get("voice") or "").strip()
+        command = str(s.get("chat_command") or "!tts").strip()
+        line = "Hello chat, the sloths say hi!"
+        said = f"{SAMPLE_NAMES[0]} says {line}" if s.get("say_name", True) else line
+        asked = f"{command} {line}" if s.get("chat_mode", "command") == "command" else line
+        shown = cards.Words(said, f"From chat: {asked}  ·  {engine}{f' ({voice})' if voice else ''}")
+        look = cards.look_of({})
+        return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._lock = threading.Lock()

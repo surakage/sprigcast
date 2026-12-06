@@ -688,6 +688,9 @@ def serve() -> None:
     app.setOrganizationName("Slothbloom")  # the same saved profile (cookies, local storage) as before
     app.setApplicationName("SprigCast")
     app.setQuitOnLastWindowClosed(False)
+    from sprigcast.app import linux_desktop
+
+    linux_desktop.name_app()  # a window it shows sits under SprigCast's own dock icon, not its own (Dew row 208)
     host = browser_host.BrowserHost()
     host.state_of = lambda: host_state[0]
     host_state: list[dict] = [{}]
