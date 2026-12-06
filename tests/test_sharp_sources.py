@@ -304,7 +304,9 @@ def _shown_boxes(col, k, ox, oy):
         shape = col.shape_for(col.part_of(configs[placed.source]), "c")
         inner = shape.items[0]
         w, h = inner.drawn_size(tuple(source_class(inner.source).own_sprig))
-        x, y = ox + k * (placed.x + inner.x * placed.scale), oy + k * (placed.y + inner.y * placed.scale)
+        left, top = placed.crop[:2]  # a plugin sprig starts cropped to hug its card
+        x = ox + k * (placed.x + (inner.x - left) * placed.scale)
+        y = oy + k * (placed.y + (inner.y - top) * placed.sy)
         boxes[inner.source] = (x, y, x + k * w * placed.scale, y + k * h * placed.sy)
     return boxes
 

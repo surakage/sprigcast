@@ -163,6 +163,8 @@ def align_share(align: str) -> tuple[float, float]:
     return (i % 3) / 2, (i // 3) / 2
 
 
+HUG = "hug"  # a plugin sprig's placement: the crop SprigCast last set so its box hugs the card (hug_cards)
+HUG_PAD = 2  # canvas pixels kept round the card, so an edge's soft shadow isn't cut
 CARD_W = "card_w"  # a clock card's settings: the box width its places are laid out for (keep_cards_put)
 
 
@@ -1400,8 +1402,71 @@ class SceneCollection(BaseModel):
         for bloom in blooms:
             placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=name, settings={"scene": part.id})
             self.sources.append(placement)
-            bloom.items.append(SceneItem(source=placement.id))  # last is on top
+            item = SceneItem(source=placement.id)
+            crop = self.hug_crop(part, bloom.canvas, {s.items[0].source: self._own_size(s, size)
+                                                       for s in self.shapes(part) if s.items}) if corner else None
+            if crop is not None:  # a card (user 2026-12-06): its box hugs the card, so it drags and resizes
+                item.crop, item.x, item.y = crop, float(crop[0]), float(crop[1])  # like any leaf; Alt-drag uncrops
+                placement.settings = {**placement.settings, HUG: list(crop)}
+            bloom.items.append(item)  # last is on top
         return part
+
+    def _own_size(self, shape: Scene, size: tuple[int, int]) -> tuple[int, int]:
+        """The picture size of a plugin sprig's one source in this shape (a tall twin has its own)."""
+        from sprigcast.core.source import source_class
+
+        config = next((c for c in self.sources if c.id == shape.items[0].source), None)
+        twin = getattr(source_class(config.kind), "tall_twin", None) if config is not None else None
+        return tuple(twin) if twin and config.settings.get("follows") else tuple(size)
+
+    def hug_crop(self, part: Scene, canvas_id: str,
+                 sizes: dict[str, tuple[int, int]]) -> tuple[int, int, int, int] | None:
+        """The crop (left, top, right, bottom) that cuts a plugin sprig down to what's in it on this canvas, with
+        HUG_PAD round it. None while no size is known or it already fills the canvas."""
+        shape = self.shape_for(part, canvas_id)
+        canvas = self.canvas(shape.canvas)
+        points = [p for i in shape.items if i.visible and sizes.get(i.source) for p in i.box(tuple(sizes[i.source]))]
+        if not points or canvas.width <= 0 or canvas.height <= 0:
+            return None
+        left = max(0, math.floor(min(x for x, _ in points)) - HUG_PAD)
+        top = max(0, math.floor(min(y for _, y in points)) - HUG_PAD)
+        right = max(0, canvas.width - math.ceil(max(x for x, _ in points)) - HUG_PAD)
+        bottom = max(0, canvas.height - math.ceil(max(y for _, y in points)) - HUG_PAD)
+        if left + right >= canvas.width - 1 or top + bottom >= canvas.height - 1:
+            return None
+        return left, top, right, bottom
+
+    def hug_cards(self, sizes: dict[str, tuple[int, int]]) -> bool:
+        """A plugin sprig cropped to its card (own_sprig) keeps hugging it as the card grows, shrinks or moves in
+        its sprig: the crop follows and the card stays put on the canvas. Once the user crops it by hand (its
+        crop isn't the one SprigCast set) it's theirs and stops following. Returns whether a place changed."""
+        changed = False
+        scenes_by_id = {s.id: s for s in self.scenes}
+        for config in self.sources:
+            last = config.settings.get(HUG) if config.kind == PART_KIND else None
+            part = scenes_by_id.get(config.settings.get("scene", "")) if last else None
+            if part is None:
+                continue
+            last = tuple(int(v) for v in last)
+            for scene in self.scenes:
+                for item in scene.items:
+                    if item.source != config.id:
+                        continue
+                    if tuple(item.crop) != last:  # cropped by hand: leave it be from now on
+                        config.settings = {k: v for k, v in config.settings.items() if k != HUG}
+                        break
+                    crop = self.hug_crop(part, scene.canvas, sizes)
+                    if crop is None or crop == last or item.rotation or item.bounded:
+                        continue
+                    item.x += (crop[0] - last[0]) * item.scale
+                    item.y += (crop[1] - last[1]) * item.sy
+                    item.crop = crop
+                    config.settings = {**config.settings, HUG: list(crop)}
+                    changed = True
+                else:
+                    continue
+                break
+        return changed
 
     def _mark_card_box(self, source_id: str, size: tuple[int, int]) -> None:
         """A clock card placed now is laid out for its own_sprig width (see keep_cards_put)."""
@@ -1509,8 +1574,8 @@ class SceneCollection(BaseModel):
             w, h = inner.drawn_size(tuple(size))
             if w * h >= 0.6 * canvas.width * canvas.height:
                 continue
-            k = placed.scale  # the placement is normally 1:1 at 0, 0
-            left, top = placed.x + inner.x * k, placed.y + inner.y * k
+            k = placed.scale  # the placement is normally 1:1 at 0, 0 (cropped to hug its card: hug_cards)
+            left, top = placed.x + (inner.x - placed.crop[0]) * k, placed.y + (inner.y - placed.crop[1]) * placed.sy
             boxes.append((left, top, left + w * k, top + h * placed.sy))
         return boxes
 
@@ -1537,7 +1602,9 @@ class SceneCollection(BaseModel):
                     continue
                 left, top, _, _ = placed.picture_rect(size)
                 sx, _ = placed.picture_scale(size)
-                view = (k * abs(sx), x + k * (placed.x + left), y + k * (placed.y + top))
+                _, sy = placed.picture_scale(size)
+                view = (k * abs(sx), x + k * (placed.x + left - sx * placed.crop[0]),
+                        y + k * (placed.y + top - sy * placed.crop[1]))
                 if shape.id == layout.id:
                     found.append(view)
                 else:

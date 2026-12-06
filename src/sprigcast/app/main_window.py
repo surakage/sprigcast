@@ -3993,7 +3993,7 @@ class MainWindow(QMainWindow):
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
                 moved, touched = self.collection.keep_cards_put(event.sizes)  # a clock card's box grew or shrank
-                moved = moved or turned
+                moved = self.collection.hug_cards(event.sizes) or moved or turned  # a plugin card's crop follows it
                 if moved:
                     self._changed()  # its places moved so the card stays put
                 elif touched:

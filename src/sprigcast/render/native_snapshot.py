@@ -125,47 +125,80 @@ def item_struct(item: SceneItem, fade: float, effects: int, part: str | None) ->
     return it
 
 
+def _hugs(placed: SceneItem, crop: tuple[int, int, int, int] | None) -> bool:
+    """True when this sprig placement is a plugin card's hug (see build): moved and scaled only."""
+    return (crop is not None and tuple(placed.crop) == tuple(crop) and not placed.rotation and not placed.bounded
+            and not placed.effects)
+
+
+def _moved_in(inner: SceneItem, placed: SceneItem) -> SceneItem:
+    """`inner` (an item of a sprig) where it shows through `placed` (a hug placement of that sprig)."""
+    kx, ky = placed.scale, placed.sy
+    left, top = placed.crop[0], placed.crop[1]
+    stretched = placed.scale_y is not None or inner.scale_y is not None
+    return inner.model_copy(update={
+        "x": placed.x + (inner.x - left) * kx, "y": placed.y + (inner.y - top) * ky,
+        "scale": inner.scale * kx, "scale_y": inner.sy * ky if stretched else None,
+        "bounds_size": (inner.bounds_size[0] * kx, inner.bounds_size[1] * ky)})
+
+
 def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
           parts: dict[tuple[str, str], str] | None = None, holds: dict[str, str] | None = None,
-          split: frozenset = frozenset()) -> Built:
+          split: frozenset = frozenset(), hugs: dict[str, tuple[int, int, int, int]] | None = None) -> Built:
     """The snapshot of `scenes`. effects: source id -> its filters. parts: (source id, scene key) -> the key of
     the sprig drawing that placement shows (a sprig placed in a bloom). holds: item key -> the still copy that
     item is drawn from (an item frozen on its own, render/native_bridge.py): a plain picture in the item's place,
-    whether it shows a source or a sprig."""
+    whether it shows a source or a sprig. hugs: a plugin card's sprig placement -> the crop that hugs its card
+    (scene.hug_cards): while its crop is that one, the crop cuts nothing, so its items are drawn straight onto
+    the bloom, moved and scaled with the placement, instead of to a whole-canvas picture of the sprig each frame
+    (the engine's laid_over does the same for an uncropped sprig)."""
     parts = parts or {}
+    hugs = hugs or {}
+    by_key = {d.key: d for d in scenes}
     holds = holds or {}
     entries, items, fx_list, fx_index = [], [], [], {}
     used_looks, used_masks, used_backdrops, used_shaders = set(), set(), set(), set()
+
+    def add(item: SceneItem, draw: SceneDraw, depth: int) -> None:
+        own = item.effects or item.source in split  # its own effects, or its canvas's own filters
+        fx = (effects.get(item_key(draw.scene.id, item.source)) if own else None) or \
+            effects.get(item.source)  # an item's own effects, else its source's
+        index = -1
+        if fx is not None and fx != NO_EFFECTS:
+            index = fx_index.get(id(fx))
+            if index is None:
+                index = fx_index[id(fx)] = len(fx_list)
+                fx_list.append(effects_struct(fx))
+                if fx.lut:
+                    used_looks.add(fx.lut)
+                if fx.mask:
+                    used_masks.add(fx.mask)
+                if fx.bg_mode and fx.bg_picture:
+                    used_backdrops.add(fx.bg_picture)
+                if fx.shader:
+                    used_shaders.add(fx.shader)
+        fade = draw.fades.get(item.source, 1.0) if draw.fades else 1.0
+        held = holds.get(item_key(draw.scene.id, item.source)) if holds else None
+        if held is not None:
+            struct = item_struct(item, fade, index, None)
+            struct.source = sprigcore.key(held)
+            items.append(struct)
+            return
+        part = parts.get((item.source, draw.key))
+        inner = by_key.get(part) if part and index == -1 and fade >= 1.0 and depth < 16 else None
+        if inner is not None and _hugs(item, hugs.get(item.source)) and \
+                (item.scale_y is None or not any(i.rotation for i in inner.scene.items)):  # turned + stretched: whole
+            for placed in inner.scene.items:
+                if placed.visible:
+                    add(_moved_in(placed, item), inner, depth + 1)
+            return
+        items.append(item_struct(item, fade, index, part))
+
     for draw in scenes:
         first = len(items)
         for item in draw.scene.items:
-            if not item.visible:
-                continue
-            own = item.effects or item.source in split  # its own effects, or its canvas's own filters
-            fx = (effects.get(item_key(draw.scene.id, item.source)) if own else None) or \
-                effects.get(item.source)  # an item's own effects, else its source's
-            index = -1
-            if fx is not None and fx != NO_EFFECTS:
-                index = fx_index.get(id(fx))
-                if index is None:
-                    index = fx_index[id(fx)] = len(fx_list)
-                    fx_list.append(effects_struct(fx))
-                    if fx.lut:
-                        used_looks.add(fx.lut)
-                    if fx.mask:
-                        used_masks.add(fx.mask)
-                    if fx.bg_mode and fx.bg_picture:
-                        used_backdrops.add(fx.bg_picture)
-                    if fx.shader:
-                        used_shaders.add(fx.shader)
-            fade = draw.fades.get(item.source, 1.0) if draw.fades else 1.0
-            held = holds.get(item_key(draw.scene.id, item.source)) if holds else None
-            if held is not None:
-                struct = item_struct(item, fade, index, None)
-                struct.source = sprigcore.key(held)
-                items.append(struct)
-            else:
-                items.append(item_struct(item, fade, index, parts.get((item.source, draw.key))))
+            if item.visible:
+                add(item, draw, 0)
         entries.append(sprigcore.SceneEntry(sprigcore.key(draw.key), int(draw.size[0]), int(draw.size[1]),
                                             first, len(items) - first))
     scene_arr = (sprigcore.SceneEntry * max(1, len(entries)))(*entries)
