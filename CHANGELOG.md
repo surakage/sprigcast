@@ -95,6 +95,38 @@ builds from 2026-11-25 on.
 - Setup asks who SprigCast is for, just you or everyone on this PC, on a page of its own. Delete everything in
   the uninstaller also removes the install folder. The Windows installer is signed (#1053, #1054, #1094).
 
+- Stream plugins in the store, each in its own sprig: Alerts (a card and sound for each Twitch event, with your
+  own GIF, picture or video and the words at the top, middle or bottom), Text to Speech (chat, rewards and cheers
+  read out loud in a free voice or your own service's), Emote Wall, Chat Walkers (chatters walk the bottom of the
+  stream as Village Critters), Critter Catch (viewers catch critters with Jars), First Five, Fan Crown, Roll Call,
+  Streamer Punishments, a Random clip player that plays a raider's clip, and Cover art (#1203, #1239, #1240,
+  #1243, #1244, #1245, #1246, #1247, #1248, #1251, #1252, #1256, #1278).
+- Break & End Guard: ads on breaks, an ending ad, a raid search with a Next stop card and viewer picks, a raid clip
+  on the Ending bloom, then every place goes offline; end.in and Stop Recording Too (#1213, #1214, #1215, #1216,
+  #1255).
+- Stream events for plugins from Twitch (follows, subs, cheers, raids, redemptions), YouTube (members, milestones,
+  gifts, Super Chats, new subscribers) and Kick (follows, subs, gifts, Kicks) (#1241, #1286).
+- Rewards: one list of your Twitch and Kick channel point rewards, with SprigCast's own ones changeable there and a
+  spam gate on all of them (#1280, #1292, #1307, #1317, #1323).
+- Preview samples for every plugin that draws on screen, and Simulate, which sends made-up Twitch, YouTube and
+  Kick events to event plugins (#1275, #1277, #1281).
+- Live captions: speech to text on the processor (whisper.cpp in a helper of its own), only while your mic is
+  unmuted. Captions show on screen with styles, word highlight, outline and shadow, and go out as closed captions
+  in the stream where the site shows them. Words To Know helps with names, and a Sharper speech model is a choice
+  (#1265, #1269, #1270, #1272, #1273, #1300).
+- The SprigCast Twitch extension for viewers: Critter Dex, My Walker, leaderboards, Punish and Stream tabs (#1257,
+  #1261).
+- Instagram Live in the places list (#1129).
+- Settings lets you choose the graphics card SprigCast draws on (#1106).
+- Camera move with a webcam's own pan, tilt and zoom on Linux, and for USB webcams on a Mac (#1107, #1108).
+- SprigCast Camera on a Mac (#1102, #1103), and MOV recordings on a Mac (#1122).
+- Easing on Fade, Slide and every timed transition (#1142, #1154).
+- Move: one key for there and back, with an optional sideways flip; the Stream Deck plugin 0.5 has SprigCast's
+  icons, Countdown keys, Monitor, Ducking and Destination (#1152, #1188, #1189).
+- Countdown can go to a bloom at zero, after a wait and only while live (#1249).
+- A Stinger's vertical video is filled in when you choose its clip (#1199).
+- The Control API reference reads like obs-websocket's, with store plugins and typed events (#1151, #1217).
+
 ### Changed
 
 - Importing from OBS, Streamlabs or Meld brings over more: extra OBS filters, sound details (mono, balance, sync,
@@ -142,6 +174,31 @@ builds from 2026-11-25 on.
 - Filters no longer hands the picture to Python, so previews stay smooth with it open (#1095).
 - TikTok's sign-in is hidden until TikTok approves the app; streaming with a TikTok key still works (#1082).
 - A stretched picture's look (a color or a gradient) runs at its drawn size in both engines (#1052).
+
+- The new engine draws on a Mac and Linux too: its player, mixer and writers, and an OpenGL compositor with
+  transitions, on by default on a real graphics card. Projectors, source pictures, plugin pictures, screenshots and
+  clips are drawn by the engine as well (#1104, #1236, #1258, #1259, #1268, #1285, #1288, #1299).
+- Optimize in one click (also from the Paths menu), with Adjust for the choices. It measures how busy the PC is
+  first, steps down on a busy PC, never raises a place and keeps every gauge in the green (#1111, #1114, #1115,
+  #1139, #1143, #1163, #1294).
+- The status word is judged like a viewer would: late or slow drawing alone is Busy, it says Struggling only when
+  the stream or recording really loses frames, and it holds steady instead of flapping (#1159, #1160, #1167,
+  #1174, #1209, #1210, #1229, #1232).
+- Stream doctor says when something makes SprigCast work harder and names an app that keeps the graphics card busy
+  in bursts. On Windows, SprigCast's graphics work goes ahead of other apps' (#1109, #1250, #1264).
+- Updates are checked when SprigCast opens and when you ask, with no timer (#1137).
+- Smaller downloads: the Mac one has one architecture and only the Qt SprigCast uses, and the Linux one about
+  100 MB less (#1173, #1290).
+- Places with one server for everyone fill it in, so you paste only the stream key, and Connect Twitch comes with
+  its code filled in (#1180, #1231).
+- Cameras on Windows use SprigCast's own reader, which reuses its memory, and a camera at the canvas rate skips no
+  pictures (#1141, #1146).
+- Intel Macs stream on Apple's encoder, and HDR capture cards get the HDR look by themselves (#1110, #1113).
+- Web pages kept running load at start, not on their bloom's first switch (#1235).
+- Countdown keeps one Time in seconds (#1150).
+- Clearer reports and logs: the crashed thread is named (with macOS's own crash stack on a Mac), every hotkey press
+  and where a start or stop came from, and checks on each picture sent to a place (#1123, #1176, #1177, #1262,
+  #1267).
 
 ### Fixed
 
@@ -242,6 +299,23 @@ builds from 2026-11-25 on.
   starts under X11 (bundled libxcb-cursor) and has no Windows words (#1043, #1044, #1078, #1096, #1100).
 - Qt's own buttons and menus show in Spanish and French on a Mac and Linux too (#1078).
 - Logs say whether a phone camera's sound reaches the mixer, and name each camera's colors (#1087, #1091).
+- Weak and busy PCs: no once-a-minute hitch, no freezes at start-up, sound capture never waits for the mix, a
+  memory floor while live, lighter desktop sound and pop-ups, and a pop-up opened while live no longer stalls the
+  app (#1138, #1162, #1171, #1192, #1230, #1297, #1298).
+- A recording that can't keep up says so and steps down (#1118, #1121).
+- Mac: faster capture cards, no extra Dock icons, lower idle CPU, a steady camera on a faster canvas, one drawing
+  for the virtual camera and preview, a quiet mic isn't taken as lost, and a copy already in Applications isn't
+  offered a move (#1117, #1122, #1127, #1145, #1184, #1187, #1208, #1211, #1234, #1311).
+- Linux: XWayland on Wayland desktops, held screen shares, helper windows under SprigCast's icon, file pickers in
+  your own folders, and only sound from the desktop sound reader (#1126, #1144, #1279, #1282, #1293, #1316).
+- A long frame right after the PC wakes from sleep isn't called stuck (#1309).
+- Plugins: news never stops Go Live, Be Right Back and clips work on the new engine, store plugins update, plugin
+  cards crop to the card, and no freeze at stream start (#1274, #1276, #1295, #1299, #1301, #1303, #1305, #1308,
+  #1313, #1315, #1322, #1324).
+- Crisp icons at in-between scaling, number boxes with no cursor jump, the header doesn't refit on the same words,
+  Reset panels puts Chat back on Live, and a settings copy only fills what it was made from (#1116, #1125, #1182,
+  #1194, #1196, #1266).
+- A second copy of SprigCast leaves the first one's Control API files alone (#1200).
 
 ## Beta 0.4 (2026-11-24)
 
