@@ -117,3 +117,19 @@ def test_walkers_come_from_chat_only_while_live_and_are_drawn(cw, monkeypatch):
     clock[0] += 1
     source.video_frame()
     assert not source.crowd.walkers
+
+
+def test_off_air_says_when_walkers_come_and_how_to_pair(cw):
+    """V1 build 9 (user): off air read like a fault; say how to set it up with the Twitch extension instead."""
+    from sprigcast import extension_link
+
+    walkers = sys.modules["sprigcast_plugin_chat_walkers"]
+
+    was = extension_link.LINK.status
+    try:
+        extension_link.LINK.status = "not connected"
+        assert "paste its code" in walkers._off_air_words() and walkers._off_air_words().startswith("Waiting")
+        extension_link.LINK.status = "connected"
+        assert "paired" in walkers._off_air_words()
+    finally:
+        extension_link.LINK.status = was

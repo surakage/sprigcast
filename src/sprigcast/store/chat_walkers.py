@@ -53,7 +53,7 @@ log = logging.getLogger(__name__)
 PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 3, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Bigger critters in the Preview."}
+          "new": "Bigger critters in the Preview. Off air it says when walkers come and how to pair the extension."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -577,7 +577,7 @@ class ChatWalkersSource(Source):
         _SHOWN[:] = [{"name": w.name, "critter": (find(str(w.num)).name if find(str(w.num)) else ""),
                       "glimmer": w.glimmer} for w in walkers]
         if not walkers:
-            self.status = "waiting for chat (while you're live)" if live else "off air: walkers come while live"
+            self.status = "waiting for chat (while you're live)" if live else _off_air_words()
             if self._empty_sent:
                 return None
             self._empty_sent = True
@@ -614,6 +614,13 @@ class ChatWalkersSource(Source):
                 bx = max(0.0, min(W - bubble.width(), w.x - bubble.width() / 2))
                 d.image(f"walker-bubble:{w.bubble}:{side}:{colours}", bubble, bx, y, bubble.width(), bubble.height())
         return d if drawn.wanted() else d.picture()
+
+
+def _off_air_words() -> str:
+    """Off air is normal (V1 build 9 showed it as a problem): say when walkers come, and the Twitch extension's step."""
+    if extension_link.LINK.status == "connected":
+        return "Waiting: walkers come when you go live (Twitch extension paired)"
+    return "Waiting: walkers come when you go live. Twitch extension: paste its code in Twitch Extension, then Connect"
 
 
 # Twitch extension ----------------------------------------------------------------------------------------------
