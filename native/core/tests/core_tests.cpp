@@ -76,7 +76,7 @@ int main() {
     {  // The sound mixer: two sounds into the stream track, one at half volume.
         sc_mixer *mixer = nullptr;
         CHECK(sc_mixer_create(0, &mixer) == SC_OK);
-        sc_mixer_source_settings one{1.0f, 0, 0.0f, 0, 1u << SC_TRACK_STREAM, 0, 0, 0}, half = one;
+        sc_mixer_source_settings one{1.0f, 0, 0.0f, 0, 1u << SC_TRACK_STREAM, 0, 0, 0, 0.0f}, half = one;
         half.gain = 0.5f;
         int a = 0, b = 0, tap = 0, track = SC_TRACK_STREAM;
         CHECK(sc_mixer_source_add(mixer, &one, &a) == SC_OK && sc_mixer_source_add(mixer, &half, &b) == SC_OK);
@@ -119,7 +119,7 @@ int main() {
     {  // Built-in filters: a -6.02 dB gain then invert polarity, before the mix.
         sc_mixer *mixer = nullptr;
         CHECK(sc_mixer_create(0, &mixer) == SC_OK);
-        sc_mixer_source_settings one{1.0f, 0, 0.0f, 0, 1u << SC_TRACK_STREAM, 0, 0, 0};
+        sc_mixer_source_settings one{1.0f, 0, 0.0f, 0, 1u << SC_TRACK_STREAM, 0, 0, 0, 0.0f};
         int a = 0, tap = 0, track = SC_TRACK_STREAM;
         CHECK(sc_mixer_source_add(mixer, &one, &a) == SC_OK && sc_mixer_tap_add(mixer, &track, 1, &tap) == SC_OK);
         sc_mixer_filter filters[2]{};
@@ -139,7 +139,7 @@ int main() {
     {  // Audio visualizer: its thread hears a clocked mixer's stream track and draws; it closes before the mixer.
         sc_mixer *mixer = nullptr;
         CHECK(sc_mixer_create(1, &mixer) == SC_OK);
-        sc_mixer_source_settings one{1.0f, 0, 0.0f, 0, 1u << SC_TRACK_STREAM, 0, 0, 0};
+        sc_mixer_source_settings one{1.0f, 0, 0.0f, 0, 1u << SC_TRACK_STREAM, 0, 0, 0, 0.0f};
         int sound = 0;
         CHECK(sc_mixer_source_add(mixer, &one, &sound) == SC_OK);
         sc_visual *visual = nullptr;
@@ -240,7 +240,7 @@ int main() {
        // (CI has no sound card: they only say why they aren't capturing).
         sc_mixer *mixer = nullptr;
         CHECK(sc_mixer_create(0, &mixer) == SC_OK);
-        sc_mixer_source_settings one{1.0f, 0, 0.0f, 0, 1u << SC_TRACK_STREAM, 0, 0, 0};
+        sc_mixer_source_settings one{1.0f, 0, 0.0f, 0, 1u << SC_TRACK_STREAM, 0, 0, 0, 0.0f};
         int sound = 0, tap = 0, track = SC_TRACK_STREAM;
         CHECK(sc_mixer_source_add(mixer, &one, &sound) == SC_OK && sc_mixer_tap_add(mixer, &track, 1, &tap) == SC_OK);
         sc_capture *tone = nullptr, *missing = nullptr, *usual = nullptr;

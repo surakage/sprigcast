@@ -1035,6 +1035,7 @@ typedef struct sc_mixer_source_settings {
     int monitor;     /* also in the monitor mix */
     int voice;       /* leads ducking, and is never ducked */
     int bloom_out;   /* sound per bloom: none of its blooms is on air (fades out over 0.25 s) */
+    float monitor_db; /* the monitor mix only: headphone volume in dB on top of gain (0 = the same; Audio Split) */
 } sc_mixer_source_settings;
 typedef struct sc_mixer_ducking {
     int enabled;

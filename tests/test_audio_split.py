@@ -1,0 +1,89 @@
+"""Audio Split (0.6): channels of apps and devices, Stream / Me / Both, and each channel's headphone volume."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from sprigcast.audio import split
+from sprigcast.audio.mixer import Mixer, monitor_db, monitor_gain
+from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
+from sprigcast.sources.app_audio import wanted_apps
+
+
+def _col(*sources):
+    return SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)], sources=list(sources))
+
+
+def test_apps_join_a_channel_and_leave_the_one_they_were_in():
+    music = SourceConfig(id="sound-music", kind="app_audio", name="Music", settings={"preset": "music", "apps": []})
+    col = _col(music)
+    assert "spotify" in wanted_apps(music.settings)
+    game = split.add_app(col, "Game", "Spotify.exe")  # streaming a rhythm game: Spotify in Game
+    assert game.kind == "app_audio" and game.settings["group"] == "Game" and game.settings["apps"] == ["Spotify.exe"]
+    assert game.settings["auto_game"] is True  # Game still catches the full-screen game in front
+    assert "spotify" not in wanted_apps(music.settings) and "vlc" in wanted_apps(music.settings)
+    assert split.add_app(col, "Game", "obs.exe") is game and wanted_apps(game.settings) == {"spotify", "obs"}
+    by_name = {c.name: c for c in split.channels(col, ["Game", "Music", "Voice"])}
+    assert by_name["Game"].apps == ["obs", "spotify"] and by_name["Voice"].sounds == []
+    assert split.remove_app(col, "OBS.exe") == [game.id] and wanted_apps(game.settings) == {"spotify"}
+
+
+def test_a_channel_made_for_a_type_already_used_elsewhere_catches_custom_apps():
+    music = SourceConfig(id="m", kind="app_audio", name="Music", settings={"preset": "music", "group": "Other"})
+    col = _col(music)
+    made = split.add_app(col, "Music", "Tidal.exe")
+    assert made is not music and made.settings["preset"] == "custom" and made.settings["group"] == "Music"
+
+
+def test_devices_join_channels_and_modes_and_headphones_apply_to_the_whole_channel():
+    mic = SourceConfig(id="mic", kind="audio_input", name="Mic", settings={"device": "Wave XLR"})
+    col = _col(mic)
+    card = split.add_device(col, "Game", "Game Capture HD60 X")
+    assert card.kind == "audio_input" and card.settings["group"] == "Game"
+    assert split.add_device(col, "Voice", "Wave XLR") is mic and mic.settings["group"] == "Voice"
+    split.add_app(col, "Game", "valorant.exe")
+    assert len(split.set_mode(col, "Game", "both")) == 2
+    assert split.channels(col)[-1].mode == "both"
+    assert split.set_headphones(col, "Game", -99) and all(
+        s.settings["monitor_db"] == -60.0 for s in col.sources if split.channel_of(s) == "Game")
+    split.set_mode(col, "Voice", "me")
+    assert mic.settings["monitor"] == "only"
+    with pytest.raises(ValueError):
+        split.set_mode(col, "Voice", "loud")
+
+
+def test_the_pick_list_says_where_each_open_app_is_and_suggests_a_channel():
+    col = _col(SourceConfig(id="v", kind="app_audio", name="Voice chat", settings={"preset": "voice"}))
+    rows = split.pick_list(col, ["Discord.exe", "Spotify.exe", "eldenring.exe", "SprigCast.exe"])
+    assert rows == [("Discord.exe", "Voice", "Voice"), ("eldenring.exe", "", "Game"), ("Spotify.exe", "", "Music")]
+
+
+def test_capture_channel_puts_game_capture_cards_in_game_but_not_a_cam_link():
+    card = SourceConfig(id="c", kind="camera", name="Console", settings={"name": "Game Capture 4K60 S+"})
+    link = SourceConfig(id="l", kind="camera", name="Cam", settings={"name": "Cam Link 4K"})
+    game = SourceConfig(id="g", kind="game_capture", name="Game")
+    assert [split.capture_channel(s) for s in (card, link, game)] == ["Game", None, "Game"]
+
+
+class _Fake:
+    def __init__(self, source_id, value, **settings):
+        self.id, self.kind, self.name, self.value = source_id, "audio_input", source_id, value
+        self.settings = {"tracks": ["stream"], **settings}
+
+    def read_block(self, n):
+        return np.full((n, 2), self.value, dtype=np.float32)
+
+
+def test_headphone_volume_changes_only_the_monitor_mix():
+    loud = _Fake("game", 0.2, monitor=True, monitor_db=6.0)
+    off = _Fake("chat", 0.2, monitor=True, monitor_db=-60.0)
+    assert monitor_db(_Fake("x", 0, monitor_db="nonsense")) == 0.0 and monitor_gain(off) == 0.0
+    mixer = Mixer(report=lambda levels: None)
+    mixer.set_sources([loud, off])
+    heard, stream = [], []
+    mixer.add_monitor_tap(heard.append)
+    mixer.add_tap(stream.append)
+    mixer.tick()
+    assert np.allclose(stream[0], 0.4, atol=1e-4)  # the stream: both, as they are
+    assert np.allclose(heard[0], 0.2 * 10 ** (6 / 20), atol=1e-3)  # headphones: game 6 dB up, chat silent
