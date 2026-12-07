@@ -5064,7 +5064,12 @@ class MainWindow(QMainWindow):
         return out
 
     def _refresh_scenes(self) -> None:
-        """Build's left rail: Blooms (this shape's, by folder), then Sprigs (by folder)."""
+        """Build's left rail: Blooms (this shape's, by folder), then Sprigs (by folder). Never while a row is being
+        dragged: drag.exec runs its own event loop, and a rebuild there deleted the rows Qt's drop then moved, a
+        crash in Qt6Widgets (SC-XJR3BE, 0.6 test build 1). It's rebuilt once the drag ends."""
+        if getattr(self.scene_tree, "dragging", False):
+            self._scenes_after_drag = True
+            return
         self._updating = True
         scrolled = self.scene_tree.verticalScrollBar().value()  # kept: a drop rebuilds the list
         self.scene_tree.clear()
@@ -6099,8 +6104,11 @@ class MainWindow(QMainWindow):
             self._on_scene_selected()
 
     def _list_drag_ended(self) -> None:
-        """A drag from the list is over: the row stays shut and the list points back at what's being edited."""
-        if self._open_on_release:
+        """A drag from the list is over: the row stays shut and the list points back at what's being edited (and a
+        rebuild asked for during the drag happens now)."""
+        waiting = getattr(self, "_scenes_after_drag", False)
+        self._scenes_after_drag = False
+        if self._open_on_release or waiting:
             self._open_on_release = False
             QTimer.singleShot(0, self._refresh_scenes)  # after the drop has been read back from the rows
 

@@ -305,6 +305,7 @@ class LibraryTree(QTreeWidget):
         # True while the left button is held on a row: a press may become a drag, so the main window waits
         # for the release before opening the row (else dragging a sprig opened it first: PC, 2026-11-20)
         self.holding = False
+        self.dragging = False  # a row being dragged (startDrag): the main window holds off rebuilding the list
 
     def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802 (Qt naming)
         # The rows sit on a see-through viewport, so Qt's quick shift of the old pixels left ghost rows
@@ -351,9 +352,11 @@ class LibraryTree(QTreeWidget):
     def startDrag(self, actions) -> None:  # noqa: N802 (Qt naming)
         from sprigcast.app.drag import start_drag
 
+        self.dragging = True  # the list isn't rebuilt meanwhile: Qt's drop reads the rows it dragged (SC-XJR3BE)
         try:
             start_drag(self, actions)  # not Qt's own: it held Python's lock for the whole drag
         finally:
+            self.dragging = False
             self.holding = False
             self.drag_ended.emit()
 
