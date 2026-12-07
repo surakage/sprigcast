@@ -18,6 +18,7 @@ def _red(w: int, h: int) -> QImage:
 
 def _canvas(placement: SceneItem, inner: SceneItem | None) -> tuple[Preview, QImage]:
     preview = Preview("main", "Main", (1920, 1080))
+    preview.show_samples = True
     preview.show_title = False
     preview.show_zoom_bar = False
     preview.transparent = False
@@ -61,3 +62,23 @@ def test_cut_to_the_sprigs_crop():
 def test_nothing_without_idle_plugins_inside():
     preview, image = _canvas(SceneItem(source="spot"), None)
     assert not _reddish(image, 1600, 900, preview)
+
+
+def test_samples_off_shows_only_the_picked_one():
+    preview, _ = _canvas(SceneItem(source="spot"), SceneItem(source="leaf", x=1400, y=800))
+    preview.show_samples = False
+    assert not _reddish(preview.grab().toImage(), 1600, 900, preview)
+    preview.selected_index = 0  # the plugin's sprig picked: its sample shows so it can be placed
+    assert _reddish(preview.grab().toImage(), 1600, 900, preview)
+
+
+def test_the_canvas_menu_switch_reaches_every_canvas(monkeypatch):
+    from sprigcast.app import preview as preview_module
+
+    saved = {}
+    monkeypatch.setattr("PySide6.QtCore.QSettings.setValue", lambda self, k, v: saved.__setitem__(k, v))
+    one, _ = _canvas(SceneItem(source="spot"), None)
+    two, _ = _canvas(SceneItem(source="spot"), None)
+    preview_module.set_show_samples(False)
+    assert saved[preview_module.SAMPLES_KEY] is False
+    assert not one.show_samples and not two.show_samples

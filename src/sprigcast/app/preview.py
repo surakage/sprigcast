@@ -63,6 +63,29 @@ def show_overflow_setting() -> bool:
     return str(QSettings().value(OVERFLOW_KEY, False)).lower() in ("true", "1")
 
 
+SAMPLES_KEY = "preview/show_samples"  # Settings → Preview: "Plugin samples" (bool, on by default)
+
+
+def show_samples_setting() -> bool:
+    """Build draws a sample where each idle plugin sits. Off (user 2026-12-06 "so it does not actively take up
+    space"): only the picked one's sample shows; the others show only when they really pop up."""
+    from PySide6.QtCore import QSettings
+
+    return str(QSettings().value(SAMPLES_KEY, True)).lower() in ("true", "1")
+
+
+def set_show_samples(on: bool) -> None:
+    """Remember it and redraw every canvas open now."""
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+
+    QSettings().setValue(SAMPLES_KEY, bool(on))
+    for widget in QApplication.allWidgets():
+        if isinstance(widget, Preview) and widget.show_samples != bool(on):
+            widget.show_samples = bool(on)
+            widget.update()
+
+
 class Preview(QWidget):
     # canvas id, item index (-1 = nothing selected)
     selected = Signal(str, int)
@@ -122,6 +145,7 @@ class Preview(QWidget):
         self.hint: tuple[str, str] | None = None  # an empty bloom or sprig: a title and a line, in a card
         self.safe_zones = "Off"  # see safe_zones.CHOICES; only portrait canvases draw them
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
+        self.show_samples = show_samples_setting()  # Build: idle plugins' samples (SAMPLES_KEY); off: the picked one
         self.live_safe_zones = "Off"  # Live keeps its own choice (off unless picked on the canvas's right-click)
         self.part_names: dict[str, str] = {}  # placement source id -> part name, for the hover hint  # the part alone, drawn bright over the dimmed show
         self._image: QImage | None = None
@@ -434,6 +458,12 @@ class Preview(QWidget):
             action = menu.addAction(tt("Output ({value} x {value2})", value=out[0], value2=out[1]))
             action.triggered.connect(lambda: (self.set_zoom_locked(False), self.set_pixel_scale(out[0] / aw)))
         menu.addSeparator()
+        samples = menu.addAction(tt("Plugin Samples"))
+        samples.setCheckable(True)
+        samples.setChecked(self.show_samples)
+        samples.setToolTip(tr("Off: a plugin shows on the canvas only when it pops up, or while it's picked"))
+        samples.triggered.connect(set_show_samples)
+        menu.addSeparator()
         menu.addAction(tt("Zoom in\tCtrl+=")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
         menu.addAction(tt("Zoom out\tCtrl+-")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(0.8)))
         menu.exec(at - QPoint(0, menu.sizeHint().height() + 6) if above else at)
@@ -504,13 +534,16 @@ class Preview(QWidget):
         placed and sized before the page exists. Only here in the editor: viewers see nothing."""
         if not self.editable or self.scene is None or self._image is None:
             return
-        for item in self.scene.items:
+        for index, item in enumerate(self.scene.items):
             status = self.statuses.get(item.source) if item.visible else None
+            sample = self.show_samples or index == self.selected_index  # off: only the picked one's
             if status == "idle":
-                self._paint_sample(p, item)
+                if sample:
+                    self._paint_sample(p, item)
                 continue
             if item.visible and item.source in self.sprig_insides:
-                self._paint_sprig_samples(p, item)
+                if sample:
+                    self._paint_sprig_samples(p, item)
                 continue
             if status != "No page set":
                 continue
