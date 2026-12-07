@@ -90,3 +90,15 @@ def test_a_mac_window_is_named_after_its_app_not_its_bundle_id():
     assert window_name("Downloads", "com.apple.finder") == "Finder"
     assert window_name("YouTube", "com.google.Chrome") == "Chrome"
     assert window_name("x", "chrome.exe") == "Chrome"
+
+
+def test_a_plugin_kind_is_a_plugin_even_without_its_class(monkeypatch):
+    """User's PC, 0.6 test build 1: Streamer Punishments' "nothing owed" showed "Something's wrong with this source"."""
+    from sprigcast.app import names
+    from sprigcast.core import source
+
+    monkeypatch.setattr(source, "source_class", lambda kind: None)  # still loading, or loaded some other way
+    assert names.from_a_plugin("punishments") and names.plain_problem("nothing owed", "punishments") is None
+    assert names.plugin_note("nothing owed", "punishments") == "Nothing owed."
+    assert names.plain_problem("couldn't reach Twitch", "punishments") is not None  # real trouble still shows
+    assert not names.from_a_plugin("part") and not names.from_a_plugin("")

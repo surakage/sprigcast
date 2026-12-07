@@ -42,7 +42,8 @@ def test_chat_box_draws_newest_at_the_bottom_and_wraps(monkeypatch):
     alpha = frame[:, :, 3]
     assert alpha[-30:].any() and alpha[0, 0] == 0  # drawn from the bottom; corners stay see-through
     wrapped = box._wrap(lines[1].message, 240)
-    assert len(wrapped) > 2 and wrapped[0][0][0] == "name" and wrapped[0][1][0] == "emote"
+    first = [run[0] for run in wrapped[0]]
+    assert len(wrapped) > 2 and first[:3] == ["logo", "name", "emote"]  # the platform's logo leads
     assert all(sum(run[3] for run in ln) <= 240 + 1 for ln in wrapped)
 
 
@@ -107,3 +108,22 @@ def test_a_new_message_is_drawn_on_the_pictures_lane_not_on_the_render_thread(mo
         frame = source.video_frame()
     assert frame is not None and frame.shape[1] == 200
     FEED.clear()
+
+
+def test_each_message_starts_with_its_platforms_logo(monkeypatch):
+    """User 2026-12-06: the official Twitch, YouTube and Kick logos on each message, like StreamBridge's chat."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(chat_source.EMOTES, "get", lambda url: None)
+    box = chat_source.ChatBox({"width": 400, "height": 120, "size": 24, "bubble_color": "#00000000",
+                               "background_color": "#00000000"})
+    feed = Feed()
+    feed.push(ChatMessage("twitch", "fern", "hello"))
+    frame = box.draw(feed.snapshot()[1])
+    logo = frame[:, box.PAD + 6 + box.PX: box.PAD + 6 + box.PX + box.logo_side]
+    seen = logo[logo[:, :, 3] > 200][:, :3].astype(int)
+    assert len(seen) and (abs(seen - (0x91, 0x46, 0xff)).sum(axis=1) < 60).mean() > 0.5  # Twitch purple
+    off = chat_source.ChatBox({"width": 400, "height": 120, "size": 24, "platform_marks": False})
+    assert [run[0] for run in off._wrap(feed.snapshot()[1][0].message, 300)[0]][0] == "name"
+    assert chat_source.platform_logo("nowhere", 20) is None

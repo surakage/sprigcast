@@ -408,3 +408,38 @@ def test_bloom_rows_give_their_picture_room_to_the_name_in_a_narrow_library():
 
     assert not library.swatch_fits(204 - 2 * library.CARD_PAD)  # the narrow library of a small window
     assert library.swatch_fits(278 - 2 * library.CARD_PAD)  # the usual one keeps its pictures
+
+
+def test_the_list_is_not_rebuilt_while_a_row_is_dragged(tmp_path, monkeypatch):
+    """SC-XJR3BE (0.6 test build 1): a rebuild during drag.exec's own event loop deleted the rows Qt's drop then
+    moved, a crash in Qt6Widgets. It waits for the drag to end."""
+    from PySide6.QtCore import QCoreApplication, Qt
+    from PySide6.QtGui import QDrag
+
+    from sprigcast.app.library import ROLE_ROW
+
+    col, w = _window(tmp_path, monkeypatch, "LibraryDragTest")
+    try:
+        w.show()
+        tree = w.scene_tree
+        row = next(tree.topLevelItem(0).child(i) for i in range(tree.topLevelItem(0).childCount())
+                   if tree.topLevelItem(0).child(i).data(0, ROLE_ROW) == "bloom")
+        during = {}
+
+        def exec_(drag, actions, default=Qt.DropAction.IgnoreAction):
+            w._refresh_scenes()  # something asks for a rebuild while the drag runs
+            during["alive"] = row.text(0) is not None and tree.indexOfTopLevelItem(row.parent()) == 0
+            return Qt.DropAction.IgnoreAction
+
+        monkeypatch.setattr(QDrag, "exec", exec_)
+        tree.clearSelection()
+        row.setSelected(True)
+        tree.startDrag(Qt.DropAction.MoveAction)
+        assert during == {"alive": True} and not tree.dragging
+        cleared = []
+        monkeypatch.setattr(tree, "clear", lambda: cleared.append(True))
+        for _ in range(3):
+            QCoreApplication.processEvents()
+        assert cleared  # rebuilt once it ended
+    finally:
+        w.close()
