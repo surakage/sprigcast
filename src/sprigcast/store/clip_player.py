@@ -52,12 +52,12 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 8, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 9, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "Grayed out in the plugin lists until you sign in to Twitch."}
+          "new": "You hear your clips and the Raider's clip too (Stream + me), and the Raider's clip has sound."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -317,7 +317,8 @@ class ClipPlayerSource(MediaSource):
     defaults = {**MediaSource.defaults, "path": "", "loop": False, "restart_on_show": False, "clear_on_end": True,
                 "count": 20, "shortest": 5, "longest": 60, "gap": 5, "only_live": True,
                 "border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
-                "cover_size": 45, "cover_place": "outside", "raid_clips": True}
+                "cover_size": 45, "cover_place": "outside", "raid_clips": True,
+                "monitor": True}  # Stream + me: you hear your clips too (user 2026-12-07: "does not play sounds")
     choices = {"cover_at": CORNERS, "cover_place": COVER_PLACES}
     ranges = {"border_width": (0, 30, 1, ""), "cover_size": (20, 80, 1, "%")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
@@ -748,7 +749,7 @@ def show_raider_clip(api, clip: dict, name: str) -> None:
         if source is None:
             made = api.source_new({"name": RAIDER_CLIP_NAME, "kind": "browser",
                                    "settings": {"url": address, "width": 1280, "height": 720,
-                                                "audio_to_mixer": True}})
+                                                "audio_to_mixer": True, "monitor": True}})
             source_id = str(made.get("id") or made.get("source") or "")
         else:
             source_id = source.id

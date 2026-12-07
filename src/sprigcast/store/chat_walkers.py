@@ -51,11 +51,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 7, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 8, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Added from the vertical view, walkers now show there too."}
+          "new": "The Twitch extension's tabs read Break & End Guard and Punishments without starting a second copy of them."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -732,23 +732,34 @@ def extension_look(api) -> None:
     extension_link.LINK.tick(set(found), monthly, live=_live_parts(found))
 
 
+def _loaded(kind: str):
+    """The plugin's module as SprigCast loaded it (its added copy), or None. Never `sprigcast.store.<kind>`: importing
+    that ran a second copy of the plugin beside the loaded one, with its own timer and state (PC live 2026-12-07:
+    "break guard: viewer raid picks open" said twice, by sprigcast_plugin_break_guard and sprigcast.store.break_guard),
+    so breaks, ads, the ending and raid picks could each run twice."""
+    import sys
+
+    from sprigcast.core.source import source_class
+
+    try:
+        return sys.modules.get(source_class(kind).__module__)
+    except Exception:  # noqa: BLE001 (not loaded: its tab shows nothing)
+        return None
+
+
 def _live_parts(found: dict[str, dict]) -> dict:
     """Streamer Punishments' and Break & End Guard's state now, for the extension's tabs (only those added)."""
     import time
 
     now_mono, now_wall = time.monotonic(), time.time()
     out: dict = {}
-    if "punishments" in found:
-        from sprigcast.store import punishments as p
-
+    if "punishments" in found and (p := _loaded("punishments")) is not None:
         settings = {**p.PunishmentsSource.defaults, **found["punishments"]}
         menu = [[e.name, e.cost, "effect"] for e in p.parse_effects(settings.get("effects", ""))]
         menu += [[x.title, x.cost, "exercise"] for x in p.parse_exercises(settings.get("exercises", ""))]
         out["punish"] = extension_link.punish_view(menu, p.TRACK.now, list(p.TRACK.owed), dict(p.TRACK.totals),
                                                    now_mono, now_wall)
-    if "break_guard" in found:
-        from sprigcast.store import break_guard as b
-
+    if "break_guard" in found and (b := _loaded("break_guard")) is not None:
         settings = {**b.BreakGuardSource.defaults, **found["break_guard"]}
         g = b.GUARD
         with g.lock:
