@@ -32,11 +32,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_count", "name": "Chat word counter", "version": 3, "adds": "Source",
+PLUGIN = {"id": "word_count", "name": "Chat word counter", "version": 4, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "How many times chat said a word or emote this stream (\"GG × 42\"), on Twitch, YouTube and Kick.",
-          "new": "Grayed out in the plugin lists until you sign in to Twitch, YouTube or Kick."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 KIND = "word_count"
 H = cards.H
@@ -206,7 +206,7 @@ class WordCountSource(Source):
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
 
 

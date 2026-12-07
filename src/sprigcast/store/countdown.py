@@ -50,10 +50,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 7, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 8, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "A Preview in its settings."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -405,7 +405,7 @@ class CountdownSource(Source):
         frame = self._card.picture(key, paint_fitted, read["text"], label, dict(settings), read["counting"], vine,
                                    has_vine, self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])  # the card's width as the lane painted it
+            self._w = self._card.width(frame)  # the card's width as the lane painted it
         return frame
 
 

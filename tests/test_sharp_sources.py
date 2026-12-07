@@ -394,3 +394,31 @@ def test_a_small_planar_picture_keeps_its_layout_size_for_filters():
         assert "vid" not in comp.detail
     finally:
         comp.release()
+
+
+BOXED = ("ad_break", "alerts", "break_guard", "clip_player", "countdown", "fan_crown", "first_five", "hydration",
+         "live_count", "name_tag", "next_stream", "pinned", "playing_now", "punishments", "roll_call", "socials",
+         "stream_timer", "word_count")
+
+
+@pytest.mark.parametrize("kind", BOXED)
+def test_a_card_keeps_its_box_at_any_detail(kind, qt, tmp_path):
+    """User 2026-12-07: moving a sprig made the countdown (and other overlays) change size. A card painted at a
+    detail took its frame's pixel width as its box, so shown big or small it grew or shrank and squashed."""
+    from sprigcast.core.source import source_class
+
+    plugin = next(p for p in plugin_store.catalog() if p.id == kind)
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    try:
+        cls = source_class(kind)
+        source = create_source(kind, "s", dict(getattr(cls, "defaults", {})))
+        source.video_frame()
+        box = source.size  # as wide as its first picture says
+        for detail in (2.0, 0.5946, 1.4142, 1.0):
+            source.set_detail(detail)
+            if hasattr(source, "_shown"):
+                source._shown = None
+            frame = source.video_frame()
+            assert source.size == box, (kind, detail, frame.shape if frame is not None else None)
+    finally:
+        plugin_store.remove(tmp_path / "plugins", kind)

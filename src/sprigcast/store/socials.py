@@ -34,10 +34,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "socials", "name": "Socials", "version": 2, "adds": "Source",
+PLUGIN = {"id": "socials", "name": "Socials", "version": 3, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Your handles one at a time, each with its platform's icon, in a small card on stream.",
-          "new": "New: your socials, one at a time, with official platform icons."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 KIND = "socials"
 H = cards.H
@@ -165,5 +165,5 @@ class SocialsSource(Source):
                cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, list(self._list), index, dict(settings), self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
