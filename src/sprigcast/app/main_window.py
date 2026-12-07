@@ -6144,6 +6144,20 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_all()
 
+    def _plugin_bloom(self, scene: Scene | None) -> Scene | None:
+        """Where a new plugin's sprig goes: the bloom being built. Blooms hold sprigs only, so + Add often runs
+        with a sprig open; a plugin went inside that sprig then (Dew 2026-12-07: Roll Call landed inside the
+        Chat Walkers sprig). Plugins are added like sprigs (user 2026-12-06): on the bloom you came from."""
+        if scene is None or scene.kind == "show":
+            return scene
+        canvas = self.collection.canvas(scene.canvas).id
+        shows = {s.id: s for s in self.collection.scenes if s.kind == "show"}
+        for bloom_id in (getattr(self, "last_bloom_id", None), self.collection.active_scenes.get(canvas)):
+            bloom = shows.get(bloom_id or "")
+            if bloom is not None:
+                return bloom
+        return scene
+
     def _add_part(self) -> None:
         scene = self._scene()
         show = scene if scene is not None and scene.kind == "show" else None
@@ -7108,11 +7122,13 @@ class MainWindow(QMainWindow):
             self._refresh_all()
             return
         size = getattr(cls, "own_sprig", None)  # overlays like Snap: a sprig of their own, filling the canvas
-        if size:  # on top of what you're editing: the bloom, or the sprig you have open
+        if size:  # a sprig of its own, placed like a sprig: on the bloom, filed in the Plugins folder
             self.collection.sources.append(config)
-            self.collection.own_sprig(scene, config.id, tuple(size), config.name,
-                                      getattr(cls, "own_sprig_corner", None), getattr(cls, "own_sprig_height", None),
-                                      getattr(cls, "own_sprig_band", None))
+            part = self.collection.own_sprig(self._plugin_bloom(scene), config.id, tuple(size), config.name,
+                                             getattr(cls, "own_sprig_corner", None),
+                                             getattr(cls, "own_sprig_height", None),
+                                             getattr(cls, "own_sprig_band", None))
+            part.folder = self.collection.plugins_folder().id
             self._changed()
             self._refresh_all()
             return

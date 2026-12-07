@@ -72,7 +72,9 @@ def test_a_click_opens_a_submenu(qapp):
     menu.close()
 
 
-def test_a_plugin_overlay_goes_into_the_sprig_you_have_open(tmp_path, monkeypatch, qapp):
+def test_a_plugin_overlay_goes_on_the_bloom_even_with_a_sprig_open(tmp_path, monkeypatch, qapp):
+    """Plugins are added like sprigs (user 2026-12-06): on the bloom, filed in the Plugins folder, never inside the
+    sprig you have open (Dew 2026-12-07: Roll Call landed inside the Chat Walkers sprig)."""
     import keyring
 
     from sprigcast.app import main_window
@@ -106,9 +108,14 @@ def test_a_plugin_overlay_goes_into_the_sprig_you_have_open(tmp_path, monkeypatc
         w.last_bloom_id = "a"
         w.selected_scene_id = "p"  # the sprig is open
         w._add_from_class("snap", "Snap")
-        sprig = col.scene("p")
-        assert len(col.scene("a").items) == 1  # the bloom is as it was
-        assert len(sprig.items) == 1 and col.source(sprig.items[0].source).kind == PART_KIND
+        assert col.scene("p").items == []  # the open sprig is as it was
+        bloom = col.scene("a")
+        assert len(bloom.items) == 2 and col.source(bloom.items[1].source).kind == PART_KIND
+        made = col.part_of(col.source(bloom.items[1].source))
+        assert made.id != "p" and col.folder(made.folder).name == "Plugins"
+        w.selected_scene_id = "a"
+        w._add_from_class("snap", "Snap")  # a second one: the same Plugins folder
+        assert len([f for f in col.part_folders() if f.name == "Plugins"]) == 1
     finally:
         w.close()
 
