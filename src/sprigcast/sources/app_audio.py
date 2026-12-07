@@ -644,7 +644,13 @@ def _release(ptr) -> None:
         ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vtable[2])(ptr)
 
 
-_LATE: list = []  # handlers Windows never called back in time (rare); freeing them could crash
+# Every handler Windows was ever given, kept for good: Windows calls a handler's Release (and sometimes
+# QueryInterface) on its own thread after the completion, at a moment of its choosing. A handler or its callbacks
+# freed by then crashed SprigCast inside MMDevAPI.dll (Mikedog151, build 38 and Beta 0.5, both at start-up while app
+# sounds opened: access violation at MMDevAPI+0x38fd6 -> libffi). Each is 8 bytes; the callbacks are made once.
+_HANDLERS: list = []
+_WAITING: dict[int, tuple[threading.Event, dict[str, Any]]] = {}  # handler address -> (done, result)
+_WAITING_LOCK = threading.Lock()
 
 
 @functools.cache
@@ -676,19 +682,14 @@ def _activation_types():
     return LoopbackParams, Blob, PropVariant, QI, REF, COMPLETED, VTable, Handler
 
 
-def _activate(pid: int, exclude: bool = False):
-    """IAudioClient for one process tree's sound, or (exclude) every sound but that tree's (blocks up to 5 s for
-    Windows to hand it over)."""
+@functools.cache
+def _callbacks():
+    """The handler's methods, made once and kept for the life of SprigCast (see _HANDLERS): IUnknown that never
+    frees anything, and ActivateCompleted, which hands the client to whichever _activate gave Windows that
+    handler (by its address)."""
     import ctypes
-    from ctypes import wintypes
 
-    LoopbackParams, Blob, PropVariant, QI, REF, COMPLETED, VTable, Handler = _activation_types()
-    params = LoopbackParams(1, pid, 1 if exclude else 0)  # PROCESS_LOOPBACK, include (0) or exclude (1) the tree
-    prop = PropVariant(vt=65, blob=Blob(ctypes.sizeof(params), ctypes.cast(ctypes.pointer(params), ctypes.c_void_p)))
-    done = threading.Event()
-    result: dict[str, Any] = {}
-
-    HRESULT = ctypes.HRESULT
+    _LoopbackParams, _Blob, _PropVariant, QI, REF, COMPLETED, VTable, _Handler = _activation_types()
     known = {bytes(_guid(i).data) for i in (IID_IUNKNOWN, IID_IAGILE, IID_HANDLER)}
 
     def qi(this, riid, out):
@@ -698,7 +699,12 @@ def _activate(pid: int, exclude: bool = False):
         out[0] = None
         return -2147467262  # E_NOINTERFACE
 
-    def completed(_this, operation):
+    def completed(this, operation):
+        with _WAITING_LOCK:
+            waiting = _WAITING.get(this)
+        if waiting is None:
+            return 0  # too late: _activate gave up waiting (its handler stays, unused)
+        done, result = waiting
         try:
             hr = ctypes.c_long()
             unknown = ctypes.c_void_p()
@@ -708,23 +714,43 @@ def _activate(pid: int, exclude: bool = False):
                 result["error"] = OSError(f"Windows refused the app's sound (0x{hr.value & 0xFFFFFFFF:08X})")
             else:
                 result["client"] = unknown.value
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (handed to the waiting _activate)
             result["error"] = exc
         done.set()
         return 0
 
-    vtable = VTable(QI(qi), REF(lambda _t: 1), REF(lambda _t: 1), COMPLETED(completed))
-    handler = Handler(ctypes.pointer(vtable))
+    return VTable(QI(qi), REF(lambda _this: 1), REF(lambda _this: 1), COMPLETED(completed))
+
+
+def _activate(pid: int, exclude: bool = False):
+    """IAudioClient for one process tree's sound, or (exclude) every sound but that tree's (blocks up to 5 s for
+    Windows to hand it over)."""
+    import ctypes
+    from ctypes import wintypes
+
+    LoopbackParams, Blob, PropVariant, _qi, _ref, _completed, _vtable, Handler = _activation_types()
+    params = LoopbackParams(1, pid, 1 if exclude else 0)  # PROCESS_LOOPBACK, include (0) or exclude (1) the tree
+    prop = PropVariant(vt=65, blob=Blob(ctypes.sizeof(params), ctypes.cast(ctypes.pointer(params), ctypes.c_void_p)))
+    done = threading.Event()
+    result: dict[str, Any] = {}
+    HRESULT = ctypes.HRESULT
+    handler = Handler(ctypes.pointer(_callbacks()))
+    with _WAITING_LOCK:
+        _HANDLERS.append((handler, params, prop))  # never freed: Windows may still call it (see _HANDLERS)
+        _WAITING[ctypes.addressof(handler)] = (done, result)
     operation = ctypes.c_void_p()
     activate = ctypes.windll.mmdevapi.ActivateAudioInterfaceAsync
     activate.restype = HRESULT
     activate.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
                          ctypes.POINTER(ctypes.c_void_p)]
     iid = _guid(IID_IAUDIOCLIENT)
-    activate(LOOPBACK_PATH, ctypes.byref(iid), ctypes.byref(prop), ctypes.byref(handler), ctypes.byref(operation))
-    finished = done.wait(5)
-    if not finished:  # Windows may still call the handler later: keep it alive for good
-        _LATE.append((handler, vtable, params, prop))
+    try:
+        activate(LOOPBACK_PATH, ctypes.byref(iid), ctypes.byref(prop), ctypes.byref(handler),
+                 ctypes.byref(operation))
+        finished = done.wait(5)
+    finally:
+        with _WAITING_LOCK:
+            _WAITING.pop(ctypes.addressof(handler), None)  # a completion after this finds nobody waiting
     _release(operation.value)
     if not finished:
         raise TimeoutError("Windows didn't hand over the app's sound")
