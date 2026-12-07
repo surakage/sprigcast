@@ -44,7 +44,7 @@ def test_sample_has_air_round_it():
 
     card = np.full((100, 400, 4), 255, np.uint8)
     padded = _with_air(card)
-    pad = int(400 * AIR)
+    pad = int(min(400 * AIR, 100 * 0.15))  # a wide card: room by its height (0.6 build 1), not its width
     assert padded.shape == (100 + 2 * pad, 400 + 2 * pad, 4)
     assert not padded[:pad].any() and not padded[:, :pad].any() and padded[pad, pad, 3] == 255
     assert _with_air(None) is None
