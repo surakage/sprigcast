@@ -158,8 +158,9 @@ class OwnReward:
     streamer renamed on Twitch is still this one, not made again beside it. Its name changes on Twitch only when the
     plugin's own name setting changes (Dew, 2026-12-06: names found by title alone broke on a rename)."""
 
-    def __init__(self, title: str, cost: int, prompt: str = "", key: str = ""):
+    def __init__(self, title: str, cost: int, prompt: str = "", key: str = "", ask_text: bool = False):
         self.title, self.cost, self.prompt = title, cost, prompt
+        self.ask_text = ask_text  # the viewer types a message with it (Text to Speech)
         self.key = key or title  # stable: the reward's first name, not a name setting that may change
         self.id = ""
         self.live_cost: int | None = None  # what it costs on Twitch, read when found (the streamer may set it there)
@@ -188,7 +189,8 @@ class OwnReward:
         def make():
             held = _remembered(self.key)
             try:
-                found = twitch_auth.make_reward(title, cost, self.prompt, also=also, known_id=held.get("id", ""))
+                found = twitch_auth.make_reward(title, cost, self.prompt, ask_text=self.ask_text, also=also,
+                                                known_id=held.get("id", ""))
             except twitch_auth.RewardTaken as exc:
                 TAKEN[self.title] = str(exc)
                 return
