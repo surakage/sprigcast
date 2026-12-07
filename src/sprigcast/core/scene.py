@@ -1357,8 +1357,11 @@ class SceneCollection(BaseModel):
 
     def own_sprig(self, scene: Scene, source_id: str, size: tuple[int, int], name: str,
                   corner: str | None = None, height_share: float | None = None,
-                  band_share: float | None = None) -> Scene:
-        """Put a source in a sprig of its own, on top of this bloom and the blooms linked to it (each
+                  band_share: float | None = None, canvases: list[str] | None = None) -> Scene:
+        """canvases: a loose sprig (user 2026-12-06: plugins are added like sprigs, from the Sprigs side), with a
+        layout on each of these canvases and placed in no bloom: `scene` only names the canvas it starts on.
+
+        Put a source in a sprig of its own, on top of this bloom and the blooms linked to it (each
         shape gets a layout fitted to it). It fills the canvas (overlays like Snap), or with corner
         ("top_right" ...) it sits small in that corner (a clock); "bottom_center" is a wide band along
         the bottom (captions), above the bottom corners' cards. height_share: in a corner, its box is this share of the canvas's short side
@@ -1396,7 +1399,9 @@ class SceneCollection(BaseModel):
             return self.readable_place(shape, corner, height_share, band_share, there, own, taken)
 
         self._mark_card_box(source_id, size)
-        if scene.kind == "show":
+        if canvases is not None:  # layouts only: nothing is placed (bloom ids "" are dropped below)
+            blooms = [Scene(id="", name="", canvas=c) for c in dict.fromkeys([scene.canvas, *canvases])]
+        elif scene.kind == "show":
             blooms = self.linked_with(scene.id)
         elif scene.kind == "part":  # a sprig open (blooms hold sprigs only): each of its canvas layouts gets it,
             blooms = [scene] + [s for s in self.shapes(scene) if s is not scene]  # not only the one in view (Dew, b51)
@@ -1408,7 +1413,7 @@ class SceneCollection(BaseModel):
         for bloom in blooms[1:]:
             shape = self.add_shape(part, bloom.canvas, self.new_id("part"))
             shape.items = [fitted(bloom.canvas, bloom)]
-        for bloom in blooms:
+        for bloom in blooms if canvases is None else []:
             placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=name, settings={"scene": part.id})
             self.sources.append(placement)
             item = SceneItem(source=placement.id)

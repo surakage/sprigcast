@@ -41,8 +41,9 @@ def test_add_menu_is_a_to_z_with_the_new_entries(tmp_path, monkeypatch):
         w.selected_scene_id = "p"  # sources are added inside a sprig
         w._fill_add_source_menu()
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
-        assert labels[0] == "Sprig" and labels[-1] == "Plugins"
-        middle = labels[1:-1]
+        # (user 2026-12-06) no Plugins here: plugins are added like sprigs, from + beside Sprigs
+        assert labels[0] == "Sprig" and "Plugins" not in labels
+        middle = labels[1:]
         assert middle == sorted(middle, key=str.lower)
         # User, 2026-11-20: professional names, and each entry adds one leaf (double-click picks what it shows)
         # Sounds are added from the Sound card's + (user, 2026-11-20), so they're not listed here
