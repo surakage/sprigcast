@@ -38,10 +38,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "hydration", "name": "Hydration", "version": 2, "adds": "Source",
+PLUGIN = {"id": "hydration", "name": "Hydration", "version": 3, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A small \"Time for a sip\" card every so often while you're live, with a sip count.",
-          "new": "New: sip reminders while you're live."}
+          "new": "New look: a top line saying what the card is, and the Village Post look"}
 
 KIND = "hydration"
 H = cards.H
@@ -122,9 +122,12 @@ def words(settings: dict[str, Any], sips: int) -> tuple[str, str]:
     return big, str(settings.get("label", "") or "").strip()
 
 
+EYEBROW = "Hydration"  # (user 2026-12-06, plugin looks redesign) the card's top line
+
+
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small, badge="drop")
+    shown = cards.Words(big, small, badge="drop", eyebrow=EYEBROW)
     return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
 
 

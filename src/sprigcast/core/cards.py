@@ -123,6 +123,14 @@ class Words:
     shrink: float = 1.0  # card_width: the big words may be drawn this much smaller to fit (a Done text)
     openness: float = 1.0  # the "viewers" eye: 1 open, 0 shut (Live count blinks it now and then)
     art: str = ""  # an SVG file drawn where the badge goes, instead of it (Socials: the platform's icon)
+    # (user 2026-12-06, plugin looks redesign) a short top line saying what the card is ("AD BREAK"), and a
+    # small chip at its right ("TWITCH"). Hidden by "hide: eyebrow" (Just numbers).
+    eyebrow: str = ""
+    chip: str = ""
+
+
+EYEBROW = 0.7  # the top line's size, a share of the small words'
+EYEBROW_INK = "#8fd9b0"  # Night Canopy's top line: a soft mint
 
 
 def _fonts(look: style.Style = PLAIN):
@@ -149,6 +157,47 @@ def _big_size(words: Words, look: style.Style = PLAIN) -> int:
     return min(size, 130 if (words.small or words.vine is not None) else 150)
 
 
+def big_text(text: str, look: style.Style) -> str:
+    """The big words as drawn (see _snug for Press Start 2P's wide spaces)."""
+    return cased(text, look.big_case)
+
+
+def _snug(font, look: style.Style):
+    """Press Start 2P's space is a whole letter wide, so "Ads in 0:45" read as "Ads   in   0:45" (user's PC, Pixel
+    look): its spaces are drawn half as wide. Call after each setPixelSize."""
+    if "press start" in (look.big_font or "").lower():
+        font.setWordSpacing(-0.5 * font.pixelSize())
+    return font
+
+
+def _eyebrow_font(look: style.Style):
+    from PySide6.QtGui import QFont
+
+    _big, small = _fonts(look)
+    size = max(8, round(look.px(SMALL) * EYEBROW))
+    small.setPixelSize(size)
+    small.setWeight(QFont.Weight.Black)
+    small.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, size * 0.16)
+    return small
+
+
+def _eyebrow_shown(words: "Words", look: style.Style) -> bool:
+    return bool(words.eyebrow) and look.shows("eyebrow")
+
+
+def _eyebrow_width(words: "Words", look: style.Style) -> float:
+    """The top line's width with its chip, for card_width."""
+    from PySide6.QtGui import QFontMetricsF
+
+    if not _eyebrow_shown(words, look):
+        return 0.0
+    m = QFontMetricsF(_eyebrow_font(look))
+    need = m.horizontalAdvance(words.eyebrow.upper())
+    if words.chip:
+        need += 24 + m.horizontalAdvance(words.chip.upper()) * 0.9 + 28
+    return need
+
+
 def even(text: str) -> str:
     """Every digit as a 0, so the width the words need stays the same while the time ticks."""
     return re.sub(r"\d", "0", text)
@@ -165,7 +214,9 @@ def card_width(widest: list[Words], look: style.Style | None = None) -> int:
     need = 0.0
     for words in widest:
         big.setPixelSize(max(1, round(_big_size(words, look) * words.shrink)))
-        need = max(need, QFontMetricsF(big).horizontalAdvance(even(cased(words.big, look.big_case))))
+        _snug(big, look)
+        need = max(need, QFontMetricsF(big).horizontalAdvance(even(big_text(words.big, look))))
+        need = max(need, _eyebrow_width(words, look))
         if words.small and _small_shown(look):
             need = max(need, QFontMetricsF(small).horizontalAdvance(cased(words.small, look.small_case)) + 2)
     art = any(words.art for words in widest)
@@ -541,6 +592,8 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
         p.setPen(QPen(rim, 2.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(shape)
+    if look.rivets and (card.alpha() or look.card_image):
+        _rivets(p, x, y, w, h, look)
     return x, y, w, h, card, ink, look
 
 
@@ -572,16 +625,19 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
 
     big, small = _fonts(look)
     big.setPixelSize(_big_size(words, look))
+    _snug(big, look)
     words_left = _words_left(look, art)
     room = max(10.0, width - words_left - _words_right(look, art))
     big_m = QFontMetricsF(big)
-    text = cased(words.big, look.big_case)
+    text = big_text(words.big, look)
     if big_m.horizontalAdvance(text) > room:  # a long Done text: smaller, then cut with "…"
         big.setPixelSize(max(40, int(big.pixelSize() * room / big_m.horizontalAdvance(text))))
+        _snug(big, look)
         # A font isn't exactly as wide as its size says: step down until it fits, so "Starting now" isn't cut to
         # "Starting no…" by a pixel (PC check 2026-11-19). Only at the smallest size is it cut.
         while big.pixelSize() > 40 and QFontMetricsF(big).horizontalAdvance(text) > room:
             big.setPixelSize(big.pixelSize() - 1)
+            _snug(big, look)
         big_m = QFontMetricsF(big)
         text = big_m.elidedText(text, Qt.TextElideMode.ElideRight, room)
     small_m = QFontMetricsF(small)
@@ -602,17 +658,21 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
         return rise, rise + max(0.0, tight.bottom())
 
     cap, big_h = big_height()
-    gaps = (1 if line else 0) + (1 if vine_h else 0)
+    eye_font = _eyebrow_font(look) if _eyebrow_shown(words, look) else None
+    eye_m = QFontMetricsF(eye_font) if eye_font is not None else None
+    eye_h = eye_m.capHeight() if eye_m is not None else 0.0
+    gaps = (1 if line else 0) + (1 if vine_h else 0) + (1 if eye_h else 0)
     inside = h - 2 * (look.border_width + look.inner_width) - 12  # inside the frame, a little air top and bottom
-    if gaps and big_h + small_h + vine_h + gaps * gap > inside:  # too tall for the frame: closer lines first,
-        gap = max(10.0, (inside - big_h - small_h - vine_h) / gaps)
-    while big_h + small_h + vine_h + gaps * gap > inside and big.pixelSize() > 40:  # then the big words smaller
-        big.setPixelSize(max(40, int(big.pixelSize() * 0.94)))
+    if gaps and eye_h + big_h + small_h + vine_h + gaps * gap > inside:  # too tall for the frame: closer lines
+        gap = max(10.0, (inside - eye_h - big_h - small_h - vine_h) / gaps)  # first,
+    while eye_h + big_h + small_h + vine_h + gaps * gap > inside and big.pixelSize() > 40:  # then the big words
+        big.setPixelSize(max(40, int(big.pixelSize() * 0.94)))  # smaller
+        _snug(big, look)
         big_m = QFontMetricsF(big)
         cap, big_h = big_height()
-    rest = (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0)
+    rest = (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0) + (eye_h + gap if eye_h else 0.0)
     big_w = big_m.horizontalAdvance(even(text)) if any(c.isdigit() for c in text) else big_m.horizontalAdvance(text)
-    block_w = max(big_w, small_m.horizontalAdvance(line) if line else 0.0)
+    block_w = max(big_w, small_m.horizontalAdvance(line) if line else 0.0, min(room, _eyebrow_width(words, look)))
     spare = max(0.0, room - block_w)
     left = words_left + (0.0 if look.align == "left" else spare if look.align == "right" else spare / 2)
     block = big_h + rest
@@ -622,6 +682,9 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     if look.label:  # "label: #4fc3f7"
         soft = style.qcolor(look.label)
     bar = QRectF(words_left + 2, 0, room - 2, vine_h)
+    if eye_h:
+        _eyebrow(p, words, look, eye_font, QRectF(left + 2, top, max(10.0, block_w - 2), eye_h), soft)
+        top += eye_h + gap
     if vine_h and look.bar_position == "top":
         _vine(p, bar.translated(0, top), words.vine, ink, accent, look)
         top += vine_h + gap
@@ -652,6 +715,56 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
         _vine(p, bar.translated(0, top), words.vine, ink, accent, look)
     p.end()
     return image
+
+
+def _eyebrow(p, words: Words, look: style.Style, font, rect, soft) -> None:
+    """The top line ("AD BREAK") in letter-spaced capitals, and its chip ("TWITCH") at the right."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFontMetricsF, QPen
+
+    ink = style.qcolor(look.eyebrow) if look.eyebrow else (
+        QColor(EYEBROW_INK) if look.text == PLAIN.text and not look.label else QColor(soft))
+    m = QFontMetricsF(font)
+    chip_w = 0.0
+    if words.chip:
+        chip_font = type(font)(font)
+        chip_font.setPixelSize(max(7, round(font.pixelSize() * 0.9)))
+        cm = QFontMetricsF(chip_font)
+        chip = words.chip.upper()
+        chip_w = cm.horizontalAdvance(chip) + 28
+        box = QRectF(rect.right() - chip_w, rect.top() - 9, chip_w, rect.height() + 18)
+        accent = style.qcolor(look.accent)
+        fill = QColor(accent)
+        fill.setAlphaF(0.16 * accent.alphaF())
+        edge = QColor(accent)
+        edge.setAlphaF(0.6 * accent.alphaF())
+        p.setPen(QPen(edge, 2.0))
+        p.setBrush(fill)
+        r = 0.0 if look.corners in ("square", "pixel") else box.height() / 2 if look.corner_each is None else 4.0
+        p.drawRoundedRect(box, r, r)
+        p.setFont(chip_font)
+        p.setPen(accent)
+        p.drawText(QPointF(box.left() + 14, rect.bottom() - (rect.height() - cm.capHeight()) / 2), chip)
+        chip_w += 16
+    p.setFont(font)
+    p.setPen(ink)
+    text = m.elidedText(words.eyebrow.upper(), Qt.TextElideMode.ElideRight, max(10.0, rect.width() - chip_w))
+    p.drawText(QPointF(rect.left(), rect.bottom()), text)
+
+
+def _rivets(p, x: float, y: float, w: float, h: float, look: style.Style) -> None:
+    """Brass studs in the four corners (Village Post, from StreamBridge's noticeboard): a bright head, a dark ring."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPen
+
+    head = style.qcolor(look.rivets)
+    inset = 14.0 + look.border_width + look.inner_width
+    p.setPen(QPen(QColor("#382d1b"), 2.5))
+    p.setBrush(head)
+    for cx, cy in ((x + inset, y + inset), (x + w - inset, y + inset), (x + inset, y + h - inset),
+                   (x + w - inset, y + h - inset)):
+        p.drawEllipse(QPointF(cx, cy), 5.0, 5.0)
+    p.setPen(Qt.PenStyle.NoPen)
 
 
 def _gradient(rect, a: str, b: str, angle: float):

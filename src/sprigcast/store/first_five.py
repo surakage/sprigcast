@@ -45,11 +45,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 5, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 6, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "One place shows at a time; at stream end the names go back and every place hides."}
+          "new": "New look: a top line saying what the card is, and the Village Post look"}
 
 KIND = "first_five"
 EVENT_READERS.add(KIND)
@@ -267,9 +267,12 @@ def card_words() -> tuple[str, str]:
     return f"{last['name']} is {PLACES[len(BOARD.places) - 1]}!", rest
 
 
+EYEBROW = "First Five"  # (user 2026-12-06, plugin looks redesign) the card's top line
+
+
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small)
+    shown = cards.Words(big, small, eyebrow=EYEBROW)
     return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
 
 

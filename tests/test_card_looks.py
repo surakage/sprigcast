@@ -117,7 +117,7 @@ def test_the_pixel_look_is_drawn_the_way_its_lines_say(app):
 
 def test_a_bundled_font_loads_for_the_night_canopy_look(app):
     assert style.bundled_family("pixelify sans") == "Pixelify Sans"
-    assert "Pixelify Sans" in style.resolve(style.apply_look({}, style.LOOKS["Night Canopy pixel"])).families()
+    assert "Pixelify Sans" in style.resolve(style.apply_look({}, style.LOOKS["Night Canopy Pixel"])).families()
 
 
 def test_a_font_file_without_installing_it(app, tmp_path):
@@ -205,7 +205,7 @@ def test_just_numbers_draws_the_time_alone(countdown_module):
     """User 2026-12-05: the numbers by themselves, no card, bar or small words."""
     countdown = countdown_module
     base = countdown.CountdownSource.defaults
-    settings = style.apply_look(dict(base), style.LOOKS["Just numbers"], base)
+    settings = style.apply_look(dict(base), style.LOOKS["Just Numbers"], base)
     look = style.resolve(settings, base)
     assert {"vine", "label"} <= look.hidden
     image = countdown.paint_fitted("4:37", "", settings, True, 0.5, True)
@@ -225,7 +225,7 @@ def test_night_canopy_pixel_numbers_are_press_start_2p():
 
     from sprigcast.core import style
 
-    rules = style.LOOKS["Night Canopy pixel"]["custom_look"]
+    rules = style.LOOKS["Night Canopy Pixel"]["custom_look"]
     assert "big-font: Press Start 2P" in rules and "small-font: Pixelify Sans" in rules
     fonts = resources.files("sprigcast.data").joinpath("fonts")
     assert fonts.joinpath(style.BUNDLED_FONTS["press start 2p"]).is_file()
