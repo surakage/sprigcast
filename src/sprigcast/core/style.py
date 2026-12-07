@@ -112,6 +112,8 @@ ALIASES = {
     "badge": "badge",
     "bar": "bar", "progress": "bar",
     "bar-track": "track", "track": "track",
+    "eyebrow": "eyebrow", "top-line": "eyebrow", "eyebrow-color": "eyebrow", "eyebrow-colour": "eyebrow",
+    "rivets": "rivets", "studs": "rivets",
     "gradient": "gradient", "background-gradient": "gradient", "fill": "gradient",
 }
 BADGES = ("round", "square", "off")
@@ -177,6 +179,8 @@ class Style:
     padding: float = 0.0  # extra room each side of the words
     card_image: str = ""  # a picture inside the card (a frame PNG, a texture)
     card_image_fit: str = "cover"  # cover, tile or stretch
+    eyebrow: str | None = None  # the top line's colour ("AD BREAK"); None: the label colour, else the accent
+    rivets: str | None = None  # (Village Post, from StreamBridge's noticeboard) brass studs in the corners
     # (cards have no icon: user 2026-12-04 "remove the icons", "dont switch remove")
 
     @property
@@ -191,7 +195,7 @@ class Style:
                 self.small_weight, self.big_italic, self.small_italic, self.big_spacing, self.small_spacing,
                 self.big_case, self.small_case, self.align, self.big_outline, self.badge_side, self.small_position,
                 self.bar_color, self.bar_gradient, self.bar_ends, self.bar_position, self.padding,
-                self.card_image, self.card_image_fit)
+                self.card_image, self.card_image_fit, self.eyebrow, self.rivets)
 
     def shows(self, part: str, settings: dict[str, Any] | None = None, default: bool = True) -> bool:
         """Whether a part (date, dot, label...) is drawn: the custom look wins, then show_<part>, then default."""
@@ -417,7 +421,7 @@ def _rule(what: str, value: str) -> Any:
             else:
                 return None
         return (width if width is not None else (3.0 if what == "inner" else 10.0), col)
-    if what in ("label", "track"):
+    if what in ("label", "track", "eyebrow", "rivets"):
         return colour(v)
     if what == "digits":
         words = v.lower().replace("px", " ").split()
@@ -632,7 +636,8 @@ def _resolve(items: tuple, base_items: tuple) -> Style:
                  bar_ends=rules.get("bar-ends", ""), bar_position=rules.get("bar-position", "under"),
                  padding=rules.get("padding", 0.0),
                  card_image=brand_file(rules.get("card-image", ("", ""))[0]),
-                 card_image_fit=rules.get("card-image", ("", "cover"))[1] or "cover")
+                 card_image_fit=rules.get("card-image", ("", "cover"))[1] or "cover",
+                 eyebrow=rules.get("eyebrow"), rivets=rules.get("rivets"))
 
 
 def look_problems(text: str) -> list[str]:
@@ -872,36 +877,47 @@ def file_family(path: str) -> str:
 _LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "font_file", "corners", "custom_look")
 NIGHT_CANOPY_PIXEL = "\n".join((
     "label: #4fc3f7", "corners: pixel 6", "border: 6 #d8b24c", "inner: 6 #0b1a12", "glow: 10 #4fc3f7",
-    "digits-shadow: pixel #0b1a12", "bar: blocks 18 6", "bar-track: #183526",
+    "digits-shadow: pixel #0b1a12", "bar: blocks 18 6", "bar-track: #183526", "eyebrow: #4fc3f7",
     # The numbers in Press Start 2P: Pixelify's 5 read as an S or an 8 (user, V1 build 7 on the PC, 2026-12-05)
     "big-font: Press Start 2P", "small-font: Pixelify Sans"))
 LOOKS: dict[str, dict[str, str]] = {
-    "SprigCast leaf": {"text_color": "", "card_color": "", "accent_color": "", "font": "", "font_file": "",
+    "Night Canopy": {"text_color": "", "card_color": "", "accent_color": "", "font": "", "font_file": "",
                        "corners": "", "custom_look": ""},
-    "Night Canopy pixel": {"text_color": "#ffd866", "card_color": "#0b1a12e6", "accent_color": "#d8b24c",
+    "Night Canopy Pixel": {"text_color": "#ffd866", "card_color": "#0b1a12e6", "accent_color": "#d8b24c",
                            "font": "Pixelify Sans", "font_file": "", "corners": "square",
                            "custom_look": NIGHT_CANOPY_PIXEL},
     "Neon": {"text_color": "#ffffff", "card_color": "#0a0014e6", "accent_color": "#ff3df2", "font": "",
              "font_file": "", "corners": "round",
              "custom_look": "corners: 28\nborder: 3 #ff3df2\nglow: 14 #ff3df2\ndigits-shadow: glow #ff3df2\n"
-                            "label: #7df9ff\nbar: solid\nbar-track: #ffffff1f"},
+                            "label: #7df9ff\neyebrow: #7df9ff\nbar: solid\nbar-track: #ffffff1f"},
     "Glass": {"text_color": "#ffffff", "card_color": "#ffffff2e", "accent_color": "#ffffff", "font": "",
               "font_file": "", "corners": "round",
               "custom_look": "corners: 32\nborder: 1.5 #ffffff80\nshadow: on\ngradient: #ffffff40 #ffffff14\n"
-                             "label: #ffffffd9\ndigits-shadow: soft #00000066\nbar: solid\nbar-track: #ffffff33"},
+                             "label: #ffffffd9\neyebrow: #ffffffc0\ndigits-shadow: soft #00000066\nbar: solid\n"
+                             "bar-track: #ffffff33"},
     "Plain": {"text_color": "#ffffff", "card_color": "#000000b3", "accent_color": "#ffffff", "font": "",
-              "font_file": "", "corners": "square", "custom_look": "bar: solid"},
+              "font_file": "", "corners": "square", "custom_look": "bar: solid\neyebrow: #ffffffa8"},
     "Clean": {"text_color": "#1b1f1d", "card_color": "#ffffffeb", "accent_color": "#2f9e6a", "font": "",
               "font_file": "", "corners": "round",
-              "custom_look": "corners: 18\nshadow: 0 4 10 #00000040\nlabel: #5b6660\nbar: line\nbar-track: #00000014"},
+              "custom_look": "corners: 18\nshadow: 0 4 10 #00000040\nlabel: #4c5852\neyebrow: #1f7145\nbar: line\n"
+                             "bar-track: #00000014"},
     "Cozy": {"text_color": "#fff3e0", "card_color": "#5a3a2ae6", "accent_color": "#f2a65a", "font": "",
              "font_file": "", "corners": "round",
              "custom_look": "corners: 40 14 40 14\ngradient: #7a4e36 #4a2f22\nborder: 3 #f2a65a dashed\n"
-                            "label: #ffd8a8\ndigits-shadow: 0 3 0 #2e1c13\nbar: dots\nbar-track: #ffffff26"},
+                            "label: #ffd8a8\neyebrow: #f2a65a\ndigits-shadow: 0 3 0 #2e1c13\nbar: dots\n"
+                            "bar-track: #ffffff26"},
+    # (user 2026-12-06, from StreamBridge's Village noticeboard overlays) brass studs, a double rim, serif words
+    "Village Post": {"text_color": "#e0c47e", "card_color": "#101b15f2", "accent_color": "#d8b24c",
+                     "font": "", "font_file": "", "corners": "round",
+                     "custom_look": "corners: 8 24 8 24\ngradient: #302719 #101b15 105deg\nborder: 2 #8b713a\n"
+                                    "inner: 4 #100f0b\nrivets: #d8b24c\nshadow: 0 9 22 #00000066\n"
+                                    "label: #f3ead5\neyebrow: #b9a475\nbig-font: Georgia\n"
+                                    "digits-shadow: 0 2 2 #050b07\nbar: solid\nbar-color: gradient #7b9b72 #e0c47e\n"
+                                    "bar-track: #0d1712"},
     # The numbers by themselves (user 2026-12-05): no card, no bar, no small words; a soft shadow keeps them readable.
-    "Just numbers": {"text_color": "#ffffff", "card_color": "#00000000", "accent_color": "", "font": "",
+    "Just Numbers": {"text_color": "#ffffff", "card_color": "#00000000", "accent_color": "", "font": "",
                      "font_file": "", "corners": "square",
-                     "custom_look": "border: none\nshadow: off\nhide: vine, label, date, line\n"
+                     "custom_look": "border: none\nshadow: off\nhide: vine, label, date, line, eyebrow\n"
                                     "digits-shadow: 0 3 8 #000000b3\npadding: 8"},
 }
 MY_LOOKS_KEY = "style/my_looks"

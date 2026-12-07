@@ -45,12 +45,11 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 3, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 4, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "Grayed out in the plugin lists until you sign in to Twitch, YouTube or Kick."
-                 "alert, and a Preview."}
+          "new": "New look: a top line saying what the card is, and the Village Post look"}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -397,9 +396,19 @@ def _heard(event: StreamEvent) -> None:
 EVENTS.listen(_heard)
 
 
-def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
+PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+
+
+def tag_of(event: StreamEvent) -> tuple[str, str]:
+    """(user 2026-12-06, plugin looks redesign) the card's top line and chip: what it is, and where from."""
+    place = event.platform or "twitch"
+    return ALERT_NAMES.get(place, {}).get(event.kind, ""), PLACE_NAMES.get(place, "")
+
+
+def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0, eyebrow: str = "",
+                 chip: str = ""):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small)
+    shown = cards.Words(big, small, eyebrow=eyebrow, chip=chip)
     return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
 
 
@@ -519,7 +528,7 @@ class AlertsSource(Source):
         event = simulated(simulation) if simulation else made_up("resub")
         big, small = words(event, s)
         s = event_settings(s, event)
-        card = paint_fitted(big, small, s, detail)
+        card = paint_fitted(big, small, s, detail, *tag_of(event))
         media = media_of(s, event)
         if not media:
             return card
@@ -677,8 +686,9 @@ class AlertsSource(Source):
         self.status = "showing an alert"
         big, small = words(showing.event, settings)
         settings = event_settings(settings, showing.event)
-        key = (big, small, cards.look_of(settings).key, self.detail)
-        frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
+        tag = tag_of(showing.event)
+        key = (big, small, cards.look_of(settings).key, self.detail, tag)
+        frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail, *tag)
         if not showing.media:
             if frame is not None:
                 self._w, self._h = int(frame.shape[1]), H
