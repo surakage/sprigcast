@@ -266,3 +266,29 @@ def test_the_sound_reader_stays_below_the_render_thread():
 
     text = inspect.getsource(app_audio._ProcessCapture)
     assert "raise_thread_priority(ABOVE_NORMAL)" in text and "raise_thread_priority()" not in text
+
+
+def test_the_activation_handler_lives_for_good_and_a_late_completion_is_harmless(monkeypatch):
+    """Mikedog151 (build 38, Beta 0.5): Windows called the handler's Release after _activate returned, into
+    callbacks Python had freed (MMDevAPI+0x38fd6 -> libffi). The callbacks are made once and every handler kept."""
+    import ctypes
+
+    from sprigcast.sources import app_audio
+
+    if not hasattr(ctypes, "WINFUNCTYPE"):  # elsewhere the same calls, by the C convention
+        monkeypatch.setattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE, raising=False)
+    app_audio._activation_types.cache_clear()
+    app_audio._callbacks.cache_clear()
+    try:
+        table = app_audio._callbacks()
+        assert app_audio._callbacks() is table  # one set of callbacks for SprigCast's life
+        handler = app_audio._activation_types()[-1](ctypes.pointer(table))
+        this = ctypes.addressof(handler)
+        assert table.add(this) == 1 and table.release(this) == 1  # never frees anything
+        assert table.completed(this, None) == 0  # nobody waiting (gave up, or long done): nothing happens
+        out = (ctypes.c_void_p * 1)()
+        unknown = app_audio._guid(app_audio.IID_IUNKNOWN)
+        assert table.qi(this, ctypes.addressof(unknown), out) == 0 and out[0] == this
+    finally:
+        app_audio._activation_types.cache_clear()
+        app_audio._callbacks.cache_clear()
