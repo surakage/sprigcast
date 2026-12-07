@@ -5584,23 +5584,11 @@ class MainWindow(QMainWindow):
         return turned
 
     def _has_sound(self, config) -> bool:
-        """Sounds the Sound card lists: mics, desktop audio, and browser pages whose sound comes here."""
-        if config.kind in self.AUDIO_KINDS:
-            return not self.collection.device_off(config)  # global devices switched off: not listed
-        if config.kind == "media":
-            return True
-        if config.kind == "browser":
-            from sprigcast.sources.browser import sound_to_mixer
+        """Sounds the Sound card lists: mics, desktop audio, and browser pages whose sound comes here
+        (audio/split.has_sound, the same list Tools > Audio Split shows)."""
+        from sprigcast.audio.split import has_sound
 
-            return sound_to_mixer(config.settings)
-        if config.kind == "android_screen":
-            from sprigcast.sources.android_screen import sound_on
-
-            return sound_on(config.settings)
-        try:  # a plugin whose sound gets its own strip (Text to Speech: its fader, mute and ducking)
-            return bool(getattr(source_class(config.kind), "listed_sound", False))
-        except Exception:  # noqa: BLE001 (a plugin removed since)
-            return False
+        return has_sound(self.collection, config)
 
     def _refresh_audio_soon(self) -> None:
         """A sound changed: refresh the Sound card and strips once things settle (100 ms). Muting a group, a

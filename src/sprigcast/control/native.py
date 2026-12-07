@@ -797,8 +797,10 @@ class NativeApi:
             "count changes.")
     def plugins_simulate(self, data):
         source_id, simulation = str(data.get("source") or ""), str(data.get("simulation") or "")
-        live = getattr(getattr(self.host, "engine", None), "_sources", {}) or {}
-        source = live.get(source_id)
+        # (The host is the window's Control API view, with no engine of its own: asking it for one found nothing,
+        # so every leaf "wasn't showing" (Dew, 0.6 test build 1). It hands out running sources by id.)
+        instance = getattr(self.host, "source_instance", None)
+        source = instance(source_id) if instance is not None else None
         if source is None:
             raise ApiError("not_found", "That leaf isn't showing now (put it on a bloom first).")
         if not source.simulate(simulation):

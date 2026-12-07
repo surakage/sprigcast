@@ -95,7 +95,7 @@ class Strip(QFrame):
         top.addWidget(add)
         col.addLayout(top)
 
-        self.where = Segmented([(key, text) for key, text in WHERE], None if channel.mode == "mixed" else channel.mode)
+        self.where = Segmented([(key, text) for key, text in WHERE], channel.mode)
         self.where.setAccessibleName(tr("Who hears {name}", name=channel.name))
         self.where.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         # three words in a strip's width: less room beside each word than the usual pill (all three stay whole)
@@ -168,6 +168,7 @@ class Strip(QFrame):
         self._lights(channel.mode)
         rows = [(app_name(a), "appsound", a) for a in channel.apps]
         rows += [(self.window.device_name(d), "mic", None) for d in channel.devices]
+        rows += [(name, "sound", None) for name in channel.others]  # browser pages, media, plugin sounds
         if self.window.follows_game(channel.name):
             rows.insert(0, (tr("Game in front"), "gamepad", None))
         for text, icon, app in rows:

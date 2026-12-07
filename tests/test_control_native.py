@@ -584,3 +584,20 @@ def test_a_saved_color_that_is_not_one_draws_black():
     source = ColorSource("color-1", {"color": None, "width": None})
     assert source.size == (1920, 1080)
     assert source.video_frame()[0, 0].tolist() == [0, 0, 0, 255]
+
+
+def test_plugins_simulate_finds_the_running_leaf_through_the_host():
+    """Dew, 0.6 test build 1: every leaf "wasn't showing" (the host has no engine; it hands out running sources)."""
+    api, host = _api()
+    shown = []
+
+    class Running:
+        def simulate(self, simulation):
+            shown.append(simulation)
+            return simulation == "twitch:follow"
+
+    host.source_instance = lambda source_id: Running() if source_id == "cam" else None
+    assert _ok(api, "plugins.simulate", source="cam", simulation="twitch:follow") == {"shown": "twitch:follow"}
+    assert shown == ["twitch:follow"]
+    assert _fails(api, "plugins.simulate", source="cam", simulation="kick:host") == "bad_request"
+    assert _fails(api, "plugins.simulate", source="nope", simulation="twitch:follow") == "not_found"
