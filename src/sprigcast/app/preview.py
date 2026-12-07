@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPen, QPixmap, QPolygonF, QRegion
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from sprigcast.app import safe_zones, theme
@@ -92,6 +92,10 @@ class Preview(QWidget):
         # source id -> (its sample picture or None, its name): plugins with nothing to show now ("idle"), drawn
         # where they sit in Build only, so they can be seen, moved and sized (user 2026-12-05). Viewers see nothing.
         self.samples: dict[str, tuple] = {}
+        # sprig placement source id -> the idle plugin leaves inside that sprig (its layout for this canvas): a plugin
+        # in its own sprig (scene.own_sprig) sits on the bloom as a sprig, so its sample is drawn through the sprig's
+        # place (user 2026-12-06: most plugins showed nothing on the canvas).
+        self.sprig_insides: dict[str, list] = {}
         self.paused = False  # Preview while live: Off (the main window sets it; nothing is copied back meanwhile)
         self.selected_index: int | None = None
         self.transparent = True  # show see-through canvas areas as a checkerboard
@@ -505,6 +509,9 @@ class Preview(QWidget):
             if status == "idle":
                 self._paint_sample(p, item)
                 continue
+            if item.visible and item.source in self.sprig_insides:
+                self._paint_sprig_samples(p, item)
+                continue
             if status != "No page set":
                 continue
             size = self.sizes.get(item.source)
@@ -538,19 +545,55 @@ class Preview(QWidget):
     def _paint_sample(self, p: QPainter, item) -> None:
         """A plugin with nothing to show right now (no break due, no song): its sample where it sits, a little faded,
         a dashed edge and a "Sample" chip, so it can be moved and sized. Only here in the editor."""
-        picture, name = self.samples.get(item.source, (None, ""))
         size = self.sizes.get(item.source)
         quad = item.quad(size) if size and size[0] and size[1] else None
         if not quad:
             return
         top_left, top_right, bottom_left, bottom_right = (self.to_widget(x, y) for x, y, _u, _v in quad)
-        shape = QPolygonF([top_left, top_right, bottom_right, bottom_left])
+        self._paint_sample_in(p, item.source, QPolygonF([top_left, top_right, bottom_right, bottom_left]))
+
+    def _paint_sprig_samples(self, p: QPainter, placement) -> None:
+        """The idle plugins inside a sprig placed on this bloom: each one's sample where it shows on the canvas (its
+        place in the sprig, then the sprig's place, crop and turn here), cut to the sprig's box."""
+        size = self.sizes.get(placement.source)
+        quad = placement.quad(size) if size and size[0] and size[1] else None
+        if not quad:
+            return
+        (x0, y0, u0, v0), (x1, y1, u1, _), (x2, y2, _, v2), (x3, y3, _, _) = quad
+        if u1 == u0 or v2 == v0:
+            return
+
+        def on_canvas(px: float, py: float) -> QPointF:  # a point of the sprig's picture -> this canvas -> widget
+            a, b = (px / size[0] - u0) / (u1 - u0), (py / size[1] - v0) / (v2 - v0)
+            return self.to_widget(x0 + a * (x1 - x0) + b * (x2 - x0), y0 + a * (y1 - y0) + b * (y2 - y0))
+
+        outer = QPolygonF([self.to_widget(x0, y0), self.to_widget(x1, y1), self.to_widget(x3, y3),
+                           self.to_widget(x2, y2)])
+        for inner in self.sprig_insides.get(placement.source, []):
+            inner_size = self.sizes.get(inner.source)
+            inner_quad = inner.quad(inner_size) if inner.visible and inner_size and inner_size[0] and \
+                inner_size[1] else None
+            if not inner_quad or inner.source not in self.samples:
+                continue
+            tl, tr_, bl, br = (on_canvas(x, y) for x, y, _u, _v in inner_quad)
+            shape = QPolygonF([tl, tr_, br, bl])
+            if not shape.intersected(outer).isEmpty():
+                self._paint_sample_in(p, inner.source, shape, outer)
+
+    def _paint_sample_in(self, p: QPainter, source_id: str, shape: QPolygonF, clip: QPolygonF | None = None) -> None:
+        """One idle plugin's sample (or a plain stand-in) in shape, in widget pixels; clip: kept inside it."""
+        picture, name = self.samples.get(source_id, (None, ""))
         box = shape.boundingRect()
         if box.width() < 6 or box.height() < 6:
             return
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.save()
+        if clip is not None:  # inside a sprig: only what shows through its place
+            path = QPainterPath()
+            path.addPolygon(clip)
+            p.setClipPath(path, Qt.ClipOperation.IntersectClip)
         if picture is not None and not picture.isNull():
             p.setOpacity(0.82)
             k = min(box.width() / picture.width(), box.height() / picture.height())
@@ -565,6 +608,7 @@ class Preview(QWidget):
                 p.setPen(QColor(theme.TEXT))
                 p.drawText(box.adjusted(6, 2, -6, -2), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                            tr("{name}\nShows here when it has something", name=name))
+        p.restore()
         p.setPen(QPen(QColor(theme.ACCENT), 1.2, Qt.PenStyle.DashLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPolygon(shape)
