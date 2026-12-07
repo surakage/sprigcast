@@ -587,18 +587,35 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     small_m = QFontMetricsF(small)
     line = small_m.elidedText(cased(words.small, look.small_case), Qt.TextElideMode.ElideRight, room) \
         if words.small else ""
+    # Lines from the top: [small] big [vine] or big [small], centred as a block in the card.
+    on_top = words.small_on_top if not look.small_position else look.small_position == "top"
+    small_h = small_m.capHeight() if line else 0.0
+    vine_h = _bar_height(look) if words.vine is not None else 0.0
+    gap = 26.0 * min(1.0, look.scale)
+
+    def big_height():
+        # The big words' real height: a font's cap height leaves out what rises above it and descenders (Press
+        # Start 2P's capitals stand taller than its cap height: the Pixel look's words touched the frame, user's
+        # PC, 0.6 test build 1)
+        tight = big_m.tightBoundingRect(text)
+        rise = max(big_m.capHeight(), -tight.top())
+        return rise, rise + max(0.0, tight.bottom())
+
+    cap, big_h = big_height()
+    gaps = (1 if line else 0) + (1 if vine_h else 0)
+    inside = h - 2 * (look.border_width + look.inner_width) - 12  # inside the frame, a little air top and bottom
+    if gaps and big_h + small_h + vine_h + gaps * gap > inside:  # too tall for the frame: closer lines first,
+        gap = max(10.0, (inside - big_h - small_h - vine_h) / gaps)
+    while big_h + small_h + vine_h + gaps * gap > inside and big.pixelSize() > 40:  # then the big words smaller
+        big.setPixelSize(max(40, int(big.pixelSize() * 0.94)))
+        big_m = QFontMetricsF(big)
+        cap, big_h = big_height()
+    rest = (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0)
     big_w = big_m.horizontalAdvance(even(text)) if any(c.isdigit() for c in text) else big_m.horizontalAdvance(text)
     block_w = max(big_w, small_m.horizontalAdvance(line) if line else 0.0)
     spare = max(0.0, room - block_w)
     left = words_left + (0.0 if look.align == "left" else spare if look.align == "right" else spare / 2)
-
-    # Lines from the top: [small] big [vine] or big [small], centred as a block in the card.
-    on_top = words.small_on_top if not look.small_position else look.small_position == "top"
-    cap = big_m.capHeight()
-    small_h = small_m.capHeight() if line else 0.0
-    vine_h = _bar_height(look) if words.vine is not None else 0.0
-    gap = 26.0 * min(1.0, look.scale)
-    block = cap + (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0)
+    block = big_h + rest
     top = y + (h - block) / 2
     soft = QColor(SOFT) if look.text == PLAIN.text else QColor(ink)  # their own text colour: the line in it too
     soft.setAlphaF(ink.alphaF())
@@ -625,7 +642,7 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     else:
         p.setPen(ink)
     p.drawText(at, text)
-    top += cap + gap
+    top += big_h + gap
     if line and not on_top:
         p.setFont(small)
         p.setPen(soft)
