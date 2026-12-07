@@ -1355,6 +1355,11 @@ class SceneCollection(BaseModel):
             made.append(part)
         return made
 
+    def plugins_folder(self) -> SceneFolder:
+        """The "Plugins" sprig folder each plugin's own sprig is filed in (user 2026-12-05), made when missing."""
+        return next((f for f in self.part_folders() if f.name.strip().lower() == "plugins"), None) \
+            or self.add_folder(self.canvases[0].id, "Plugins", holds="part")
+
     def own_sprig(self, scene: Scene, source_id: str, size: tuple[int, int], name: str,
                   corner: str | None = None, height_share: float | None = None,
                   band_share: float | None = None) -> Scene:
