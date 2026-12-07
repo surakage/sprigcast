@@ -56,11 +56,11 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 2, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 3, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "A Preview in its settings, and its sound plays again."}
+          "new": "Makes its own Read My Message channel point reward on Twitch."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -194,11 +194,41 @@ def said_with_name(name: str, text: str, settings: dict[str, Any]) -> str:
     return text
 
 
+REWARD_TITLE = "Read My Message"
+
+
+def reward_title(settings: dict[str, Any]) -> str:
+    return str(settings.get("reward") or "").strip() or REWARD_TITLE
+
+
+def _own_reward():
+    from sprigcast import community
+
+    return community.OwnReward(REWARD_TITLE, 300, "Type what you want read out loud", key="text_to_speech",
+                               ask_text=True)
+
+
+class _Later:  # the reward, made on first use (importing community here would pull Qt into tests that don't need it)
+    _made = None
+
+    def __getattr__(self, name: str):
+        if _Later._made is None:
+            _Later._made = _own_reward()
+        return getattr(_Later._made, name)
+
+
+REWARD = _Later()
+
+
 def from_event(event: StreamEvent, settings: dict[str, Any]) -> str | None:
     """What to read for one of your Twitch events, or None."""
     if event.kind == "redeem":
-        wanted = str(settings.get("reward") or "").strip().lower()
-        if not settings.get("reward_on", True) or not wanted or event.reward.strip().lower() != wanted:
+        if not settings.get("reward_on", True):
+            return None
+        ours = bool(REWARD.id) and event.reward_id == REWARD.id and settings.get("make_reward", True)
+        wanted = reward_title(settings).lower() if settings.get("make_reward", True) else \
+            str(settings.get("reward") or "").strip().lower()
+        if not ours and (not wanted or event.reward.strip().lower() != wanted):
             return None
         return event.text or None
     if event.kind in ("cheer", "resub", "sub") and settings.get("alerts_on", True):
@@ -644,11 +674,11 @@ class TextToSpeechSource(Source):
         "polly_region": "us-east-1", "azure_region": "eastus", "watson_url": "",
         "backup_on": True, "backup_voice": "",
         "chat_on": True, "chat_who": "everyone", "chat_mode": "command", "chat_command": "!tts", "say_name": True,
-        "reward_on": True, "reward": "", "alerts_on": True, "min_bits": 100,
+        "reward_on": True, "make_reward": True, "reward": "", "reward_cost": 300, "alerts_on": True, "min_bits": 100,
         "skip_links": True, "max_letters": 200, "viewer_wait": 30, "blocked_words": FILTERS_DEFAULT,
     }
     ranges = {"speed": (50, 200, 5, " %"), "max_letters": (20, 500, 10, ""), "viewer_wait": (0, 600, 5, " s"),
-              "min_bits": (1, 10000, 1, "")}
+              "min_bits": (1, 10000, 1, ""), "reward_cost": (1, 1_000_000, 50, "")}
     secrets = dict(SECRETS)
     choices = {
         "engine": tuple((key, f"{name}  ·  {group}") for key, (name, group) in ENGINES.items()),
@@ -667,18 +697,20 @@ class TextToSpeechSource(Source):
         "backup_on": ("engine", tuple(k for k in ENGINES if k not in FREE)),
         "backup_voice": ("engine", tuple(k for k in ENGINES if k not in FREE)),
         "chat_who": ("chat_on", (True,)), "chat_mode": ("chat_on", (True,)), "chat_command": ("chat_on", (True,)),
-        "reward": ("reward_on", (True,)), "min_bits": ("alerts_on", (True,)),
+        "reward": ("reward_on", (True,)), "make_reward": ("reward_on", (True,)),
+        "reward_cost": ("make_reward", (True,)), "min_bits": ("alerts_on", (True,)),
     }
     cards = (
         ("Voice", ("engine", "voice", "piper_program", "piper_voice_file", "speed")),
         ("Your Key", ("elevenlabs_key", "polly_key_id", "polly_secret", "polly_region", "azure_key", "azure_region",
                       "google_key", "watson_key", "watson_url", "gemini_key", "acapela_email", "acapela_password",
                       "cereproc_account", "cereproc_password", "ttsmonster_key", "backup_on", "backup_voice")),
-        ("What Gets Read", ("chat_on", "chat_who", "chat_mode", "chat_command", "say_name", "reward_on", "reward",
-                            "alerts_on", "min_bits")),
+        ("What Gets Read", ("chat_on", "chat_who", "chat_mode", "chat_command", "say_name", "reward_on", "make_reward",
+                            "reward", "reward_cost", "alerts_on", "min_bits")),
         ("Filters", ("skip_links", "max_letters", "viewer_wait", "blocked_words")),
     )
-    placeholders = {"reward": "The reward's name, as on Twitch", "blocked_words": "Words never read, with commas",
+    labels = {"make_reward": "Make My Reward", "reward_cost": "Reward Cost"}
+    placeholders = {"reward": "Read My Message", "blocked_words": "Words never read, with commas",
                     "watson_url": "https://api.us-south.text-to-speech.watson.cloud.ibm.com/instances/…",
                     "voice": "Pick one, or type a voice id"}
     listed_sound = True  # its own strip in Sound: fader, mute, ducking
@@ -838,17 +870,38 @@ def read_chat(now: float | None = None) -> None:
 
 
 def _heard(event: StreamEvent) -> None:
+    heard = taken = False
     for source in list(_SOURCES):
         text = from_event(event, source.settings)
         if text:
-            source.offer(take(text, event.user, "", source.settings, time.monotonic()))
+            heard = True
+            taken = source.offer(take(text, event.user, "", source.settings, time.monotonic())) or taken
+    if heard and event.kind == "redeem" and event.reward_id and event.reward_id == REWARD.id:
+        REWARD.settle(event.ref, taken)  # not read (a wait, a filter): the viewer's points go back
 
 
 EVENTS.listen(_heard)
 
 
+_REWARD_LOOK = [0.0]
+
+
+def _keep_reward(now: float | None = None) -> None:
+    """Its own Twitch reward (Make My Reward), made or found every few seconds while it's on air, like the other
+    plugins' rewards (Dew 2026-12-07: it was the only one the streamer had to make by hand)."""
+    now = time.monotonic() if now is None else now
+    if now - _REWARD_LOOK[0] < 5.0:
+        return
+    _REWARD_LOOK[0] = now
+    source = next((s for s in list(_SOURCES) if s.settings.get("reward_on", True)
+                   and s.settings.get("make_reward", True)), None)
+    if source is not None:
+        REWARD.ensure(reward_title(source.settings), int(_n(source.settings, "reward_cost", 300, 1, 1_000_000)))
+
+
 def _tick(_api=None) -> None:
     read_chat()
+    _keep_reward()
     for source in list(_SOURCES):
         source._next()
 

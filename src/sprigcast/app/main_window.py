@@ -4632,6 +4632,7 @@ class MainWindow(QMainWindow):
                 for preview in [*self.previews.values(), self.part_preview]:
                     preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
                     preview.samples = samples
+                    preview.sprig_insides = self._sprig_insides(preview.canvas_id, samples)
                 self._refresh_source_labels()
                 selected = self._item()
                 shown = getattr(self, "_problem_for", None)  # (source, status) the Properties card last showed
@@ -4690,6 +4691,23 @@ class MainWindow(QMainWindow):
             out[source.id] = (got[1], source.name)
         for gone in set(kept) - idle:
             kept.pop(gone, None)
+        return out
+
+    def _sprig_insides(self, canvas_id: str, samples: dict[str, tuple]) -> dict[str, list]:
+        """Each sprig placement with idle plugins in it (their sprig's layout for this canvas): the bloom's canvas
+        draws their samples through the sprig's place. Plugins live in sprigs of their own (scene.own_sprig), so
+        without this most showed nothing in Build (user 2026-12-06)."""
+        if not samples:
+            return {}
+        out: dict[str, list] = {}
+        scenes = {s.id: s for s in self.collection.scenes}
+        for config in self.collection.sources:
+            part = scenes.get(config.settings.get("scene", "")) if config.kind == PART_KIND else None
+            if part is None:
+                continue
+            inside = [i for i in self.collection.shape_for(part, canvas_id).items if i.source in samples]
+            if inside:
+                out[config.id] = inside
         return out
 
     def _form_grab(self, cls, kind: str):
@@ -5064,7 +5082,12 @@ class MainWindow(QMainWindow):
         return out
 
     def _refresh_scenes(self) -> None:
-        """Build's left rail: Blooms (this shape's, by folder), then Sprigs (by folder)."""
+        """Build's left rail: Blooms (this shape's, by folder), then Sprigs (by folder). Never while a row is being
+        dragged: drag.exec runs its own event loop, and a rebuild there deleted the rows Qt's drop then moved, a
+        crash in Qt6Widgets (SC-XJR3BE, 0.6 test build 1). It's rebuilt once the drag ends."""
+        if getattr(self.scene_tree, "dragging", False):
+            self._scenes_after_drag = True
+            return
         self._updating = True
         scrolled = self.scene_tree.verticalScrollBar().value()  # kept: a drop rebuilds the list
         self.scene_tree.clear()
@@ -6099,8 +6122,11 @@ class MainWindow(QMainWindow):
             self._on_scene_selected()
 
     def _list_drag_ended(self) -> None:
-        """A drag from the list is over: the row stays shut and the list points back at what's being edited."""
-        if self._open_on_release:
+        """A drag from the list is over: the row stays shut and the list points back at what's being edited (and a
+        rebuild asked for during the drag happens now)."""
+        waiting = getattr(self, "_scenes_after_drag", False)
+        self._scenes_after_drag = False
+        if self._open_on_release or waiting:
             self._open_on_release = False
             QTimer.singleShot(0, self._refresh_scenes)  # after the drop has been read back from the rows
 
@@ -6143,6 +6169,20 @@ class MainWindow(QMainWindow):
         self.selected_scene_id = scene.id
         self._changed()
         self._refresh_all()
+
+    def _plugin_bloom(self, scene: Scene | None) -> Scene | None:
+        """Where a new plugin's sprig goes: the bloom being built. Blooms hold sprigs only, so + Add often runs
+        with a sprig open; a plugin went inside that sprig then (Dew 2026-12-07: Roll Call landed inside the
+        Chat Walkers sprig). Plugins are added like sprigs (user 2026-12-06): on the bloom you came from."""
+        if scene is None or scene.kind == "show":
+            return scene
+        canvas = self.collection.canvas(scene.canvas).id
+        shows = {s.id: s for s in self.collection.scenes if s.kind == "show"}
+        for bloom_id in (getattr(self, "last_bloom_id", None), self.collection.active_scenes.get(canvas)):
+            bloom = shows.get(bloom_id or "")
+            if bloom is not None:
+                return bloom
+        return scene
 
     def _add_part(self) -> None:
         scene = self._scene()
@@ -7108,11 +7148,13 @@ class MainWindow(QMainWindow):
             self._refresh_all()
             return
         size = getattr(cls, "own_sprig", None)  # overlays like Snap: a sprig of their own, filling the canvas
-        if size:  # on top of what you're editing: the bloom, or the sprig you have open
+        if size:  # a sprig of its own, placed like a sprig: on the bloom, filed in the Plugins folder
             self.collection.sources.append(config)
-            self.collection.own_sprig(scene, config.id, tuple(size), config.name,
-                                      getattr(cls, "own_sprig_corner", None), getattr(cls, "own_sprig_height", None),
-                                      getattr(cls, "own_sprig_band", None))
+            part = self.collection.own_sprig(self._plugin_bloom(scene), config.id, tuple(size), config.name,
+                                             getattr(cls, "own_sprig_corner", None),
+                                             getattr(cls, "own_sprig_height", None),
+                                             getattr(cls, "own_sprig_band", None))
+            part.folder = self.collection.plugins_folder().id
             self._changed()
             self._refresh_all()
             return

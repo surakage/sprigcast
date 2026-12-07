@@ -77,7 +77,7 @@ def test_its_box_is_the_card_and_stays_put_while_it_counts(countdown, monkeypatc
         assert source.size == (w, h)
     five = create_source("countdown", "cd5", {**cls.defaults, "seconds": 300.0})
     five.video_frame()
-    assert five.size[0] < w  # a shorter countdown, a narrower card
+    assert five.size == (w, h)  # the box holds the Done text too: it never changes size (user 2026-12-07)
 
 
 def test_apps_hotkeys_and_right_click(countdown, monkeypatch):
@@ -116,7 +116,7 @@ def test_it_starts_over_when_it_comes_on_screen_and_says_when_it_ends(countdown,
     asked, done = [], []
     signal = lambda out: type("S", (), {"emit": lambda self, i: out.append(i)})()  # noqa: E731
     monkeypatch.setattr(countdown, "_UI", type("Ui", (), {"restart": signal(asked), "finished": signal(done)})())
-    source = create_source("countdown", "cd", {"minutes": 1.0})
+    source = create_source("countdown", "cd", {"minutes": 1.0, "live_only": False})
     source.start()
     assert asked == ["cd"] and source.video_frame() is None  # waits for the fresh start
     source.update({**source.settings, "run_since": time.time() - 61})
@@ -278,3 +278,24 @@ def test_at_zero_it_goes_to_the_chosen_bloom_while_live(countdown):
         plugin_hooks.output_changed("stream", None)
     assert countdown.at_zero(api, {**settings, "at_zero_live_only": False, "at_zero_wait": 0})
     assert api.ran[-1] == ("bloom.show", {"bloom": "Just Chatting"})
+
+
+def test_it_only_counts_while_live(countdown, monkeypatch):
+    """User 2026-12-07: "it should never start when i am offline only when i am live"; going live starts it over."""
+    live = [None]
+    monkeypatch.setattr(countdown, "output_since", lambda kind: live[0])
+    asked, stopped = [], []
+    signal = lambda out: type("S", (), {"emit": lambda self, i: out.append(i)})()  # noqa: E731
+    monkeypatch.setattr(countdown, "_UI", type("Ui", (), {"restart": signal(asked), "stop": signal(stopped),
+                                                          "finished": signal([])})())
+    source = create_source("countdown", "cd", dict(countdown.CountdownSource.defaults))
+    source.start()
+    assert asked == [] and source.video_frame() is not None  # offline: shown at its whole Time, not started
+    assert countdown.reading(source.settings)["text"] == "5:00" and stopped == ["cd"]
+    source.video_frame()
+    assert stopped == ["cd"] and asked == []  # still offline: asked once only
+    live[0] = 1.0
+    assert source.video_frame() is None and asked == ["cd"]  # went live: starts over from the set Time
+    live[0] = None
+    source.video_frame()
+    assert stopped == ["cd", "cd"]  # stream ended: back to its whole Time
