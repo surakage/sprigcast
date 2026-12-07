@@ -87,3 +87,26 @@ def test_headphone_volume_changes_only_the_monitor_mix():
     mixer.tick()
     assert np.allclose(stream[0], 0.4, atol=1e-4)  # the stream: both, as they are
     assert np.allclose(heard[0], 0.2 * 10 ** (6 / 20), atol=1e-3)  # headphones: game 6 dB up, chat silent
+
+
+def test_every_mixer_sound_is_in_a_channel_and_a_mixed_channel_shows_what_most_do(monkeypatch):
+    """Dew, 0.6 test build 1: Browser said empty with 4 browser sounds; Game showed no Stream / Both / Me."""
+    from sprigcast.sources import browser
+
+    monkeypatch.setattr(browser, "sound_to_mixer", lambda settings: True)
+    col = _col(SourceConfig(id="b1", kind="browser", name="Alerts page"),
+               SourceConfig(id="b2", kind="browser", name="Song request"),  # its group says Music
+               SourceConfig(id="mic", kind="audio_input", name="Mic", settings={"device": "default"}),
+               SourceConfig(id="g1", kind="app_audio", name="Games", settings={"preset": "games", "monitor": True}),
+               SourceConfig(id="g2", kind="audio_input", name="HD60", settings={"group": "Game", "monitor": True}),
+               SourceConfig(id="g3", kind="app_audio", name="Steam", settings={"group": "Game"}),
+               SourceConfig(id="desk", kind="audio_output", name="Desktop audio"))
+    col.source("b2").settings["group"] = "Music"
+    by_name = {c.name: c for c in split.channels(col, ["Browser", "Game", "Music", "Voice"])}
+    assert by_name["Browser"].others == ["Alerts page"] and by_name["Music"].others == ["Song request"]
+    assert by_name["Voice"].devices == ["Mic"]  # the default mic by its name, never "default"
+    game = by_name["Game"]
+    assert game.mode == "both" and game.mixed and "desk" in game.sounds  # desktop sound has no say in it
+    split.set_mode(col, "Game", "me")
+    assert col.source("desk").settings.get("monitor") is None  # desktop sound already plays on your speakers
+    assert not split.channels(col, ["Game"])[0].mixed

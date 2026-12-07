@@ -101,30 +101,14 @@ HEARD_DB = -42.0  # a peak above this counts as playing (hiss and room noise sta
 LINGER_S = 4.0  # a sound stays listed this long after it goes quiet
 CHIP_STYLE = theme.button_style(11, "3px 11px", extra="min-height: 16px; font-size: 11px;")
 MUTED_CHIP_STYLE = CHIP_STYLE + f"QPushButton {{ background: {theme.LIVE}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
-_MUSIC = re.compile(r"music|spotify|song|pretzel|playlist|radio", re.IGNORECASE)
-_TTS = re.compile(r"tts|text to speech|speech|speaker\.?bot", re.IGNORECASE)
-_SFX = re.compile(r"sfx|alert|ad break|chat|tikfinity|streamer\.?bot|sound ?alert|donat|sub|follow|bits", re.IGNORECASE)
-_GAME = re.compile(r"game|desktop|discord|steam", re.IGNORECASE)
 
 
 def auto_group(name: str, kind: str) -> str:
-    """Where a sound goes until you move it: mics are Voice; names hint at the rest."""
-    if kind == "audio_input":
-        return "Voice"
-    if kind == "app_audio":  # named for its type: Music, Voice chat, SFX...
-        if re.search(r"voice chat", name, re.IGNORECASE):
-            return "Voice"
-    if _TTS.search(name):
-        return "TTS"
-    if _MUSIC.search(name):
-        return "Music"
-    if kind == "browser" or re.search(r"browser", name, re.IGNORECASE):
-        return "Browser"
-    if _SFX.search(name):
-        return "SFX"
-    if _GAME.search(name) or kind == "audio_output":
-        return "Game"
-    return "Other"
+    """Where a sound goes until you move it: mics are Voice; names hint at the rest (audio/split.py, shared with
+    Tools > Audio Split so both put a sound in the same type)."""
+    from sprigcast.audio.split import auto_group as shared
+
+    return shared(name, kind)
 
 
 @dataclass

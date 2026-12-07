@@ -14,6 +14,7 @@ refreshes the sound like any other Sound change.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from sprigcast.audio.mixer import MONITOR_DB_RANGE, monitor_db
@@ -33,22 +34,69 @@ class Channel:
     name: str
     sounds: list[str] = field(default_factory=list)  # source ids
     apps: list[str] = field(default_factory=list)  # app names its app sounds catch (plain_app)
-    devices: list[str] = field(default_factory=list)  # device names its device sounds take
-    mode: str = "stream"  # "stream" | "me" | "both"; "mixed" when its sounds differ
+    devices: list[str] = field(default_factory=list)  # device names its device sounds take (a sound's name for
+    #                                                     the system default device, never "default")
+    others: list[str] = field(default_factory=list)  # names of its other sounds: browser pages, media, plugins
+    mode: str = "stream"  # "stream" | "me" | "both": what most of its sounds do (mixed says they differ)
+    mixed: bool = False  # its sounds go to different places; picking one sets them all
     headphone_db: float = 0.0  # the first sound's; set_headphones sets them all
 
 
+_TTS = re.compile(r"tts|text to speech|speech|speaker\.?bot", re.IGNORECASE)
+_MUSIC = re.compile(r"music|spotify|song|pretzel|playlist|radio", re.IGNORECASE)
+_SFX = re.compile(r"sfx|alert|ad break|chat|tikfinity|streamer\.?bot|sound ?alert|donat|sub|follow|bits",
+                  re.IGNORECASE)
+_GAME = re.compile(r"game|desktop|discord|steam", re.IGNORECASE)
+
+
+def auto_group(name: str, kind: str) -> str:
+    """Where a sound goes until you move it: mics are Voice; names hint at the rest (the Sound card's types)."""
+    if kind == "audio_input":
+        return "Voice"
+    if kind == "app_audio" and re.search(r"voice chat", name, re.IGNORECASE):  # named for its type
+        return "Voice"
+    if _TTS.search(name):
+        return "TTS"
+    if _MUSIC.search(name):
+        return "Music"
+    if kind == "browser" or re.search(r"browser", name, re.IGNORECASE):
+        return "Browser"
+    if _SFX.search(name):
+        return "SFX"
+    if _GAME.search(name) or kind == "audio_output":
+        return "Game"
+    return "Other"
+
+
+def has_sound(collection: SceneCollection, source: SourceConfig) -> bool:
+    """The sounds the mixer lists: mics, desktop and app sound, media, browser pages whose sound comes here, an
+    Android screen with its sound on, and plugins with a sound of their own (Text to Speech)."""
+    if source.kind in SOUND_KINDS:
+        return not collection.device_off(source)  # global devices switched off: not listed
+    if source.kind == "media":
+        return True
+    if source.kind == "browser":
+        from sprigcast.sources.browser import sound_to_mixer
+
+        return sound_to_mixer(source.settings)
+    if source.kind == "android_screen":
+        from sprigcast.sources.android_screen import sound_on
+
+        return sound_on(source.settings)
+    try:
+        from sprigcast.core.source import source_class
+
+        return bool(getattr(source_class(source.kind), "listed_sound", False))
+    except Exception:  # noqa: BLE001 (a plugin removed since)
+        return False
+
+
 def channel_of(source: SourceConfig) -> str:
-    """The channel a sound is in: its Sound type ("group"); one never put in one goes by what it is."""
-    settings = source.settings or {}
-    group = str(settings.get("group") or "")
+    """The channel a sound is in: its Sound type ("group"), else where the mixer puts it (auto_group)."""
+    group = str((source.settings or {}).get("group") or "")
     if group:
         return group
-    if source.kind == "app_audio":
-        return CHANNEL_OF_PRESET.get(str(settings.get("preset", "")), "Other")
-    if source.kind == "audio_input":
-        return "Voice"
-    return "Game" if source.kind == "audio_output" else "Other"
+    return "Browser" if source.kind == "browser" else auto_group(source.name, source.kind)
 
 
 def mode_of(source: SourceConfig) -> str:
@@ -56,24 +104,37 @@ def mode_of(source: SourceConfig) -> str:
     return "me" if monitor == "only" else "both" if monitor else "stream"
 
 
+def _device_name(source: SourceConfig) -> str:
+    device = str((source.settings or {}).get("device") or "")
+    return source.name if device.casefold() in ("", "default") else device
+
+
 def channels(collection: SceneCollection, names: list[str] | tuple[str, ...] = ()) -> list[Channel]:
     """Every channel with its sounds: the names given (the Sound types, A to Z) first, then any other a sound is
     in. A channel with no sounds is still listed when named, so apps can be added to it."""
     out = {name: Channel(name) for name in names}
+    modes: dict[str, list[str]] = {}
     for source in collection.sources:
-        if source.kind not in SOUND_KINDS:
+        if not has_sound(collection, source):
             continue
         name = channel_of(source)
         channel = out.setdefault(name, Channel(name))
         if not channel.sounds:
-            channel.mode, channel.headphone_db = mode_of(source), monitor_db(source)
-        elif mode_of(source) != channel.mode:
-            channel.mode = "mixed"
+            channel.headphone_db = monitor_db(source)
+        if source.kind != "audio_output":  # desktop sound already plays on your speakers: no Me / Both
+            modes.setdefault(name, []).append(mode_of(source))
         channel.sounds.append(source.id)
-        if source.kind == "app_audio" and not source.settings.get("device"):
-            channel.apps.extend(a for a in sorted(wanted_apps(source.settings)) if a not in channel.apps)
-        elif source.settings.get("device"):
-            channel.devices.append(str(source.settings["device"]))
+        settings = source.settings or {}
+        if source.kind == "app_audio" and not settings.get("device"):
+            channel.apps.extend(a for a in sorted(wanted_apps(settings)) if a not in channel.apps)
+        elif source.kind in SOUND_KINDS:
+            channel.devices.append(_device_name(source))
+        else:
+            channel.others.append(source.name)
+    for name, seen in modes.items():
+        channel = out[name]
+        channel.mode = max(MODES, key=lambda m: (seen.count(m), m == seen[0]))  # most of them; ties: the first
+        channel.mixed = len(set(seen)) > 1
     return list(out.values())
 
 
@@ -182,7 +243,7 @@ def move_sound(collection: SceneCollection, source_id: str, channel: str) -> Sou
 
 
 def _members(collection: SceneCollection, channel: str) -> list[SourceConfig]:
-    return [s for s in collection.sources if s.kind in SOUND_KINDS and channel_of(s) == channel]
+    return [s for s in collection.sources if has_sound(collection, s) and channel_of(s) == channel]
 
 
 def set_mode(collection: SceneCollection, channel: str, mode: str) -> list[str]:
@@ -192,6 +253,8 @@ def set_mode(collection: SceneCollection, channel: str, mode: str) -> list[str]:
     monitor = {"stream": False, "me": "only", "both": True}[mode]
     changed = []
     for sound in _members(collection, channel):
+        if sound.kind == "audio_output":
+            continue  # desktop sound already plays on your speakers: it stays Stream
         if sound.settings.get("monitor", False) != monitor:
             sound.settings = {**sound.settings, "monitor": monitor}
             changed.append(sound.id)
@@ -221,6 +284,6 @@ def capture_channel(capture: SourceConfig) -> str | None:
     return "Game" if capture.kind == "camera" and is_capture_card(name) else None
 
 
-__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "add_app", "add_device", "capture_channel",
-           "channel_of", "channels", "mode_of", "move_sound", "pick_list", "remove_app", "set_headphones",
-           "set_mode", "suggested_channel"]
+__all__ = ["CAPTURE_CARD_NOTE", "Channel", "MODES", "add_app", "add_device", "auto_group", "capture_channel",
+           "channel_of", "channels", "has_sound", "mode_of", "move_sound", "pick_list", "remove_app",
+           "set_headphones", "set_mode", "suggested_channel"]
