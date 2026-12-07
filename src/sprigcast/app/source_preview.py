@@ -269,8 +269,30 @@ def _with_air(rgba):
         return None
     import numpy as np
 
-    pad = max(4, int(max(rgba.shape[:2]) * AIR))
+    # (Dew, 0.6 build 1: a card's small words were tiny in the Preview, fine on air) a plugin that draws at the
+    # canvas's size leaves most of its picture clear: the Preview shows the part with something on it, so the
+    # card fills the box instead of a whole canvas shrunk to it
+    rgba = _drawn_part(rgba)
+
+    h, w = rgba.shape[:2]
+    pad = max(4, int(min(max(h, w) * AIR, min(h, w) * 0.15)))  # a wide card: room by its height, not its width
     return np.pad(rgba, ((pad, pad), (pad, pad), (0, 0)))
+
+
+def _drawn_part(rgba):
+    """The picture cut to what's drawn on it (alpha above 0); the whole picture when it's all clear or all drawn."""
+    import numpy as np
+
+    if rgba.ndim != 3 or rgba.shape[2] != 4:
+        return rgba
+    alpha = rgba[..., 3]
+    rows, cols = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
+    if not len(rows) or not len(cols):
+        return rgba
+    top, bottom, left, right = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+    if (bottom - top) * (right - left) >= 0.9 * alpha.size:
+        return rgba
+    return np.ascontiguousarray(rgba[top:bottom, left:right])
 
 
 def _as_rgba(cls, settings: dict, simulation: str | None = None):
@@ -388,7 +410,10 @@ def add_preview(dialog, grab, settings: Callable[[], dict | None], beside: bool 
     view.setAccessibleName(tr("Preview"))
     box.addWidget(view)
     home = getattr(dialog, "preview_home", None)
-    if home is not None:  # the wide, tabbed plugin pop-up: the Preview heads its left column, above the tabs
+    shape = wide_shape(grab, settings) if home is not None and hasattr(dialog, "preview_across") else None
+    if shape is not None:  # a wide card: the Preview across the top, big enough to read its small words
+        dialog.preview_across(frame, view, shape)
+    elif home is not None:  # the wide, tabbed plugin pop-up: the Preview heads its left column, above the tabs
         home.insertWidget(0, frame)
     elif beside and _short_screen(dialog):
         _put_beside(dialog, frame)
@@ -429,6 +454,26 @@ def simulations_of(cls, settings: Callable[[], dict | None] | dict | None = None
     except Exception:  # noqa: BLE001
         log.info("pop-up preview: %s's simulations couldn't be listed", getattr(cls, "kind", "?"), exc_info=True)
         return []
+
+
+WIDE = 2.4  # a sample this many times wider than tall goes across the top of the pop-up (Alerts, Live Captions)
+
+
+def wide_shape(grab, settings: Callable[[], dict | None]) -> tuple[int, int] | None:
+    """(Dew, 0.6 build 1) the sample's size with its margin when it is a wide card, else None. In the left column
+    a 1400 px alert was drawn at a fifth of its size, its small words a few pixels tall."""
+    cls = getattr(grab, "cls", None)
+    if cls is None:
+        return None
+    try:
+        now = settings() or {}
+    except Exception:  # noqa: BLE001
+        now = {}
+    rgba = _with_air(_as_rgba(cls, now))
+    if rgba is None:
+        return None
+    h, w = rgba.shape[:2]
+    return (w, h) if w >= WIDE * h else None
 
 
 def simulate_button(sims: list[tuple[str, str, str]], run: Callable[[str], None], parent: QWidget | None = None):

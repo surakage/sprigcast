@@ -642,6 +642,19 @@ def _centred(text: str, box: QWidget) -> QVBoxLayout:
     return col
 
 
+class _Lazy(dict):
+    """A dict whose missing key asks `fill(key)` to make it (a card made the first time a box of it is wanted)."""
+
+    def __init__(self, fill, items=()):
+        super().__init__(items)
+        self._fill = fill
+
+    def __missing__(self, key):
+        if self._fill(key) and dict.__contains__(self, key):
+            return dict.__getitem__(self, key)
+        raise KeyError(key)
+
+
 def _store_plugin(cls) -> bool:
     """A Plugin store plugin: from SprigCast's own store folder, or the copy installed in the plugins folder (loaded
     as sprigcast_plugin_<its store id>, plugins.load_plugin_file)."""
@@ -734,6 +747,14 @@ class SettingsDialog(CardDialog):
             styled = []
         self.rows: dict[str, QWidget] = {}  # key -> its row, shown or hidden (`shows_when`)
         self.card_frames: dict[str, tuple[QWidget, list[str]]] = {}
+        # (Dew, 0.6 build 1: Alerts still took 0.8 s to open) a store plugin's cards are made off the pop-up, in a
+        # holder of their own, and only go onto a tab's page when it's first shown (_fill_page): made inside the
+        # pop-up, each of Alerts' 70-odd cards was styled once there and again on its page
+        self._stash: QVBoxLayout | None = None
+        if _store_plugin(cls):
+            stash = QWidget()
+            self._stash = QVBoxLayout(stash)
+            self._stash_holder = stash
         cards = tuple(getattr(cls, "cards", None) or ())
         if cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
@@ -831,6 +852,24 @@ class SettingsDialog(CardDialog):
         if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
             text.selectAll()
             text.setFocus()
+
+    def preview_across(self, frame, view, shape: tuple[int, int]) -> None:
+        """(Dew, 0.6 build 1: small words tiny in the Preview) a wide card's Preview across the top of the pop-up,
+        the tabs under it at full width, when the screen has the height; else it stays in the left column."""
+        from sprigcast.app.card import screen_room
+
+        body, row, holder, stack = self._tab_parts
+        room = screen_room(self.parentWidget() or self)
+        across = TAB_LEFT + 16 + TAB_RIGHT - 34  # the card's inside
+        w, h = shape
+        tall = max(80, min(214, round(across * h / w) + 6))
+        if room is not None and room.height() < 860:  # a short screen: no room for both one above the other
+            self.preview_home.insertWidget(0, frame)
+            return
+        view.setFixedHeight(tall)
+        body.insertWidget(body.indexOf(row), frame)
+        holder.hide()
+        stack.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT)
 
     # Where each field goes ---------------------------------------------------------------------------------------
 
@@ -1105,6 +1144,8 @@ class SettingsDialog(CardDialog):
             style_page = self.tabs.widget(1)
         else:
             frames = [body.itemAt(i).widget() for i in range(1, body.count()) if body.itemAt(i).widget() is not None]
+        if self._stash is not None:  # the cards made off the pop-up come first, as they were made first
+            frames = self._section_frames(self._stash) + frames
         named = [(self._card_title(f), f) for f in frames]
         looks = [(self._card_title(f), f) for f in self._section_frames(style_page.layout())] if style_page else []
         for _t, frame in looks:
@@ -1179,6 +1220,7 @@ class SettingsDialog(CardDialog):
             stack.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT)
         row.addWidget(stack, 1, Qt.AlignmentFlag.AlignTop)
         body.addLayout(row)
+        self._tab_parts = (body, row, holder, stack)
         self._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48)
         if getattr(cls, "place_tabs", False):
             self._registered_only([n for n, _ in groups])
@@ -1231,8 +1273,14 @@ class SettingsDialog(CardDialog):
             box.addWidget(self._picks([self._sub_names.get(n, n) for n, _ in node], inner))
             box.addWidget(inner)
         else:
+            title = next((t for t, (f, _k) in self.card_frames.items() if f is node), None)
+            made = title is not None and title in getattr(self, "_unbuilt", {})
+            if made:
+                self._build_card(title)
             box.addWidget(node)
             node.setVisible(self._parked.pop(node, True))
+            if made:
+                self._show_rows()  # its rows' own shown-or-not, now that they're made
         box.addStretch(1)
 
     def _frame_shown(self, frame: QWidget) -> bool:
@@ -1405,10 +1453,20 @@ class SettingsDialog(CardDialog):
         units = {k: _label_unit(k) for k in defaults if _label_unit(k) and k not in self.ranges}
         units.update(getattr(cls, "units", None) or {})
         self.units = units
-        for index, (title, keys) in enumerate(cards):
-            keys = [k for k in keys if k in defaults or k in self.secrets] + (
-                leftover if index == len(cards) - 1 else [])
-            frame, box = card_section(tt(title), 10)
+        self.fields = _Lazy(self._build_card_of, self.fields)
+        self.rows = _Lazy(self._build_card_of, self.rows)
+        # (Dew, 0.6 build 1: Alerts took 0.8 s to open) a store plugin's card gets its boxes the first time its tab
+        # shows (or a box of it is asked for): Alerts has 70-odd cards of which one shows at a time. Cards whose
+        # fields others follow or hide by are made at once.
+        lazy = self._stash is not None and len(cards) > 6
+        drivers = {s for s, _ in self.follows.values()} | set(self.follows)  # follows' lists: made at once
+        self._watched: set[str] = set()
+        self._unbuilt: dict[str, Any] = {}
+        self._card_of_key: dict[str, str] = {}
+        self._planned: dict[str, list[str]] = {}
+        self._lazy_values: dict[str, Any] = {}
+
+        def build(title: str, keys: list[str], frame: QWidget, box: QVBoxLayout) -> None:
             if switches.get(title) in defaults:  # the title line holds the card's switch: what's under it follows
                 key = switches[title]
                 heading = box.itemAt(0).widget()
@@ -1477,20 +1535,68 @@ class SettingsDialog(CardDialog):
                 box.addLayout(line)
             if title in statuses:
                 self._show_status(title)
-            (home if home is not None else self.body).addWidget(frame)
-            self.card_frames[title] = (frame, [k for k in keys if k in self.rows])
+            self.card_frames[title] = (frame, [k for k in keys if k in self.rows] or keys)
+
+        for index, (title, keys) in enumerate(cards):
+            keys = [k for k in keys if k in defaults or k in self.secrets] + (
+                leftover if index == len(cards) - 1 else [])
+            frame, box = card_section(tt(title), 10)
+            self._planned[title] = keys
+            self.card_frames[title] = (frame, list(keys))
+            owned = keys + ([switches[title]] if switches.get(title) in defaults else [])
+            if lazy and index and not drivers.intersection(owned):
+                for key in owned:
+                    self._card_of_key.setdefault(key, title)
+                    if key in defaults:
+                        self._lazy_values[key] = settings.get(key, defaults[key])
+                self._unbuilt[title] = lambda t=title, k=keys, f=frame, b=box: build(t, k, f, b)
+            else:
+                build(title, keys, frame, box)
+            (self._stash if self._stash is not None else home if home is not None else self.body).addWidget(frame)
         for key, (source, fill) in self.follows.items():
             self._refill(key, fill, self._value_of(source))
         self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
+        self._watch_drivers()
+        self._show_rows()
+
+    def _watch_drivers(self) -> None:
+        """A field others follow or hide by: a change of it fills and shows them again (once each, once made)."""
         for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()}:
-            widget = self.fields.get(source)
+            widget = dict.get(self.fields, source)
+            if widget is None or source in self._watched:
+                continue
+            self._watched.add(source)
             if isinstance(widget, QComboBox):
                 widget.currentIndexChanged.connect(lambda _=0: self._follow())
                 if widget.isEditable():  # a bloom's name typed in
                     widget.editTextChanged.connect(lambda _="": self._follow())
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(lambda _=False: self._follow())
-        self._show_rows()
+
+    def _build_card_of(self, key: str) -> bool:
+        """A box asked for before its card was made: the card is made now. True when the key then has one."""
+        title = getattr(self, "_card_of_key", {}).get(key)
+        if title is None or title not in self._unbuilt:
+            return False
+        self._build_card(title)
+        return True
+
+    def _build_card(self, title: str) -> None:
+        make = self._unbuilt.pop(title, None)
+        if make is None:
+            return
+        make()
+        self._watch_drivers()
+        for key in self._planned.get(title, ()):
+            self._lazy_values.pop(key, None)
+        for key, owner in list(self._card_of_key.items()):
+            if owner == title:
+                self._lazy_values.pop(key, None)
+
+    def build_all_cards(self) -> None:
+        """Every card made now (a test, or anything that reads every box)."""
+        for title in list(getattr(self, "_unbuilt", {})):
+            self._build_card(title)
 
     def _card_job(self, job, title: str) -> None:
         job(self.values(), self.typed_secrets(), self)
@@ -1665,12 +1771,17 @@ class SettingsDialog(CardDialog):
     def _show_rows(self) -> None:
         values = self.values()
         shown: dict[str, bool] = {}
-        for key, row in self.rows.items():
+        planned = [k for keys in getattr(self, "_planned", {}).values() for k in keys]
+        for key in [*dict.keys(self.rows), *planned]:
+            if key in shown:
+                continue
             rule = self.shows_when.get(key)
             # a rule's values None: shown while that field has anything (a bloom picked to switch to)
             got = values.get(rule[0]) if rule is not None else None
             shown[key] = rule is None or (bool(got) if rule[1] is None else got in rule[1])
-            row.setVisible(shown[key])
+            row = dict.get(self.rows, key)
+            if row is not None:
+                row.setVisible(shown[key])
         parked = getattr(self, "_parked", {})
         for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
             want = any(shown.get(k, True) for k in keys) or not keys
@@ -1951,6 +2062,8 @@ class SettingsDialog(CardDialog):
                 out[key] = widget.toPlainText()
             else:
                 out[key] = widget.text()
+        for key, value in getattr(self, "_lazy_values", {}).items():  # a card not made yet: as it was
+            out.setdefault(key, value)
         if getattr(self, "extras", None) is not None:
             out["font_file"] = self.extras.font_file.path
         return out
