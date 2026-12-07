@@ -236,6 +236,7 @@ def test_the_card_paints_the_critter_over_its_words(cc):
     assert frame is not None and not frame.any()  # nothing on screen: clear, once
     assert source.video_frame() is None
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moment = ()  # its pop-in done: the still card
     cc.STATE.card = cc.card_now(s, 1.0)
     frame = source.video_frame()
     assert frame.shape == (cc.TALL, cc.W, 4)
@@ -298,3 +299,59 @@ def test_no_visits_without_twitch(cc, monkeypatch):
     plugin_hooks.output_changed("stream", 1.0)
     cc.tick(cc._SETTINGS, 10.0)
     assert not cc.STATE.live and cc.STATE.next_at is None  # live elsewhere, not signed in to Twitch: no critters
+
+
+def test_moves_are_drawn_frame_by_frame_then_the_card_stands_still(cc, monkeypatch):
+    """User 2026-12-06: the spawn, the Jar throw and catch, and runaways are animated."""
+    s = cc._SETTINGS
+    clock = [100.0]
+    monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
+    source = create_source("critter_catch", "cc-1", dict(s))
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.card = cc.card_now(s, 1.0)
+    assert cc.moving()[0] == "spawn"
+    seen = []
+    for at in (0.05, 0.3, 0.7):
+        clock[0] = 100.0 + at
+        seen.append(np.asarray(source.video_frame()).copy())
+    assert not np.array_equal(seen[0], seen[2])  # it pops up
+    assert source.video_frame() is None  # the same frame step: nothing painted again
+    clock[0] = 102.0
+    assert cc.moving() == ()
+    still = source.video_frame()
+    assert np.asarray(still)[cc.ART // 2, cc.W // 2, 3] > 0 and source.video_frame() is None
+    # a throw: fly, pull in, wobble, then shut
+    cc.STATE.moment = ("throw", clock[0], "honey", "caught")
+    for at in (0.3, 0.8, 1.5, cc.SHUT_AT + 0.2):
+        clock[0] = 102.0 + at
+        frame = source.video_frame()
+        assert frame is not None and np.asarray(frame)[: cc.ART].any()
+    clock[0] = 102.0 + cc.MOVE_S["caught"] + 0.1
+    assert cc.moving() == ()
+
+
+def test_a_critter_that_runs_off_leaves_the_card_without_it(cc, monkeypatch):
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moment = ()
+    cc.end(s, 1.0, "left")
+    assert cc.moving()[0] == "run"
+    assert cc.card_now(s, 2.0)[0] == ""  # gone from the card once it ran
+
+
+def test_each_critter_has_its_own_call_played_once(cc):
+    moplet, other = cc.find("Moplet"), next(c for c in cc.village() if c.name != "Moplet")
+    one, again = cc.call_of(moplet), cc.call_of(moplet)
+    assert one is again and one.dtype == np.float32 and one.shape[1] == 2 and 0.1 < np.abs(one).max() <= 0.5
+    assert one.shape != cc.call_of(other).shape or not np.allclose(one, cc.call_of(other))
+    assert not np.array_equal(cc.call_of(moplet, glimmer=True)[: len(one)], one)
+    s = cc._SETTINGS
+    source = create_source("critter_catch", "cc-1", dict(s))
+    assert not source.read_block(512).any()  # nothing yet
+    cc.spawn(s, 0.0, moplet, rng=Rolls())
+    heard = np.concatenate([source.read_block(512) for _ in range(len(one) // 512 + 2)])
+    assert np.abs(heard).max() > 0.05
+    assert not source.read_block(512).any()  # once
+    quiet = create_source("critter_catch", "cc-2", {**s, "spawn_sound": False})
+    cc.spawn(s, 0.0, moplet, rng=Rolls())
+    assert not quiet.read_block(512).any()
