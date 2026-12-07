@@ -182,6 +182,10 @@ class SceneItem(BaseModel):
     # Height scale when the item is stretched (aspect unlocked); None keeps the shape (= scale).
     scale_y: float | None = None
     rotation: float = 0.0  # degrees, clockwise, around the pin point
+    # (user 2026-12-06 "transforms should have the option to flip horizontal axis or vertical") mirrored left to
+    # right / upside down, for good. Drawn as Hang's half turn (filters.with_flips), so neither engine needs more.
+    flip_x: bool = False
+    flip_y: bool = False
     align: str = "center"  # the pin point: rotation turns around it and Place's X and Y are where it is
     crop: tuple[int, int, int, int] = (0, 0, 0, 0)  # left, top, right, bottom in source pixels
     bounds: str = "off"  # see BOUNDS

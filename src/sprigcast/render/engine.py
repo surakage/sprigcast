@@ -33,7 +33,7 @@ from sprigcast.core.events import (
     SwitchBlooms,
     UpdateSourceSettings,
 )
-from sprigcast.core.filters import SOUND_LEVELS, AudioChain, video_effects, with_item
+from sprigcast.core.filters import SOUND_LEVELS, AudioChain, video_effects, with_flips, with_item
 from sprigcast.core import drawn, pacing, retire
 from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
@@ -1745,7 +1745,8 @@ class Engine:
             for item in scene.items:
                 config = wanted.get(item.source)
                 own_canvas = config is not None and scene.canvas in config.canvas_filters
-                if not item.effects and not own_canvas:
+                flipped = item.flip_x or item.flip_y  # Place's Flip: drawn as an effect on this item (with_flips)
+                if not item.effects and not own_canvas and not flipped:
                     continue
                 key = item_key(scene.id, item.source)
                 if own_canvas:  # "Same on both canvases" off: this canvas's own list, folded once per canvas
@@ -1764,6 +1765,8 @@ class Engine:
                     freeze = freeze_of(item.effects)
                     if freeze is not None:
                         item_freezes[key] = (("filter", freeze[0]), freeze[1])
+                if flipped:
+                    effects[key] = with_flips(effects.get(key, base), item.flip_x, item.flip_y)
         self._filtered = filtered | split  # (a Move draws such a sprig whole)
         compositor.split_sources = frozenset(split)
         self._base_effects = effects
