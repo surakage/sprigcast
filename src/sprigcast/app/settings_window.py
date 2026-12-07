@@ -1664,7 +1664,7 @@ class SettingsWindow(QDialog):
         from sprigcast.app.preview import show_samples_setting
 
         self.show_samples = Switch()
-        self.show_samples.setToolTip(tr("In Build, plugins with nothing to show yet are drawn as a faded sample. "
+        self.show_samples.setToolTip(tr("In an open sprig, plugins with nothing to show yet are drawn as a faded sample. "
                                         "Off: they show only when they pop up, or while picked."))
         self.show_samples.setChecked(show_samples_setting())
         form.addRow(tt("Plugin samples"), self.show_samples)

@@ -26,7 +26,7 @@ def _canvas(placement: SceneItem, inner: SceneItem | None) -> tuple[Preview, QIm
     black = bytes([0, 0, 0, 255]) * (960 * 540)  # opaque: the canvas paints over its own area
     preview.set_frame(black, 960, 540, (1920, 1080))
     preview.editable = True
-    preview.scene = Scene(id="b", name="B", canvas="main", items=[placement])
+    preview.scene = Scene(id="b", name="B", canvas="main", kind="part", items=[placement])  # a sprig open
     preview.sizes = {"spot": (1920, 1080), "leaf": (400, 200)}
     preview.statuses = {"spot": "ok", "leaf": "idle"}
     preview.samples = {"leaf": (_red(400, 200), "Leaf")}
@@ -82,3 +82,12 @@ def test_the_canvas_menu_switch_reaches_every_canvas(monkeypatch):
     preview_module.set_show_samples(False)
     assert saved[preview_module.SAMPLES_KEY] is False
     assert not one.show_samples and not two.show_samples
+
+
+def test_a_bloom_shows_only_the_picked_ones_sample():
+    """User 2026-12-06: samples show on sprigs (to arrange plugins in nested scenes), not on blooms."""
+    preview, _ = _canvas(SceneItem(source="spot"), SceneItem(source="leaf", x=1400, y=800))
+    preview.scene = Scene(id="b", name="B", canvas="main", items=preview.scene.items)  # a bloom
+    assert not _reddish(preview.grab().toImage(), 1600, 900, preview)
+    preview.selected_index = 0
+    assert _reddish(preview.grab().toImage(), 1600, 900, preview)

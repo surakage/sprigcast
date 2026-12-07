@@ -145,7 +145,7 @@ class Preview(QWidget):
         self.hint: tuple[str, str] | None = None  # an empty bloom or sprig: a title and a line, in a card
         self.safe_zones = "Off"  # see safe_zones.CHOICES; only portrait canvases draw them
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
-        self.show_samples = show_samples_setting()  # Build: idle plugins' samples (SAMPLES_KEY); off: the picked one
+        self.show_samples = show_samples_setting()  # Build: idle plugins' samples in sprigs (SAMPLES_KEY); off: the picked one
         self.live_safe_zones = "Off"  # Live keeps its own choice (off unless picked on the canvas's right-click)
         self.part_names: dict[str, str] = {}  # placement source id -> part name, for the hover hint  # the part alone, drawn bright over the dimmed show
         self._image: QImage | None = None
@@ -461,7 +461,7 @@ class Preview(QWidget):
         samples = menu.addAction(tt("Plugin Samples"))
         samples.setCheckable(True)
         samples.setChecked(self.show_samples)
-        samples.setToolTip(tr("Off: a plugin shows on the canvas only when it pops up, or while it's picked"))
+        samples.setToolTip(tr("Samples in sprigs. Off: a plugin shows only when it pops up, or while picked"))
         samples.triggered.connect(set_show_samples)
         menu.addSeparator()
         menu.addAction(tt("Zoom in\tCtrl+=")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
@@ -536,7 +536,11 @@ class Preview(QWidget):
             return
         for index, item in enumerate(self.scene.items):
             status = self.statuses.get(item.source) if item.visible else None
-            sample = self.show_samples or index == self.selected_index  # off: only the picked one's
+            # Samples show in sprigs, where plugins are arranged (user 2026-12-06 "should show on sprigs but not on
+            # blooms so i can organize them in my nested scenes"); on a bloom, only the picked one's. Switch off:
+            # only the picked one's anywhere.
+            in_sprig = self.scene.kind == "part"
+            sample = (self.show_samples and in_sprig) or index == self.selected_index
             if status == "idle":
                 if sample:
                     self._paint_sample(p, item)
