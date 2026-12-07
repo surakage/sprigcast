@@ -1377,7 +1377,8 @@ class Compositor:
                 continue
             quad = item.quad(size)
             if quad:
-                own = item_key(scene.id, item.source) if item.effects or item.source in self.split_sources else None
+                own = item_key(scene.id, item.source) \
+                    if item.effects or item.flip_x or item.flip_y or item.source in self.split_sources else None
                 yield (item.source, scene.canvas, quad, fades.get(item.source, 1.0) if fades else 1.0,
                        own if own in self.effects else item.source, own if own in self.item_holds else None)
 

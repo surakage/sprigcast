@@ -2777,6 +2777,24 @@ class MainWindow(QMainWindow):
         turn.addWidget(pin_label)
         turn.addWidget(field_box(self.pin_grid))
         place.addLayout(turn)
+        # (user 2026-12-06 "transforms should have the option to flip horizontal axis or vertical")
+        flip = QHBoxLayout()
+        flip.setSpacing(8)
+        flip_label = QLabel(tr("Flip"))
+        flip_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        flip.addWidget(flip_label)
+        self.flip_buttons: dict[str, QPushButton] = {}
+        for axis, words, tip in (("flip_x", "Horizontal", "Mirror it left to right"),
+                                 ("flip_y", "Vertical", "Turn it upside down")):
+            button = QPushButton(tt(words))
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.pick_checked("QPushButton"))
+            button.setToolTip(tr(tip))
+            button.toggled.connect(lambda on, a=axis: self._on_flip(a, on))
+            self.flip_buttons[axis] = button
+            flip.addWidget(button, 1)
+        place.addLayout(flip)
 
         bounds = section(tt("Bounds"))
         self.bounds_mode = QComboBox()
@@ -7910,6 +7928,10 @@ class MainWindow(QMainWindow):
         for key in ("w", "h"):
             self.spin[key].setEnabled(bool(w and h))
         self.pin_grid.set_current(item.align)
+        for axis, button in self.flip_buttons.items():
+            button.blockSignals(True)
+            button.setChecked(bool(getattr(item, axis)))
+            button.blockSignals(False)
         self.bounds_grid.set_current(item.bounds_align)
         self.bounds_mode.blockSignals(True)
         self.bounds_mode.setCurrentIndex(max(0, self.bounds_mode.findData(item.bounds if item.bounded else "off")))
@@ -7987,6 +8009,16 @@ class MainWindow(QMainWindow):
         setattr(item, key, value)
         self._changed()
         self._refresh_previews()
+
+    def _on_flip(self, axis: str, on: bool) -> None:
+        """Place's Flip: mirrored left to right (flip_x) or upside down (flip_y), in place on the canvas."""
+        if self._updating:
+            return
+        item = self._item()
+        if item is None:
+            return
+        setattr(item, axis, bool(on))
+        self._after_place_edit(item)
 
     def _on_pin_picked(self, field: str, align: str) -> None:
         """A new pin point (stays put on the canvas) or a new spot for the picture in its box."""
