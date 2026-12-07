@@ -1661,6 +1661,13 @@ class SettingsWindow(QDialog):
         self.show_overflow.setToolTip(tr("In Build, the parts of things hanging off the canvas are drawn hatched"))
         self.show_overflow.setChecked(show_overflow_setting())
         form.addRow(tt("Outside canvas"), self.show_overflow)
+        from sprigcast.app.preview import show_samples_setting
+
+        self.show_samples = Switch()
+        self.show_samples.setToolTip(tr("In an open sprig, plugins with nothing to show yet are drawn as a faded sample. "
+                                        "Off: they show only when they pop up, or while picked."))
+        self.show_samples.setChecked(show_samples_setting())
+        form.addRow(tt("Plugin samples"), self.show_samples)
         return card
 
     def _v1_stream_places(self) -> None:
@@ -2195,6 +2202,9 @@ class SettingsWindow(QDialog):
         from sprigcast.app.preview import OVERFLOW_KEY
 
         settings.setValue(OVERFLOW_KEY, self.show_overflow.isChecked())
+        from sprigcast.app.preview import set_show_samples
+
+        set_show_samples(self.show_samples.isChecked())
         from sprigcast.app import projector, privacy
 
         settings.setValue(projector.HIDE_POINTER, self.projector_hide_pointer.isChecked())

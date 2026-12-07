@@ -4632,6 +4632,7 @@ class MainWindow(QMainWindow):
                 for preview in [*self.previews.values(), self.part_preview]:
                     preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
                     preview.samples = samples
+                    preview.sprig_insides = self._sprig_insides(preview.canvas_id, samples)
                 self._refresh_source_labels()
                 selected = self._item()
                 shown = getattr(self, "_problem_for", None)  # (source, status) the Properties card last showed
@@ -4690,6 +4691,23 @@ class MainWindow(QMainWindow):
             out[source.id] = (got[1], source.name)
         for gone in set(kept) - idle:
             kept.pop(gone, None)
+        return out
+
+    def _sprig_insides(self, canvas_id: str, samples: dict[str, tuple]) -> dict[str, list]:
+        """Each sprig placement with idle plugins in it (their sprig's layout for this canvas): the bloom's canvas
+        draws their samples through the sprig's place. Plugins live in sprigs of their own (scene.own_sprig), so
+        without this most showed nothing in Build (user 2026-12-06)."""
+        if not samples:
+            return {}
+        out: dict[str, list] = {}
+        scenes = {s.id: s for s in self.collection.scenes}
+        for config in self.collection.sources:
+            part = scenes.get(config.settings.get("scene", "")) if config.kind == PART_KIND else None
+            if part is None:
+                continue
+            inside = [i for i in self.collection.shape_for(part, canvas_id).items if i.source in samples]
+            if inside:
+                out[config.id] = inside
         return out
 
     def _form_grab(self, cls, kind: str):
