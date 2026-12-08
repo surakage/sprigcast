@@ -280,40 +280,168 @@ def gate_clear() -> None:
 # saying something for a redemption holds the stage for as long as it takes; another plugin with "Wait for Other
 # Redeems" on waits until it's free. A redemption of a reward SprigCast didn't make (Streamer.bot, StreamBridge, your
 # own) can't say how long it plays, so it holds the stage for the waiting plugin's "Wait After Other Redeems" seconds.
-_STAGE = {"who": "", "until": 0.0}
+# Queues (user 2026-12-08, from Streamer.bot's): each redemption plugin picks a queue, or None. A Blocking queue shows
+# one redemption at a time, in turn; one that isn't lets them overlap; a Paused one holds everything in it. The
+# Redemptions queue is always there (Blocking). Critter Catch and other things that aren't redemptions use None, so
+# they never wait. Queues are kept in plugins-data/queues.json; what is on screen lives only in memory.
+QUEUE_KEY = "queue"
+MAIN_QUEUE = "Redemptions"
+NO_QUEUE = ""  # None: never waits, never holds anyone up
+QUEUE_FILE = "queues.json"
+_QUEUES: dict[str, dict] = {}  # name -> {"blocking": bool, "paused": bool}, in order made
+_HOLDS: dict[str, dict] = {}  # queue -> {"who", "until"}: the redemption on screen in it
+_WAITING: dict[str, set] = {}  # queue -> plugins waiting in it (for the counts)
+_DONE: dict[str, int] = {}  # queue -> redemptions shown this session
 _OTHER_AT = [-1e9]  # when a reward SprigCast didn't make was last redeemed (time.monotonic())
 _REWARDS: list = []  # every OwnReward: their ids are SprigCast's own
-WAIT_KEYS = ("wait_for_redeems", "other_redeem_wait")  # the settings each waiting plugin has
-WAIT_DEFAULTS = {"wait_for_redeems": True, "other_redeem_wait": 10}
+WAIT_KEYS = (QUEUE_KEY, "other_redeem_wait")  # the settings each waiting plugin has
+WAIT_DEFAULTS = {QUEUE_KEY: MAIN_QUEUE, "other_redeem_wait": 10}
 WAIT_RANGES = {"other_redeem_wait": (0, 120, 1, "s")}
-WAIT_LABELS = {"wait_for_redeems": "Wait for Other Redeems", "other_redeem_wait": "Wait After Other Redeems"}
+WAIT_LABELS = {QUEUE_KEY: "Queue", "other_redeem_wait": "Wait After Other Redeems"}
+
+
+def _queues_file() -> Path | None:
+    return data_file(QUEUE_FILE)
+
+
+def _load_queues() -> None:
+    if _QUEUES:
+        return
+    saved = load_json(_queues_file()).get("queues") or []
+    _QUEUES[MAIN_QUEUE] = {"blocking": True, "paused": False}
+    for row in saved if isinstance(saved, list) else []:
+        name = str((row or {}).get("name") or "").strip()[:40]
+        if name:
+            _QUEUES[name] = {"blocking": bool(row.get("blocking", True)), "paused": bool(row.get("paused", False))}
+
+
+def _save_queues() -> None:
+    save_json(_queues_file(), {"queues": [{"name": n, **q} for n, q in _QUEUES.items()]})
+
+
+def queues() -> list[dict[str, Any]]:
+    """Every queue for the window: name, blocking, paused, on (who is on screen, ""), waiting (how many), done."""
+    _load_queues()
+    now = time.monotonic()
+    out = []
+    for name, q in _QUEUES.items():
+        hold = _HOLDS.get(name) or {}
+        on = hold.get("who", "") if now < hold.get("until", 0.0) else ""
+        out.append({"name": name, "blocking": q["blocking"], "paused": q["paused"], "on": on,
+                    "waiting": len(_WAITING.get(name, ())), "done": _DONE.get(name, 0),
+                    "built_in": name == MAIN_QUEUE})
+    return out
+
+
+def queue_choices() -> list[tuple[str, str]]:
+    """A plugin's Queue picker: every queue, then None."""
+    _load_queues()
+    return [(name, name) for name in _QUEUES] + [(NO_QUEUE, "None")]
+
+
+def add_queue(name: str, blocking: bool = True) -> None:
+    """A new queue. Raises ValueError (worded for the window) for an empty or used name."""
+    _load_queues()
+    name = str(name or "").strip()[:40]
+    if not name:
+        raise ValueError("Give the queue a name.")
+    if name.lower() in (n.lower() for n in _QUEUES) or name.lower() == "none":
+        raise ValueError(f"There's already a queue called {name}.")
+    _QUEUES[name] = {"blocking": bool(blocking), "paused": False}
+    _save_queues()
+    log.info("queues: one added (%s)", "blocking" if blocking else "not blocking")
+
+
+def remove_queue(name: str) -> None:
+    """Remove a queue (not Redemptions): plugins that picked it use Redemptions."""
+    _load_queues()
+    if name == MAIN_QUEUE:
+        raise ValueError("The Redemptions queue stays.")
+    if _QUEUES.pop(name, None) is not None:
+        _HOLDS.pop(name, None)
+        _WAITING.pop(name, None)
+        _save_queues()
+
+
+def set_queue(name: str, blocking: bool | None = None, paused: bool | None = None) -> None:
+    _load_queues()
+    q = _QUEUES.get(name)
+    if q is None:
+        raise ValueError(f"There's no queue called {name}.")
+    if blocking is not None:
+        q["blocking"] = bool(blocking)
+    if paused is not None:
+        q["paused"] = bool(paused)
+        log.info("queues: one %s", "paused" if paused else "resumed")
+    _save_queues()
+
+
+def pause_all(paused: bool) -> None:
+    _load_queues()
+    for q in _QUEUES.values():
+        q["paused"] = bool(paused)
+    _save_queues()
+    log.info("queues: all %s", "paused" if paused else "resumed")
+
+
+def queue_of(settings: dict[str, Any]) -> str:
+    """The queue a plugin's settings pick: Redemptions for one that hasn't picked (or picked one since removed);
+    None for "" and for the old Wait for Other Redeems switch turned off."""
+    _load_queues()
+    if QUEUE_KEY not in settings:
+        return MAIN_QUEUE if settings.get("wait_for_redeems", True) else NO_QUEUE
+    name = str(settings.get(QUEUE_KEY) or "")
+    return name if not name or name in _QUEUES else MAIN_QUEUE
 
 
 def stage_busy(who: str, settings: dict[str, Any], now: float | None = None) -> bool:
-    """True while `who` should wait: its Wait for Other Redeems is on and another plugin holds the stage, or a reward
-    SprigCast didn't make was redeemed less than its Wait After Other Redeems seconds ago."""
-    if not settings.get("wait_for_redeems", True):
+    """True while `who` should wait in its queue: the queue is paused; or it's Blocking and another plugin's
+    redemption is on screen in it, or a reward SprigCast didn't make was redeemed less than Wait After Other Redeems
+    seconds ago. None never waits."""
+    name = queue_of(settings)
+    if not name:
         return False
+    q = _QUEUES[name]
     now = time.monotonic() if now is None else now
-    if _STAGE["who"] and _STAGE["who"] != who and now < _STAGE["until"]:
-        return True
-    return now - _OTHER_AT[0] < number(settings, "other_redeem_wait", 10, 0, 120)
+    hold = _HOLDS.get(name) or {}
+    busy = q["paused"] or (q["blocking"] and (
+        (hold.get("who") and hold["who"] != who and now < hold.get("until", 0.0))
+        or now - _OTHER_AT[0] < number(settings, "other_redeem_wait", 10, 0, 120)))
+    waiting = _WAITING.setdefault(name, set())
+    if busy:
+        waiting.add(who)
+    else:
+        waiting.discard(who)
+    return bool(busy)
 
 
-def stage_hold(who: str, seconds: float, now: float | None = None) -> None:
-    """`who` is showing or saying a redemption for about `seconds`: the others wait."""
+def stage_hold(who: str, seconds: float, now: float | None = None, settings: dict[str, Any] | None = None) -> None:
+    """`who` is showing or saying a redemption for about `seconds`: the others in its queue wait (settings: the
+    plugin's, for its queue; none given: Redemptions)."""
+    name = queue_of(settings) if settings is not None else MAIN_QUEUE
+    if not name:
+        return
     now = time.monotonic() if now is None else now
-    log.info("redemption on screen: %s for %.0f s", who, max(0.0, seconds))
-    _STAGE.update(who=who, until=max(_STAGE["until"] if _STAGE["who"] == who else now, now + max(0.0, seconds)))
+    log.info("redemption on screen: %s for %.0f s (queue %s)", who, max(0.0, seconds),
+             "Redemptions" if name == MAIN_QUEUE else "of your own")
+    hold = _HOLDS.setdefault(name, {"who": "", "until": 0.0})
+    hold.update(who=who, until=max(hold["until"] if hold["who"] == who else now, now + max(0.0, seconds)))
+    _WAITING.setdefault(name, set()).discard(who)
+    _DONE[name] = _DONE.get(name, 0) + 1
 
 
 def stage_free(who: str) -> None:
-    if _STAGE["who"] == who:
-        _STAGE.update(who="", until=0.0)
+    for hold in _HOLDS.values():
+        if hold.get("who") == who:
+            hold.update(who="", until=0.0)
 
 
 def stage_clear() -> None:
-    _STAGE.update(who="", until=0.0)
+    """Tests: no queue holds anyone, and only Redemptions exists (read again from the file next time)."""
+    _HOLDS.clear()
+    _WAITING.clear()
+    _DONE.clear()
+    _QUEUES.clear()
     _OTHER_AT[0] = -1e9
 
 
@@ -359,6 +487,31 @@ def _listen_redeems() -> None:
         EVENTS.listen(_heard_redeem)
     except Exception:  # noqa: BLE001 (no events: nothing to wait on)
         log.debug("community: not listening for redemptions", exc_info=True)
+    try:
+        from sprigcast.control.native import ApiError, register_action
+
+        def _paused(data: dict, paused: bool) -> dict:
+            name = str((data or {}).get("queue") or "")
+            try:
+                pause_all(paused) if not name else set_queue(name, paused=paused)
+            except ValueError as exc:
+                raise ApiError("bad_request", str(exc)) from exc
+            return {"queues": queues()}
+
+        def _pause(_api, data: dict) -> dict:
+            return _paused(data, True)
+
+        def _resume(_api, data: dict) -> dict:
+            return _paused(data, False)
+
+        register_action("queue.pause", "Pause a queue by name (none given: every queue): its redemptions wait.",
+                        {"queue": "string"}, _pause)
+        register_action("queue.resume", "Resume a queue by name (none given: every queue).", {"queue": "string"},
+                        _resume)
+        register_action("queue.list", "Every queue: blocking, paused, what's on screen, how many wait.", {},
+                        lambda _api, _data: {"queues": queues()})
+    except Exception:  # noqa: BLE001
+        log.debug("community: no queue actions", exc_info=True)
 
 
 _listen_redeems()

@@ -312,7 +312,7 @@ def test_moves_are_drawn_frame_by_frame_then_the_stage_stands_still(cc, monkeypa
     clock = [100.0]
     monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
     source = create_source("critter_catch", "cc-1", dict(s))
-    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.spawn(s, clock[0], cc.find("Moplet"), rng=Rolls())
     cc.STATE.card = cc.card_now(s, clock[0])
     assert cc.moving()[0] == "spawn"
     seen = []
@@ -342,9 +342,9 @@ def test_a_critter_that_walks_off_leaves_the_stage(cc, monkeypatch):
     s = cc._SETTINGS
     clock = [50.0]
     monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
-    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.spawn(s, clock[0], cc.find("Moplet"), rng=Rolls())
     cc.STATE.moves = []
-    cc.end(s, 1.0, "left")
+    cc.end(s, clock[0], "left")
     assert cc.moving()[0] == "run"
     assert cc.card_now(s, clock[0])[6] is False  # still drawn while it walks off
     clock[0] += cc.LEAVE_S + 0.1

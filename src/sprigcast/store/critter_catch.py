@@ -361,7 +361,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
         JOURNAL.save()
     STATE.visit = Visit(critter, glimmer, now + STAY_S[critter.rarity])
     STATE.next_at = None
-    _queue("spawn")
+    _queue("spawn", now=now)
     try:  # made here, not on the mixer thread
         STATE.call = (STATE.call[0] + 1 if STATE.call else 1, call_of(critter, glimmer))
     except Exception:  # noqa: BLE001 (a call that can't be made is only quiet)
@@ -378,7 +378,7 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
         return
     visit.status, visit.ended = status, now
     if status == "left" and not visit.caught_by:
-        _queue("run")
+        _queue("run", now=now)
     plan(settings, now)
     if announce and status == "left" and not visit.caught_by:
         for place in _places(settings):
@@ -430,18 +430,18 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         if not have and not visit.entry_said and settings.get("journal_entry", True):  # new to their journal
             visit.entry_said = True
             say(community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
-        _queue("throw", jar, "caught", name)
+        _queue("throw", jar, "caught", name, now=now)
         if settings.get("first_only", False):
             end(settings, now, "caught")
         return "caught"
     if rng.randrange(100) < FLEE[critter.rarity]:
         visit.line = f"It broke out of {name}'s {jar_name}!"
-        _queue("throw", jar, "fled", name)
+        _queue("throw", jar, "fled", name, now=now)
         end(settings, now, "fled")
         say(community.words(FLED, **words))
         return "fled"
     visit.line, visit.line_until = f"It broke out of {name}'s {jar_name}!", now + RESULT_S
-    _queue("throw", jar, "missed", name)
+    _queue("throw", jar, "missed", name, now=now)
     if settings.get("say_misses", False):
         say(community.words(MISSED, **words))
     return "missed"
@@ -722,9 +722,9 @@ def _move_length(kind: str, result: str = "") -> float:
     return told + BANNER_S + (0.0 if result == "caught" else 0.87)
 
 
-def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "") -> None:
+def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: float | None = None) -> None:
     """A move to play: a walk-in plays now; throws and the walk-off wait for the move before them."""
-    now = time.monotonic()
+    now = time.monotonic() if now is None else now  # the caller's clock, so moves and visits keep one time
     if kind == "spawn":
         STATE.moves = [(kind, now, jar, result, keeper)]
         return
