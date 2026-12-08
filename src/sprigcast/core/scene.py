@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import operator
 import re
@@ -11,6 +12,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+log = logging.getLogger(__name__)
 
 FORMAT_VERSION = 2
 
@@ -1513,6 +1516,8 @@ class SceneCollection(BaseModel):
             except (TypeError, ValueError):
                 laid_w, side = new_w, None
             if abs(new_w - laid_w) >= 0.5:
+                if laid is not None:  # (Dew 2026-12-08: card size changes weren't in the log)
+                    log.info("card size: %s %s is %.0f wide (was %.0f)", config.kind, config.id, new_w, laid_w)
                 for scene in self.scenes:
                     canvas = canvases.get(scene.canvas)
                     for item in scene.items:

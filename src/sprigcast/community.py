@@ -296,6 +296,7 @@ def stage_busy(who: str, settings: dict[str, Any], now: float | None = None) -> 
 def stage_hold(who: str, seconds: float, now: float | None = None) -> None:
     """`who` is showing or saying a redemption for about `seconds`: the others wait."""
     now = time.monotonic() if now is None else now
+    log.info("redemption on screen: %s for %.0f s", who, max(0.0, seconds))
     _STAGE.update(who=who, until=max(_STAGE["until"] if _STAGE["who"] == who else now, now + max(0.0, seconds)))
 
 
@@ -314,7 +315,11 @@ def _heard_redeem(event) -> None:
     if getattr(event, "kind", "") != "redeem" or getattr(event, "platform", "") != "twitch":
         return
     rid = str(getattr(event, "reward_id", "") or "")
-    if rid and rid in {r.id for r in list(_REWARDS) if r.id}:
+    own = next((r for r in list(_REWARDS) if r.id and r.id == rid), None)
+    # Said in the log (Dew 2026-12-08: no redemption showed there, so overlaps couldn't be checked); no viewer name
+    log.info("redemption: %s (%s)", own.title if own else str(getattr(event, "reward_title", "") or "a reward"),
+             "SprigCast's" if own else "another app's")
+    if own is not None:
         return
     _OTHER_AT[0] = time.monotonic()
 
