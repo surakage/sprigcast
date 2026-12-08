@@ -24,8 +24,10 @@ names, where in a line it counts (Location: at the Start, Anywhere, or the Exact
 A store plugin's own command (!catch, !tts, !punish...) always wins over a custom one with the same name, and
 saving refuses such a clash so you know.
 
-Twitch: with a bot account signed in, every bot line (and the plugins' lines, through community.say) is written
-by the bot (unless a command says Send As: Main Account); without one, by your own account. YouTube and Kick lines go out as your own sign-in there.
+With a bot account signed in on a place, every bot line there (and on Twitch the plugins' lines, through
+community.say) is written by the bot (unless a command says Send As: Main Account); without one, by your own
+account. Twitch's bot signs in with a device code; YouTube's (a second Google account with a channel) and Kick's (a
+second Kick account) sign in in the browser, like your own, and are kept apart from yours (user 2026-12-08).
 """
 
 from __future__ import annotations
@@ -321,21 +323,45 @@ def _keep_bot(tokens: dict) -> None:
     _BOT_TOKENS[0] = tokens or {}
 
 
+BROWSER_BOTS = ("youtube", "kick")  # sign in in the browser (service_signin, bot=True); Twitch by device code
+
+
 def bot_account(platform: str = "twitch") -> str:
-    """The bot's login name, "" when no bot is signed in (lines go out as your own account then)."""
+    """The bot's name on a place, "" when no bot is signed in there (lines go out as your own account then).
+    Cheap: Twitch's is kept in memory, YouTube's and Kick's in QSettings."""
+    if platform in BROWSER_BOTS:
+        from sprigcast.output import stream_details
+
+        return stream_details.account(f"{platform}-bot")
     if platform != "twitch":
         return ""
     tokens = _bot_tokens()
     return str(tokens.get("login", "")) if tokens else ""
 
 
+def bot_names() -> set[str]:
+    """Every place's bot name, lower case (Chat Walkers never walks them)."""
+    return {name.strip().lower() for name in (bot_account(p) for p in ("twitch", *BROWSER_BOTS)) if name.strip()}
+
+
 def sign_in_bot(platform: str = "twitch"):
-    """Start the bot's sign-in: a twitch_auth.DeviceCode. Show its user_code and verification_uri (sign in there
-    AS THE BOT ACCOUNT: a private browser window helps), then call poll_bot(code) every code.interval seconds."""
+    """Start the bot's sign-in.
+
+    Twitch: a twitch_auth.DeviceCode. Show its user_code and verification_uri (sign in there AS THE BOT ACCOUNT: a
+    private browser window helps), then call poll_bot(code) every code.interval seconds.
+    YouTube and Kick: a service_signin.Flow, made on the UI thread. Open flow.url in the browser (sign in AS THE BOT
+    ACCOUNT: Google lets you pick it; for Kick a private window helps), then call finish_bot(flow) on a worker."""
     from sprigcast.output import twitch_auth
 
+    if platform in BROWSER_BOTS:
+        from sprigcast.output import service_signin
+
+        try:
+            return service_signin.begin(platform, bot=True)
+        except service_signin.SignInError as exc:
+            raise BotError(str(exc)) from exc
     if platform != "twitch":
-        raise BotError("A bot account works on Twitch for now. On YouTube and Kick the bot speaks as you.")
+        raise BotError("A bot account works on Twitch, YouTube and Kick.")
     cid = twitch_auth.client_id()
     reply = twitch_auth._post(twitch_auth.DEVICE_URL, {"client_id": cid, "scopes": BOT_SCOPES})
     if "error" in reply:
@@ -381,8 +407,34 @@ def poll_bot(code) -> str:
     return login
 
 
+def finish_bot(flow, cancelled: threading.Event | None = None) -> str:
+    """Wait for a YouTube or Kick bot's browser sign-in (sign_in_bot's Flow) and keep it: the bot's name. Worker
+    thread. Raises BotError worded for the streamer (declined, timed out, or it's your own account) and
+    service_signin.Cancelled when `cancelled` is set."""
+    from sprigcast.output import service_signin
+
+    try:
+        fetched = flow.finish(cancelled)
+    except service_signin.Cancelled:
+        raise
+    except service_signin.SignInError as exc:
+        raise BotError(str(exc)) from exc
+    data = load()
+    data["bot"][flow.service] = {"login": fetched.account, "user_id": fetched.key}
+    with _LOCK:
+        _DATA.update(clean(data))
+        _write()
+    log.info("chat bot: %s bot account signed in", flow.service)
+    return fetched.account
+
+
 def sign_out_bot(platform: str = "twitch") -> None:
-    _keep_bot({})
+    if platform in BROWSER_BOTS:
+        from sprigcast.output import stream_details
+
+        stream_details.sign_out(f"{platform}-bot")  # here and on the platform (best effort): a worker
+    else:
+        _keep_bot({})
     data = load()
     data["bot"].pop(platform, None)
     with _LOCK:
@@ -484,6 +536,8 @@ def _send_now(text: str, places, as_bot: bool = True) -> None:
         try:
             if platform == "twitch" and as_bot and bot_account():
                 _bot_send(channel, text)
+            elif as_bot and platform in BROWSER_BOTS and bot_account(platform):
+                moderation.say(platform, channel, text, as_bot=True)
             else:
                 moderation.say(platform, channel, text)
         except Exception as exc:  # worded for the streamer; never stops the other places
@@ -491,8 +545,8 @@ def _send_now(text: str, places, as_bot: bool = True) -> None:
 
 
 def say(text: str, places=("twitch",), as_bot: bool = True) -> None:
-    """The one path every bot line takes, on a helper thread: the bot account on Twitch when signed in, else
-    your own account; YouTube and Kick as your own sign-in there."""
+    """The one path every bot line takes, on a helper thread: on each place the bot account when one is signed in
+    there, else your own account."""
     text = str(text or "").strip()[:REPLY_MAX]
     if not text:
         return

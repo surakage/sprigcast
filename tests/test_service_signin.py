@@ -390,3 +390,43 @@ def test_tiktok_sign_in_stays_hidden_until_tiktok_approves(monkeypatch):
     assert service_signin.available("kick")
     monkeypatch.setattr(service_signin, "TIKTOK_APPROVED", True)
     assert service_signin.available("tiktok")
+
+
+def test_a_bot_account_signs_in_apart_from_yours(ids, monkeypatch):
+    """User 2026-12-08: Chat Bot accounts on Kick and YouTube too, kept apart from your own sign-in."""
+    import json
+
+    from sprigcast import chat_bot
+    from sprigcast.output import stream_details
+
+    monkeypatch.setattr(service_signin, "post_form", lambda url, fields, who, **kw: {
+        "access_token": "bot-tok", "refresh_token": "bot-ref", "expires_in": 3600, "scope": "user:read chat:write"})
+    monkeypatch.setattr(chat_bot, "_write", lambda: None)
+    stream_details._remember("kick", "slothbloom")
+    stream_details._remember("youtube", "Sloth Bloom")
+    try:
+        monkeypatch.setattr(service_signin, "get_json", lambda url, token, who, headers=None: {"data": [
+            {"slug": "sprigbot", "broadcaster_user_id": 77}]})
+        flow = chat_bot.sign_in_bot("kick")
+        open_url, seen = _browser()
+        open_url(flow.url)
+        assert chat_bot.finish_bot(flow) == "sprigbot"
+        assert "chat:write" in seen["scope"] and "streamkey:read" not in seen["scope"]
+        assert chat_bot.bot_account("kick") == "sprigbot" and stream_details.account("kick") == "slothbloom"
+        assert json.loads(stream_details.get_key("kick/bot-oauth"))["refresh_token"] == "bot-ref"
+        assert chat_bot.load()["bot"]["kick"] == {"login": "sprigbot", "user_id": "77"}
+
+        monkeypatch.setattr(service_signin, "get_json", lambda url, token, who, headers=None: {"items": [
+            {"id": "UCbot", "snippet": {"title": "Sloth Bloom"}}]})
+        flow = chat_bot.sign_in_bot("youtube")
+        open_url, seen = _browser()
+        open_url(flow.url)
+        with pytest.raises(chat_bot.BotError, match="your own account"):
+            chat_bot.finish_bot(flow)
+        assert "select_account" in seen["prompt"] and not chat_bot.bot_account("youtube")
+        assert "sprigbot" in chat_bot.bot_names()
+    finally:
+        for service in ("kick", "youtube", "kick-bot", "youtube-bot"):
+            stream_details._remember(service, "")
+            stream_details.set_key(stream_details.TOKEN_REF[service], "")
+        chat_bot._DATA.clear()

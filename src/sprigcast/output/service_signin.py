@@ -63,6 +63,7 @@ KICK_DETAILS_SCOPES = KICK_SCOPES
 # a sign-in that asks for more than the Kick app allows fails, and the stream key must never depend on chat.
 KICK_CHAT_SCOPES = "chat:write moderation:ban"
 KICK_POWERS = "kick/chat_powers"  # QSettings
+KICK_BOT_SCOPES = "user:read channel:read chat:write"  # the Chat Bot's own Kick account: it only talks
 
 
 def kick_scopes() -> str:
@@ -173,13 +174,16 @@ class Flow:
     verifier: str
     keep: bool = False  # Stream details: stay signed in instead of fetching the key
     vertical: bool = False  # YouTube: the key for a vertical destination (Dual stream needs a second key)
+    bot: bool = False  # the Chat Bot's own account (Tools > Chat Bot): kept apart, never your key or chat
 
     def finish(self, cancelled: threading.Event | None = None) -> Fetched:
         """Wait for the browser, then read the account and key. Raises SignInError / Cancelled."""
         who = WHO[self.service]
         try:
             code = self.waiter.wait(WAIT_SECONDS, cancelled, who)
-            if self.service == "tiktok":
+            if self.bot:
+                fetched = _bot_rest(self, code)
+            elif self.service == "tiktok":
                 fetched = _tiktok_rest(self, code)
             elif self.keep:
                 fetched = _keep_rest(self, code)
@@ -187,20 +191,23 @@ class Flow:
                 fetched = (_youtube_rest if self.service == "youtube" else _kick_rest)(self, code)
         except Cancelled:
             log.info("sign-in: %s canceled", self.service)
-            _powers_refused(self.service)
+            if not self.bot:
+                _powers_refused(self.service)
             raise
         except SignInError as exc:
             log.info("sign-in: %s failed: %s", self.service, exc)
-            _powers_refused(self.service)
+            if not self.bot:
+                _powers_refused(self.service)
             raise
         except Exception:
             log.exception("sign-in: %s failed", self.service)
             raise
-        log.info("sign-in: %s done, %s", self.service, "kept for stream details" if self.keep else "key fetched")
+        log.info("sign-in: %s done, %s", self.service, "bot account kept" if self.bot
+                 else "kept for stream details" if self.keep else "key fetched")
         return fetched
 
 
-def begin(service: str, keep: bool = False, vertical: bool = False) -> Flow:
+def begin(service: str, keep: bool = False, vertical: bool = False, bot: bool = False) -> Flow:
     """Start a sign-in: read the Client ID and open the loopback server. Run it on the UI thread.
 
     Every sign-in stays signed in for Stream details and names your channel for chat; keep: Stream details
@@ -227,7 +234,7 @@ def begin(service: str, keep: bool = False, vertical: bool = False) -> Flow:
     else:
         waiter = Waiter(KICK_PORT, host="localhost", label="Kick")
         params = {"response_type": "code", "client_id": cid, "redirect_uri": waiter.url,
-                  "scope": kick_scopes(),
+                  "scope": KICK_BOT_SCOPES if bot else kick_scopes(),
                   "code_challenge": challenge, "code_challenge_method": "S256", "state": waiter.state}
         auth = KICK_AUTH
     try:
@@ -237,7 +244,7 @@ def begin(service: str, keep: bool = False, vertical: bool = False) -> Flow:
         raise SignInError(f"Port {waiter.port} is busy, so {label} sign-in can't finish. Close what uses it and "
                           "try again.") from exc
     log.info("sign-in: %s started, waiting on port %d", service, waiter.port)
-    return Flow(service, f"{auth}?{urllib.parse.urlencode(params)}", waiter, verifier, keep, vertical)
+    return Flow(service, f"{auth}?{urllib.parse.urlencode(params)}", waiter, verifier, keep, vertical, bot)
 
 
 def _run(service: str, cancelled: threading.Event | None, open_url: Callable[[str], object]) -> Fetched:
@@ -271,6 +278,33 @@ def _keep_rest(flow: Flow, code: str) -> Fetched:
         raise SignInError(str(exc)) from exc
     _name_chat(flow.service, chat)
     return Fetched(account=account, key="")
+
+
+def _bot_rest(flow: Flow, code: str) -> Fetched:
+    """The Chat Bot's own YouTube or Kick account: kept as "<service>-bot", never your own account."""
+    from sprigcast.output import stream_details
+
+    who = WHO[flow.service]
+    reply = _swap(flow.service, code, flow.verifier, flow.waiter.url, who, keep=True)
+    token = reply["access_token"]
+    if flow.service == "youtube":
+        found = get_json(f"{YOUTUBE_API}/channels?part=snippet&mine=true", token, "YouTube").get("items") or []
+        if not found:
+            raise SignInError("That Google account has no YouTube channel yet. A bot needs one to chat.")
+        account, user_id = str((found[0].get("snippet") or {}).get("title") or "YouTube"), str(found[0].get("id", ""))
+    else:
+        found = get_json(f"{KICK_API}/channels", token, "Kick").get("data") or [{}]
+        account = str(found[0].get("slug") or "")
+        user_id = str(found[0].get("broadcaster_user_id") or "")
+        if not account:
+            raise SignInError("Kick didn't say which account signed in.")
+    if account.strip().lower() == stream_details.account(flow.service).strip().lower():
+        raise SignInError("That's your own account. Sign in with the bot account (a private window helps).")
+    try:
+        stream_details.save_tokens(f"{flow.service}-bot", reply, account)
+    except stream_details.DetailsError as exc:
+        raise SignInError(str(exc)) from exc
+    return Fetched(account=account, key=user_id)
 
 
 def _youtube_channel(token: str) -> dict:
