@@ -38,10 +38,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "hydration", "name": "Hydration", "version": 2, "adds": "Source",
+PLUGIN = {"id": "hydration", "name": "Hydration", "version": 3, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A small \"Time for a sip\" card every so often while you're live, with a sip count.",
-          "new": "New: sip reminders while you're live."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 KIND = "hydration"
 H = cards.H
@@ -182,7 +182,7 @@ class HydrationSource(Source):
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
 
 
