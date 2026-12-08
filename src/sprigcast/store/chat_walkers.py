@@ -11,7 +11,10 @@ A new chatter gets a Common critter of their own (the same one every stream). Ch
     !walker               which critter you are, and how many you can pick from
     !walker Moplet        walk as another critter: with Only caught critters on (the default), one in your Critter
                           Catch Field Journal (a Glimmer only once you caught that Glimmer)
-    !duel @name           a friendly bump: one of you does a victory hop (Duels, off; a minute per viewer)
+    !duel @name [stake]   a duel: they type !accept, the two bump, one wins. With the chat bot's Points on, the winner
+                          takes the stake from the loser (Duels, off; Most Stake 100; a minute per viewer)
+    !royale [entry]       (you or a mod; Battle Royale, off) viewers type !join, pairs bump round by round, the last
+                          walker standing wins every entry (sprigcast/walker_arena.py)
 Chat bubbles: what a walker says shows over them for a few seconds (Show chat bubbles, on).
 
 The critters are the 151 Village Critters of Critter Catch (the same pictures, shrunk once to walker size). Picks
@@ -41,7 +44,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, extension_link
+from sprigcast import community, extension_link, walker_arena
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -51,11 +54,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 9, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 10, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Whoever holds the Fan Crown walks with a crown on their critter."}
+          "new": "Duels with stakes (!duel @name 50, then !accept) and Battle Royale (!royale, then !join): the winner takes the chat bot's points."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -75,7 +78,6 @@ PICKED = "{name}, you're walking as {critter} now!"
 NOT_YOURS = "{name}, catch {critter} in Critter Catch first, then it can walk for you."
 WHO = "{name}, you're walking as {critter}. You can pick from {count} critter{s} with !walker <name>."
 NO_SUCH = "{name}, there's no Village Critter called {wanted}."
-DUEL_WON = "{winner} wins the friendly duel against {loser}!"
 
 
 @dataclass(frozen=True)
@@ -287,7 +289,8 @@ class Crowd:
             if message.notice or not live or not message.user:
                 continue
             key = f"{message.platform}:{message.user_id or message.user.lower()}"
-            heard(self, key, message.user, message.text, now, settings)
+            boss = bool(set(getattr(message, "badges", ()) or ()) & {"moderator", "broadcaster", "owner"})
+            heard(self, key, message.user, message.text, now, settings, boss=boss)
         self.seen_at = newest
 
     def tidy(self, settings: dict[str, Any], now: float) -> None:
@@ -296,7 +299,8 @@ class Crowd:
             del self.walkers[key]
 
 
-def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: dict[str, Any], rnd=random) -> str:
+def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: dict[str, Any], rnd=random,
+          boss: bool = False) -> str:
     """One chat line: a walker comes (or stays), and a command does its thing. What it did, for tests."""
     w = crowd.come(key, name, now, settings, rnd)
     text = text.strip()
@@ -315,9 +319,52 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         return command
     if command == walker_word:
         return pick(w, " ".join(words[1:]), settings)
+    def say(line: str) -> None:
+        _say(settings, line)
+
+    arena = walker_arena.ARENA
     if command == "duel" and settings.get("duels", False) and len(words) > 1:
-        return duel(crowd, w, words[1].lstrip("@"), now, rnd)
+        other = next((o for o in crowd.walkers.values()
+                      if o.name.lower() == words[1].lstrip("@").lower() and o is not w), None)
+        if other is None:
+            return "no duel"
+        stake = int(words[2]) if len(words) > 2 and words[2].isdigit() else 0
+        return walker_arena.challenge(arena, w.key, w.name, other.key, other.name, stake, now, settings, say)
+    if command == "accept" and arena.mode == "duel":
+        done = walker_arena.accept(arena, w.key, now, say)
+        if done == "fight":  # face each other for the bump
+            other = crowd.walkers.get(arena.fighters[0])
+            if other is not None:
+                w.x = max(SPRITE / 2, min(W - SPRITE / 2, other.x + SPRITE * 0.8))
+                other.heading, w.heading = 1.0, -1.0
+        return done
+    if command == "royale" and settings.get("royale", False) and boss:
+        entry = int(words[1]) if len(words) > 1 and words[1].isdigit() else 0
+        return walker_arena.open_royale(arena, entry, now, settings, say)
+    if command == "join" and arena.mode == "royale":
+        return walker_arena.join(arena, w.key, w.name, say)
     return "chat"
+
+
+def arena(now: float | None = None) -> dict[str, Any]:
+    """The duel or Battle Royale running now, for the picture (walker_arena.Arena.state): mode "" when none."""
+    return walker_arena.ARENA.state(time.monotonic() if now is None else now)
+
+
+def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random) -> None:
+    """Move the duel or Battle Royale on, and pose its walkers: the winner hops, the knocked out nap."""
+    before = (walker_arena.ARENA.phase, walker_arena.ARENA.round)
+    walker_arena.tick(walker_arena.ARENA, now, lambda line: _say(settings, line), rnd)
+    a = walker_arena.ARENA
+    if (a.phase, a.round) == before or not a.mode:
+        return
+    for key in a.out:
+        w = crowd.walkers.get(key)
+        if w is not None and w.state != "sleep":
+            w.state, w.started, w.until = "sleep", now, now + walker_arena.DONE_S
+    if a.phase == "done" and a.winner in crowd.walkers:
+        w = crowd.walkers[a.winner]
+        w.state, w.started, w.until = "jump", now, now + 1.4
 
 
 def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
@@ -341,20 +388,6 @@ def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
     PICKS.set(w.key, w.name, kind.num, glimmer)
     _say(settings, community.words(PICKED, name=w.name, critter=f"{kind.name} Glimmer" if glimmer else kind.name))
     return "picked"
-
-
-def duel(crowd: Crowd, w: Walker, other_name: str, now: float, rnd=random) -> str:
-    other = next((o for o in crowd.walkers.values() if o.name.lower() == other_name.lower() and o is not w), None)
-    if other is None or now - w.duel_at < DUEL_COOLDOWN_S:
-        return "no duel"
-    w.duel_at = now
-    w.x = max(SPRITE / 2, min(W - SPRITE / 2, other.x - SPRITE * 0.8))
-    w.heading, other.heading = 1.0, -1.0
-    winner, loser = (w, other) if rnd.random() < 0.5 else (other, w)
-    winner.state, winner.started, winner.until = "jump", now + 0.6, now + 1.4
-    loser.state, loser.started, loser.until = "sleep", now + 0.6, now + 2.5
-    community.say(community.words(DUEL_WON, winner=winner.name, loser=loser.name))
-    return "duel"
 
 
 def _say(settings: dict[str, Any], text: str) -> None:
@@ -466,12 +499,16 @@ class ChatWalkersSource(Source):
     label = "Chat Walkers"
     defaults = {"most_walkers": 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "duels": False, "chat_replies": True,
+                "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
     cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "text_color", "card_color")),
-             ("Chat", ("command", "only_caught", "duels", "chat_replies")),
+             ("Chat", ("command", "only_caught", "duels", "royale", "duel_max_stake", "royale_join_s", "chat_replies")),
              ("Twitch Extension", ("extension_code",)))
     placeholders = {"extension_code": "The 6-letter code from the extension's setup page"}
-    ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%")}
+    ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
+              "duel_max_stake": (0, 100000, 10, ""), "royale_join_s": (10, 300, 5, "s")}
+    labels = {"royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time"}
+    shows_when = {"duel_max_stake": ("duels", (True,)), "royale_join_s": ("royale", (True,))}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin following this one, drawn the canvas's shape
@@ -591,6 +628,7 @@ class ChatWalkersSource(Source):
         self._extension_picks(now)
         live = output_since("stream") is not None
         self.crowd.read_chat(settings, now, live)
+        settle_arena(self.crowd, settings, now)
         self.crowd.tidy(settings, now)
         walkers = list(self.crowd.walkers.values())
         _SHOWN[:] = [{"name": w.name, "critter": (find(str(w.num)).name if find(str(w.num)) else ""),

@@ -86,15 +86,112 @@ def test_emotes_and_picking_only_caught_critters(cw):
     assert cw.heard(crowd, "kick:5", "Moss", "!walker Mosslow", 4.0, settings(cw, only_caught=False)) == "picked"
 
 
-def test_duels_are_off_unless_turned_on(cw):
+class _Bank:
+    """The chat bot's Points, as walker_arena uses them."""
+
+    def __init__(self, **points):
+        self.points = dict(points)
+
+    def points_of(self, key):
+        return self.points.get(key, 0)
+
+    def add_points(self, key, amount, name=""):
+        self.points[key] = max(0, self.points.get(key, 0) + amount)
+        return self.points[key]
+
+
+@pytest.fixture
+def arena(monkeypatch):
+    from sprigcast import walker_arena
+
+    walker_arena.ARENA = walker_arena.Arena()
+    bank = _Bank()
+    monkeypatch.setattr(walker_arena, "_bank", lambda: bank)
+    monkeypatch.setattr(walker_arena, "_points_word", lambda: "Leaves")
+    yield walker_arena, bank
+    walker_arena.ARENA = walker_arena.Arena()
+
+
+def test_duels_are_off_unless_turned_on_and_need_an_accept(cw, arena):
+    """User 2026-12-08 (mockup 173): !duel @name 50, !accept, they bump, the winner takes the stake."""
+    walker_arena, bank = arena
+    bank.points.update({"twitch:1": 40, "twitch:2": 30})
     crowd = cw.Crowd()
-    for key, name in (("twitch:1", "Fern"), ("twitch:2", "Moss")):
+    for key, name in (("twitch:1", "Fern"), ("twitch:2", "Moss"), ("twitch:3", "Ivy")):
         cw.heard(crowd, key, name, "hi", 0.0, settings(cw))
     assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss", 100.0, settings(cw)) == "chat"
+    on = settings(cw, duels=True, duel_max_stake=50)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss 90", 100.0, on) == "short"  # kept to 50; Fern has 40
+    assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss 20", 100.0, on) == "asked"
+    assert "for 20 Leaves" in cw.said[-1] and "!accept" in cw.said[-1]
+    assert cw.heard(crowd, "twitch:3", "Ivy", "!duel @Fern", 101.0, on) == "busy"  # one at a time
+    assert cw.heard(crowd, "twitch:3", "Ivy", "!accept", 101.0, on) == "nothing"  # not the one asked
+    assert cw.heard(crowd, "twitch:2", "Moss", "!accept", 102.0, on) == "fight"
+    state = cw.arena(102.5)
+    assert state["mode"] == "duel" and state["phase"] == "fight" and state["pairs"] == [["twitch:1", "twitch:2"]]
+    cw.settle_arena(crowd, on, 102.0 + walker_arena.FIGHT_S, random.Random(3))
+    state = cw.arena(105.0)
+    winner, loser = state["winner"], state["out"][0]
+    assert state["phase"] == "done" and {winner, loser} == {"twitch:1", "twitch:2"}
+    assert bank.points == {"twitch:1": 40 + (20 if winner == "twitch:1" else -20),
+                           "twitch:2": 30 + (20 if winner == "twitch:2" else -20)}
+    assert {c["key"]: c["amount"] for c in state["changes"]} == {winner: 20, loser: -20}
+    assert "wins the duel" in cw.said[-1] and "takes 20 Leaves" in cw.said[-1]
+    assert crowd.walkers[winner].state == "jump" and crowd.walkers[loser].state == "sleep"
+    cw.settle_arena(crowd, on, 120.0)
+    assert cw.arena(120.0)["mode"] == ""
+    assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Ivy", 130.0, on) == "too soon"  # a minute between
+
+
+def test_an_unanswered_duel_ends_and_without_points_it_is_friendly(cw, arena, monkeypatch):
+    walker_arena, _bank = arena
+    monkeypatch.setattr(walker_arena, "_bank", lambda: None)
+    crowd = cw.Crowd()
     on = settings(cw, duels=True)
-    assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss", 100.0, on) == "duel"
-    assert "wins the friendly duel" in cw.said[-1]
-    assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss", 110.0, on) == "no duel"  # a minute between
+    for key, name in (("kick:1", "Fern"), ("kick:2", "Moss")):
+        cw.heard(crowd, key, name, "hi", 0.0, on)
+    assert cw.heard(crowd, "kick:1", "Fern", "!duel @Moss 50", 1.0, on) == "asked"
+    assert cw.arena(1.0)["stake"] == 0 and "Leaves" not in cw.said[-1]  # Points off: no stake
+    cw.settle_arena(crowd, on, 1.0 + walker_arena.DUEL_ASK_S)
+    assert "didn't answer" in cw.said[-1] and cw.arena(40.0)["mode"] == ""
+
+
+def test_battle_royale_from_a_mod_last_walker_standing_takes_the_pot(cw, arena):
+    walker_arena, bank = arena
+    names = ["Fern", "Moss", "Ivy", "Oak", "Elm"]
+    bank.points.update({f"twitch:{i}": 100 for i in range(5)})
+    bank.points["twitch:4"] = 5  # too few to join
+    crowd = cw.Crowd()
+    on = settings(cw, royale=True, royale_join_s=20)
+    for i, name in enumerate(names):
+        cw.heard(crowd, f"twitch:{i}", name, "hi", 0.0, on)
+    assert cw.heard(crowd, "twitch:0", "Fern", "!royale 10", 1.0, on) == "chat"  # not a mod
+    assert cw.heard(crowd, "twitch:0", "Fern", "!royale 10", 1.0, on, boss=True) == "open"
+    assert "!join" in cw.said[-1] and "entry 10 Leaves" in cw.said[-1]
+    for i in range(5):
+        cw.heard(crowd, f"twitch:{i}", names[i], "!join", 2.0, on)
+    assert cw.arena(2.0)["fighters"] == ["twitch:0", "twitch:1", "twitch:2", "twitch:3"]  # Elm is short
+    rnd = random.Random(7)
+    now = 21.0
+    cw.settle_arena(crowd, on, now, rnd)
+    assert cw.arena(now)["round"] == 1 and len(cw.arena(now)["pairs"]) == 2
+    while cw.arena(now)["phase"] != "done":
+        now += walker_arena.FIGHT_S
+        cw.settle_arena(crowd, on, now, rnd)
+    state = cw.arena(now)
+    assert len(state["out"]) == 3 and state["pot"] == 30 and state["round"] == 2
+    assert bank.points[state["winner"]] == 100 + 30 and all(bank.points[k] == 90 for k in state["out"])
+    assert "last walker standing" in cw.said[-1] and "30 Leaves" in cw.said[-1]
+
+
+def test_too_few_for_a_royale(cw, arena):
+    walker_arena, _bank = arena
+    crowd = cw.Crowd()
+    on = settings(cw, royale=True)
+    cw.heard(crowd, "twitch:1", "Fern", "!royale", 0.0, on, boss=True)
+    cw.heard(crowd, "twitch:1", "Fern", "!join", 1.0, on)
+    cw.settle_arena(crowd, on, 61.0)
+    assert "Not enough walkers" in cw.said[-1] and cw.arena(61.0)["mode"] == ""
 
 
 def test_walkers_come_from_chat_only_while_live_and_are_drawn(cw, monkeypatch):
