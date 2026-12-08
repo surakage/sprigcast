@@ -45,7 +45,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 11, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 12, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
@@ -298,11 +298,15 @@ class FirstFiveSource(Source):
     choices = {"on_screen": showing.CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Claims", ("places", "cost", "monthly_reset")),
+        ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "monthly_reset")),
         ("Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
     )
-    shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
+    # (user 2026-12-08) each place's reward picked from Tools > Rewards; only the places used show
+    reward_picks = {f"reward_id_{n}": ("twitch", lambda n=n: REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)}
+    labels = {f"reward_id_{n}": f"{place} Place Reward" for n, place in enumerate(PLACES, 1)}
+    shows_when = {**{f"reward_id_{n}": ("places", tuple(range(n, len(PLACES) + 1))) for n in range(2, len(PLACES) + 1)},
+                  "card_seconds": (showing.KEY, (showing.HIDE,)), "refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True
