@@ -61,11 +61,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 6, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 7, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points and Twitch chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "Animated: critters pop in with their own call, Jars fly, wobble and catch, and runaways run off."}
+          "new": "Same card size every time, so it never looks stretched or squashed."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -808,7 +808,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     held = _PLATES.get(key)  # each frame of a move draws the same card: painted once
     if held is None:
         shown = cards.Words(big, small, vine=vine)
-        width = min(W, cards.card_width([shown], look))
+        width = min(W, cards.house(shown, look, 18, 30))  # one box size (user 2026-12-08)
         held = _PLATES[key] = (width, cards.paint(width, shown, detail=detail, look=look))
         while len(_PLATES) > 6:
             _PLATES.pop(next(iter(_PLATES)))

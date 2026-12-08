@@ -32,16 +32,16 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "hydration", "name": "Hydration", "version": 4, "adds": "Source",
+PLUGIN = {"id": "hydration", "name": "Hydration", "version": 5, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A small \"Time for a sip\" card every so often while you're live, with a sip count.",
-          "new": "New look: a top line saying what the card is, and the Village Post look."}
+          "new": "Stay On Screen, or Hide After a few seconds with a fade (shown when placed, then only when set off)."}
 
 KIND = "hydration"
 H = cards.H
@@ -128,18 +128,20 @@ EYEBROW = "Hydration"  # (user 2026-12-06, plugin looks redesign) the card's top
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, badge="drop", eyebrow=EYEBROW)
-    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+    return cards.paint(cards.house(shown, look, 18, 30), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
 @register(KIND)
 class HydrationSource(Source):
     label = "Hydration"
-    defaults = {"every": 45, "show_for": 10, "text": "Time for a sip", "count_sips": True,
+    defaults = {"every": 45, "on_screen": showing.HIDE, "show_for": 10, "text": "Time for a sip", "count_sips": True,
                 "label": "Hydration check", "text_color": "#f2f7f3", "card_color": "#151c19e0",
                 "accent_color": "#5cc8f0", "font": "", "text_scale": 100, "corners": "leaf",
                 "custom_look": ""}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
-    cards = (("Reminder", ("every", "text", "label", "count_sips")),)
+    cards = (("Reminder", ("every", "text", "label", "count_sips", "on_screen", "show_for")),)
+    choices = {"on_screen": showing.CHOICES}
+    shows_when = {"show_for": (showing.KEY, (showing.HIDE,))}
     units = {"every": "min"}
     sleeps = True  # off screen it does nothing
     keeps_picture = True
@@ -154,6 +156,7 @@ class HydrationSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
+        self._show = showing.Showing(placed_for=show_for_s({**self.defaults, **settings}))
         self._w = W
         self.status = "ok"
 
@@ -165,14 +168,18 @@ class HydrationSource(Source):
         super().update(settings)
         self._hidden_key = None
         self._card.forget()
+        self._show.placed(show_for_s({**self.defaults, **settings}))  # settings changed: shown so you see it
 
     def sleep(self) -> None:
         self._frame.release()
 
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
-        showing = SCHEDULE.tick(settings, output_since("stream"), time.monotonic())
-        if not showing:
+        due = SCHEDULE.tick(settings, output_since("stream"), time.monotonic())
+        # (user 2026-12-08) Stay On Screen, or shown only when a sip is due (and when placed), fading in and out
+        self._show.step(due or showing.stays(settings) or self._show.placing())
+        if self._show.hidden:
+            self._show.gone()
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None
@@ -186,7 +193,7 @@ class HydrationSource(Source):
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
             self._w = self._card.width(frame)
-        return frame
+        return self._show.out(frame)
 
 
 # Apps, hotkeys and right-click ---------------------------------------------------------------------

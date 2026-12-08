@@ -56,11 +56,11 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 3, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 4, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Makes its own Read My Message channel point reward on Twitch."}
+          "new": "Same card size every time, so it never looks stretched or squashed."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -732,7 +732,7 @@ class TextToSpeechSource(Source):
         asked = f"{command} {line}" if s.get("chat_mode", "command") == "command" else line
         shown = cards.Words(said, f"From chat: {asked}  ·  {engine}{f' ({voice})' if voice else ''}")
         look = cards.look_of({})
-        return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+        return cards.paint(cards.house(shown, look, 22, 48), shown, detail=detail, look=look)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

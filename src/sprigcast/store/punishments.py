@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 8, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 9, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "New look: a top line saying what the card is, and the Village Post look."}
+          "new": "Same card size every time, so it never looks stretched or squashed."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -458,7 +458,7 @@ EYEBROW = "Punishment"  # (user 2026-12-06, plugin looks redesign) the card's to
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, eyebrow=EYEBROW)
-    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+    return cards.paint(cards.house(shown, look, 18, 24), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
 @register(KIND)

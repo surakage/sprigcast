@@ -52,12 +52,12 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 11, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 12, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "New look with a top line and the Village Post look. You hear your clips and the Raider's clip too."}
+          "new": "Same card size every time, so it never looks stretched or squashed."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -423,7 +423,7 @@ EYEBROW = "Clip"  # (user 2026-12-06, plugin looks redesign) the card's top line
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, badge="clip", eyebrow=EYEBROW)
-    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+    return cards.paint(cards.house(shown, look, 22, 36), shown, detail=detail, look=look)
 
 
 def title_words(now: dict[str, Any]) -> tuple[str, str]:

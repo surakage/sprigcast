@@ -126,6 +126,18 @@ def _reward_spam_gate_off(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _cards_show_at_once(monkeypatch):
+    """Overlay cards fade in and out (core/showing.py) and show for their seconds when placed; tests check what a card
+    shows, so here it is there (or gone) at once and a new leaf starts hidden. Fades have their own tests in
+    tests/test_showing.py."""
+    from sprigcast.core import showing
+
+    monkeypatch.setattr(showing, "FADE_IN", 0.0)
+    monkeypatch.setattr(showing, "FADE_OUT", 0.0)
+    monkeypatch.setattr(showing, "PLACED", False)
+
+
+@pytest.fixture(autouse=True)
 def _no_engine_lists_left_on():
     """A native bridge a test made and never closed would leave store plugins handing over lists of pictures
     (core/drawn.py ENGINE) in the next test."""

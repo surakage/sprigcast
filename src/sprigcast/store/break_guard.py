@@ -82,10 +82,10 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 9, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 10, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "New look with a top line and the Village Post look. After a break it goes back to the bloom you were on."}
+          "new": "One card size for Break, Ending and the countdown: it never jumps or squashes."}
 
 KIND = "break_guard"
 H = cards.H
@@ -317,8 +317,10 @@ def card_words(s: dict[str, Any], what: str, left: float, length: float) -> card
 
 def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    widest = cards.Words(cards.even(words.big), words.small, vine=words.vine, eyebrow=words.eyebrow)
-    return cards.paint(cards.card_width([widest], look), words, detail=detail, look=look)
+    # (user 2026-12-08) one box for Break soon, Break, Ending (a raid's name is drawn smaller to fit): it never jumps
+    states = [card_words(settings, what, 1.0, 1.0) for what in ("soon", "break", "end")]
+    width = cards.card_width(cards.steady(words, states, own=words.eyebrow != "Raid"), look)
+    return cards.paint(width, words, detail=detail, look=look)
 
 
 @register(KIND)

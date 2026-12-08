@@ -198,6 +198,32 @@ def _eyebrow_width(words: "Words", look: style.Style) -> float:
     return need
 
 
+def steady(words: Words, states: list[Words], own: bool = True) -> list[Words]:
+    """(user 2026-12-08 "break and end guard changes sizes") one card box for every state a card goes through: each
+    state with this moment's clock in it (digits as 0), so a Break card is as wide as its Ending card and the box on
+    the canvas never jumps. A longer state (a raid's channel name) is drawn smaller to fit instead."""
+    clock = re.search(r"\d[\d:]*", words.big) or re.search(r"\d[\d:]*", words.small)
+    shown = ([words] if own else []) + states
+    out = []
+    for each in shown:
+        big = re.sub(r"\d[\d:]*", clock.group(0), each.big) if clock else each.big
+        out.append(replace(each, big=even(big)))
+    return out
+
+
+HOUSE_TEXT = "Sprig Tester Name checked in "  # average-width words a house box is measured with
+
+
+def house(words: Words, look: style.Style | None = None, big: int = 26, small: int = 48) -> int:
+    """(user 2026-12-08 "overlays look warped or squished") one box width for every card a plugin shows, whatever the
+    viewer's name or message: measured on stand-in words `big` and `small` letters long (a 15-letter name fits). A
+    longer name is drawn smaller and a longer small line is cut with "...", so the card on the canvas never changes
+    size (a resized picture is what the leaf stretched or squashed)."""
+    fill = (HOUSE_TEXT * 8)
+    stand_in = replace(words, big=fill[:big].strip(), small=fill[:small].strip() if words.small or small else "")
+    return card_width([stand_in], look)
+
+
 def even(text: str) -> str:
     """Every digit as a 0, so the width the words need stays the same while the time ticks."""
     return re.sub(r"\d", "0", text)

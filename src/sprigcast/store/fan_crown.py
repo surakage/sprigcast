@@ -42,18 +42,18 @@ from sprigcast.community import month_name, month_of
 from sprigcast.community import number as _n
 from sprigcast.community import words as _words
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 7, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 8, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "New look: a top line saying what the card is, and the Village Post look."}
+          "new": "Same card size every time, so it never looks stretched or squashed. Stay On Screen, or Hide After a few seconds with a fade (shown when placed, then only when set off)."}
 
 KIND = "fan_crown"
 EVENT_READERS.add(KIND)
@@ -304,7 +304,7 @@ EYEBROW = "Fan Crown"  # (user 2026-12-06, plugin looks redesign) the card's top
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, eyebrow=EYEBROW)
-    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+    return cards.paint(cards.house(shown, look, 24, 30), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
 @register(KIND)
@@ -313,7 +313,7 @@ class FanCrownSource(Source):
     defaults = {"monthly_reset": True, "title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250,
                 "price_mode": "add", "multiply_by": 1.25, "highest_cost": 10000, "round_to": 50, "holder_challenged": True, "cooldown": 0,
                 "you_may_take_it": True, "mods_may_take_it": True, "new_each_stream": False, "chat_says": True, "capture_words": CAPTURE,
-                "refund_words": REFUND, "winner_words": WINNER, "card_seconds": 20,
+                "refund_words": REFUND, "winner_words": WINNER, "on_screen": showing.HIDE, "card_seconds": 20,
                 "text_color": "#ffffff", "card_color": "#201335f0", "accent_color": "#f4cc63", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"base_cost": (1, 1_000_000, 50, ""), "each_capture_adds": (0, 100_000, 50, ""),
@@ -321,15 +321,15 @@ class FanCrownSource(Source):
               "card_seconds": (0, 300, 1, "s")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Crown", ("title", "holder_title", "new_each_stream", "monthly_reset", "card_seconds")),
+        ("Crown", ("title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),
         ("Cost", ("base_cost", "price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                   "cooldown")),
         ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it")),
         ("Chat", ("capture_words", "refund_words", "winner_words")),
     )
     card_switches = {"Chat": "chat_says"}
-    choices = {"price_mode": PRICE_MODES}
-    shows_when = {"each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
+    choices = {"on_screen": showing.CHOICES, "price_mode": PRICE_MODES}
+    shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
                   "capture_words": ("chat_says", (True,)), "refund_words": ("chat_says", (True,)),
                   "winner_words": ("chat_says", (True,))}
     sleeps = True
@@ -374,6 +374,8 @@ class FanCrownSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
+        s = {**self.defaults, **settings}
+        self._show = showing.Showing(placed_for=_n(s, "card_seconds", 20, 0, 300))
         self._w = W
         self.status = "waiting for a claim"
 
@@ -385,6 +387,8 @@ class FanCrownSource(Source):
         super().update(settings)
         self._hidden_key = None
         self._card.forget()
+        s = {**self.defaults, **settings}
+        self._show.placed(_n(s, "card_seconds", 20, 0, 300))  # settings changed: shown so you see it
 
     def sleep(self) -> None:
         self._frame.release()
@@ -395,7 +399,13 @@ class FanCrownSource(Source):
         self.status = MODS["note"] or (f"{holder} holds it" if holder else (
             "waiting for a claim" if REWARD.id else "connect Twitch to make its reward"))
         trial = self._trial.now()
-        if trial is None and (not holder or time.monotonic() >= CROWN.shown_until):
+        has = bool(holder)
+        # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
+        want = (trial is not None or showing.stays(settings) or self._show.placing()
+                or (has and time.monotonic() < CROWN.shown_until))
+        self._show.step(want)
+        if self._show.hidden:
+            self._show.gone()
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None
@@ -404,12 +414,12 @@ class FanCrownSource(Source):
             self._frame.release()
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
-        big, small = trial or card_words(settings)
+        big, small = trial or (card_words(settings) if has else ("The Fan Crown is up for grabs", f"Claim it for {CROWN.price(settings):,} points"))
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
             self._w = self._card.width(frame)
-        return frame
+        return self._show.out(frame)
 
 
 # Apps --------------------------------------------------------------------------------------------------------
