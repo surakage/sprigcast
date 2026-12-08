@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 9, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 10, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Wait for Other Redeems: effects and exercises wait until another redemption on screen is done."}
+          "new": "Queue: effects and exercises wait their turn in the Redemptions queue (or a queue you make, or None)."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -307,7 +307,7 @@ def tick(api, settings: dict[str, Any], now: float) -> None:
                 reward.settle(ref, True)
             _say(settings, community.words(EFFECT_SAID, viewer=viewer, name=effect.name, seconds=int(effect.seconds)))
             TRACK.effect_until = now + effect.seconds + number(settings, "effect_gap", 1, 0, 60)
-            community.stage_hold(KIND, effect.seconds, now)
+            community.stage_hold(KIND, effect.seconds, now, settings)
     current = TRACK.now
     if current is not None and current["phase"] == "grace" and now >= current["at"] \
             and not community.stage_busy(KIND, settings, now):  # the exercise waits for a redemption on screen
@@ -474,6 +474,7 @@ class PunishmentsSource(Source):
     ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
               "effect_gap": (0, 60, 1, "s"), **community.WAIT_RANGES}
     labels = dict(community.WAIT_LABELS)
+    choices = {community.QUEUE_KEY: community.queue_choices}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (Dew 2026-12-06, build 48: one-line "Name | effect | leaf | seconds | cost" boxes that wrapped) each list as a
     # table with named columns; the text and its parsing stay as they were
@@ -490,7 +491,7 @@ class PunishmentsSource(Source):
         ("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
         ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
         ("Chat", ("chat_replies", "monthly_reset")),
-        ("Other Redeems", community.WAIT_KEYS),
+        ("Queue", community.WAIT_KEYS),
     )
     bloom_keys = ("exercise_bloom",)
     sleeps = True

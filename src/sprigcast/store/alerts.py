@@ -38,6 +38,7 @@ from typing import Any
 
 import numpy as np
 
+from sprigcast import community
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
@@ -45,11 +46,11 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 5, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 6, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "New look: a top line saying what the card is, and the Village Post look."}
+          "new": "Queue (All Alerts): a redemption alert waits its turn in the Redemptions queue with Punishments and Text to Speech, so they never overlap."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -438,11 +439,11 @@ CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "
                                      place_key(p, k, "media_size"))) for p, k in _ALL),
          *((f"{_card(p, k)} Sound", (place_key(p, k, "sound"), place_key(p, k, "volume"))) for p, k in _ALL),
          *((f"{_card(p, k)} Style", tuple(place_key(p, k, part) for part in OWN_LOOK)) for p, k in _ALL),
-         ("Sound", ("sound_level",)))
+         ("Sound", ("sound_level",)), ("Queue", community.WAIT_KEYS))
 TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], tuple(f"{_card(p, k)}{part}" for part in
                                                            ("", " Media", " Sound", " Style"))) for k in ks))
           for p, ks in PLACE_KINDS.items()),
-        ("All Alerts", ("Sound", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
+        ("All Alerts", ("Sound", "Queue", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
 TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
              for part, name in (("", "Alert"), (" Media", "Media"), (" Sound", "Sound"), (" Style", "Style"))}
 CARD_SWITCHES = {**{_card(p, k): place_key(p, k, "on") for p, k in _ALL},
@@ -453,7 +454,8 @@ LABELS = {**{place_key(p, k, "text"): "Words" for p, k in _ALL}, **{place_key(p,
           **{place_key(p, k, "media_size"): "Picture Size" for p, k in _ALL},
           **{place_key(p, k, "volume"): "Volume" for p, k in _ALL},
           **{place_key(p, k, part): part.replace("_color", "").title() for p, k in _ALL for part in OWN_LOOK},
-          "min_bits": "Fewest Bits", "min_raid": "Fewest Raiders", "sound_level": "All Alerts Volume"}
+          "min_bits": "Fewest Bits", "min_raid": "Fewest Raiders", "sound_level": "All Alerts Volume",
+          **community.WAIT_LABELS}
 SHOWS_WHEN = {**{place_key(p, k, "text"): (place_key(p, k, "on"), (True,)) for p, k in _ALL},
               **{place_key(p, k, part): (place_key(p, k, "own_look"), (True,)) for p, k in _ALL for part in OWN_LOOK},
               **{place_key(p, k, part): (place_key(p, k, "media"), None) for p, k in _ALL for part in PER_ALERT},
@@ -494,14 +496,14 @@ class AlertsSource(Source):
                 **{place_key(p, k, "sound"): "" for p, k in _ALL}, **{place_key(p, k, "volume"): 100 for p, k in _ALL},
                 **{place_key(p, k, "own_look"): False for p, k in _ALL},
                 **{place_key(p, k, part): LOOK_DEFAULTS[part] for p, k in _ALL for part in OWN_LOOK},
-                "min_bits": 1, "min_raid": 1, "show_for": 6, "sound_level": 100,
+                "min_bits": 1, "min_raid": 1, "show_for": 6, "sound_level": 100, **community.WAIT_DEFAULTS,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"show_for": (2, 30, 1, "s"), "sound_level": (0, 200, 5, "%"), "min_bits": (1, 100000, 1, ""),
-              "min_raid": (1, 10000, 1, ""),
+              "min_raid": (1, 10000, 1, ""), **community.WAIT_RANGES,
               **{place_key(p, k, "media_size"): (80, 1080, 20, "px") for p, k in _ALL},
               **{place_key(p, k, "volume"): (0, 200, 5, "%") for p, k in _ALL}}
-    choices = {place_key(p, k, "text_at"): TEXT_AT for p, k in _ALL}
+    choices = {**{place_key(p, k, "text_at"): TEXT_AT for p, k in _ALL}, community.QUEUE_KEY: community.queue_choices}
     cards = CARDS
     tabs = TABS
     tab_names = TAB_NAMES
@@ -653,8 +655,13 @@ class AlertsSource(Source):
                 self._sound = None
             self._skip = False
             if current is None and self._waiting and not _PAUSED[0] and now - self._ended_at >= GAP_S:
+                redeem = self._waiting[0].event.kind == "redeem"
+                if redeem and community.stage_busy(KIND, self.settings, now):
+                    return None  # a redemption waits its turn in its queue (user 2026-12-08)
                 current = self._now = self._waiting.popleft()
                 current.since = now
+                if redeem:
+                    community.stage_hold(KIND, _n(self.settings, "show_for", 6, 2, 30), now, self.settings)
                 if current.media and is_video(current.media):
                     current.player = VideoPlayer(current.media, self._media_tall(current.event))
                 samples = SOUNDS.get(current.sound)

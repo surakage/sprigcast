@@ -61,3 +61,67 @@ def test_punishments_effects_wait_for_the_stage(monkeypatch):
     assert ran == [effect.name]
     assert community.stage_busy("text_to_speech", {"wait_for_redeems": True, "other_redeem_wait": 0}, now=1007.0)
     p.TRACK.effects.clear()
+
+
+def test_queues_like_streamer_bots_blocking_paused_or_none():
+    """User 2026-12-08: Streamer.bot's queues, in SprigCast: redemptions wait their turn in a Blocking queue, a
+    queue that isn't Blocking lets them overlap, None never waits, and a Paused queue holds everything in it."""
+    assert [q["name"] for q in community.queues()] == ["Redemptions"]
+    assert community.queue_choices() == [("Redemptions", "Redemptions"), ("", "None")]
+    community.add_queue("Sounds", blocking=False)
+    sounds = {"queue": "Sounds", "other_redeem_wait": 0}
+    main = {"queue": "Redemptions", "other_redeem_wait": 0}
+    community.stage_hold("alerts", 6.0, now=10.0, settings=sounds)
+    assert not community.stage_busy("text_to_speech", sounds, now=11.0)  # not Blocking: they overlap
+    community.stage_hold("punishments", 6.0, now=10.0, settings=main)
+    assert community.stage_busy("alerts", main, now=11.0)
+    assert not community.stage_busy("critter_catch", {"queue": ""}, now=11.0)  # None never waits
+    row = next(q for q in community.queues() if q["name"] == "Redemptions")
+    assert row["waiting"] == 1 and row["done"] == 1 and row["blocking"]
+    community.set_queue("Sounds", paused=True)
+    assert community.stage_busy("text_to_speech", sounds, now=99.0)  # Paused: everything in it waits
+    community.pause_all(False)
+    assert not community.stage_busy("text_to_speech", sounds, now=99.0)
+    community.remove_queue("Sounds")
+    assert community.queue_of(sounds) == "Redemptions"  # its plugins go back to Redemptions
+    for bad in ("", "redemptions", "None"):
+        try:
+            community.add_queue(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_queues_are_kept_in_their_own_file(tmp_path, monkeypatch):
+    path = tmp_path / "queues.json"
+    monkeypatch.setattr(community, "_queues_file", lambda: path)
+    community.add_queue("Big Moments", blocking=True)
+    community.set_queue("Big Moments", paused=True)
+    community.stage_clear()
+    assert [(q["name"], q["paused"]) for q in community.queues()] == [("Redemptions", False), ("Big Moments", True)]
+
+
+def test_the_queue_actions_for_streamer_bot():
+    from sprigcast.control.native import ApiError, _PLUGIN_ACTIONS
+
+    got = _PLUGIN_ACTIONS["queue.pause"].run(None, {"queue": "Redemptions"})
+    assert got["queues"][0]["paused"]
+    assert not _PLUGIN_ACTIONS["queue.resume"].run(None, {})["queues"][0]["paused"]
+    try:
+        _PLUGIN_ACTIONS["queue.pause"].run(None, {"queue": "Nope"})
+    except ApiError:
+        return
+    raise AssertionError("no such queue")
+
+
+def test_a_redemption_alert_waits_its_turn(monkeypatch):
+    from sprigcast.events import sample
+    from sprigcast.store import alerts
+
+    wall = alerts.AlertsSource("a1", {})
+    wall._waiting.append(alerts.Showing(sample("redeem")))
+    community.stage_hold("punishments", 5.0, now=100.0)
+    assert wall._next(101.0) is None  # Punishments' effect is on screen
+    shown = wall._next(106.0)
+    assert shown is not None and shown.event.kind == "redeem"
+    assert community.stage_busy("text_to_speech", {"queue": "Redemptions", "other_redeem_wait": 0}, now=107.0)

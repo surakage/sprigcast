@@ -57,11 +57,11 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 4, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 5, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Wait for Other Redeems: a message waits until another redemption on screen is done."}
+          "new": "Queue: a message waits its turn in the Redemptions queue (or a queue you make, or None)."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -683,6 +683,7 @@ class TextToSpeechSource(Source):
               "min_bits": (1, 10000, 1, ""), "reward_cost": (1, 1_000_000, 50, ""), **community.WAIT_RANGES}
     secrets = dict(SECRETS)
     choices = {
+        community.QUEUE_KEY: community.queue_choices,
         "engine": tuple((key, f"{name}  ·  {group}") for key, (name, group) in ENGINES.items()),
         "backup_voice": system_voices,
         "chat_who": (("everyone", "Everyone"), ("subs", "Subs, VIPs and Mods"), ("vips", "VIPs and Mods"),
@@ -710,7 +711,7 @@ class TextToSpeechSource(Source):
         ("What Gets Read", ("chat_on", "chat_who", "chat_mode", "chat_command", "say_name", "reward_on", "make_reward",
                             "reward", "reward_cost", "alerts_on", "min_bits")),
         ("Filters", ("skip_links", "max_letters", "viewer_wait", "blocked_words")),
-        ("Other Redeems", community.WAIT_KEYS),
+        ("Queue", community.WAIT_KEYS),
     )
     labels = {"make_reward": "Make My Reward", "reward_cost": "Reward Cost", **community.WAIT_LABELS}
     placeholders = {"reward": "Read My Message", "blocked_words": "Words never read, with commas",
@@ -804,7 +805,7 @@ class TextToSpeechSource(Source):
         try:
             samples, said_by = speak(line.text, settings)
             self.status = "speaking" if said_by in ENGINES else f"speaking with the backup voice ({said_by[8:-1]})"
-            community.stage_hold(KIND, len(samples) / RATE + 0.5)  # others wait while it's said
+            community.stage_hold(KIND, len(samples) / RATE + 0.5, settings=settings)  # others wait while it's said
             self._sound_at, self._sound = 0, samples
         except Exception as exc:  # noqa: BLE001 (no voice at all: said in the status, the next one goes on)
             self.status = f"couldn't speak: {exc}"
