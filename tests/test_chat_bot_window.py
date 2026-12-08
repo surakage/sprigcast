@@ -114,3 +114,49 @@ def test_bot_sign_in_shows_the_code_then_the_account(window, monkeypatch):
     assert window.code is None and window.code_card.isHidden()
     assert "slothbot" in window.account.text()
     window.close()
+
+
+def test_youtube_and_kick_bots_sign_in_in_the_browser(window, monkeypatch):
+    """YouTube and Kick (user 2026-12-08): the page opens in the browser, a worker waits, then the bot's name."""
+    from types import SimpleNamespace
+
+    from PySide6.QtGui import QDesktopServices
+
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    flow = SimpleNamespace(url="https://accounts.google.com/o/oauth2/auth?x=1", service="youtube")
+    monkeypatch.setattr(chat_bot, "sign_in_bot", lambda platform="twitch": flow)
+    names = {"youtube": ""}
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": names.get(platform, ""))
+    waiting = []
+    window.run = lambda job, back: waiting.append((job, back))  # the worker answers later
+    window.show_page(0)
+    window._sign_in("youtube")
+    row = window.bot_rows["youtube"]
+    assert opened == [flow.url]
+    assert "Waiting" in row.status.text() and not row.cancel.isHidden() and row.sign_in.isHidden()
+    monkeypatch.setattr(chat_bot, "finish_bot", lambda f, cancelled=None: names.update(youtube="SlothBot") or
+                        "SlothBot")
+    job, back = waiting.pop()
+    back(job(), None)
+    assert row.status.text().endswith("SlothBot") and not row.sign_out.isHidden() and row.cancel.isHidden()
+    assert "SlothBot" in window.sign_note.text()
+
+
+def test_a_waiting_browser_sign_in_can_be_cancelled(window, monkeypatch):
+    from types import SimpleNamespace
+
+    from PySide6.QtGui import QDesktopServices
+
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: None)
+    monkeypatch.setattr(chat_bot, "sign_in_bot", lambda platform="twitch": SimpleNamespace(url="https://kick.com/x"))
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "")
+    waiting = []
+    window.run = lambda job, back: waiting.append((job, back))
+    window._sign_in("kick")
+    flow, cancelled = window.flows["kick"]
+    window._cancel_sign_in("kick")
+    assert cancelled.is_set() and "kick" not in window.flows
+    _job, back = waiting.pop()
+    back(None, RuntimeError("late"))  # the worker's late answer changes nothing
+    assert window.sign_note.isHidden() and not window.bot_rows["kick"].sign_in.isHidden()
