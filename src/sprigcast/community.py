@@ -126,11 +126,18 @@ def twitch_call(job: Callable, *args) -> None:
 
 
 def say(text: str) -> None:
-    """A line in your own Twitch chat, as your account (on a helper thread)."""
+    """A line in your own Twitch chat (on a helper thread): as the chat bot's account when one is signed in, else
+    as yours."""
     from sprigcast.output import twitch_auth
 
     login = twitch_auth.connected_account() if text else None
-    if login:
+    if not login:
+        return
+    from sprigcast import chat_bot
+
+    if chat_bot.bot_account():  # a bot account is signed in (Tools > Chat Bot): the plugins' lines are the bot's
+        chat_bot.say(text, ("twitch",))
+    else:
         twitch_call(twitch_auth.send_chat, login, text)
 
 
@@ -436,6 +443,27 @@ def stage_clear() -> None:
     _DONE.clear()
     _QUEUES.clear()
     _OTHER_AT[0] = -1e9
+
+
+# The ending (Break & End Guard) ------------------------------------------------------------------------------
+_ENDING_WATCHERS: list[Callable[[dict], None]] = []
+
+
+def on_ending(fn: Callable[[dict], None]) -> None:
+    """fn(data) each time Break & End Guard's ending moves on: data["step"] is "start", "ad", "wait", "raid",
+    "offline" or "stopped", with "seconds" (that step's length) and, for "raid": "raid" (name), "raidLogin", "game",
+    "viewers", "picture" (their profile picture URL, "" if unknown) and "list". It can come from a helper thread:
+    hop to the UI thread before touching widgets."""
+    if fn not in _ENDING_WATCHERS:
+        _ENDING_WATCHERS.append(fn)
+
+
+def ending_changed(data: dict) -> None:
+    for fn in list(_ENDING_WATCHERS):
+        try:
+            fn(dict(data))
+        except Exception:  # noqa: BLE001 (a watcher's mistake never stops the ending)
+            log.debug("community: an ending watcher failed", exc_info=True)
 
 
 def _heard_redeem(event) -> None:

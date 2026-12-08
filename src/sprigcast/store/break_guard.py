@@ -82,16 +82,43 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 9, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 11, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "New look with a top line and the Village Post look. After a break it goes back to the bloom you were on."}
+          "new": "The break and ending cards show for 10 seconds at each quarter of the warning, not the whole time."
+                 " Stop on the ending goes back to the bloom you were on. Show Ending Card switch. Switching to your"
+                 " Ending bloom yourself starts the ending now: the ad, the raid, then offline. Chat messages when the ending"
+                 " starts and when the raid goes (Next stop: who, what they play, their link)."}
 
 KIND = "break_guard"
 H = cards.H
 W = 560
 ASK_AGAIN_S = 30 * 60.0  # a break not taken is asked about again this much later
 RAID_WAIT_S = 95.0  # Twitch's raid countdown is 90 s: the stream ends just after the raid goes through
+# The "break soon" and "ending" cards show for FLASH_S at a few moments, not the whole warning (user 2026-12-08:
+# "it should show for a few seconds ... so it does not just stay on screen all the time").
+FLASH_S = 10.0
+CARD_TIMES = (("quarters", "Every Quarter"), ("always", "The Whole Time"))
+
+
+def card_moments(warn: float) -> list[float]:
+    """Seconds left when the card shows, each for FLASH_S (user 2026-12-08 picked exact quarters): 15 min warning
+    -> 15:00, 11:15, 7:30 and 3:45."""
+    return [warn, warn * 0.75, warn * 0.5, warn * 0.25]
+
+
+def flashing(s: dict[str, Any], left: float, warn: float, since: float | None, now: float) -> bool:
+    """Is the card on now? left: seconds to the break or the end; since: when the warning came (a late one, after
+    the limit moved, still shows first)."""
+    if s.get("card_times") == "always":
+        return True
+    if since is not None and now - since < FLASH_S:
+        return True
+    return any(mark - FLASH_S < left <= mark for mark in card_moments(warn))
+
+
+END_MESSAGE = "That's the stream for today! Thank you all for hanging out. A quick break, then we're off on a raid!"
+RAID_MESSAGE = "Next stop: {name} playing {game}! Come with us: https://twitch.tv/{login}"
 AD_LENGTHS = ((30, "30 seconds"), (60, "1 minute"), (90, "90 seconds"), (120, "2 minutes"), (150, "150 seconds"),
               (180, "3 minutes"))
 LOOK_EVERY_MS = 1000
@@ -164,6 +191,8 @@ class Guard:
         self.stream: float | None = None
         self.next_break: float | None = None
         self.warned = False
+        self.warned_at: float | None = None
+        self.end_warned_at: float | None = None
         self.break_until: float | None = None
         self.break_len = 0.0
         self.end_at: float | None = None
@@ -201,7 +230,7 @@ class Guard:
             if self.next_break is not None and self.break_until is None:
                 if s.get("auto_break", True):
                     if not self.warned and now >= self.next_break - warn_s(s):
-                        self.warned = True
+                        self.warned, self.warned_at = True, now
                         out.append(("break_soon", max(0.0, self.next_break - now)))
                     if now >= self.next_break:
                         out.append(("break_start",))
@@ -211,7 +240,7 @@ class Guard:
                     out.append(("ask_break",))
             if self.end_at is not None:
                 if not self.end_warned and now >= self.end_at - end_warn_s(s):
-                    self.end_warned = True
+                    self.end_warned, self.end_warned_at = True, now
                     out.append(("end_soon", max(0.0, self.end_at - now)))
                 if not self.ended and now >= self.end_at:
                     self.ended = True
@@ -261,6 +290,17 @@ class Guard:
             elif self.next_break is not None:
                 self.next_break, self.warned = max(self.next_break, now) + seconds, False
 
+    def end_by_hand(self, now: float) -> bool:
+        """The Ending bloom went on air by hand before the limit: the ending starts now (the next tick says "end").
+        False when not live, or the ending already started."""
+        with self.lock:
+            if self.stream is None or self.ended or self.finish_step not in (None, "stopped"):
+                return False
+            self.end_at, self.end_warned, self.ended = now, True, False
+            self.finish_step = self.finish_at = None
+            self.break_until = None  # a break running is over: the ending wins
+            return True
+
     def end_in(self, seconds: float, now: float) -> bool:
         """The stream limit moves to `seconds` from now (sooner or later); False while not live."""
         with self.lock:
@@ -282,9 +322,11 @@ class Guard:
                 return "raid", max(0.0, self.finish_at - now)
             if (self.warned and s.get("show_break_in", True) and self.next_break is not None
                     and s.get("auto_break", True)):
-                return "soon", max(0.0, self.next_break - now)
-            if self.end_warned and not self.ended and self.end_at is not None and s.get("show_break_in", True):
-                return "end", max(0.0, self.end_at - now)
+                left = max(0.0, self.next_break - now)
+                return ("soon", left) if flashing(s, left, warn_s(s), self.warned_at, now) else None
+            if self.end_warned and not self.ended and self.end_at is not None and s.get("show_end_in", True):
+                left = max(0.0, self.end_at - now)
+                return ("end", left) if flashing(s, left, end_warn_s(s), self.end_warned_at, now) else None
             return None
 
     def answer(self, now: float) -> dict[str, Any]:
@@ -326,25 +368,30 @@ class BreakGuardSource(Source):
     label = "Break & End Guard"
     defaults = {"every": 60, "warn": 5, "break_minutes": 5, "auto_break": True, "break_bloom": "", "back_to": "",
                 "limit": 240, "end_warn": 15, "end_bloom": "", "auto_end": True, "show_break_in": True,
+                "show_end_in": True, "card_times": "quarters",
                 "halfway": False, "break_ads": True, "ad_seconds": 180, "end_ad": True, "no_ad_wait": 90,
-                "raid_to": "", "raid_followed": True, "raid_category": True, "viewer_raid_picks": False,
+                "raid_to": "", "end_chat": True, "end_message": END_MESSAGE, "raid_message": RAID_MESSAGE,
+                "raid_followed": True, "raid_category": True, "viewer_raid_picks": False,
                 "raid_pick_cost": 500, "raid_clip": True, "go_offline": True, "stop_recording": False,
                 "start_bloom": "", "tiktok_after_starting": False, "tiktok_breaks": False, "tiktok_off_at_ending": True,
                 "text": "Back in", "label": "Be right back",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
-    choices = {"ad_seconds": AD_LENGTHS}
+    choices = {"ad_seconds": AD_LENGTHS, "card_times": CARD_TIMES}
     ranges = {"no_ad_wait": (0, 600, 5, " s"), "raid_pick_cost": (1, 100000, 50, " points")}
     # (user 2026-12-05 "one long list") V1's pop-up: titled cards, bloom pickers, minutes outside the boxes
     cards = (("Breaks", ("every", "warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway",
                          "show_break_in")),
-             ("Stream Limit", ("limit", "end_warn", "end_bloom", "auto_end", "go_offline", "stop_recording")),
+             ("Stream Limit", ("limit", "end_warn", "end_bloom", "auto_end", "show_end_in", "go_offline",
+                               "stop_recording")),
              ("Twitch Ads", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait")),
              ("Raid", ("raid_to", "raid_followed", "raid_category", "raid_clip", "viewer_raid_picks",
                        "raid_pick_cost")),
+             ("Chat Messages", ("end_chat", "end_message", "raid_message")),
              ("TikTok", ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")),
-             ("Card Words", ("label", "text")))
-    shows_when = {"raid_pick_cost": ("viewer_raid_picks", (True,)), "no_ad_wait": ("end_ad", (True,))}
+             ("Card Words", ("label", "text", "card_times")))
+    shows_when = {"raid_pick_cost": ("viewer_raid_picks", (True,)), "no_ad_wait": ("end_ad", (True,)),
+                  "end_message": ("end_chat", (True,)), "raid_message": ("end_chat", (True,))}
     units = {"every": "min", "warn": "min", "break_minutes": "min", "limit": "min", "end_warn": "min"}
     bloom_keys = ("break_bloom", "back_to", "end_bloom", "start_bloom")
     placeholders = {"break_bloom": "Finds a Break or BRB bloom", "back_to": "What was on before",
@@ -436,6 +483,24 @@ def find_bloom(api, name: str, words: tuple[str, ...]):
 # "be right back": SprigCast's own starter bloom, and "NC Be Right Back" on the PC, which "brb" missed (Dew, build 48)
 BREAK_WORDS = ("break", "brb", "be right back")
 _back: dict[str, str] = {}  # canvas -> bloom on air before the break
+_end_back: dict[str, str] = {}  # canvas -> bloom on air before the Ending went on (Stop puts it back)
+
+
+def _remember(api, keep: dict[str, str], bloom) -> None:
+    """What was on air on each shape before `bloom` goes on: never `bloom` itself, so a second start keeps the first
+    answer (user 2026-12-07)."""
+    keep.update({canvas: scene_id for canvas, scene_id in api.col.active_scenes.items() if scene_id != bloom.id})
+    for canvas in [c for c in keep if c not in api.col.active_scenes]:
+        del keep[canvas]
+
+
+def _put_back(api, keep: dict[str, str]) -> None:
+    known = {s.id for s in api.col.scenes}
+    for canvas, scene_id in keep.items():
+        if scene_id in known:
+            api.col.active_scenes[canvas] = scene_id
+    keep.clear()
+    api.host.commit("program")
 
 
 def _note(api, title: str, detail: str = "", link: str = "", on_click=None, ms: int = 15000) -> None:
@@ -449,6 +514,10 @@ def _note(api, title: str, detail: str = "", link: str = "", on_click=None, ms: 
 
 
 def _event(api, name: str, data: dict) -> None:
+    if name == "end.changed":  # the window's ending card (Bramble) hears it too, without polling
+        from sprigcast import community
+
+        community.ending_changed(data)
     try:
         send_event(api, name, data)
     except Exception:  # noqa: BLE001
@@ -519,9 +588,20 @@ def _note_later(api, title: str, detail: str = "") -> None:
         _notes_due.append((title, detail))
 
 
+def _chat(settings: dict[str, Any], key: str, **fill) -> None:
+    """A line in your Twitch chat (as the chat bot when one is signed in), as StreamBridge's raid does."""
+    from sprigcast import community
+
+    text = str(settings.get(key, "") or "").strip()
+    if settings.get("end_chat", True) and text:
+        community.say(community.words(text, **fill).replace(" playing !", "!"))
+
+
 def begin_ending(api, settings: dict[str, Any]) -> None:
     """At the limit with Go offline on: an ad (or the No-ad wait), a raid, then every place ends."""
     now = time.monotonic()
+    _chat(settings, "end_message")
+    _event(api, "end.changed", {"step": "start", "seconds": 0})
     if not settings.get("end_ad", True) or not _twitch_live(api):
         GUARD.finish("wait", no_ad_wait_s(settings), now)
         _event(api, "end.changed", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
@@ -579,6 +659,8 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
                      RAID_WAIT_S)
             with GUARD.lock:
                 GUARD.raiding, GUARD.raiding_game = went, str(target.get("game") or "")
+            _chat(settings, "raid_message", name=went, login=str(target.get("login") or went).lower(),
+                  game=str(target.get("game") or ""), viewers=int(target.get("viewers") or 0))
             _note_later(api, tr("Raiding {value}", value=went), "Every place ends once the raid goes through.")
             GUARD.finish("raid", RAID_WAIT_S, time.monotonic())
             if settings.get("raid_clip", True) and target.get("id"):
@@ -589,9 +671,16 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
                     log.info("break guard: no raid clip: %s", _twitch_reason(exc))
                 if clip:
                     _on_window(lambda: show_raid_clip(api, settings, clip))
+            picture = ""
+            try:
+                picture = str((twitch_auth.twitch_channel(str(target.get("login") or "")) or {})
+                              .get("profile_image_url") or "")
+            except Exception as exc:  # noqa: BLE001 (the card shows without it)
+                log.info("break guard: no picture of the raided channel: %s", _twitch_reason(exc))
             _event(api, "end.changed", {"step": "raid", "seconds": round(RAID_WAIT_S), "raid": went,
                                         "raidLogin": str(target.get("login") or ""),
-                                        "list": str(target.get("list") or "")})
+                                        "list": str(target.get("list") or ""), "game": str(target.get("game") or ""),
+                                        "viewers": int(target.get("viewers") or 0), "picture": picture})
         else:
             log.info("break guard: no raid (nobody live on the raid lists, or Twitch said no)")
             GUARD.finish("offline", 0.0, time.monotonic())
@@ -774,6 +863,8 @@ def go_offline(api, settings: dict[str, Any] | None = None) -> None:
 
 def stop_ending(api) -> None:
     hide_raid_clip(api)
+    if _end_back:  # staying live: back to the bloom that was on before the Ending (the Back To setting is the break's)
+        _put_back(api, _end_back)
     if GUARD.stop_finish():
         log.info("break guard: the ending was stopped by hand; staying live")
         _note(api, tr("Staying live"), "The ending stopped. End the stream yourself when you're ready.")
@@ -790,9 +881,7 @@ def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> 
         # What to go back to: never the Break bloom itself. A shape already on it keeps what it had before (user
         # 2026-12-07: "did not go back to the scene it switched from it just switched back to the be right back",
         # a second start while on the break remembered the break).
-        _back.update({canvas: scene_id for canvas, scene_id in api.col.active_scenes.items() if scene_id != bloom.id})
-        for canvas in [c for c in _back if c not in api.col.active_scenes]:
-            del _back[canvas]
+        _remember(api, _back, bloom)
         api.bloom_show({"bloom": bloom.id})
     log.info("break guard: a break started")
     if settings.get("tiktok_breaks", False):
@@ -808,11 +897,7 @@ def finish_break(api, settings: dict[str, Any], put_back: bool = True) -> None:
         if back is not None:
             api.bloom_show({"bloom": back.id})
         elif _back:
-            known = {s.id for s in api.col.scenes}
-            for canvas, scene_id in _back.items():
-                if scene_id in known:
-                    api.col.active_scenes[canvas] = scene_id
-            api.host.commit("program")
+            _put_back(api, _back)
     _back.clear()
     tiktok_back(api, "break")
     log.info("break guard: the break ended")
@@ -966,6 +1051,33 @@ def look_tiktok_and_clip(api, settings: dict[str, Any]) -> None:
         hide_raid_clip(api)
 
 
+_before_ending: dict[str, str] = {}  # what was on air at the last look, while the Ending bloom wasn't
+
+
+def ending_by_hand(api, settings: dict[str, Any], live: bool, now: float) -> bool:
+    """Switching to the Ending bloom yourself, live, starts the ending right away: the ad, the raid, then offline
+    (user 2026-12-08 "if i decide to end the stream before the timer finishes"; StreamBridge's guard: "Opening your
+    ending scene yourself also hands off to the ending sequence"). Only the moment it goes on counts."""
+    bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro")) if live else None
+    on_air = dict(api.col.active_scenes)
+    if bloom is None or bloom.id not in on_air.values():
+        _before_ending.clear()
+        if bloom is not None:
+            _before_ending.update(on_air)
+        return False
+    if not _before_ending:  # it was on at the last look too (or SprigCast put it there)
+        return False
+    before = dict(_before_ending)
+    _before_ending.clear()
+    if not GUARD.end_by_hand(now):
+        return False
+    _back.clear()
+    _end_back.clear()
+    _end_back.update({canvas: scene_id for canvas, scene_id in before.items() if scene_id != bloom.id})
+    log.info("break guard: the Ending bloom went on by hand; the ending starts now")
+    return True
+
+
 def look_now(api) -> None:
     if api is None:
         return
@@ -987,6 +1099,7 @@ def look_now(api) -> None:
         except Exception:  # noqa: BLE001
             log.warning("break guard: a job failed", exc_info=True)
     look_tiktok_and_clip(api, settings)
+    ending_by_hand(api, settings, output_since("stream") is not None, time.monotonic())
     for event in GUARD.tick(settings, output_since("stream"), time.monotonic()):
         what = event[0]
         try:
@@ -1013,7 +1126,9 @@ def look_now(api) -> None:
                 _event(api, "stream.limit", {})
                 bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro")) \
                     if settings.get("auto_end", False) else None
-                if bloom is not None:
+                if bloom is not None and bloom.id not in api.col.active_scenes.values():
+                    _end_back.clear()
+                    _remember(api, _end_back, bloom)
                     api.bloom_show({"bloom": bloom.id})
                 if settings.get("tiktok_off_at_ending", True):
                     tiktok_off(api, "end")
