@@ -25,10 +25,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "next_stream", "name": "Next stream", "version": 2, "adds": "Source",
+PLUGIN = {"id": "next_stream", "name": "Next stream", "version": 3, "adds": "Source",
           "works_with": "Works on its own",
           "about": "When you're on next (\"Friday 7 PM\", in 2 days), for your Starting and Ending blooms.",
-          "new": "New: your next stream's day and time."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 KIND = "next_stream"
 H = cards.H
@@ -143,5 +143,5 @@ class NextStreamSource(Source):
         key = (*shown, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, *shown, dict(settings), self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame

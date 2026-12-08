@@ -52,7 +52,7 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 9, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 10, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
@@ -484,7 +484,7 @@ class ClipTitleSource(Source):
         key = (big, small, now["since"], cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
 
 

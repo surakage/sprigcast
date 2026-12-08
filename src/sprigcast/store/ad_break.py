@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 3, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 4, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "Grayed out in the plugin lists until you sign in to Twitch."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 KIND = "ad_break"
 H = cards.H
@@ -254,7 +254,7 @@ class AdBreakSource(Source):
         key = (words.big, words.small, round(words.vine or 0, 3), last, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, words, dict(settings), last, self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
 
 

@@ -30,11 +30,11 @@ from sprigcast.plugin_hooks import register_chat_menu, register_hotkeys, registe
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pinned", "name": "Pinned message", "version": 3, "adds": "Source",
+PLUGIN = {"id": "pinned", "name": "Pinned message", "version": 4, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat from Twitch, YouTube and Kick",
           "about": "A chat message you pick (right-click it in the Chat panel), on stream until you unpin it.",
-          "new": "Grayed out in the plugin lists until you sign in to Twitch, YouTube or Kick."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 KIND = "pinned"
 H = cards.H
@@ -123,7 +123,7 @@ class PinnedSource(Source):
         key = (current["text"], current["user"], cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, current["text"], current["user"], dict(settings), self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
 
 

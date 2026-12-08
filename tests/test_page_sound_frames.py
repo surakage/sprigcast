@@ -31,8 +31,25 @@ def _serve(body: bytes):
     return server
 
 
-def test_a_frames_sound_reaches_the_mixer(monkeypatch):
+def test_a_frames_sound_reaches_the_mixer():
+    """Run in its own process: Qt WebEngine must load before the QApplication, and other tests in the same batch make
+    one first (that crashed the batch)."""
+    import os
+    import subprocess
+    import sys
+
     pytest.importorskip("PySide6.QtWebEngineCore")
+    here = os.path.dirname(os.path.abspath(__file__))
+    src = os.path.join(os.path.dirname(here), "src")
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen",
+           "PYTHONPATH": os.pathsep.join([src, here, os.environ.get("PYTHONPATH", "")])}
+    env["QTWEBENGINE_CHROMIUM_FLAGS"] = (env.get("QTWEBENGINE_CHROMIUM_FLAGS", "") + " --no-sandbox").strip()
+    done = subprocess.run([sys.executable, "-c", "import test_page_sound_frames as t; t._frames_sound_reaches_the_mixer()"],
+                          env=env, cwd=here, capture_output=True, text=True, timeout=120)
+    assert "HEARD" in done.stdout, done.stdout[-2000:] + done.stderr[-2000:]
+
+
+def _frames_sound_reaches_the_mixer():
     from PySide6.QtCore import QEventLoop, QTimer, QUrl
     from PySide6.QtWebChannel import QWebChannel
     from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineScript, QWebEngineSettings
@@ -67,6 +84,7 @@ def test_a_frames_sound_reaches_the_mixer(monkeypatch):
             QTimer.singleShot(100, loop.quit)
             loop.exec()
         assert len(sound.ring) > 0 and not sound.on_desktop_reason
+        print("HEARD")
         page.deleteLater()
     finally:
         inner.shutdown()

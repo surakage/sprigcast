@@ -100,6 +100,18 @@ def draw(p, path: Path, rect, sharp_at: float = 1.0) -> None:
     p.drawImage(rect, image, QRectF(0, 0, image.width(), image.height()))
 
 
+BOX_TEXT = "sprigcast-box"
+
+
+def box_of(image) -> tuple[int, int] | None:
+    """The box (width, height in units) a canvas() picture was painted for, or None (painted some other way)."""
+    try:
+        w, h = (int(v) for v in str(image.text(BOX_TEXT) or "").split("x"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return (w, h) if w > 0 and h > 0 else None
+
+
 def canvas(width: int, height: int, detail: float = 1.0):
     """A see-through picture for a card of width x height box units, drawn `detail` pixels per unit (a sharp
     source's Source.detail), and a QPainter on it scaled so the card is drawn in box units at any detail:
@@ -112,6 +124,7 @@ def canvas(width: int, height: int, detail: float = 1.0):
     k = detail if detail > 0 else 1.0
     image = QImage(max(1, round(width * k)), max(1, round(height * k)), QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
+    image.setText(BOX_TEXT, f"{round(width)}x{round(height)}")  # its box in units: Aside.box (the pixels are box x detail)
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
@@ -162,6 +175,10 @@ class Aside:
         self._job = None  # (key, Future) being painted
         self._shown = None  # key of the last frame handed over (or being painted)
         self.landed = None  # key of the last frame handed over: what's on screen from the next tick
+        # The box (units) of the last frame handed over. Its pixels are the box x the detail it was painted at, so a
+        # card's size is this, never the frame's shape: taking the shape made a card shown big or in a sprig grow
+        # by its detail and squash (user 2026-12-07: "when moving a sprig ... the countdown changes size").
+        self.box: tuple[int, int] | None = None
 
     def forget(self) -> None:
         """Paint it again next time, even if the key is the same (a new look)."""
@@ -178,7 +195,7 @@ class Aside:
             if not job[1].done():
                 return None  # the one being painted lands first; a newer key is painted after it
             self._job = None
-            frame = job[1].result()  # its error (a plugin's paint) is the source's, as when painted here
+            frame, self.box = job[1].result()  # its error (a plugin's paint) is the source's, as when painted here
             self.landed = job[0]
             if key != job[0]:
                 self._start(key, paint, args)
@@ -187,7 +204,7 @@ class Aside:
             return None
         if not DRAW_ASIDE:
             self._shown = key
-            frame = self._frame(paint(*args))
+            frame, self.box = self._paint(paint, args)
             self.landed = key
             return frame
         self._start(key, paint, args)
@@ -197,7 +214,19 @@ class Aside:
         from sprigcast.core import workers
 
         self._shown = key
-        self._job = (key, workers.picture(lambda: self._frame(paint(*args)), name="card painting"))
+        self._job = (key, workers.picture(lambda: self._paint(paint, args), name="card painting"))
+
+    def _paint(self, paint, args):
+        image = paint(*args)
+        return self._frame(image), box_of(image)
+
+    def width(self, frame: np.ndarray) -> int:
+        """The width in units of `frame`, just handed over by picture(): its box, not its pixels."""
+        return self.box[0] if self.box else int(frame.shape[1])
+
+    def detail(self, frame: np.ndarray) -> float:
+        """Pixels per unit of `frame`, just handed over by picture()."""
+        return frame.shape[1] / self.box[0] if self.box else 1.0
 
 
 class _Kept:
