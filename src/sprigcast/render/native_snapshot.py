@@ -160,7 +160,7 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
     used_looks, used_masks, used_backdrops, used_shaders = set(), set(), set(), set()
 
     def add(item: SceneItem, draw: SceneDraw, depth: int) -> None:
-        own = item.effects or item.source in split  # its own effects, or its canvas's own filters
+        own = item.effects or item.flip_x or item.flip_y or item.source in split  # its own effects, or its canvas's own filters
         fx = (effects.get(item_key(draw.scene.id, item.source)) if own else None) or \
             effects.get(item.source)  # an item's own effects, else its source's
         index = -1

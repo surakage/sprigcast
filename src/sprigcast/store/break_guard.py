@@ -82,10 +82,10 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 8, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 9, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "After a break it always goes back to the bloom you were on, never the Break bloom."}
+          "new": "New look with a top line and the Village Post look. After a break it goes back to the bloom you were on."}
 
 KIND = "break_guard"
 H = cards.H
@@ -304,19 +304,20 @@ def card_words(s: dict[str, Any], what: str, left: float, length: float) -> card
     if what == "break":
         big = f"{str(s.get('text', '') or 'Back in').strip()} {shown}"
         share = left / length if length > 0 else 0.0
-        return cards.Words(big, str(s.get("label", "") or "").strip(), badge="cup", vine=max(0.0, min(1.0, share)))
+        return cards.Words(big, str(s.get("label", "") or "").strip(), badge="cup", vine=max(0.0, min(1.0, share)),
+                           eyebrow="Break")  # (user 2026-12-06, plugin looks redesign) the card's top line
     if what == "end":
-        return cards.Words(f"Ending in {shown}", "Thanks for hanging out", badge="cup")
+        return cards.Words(f"Ending in {shown}", "Thanks for hanging out", badge="cup", eyebrow="Ending")
     if what == "raid":
         game = GUARD.raiding_game
         return cards.Words(f"Next stop: {GUARD.raiding}", f"{game} · raid in {shown}" if game else f"Raid in {shown}",
-                           badge="cup")
-    return cards.Words(f"Break in {shown}", "Quick break coming", badge="cup")
+                           badge="cup", eyebrow="Raid")
+    return cards.Words(f"Break in {shown}", "Quick break coming", badge="cup", eyebrow="Break")
 
 
 def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    widest = cards.Words(cards.even(words.big), words.small, vine=words.vine)
+    widest = cards.Words(cards.even(words.big), words.small, vine=words.vine, eyebrow=words.eyebrow)
     return cards.paint(cards.card_width([widest], look), words, detail=detail, look=look)
 
 

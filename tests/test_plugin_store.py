@@ -120,7 +120,7 @@ def test_store_page_adds_and_removes(tmp_path, app, monkeypatch):
     assert row.button.text() == "Add" and not row.update_button.isVisibleTo(page)
     assert "mine.py" in page.mine.text()  # your own plugins are listed apart from the store
     row.button.click()
-    assert row.button.text() == "Remove" and "+ → Plugins → Slide Show" in row.note.text() and changed
+    assert row.button.text() == "Remove" and "beside Sprigs: + → Plugins" in row.note.text() and changed
     col.sources.append(SourceConfig(id="s", kind="slideshow", name="Holiday pics"))
     assert page.used_by("slide_show") == ["Holiday pics"]
     monkeypatch.setattr(msgbox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.No))

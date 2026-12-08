@@ -58,7 +58,7 @@ def test_a_card_plugin_gets_looks_before_after_and_a_font_file(form):
     assert form.extras is not None
     names = [form.extras.picker.itemData(i) for i in range(form.extras.picker.count())]
     assert set(style.LOOKS) <= set(names) and card_style.BRAND not in names  # no kit yet: no Brand
-    assert form.extras.picker.currentData() == "SprigCast leaf"  # what a new card is
+    assert form.extras.picker.currentData() == "Night Canopy"  # what a new card is
     assert "show_badge" not in form.fields and "font_file" not in form.fields
     assert form.values()["font_file"] == ""
     assert not form.extras.before.pixmap().isNull()
@@ -66,7 +66,7 @@ def test_a_card_plugin_gets_looks_before_after_and_a_font_file(form):
 
 def test_picking_a_look_fills_the_form_and_redraws_after(form):
     before = form.extras.after.pixmap().cacheKey()
-    form.extras._use("Night Canopy pixel")
+    form.extras._use("Night Canopy Pixel")
     values = form.values()
     assert values["text_color"] == "#ffd866" and values["custom_look"] == style.NIGHT_CANOPY_PIXEL
     assert values["corners"] == "square"

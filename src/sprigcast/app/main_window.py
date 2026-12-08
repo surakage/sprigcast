@@ -999,8 +999,7 @@ class MainWindow(QMainWindow):
         if key == SOUND_ROOT:
             self._fill_add_sound_menu(menu)
         elif key == PART_ROOT:
-            menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
-            menu.addAction(tt("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
+            self._fill_sprig_plus(menu)
         else:
             menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
             menu.addAction(tt("New {SHOW} folder…", SHOW=SHOW)).triggered.connect(lambda: self._add_folder())
@@ -1010,6 +1009,26 @@ class MainWindow(QMainWindow):
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(QCursor.pos())
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
+
+    def _fill_sprig_plus(self, menu: QMenu) -> None:
+        """+ beside Sprigs: New sprig, New sprig folder, then Plugins (user 2026-12-06: "plugins are added like
+        sprigs and not leaves"). A plugin picked here comes as a sprig of its own in the Plugins folder, with a
+        layout on every canvas, ready to go into any bloom like other sprigs."""
+        from sprigcast.app.menu_look import V1Menu
+
+        menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
+        menu.addAction(tt("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
+        menu.addSeparator()
+        plugins = V1Menu(tr("Plugins"), menu)
+        menu.addMenu(plugins)
+        self.more_menu = plugins
+        plugins.aboutToShow.connect(self._fill_more_menu)  # store plugins can arrive while SprigCast runs
+        self._fill_more_menu()
+
+    def _plugins_folder(self):
+        """The sprig folder plugins go in (user 2026-12-05: each plugin in its own sprig in the Plugins folder)."""
+        return next((f for f in self.collection.part_folders() if f.name == "Plugins"), None) \
+            or self.collection.add_folder(self.build_canvas, "Plugins", holds="part")
 
     def _fill_app_sound_menu(self, menu: QMenu) -> None:
         from sprigcast.sources.app_audio import sound_types
@@ -1508,11 +1527,7 @@ class MainWindow(QMainWindow):
                 sub.setIcon(kind_icon(ADD_ICON_KINDS.get(kind, kind), 24))
                 sub.aboutToShow.connect(lambda s=sub, k=kind, n=label: (s.clear(), self._fill_add_kind_menu(s, k, n)))
         menu.setToolTipsVisible(True)
-        menu.addSeparator()
-        plugins = submenu(icons.tile_icon("plug", "slate", 24), tr("Plugins"))
-        self.more_menu = plugins
-        plugins.aboutToShow.connect(self._fill_more_menu)  # store plugins can arrive while SprigCast runs
-        self._fill_more_menu()
+        # Plugins are not here (user 2026-12-06): they're added like sprigs, from + beside Sprigs (_fill_sprig_plus)
 
     def _source_context_menu(self, pos) -> None:
         on_item = self.source_list.itemAt(pos) is not None
@@ -2762,6 +2777,24 @@ class MainWindow(QMainWindow):
         turn.addWidget(pin_label)
         turn.addWidget(field_box(self.pin_grid))
         place.addLayout(turn)
+        # (user 2026-12-06 "transforms should have the option to flip horizontal axis or vertical")
+        flip = QHBoxLayout()
+        flip.setSpacing(8)
+        flip_label = QLabel(tr("Flip"))
+        flip_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        flip.addWidget(flip_label)
+        self.flip_buttons: dict[str, QPushButton] = {}
+        for axis, words, tip in (("flip_x", "Horizontal", "Mirror it left to right"),
+                                 ("flip_y", "Vertical", "Turn it upside down")):
+            button = QPushButton(tt(words))
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.pick_checked("QPushButton"))
+            button.setToolTip(tr(tip))
+            button.toggled.connect(lambda on, a=axis: self._on_flip(a, on))
+            self.flip_buttons[axis] = button
+            flip.addWidget(button, 1)
+        place.addLayout(flip)
 
         bounds = section(tt("Bounds"))
         self.bounds_mode = QComboBox()
@@ -7103,16 +7136,19 @@ class MainWindow(QMainWindow):
         holder.append(dialog)
         return dialog
 
-    def _add_from_class(self, kind: str, name: str) -> None:
-        """Add a source whose settings form is described by its class's `defaults` (text and plugins)."""
-        if self._scene() is None:
+    def _add_from_class(self, kind: str, name: str, sprig: bool = False) -> None:
+        """Add a source whose settings form is described by its class's `defaults` (text and plugins).
+        sprig: a plugin from + beside Sprigs, made as a sprig of its own in the Plugins folder (_new_plugin_sprig)."""
+        if sprig:
+            self._exit_in_place()
+        elif self._scene() is None:
             msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
         cls = source_class(kind)
         defaults = dict(getattr(cls, "defaults", {}) or {})
         fills = getattr(cls, "fills_canvas", False)  # like a slide show: starts the size of the canvas, at 0, 0
         if fills and {"width", "height"} <= set(defaults):
-            canvas = self.collection.canvas(self._scene().canvas)
+            canvas = self.collection.canvas(self.build_canvas if sprig else self._scene().canvas)
             defaults.update(width=canvas.width, height=canvas.height)
         form_grab = self._form_grab(cls, kind)  # its live Preview card
         if kind == "browser":
@@ -7136,10 +7172,12 @@ class MainWindow(QMainWindow):
             if form_grab is not None:
                 form_grab.stop()
         settings = dialog.values()
-        scene = self._scene()
         name = name if kind in ("text", "browser") else plugin_leaf_name(kind, name)
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=_name_from(settings, name, kind),
                               settings=settings)
+        if sprig and self._new_plugin_sprig(cls, config):
+            return
+        scene = self._scene()
         place_new = getattr(cls, "place_new", None)  # a plugin that sets itself up (the clip player and its frame)
         if callable(place_new):
             self.collection.sources.append(config)
@@ -7191,6 +7229,36 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_properties()
 
+    def _new_plugin_sprig(self, cls, config: SourceConfig) -> bool:
+        """A plugin added from the Sprigs side: its own sprig in the Plugins folder, placed in no bloom, opened
+        in Build. One drawn as an overlay or a card (own_sprig) gets a fitted layout on every canvas. Others (a
+        slide show) start an empty sprig on the canvas you're editing and are placed in it as leaves are: returns
+        False then, with that sprig selected, and _add_from_class carries on."""
+        folder = self._plugins_folder()
+        size = getattr(cls, "own_sprig", None)
+        if size and not callable(getattr(cls, "place_new", None)):
+            self.collection.sources.append(config)
+            start = Scene(id="", name="", canvas=self.build_canvas)
+            part = self.collection.own_sprig(start, config.id, tuple(size), config.name,
+                                             getattr(cls, "own_sprig_corner", None),
+                                             getattr(cls, "own_sprig_height", None),
+                                             getattr(cls, "own_sprig_band", None),
+                                             canvases=[c.id for c in self.collection.canvases])
+            part.folder = folder.id
+            self.selected_scene_id = part.id
+            self._changed()
+            self._refresh_all()
+            self._show_part_editor()
+            self._say(tr("{name} is in Sprigs, in Plugins. Put it in a bloom with + Add.", name=repr(config.name)))
+            return True
+        part = Scene(id=self.collection.new_id("part"), name=config.name, canvas=self.build_canvas, kind="part",
+                     folder=folder.id)
+        self.collection.scenes.append(part)
+        self.selected_scene_id = part.id
+        self._refresh_scenes()
+        self._show_part_editor()
+        return False
+
     def _fill_more_menu(self) -> None:
         """List source kinds from plugins (any registered class with a `label` that has no button of its own).
 
@@ -7239,7 +7307,7 @@ class MainWindow(QMainWindow):
                 action.setToolTip(tr("Works with: {what}", what=tr(works)))
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
             action.triggered.connect(
-                lambda _=False, k=kind, n=label: QTimer.singleShot(0, lambda: self._add_from_class(k, n)))
+                lambda _=False, k=kind, n=label: QTimer.singleShot(0, lambda: self._add_from_class(k, n, sprig=True)))
         if not entries:
             empty = self.more_menu.addAction(tt("No plugin sources installed"))
             empty.setEnabled(False)
@@ -7902,6 +7970,10 @@ class MainWindow(QMainWindow):
         for key in ("w", "h"):
             self.spin[key].setEnabled(bool(w and h))
         self.pin_grid.set_current(item.align)
+        for axis, button in self.flip_buttons.items():
+            button.blockSignals(True)
+            button.setChecked(bool(getattr(item, axis)))
+            button.blockSignals(False)
         self.bounds_grid.set_current(item.bounds_align)
         self.bounds_mode.blockSignals(True)
         self.bounds_mode.setCurrentIndex(max(0, self.bounds_mode.findData(item.bounds if item.bounded else "off")))
@@ -7979,6 +8051,16 @@ class MainWindow(QMainWindow):
         setattr(item, key, value)
         self._changed()
         self._refresh_previews()
+
+    def _on_flip(self, axis: str, on: bool) -> None:
+        """Place's Flip: mirrored left to right (flip_x) or upside down (flip_y), in place on the canvas."""
+        if self._updating:
+            return
+        item = self._item()
+        if item is None:
+            return
+        setattr(item, axis, bool(on))
+        self._after_place_edit(item)
 
     def _on_pin_picked(self, field: str, align: str) -> None:
         """A new pin point (stays put on the canvas) or a new spot for the picture in its box."""
