@@ -72,7 +72,10 @@ def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str
         if source.kind in AUDIO_KINDS:
             sounds += [(f"{SOUND_PREFIX}{source.id}:toggle", f"{source.name}: mute / unmute"),
                        (f"{SOUND_PREFIX}{source.id}:mute", f"{source.name}: mute"),
-                       (f"{SOUND_PREFIX}{source.id}:unmute", f"{source.name}: unmute")]
+                       (f"{SOUND_PREFIX}{source.id}:unmute", f"{source.name}: unmute"),
+                       # VOD-safe places (Settings > Stream > Sound) hear it or not: YouTube loses the show's music
+                       # while Twitch keeps it (user 2026-12-08, Game Awards)
+                       (f"{SOUND_PREFIX}{source.id}:vod", f"{source.name}: VOD-safe on / off")]
     groups.append(("Sound", sounds))
     looks = []
     for part in collection.parts():

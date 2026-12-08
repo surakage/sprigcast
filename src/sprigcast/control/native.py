@@ -1252,6 +1252,17 @@ class NativeApi:
     def sound_toggle(self, data):
         return self.sound_mute({k: v for k, v in data.items() if k != "muted"})
 
+    @action("sound.vodSafe", "Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound "
+                             "(place.set audio vod) hear it only while it's on: mute the show's music on YouTube while "
+                             "Twitch keeps it.", sound="name or id", on="?true or false")
+    def sound_vod_safe(self, data):
+        from sprigcast.audio.mixer import is_music
+
+        source = self._sound(data)
+        on = _get(data, "on", bool, optional=True)
+        now = bool(source.settings.get("vod", not is_music(source)))
+        return self._set_sound(source, {"vod": not now if on is None else on})
+
     @action("sound.volume", "Set a sound's volume in dB, or change it by some dB.", sound="name or id",
             db="?new volume, -100 to 26", change="?dB to add (negative to lower)")
     def sound_volume(self, data):

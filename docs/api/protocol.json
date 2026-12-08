@@ -4993,6 +4993,28 @@
       "oneStep": true
     },
     {
+      "name": "sound.vodSafe",
+      "group": "sound",
+      "about": "Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound (place.set audio vod) hear it only while it's on: mute the show's music on YouTube while Twitch keeps it.",
+      "fields": [
+        {
+          "name": "sound",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sound.volume",
       "group": "sound",
       "about": "Set a sound's volume in dB, or change it by some dB.",

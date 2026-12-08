@@ -11657,6 +11657,11 @@ class MainWindow(QMainWindow):
             config = next((c for c in self.collection.sources if c.id == source_id), None)
             if config is None:
                 return False
+            if what == "vod":  # VOD-safe on / off: in or out of places set to VOD-safe sound
+                from sprigcast.audio.mixer import is_music
+
+                self._on_audio_changed(source_id, {"vod": not config.settings.get("vod", not is_music(config))})
+                return True
             muted = bool(config.settings.get("muted", False))
             want = {"mute": True, "unmute": False}.get(what, not muted)
             if want != muted:
