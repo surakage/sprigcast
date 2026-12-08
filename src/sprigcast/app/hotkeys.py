@@ -68,8 +68,12 @@ def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str
               for canvas in collection.canvases for scene in collection.scenes_for(canvas.id)]
     groups.append(("Show a bloom", blooms))
     sounds = [(MUTE_ALL, "Mute everything / unmute")]
+    from sprigcast.app.audio_page import has_sound
+
     for source in collection.sources:
-        if source.kind in AUDIO_KINDS:
+        # Every sound the mixer hears, browser pages and videos too: a Watch Party Browser's VOD-safe key was
+        # missing here, so Save in Hotkeys dropped it (Dew 2026-12-08, 0.6 build 2)
+        if has_sound(source):
             sounds += [(f"{SOUND_PREFIX}{source.id}:toggle", f"{source.name}: mute / unmute"),
                        (f"{SOUND_PREFIX}{source.id}:mute", f"{source.name}: mute"),
                        (f"{SOUND_PREFIX}{source.id}:unmute", f"{source.name}: unmute"),
@@ -100,6 +104,22 @@ def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str
     groups.append(("Gardens and paths", shelf_actions()))
     groups.append(("SprigCast", [(TOGGLE_MODE, "Switch Build / Live")]))
     return [(title, items) for title, items in groups if items]
+
+
+def _AnyKeys(keyboard):
+    """pynput's GlobalHotKeys, also hearing pressed-for-you keys: pynput 1.8 skips "injected" presses, so a Stream
+    Deck Hotkey button or a macro tool's key combo never reached SprigCast (Dew 2026-12-08)."""
+
+    class AnyKeys(keyboard.GlobalHotKeys):
+        def _on_press(self, key, injected=False):
+            for hotkey in self._hotkeys:
+                hotkey.press(self.canonical(key))
+
+        def _on_release(self, key, injected=False):
+            for hotkey in self._hotkeys:
+                hotkey.release(self.canonical(key))
+
+    return AnyKeys
 
 
 def actions(collection: SceneCollection) -> list[tuple[str, str]]:
@@ -222,7 +242,7 @@ class Hotkeys(QObject):
                     continue
                 # pynput calls these on its own thread; emitting a signal hands them to the UI thread.
                 mapping[key] = lambda a=action: self._fire(a, "global")
-            self._listener = keyboard.GlobalHotKeys(mapping)
+            self._listener = _AnyKeys(keyboard)(mapping)
             self._listener.daemon = True
             self._listener.start()
             self.mode = "global"

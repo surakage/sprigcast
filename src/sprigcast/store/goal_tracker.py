@@ -11,6 +11,16 @@ Each goal (Goal 1, 2 and 3; leave one at Off and its line goes) tracks:
 from All your places together, or from one of Twitch, YouTube or Kick. Count is where it is now (set it to start
 from where you are), Target where it's going, Name the words on its line (empty: the kind, "Follows").
 
+Start From My Real Count (Follows and Subs, user 2026-12-08: "I have 11 subs and I want 20 ... shows 11 of 20"):
+the count is your channel's own total, read when you switch it on, when SprigCast opens and every 10 minutes
+while the card is on screen, with new follows and subs heard in chat added on top in between. All places adds
+the places together. What each place can tell:
+    Twitch    followers and subscribers (your own sub to your channel isn't counted)
+    YouTube   subscribers (YouTube rounds big counts, and none at all when the channel hides it); members can't
+              be read
+    Kick      subscribers; Kick doesn't share a follower count
+A place it can't read, or that isn't signed in, adds nothing and is named in goal.get's "unread".
+
 It counts while SprigCast reads your chats (your own channels, the ones in Settings → Stream), so a Goal tracker in
 your garden keeps them read, like the Chat panel does. Nothing is asked of the platforms on a timer for it: it
 hears the same subs, follows and cheers the Activity tab lists. The count is kept with your blooms.
@@ -42,10 +52,11 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 2, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 3, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "New card look like the other overlays: the first goal big with its bar, the others as tiles under it."}
+          "new": "New card look like the other overlays, and Start From My Real Count: a follows or subs goal starts at "
+                 "your channel's own total, on one place or all of them added together."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -65,6 +76,13 @@ KINDS_OF = {  # what each goal hears: the chat event kinds (chat.ChatMessage.kin
     "subs": {"Sub", "Gift Subs", "Member", "Gift Memberships"},
     "bits": {"Cheer"},
 }
+
+
+REAL_TRACKS = ("follows", "subs")  # what a place can tell a total of
+READ_EVERY_S = 600.0  # a real count is read again every 10 minutes while the card is on screen
+PLACES = ("twitch", "youtube", "kick")
+CANT = {("kick", "follows"): "Kick doesn't share a follower count",
+        ("youtube", "subs"): "YouTube doesn't share a member count"}
 
 
 def _key(n: int, part: str) -> str:
@@ -89,9 +107,17 @@ def goals(settings: dict[str, Any]) -> list[dict[str, Any]]:
         count = _int(settings.get(_key(n, "count")))
         target = max(1, _int(settings.get(_key(n, "target")), 1))
         name = str(settings.get(_key(n, "name"), "") or "").strip()[:40] or NAMES[tracks]
-        out.append({"n": n, "tracks": tracks, "from": str(settings.get(_key(n, "from"), "all") or "all"),
-                    "name": name, "count": count, "target": target, "share": min(1.0, count / target),
-                    "done": count >= target})
+        where = str(settings.get(_key(n, "from"), "all") or "all")
+        real = bool(settings.get(_key(n, "real"), False)) and tracks in REAL_TRACKS
+        parts, unread = {}, []
+        if real:
+            reading = READINGS.get((tracks, where))
+            if reading is not None:
+                count = min(MOST, reading["total"] + reading["heard"])
+                parts, unread = dict(reading["parts"]), list(reading["unread"])
+        out.append({"n": n, "tracks": tracks, "from": where, "name": name, "count": count, "target": target,
+                    "share": min(1.0, count / target), "done": count >= target, "real": real, "parts": parts,
+                    "unread": unread})
     return out
 
 
@@ -110,6 +136,130 @@ def heard(settings: dict[str, Any], kind: str, platform: str, amount: int) -> di
         changed = changed or dict(settings)
         changed[_key(n, "count")] = min(MOST, _int(changed.get(_key(n, "count"))) + amount)
     return changed
+
+
+# Real counts (Start From My Real Count) ------------------------------------------------------------------
+# READINGS[(tracks, from)] = {"total", "parts" {place: n}, "unread" [why], "heard": follows/subs heard since, "at"}
+
+READINGS: dict[tuple[str, str], dict[str, Any]] = {}
+_ASKED: dict[tuple[str, str], float] = {}  # when each was last asked for (monotonic), so it's asked once at a time
+
+
+def _twitch_total(tracks: str) -> int:
+    from sprigcast.output import twitch_auth
+
+    if tracks == "follows":
+        data = twitch_auth.helix_get(lambda uid: f"/channels/followers?broadcaster_id={uid}&first=1",
+                                     twitch_auth.FOLLOWERS_SCOPE)
+        return int(data.get("total") or 0)
+    data = twitch_auth.helix_get(lambda uid: f"/subscriptions?broadcaster_id={uid}&first=1",
+                                 "channel:read:subscriptions")
+    total = int(data.get("total") or 0)
+    # Twitch counts the streamer's own sub to their channel; the dashboard and viewers don't
+    try:
+        own = twitch_auth.helix_get(lambda uid: f"/subscriptions?broadcaster_id={uid}&user_id={uid}",
+                                    "channel:read:subscriptions").get("data")
+    except Exception:  # noqa: BLE001  (Twitch says 404 when you aren't subscribed to yourself)
+        own = None
+    return max(0, total - (1 if own else 0))
+
+
+def _youtube_total(tracks: str) -> int:
+    from sprigcast.output import stream_details as sd
+
+    def call(token: str) -> dict:
+        return sd._yt(token, "GET", "channels?part=statistics&mine=true")
+
+    items = sd._with_token("youtube", call).get("items") or [{}]
+    stats = items[0].get("statistics") or {}
+    if stats.get("hiddenSubscriberCount"):
+        raise ValueError("your channel hides its subscriber count")
+    return int(stats.get("subscriberCount") or 0)
+
+
+def _kick_total(tracks: str) -> int:
+    from sprigcast.output import stream_details as sd
+
+    def call(token: str) -> dict:
+        return sd._kick_channel(token)
+
+    return int(sd._with_token("kick", call).get("active_subscribers_count") or 0)
+
+
+def _worded(exc: Exception) -> bool:
+    """An error already worded for the streamer (ours), not a raw one."""
+    from sprigcast.output import stream_details, twitch_auth
+
+    return isinstance(exc, (ValueError, twitch_auth.TwitchAuthError, stream_details.DetailsError))
+
+
+TOTALS = {"twitch": _twitch_total, "youtube": _youtube_total, "kick": _kick_total}
+
+
+def _signed_in(place: str) -> bool:
+    if place == "twitch":
+        from sprigcast.output import twitch_auth
+
+        return bool(twitch_auth.connected_account())
+    from sprigcast.output import stream_details
+
+    return bool(stream_details.account(place))
+
+
+def read_real(tracks: str, where: str) -> dict[str, Any]:
+    """Each place's own total for a follows or subs goal, added together (worker thread: it asks the platforms).
+    A place that can't tell, or isn't signed in, adds nothing and says why in "unread"."""
+    parts: dict[str, int] = {}
+    unread: list[str] = []
+    for place in (PLACES if where == "all" else (where,)):
+        label = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}.get(place, place)
+        if (place, tracks) in CANT:
+            unread.append(CANT[(place, tracks)])
+            continue
+        if not _signed_in(place):
+            if where != "all":
+                unread.append(f"Sign in to {label} in Settings → Stream to read it")
+            continue
+        try:
+            parts[place] = TOTALS[place](tracks)
+        except Exception as exc:  # noqa: BLE001  worded below; the goal keeps counting chat
+            log.info("goal tracker: %s %s total not read (%s)", place, tracks, type(exc).__name__)
+            unread.append(f"{label}: {str(exc).rstrip('.')}" if _worded(exc) else f"{label} didn't say")
+    return {"total": min(MOST, sum(parts.values())), "parts": parts, "unread": unread, "heard": 0}
+
+
+def _store_reading(key: tuple[str, str], reading: dict[str, Any]) -> None:
+    import time
+
+    if reading["parts"] or key not in READINGS:  # nothing read this time: keep the last good one
+        READINGS[key] = {**reading, "at": time.monotonic()}
+
+
+def ask_real(settings: dict[str, Any], now: float | None = None, force: bool = False) -> None:
+    """Read the real counts these settings want, at most every READ_EVERY_S each, on a worker."""
+    import time
+
+    from sprigcast.core import workers
+
+    now = time.monotonic() if now is None else now
+    for goal in goals(settings):
+        if not goal["real"]:
+            continue
+        key = (goal["tracks"], goal["from"])
+        if not force and now - _ASKED.get(key, -1e9) < READ_EVERY_S:
+            continue
+        _ASKED[key] = now
+        workers.run(lambda k=key: _store_reading(k, read_real(*k)), name="goal-real-count")
+
+
+def _heard_real(kind: str, platform: str, amount: int) -> bool:
+    """A follow or sub heard in chat moves a real count until the next reading. True when one moved."""
+    moved = False
+    for (tracks, where), reading in READINGS.items():
+        if kind in KINDS_OF.get(tracks, ()) and where in ("all", platform):
+            reading["heard"] += amount
+            moved = True
+    return moved
 
 
 def number_text(n: int) -> str:
@@ -196,30 +346,37 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
 class GoalTrackerSource(Source):
     label = "Goal tracker"
     defaults = {
-        "goal_1": "follows", "goal_1_from": "all", "goal_1_name": "", "goal_1_count": 0, "goal_1_target": 50,
-        "goal_2": "subs", "goal_2_from": "all", "goal_2_name": "", "goal_2_count": 0, "goal_2_target": 10,
-        "goal_3": "", "goal_3_from": "all", "goal_3_name": "", "goal_3_count": 0, "goal_3_target": 100,
+        "goal_1": "follows", "goal_1_from": "all", "goal_1_name": "", "goal_1_real": False, "goal_1_count": 0, "goal_1_target": 50,
+        "goal_2": "subs", "goal_2_from": "all", "goal_2_name": "", "goal_2_real": False, "goal_2_count": 0, "goal_2_target": 10,
+        "goal_3": "", "goal_3_from": "all", "goal_3_name": "", "goal_3_real": False, "goal_3_count": 0, "goal_3_target": 100,
         "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
         "text_scale": 100, "corners": "leaf", "custom_look": "",
     }
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
     placeholders = {_key(n, "name"): "Follows, Subs… (empty: the kind)" for n in GOALS}
+    labels = {_key(n, "real"): "Start From My Real Count" for n in GOALS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Goal 1", ("goal_1", "goal_1_from", "goal_1_name", "goal_1_count", "goal_1_target")),
-        ("Goal 2", ("goal_2", "goal_2_from", "goal_2_name", "goal_2_count", "goal_2_target")),
-        ("Goal 3", ("goal_3", "goal_3_from", "goal_3_name", "goal_3_count", "goal_3_target")),
+        ("Goal 1", ("goal_1", "goal_1_from", "goal_1_name", "goal_1_real", "goal_1_count",
+                    "goal_1_target")),
+        ("Goal 2", ("goal_2", "goal_2_from", "goal_2_name", "goal_2_real", "goal_2_count",
+                    "goal_2_target")),
+        ("Goal 3", ("goal_3", "goal_3_from", "goal_3_name", "goal_3_real", "goal_3_count",
+                    "goal_3_target")),
     )
     shows_when = {"goal_1_from": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_name": ("goal_1", ("follows", "subs", "bits", "own")),
+                  "goal_1_real": ("goal_1", REAL_TRACKS),
                   "goal_1_count": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_target": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_2_from": ("goal_2", ("follows", "subs", "bits", "own")),
                   "goal_2_name": ("goal_2", ("follows", "subs", "bits", "own")),
+                  "goal_2_real": ("goal_2", REAL_TRACKS),
                   "goal_2_count": ("goal_2", ("follows", "subs", "bits", "own")),
                   "goal_2_target": ("goal_2", ("follows", "subs", "bits", "own")),
                   "goal_3_from": ("goal_3", ("follows", "subs", "bits", "own")),
                   "goal_3_name": ("goal_3", ("follows", "subs", "bits", "own")),
+                  "goal_3_real": ("goal_3", REAL_TRACKS),
                   "goal_3_count": ("goal_3", ("follows", "subs", "bits", "own")),
                   "goal_3_target": ("goal_3", ("follows", "subs", "bits", "own"))}
     sleeps = True  # off screen it does nothing
@@ -254,9 +411,10 @@ class GoalTrackerSource(Source):
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
         self._card.forget()
+        ask_real(self.settings, force=True)  # switched on, or a goal changed: read its real count now
 
     def wake(self) -> None:
-        pass
+        ask_real(self.settings)
 
     def sleep(self) -> None:
         self._frame.release()
@@ -264,6 +422,8 @@ class GoalTrackerSource(Source):
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
         rows = goals(settings)
+        if any(g["real"] for g in rows):
+            ask_real(settings)  # every READ_EVERY_S at most: a clock check otherwise
         key = (tuple((g["name"], g["count"], g["target"]) for g in rows), cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint, dict(settings), rows, self.detail)
         if frame is not None and self._card.landed:
@@ -292,6 +452,8 @@ def _on_event(api, message) -> None:
     if api is None:
         return
     amount = int(getattr(message, "count", 0) or 0)
+    if amount > 0:
+        _heard_real(message.kind, message.platform, amount)
     changed = []
     for source in _trackers(api):
         settings = heard(dict(source.settings), message.kind, message.platform, amount)
@@ -378,7 +540,8 @@ def _get(api, data):
     found = _trackers(api)
     rows = goals(found[0].settings) if found else []
     return {"goals": [{"goal": g["n"], "name": g["name"], "tracks": g["tracks"], "from": g["from"],
-                       "count": g["count"], "target": g["target"], "done": g["done"]} for g in rows]}
+                       "count": g["count"], "target": g["target"], "done": g["done"], "real": g["real"],
+                       "parts": g["parts"], "unread": g["unread"]} for g in rows]}
 
 
 register_action("goal.add", "Add to a goal (amount, default 1; below 0 takes off).",

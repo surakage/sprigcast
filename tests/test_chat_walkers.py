@@ -311,12 +311,13 @@ def test_the_settings_window_shows_the_extension_card_with_connect_and_status(mo
 def test_bots_and_listed_accounts_never_walk_and_long_lines_walk_quietly(cw):
     """(user 2026-12-08, walkers mockup) Hide These Accounts and Bubble Limit."""
     _random = random
-    cw._OWN_BOT.update(name="slothbot", at=0.0)
+    cw._OWN_BOT.update(names=frozenset({"slothbot", "sprigkick"}), at=0.0)
     crowd = cw.Crowd()
     s = {**cw.ChatWalkersSource.defaults, "hidden_accounts": "Pal, @Bramble"}
     rnd = _random.Random(1)
     assert cw.heard(crowd, "twitch:1", "Nightbot", "hello", 1.0, s, rnd) == "hidden"
     assert cw.heard(crowd, "twitch:2", "SlothBot", "hello", 1.0, s, rnd) == "hidden"  # your own chat bot
+    assert cw.heard(crowd, "kick:6", "sprigkick", "hello", 1.0, s, rnd) == "hidden"  # your Kick chat bot
     assert cw.heard(crowd, "twitch:3", "bramble", "hello", 1.0, s, rnd) == "hidden"
     assert cw.heard(crowd, "kick:4", "Pal", "hello", 1.0, s, rnd) == "hidden"
     assert not crowd.walkers
@@ -325,7 +326,7 @@ def test_bots_and_listed_accounts_never_walk_and_long_lines_walk_quietly(cw):
     cw.heard(crowd, "twitch:5", "Fern", "x" * 41, 2.0, s, rnd)  # past 40 letters: no new bubble
     assert crowd.walkers["twitch:5"].bubble == "good morning!"
     assert cw.heard(crowd, "twitch:1", "Nightbot", "hi", 3.0, {**s, "hide_bots": False}, rnd) == "chat"
-    cw._OWN_BOT.update(name="", at=-1e9)
+    cw._OWN_BOT.update(names=frozenset(), at=-1e9)
 
 
 def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):

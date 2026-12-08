@@ -253,3 +253,30 @@ def test_starting_gives_the_bot_a_say_in_reading_chat(monkeypatch):
     chat_bot.start(None)
     setup([{"name": "a", "reply": "b"}])
     assert plugin_hooks.chat_wanted(None)
+
+
+def test_kick_and_youtube_lines_go_out_as_their_bot_when_signed_in(monkeypatch):
+    """User 2026-12-08: bot accounts on Kick and YouTube too; your own account when none is signed in there."""
+    from sprigcast.chat import moderation
+
+    said = []
+    bots = {"kick": "sprigbot", "youtube": ""}
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: f"{platform}-chan")
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": bots.get(platform, ""))
+    monkeypatch.setattr(moderation, "say", lambda platform, channel, text, as_bot=False:
+                        said.append((platform, channel, as_bot)))
+    chat_bot._send_now("hi", ("kick", "youtube"))
+    chat_bot._send_now("hi", ("kick",), as_bot=False)  # a command set to Send As: Main Account
+    assert said == [("kick", "kick-chan", True), ("youtube", "youtube-chan", False), ("kick", "kick-chan", False)]
+
+
+def test_a_bot_line_on_kick_uses_the_bot_sign_in(monkeypatch):
+    from sprigcast.chat import moderation
+    from sprigcast.output import stream_details as sd
+
+    used = []
+    monkeypatch.setattr(sd, "allowed", lambda service, scope: used.append(("allowed", service)) or True)
+    monkeypatch.setattr(sd, "_with_token", lambda service, call: used.append(("token", service)))
+    moderation.say("kick", "me", "hello", as_bot=True)
+    moderation.say("kick", "me", "hello")
+    assert used == [("allowed", "kick-bot"), ("token", "kick-bot"), ("allowed", "kick"), ("token", "kick")]

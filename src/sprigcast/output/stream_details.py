@@ -39,7 +39,13 @@ log = logging.getLogger(__name__)
 
 TIMEOUT = 10
 SERVICES = ("twitch", "youtube", "kick")
-LABELS = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
+LABELS = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok",
+          "youtube-bot": "YouTube bot", "kick-bot": "Kick bot"}
+
+
+def base_service(service: str) -> str:
+    """ "youtube-bot" -> "youtube": the bot accounts sign in through the same app as yours."""
+    return service.removesuffix("-bot")
 TITLE_MAX = {"twitch": 140, "youtube": 100, "kick": 100}
 DESCRIPTION_MAX = 5000
 PRIVACY = ("public", "unlisted", "private")
@@ -57,7 +63,9 @@ YOUTUBE_API = "https://www.googleapis.com/youtube/v3"
 YOUTUBE_UPLOAD = "https://www.googleapis.com/upload/youtube/v3"
 KICK_API = "https://api.kick.com/public/v1"
 KICK_API_V2 = "https://api.kick.com/public/v2"
-TOKEN_REF = {"youtube": "youtube/oauth", "kick": "kick/oauth", "tiktok": "tiktok/oauth"}  # TikTok: account only
+TOKEN_REF = {"youtube": "youtube/oauth", "kick": "kick/oauth", "tiktok": "tiktok/oauth",  # TikTok: account only
+             # The Chat Bot's own accounts (Tools > Chat Bot), kept apart from yours (user 2026-12-08)
+             "youtube-bot": "youtube/bot-oauth", "kick-bot": "kick/bot-oauth"}
 ACCOUNT_SETTING = "{}/details_account"  # QSettings: who's signed in for Stream details ("" = nobody). Not secret.
 
 _refresh_lock = threading.Lock()  # Kick hands out a new refresh token each time: one refresh at a time
@@ -171,7 +179,8 @@ def _remember(service: str, name: str) -> None:
 
         if str(QSettings().value(ACCOUNT_SETTING.format(service), "") or "") != name:
             QSettings().setValue(ACCOUNT_SETTING.format(service), name)
-            announce(service)  # not on every hourly token renewal: only when who's signed in changes
+            if not service.endswith("-bot"):  # a bot account changes none of your chats
+                announce(service)  # not on every hourly token renewal: only when who's signed in changes
             return
         QSettings().setValue(ACCOUNT_SETTING.format(service), name)
     except Exception:  # noqa: BLE001
@@ -215,9 +224,10 @@ def sign_out(service: str) -> None:
         from sprigcast.output import youtube_viewers
 
         youtube_viewers.forget()
-    from sprigcast.output import viewer_counts
+    if not service.endswith("-bot"):
+        from sprigcast.output import viewer_counts
 
-    viewer_counts.forget(service)
+        viewer_counts.forget(service)
     if not raw:
         return
     try:
@@ -233,9 +243,10 @@ def sign_out(service: str) -> None:
             post_form(service_signin.helper_url(), {"service": "tiktok", "grant_type": "revoke", "token": token},
                       "SprigCast's sign-in helper")
         else:
-            url = ("https://oauth2.googleapis.com/revoke" if service == "youtube"
+            google = base_service(service) == "youtube"
+            url = ("https://oauth2.googleapis.com/revoke" if google
                    else f"https://id.kick.com/oauth/revoke?{urllib.parse.urlencode({'token': token})}")
-            post_form(url, {"token": token} if service == "youtube" else {}, LABELS[service])
+            post_form(url, {"token": token} if google else {}, LABELS[service])
     except Exception:  # noqa: BLE001
         pass
     log.info("stream details: %s signed out", service)
@@ -261,7 +272,7 @@ def _refresh(service: str, old: dict) -> dict:
         if latest.get("access_token") != old.get("access_token") and time.time() < float(latest.get("expires_at", 0)):
             return latest  # another refresh finished while this one waited
         try:
-            reply = post_form(service_signin.helper_url(), {"service": service, "grant_type": "refresh_token",
+            reply = post_form(service_signin.helper_url(), {"service": base_service(service), "grant_type": "refresh_token",
                                                              "refresh_token": latest.get("refresh_token", "")},
                               "SprigCast's sign-in helper", timeout=HELPER_TIMEOUT, tries=2)
         except SignInError as exc:

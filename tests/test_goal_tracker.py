@@ -87,7 +87,8 @@ def test_apps_and_hotkeys_change_a_goal(gt):
     api = api_with(source)
     assert gt._add(api, {"goal": 1, "amount": 4})["goals"][0]["count"] == 4
     assert gt._set(api, {"goal": 1, "count": "7", "target": 8})["goals"][0] == {
-        "goal": 1, "name": "My own", "tracks": "own", "from": "all", "count": 7, "target": 8, "done": False}
+        "goal": 1, "name": "My own", "tracks": "own", "from": "all", "count": 7, "target": 8, "done": False,
+        "real": False, "parts": {}, "unread": []}
     gt._run_hotkey(api, "goal:1:add")
     assert source.settings["goal_1_count"] == 8
     gt._add(api, {"goal": 1, "amount": -20})
@@ -106,3 +107,53 @@ def test_the_card_grows_with_its_goals_and_stays_small(gt):
     assert f1.shape[0] == f3.shape[0] == gt.card_height(3, gt.cards.look_of({})) == gt.cards.H
     assert f3[:, :, 3].any()
     assert three.video_frame() is None  # nothing changed: nothing drawn
+
+
+def test_a_goal_can_start_from_your_real_count(gt, monkeypatch):
+    """User 2026-12-08: 11 subs with a goal of 20 shows 11 / 20, not 0 / 20, per place or all added together."""
+    monkeypatch.setitem(gt.TOTALS, "twitch", lambda tracks: {"subs": 11, "follows": 300}[tracks])
+    monkeypatch.setitem(gt.TOTALS, "kick", lambda tracks: 4)
+
+    def hidden(tracks):
+        raise ValueError("your channel hides its subscriber count")
+
+    monkeypatch.setitem(gt.TOTALS, "youtube", hidden)
+    monkeypatch.setattr(gt, "_signed_in", lambda place: True)
+    gt.READINGS.clear()
+    settings = {"goal_1": "subs", "goal_1_from": "twitch", "goal_1_real": True, "goal_1_count": 0,
+                "goal_1_target": 20, "goal_2": "subs", "goal_2_from": "all", "goal_2_real": True,
+                "goal_2_target": 30, "goal_3": "follows", "goal_3_from": "all", "goal_3_real": True}
+    assert gt.goals(settings)[0]["count"] == 0  # nothing read yet: the count you set
+    for key in (("subs", "twitch"), ("subs", "all"), ("follows", "all")):
+        gt._store_reading(key, gt.read_real(*key))
+    one, both, follows = gt.goals(settings)
+    assert gt.line_text(one) == "11 / 20"
+    assert both["count"] == 15 and both["parts"] == {"twitch": 11, "kick": 4}
+    assert both["unread"] == ["YouTube doesn't share a member count"]
+    assert follows["count"] == 300 and set(follows["unread"]) == {
+        "YouTube: your channel hides its subscriber count", "Kick doesn't share a follower count"}
+    assert gt._heard_real("Sub", "twitch", 1)  # a sub heard in chat adds on top until the next reading
+    assert [g["count"] for g in gt.goals(settings)][:2] == [12, 16]
+    gt._store_reading(("subs", "twitch"), gt.read_real("subs", "twitch"))
+    assert gt.goals(settings)[0]["count"] == 11  # the platform's own number wins again
+    monkeypatch.setattr(gt, "_signed_in", lambda place: False)
+    gt._store_reading(("subs", "twitch"), gt.read_real("subs", "twitch"))
+    assert gt.goals(settings)[0]["count"] == 11  # nothing read this time: the last good reading stays
+    assert gt.read_real("subs", "twitch")["unread"] == ["Sign in to Twitch in Settings → Stream to read it"]
+    assert not gt.goals({**settings, "goal_1": "bits"})[0]["real"]  # bits have no total to read
+    gt.READINGS.clear()
+
+
+def test_real_counts_are_asked_for_rarely(gt, monkeypatch):
+    from sprigcast.core import workers
+
+    asked = []
+    monkeypatch.setattr(workers, "run", lambda job, *a, name="": asked.append(name))
+    gt._ASKED.clear()
+    settings = {"goal_1": "follows", "goal_1_from": "kick", "goal_1_real": True, "goal_2": "own"}
+    gt.ask_real(settings, now=0.0)
+    gt.ask_real(settings, now=60.0)
+    gt.ask_real(settings, now=gt.READ_EVERY_S + 1)
+    gt.ask_real({**settings, "goal_1_real": False}, now=10_000.0)
+    assert len(asked) == 2
+    gt._ASKED.clear()
