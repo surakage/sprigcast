@@ -45,6 +45,7 @@ def cc(tmp_path, monkeypatch):
     module.JOURNAL = module.Journal(tmp_path / "cc.json")
     module.STATE = module.State()
     module.REWARDS.clear()
+    module.KICK_REWARDS.clear()
     module._OPEN.clear()
     for jar in module.JARS:
         module.REWARDS[jar] = community.OwnReward(jar, 100)
@@ -115,12 +116,13 @@ def test_a_visit_comes_while_live_and_leaves(cc):
     assert visit is not None and visit.status == "wild"
     assert said(cc)[-1].startswith("A wild ") or said(cc)[-1].startswith("A shimmering")
     assert ("change_reward", ("jar", None, None, False, True)) in cc.calls  # the Jars show with a critter on screen
-    big, small = cc.STATE.card[2:4]
-    assert big.startswith("A wild") and small == "Uncommon · !catch or a Jar reward" or "!catch or a Jar reward" in small
+    name, chip = cc.STATE.card[2:4]  # (user 2026-12-08) the stage's name plate: no card, no hint on screen
+    assert name.startswith(("A wild", "Glimmer")) and " · " in chip
+    assert "with your channel points" in said(cc)[-1]  # how to catch it is said in chat
     cc.tick(s, visit.ends + 0.1)
     assert visit.status == "left" and said(cc)[-1].endswith("Watch for the next visitor!")
     assert ("change_reward", ("jar", None, None, False, False)) in cc.calls  # gone again with the critter
-    assert cc.STATE.card[2].endswith("wandered off")
+    assert cc.STATE.moves[-1][0] == "run"  # it walks off
     cc.tick(s, visit.ends + 10)
     assert cc.STATE.card == () and cc.STATE.visit is None
 
@@ -156,7 +158,7 @@ def test_throws_catch_miss_cooldown_and_journal(cc):
     assert cc.throw(s, "kick:9", "Pal", "jar", 63.0, paid=False, rng=Rolls([0.0])) == "caught"
     assert not said(cc)[-1].startswith("Field Journal")  # the entry is said once a visit
     cc.end(s, 64.0)
-    assert cards.plain(cc.card_now(s, 65.0)[2]) == "2 Keepers caught Moplet!"  # (173) names carry marks
+    assert [m[3:] for m in cc.STATE.moves if m[0] == "throw"][-1] == ("caught", "Pal")  # played one after another
     assert cc.JOURNAL.top(3)[0]["name"] == "Fern"
     # the journal is kept in its file
     again = cc.Journal(cc.JOURNAL.path)
@@ -168,7 +170,7 @@ def test_a_miss_can_scare_it_off(cc):
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.99], flee=0)) == "fled"
     assert cc.STATE.visit.status == "fled" and said(cc)[-1].endswith("scurried off into the woods.")
-    assert cc.card_now(s, 2.0)[2] == "Moplet ran off!"
+    assert cc.STATE.moves[-1][3] == "fled"
 
 
 def test_jar_rewards_throw_and_refund(cc):
@@ -192,25 +194,25 @@ def test_chat_commands(cc, monkeypatch):
     FEED.push(ChatMessage("twitch", "Viewer", "!catch spawn", user_id="2"))
     cc.read_chat(s, 1.0)
     assert cc.STATE.visit is None  # viewers can't send one
-    FEED.push(ChatMessage("youtube", "Mod", "!catch spawn Wispurr", user_id="3", badges=("moderator",)))
+    FEED.push(ChatMessage("kick", "Mod", "!catch spawn Wispurr", user_id="3", badges=("moderator",)))
     cc.read_chat(s, 1.5)
-    assert cc.STATE.visit is None  # Twitch only (user 2026-12-06): YouTube and Kick chat are left alone
-    FEED.push(ChatMessage("twitch", "Mod", "!catch spawn Wispurr", user_id="3", badges=("moderator",)))
+    assert cc.STATE.visit is None  # Kick chat is left alone (Kick rewards later)
+    FEED.push(ChatMessage("youtube", "Mod", "!catch spawn Wispurr", user_id="3", badges=("moderator",)))
     cc.read_chat(s, 2.0)
-    assert cc.STATE.visit.critter.name == "Wispurr"
-    FEED.push(ChatMessage("kick", "Pal", "!catch", user_id="4"))
-    cc.read_chat(s, 2.5)
-    assert "kick:4" not in cc.STATE.visit.last_throw
+    assert cc.STATE.visit.critter.name == "Wispurr"  # (user 2026-12-08) YouTube catches by chat
     FEED.push(ChatMessage("twitch", "Pal", "!catch", user_id="4"))
+    cc.read_chat(s, 2.5)
+    assert "twitch:4" not in cc.STATE.visit.last_throw  # Twitch throws by its Jar rewards
+    FEED.push(ChatMessage("youtube", "Pal", "!catch", user_id="4"))
     cc.read_chat(s, 3.0)
-    assert "twitch:4" in cc.STATE.visit.last_throw
-    assert cc.command("!catch journal", "Pal", "kick:9", False, s, 4.0) == "journal"
+    assert "youtube:4" in cc.STATE.visit.last_throw
+    assert cc.command("!catch journal", "Pal", "twitch:9", False, s, 4.0) == "journal"
     assert said(cc)[-1] == ("Pal's Field Journal: 0 of 151 critters (0/52 Common, 0/55 Uncommon, 0/40 Rare, "
                             "0/4 Guardian), 0 Glimmer. 0 caught this month.")
-    assert cc.command("!catch top", "Pal", "kick:9", False, s, 4.0) == "top"
-    assert cc.command("!catch info Moplet", "Pal", "kick:9", False, s, 4.0) == "not caught"
-    cc.JOURNAL.record("kick:9", "Pal", cc.find("Moplet"), False, 1.0)
-    assert cc.command("!catch info moplet", "Pal", "kick:9", False, s, 4.0) == "info"
+    assert cc.command("!catch top", "Pal", "twitch:9", False, s, 4.0) == "top"
+    assert cc.command("!catch info Moplet", "Pal", "twitch:9", False, s, 4.0) == "not caught"
+    cc.JOURNAL.record("twitch:9", "Pal", cc.find("Moplet"), False, 1.0)
+    assert cc.command("!catch info moplet", "Pal", "twitch:9", False, s, 4.0) == "info"
     assert said(cc)[-1].startswith("#001 Moplet (Uncommon Moss): ")
     assert cc.command("!catch pause", "Mod", "youtube:3", True, s, 5.0) == "pause" and cc.STATE.paused
     assert cc.command("!catch end", "Mod", "youtube:3", True, s, 5.0) == "end"
@@ -221,14 +223,15 @@ def test_the_stream_ending_sends_it_away_quietly(cc):
     s = cc._SETTINGS
     plugin_hooks.output_changed("stream", 1.0)
     cc.tick(s, 0.0)
-    cc.spawn(s, 1.0, cc.find("Moplet"), rng=Rolls())
+    visit = cc.spawn(s, 1.0, cc.find("Moplet"), rng=Rolls())
     before = len(said(cc))
     plugin_hooks.output_changed("stream", None)
     cc.tick(s, 2.0)
-    assert cc.STATE.visit.status == "left" and len(said(cc)) == before and cc.STATE.next_at is None
+    assert visit.status == "left" and len(said(cc)) == before and cc.STATE.next_at is None
 
 
-def test_the_card_paints_the_critter_over_its_words(cc):
+def test_the_stage_paints_the_critter_and_its_name_plate(cc):
+    """User 2026-12-08: StreamBridge's spawn, no card: the critter at the bottom right, its plate above it."""
     s = cc._SETTINGS
     source = create_source("critter_catch", "cc-1", dict(s))
     assert source.size == (cc.W, cc.TALL)
@@ -236,12 +239,13 @@ def test_the_card_paints_the_critter_over_its_words(cc):
     assert frame is not None and not frame.any()  # nothing on screen: clear, once
     assert source.video_frame() is None
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
-    cc.STATE.moment = ()  # its pop-in done: the still card
+    cc.STATE.moves = []  # its walk-in done: standing still
     cc.STATE.card = cc.card_now(s, 1.0)
     frame = source.video_frame()
     assert frame.shape == (cc.TALL, cc.W, 4)
-    assert np.asarray(frame)[cc.ART // 2, cc.W // 2, 3] > 0  # the critter
-    assert np.asarray(frame)[cc.ART + cc.H // 2, cc.W // 2, 3] > 0  # the card
+    assert np.asarray(frame)[cc.TALL - cc.ART // 2, cc.W - cc.ART // 2, 3] > 0  # the critter
+    assert np.asarray(frame)[: cc.TALL - cc.ART, cc.W - cc.ART:, 3].any()  # its name plate above it
+    assert not np.asarray(frame)[:, : cc.W - int(cc.FIELD_W), 3].any()  # no card anywhere
     assert source.video_frame() is None  # unchanged: nothing painted again
     assert source.status == "Moplet is here"
 
@@ -301,42 +305,50 @@ def test_no_visits_without_twitch(cc, monkeypatch):
     assert not cc.STATE.live and cc.STATE.next_at is None  # live elsewhere, not signed in to Twitch: no critters
 
 
-def test_moves_are_drawn_frame_by_frame_then_the_card_stands_still(cc, monkeypatch):
-    """User 2026-12-06: the spawn, the Jar throw and catch, and runaways are animated."""
+def test_moves_are_drawn_frame_by_frame_then_the_stage_stands_still(cc, monkeypatch):
+    """User 2026-12-08 "the spawn like streambridge ... with the same animation": walk-in, Jar throws one after
+    another, then still."""
     s = cc._SETTINGS
     clock = [100.0]
     monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
     source = create_source("critter_catch", "cc-1", dict(s))
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
-    cc.STATE.card = cc.card_now(s, 1.0)
+    cc.STATE.card = cc.card_now(s, clock[0])
     assert cc.moving()[0] == "spawn"
     seen = []
-    for at in (0.05, 0.3, 0.7):
+    for at in (0.6, 1.0, 1.4):
         clock[0] = 100.0 + at
         seen.append(np.asarray(source.video_frame()).copy())
-    assert not np.array_equal(seen[0], seen[2])  # it pops up
+    assert not np.array_equal(seen[0], seen[2])  # it walks in
     assert source.video_frame() is None  # the same frame step: nothing painted again
-    clock[0] = 102.0
+    clock[0] = 103.0
     assert cc.moving() == ()
     still = source.video_frame()
-    assert np.asarray(still)[cc.ART // 2, cc.W // 2, 3] > 0 and source.video_frame() is None
-    # a throw: fly, pull in, wobble, then shut
-    cc.STATE.moment = ("throw", clock[0], "honey", "caught")
-    for at in (0.3, 0.8, 1.5, cc.SHUT_AT + 0.2):
-        clock[0] = 102.0 + at
+    assert np.asarray(still)[cc.TALL - cc.ART // 2, cc.W - cc.ART // 2, 3] > 0 and source.video_frame() is None
+    cc._queue("throw", "honey", "caught", "Fern")
+    cc._queue("throw", "jar", "missed", "Pal")  # waits for Fern's
+    assert cc.STATE.moves[1][1] == 103.0 + cc._move_length("throw", "caught")
+    for at in (0.5, 1.5, 2.0, 3.0, cc.PRE_S + 3 * 0.9 + 0.5):
+        clock[0] = 103.0 + at
         frame = source.video_frame()
-        assert frame is not None and np.asarray(frame)[: cc.ART].any()
-    clock[0] = 102.0 + cc.MOVE_S["caught"] + 0.1
+        assert frame is not None and np.asarray(frame).any()
+    clock[0] = 103.0 + cc._move_length("throw", "caught") + 0.1
+    assert cc.moving()[4] == "Pal"
+    clock[0] += cc._move_length("throw", "missed")
     assert cc.moving() == ()
 
 
-def test_a_critter_that_runs_off_leaves_the_card_without_it(cc, monkeypatch):
+def test_a_critter_that_walks_off_leaves_the_stage(cc, monkeypatch):
     s = cc._SETTINGS
+    clock = [50.0]
+    monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
-    cc.STATE.moment = ()
+    cc.STATE.moves = []
     cc.end(s, 1.0, "left")
     assert cc.moving()[0] == "run"
-    assert cc.card_now(s, 2.0)[0] == ""  # gone from the card once it ran
+    assert cc.card_now(s, clock[0])[6] is False  # still drawn while it walks off
+    clock[0] += cc.LEAVE_S + 0.1
+    assert cc.card_now(s, clock[0]) == () and cc.STATE.visit is None
 
 
 def test_each_critter_has_its_own_call_played_once(cc):
@@ -355,3 +367,17 @@ def test_each_critter_has_its_own_call_played_once(cc):
     quiet = create_source("critter_catch", "cc-2", {**s, "spawn_sound": False})
     cc.spawn(s, 0.0, moplet, rng=Rolls())
     assert not quiet.read_block(512).any()
+
+
+def test_kick_jars_throw_and_settle_on_kick(cc):
+    """User 2026-12-08: Kick throws by Kick channel rewards (Root's community.KickReward, PR 1367)."""
+    from types import SimpleNamespace
+
+    settled = []
+    cc.KICK_REWARDS["jar"] = SimpleNamespace(id="kj", settle=lambda ref, keep: settled.append((ref, keep)))
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    event = StreamEvent("redeem", "kick", user="Kat", user_id="5", reward_id="kj", ref="r1")
+    assert cc.heard(event, now=1.0) in ("caught", "missed", "fled")
+    assert settled == [("r1", True)] and "kick:5" in cc.STATE.visit.last_throw
+    assert cc._how(s, "kick").startswith('Redeem "Throw a Jar" in Kick')
