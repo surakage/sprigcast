@@ -31,6 +31,8 @@ your stream.
 
 ## Run it from the source code
 
+New to the code? Start with the [codebase guide](docs/CODEBASE-GUIDE.md) and the [code map](docs/CODE-MAP.md).
+
 For developers. You need [uv](https://docs.astral.sh/uv/), Git, and the FFmpeg CLI for the test stream:
 
 ```powershell
