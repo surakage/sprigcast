@@ -1,0 +1,980 @@
+"""SprigCast's own small chat bot: a bot account, custom commands and timed messages (Tools > Chat Bot).
+
+Light on purpose: no connection of its own. It reads the chat lines SprigCast already reads (chat/feed.py FEED),
+looks once a second, and only at lines with a "!" in them. Timed messages go out only while you're live, from
+the same once-a-second look.
+
+Everything lives in one small file, plugins-data/chat-bot.json:
+
+    {"enabled": true,
+     "bot": {"twitch": {"login": "mybot", "user_id": "123"}},        # who the bot is; its tokens are in the keyring
+     "commands": [{"name": "discord", "aliases": ["dc"], "reply": "Join us: ...", "places": ["twitch", "kick"],
+                   "who": "everyone", "cooldown_s": 30, "viewer_cooldown_s": 5, "enabled": true, "count": 0,
+                   "location": "start", "send_as": "bot", "group": "", "cost": 0}],
+     "timed": {"enabled": true, "every_min": 15, "min_lines": 5, "shuffle": true,
+               "items": [{"id": "t1", "text": "Stay hydrated!", "places": ["twitch"], "enabled": true}]},
+     "points": {...}}
+
+A reply may use {user} (who asked), {target} (the first word after the command, else who asked), {channel},
+{uptime}, {game} and {count} (how many times the command was used). Commands are made in Tools > Chat Bot only,
+as Streamer.bot's (user 2026-12-08: "streamer should be able to set it up themselves not use a command"): its
+names, where in a line it counts (Location: at the Start, Anywhere, or the Exact line), the whole-chat cooldown
+(GCD) and each viewer's (UCD), who may use it, and whether the bot account or your own account answers.
+
+A store plugin's own command (!catch, !tts, !punish...) always wins over a custom one with the same name, and
+saving refuses such a clash so you know.
+
+Twitch: with a bot account signed in, every bot line (and the plugins' lines, through community.say) is written
+by the bot (unless a command says Send As: Main Account); without one, by your own account. YouTube and Kick lines go out as your own sign-in there.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import random
+import re
+import threading
+import time
+import urllib.parse
+from typing import Any, Callable
+
+log = logging.getLogger(__name__)
+
+FILE = "chat-bot.json"
+PLACES = ("twitch", "youtube", "kick")
+WHO = ("everyone", "subscribers", "vips", "moderators")
+NAME_RE = re.compile(r"^[a-z0-9_\-]{1,25}$")
+REPLY_MAX = 500
+TICK_MS = 1000
+GAME_EVERY_S = 300.0  # the Twitch category for {game}: looked up at most this often, and only while live
+LOCATIONS = ("start", "anywhere", "exact")  # where the command counts: first word, any word, the whole line
+SEND_AS = ("bot", "main")
+# Store plugins' own commands win over custom ones: (plugin kind, its setting with the word, the word unchanged)
+PLUGIN_WORDS: dict[str, tuple[str, str]] = {
+    "critter_catch": ("command", "catch"),
+    "chat_walkers": ("command", "walker"),
+    "text_to_speech": ("chat_command", "tts"),
+}
+PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done")}
+PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
+                "punishments": "Punishments"}
+
+SUBS = {"subscriber", "founder", "member", "og"}
+VIPS = {"vip"}
+MODS = {"moderator", "broadcaster", "owner"}
+
+BOT_REF = "twitch/bot-oauth"  # keyring: the bot account's {"access_token", "refresh_token", "expires_at", ...}
+BOT_SCOPES = "user:write:chat user:bot"
+
+
+class BotError(Exception):
+    """Something to show in the Chat Bot window, worded for the streamer."""
+
+
+# The file ---------------------------------------------------------------------------------------------------
+
+POINT_DEFAULTS = {"enabled": False, "name": "Leaves", "amount": 10, "every_min": 5, "active_min": 15,
+                  "per_message": 1, "places": list(PLACES), "points_word": "points", "top_word": "top",
+                  "give_word": "givepoints", "top_count": 5}
+
+
+def defaults() -> dict[str, Any]:
+    return {"enabled": True, "bot": {}, "commands": [],
+            "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": []},
+            "points": dict(POINT_DEFAULTS)}
+
+
+def _word(name: Any) -> str:
+    return str(name or "").strip().lstrip("!").lower()
+
+
+def _places(value: Any) -> list[str]:
+    picked = [p for p in (value or []) if p in PLACES]
+    return list(dict.fromkeys(picked)) or ["twitch"]
+
+
+def _int(value: Any, default: int, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _command(raw: dict) -> dict:
+    name = _word(raw.get("name"))
+    if not NAME_RE.match(name):
+        raise ValueError(f"\"{raw.get('name', '')}\" can't be a command: use letters, numbers, - or _ (up to 25).")
+    reply = str(raw.get("reply") or "").strip()
+    if not reply:
+        raise ValueError(f"!{name} needs a reply.")
+    aliases = [a for a in dict.fromkeys(_word(a) for a in raw.get("aliases") or []) if a and a != name]
+    for alias in aliases:
+        if not NAME_RE.match(alias):
+            raise ValueError(f"\"{alias}\" can't be another name for !{name}.")
+    who = raw.get("who") if raw.get("who") in WHO else "everyone"
+    return {"name": name, "aliases": aliases, "reply": reply[:REPLY_MAX], "places": _places(raw.get("places")),
+            "who": who, "cooldown_s": _int(raw.get("cooldown_s"), 30, 0, 3600),
+            "viewer_cooldown_s": _int(raw.get("viewer_cooldown_s"), 5, 0, 3600),
+            "enabled": bool(raw.get("enabled", True)), "count": _int(raw.get("count"), 0, 0, 10 ** 9),
+            "cost": _int(raw.get("cost"), 0, 0, 10 ** 9),
+            "location": raw.get("location") if raw.get("location") in LOCATIONS else "start",
+            "send_as": raw.get("send_as") if raw.get("send_as") in SEND_AS else "bot",
+            "group": str(raw.get("group") or "").strip()[:40]}
+
+
+def _points(raw: dict) -> dict:
+    base = dict(POINT_DEFAULTS)
+    words = {}
+    for key in ("points_word", "top_word", "give_word"):
+        word = _word(raw.get(key) or base[key])
+        words[key] = word if NAME_RE.match(word) else base[key]
+    return {"enabled": bool(raw.get("enabled", base["enabled"])),
+            "name": (str(raw.get("name") or "").strip() or base["name"])[:20],
+            "amount": _int(raw.get("amount"), base["amount"], 0, 100000),
+            "every_min": _int(raw.get("every_min"), base["every_min"], 1, 120),
+            "active_min": _int(raw.get("active_min"), base["active_min"], 1, 240),
+            "per_message": _int(raw.get("per_message"), base["per_message"], 0, 1000),
+            "places": [p for p in dict.fromkeys(raw.get("places") or base["places"]) if p in PLACES],
+            "top_count": _int(raw.get("top_count"), base["top_count"], 1, 10), **words}
+
+
+def _timed(raw: dict) -> dict:
+    base = defaults()["timed"]
+    items, seen = [], set()
+    for n, item in enumerate(raw.get("items") or []):
+        text = str((item or {}).get("text") or "").strip()[:REPLY_MAX]
+        if not text:
+            continue
+        key = str(item.get("id") or "").strip() or f"t{n + 1}"
+        while key in seen:
+            key += "x"
+        seen.add(key)
+        items.append({"id": key, "text": text, "places": _places(item.get("places")),
+                      "enabled": bool(item.get("enabled", True)),
+                      "send_as": item.get("send_as") if item.get("send_as") in SEND_AS else "bot"})
+    return {"enabled": bool(raw.get("enabled", base["enabled"])),
+            "every_min": _int(raw.get("every_min"), base["every_min"], 1, 240),
+            "min_lines": _int(raw.get("min_lines"), base["min_lines"], 0, 500),
+            "shuffle": bool(raw.get("shuffle", base["shuffle"])), "items": items}
+
+
+def clean(data: dict) -> dict:
+    """The file's data checked and filled in. Raises ValueError, worded for the window, on a bad command or a
+    name used twice."""
+    out = defaults()
+    out["enabled"] = bool(data.get("enabled", True))
+    bot = data.get("bot") if isinstance(data.get("bot"), dict) else {}
+    out["bot"] = {p: {"login": str(v.get("login", "")), "user_id": str(v.get("user_id", ""))}
+                  for p, v in bot.items() if p in PLACES and isinstance(v, dict) and v.get("login")}
+    commands, used = [], {}
+    for raw in data.get("commands") or []:
+        command = _command(raw if isinstance(raw, dict) else {})
+        for word in (command["name"], *command["aliases"]):
+            if word in used:
+                raise ValueError(f"!{word} is used twice (by !{used[word]} and !{command['name']}).")
+            used[word] = command["name"]
+        commands.append(command)
+    out["commands"] = sorted(commands, key=lambda c: c["name"])
+    out["timed"] = _timed(data.get("timed") if isinstance(data.get("timed"), dict) else {})
+    out["points"] = _points(data.get("points") if isinstance(data.get("points"), dict) else {})
+    if out["points"]["enabled"]:
+        for key in ("points_word", "top_word", "give_word"):
+            word = out["points"][key]
+            if word in used:
+                raise ValueError(f"!{word} is the points command; rename !{used[word]}.")
+    return out
+
+
+_DATA: dict[str, Any] = {}
+_LOCK = threading.RLock()
+
+
+def _path():
+    from sprigcast import community
+
+    return community.data_file(FILE)
+
+
+def load() -> dict[str, Any]:
+    """The bot's settings (a copy: change it and hand it to save())."""
+    with _LOCK:
+        if not _DATA:
+            from sprigcast import community
+
+            raw = community.load_json(_path())
+            try:
+                _DATA.update(clean(raw))
+            except ValueError:
+                log.info("chat bot: the saved file had a mistake; its commands were left out")
+                _DATA.update(clean({**raw, "commands": []}))
+        return json.loads(json.dumps(_DATA))
+
+
+def save(data: dict, taken: dict[str, str] | None = None) -> dict[str, Any]:
+    """Check and keep the bot's settings. Raises ValueError worded for the window (a clash with a plugin's own
+    command too). taken: {word: plugin name}, else read from your blooms."""
+    checked = clean(data)
+    taken = plugin_words() if taken is None else taken
+    for command in checked["commands"]:
+        for word in (command["name"], *command["aliases"]):
+            if word in taken:
+                raise ValueError(f"!{word} belongs to {taken[word]}. Pick another name.")
+    with _LOCK:
+        _DATA.clear()
+        _DATA.update(checked)
+        _write()
+    RUN.bag.clear()  # timed messages changed: a fresh round
+    _chat_wanted_changed()
+    log.info("chat bot: saved (%d commands, %d timed messages)", len(checked["commands"]),
+             len(checked["timed"]["items"]))
+    return load()
+
+
+def _write() -> None:
+    from sprigcast import community
+
+    community.save_json(_path(), _DATA)
+
+
+def plugin_words(api=None) -> dict[str, str]:
+    """{word: plugin name} for the store plugins' own chat commands in your blooms."""
+    from sprigcast import community
+
+    if api is None:
+        try:
+            api = community.window_api()
+        except Exception:
+            api = None
+    words: dict[str, str] = {}
+    for source in getattr(getattr(api, "col", None), "sources", None) or []:
+        kind = getattr(source, "kind", "")
+        name = PLUGIN_NAMES.get(kind, kind)
+        if kind in PLUGIN_WORDS:
+            key, word = PLUGIN_WORDS[kind]
+            words[_word((source.settings or {}).get(key) or word)] = name
+        for word in PLUGIN_FIXED.get(kind, ()):
+            words[word] = name
+    return words
+
+
+def import_streambridge(path) -> dict[str, Any]:
+    """Timed messages from StreamBridge's bridge.local.json (timedActions), added to yours (same words once).
+    Returns the new settings unsaved: the window shows them and saves on Apply. Raises ValueError."""
+    from pathlib import Path
+
+    try:
+        raw = json.loads(Path(path).read_text("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError("That file couldn't be read as StreamBridge settings.") from exc
+    definitions = ((raw.get("timedActions") or {}).get("definitions") or []) if isinstance(raw, dict) else []
+    data = load()
+    have = {item["text"].lower() for item in data["timed"]["items"]}
+    added, everies, gates = 0, [], []
+    for definition in definitions:
+        if not isinstance(definition, dict) or not definition.get("enabled", True):
+            continue
+        places = [p for p in ((definition.get("target") or {}).get("deliveryPlatforms") or []) if p in PLACES]
+        selection = definition.get("selection") or {}
+        texts = list(selection.get("messages") or [])
+        for platform, lines in (selection.get("messagesByPlatform") or {}).items():
+            texts += [t for t in lines or [] if platform in PLACES]
+        if not texts:
+            continue
+        everies.append(_int(definition.get("everyMinutes"), 15, 1, 240))
+        gates.append(_int(((definition.get("gates") or {}).get("activity") or {}).get("minimumMessages"), 0, 0, 500))
+        for text in texts:
+            text = str(text).strip()[:REPLY_MAX]
+            if text and text.lower() not in have:
+                have.add(text.lower())
+                data["timed"]["items"].append({"id": f"sb{len(data['timed']['items']) + 1}", "text": text,
+                                               "places": places or ["twitch"], "enabled": True})
+                added += 1
+    if not added:
+        raise ValueError("No timed messages were found in that file.")
+    data["timed"]["every_min"] = min(everies) if everies else data["timed"]["every_min"]
+    data["timed"]["min_lines"] = max(gates) if gates else data["timed"]["min_lines"]
+    log.info("chat bot: %d timed messages brought in from StreamBridge", added)
+    return clean(data)
+
+
+# The bot account (Twitch) -----------------------------------------------------------------------------------
+
+_BOT_TOKENS: list = [None]  # read from the keyring once, then kept here
+
+
+def _bot_tokens() -> dict | None:
+    if _BOT_TOKENS[0] is None:
+        from sprigcast.output.keys import get_key
+
+        try:
+            _BOT_TOKENS[0] = json.loads(get_key(BOT_REF) or "{}")
+        except (ValueError, Exception):
+            _BOT_TOKENS[0] = {}
+    return _BOT_TOKENS[0] or None
+
+
+def _keep_bot(tokens: dict) -> None:
+    from sprigcast.output.keys import set_key
+
+    set_key(BOT_REF, json.dumps(tokens) if tokens else "")
+    _BOT_TOKENS[0] = tokens or {}
+
+
+def bot_account(platform: str = "twitch") -> str:
+    """The bot's login name, "" when no bot is signed in (lines go out as your own account then)."""
+    if platform != "twitch":
+        return ""
+    tokens = _bot_tokens()
+    return str(tokens.get("login", "")) if tokens else ""
+
+
+def sign_in_bot(platform: str = "twitch"):
+    """Start the bot's sign-in: a twitch_auth.DeviceCode. Show its user_code and verification_uri (sign in there
+    AS THE BOT ACCOUNT: a private browser window helps), then call poll_bot(code) every code.interval seconds."""
+    from sprigcast.output import twitch_auth
+
+    if platform != "twitch":
+        raise BotError("A bot account works on Twitch for now. On YouTube and Kick the bot speaks as you.")
+    cid = twitch_auth.client_id()
+    reply = twitch_auth._post(twitch_auth.DEVICE_URL, {"client_id": cid, "scopes": BOT_SCOPES})
+    if "error" in reply:
+        raise BotError(f"Twitch refused to start sign-in: {reply['error'].get('message', reply['error'])}")
+    return twitch_auth.DeviceCode(
+        device_code=reply["device_code"], user_code=reply["user_code"],
+        verification_uri=twitch_auth._with_code(reply["verification_uri"], reply["user_code"]),
+        interval=int(reply.get("interval", 5)), expires_at=time.time() + int(reply.get("expires_in", 1800)))
+
+
+def poll_bot(code) -> str:
+    """One check of the bot's sign-in: its login once approved; raises twitch_auth.Pending while waiting and
+    BotError when it can't be used (expired, declined, or it's your own account)."""
+    from sprigcast.output import twitch_auth
+
+    cid = twitch_auth.client_id()
+    if time.time() > code.expires_at:
+        raise BotError("The code expired. Click Sign In again.")
+    reply = twitch_auth._post(twitch_auth.TOKEN_URL, {
+        "client_id": cid, "scopes": BOT_SCOPES, "device_code": code.device_code,
+        "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
+    if "error" in reply:
+        message = str(reply["error"].get("message", ""))
+        if message in ("authorization_pending", "slow_down"):
+            raise twitch_auth.Pending(message)
+        raise BotError("Sign-in was declined on Twitch." if message == "access_denied"
+                       else f"Twitch sign-in failed: {message or reply['error']}")
+    users = twitch_auth._get("/users", reply["access_token"], cid).get("data") or []
+    if not users:
+        raise BotError("Twitch didn't return the bot account.")
+    login, user_id = users[0]["login"], users[0]["id"]
+    if login.lower() == str(twitch_auth.connected_account() or "").lower():
+        raise BotError("That's your own account. Sign in with the bot account (a private window helps).")
+    _keep_bot({"access_token": reply["access_token"], "refresh_token": reply.get("refresh_token", ""),
+               "expires_at": time.time() + int(reply.get("expires_in", 3600)) - 60,
+               "scope": list(reply.get("scope") or []), "login": login, "user_id": user_id})
+    data = load()
+    data["bot"]["twitch"] = {"login": login, "user_id": user_id}
+    with _LOCK:
+        _DATA.update(clean(data))
+        _write()
+    log.info("chat bot: bot account signed in")
+    return login
+
+
+def sign_out_bot(platform: str = "twitch") -> None:
+    _keep_bot({})
+    data = load()
+    data["bot"].pop(platform, None)
+    with _LOCK:
+        _DATA.update(clean(data))
+        _write()
+    log.info("chat bot: bot account signed out")
+
+
+_BOT_LOCK = threading.Lock()
+
+
+def _bot_refresh(tokens: dict) -> dict:
+    from sprigcast.output import twitch_auth
+
+    with _BOT_LOCK:
+        latest = _bot_tokens() or tokens
+        if latest.get("access_token") != tokens.get("access_token"):
+            return latest
+        reply = twitch_auth._post(twitch_auth.TOKEN_URL, {"client_id": twitch_auth.client_id(),
+                                                          "grant_type": "refresh_token",
+                                                          "refresh_token": latest.get("refresh_token", "")})
+        if "error" in reply or not latest.get("refresh_token"):
+            raise BotError("The bot's Twitch sign-in expired. Sign it in again (Tools > Chat Bot).")
+        fresh = {**latest, "access_token": reply["access_token"],
+                 "refresh_token": reply.get("refresh_token") or latest["refresh_token"],
+                 "expires_at": time.time() + int(reply.get("expires_in", 3600)) - 60}
+        _keep_bot(fresh)
+        return fresh
+
+
+_BROADCASTERS: dict[str, str] = {}
+
+
+def _bot_send(channel: str, text: str) -> None:
+    """Say text in a Twitch channel's chat as the bot account (Helix chat/messages, sender = the bot)."""
+    from sprigcast.output import twitch_auth
+
+    tokens = _bot_tokens()
+    if not tokens:
+        raise BotError("No bot account is signed in.")
+    cid = twitch_auth.client_id()
+    if time.time() >= float(tokens.get("expires_at", 0)):
+        tokens = _bot_refresh(tokens)
+    channel = channel.lower().lstrip("#")
+
+    def attempt(tok: dict) -> dict:
+        broadcaster = _BROADCASTERS.get(channel)
+        if not broadcaster:
+            own = twitch_auth._load() or {}
+            if channel == str(own.get("login", "")).lower() and own.get("user_id"):
+                broadcaster = str(own["user_id"])
+            else:
+                rows = twitch_auth._get(f"/users?login={urllib.parse.quote(channel)}", tok["access_token"],
+                                        cid).get("data") or []
+                if not rows:
+                    raise BotError(f"No Twitch channel called {channel}.")
+                broadcaster = str(rows[0]["id"])
+            _BROADCASTERS[channel] = broadcaster
+        return twitch_auth._post_json("/chat/messages", {"broadcaster_id": broadcaster, "sender_id": tok["user_id"],
+                                                         "message": text[:REPLY_MAX]}, tok["access_token"], cid)
+
+    try:
+        reply = attempt(tokens)
+    except PermissionError:
+        reply = attempt(_bot_refresh(tokens))
+    sent = (reply.get("data") or [{}])[0]
+    if not sent.get("is_sent", False):
+        raise BotError((sent.get("drop_reason") or {}).get("message") or "Twitch didn't post it")
+
+
+# Saying a line ----------------------------------------------------------------------------------------------
+
+_HUB: list = [None]  # the Chat panel's hub: which channel each place reads, YouTube's live video
+
+
+def _channel(platform: str) -> str:
+    if platform == "twitch":
+        from sprigcast.output import twitch_auth
+
+        return str(twitch_auth.connected_account() or "")
+    hub = _HUB[0]
+    if hub is None:
+        return ""
+    if platform == "youtube":
+        return str(getattr(hub.readers.get("youtube"), "video", "") or "")
+    try:
+        return str(hub.names().get(platform) or "")
+    except Exception:
+        return ""
+
+
+def _send_now(text: str, places, as_bot: bool = True) -> None:
+    from sprigcast.chat import moderation
+
+    for platform in places:
+        channel = _channel(platform)
+        if not channel:
+            continue
+        try:
+            if platform == "twitch" and as_bot and bot_account():
+                _bot_send(channel, text)
+            else:
+                moderation.say(platform, channel, text)
+        except Exception as exc:  # worded for the streamer; never stops the other places
+            log.info("chat bot: a %s line didn't go out (%s)", platform, exc)
+
+
+def say(text: str, places=("twitch",), as_bot: bool = True) -> None:
+    """The one path every bot line takes, on a helper thread: the bot account on Twitch when signed in, else
+    your own account; YouTube and Kick as your own sign-in there."""
+    text = str(text or "").strip()[:REPLY_MAX]
+    if not text:
+        return
+    from sprigcast.core import workers
+
+    workers.run(_send_now, text, tuple(p for p in places if p in PLACES), as_bot, name="chat-bot")
+
+
+# Points and leaderboards ------------------------------------------------------------------------------------
+# Viewers earn points while you're live: `amount` every `every_min` minutes for each one who chatted in the last
+# `active_min` minutes, and `per_message` for each line (no viewer-list calls: chat is all it reads, so it works the
+# same on Twitch, YouTube and Kick). A custom command can cost points. The ledger is its own file,
+# plugins-data/chat-bot-points.json: {"month": "2026-12", "viewers": {"twitch:123": {"name", "points", "earned",
+# "month"}}}: points to spend, earned all time, earned this month (leaderboards).
+
+POINTS_FILE = "chat-bot-points.json"
+_LEDGER: dict[str, Any] = {}
+_LEDGER_LOCK = threading.RLock()
+
+
+def _ledger_path():
+    from sprigcast import community
+
+    return community.data_file(POINTS_FILE)
+
+
+def _ledger() -> dict[str, Any]:
+    from sprigcast import community
+
+    with _LEDGER_LOCK:
+        if not _LEDGER:
+            raw = community.load_json(_ledger_path())
+            viewers = raw.get("viewers") if isinstance(raw.get("viewers"), dict) else {}
+            _LEDGER.update(month=str(raw.get("month") or ""), viewers={
+                str(k): {"name": str(v.get("name", ""))[:40], "points": _int(v.get("points"), 0, 0, 10 ** 12),
+                         "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12)}
+                for k, v in viewers.items() if isinstance(v, dict)})
+        month = community.month_of(time.time())
+        if _LEDGER["month"] != month:  # a new month: its leaderboard starts from nothing
+            for row in _LEDGER["viewers"].values():
+                row["month"] = 0
+            _LEDGER["month"] = month
+        return _LEDGER
+
+
+def save_points() -> None:
+    from sprigcast import community
+
+    with _LEDGER_LOCK:
+        if _LEDGER:
+            community.save_json(_ledger_path(), _LEDGER)
+
+
+def viewer_key(message) -> str:
+    return f"{message.platform}:{getattr(message, 'user_id', '') or str(message.user).lower()}"
+
+
+def points_of(key: str) -> int:
+    row = _ledger()["viewers"].get(key)
+    return row["points"] if row else 0
+
+
+def add_points(key: str, amount: int, name: str = "") -> int:
+    """Give (or, below 0, take) points; earned and this month's count only go up. The new balance."""
+    with _LEDGER_LOCK:
+        row = _ledger()["viewers"].setdefault(key, {"name": name or key.split(":", 1)[-1], "points": 0, "earned": 0,
+                                                    "month": 0})
+        if name:
+            row["name"] = name[:40]
+        row["points"] = max(0, row["points"] + int(amount))
+        if amount > 0:
+            row["earned"] += int(amount)
+            row["month"] += int(amount)
+        return row["points"]
+
+
+def spend(key: str, amount: int) -> bool:
+    """Take `amount` points if the viewer has them (for a command's cost, or a plugin)."""
+    with _LEDGER_LOCK:
+        row = _ledger()["viewers"].get(key)
+        if amount <= 0:
+            return True
+        if row is None or row["points"] < amount:
+            return False
+        row["points"] -= int(amount)
+        return True
+
+
+def leaders(period: str = "month", count: int = 10) -> list[dict[str, Any]]:
+    """The leaderboard: [{"key", "name", "score", "points"}], highest first. period "month" (earned this month),
+    "all" (earned all time) or "points" (what they have to spend now)."""
+    field = {"month": "month", "all": "earned", "points": "points"}.get(period, "month")
+    rows = [{"key": k, "name": v["name"], "score": v[field], "points": v["points"]}
+            for k, v in _ledger()["viewers"].items() if v[field] > 0]
+    rows.sort(key=lambda r: (-r["score"], r["name"].lower()))
+    return rows[:max(1, int(count))]
+
+
+def rank_of(key: str, period: str = "month") -> int:
+    for n, row in enumerate(leaders(period, 10 ** 6), 1):
+        if row["key"] == key:
+            return n
+    return 0
+
+
+def reset_points(what: str = "month") -> None:
+    """The window's Reset: "month" (this month's board), or "all" (everyone's points and boards)."""
+    with _LEDGER_LOCK:
+        ledger = _ledger()
+        if what == "all":
+            ledger["viewers"].clear()
+        else:
+            for row in ledger["viewers"].values():
+                row["month"] = 0
+    save_points()
+    log.info("chat bot: points reset (%s)", what)
+
+
+def _find_viewer(platform: str, name: str) -> str:
+    name = name.lstrip("@").lower()
+    for key, row in _ledger()["viewers"].items():
+        if key.startswith(platform + ":") and row["name"].lower() == name:
+            return key
+    return ""
+
+
+def _points_command(word: str, args: list[str], message, data: dict) -> str | None:
+    """!points, !top and the moderators' !givepoints: the answer, or None when the word isn't one of them."""
+    points = data["points"]
+    if not points["enabled"] or message.platform not in points["places"]:
+        return None
+    unit = points["name"]
+    if word == points["points_word"]:
+        key = _find_viewer(message.platform, args[0]) if args else viewer_key(message)
+        if not key:
+            return f"No {unit} yet for {args[0].lstrip('@')}."
+        row = _ledger()["viewers"].get(key)
+        who = row["name"] if row else message.user
+        rank = rank_of(key)
+        return f"{who} has {points_of(key):,} {unit}" + (f" (#{rank} this month)." if rank else ".")
+    if word == points["top_word"]:
+        top = leaders("month", points["top_count"])
+        if not top:
+            return f"No {unit} earned this month yet."
+        return f"Top {unit} this month: " + " · ".join(f"{n}. {r['name']} {r['score']:,}" for n, r in enumerate(top, 1))
+    if word == points["give_word"]:
+        if not (set(getattr(message, "badges", ()) or ()) & MODS):
+            return ""
+        if len(args) < 2:
+            return f"Use !{word} @name amount"
+        try:
+            amount = int(args[1])
+        except ValueError:
+            return f"Use !{word} @name amount"
+        key = _find_viewer(message.platform, args[0])
+        if not key:
+            return f"No {unit} yet for {args[0].lstrip('@')}."
+        left = add_points(key, amount)
+        save_points()
+        log.info("chat bot: a moderator gave points")
+        return f"{_ledger()['viewers'][key]['name']} now has {left:,} {unit}."
+    return None
+
+
+def _earn(now: float) -> None:
+    """Points for the viewers who chatted lately, every `every_min` minutes while live."""
+    points = load()["points"]
+    if not points["enabled"] or _live_since() is None:
+        RUN.earn_at = None
+        return
+    every = points["every_min"] * 60.0
+    if RUN.earn_at is None:
+        RUN.earn_at = now + every
+        return
+    if now < RUN.earn_at:
+        return
+    RUN.earn_at = now + every
+    recent = now - points["active_min"] * 60.0
+    given = 0
+    for key, (name, at) in list(RUN.active.items()):
+        if at < recent:
+            del RUN.active[key]
+            continue
+        if points["amount"]:
+            add_points(key, points["amount"], name)
+            given += 1
+    save_points()
+    if given:
+        log.info("chat bot: points for %d viewers", given)
+
+
+# Running: commands and timed messages ------------------------------------------------------------------------
+
+class _Run:
+    def __init__(self):
+        self.seen = -1  # FEED version last read
+        self.newest = None  # arrival time of the newest line read (None: nothing read yet)
+        self.used: dict[str, float] = {}  # command -> when it last answered
+        self.viewer: dict[tuple[str, str], float] = {}  # (command, viewer) -> when they last used it
+        self.lines = 0  # chat lines since the last timed message
+        self.next_at: float | None = None  # when the next timed message is due (None: not live)
+        self.bag: list[str] = []  # timed message ids left in this round
+        self.game = ""
+        self.game_at = -1e9
+        self.active: dict[str, tuple[str, float]] = {}  # viewer -> (name, last chatted): who earns points
+        self.earn_at: float | None = None
+
+    def reset(self) -> None:
+        self.__init__()
+
+
+RUN = _Run()
+
+
+def _live_since() -> float | None:
+    from sprigcast.plugin_hooks import output_since
+
+    return output_since("stream")
+
+
+def uptime(now_mono: float | None = None) -> str:
+    since = _live_since()
+    if since is None:
+        return "offline"
+    seconds = int(max(0.0, (time.monotonic() if now_mono is None else now_mono) - since))
+    hours, minutes = seconds // 3600, seconds % 3600 // 60
+    return f"{hours}h {minutes}m" if hours else f"{minutes}m"
+
+
+def _rank_ok(who: str, badges) -> bool:
+    badges = set(badges or ())
+    if who == "moderators":
+        return bool(badges & MODS)
+    if who == "vips":
+        return bool(badges & (MODS | VIPS))
+    if who == "subscribers":
+        return bool(badges & (MODS | VIPS | SUBS))
+    return True
+
+
+def fill(reply: str, message, args: list[str], count: int) -> str:
+    from sprigcast import community
+
+    target = args[0].lstrip("@") if args else message.user
+    return community.words(reply, user=message.user, target=target, channel=_channel(message.platform) or "",
+                           uptime=uptime(), game=RUN.game, count=count)
+
+
+def _find(word: str, data: dict) -> dict | None:
+    for command in data["commands"]:
+        if word == command["name"] or word in command["aliases"]:
+            return command
+    return None
+
+
+def _match(text: str, data: dict) -> tuple[dict, str, list[str]] | None:
+    """The command a chat line uses, the word it used, and the words after it (Location Start only)."""
+    low = text.strip().lower()
+    words = low.split()
+    for command in data["commands"]:
+        for word in (command["name"], *command["aliases"]):
+            trigger = "!" + word
+            where = command["location"]
+            if where == "exact" and low == trigger:
+                return command, word, []
+            if where == "start" and words and words[0] == trigger:
+                return command, word, text.split()[1:]
+            if where == "anywhere" and trigger in words:
+                return command, word, []
+    return None
+
+
+def heard(message, now: float | None = None, taken: dict[str, str] | None = None) -> str:
+    """One chat line: the bot's answer ("" for none), already sent. now: time.monotonic()."""
+    now = time.monotonic() if now is None else now
+    text = str(getattr(message, "text", "") or "")
+    if getattr(message, "notice", False) or "!" not in text:
+        return ""
+    data = load()
+    if not data["enabled"]:
+        return ""
+    badges = set(getattr(message, "badges", ()) or ())
+    boss = bool(badges & MODS)
+    parts = text[1:].split() if text.startswith("!") else []
+    if parts:
+        answer = _points_command(parts[0].lower(), parts[1:], message, data)
+        if answer is not None:
+            if answer:
+                say(answer, (message.platform,))
+            return answer
+    found = _match(text, data)
+    if found is None:
+        return ""
+    command, word, args = found
+    if not command["enabled"] or message.platform not in command["places"]:
+        return ""
+    if word in (plugin_words() if taken is None else taken):
+        return ""  # the plugin answers its own command
+    if not _rank_ok(command["who"], badges):
+        return ""
+    viewer = (command["name"], f"{message.platform}:{getattr(message, 'user_id', '') or message.user.lower()}")
+    if not boss:
+        if now - RUN.used.get(command["name"], -1e9) < command["cooldown_s"]:
+            return ""
+        if now - RUN.viewer.get(viewer, -1e9) < command["viewer_cooldown_s"]:
+            return ""
+    cost = command.get("cost", 0) if data["points"]["enabled"] and not boss else 0
+    if cost and not spend(viewer_key(message), cost):
+        unit = data["points"]["name"]
+        answer = f"{message.user}, !{command['name']} costs {cost:,} {unit} (you have {points_of(viewer_key(message)):,})."
+        say(answer, (message.platform,))
+        return answer
+    RUN.used[command["name"]] = RUN.viewer[viewer] = now
+    with _LOCK:
+        for kept in _DATA["commands"]:
+            if kept["name"] == command["name"]:
+                kept["count"] = command["count"] = kept["count"] + 1
+        _write()
+    answer = fill(command["reply"], message, args, command["count"])
+    log.info("chat bot: !%s answered", command["name"])
+    say(answer, (message.platform,), as_bot=command["send_as"] == "bot")
+    return answer
+
+
+def _next_timed(data: dict) -> dict | None:
+    items = [i for i in data["timed"]["items"] if i["enabled"]]
+    if not items:
+        return None
+    ids = [i["id"] for i in items]
+    RUN.bag[:] = [i for i in RUN.bag if i in ids]
+    if not RUN.bag:
+        RUN.bag[:] = ids
+        if data["timed"]["shuffle"]:
+            random.shuffle(RUN.bag)
+    pick = RUN.bag.pop(0)
+    return next(i for i in items if i["id"] == pick)
+
+
+def timed(now: float | None = None) -> str:
+    """A timed message when one is due (live, its minutes passed, enough chat since the last): its words, sent."""
+    now = time.monotonic() if now is None else now
+    data = load()
+    every = data["timed"]["every_min"] * 60.0
+    if _live_since() is None or not data["enabled"] or not data["timed"]["enabled"]:
+        RUN.next_at = None
+        return ""
+    if RUN.next_at is None:  # just went live (or turned on): the first one after a full wait
+        RUN.next_at, RUN.lines = now + every, 0
+        return ""
+    if now < RUN.next_at or RUN.lines < data["timed"]["min_lines"]:
+        return ""
+    item = _next_timed(data)
+    RUN.next_at, RUN.lines = now + every, 0
+    if item is None:
+        return ""
+    log.info("chat bot: timed message sent")
+    say(item["text"], item["places"], as_bot=item.get("send_as", "bot") == "bot")
+    return item["text"]
+
+
+def _game_lookup() -> None:
+    from sprigcast.output import twitch_auth
+
+    try:
+        rows = twitch_auth.helix_get(lambda uid: f"/channels?broadcaster_id={uid}").get("data") or []
+        RUN.game = str((rows[0] if rows else {}).get("game_name") or "")
+    except Exception as exc:
+        log.info("chat bot: no category for {game} (%s)", exc)
+
+
+def _wants_game(now: float) -> None:
+    if _live_since() is None or now - RUN.game_at < GAME_EVERY_S:
+        return
+    if not any("{game}" in c["reply"] for c in load()["commands"]):
+        return
+    from sprigcast.core import workers
+    from sprigcast.output import twitch_auth
+
+    RUN.game_at = now
+    if twitch_auth.connected_account():
+        workers.run(_game_lookup, name="chat-bot")
+
+
+def _chatted(message, now: float) -> None:
+    """A chat line: its viewer counts as watching (for points), and earns per_message while live."""
+    points = load()["points"]
+    if not points["enabled"] or message.platform not in points["places"] or _live_since() is None:
+        return
+    key = viewer_key(message)
+    RUN.active[key] = (message.user, now)
+    if points["per_message"]:
+        add_points(key, points["per_message"], message.user)
+
+
+def tick(now: float | None = None) -> None:
+    """Once a second on the UI thread: new chat lines (only when the feed moved), then timed messages."""
+    from sprigcast.chat.feed import FEED
+
+    now = time.monotonic() if now is None else now
+    if FEED.version != RUN.seen:
+        RUN.seen, lines = FEED.snapshot()
+        if RUN.newest is None:  # what chat said before the bot started isn't asked now
+            RUN.newest = max((line.at for line in lines), default=0.0)
+        else:
+            newest, taken = RUN.newest, None
+            for line in lines:
+                if line.at <= RUN.newest or line.message.notice:
+                    continue
+                newest = max(newest, line.at)
+                RUN.lines += 1
+                _chatted(line.message, now)
+                if "!" in line.message.text:
+                    taken = plugin_words() if taken is None else taken
+                    try:
+                        heard(line.message, now, taken)
+                    except Exception:
+                        log.info("chat bot: a command failed", exc_info=True)
+            RUN.newest = newest
+    _wants_game(now)
+    timed(now)
+    _earn(now)
+
+
+def wanted(_collection=None) -> bool:
+    """Your chats are read for the bot while it's on with a command or a timed message."""
+    data = load()
+    return data["enabled"] and (data["points"]["enabled"] or any(c["enabled"] for c in data["commands"])
+                                or (data["timed"]["enabled"] and any(i["enabled"] for i in data["timed"]["items"])))
+
+
+_TIMER: list = [None]
+_ON_WANTED: list[Callable[[], None]] = []
+
+
+def _chat_wanted_changed() -> None:
+    for fn in list(_ON_WANTED):
+        try:
+            fn()
+        except Exception:
+            log.debug("chat bot: chat want refresh failed", exc_info=True)
+
+
+def start(hub=None, on_wanted: Callable[[], None] | None = None) -> None:
+    """The main window, once: the bot's once-a-second look and its say in whether chat is read. hub: the Chat
+    panel's ChatHub (which channel each place reads). on_wanted: called after a save, to read chat again or not."""
+    from sprigcast import plugin_hooks
+
+    _HUB[0] = hub
+    if on_wanted is not None and on_wanted not in _ON_WANTED:
+        _ON_WANTED.append(on_wanted)
+    plugin_hooks.register_event_watcher(_no_event, wants=wanted)
+    if _TIMER[0] is None:
+        try:
+            from PySide6.QtCore import QTimer
+
+            timer = QTimer()
+            timer.setInterval(TICK_MS)
+            timer.timeout.connect(_safe_tick)
+            timer.start()
+            _TIMER[0] = timer
+        except Exception:
+            log.info("chat bot: couldn't start", exc_info=True)
+
+
+def _no_event(_api, _message) -> None:
+    """The bot reads chat lines, not events; registering only gives it a say in whether chat is read."""
+
+
+def _safe_tick() -> None:
+    try:
+        tick()
+    except Exception:
+        log.info("chat bot: tick failed", exc_info=True)
+
+
+def test_command(name: str, user: str = "Moplet") -> str:
+    """What !name would answer right now (nothing sent, no cooldown, count not raised): for the window's Test."""
+    from sprigcast.chat import ChatMessage
+
+    data = load()
+    command = _find(_word(name), data)
+    if command is None:
+        raise ValueError(f"There's no !{_word(name)}.")
+    return fill(command["reply"], ChatMessage(platform=command["places"][0], user=user, text=f"!{name}"), [],
+                command["count"] + 1)

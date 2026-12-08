@@ -126,11 +126,18 @@ def twitch_call(job: Callable, *args) -> None:
 
 
 def say(text: str) -> None:
-    """A line in your own Twitch chat, as your account (on a helper thread)."""
+    """A line in your own Twitch chat (on a helper thread): as the chat bot's account when one is signed in, else
+    as yours."""
     from sprigcast.output import twitch_auth
 
     login = twitch_auth.connected_account() if text else None
-    if login:
+    if not login:
+        return
+    from sprigcast import chat_bot
+
+    if chat_bot.bot_account():  # a bot account is signed in (Tools > Chat Bot): the plugins' lines are the bot's
+        chat_bot.say(text, ("twitch",))
+    else:
         twitch_call(twitch_auth.send_chat, login, text)
 
 
