@@ -1065,6 +1065,9 @@ class MainWindow(QMainWindow):
         self.panels.changed.connect(chat_in_use)
         self.panels.released.connect(self._chat_released)
         self._chat_sources_changed()
+        from sprigcast import chat_bot
+
+        chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
 
     CHAT_BY_HAND = "chat/by_hand"  # Chat asked for with no place that has chat: it stays until closed
 
