@@ -621,9 +621,6 @@ def critter_for(name: str) -> str:
     return _CREW[sum(map(ord, (name or "?").lower())) % len(_CREW)] if _CREW else ""
 
 
-def ordinal(n: int) -> str:
-    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
-
 
 def split_name(big: str) -> tuple[str, str]:
     """A card line that starts with a marked viewer name: (name, the rest, capitalised); else ("", big)."""

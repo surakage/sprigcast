@@ -502,15 +502,6 @@ def pc_line() -> str:
     return ", ".join(parts)
 
 
-def _encoder_path(st) -> str:
-    direct = getattr(st, "_direct", None)
-    if direct is not None:
-        if getattr(direct, "shared", False) is True and not getattr(st, "_gpu_failed", False):
-            return "SprigCast's own NVENC (frames handed over on the graphics card)"
-        return "SprigCast's own NVENC"
-    codec = getattr(st, "codec", "?")
-    return f"FFmpeg {codec}"
-
 
 class StreamReport:
     """Writes one stream's report file: the setup, a line per destination every few seconds, the end."""

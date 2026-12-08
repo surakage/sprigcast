@@ -951,15 +951,6 @@ def use_exit_guard(on: bool = True) -> None:
     _closing["on"] = on
 
 
-def exit_guard_off() -> None:
-    """Let the guard go (tests)."""
-    import faulthandler
-
-    with _dump_lock:
-        if _closing["at"] is not None:
-            faulthandler.cancel_dump_traceback_later()
-        _closing["at"], _closing["file"] = None, None
-
 
 # A step that should be quick (a render tick) can be held up without Python's lock held, inside the graphics
 # driver: then nothing else stops and "everything waited" never shows. The step says when it starts and ends;

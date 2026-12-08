@@ -26,6 +26,7 @@ Nothing here knows about Qt.
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 from pathlib import Path
@@ -40,6 +41,8 @@ from sprigcast.core.scene import (
     RecordingSettings,
     SceneCollection,
 )
+
+log = logging.getLogger(__name__)
 
 INDEX = "gardens.json"
 FIRST_GARDEN_FILE = "scenes.json"
@@ -401,6 +404,12 @@ class Shelf:
         entry = self.find("garden", wanted)
         incoming = fit_canvases(self.load_garden(entry), collection)
         PathSettings.of(collection).apply_to(incoming)
+        try:
+            from sprigcast.plugin_store import plugin_kinds
+
+            incoming.file_plugin_sprigs(plugin_kinds())  # an older garden's plugin sprigs go in the Plugins folder
+        except Exception:  # noqa: BLE001 (only the list's tidiness)
+            log.debug("plugin sprigs not filed", exc_info=True)
         SceneCollection.model_validate(incoming.model_dump())  # still valid with the carried-in settings
         self.index.garden = entry.id
         self.save()

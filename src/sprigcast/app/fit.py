@@ -8,7 +8,7 @@ instead: the full text comes back (and shows in the tooltip) once there is room 
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QBoxLayout, QPushButton, QRadioButton, QSizePolicy, QWidget
+from PySide6.QtWidgets import QBoxLayout, QPushButton, QSizePolicy, QWidget
 from sprigcast.core.lang import tr
 
 MIN_TEXT_WIDTH = 44  # how narrow a shortened button may get, in pixels
@@ -69,11 +69,6 @@ class FitButton(_Elides, QPushButton):
         super().__init__(parent)
         self._elide_init(text)
 
-
-class FitRadio(_Elides, QRadioButton):
-    def __init__(self, text: str = "", parent: QWidget | None = None):
-        super().__init__(parent)
-        self._elide_init(text)
 
 
 class AdaptiveRow(QWidget):

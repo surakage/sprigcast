@@ -1027,8 +1027,7 @@ class MainWindow(QMainWindow):
 
     def _plugins_folder(self):
         """The sprig folder plugins go in (user 2026-12-05: each plugin in its own sprig in the Plugins folder)."""
-        return next((f for f in self.collection.part_folders() if f.name == "Plugins"), None) \
-            or self.collection.add_folder(self.build_canvas, "Plugins", holds="part")
+        return self.collection.plugins_folder(self.build_canvas)
 
     def _fill_app_sound_menu(self, menu: QMenu) -> None:
         from sprigcast.sources.app_audio import sound_types
@@ -2244,11 +2243,6 @@ class MainWindow(QMainWindow):
         if self.selected_sound_id == source_id:
             self._open_build_sound(source_id)
 
-    def _plays_in_text(self, config) -> str:
-        blooms = self.collection.sound_blooms(config)
-        if not blooms:
-            return f"Plays in every {SHOW}"
-        return "Plays in " + self._names([self.collection.scene(b) for b in blooms])
 
     def _plays_in_tag(self, config) -> str:
         """The quiet words on a sound's row: nothing for every bloom, else the bloom or how many."""
@@ -2570,10 +2564,6 @@ class MainWindow(QMainWindow):
         if ok:
             keep(name)
 
-    def _show_transform(self) -> None:
-        """Position, scale and rotation live in Build's inspector now."""
-        self._set_mode("build")
-        self.spin["x"].setFocus()
 
     def _build_properties_dock(self) -> None:
         """Build's inspector (right column): the selected thing's name, where it sits, its look,
@@ -6408,12 +6398,6 @@ class MainWindow(QMainWindow):
         else:
             self._edit_source_settings()
 
-    def _bloom_links(self, scenes) -> str:
-        """Bloom names as links (click one to edit it), for rich-text labels."""
-        import html
-
-        return ", ".join(f'<a href="{s.id}" style="color: {theme.ACCENT}; text-decoration: none;">'
-                         f"{html.escape(s.name)}</a>" for s in scenes)
 
     def _jump_to_bloom(self, scene_id: str) -> None:
         """A bloom link: leave any sprig and edit that bloom (on its own shape)."""
@@ -7122,28 +7106,7 @@ class MainWindow(QMainWindow):
 
             config.name = page_name(settings) or label
 
-    def _add_color(self) -> None:
-        scene = self._scene()
-        if scene is None:
-            return
-        from sprigcast.app.color_picker import pick_color
 
-        color = pick_color(theme.ACCENT, self, tr("Color"))
-        if not color.isValid():
-            return
-        canvas = self.collection.canvas(scene.canvas)
-        hex_color = f"#{color.red():02x}{color.green():02x}{color.blue():02x}{color.alpha():02x}"
-        self._add_item(
-            SourceConfig(
-                id=self.collection.new_id("color"),
-                kind="color",
-                name=f"Color {hex_color}",
-                settings={"color": hex_color, "width": canvas.width, "height": canvas.height},
-            )
-        )
-
-    def _add_text(self) -> None:
-        self._add_from_class("text", "Text")
 
     def _add_chat(self) -> None:
         """Your mixed chat drawn on the canvas (sources/chat.py). Sized to fit the canvas's shape."""
@@ -7178,18 +7141,6 @@ class MainWindow(QMainWindow):
             return None
         return self.browser_host.interact(source_id, source.settings, source.name, parent or self)
 
-    def _add_browser(self) -> None:
-        if self.browser_host is None:
-            msgbox.information(self, tr("SprigCast"), tr("Browser sources need Qt WebEngine, which isn't installed."))
-            return
-        self._add_from_class("browser", "Browser")
-        config = self.collection.sources[-1] if self.collection.sources else None
-        if config is not None and config.kind == "browser":
-            from sprigcast.sources.browser import page_name
-
-            config.name = page_name(config.settings)
-            self._changed()
-            self._refresh_sources(keep_row=self.source_list.currentRow())
 
     def _pngtuber_dialog(self, title: str, settings: dict, source_id: str | None, primary: str = "Save"):
         """The PNGtuber's own card: a live meter of the sound it follows, and Try buttons for the one on screen."""
@@ -7410,15 +7361,6 @@ class MainWindow(QMainWindow):
         self.plugins_dir.mkdir(parents=True, exist_ok=True)
         open_folder(self.plugins_dir)
 
-    def _add_image(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, tr("Choose image"), "", tr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"))
-        if not path:
-            return
-        self._add_item(
-            SourceConfig(id=self.collection.new_id("image"), kind="image",
-                         name=ask_name(self, short_name(Path(path).stem.replace("_", " "), "Image"), Path(path).stem),
-                         settings={"path": path})
-        )
 
     def _add_media(self, sound: bool = False, video: bool = False) -> None:
         """A video goes into the selected bloom like a picture; a sound file goes into Sound (every bloom).
@@ -7554,33 +7496,6 @@ class MainWindow(QMainWindow):
             if grab is not None:
                 grab.stop()
 
-    def _add_display(self, monitor=None) -> None:
-        scene = self._scene()
-        if scene is None:
-            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
-            return
-        settings = {"monitor": monitor.index, "cursor": True} if monitor is not None else \
-            self._display_dialog({"monitor": 1, "cursor": True})
-        if settings is None:
-            return
-        if settings.get("wayland"):  # the system asks which screen once the leaf shows
-            config = SourceConfig(id=self.collection.new_id("display"), kind="display_capture", name=tr("Screen"),
-                                  settings=settings)
-            self._add_item(config)
-            self.statusBar().showMessage(tr("Your system will ask which screen to share."), 8000)
-            return
-        if monitor is None:
-            monitor = next((m for m in list_monitors() if m.index == settings["monitor"]), None)
-            if monitor is None:
-                return
-        config = SourceConfig(
-            id=self.collection.new_id("display"),
-            kind="display_capture",
-            name=f"Monitor {monitor.index}",
-            settings=settings,
-        )
-        self._add_item(config)
-        self._fit_item(size=(monitor.width, monitor.height))
 
     def _add_mirror(self, source_id: str) -> None:
         """The same leaf again in this bloom (like OBS's Source Clone, without a second copy running)."""
@@ -7625,33 +7540,6 @@ class MainWindow(QMainWindow):
         self._refresh_audio()
         self.statusBar().showMessage(tr("{name} now shows {value}.", name=config.name, value=window_name(window.title, window.process)), 5000)
 
-    def _add_window(self, window=None) -> None:
-        if self._scene() is None:
-            msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
-            return
-        sound = False
-        if window is not None:
-            settings = {"title": window.title, "process": window.process, "cursor": True}
-        else:
-            picked = self._window_dialog({"cursor": True}, False)
-            if picked is None:
-                return
-            settings, sound = picked
-        title, process = str(settings["title"]), str(settings["process"])
-        if settings.get("wayland"):  # the system asks which window once the leaf shows
-            name = ask_name(self, tr("Window"), "")
-            self.statusBar().showMessage(tr("Your system will ask which window to share."), 8000)
-        else:
-            name = ask_name(self, window_name(title, process), title)
-        config = SourceConfig(id=self.collection.new_id("window"), kind="window_capture", name=name,
-                              settings=settings)
-        self._add_item(config)
-        if sound:
-            from sprigcast.core.capture_sound import APP, set_capture_sound
-
-            set_capture_sound(self.collection, config, APP)
-            self._changed()
-            self._refresh_audio()
 
     def _camera_max_fps(self) -> int:
         rates = [int(round(c.fps)) for c in self.collection.canvases if c.enabled]
@@ -9276,17 +9164,6 @@ class MainWindow(QMainWindow):
             self._fitting = False
         self._header_fitted = self._header_key()
 
-    def _header_said(self) -> tuple:
-        """What the header fit depends on: the window's width, and which header parts show and their words and
-        pictures (the parts the fit itself hides or rewords come out the same each time, so they can be counted)."""
-        said = [self.width(), self.font().key(), theme.mode_in_use]
-        for widget in self._header_parts:
-            said.append(widget.isHidden())
-            text = getattr(widget, "text", None)
-            said.append(text() if callable(text) else None)
-            icon = getattr(widget, "icon", None)
-            said.append(icon().cacheKey() if callable(icon) and not isinstance(widget, QLabel) else None)
-        return tuple(said)
 
     def _round_buttons(self, size: int) -> None:
         """The header's round buttons (search, menu, settings) a little smaller on the
