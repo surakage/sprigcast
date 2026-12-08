@@ -57,11 +57,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 11, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 12, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Duels with stakes (!duel @name 50, then !accept) and Battle Royale (!royale, then !join), drawn on stream; chat bots never walk, and only short lines get a bubble."}
+          "new": "Names step up a row when walkers bunch, so they never overlap. Duels with stakes (!duel @name 50, then !accept) and Battle Royale (!royale, then !join), drawn on stream; chat bots never walk, and only short lines get a bubble."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -805,6 +805,7 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
     fight = fight if fight and fight.get("mode") else None
     lunge, knocked = _fight_moves(fight, walkers, now) if fight else ({}, {})
     spots: dict[str, tuple[float, float]] = {}  # key: (x, top of the name tag), for the points floaters
+    rows = _name_rows(walkers, settings, side, colours, squeeze) if settings.get("names", True) else {}
     for w in sorted(walkers, key=lambda v: v.seen):  # the latest chatter on top
         x = w.x * squeeze
         lift, turn, right = pose(w, now)
@@ -842,7 +843,7 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
         y = top - (_crown_picture(side).height() * 0.55 if wears_crown(w, holder) else 0)
         if settings.get("names", True):
             tag = PICTURES.label(w.name[:25], max(12, side // 5), False, colours)
-            y -= tag.height()
+            y -= tag.height() * (1 + rows.get(w.key, 0))  # a row up when a neighbour's name is in the way
             d.image(f"walker-name:{w.name}:{side}:{colours}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
         if w.bubble and now < w.bubble_until:
             bubble = PICTURES.label(w.bubble, max(12, side // 5), True, colours)
@@ -853,6 +854,23 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
     if fight:
         _paint_fight(d, fight, spots, side, floor, width, now)
     return d if drawn.wanted() else d.picture()
+
+
+def _name_rows(walkers: list, settings: dict[str, Any], side: int, colours: tuple[str, str],
+               squeeze: float) -> dict[str, int]:
+    """(Dew, 0.6 test build 2: names overlapped when walkers bunched) which row each name tag goes in: 0 over its
+    walker, or a row up (at most 2) when the tag beside it would cover it. Left to right, each takes the lowest free
+    row."""
+    size = max(12, side // 5)
+    taken: list[list[float]] = [[], [], []]  # each row: the right ends of the tags in it
+    rows: dict[str, int] = {}
+    for w in sorted(walkers, key=lambda v: v.x):
+        width = PICTURES.label(w.name[:25], size, False, colours).width()
+        left = w.x * squeeze - width / 2
+        row = next((r for r in range(3) if not taken[r] or taken[r][-1] + 6 <= left), 2)
+        taken[row].append(left + width)
+        rows[w.key] = row
+    return rows
 
 
 POOF_S = 1.8  # the knocked-out puff
