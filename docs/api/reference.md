@@ -1565,7 +1565,8 @@ Barrel roll a sprig (every place it's shown) or one thing in a bloom.
 | `source` | no | string | name or id (instead of sprig) |
 | `in` | no | string | a bloom or sprig: only the one in there (name or id) |
 | `seconds` | no | number | how long |
-| `turns` | no | integer | whole turns (default: one a second) |
+| `turns` | no | integer | whole turns (default: from the speed) |
+| `speed` | no | number | turns a second (default: the filter's Speed, 0.5) |
 | `direction` | no | string | clockwise or anticlockwise |
 
 ```json

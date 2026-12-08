@@ -4792,8 +4792,14 @@
         {
           "name": "turns",
           "required": false,
-          "about": "whole turns (default: one a second)",
+          "about": "whole turns (default: from the speed)",
           "type": "integer"
+        },
+        {
+          "name": "speed",
+          "required": false,
+          "about": "turns a second (default: the filter's Speed, 0.5)",
+          "type": "number"
         },
         {
           "name": "direction",

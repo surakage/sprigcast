@@ -726,8 +726,11 @@ def _video_effects(filters) -> VideoEffects:
                 if flt.settings.get("from"):
                     fx.move = move_of(flt.settings)
             else:
-                turns = float(s.get("turns", 1)) * (-1.0 if s.get("direction") == "anticlockwise" else 1.0)
-                fx.spin = (turns, max(0.1, float(s.get("seconds", 2.0))), int(flt.settings.get("run", 0)))  # run isn't a field: each trigger bumps it
+                seconds = max(0.1, float(s.get("seconds", 2.0)))
+                turns = flt.settings.get("turns")  # a trigger's own turns; else whole turns at the Speed set
+                turns = float(turns) if turns else max(1.0, float(round(seconds * float(s.get("speed", 0.5)))))
+                turns *= -1.0 if s.get("direction") == "anticlockwise" else 1.0
+                fx.spin = (turns, seconds, int(flt.settings.get("run", 0)))  # run isn't a field: each trigger bumps it
         elif flt.kind == BACKGROUND:
             mode = str(s["mode"])
             fx.bg_mode = BACKGROUND_MODES.get(mode, BACKGROUND_MODES["blur"])

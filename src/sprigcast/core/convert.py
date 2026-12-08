@@ -1172,9 +1172,10 @@ def _scene_filters(scenes: list[dict[str, Any]], by_name: dict[str, dict], sourc
             turn = _num(s.get("rot"))
             if kind == "move_source_filter" and item is not None and turn and not moves:
                 ms = _num(s.get("duration"), 300) if s.get("custom_duration", True) else 300
+                secs, turns = max(0.5, min(120.0, ms / 1000)), max(1, round(abs(turn) / 360))
                 item.effects.append(Filter(
                     id=f"f-{len(item.effects)}", kind="barrel_roll", name=str(label), enabled=False,
-                    settings={"seconds": max(0.5, min(120.0, ms / 1000)), "turns": max(1, round(abs(turn) / 360)),
+                    settings={"seconds": secs, "turns": turns, "speed": round(turns / secs, 2),
                               "direction": "anticlockwise" if s.get("rot_sign") == "-" else "clockwise"}))
                 notes.append(f"{label}: now a Barrel roll on {target.name} in {here.name} (it needs the Barrel Roll "
                              f"plugin).")
