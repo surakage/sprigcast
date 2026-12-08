@@ -33,6 +33,7 @@ extern "C" {
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -522,6 +523,7 @@ struct Core : std::enable_shared_from_this<Core> {
     bool decode(const std::string &file, uint64_t gen, uint64_t serial, double from, float at_speed, Held &held);
     void open(Held &held, const std::string &file);
     bool open_own(Held &held);
+    bool decode_jpeg(Held &held, const sc::cam::Frame &got);
     void say_gives(const std::string &gives, int given_w, int given_h, double rate, const char *matrix,
                    const char *transfer, const char *range);
     bool rewind(Held &held);
@@ -1034,13 +1036,15 @@ void Core::open(Held &held, const std::string &file) {
     if (!held.pkt || !held.frame) throw std::bad_alloc();
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
 // SPRIGCAST_CAMERA_READER=ffmpeg reads every camera through FFmpeg's input, as before SprigCast had its own (to
 // compare the two on one PC). Asked at each open.
 bool own_reader_wanted() {
-    char value[16] = {};
-    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_CAMERA_READER", value, sizeof value);
-    return !(n > 0 && n < sizeof value && _stricmp(value, "ffmpeg") == 0);
+    const char *value = std::getenv("SPRIGCAST_CAMERA_READER");
+    if (!value) return true;
+    std::string v(value);
+    for (char &c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return v != "ffmpeg";
 }
 
 // A camera through SprigCast's own reader (Windows, camera_reader.h): the modes asked in turn, best first, until one
@@ -1056,7 +1060,8 @@ bool Core::open_own(Held &held) {
         choices = device_choices;
         gap = live_gap;
     }
-    if (format != "dshow" || !own_reader_wanted() || choices.empty() ||
+    // Windows: DirectShow; Linux: V4L2 (PyAV's FFmpeg there has no V4L2 input, so it is the only reader).
+    if ((format != "dshow" && format != "v4l2") || !own_reader_wanted() || choices.empty() ||
         !sc::cam::reader_takes(choices.front().first, choices.front().second))
         return false;
     bool first_try;
@@ -1119,7 +1124,29 @@ bool Core::open_own(Held &held) {
                                       "); FFmpeg's input tries every mode");
     return false;
 }
-#endif  // _WIN32
+#endif  // _WIN32 || __linux__
+
+// One JPEG picture from SprigCast's own reader (a Linux webcam's MJPEG) into held.frame, with FFmpeg's MJPEG decoder
+// (held.vdec, made at the first). False: a broken picture, left out.
+bool Core::decode_jpeg(Held &held, const sc::cam::Frame &got) {
+    if (!held.vdec) {
+        const AVCodec *codec = ff.avcodec_find_decoder(AV_CODEC_ID_MJPEG);
+        if (!codec) throw Error("this FFmpeg has no MJPEG decoder");
+        held.vdec = ff.avcodec_alloc_context3(codec);
+        if (!held.vdec) throw std::bad_alloc();
+        held.vdec->thread_count = 1;  // one picture at a time, as Python's reader decoded them
+        if (ff.avcodec_open2(held.vdec, codec, nullptr) < 0) throw Error("the MJPEG decoder wouldn't open");
+    }
+    if (!held.pkt) held.pkt = ff.av_packet_alloc();
+    if (!held.pkt) throw std::bad_alloc();
+    held.pkt->data = const_cast<uint8_t *>(got.data);  // not counted: the decoder copies what it keeps
+    held.pkt->size = static_cast<int>(got.size);
+    const int sent = ff.avcodec_send_packet(held.vdec, held.pkt);
+    held.pkt->data = nullptr;
+    held.pkt->size = 0;
+    if (sent < 0) return false;
+    return ff.avcodec_receive_frame(held.vdec, held.frame) >= 0;
+}
 
 // Back to the start of an open file for the next pass of a loop, with its decoders reset. False if the file
 // can't seek (then it's opened again). Opening the file on every pass started FFmpeg's threads again each time.
@@ -1586,6 +1613,7 @@ void own_view(const sc::cam::Frame &got, const sc::cam::Colors &colors, AVFrame 
     case Layout::uyvy:
     case Layout::bgr0:
     case Layout::bgr24:
+    case Layout::mjpeg:  // (decoded before: Core::decode_jpeg)
         f->format = got.layout == Layout::yuy2   ? AV_PIX_FMT_YUYV422
                     : got.layout == Layout::uyvy ? AV_PIX_FMT_UYVY422
                     : got.layout == Layout::bgr0 ? AV_PIX_FMT_BGR0
@@ -1671,7 +1699,7 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
         if (held.own) {
             // a camera already open in SprigCast's own reader (a jump): read on
         } else if (!held.fmt) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
             if (!camera || !open_own(held)) open(held, file);
 #else
             open(held, file);
@@ -1895,7 +1923,11 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                 }
                 AVFrame *f = held.frame;
                 ff.av_frame_unref(f);
-                own_view(got, own->colors, f);
+                if (got.layout == sc::cam::Layout::mjpeg) {  // a Linux webcam's JPEG: decoded here, one thread
+                    if (!decode_jpeg(held, got)) continue;
+                } else {
+                    own_view(got, own->colors, f);
+                }
                 if (!show(f, 0.0)) return false;
             }
         }

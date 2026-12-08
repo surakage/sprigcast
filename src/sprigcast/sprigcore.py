@@ -1903,10 +1903,11 @@ def camera_ready() -> bool:
 
 
 def use_native_camera() -> bool:
-    """True when cameras are read by the engine's own player (the native engine, on Windows and on a Mac: FFmpeg's
-    DirectShow or AVFoundation input decoded on the engine's thread, never through Python). Linux reads them in
-    Python: PyAV's FFmpeg there has no V4L2 input. SPRIGCAST_NO_NATIVE_CAMERA=1 keeps reading them in Python."""
-    return (sys.platform in ("win32", "darwin") and engine_choice() == "native" and not os.environ.get(
+    """True when cameras are read by the engine's own player with the native engine: Windows (DirectShow, SprigCast's
+    own reader or FFmpeg's), a Mac (FFmpeg's AVFoundation) and Linux (SprigCast's own V4L2 reader: PyAV's FFmpeg
+    there has no V4L2 input), decoded on the engine's thread, never through Python. SPRIGCAST_NO_NATIVE_CAMERA=1
+    keeps reading them in Python."""
+    return (sys.platform in ("win32", "darwin", "linux") and engine_choice() == "native" and not os.environ.get(
         "SPRIGCAST_NO_NATIVE_CAMERA") and camera_ready())
 
 

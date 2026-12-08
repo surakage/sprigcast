@@ -249,11 +249,11 @@ def test_held_pictures_are_decoded_but_the_one_on_screen_stays(devices):
 
 # A Mac (2026-12-08): cameras through the engine's player there too (AVFoundation), never decoded in Python.
 
-def test_a_mac_reads_cameras_in_the_engine_and_linux_in_python(monkeypatch):
+def test_mac_and_linux_read_cameras_in_the_engine(monkeypatch):
     monkeypatch.setattr(sprigcore, "engine_choice", lambda: "native")
     monkeypatch.setattr(sprigcore, "camera_ready", lambda: True)
     monkeypatch.delenv("SPRIGCAST_NO_NATIVE_CAMERA", raising=False)
-    for platform, engine in (("darwin", True), ("win32", True), ("linux", False)):  # PyAV's Linux FFmpeg: no V4L2
+    for platform, engine in (("darwin", True), ("win32", True), ("linux", True)):
         monkeypatch.setattr(sprigcore.sys, "platform", platform)
         assert sprigcore.use_native_camera() is engine
     monkeypatch.setattr(sprigcore.sys, "platform", "darwin")
@@ -292,5 +292,46 @@ def test_a_mac_camera_that_never_opens_says_what_to_allow(devices, monkeypatch):
     src.start()
     try:
         assert _wait(lambda: "Privacy & Security" in (src.status or ""), 8.0), src.status
+    finally:
+        src.stop()
+
+
+# Linux (2026-12-08, user "add the camera fix for linux"): SprigCast's own V4L2 reader in the engine
+# (camera_reader_v4l2.cpp); PyAV's FFmpeg there has no V4L2 input.
+
+def test_a_linux_camera_is_opened_by_its_device_path_mjpeg_first(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(camera.sys, "platform", "linux")
+    feed = camera._Feed("camera-1", {"name": "HD Webcam", "width": 1920, "height": 1080, "fps": 30})
+    fmt, choices = camera._engine_choices(feed, SimpleNamespace(name="HD Webcam", path="/dev/video2", index=2))
+    assert fmt == "v4l2" and {name for name, _m in choices} == {"/dev/video2"}
+    modes = [m for _n, m in choices]
+    assert modes[0] == {"video_size": "1920x1080", "framerate": "30", "input_format": "mjpeg"}
+    assert modes[-1] == {}  # its own mode last
+
+
+def test_a_missing_linux_camera_fails_softly_in_the_engine(devices):
+    if not sprigcore.sys.platform.startswith("linux"):
+        pytest.skip("V4L2 is Linux's")
+    player = sprigcore.MediaPlayer(playing=True)
+    try:
+        player.set_device("v4l2", [("/dev/video-sprigcast-none", ""), ("/dev/video-sprigcast-none",
+                                                                       {"video_size": "640x480"})], 30)
+        assert _wait(lambda: player.info().status not in (b"", b"starting", b"ok"))
+        assert player.info().thread  # still trying, every 2 s
+    finally:
+        player.close()
+
+
+def test_a_linux_camera_the_engine_cant_open_goes_back_to_python(devices, monkeypatch):
+    monkeypatch.setattr(sprigcore, "use_native_camera", lambda: True)
+    monkeypatch.setattr(camera, "LINUX_ENGINE_GIVE_UP_S", 0.2)
+    monkeypatch.setattr(camera, "find_camera", lambda name, path: camera.CameraDevice(0, "Odd cam", "/dev/video-x"))
+    monkeypatch.setattr(camera, "_engine_choices", lambda feed, device: ("v4l2", [("/dev/video-x", "")]))
+    src = create_source("camera", "cam", {"name": "Odd cam", "width": 64, "height": 48, "fps": 30})
+    src.start()
+    try:
+        assert _wait(lambda: src._feed is not None and src._feed._engine_refused, 8.0)
     finally:
         src.stop()
