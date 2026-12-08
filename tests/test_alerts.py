@@ -271,3 +271,16 @@ def test_a_video_plays_while_its_alert_shows(al, tmp_path):
     player.stop()
     assert player.latest is not None and player.latest.shape == (100, 200, 4) and player.count >= 1
     assert player.latest[50, 100, 2] > 150  # red
+
+
+def test_in_build_with_nothing_going_out_the_sample_shows(al, monkeypatch):
+    """(Dew, 0.6 test build 2) the plugin's sprig showed nothing in Build: its sample shows while editing."""
+    from sprigcast.core import showing
+
+    source = create_source("alerts", "a", {})
+    monkeypatch.setattr(showing, "EDITING", True)
+    frame = source.video_frame()
+    assert frame is not None and frame[..., 3].any()
+    monkeypatch.setattr(showing, "EDITING", False)
+    clear = source.video_frame()
+    assert clear is not None and not clear[..., 3].any()  # on air: hidden till an alert comes

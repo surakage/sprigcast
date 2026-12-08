@@ -41,16 +41,17 @@ import numpy as np
 from sprigcast import community
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, family, painted
+from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 8, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 9, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "New card look with the redemption queue: a header row with a status chip, viewer names in the accent color, and redemption alerts wait their turn in the Redemptions queue."}
+          "new": "In Build its sample shows where it sits. New card look with the redemption queue: a header row with a status chip, viewer names in the accent color, and redemption alerts wait their turn in the Redemptions queue."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -495,6 +496,12 @@ def _tall(settings: dict[str, Any]) -> int:
     return int(_n(settings, "media_size", 360, 80, 1080))
 
 
+
+def _editing_picture(cls, settings: dict[str, Any], detail: float):
+    """(Dew, 0.6 test build 2: the plugin's sprig showed nothing in Build) its Preview sample, so the streamer sees
+    where it sits while editing; nothing of it goes out (showing.EDITING is off once a stream or recording runs)."""
+    return cls.sample(settings, detail)
+
 @register(KIND)
 class AlertsSource(Source):
     label = "Alerts"
@@ -684,6 +691,13 @@ class AlertsSource(Source):
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
         showing = self._next(time.monotonic())
+        if showing is None and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
+            self._hidden_key = None
+            frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
+                                       type(self), dict(settings), self.detail)
+            if frame is not None:
+                self._w, self._h = self._card.width(frame), H
+            return frame
         if showing is None:
             missing = TWITCH_MISSING[0]
             self.status = f"{len(self._waiting)} waiting" if self._waiting else (
