@@ -53,10 +53,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 9, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 10, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "Only Counts While Live: it waits at its whole time offline and starts when you go live; the card no longer changes size at 0, or when shown big, small or inside a sprig."}
+          "new": "Only Counts While Live: it starts 2 seconds after you go live, never before."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -327,6 +327,15 @@ except Exception:  # pragma: no cover - no Qt: it still draws, it just can't res
     log.debug("countdown: no UI thread helper", exc_info=True)
 
 
+LIVE_DELAY = 2.0  # (user 2026-12-08) Only Counts While Live starts this long after the stream goes live
+
+
+def live_now(now: float | None = None) -> bool:
+    """Live for at least LIVE_DELAY seconds: when Only Counts While Live lets it count."""
+    since = output_since("stream")
+    return since is not None and (time.monotonic() if now is None else now) - since >= LIVE_DELAY
+
+
 @register(KIND)
 class CountdownSource(Source):
     label = "Countdown"
@@ -390,7 +399,7 @@ class CountdownSource(Source):
         if self._waits_for_live():
             return  # offline: video_frame holds it at its whole Time
         if self.settings.get("restart_on_show", True) and _UI is not None:
-            self._live = output_since("stream") is not None if self.settings.get("live_only", True) else None
+            self._live = live_now() if self.settings.get("live_only", True) else None
             self._asked_at = time.monotonic()
             _UI.restart.emit(self.id)  # the UI thread starts it over and saves that
 
@@ -404,14 +413,14 @@ class CountdownSource(Source):
         self._frame.release()  # the texture has the picture
 
     def _waits_for_live(self) -> bool:
-        return bool(self.settings.get("live_only", True)) and output_since("stream") is None
+        return bool(self.settings.get("live_only", True)) and not live_now()
 
     def _follow_live(self) -> None:
         """Only Counts While Live (user 2026-12-06 "it should never start when i am offline only when i am live"):
-        offline it stays at its whole Time; going live starts it over from there."""
+        offline it stays at its whole Time; going live starts it over from there, LIVE_DELAY seconds after."""
         if not self.settings.get("live_only", True) or _UI is None:
             return
-        live = output_since("stream") is not None
+        live = live_now()
         if live == self._live:
             return
         was, self._live = self._live, live

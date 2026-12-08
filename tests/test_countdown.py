@@ -299,3 +299,24 @@ def test_it_only_counts_while_live(countdown, monkeypatch):
     live[0] = None
     source.video_frame()
     assert stopped == ["cd", "cd"]  # stream ended: back to its whole Time
+
+
+def test_it_starts_two_seconds_after_going_live(countdown, monkeypatch):
+    """User 2026-12-08: "only start when the stream goes live and 2 seconds after it goes live the countdown begins"."""
+    import time
+
+    live = [None]
+    monkeypatch.setattr(countdown, "output_since", lambda kind: live[0])
+    asked, stopped = [], []
+    signal = lambda out: type("S", (), {"emit": lambda self, i: out.append(i)})()  # noqa: E731
+    monkeypatch.setattr(countdown, "_UI", type("Ui", (), {"restart": signal(asked), "stop": signal(stopped),
+                                                          "finished": signal([])})())
+    source = create_source("countdown", "cd", dict(countdown.CountdownSource.defaults))
+    source.start()
+    source.video_frame()
+    live[0] = time.monotonic()  # just went live
+    source.video_frame()
+    assert asked == []  # not yet: still showing its whole Time
+    live[0] = time.monotonic() - countdown.LIVE_DELAY - 0.1
+    source.video_frame()
+    assert asked == ["cd"]  # 2 seconds in: it starts
