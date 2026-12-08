@@ -48,3 +48,22 @@ def test_a_still_card_hands_over_nothing_new(monkeypatch):
 def test_stays():
     assert showing.stays({"on_screen": "stay"})
     assert not showing.stays({}) and not showing.stays({"on_screen": "hide"})
+
+
+def test_build_keeps_hidden_cards_up_for_editing(monkeypatch):
+    """User 2026-12-08: in Build (nothing going out) a Hide After card stays shown; on air it hides as set."""
+    import numpy as np
+
+    from sprigcast.core import showing
+
+    monkeypatch.setattr(showing, "FADE_IN", 0)
+    monkeypatch.setattr(showing, "FADE_OUT", 0)
+    monkeypatch.setattr(showing, "EDITING", True)
+    show = showing.Showing()
+    show.step(False)
+    assert not show.hidden
+    card = np.full((4, 4, 4), 255, np.uint8)
+    assert show.out(card) is card
+    monkeypatch.setattr(showing, "EDITING", False)
+    show.step(False)
+    assert show.hidden

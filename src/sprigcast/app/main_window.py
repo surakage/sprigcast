@@ -4584,6 +4584,10 @@ class MainWindow(QMainWindow):
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
             tray.show_state(self.streaming is not None, self.recording is not None)
+        from sprigcast.core import showing
+
+        # Hide After cards stay up in Build so they can be placed and styled; never while anything goes out.
+        showing.EDITING = self.mode == "build" and self.streaming is None and self.recording is None
         for projector in self.projectors:
             if projector.view is not None:
                 projector.take_pending()

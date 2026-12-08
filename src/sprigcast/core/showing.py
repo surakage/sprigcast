@@ -23,6 +23,10 @@ FADE_IN = 0.3  # seconds
 FADE_OUT = 0.6
 STEPS = 10  # faded copies per fade
 PLACED = True  # shown for its seconds when placed (tests turn it off)
+# "overlays that are placed in build should show all the time for editing but not for live" (user 2026-12-08): the
+# main window sets this while Build is open and nothing goes out (no stream, no recording). One picture feeds both the
+# Build preview and the output, so once something goes out the cards hide as they would on air, in Build too.
+EDITING = False
 
 
 def stays(settings: dict[str, Any]) -> bool:
@@ -53,6 +57,7 @@ class Showing:
         return time.monotonic() < self.until
 
     def step(self, want: bool) -> float:
+        want = want or EDITING
         now = time.monotonic()
         dt, self._at = min(0.25, now - self._at), now
         if want:

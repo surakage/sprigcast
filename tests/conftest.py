@@ -135,6 +135,7 @@ def _cards_show_at_once(monkeypatch):
     monkeypatch.setattr(showing, "FADE_IN", 0.0)
     monkeypatch.setattr(showing, "FADE_OUT", 0.0)
     monkeypatch.setattr(showing, "PLACED", False)
+    monkeypatch.setattr(showing, "EDITING", False)  # (a main window in Build sets it; never carried to the next test)
 
 
 @pytest.fixture(autouse=True)
