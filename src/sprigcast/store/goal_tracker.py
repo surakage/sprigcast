@@ -36,16 +36,16 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
-from sprigcast.core import cards, painted, style
+from sprigcast.core import cards, family, painted, style
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 1, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 2, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "New: follows, subs and bits from all your places together or one at a time."}
+          "new": "New card look like the other overlays: the first goal big with its bar, the others as tiles under it."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -120,8 +120,25 @@ def line_text(goal: dict[str, Any]) -> str:
     return f"{number_text(goal['count'])} / {number_text(goal['target'])}"
 
 
-def card_height(rows: int) -> int:
+def card_height(rows: int, look=None) -> int:
+    if look is not None and family.wanted(look):
+        return cards.H  # the family card: one size, the first goal big, the next ones as tiles
     return 2 * PAD + (max(1, rows) - 1) * ROW + LINE + 2 * cards.EDGE
+
+
+def family_card(rows: list[dict[str, Any]], look, detail: float = 1.0):
+    """The first goal big (count / target, its name, its bar), up to three more as tiles under it."""
+    if not rows:
+        card = family.Card(W, 220, family.LEAF, "Goal", (), (), "0 / 0", False, "Pick a goal in Settings",
+                           ("bar", 0.0))
+        return family.paint(card, look, cards.H, detail)
+    first, more = rows[0], rows[1:4]
+    pills = (("Done", ""),) if first.get("done") else ()
+    foot = ("tiles", [(g["name"], line_text(g)) for g in more]) if more else ("bar", float(first.get("share") or 0))
+    tall = 220 if not more else 250  # room for the tiles; as wide on the canvas either way (W)
+    card = family.Card(round(W * tall / 220), tall, family.LEAF, "Goals" if more else "Goal", pills, (),
+                       line_text(first), False, str(first.get("name") or ""), foot)
+    return family.paint(card, look, cards.H, detail)
 
 
 # The card -----------------------------------------------------------------------------------------
@@ -133,6 +150,8 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
     from PySide6.QtGui import QColor, QFont, QFontMetricsF
 
     look = cards.look_of(settings)
+    if family.wanted(look):  # (Dew, 0.6 test build 2) the overlay family's card, like the others (mockup 173)
+        return family_card(rows, look, detail)
     height = card_height(len(rows))
     image, p = painted.canvas(W, height, detail)
     x, y, w, h, _card, ink, look = cards.body(p, W, height, look, detail)
@@ -211,6 +230,16 @@ class GoalTrackerSource(Source):
     own_sprig_height = 0.16
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """Its goals part way there (the pop-up's Preview, and its sprig in Build): no counts change."""
+        s = {**cls.defaults, **settings}
+        rows = goals(s)
+        for n, goal in enumerate(rows):
+            goal["count"] = max(goal["count"], round(goal["target"] * (0.64 - 0.2 * n)))
+            goal["share"] = min(1.0, goal["count"] / max(1, goal["target"]))
+        return paint(s, rows, detail)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
@@ -238,7 +267,7 @@ class GoalTrackerSource(Source):
         key = (tuple((g["name"], g["count"], g["target"]) for g in rows), cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint, dict(settings), rows, self.detail)
         if frame is not None and self._card.landed:
-            self._h = card_height(len(self._card.landed[0]))  # the height of the card that landed
+            self._h = card_height(len(self._card.landed[0]), cards.look_of(settings))  # the card that landed
         return frame
 
 

@@ -102,6 +102,7 @@ def test_the_card_grows_with_its_goals_and_stays_small(gt):
     f1, f3 = one.video_frame(), three.video_frame()
     assert f1 is not None and f3 is not None
     assert f1.shape[1] == f3.shape[1] == gt.W
-    assert f1.shape[0] == gt.card_height(1) < f3.shape[0] == gt.card_height(3) <= 280  # three goals: about one clock card and a bit
+    # (Dew, 0.6 test build 2) the overlay family's card: one size, the first goal big and the next ones as tiles
+    assert f1.shape[0] == f3.shape[0] == gt.card_height(3, gt.cards.look_of({})) == gt.cards.H
     assert f3[:, :, 3].any()
     assert three.video_frame() is None  # nothing changed: nothing drawn
