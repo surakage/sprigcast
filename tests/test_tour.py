@@ -131,10 +131,32 @@ def test_the_phone_and_search_stops_show_all_their_words(window):
     assert "Your phone" in titles and "Search" in titles
     t = tour.start(window)
     t.stops = stops
-    for title in ("Your phone", "Blooms and sprigs", "Search"):
+    for title in ("Your phone", "Blooms, sprigs and leaves", "Sprigs and plugins", "Search"):
         t._go(titles.index(title))
         _settle()
         text = t.card.text
         assert text.height() >= text.heightForWidth(text.width())
     t.end()
     _settle()
+
+
+def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
+    """(user 2026-12-08) the tour covers the main points: blooms, sprigs, leaves, the new tools and the V1 areas."""
+    from sprigcast.app import tour
+    from sprigcast.app.library import PART_ROOT
+
+    stops = tour.stops()
+    titles = [s.title for s in stops]
+    for title in ("Blooms, sprigs and leaves", "Leaves", "Place, Crop and Look", "Sprigs and plugins",
+                  "Chat and Activity", "Rewards and Chat Bot", "Audio Split"):
+        assert title in titles
+    t = tour.Tour(window, stops)
+    t._go(titles.index("Sprigs and plugins"))
+    _settle()
+    assert window.library.tab == PART_ROOT  # the stop opens the Sprigs tab and lights it up
+    assert t._spot() is not None
+    t._go(titles.index("Leaves"))
+    _settle()
+    assert window.library.tab == ""  # back on Blooms for the leaves
+    assert t._spot() is not None
+    t.end()

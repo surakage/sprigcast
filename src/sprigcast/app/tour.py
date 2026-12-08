@@ -1,5 +1,5 @@
 """The tour with Pip: a short walk through SprigCast that dims the window, lights up one spot at a time and says
-what it's for, in Live, Build, Settings, then the Gardens, Paths, Tools and Help menus. Three stops ask the person
+what it's for, in Live, Build, Settings, then the garden and path chip, the Tools menu (Rewards, Chat Bot, Audio Split) and Help. Three stops ask the person
 to do it themselves (make a bloom, add a camera, add a screen), so they finish with a basic scene of their own.
 
 Offered once, after the first start's set-up (main_window.first_run_optimizer); never started on its own again.
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -37,7 +38,7 @@ OFFERED = "tour/offered"  # QSettings: the first-start offer was made (taken or 
 PLAIN_S, TRY_S = 15, 45  # about how long a stop takes to read, and to do (the estimate on the welcome card)
 CHECK_MS = 500  # a "try it" stop looks this often for it to be done
 PAD = 8  # the lit-up spot reaches this far past the widget
-CARD_W = 440
+CARD_W = 500  # four buttons (End Tour, Back, Skip, Next) side by side, none cut short
 SHADE = QColor(5, 8, 7, 175)
 
 
@@ -51,6 +52,7 @@ class Stop:
     settings: str | None = None  # Settings open on this page; None: Settings closed
     done: Callable[[Tour], bool] | None = None  # a "try it" stop: Next waits until this is true
     pip: str = "pip-idle"
+    prepare: Callable[[Tour], None] | None = None  # set the window up for this stop first (the Sprigs tab, say)
 
 
 def minutes(stops: list[Stop]) -> int:
@@ -122,6 +124,27 @@ def _settings_tab(page: str):
     return find
 
 
+def _library_tab(sprigs: bool):
+    """Build's list on its Blooms or Sprigs tab."""
+    def prepare(tour: Tour) -> None:
+        from sprigcast.app.library import PART_ROOT
+
+        library = getattr(tour.window, "library", None)
+        if library is not None and library.tab != (PART_ROOT if sprigs else ""):
+            library.set_tab(PART_ROOT if sprigs else "")
+
+    return prepare
+
+
+def _tabs_and_add(tour: Tour) -> tuple[QWidget, QRect] | None:
+    """Build's Blooms | Sprigs tabs with the green + beside them, lit up as one."""
+    library = getattr(tour.window, "library", None)
+    if library is None or _shown(library.tabs_pill) is None:
+        return None
+    parent = library.tabs_pill.parentWidget()
+    return parent, library.tabs_pill.geometry().united(library.add.geometry())
+
+
 def _bloom_count(tour: Tour) -> int:
     return sum(1 for s in tour.window.collection.scenes if s.kind == "show")
 
@@ -153,13 +176,13 @@ def stops() -> list[Stop]:
 
 
 def _stops() -> list[Stop]:
+    blooms_tab, sprigs_tab = _library_tab(False), _library_tab(True)
     return [
+        # Live: running the show
         Stop(tr("Live"), tr("Live and Build"), tr("SprigCast has two sides. Build is where you set up your show, and Live is where "
              "you run it. Switch any time, or press Ctrl+1 and Ctrl+2."), _named("modePills"), mode="live", pip="pip-hello"),
-        Stop(tr("Live"), tr("What viewers see"), tr("Your canvases, as they go out: horizontal, and vertical if you use it."),
-             _attr("live_stage", "card"), mode="live"),
-        Stop(tr("Live"), tr("Preview"), tr("On a slower PC, right-click a canvas and switch Preview off, or pick Preview while live in "
-             "Settings. Your stream looks the same, and your graphics card has more room for it."),
+        Stop(tr("Live"), tr("What viewers see"), tr("Your canvases, as they go out: horizontal, and vertical if you use it. On a "
+             "slower PC, right-click a canvas and switch Preview off; your stream looks the same."),
              _attr("live_stage", "card"), mode="live"),
         Stop(tr("Live"), tr("Go live"), tr("Starts your stream on every place that's switched on."),
              _attr("live_side", "live"), mode="live", pip="pip-live"),
@@ -167,37 +190,49 @@ def _stops() -> list[Stop]:
              _attr("live_side", "record"), mode="live"),
         Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
-        Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air."),
-             _attr("live_stage", "blooms_card"), mode="live"),
+        Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
+             "change things in Build without viewers seeing a jump."), _attr("live_stage", "blooms_card"), mode="live"),
         Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live."),
              _attr("live_side", "sound_card"), mode="live"),
         Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live."),
              _attr("live_side", "where_card"), mode="live"),
-        Stop(tr("Live"), tr("Chat"), tr("Chat from your places, in one list."), _attr("chat_panel"), mode="live"),
-        Stop(tr("Build"), tr("Blooms and sprigs"), tr("Blooms are your scenes. Leaves are what's in them: your camera, screen, "
-             "pictures and sound. Sprigs are groups of leaves you use in many blooms, like a camera with its frame."), _attr("library"), mode="build"),
+        Stop(tr("Live"), tr("Chat and Activity"), tr("Chat from all your places in one list, and you can answer on one place or "
+             "all of them. Activity, the tab beside it, shows follows, subs, gifts and raids."), _attr("chat_panel"),
+             mode="live"),
+        # Build: blooms, sprigs and leaves
+        Stop(tr("Build"), tr("Blooms, sprigs and leaves"), tr("Three things make your show. Blooms are your scenes. Sprigs are "
+             "groups you build once and use in many blooms, like a camera with its frame. Leaves are the single things "
+             "inside: your camera, screen, text and pictures."), _attr("library"), mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms. Next lights up once it's made."),
-             _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms")),
-        Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom right here."),
-             _attr("center"), mode="build"),
-        Stop(tr("Build"), tr("Snapping"), tr("As you drag, things snap to the canvas edges and to each other. Hold Ctrl to place "
-             "freely, or right-click the canvas and pick Snapping to change it."), _attr("center"), mode="build"),
+             _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab),
+        Stop(tr("Build"), tr("Leaves"), tr("Everything inside the bloom or sprig you picked, top to bottom. Double-click a leaf to "
+             "change its settings, or right-click it for more."), _named("leavesCard"), mode="build",
+             prepare=blooms_tab),
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then pick Camera. "
              "Next lights up once your camera is in."), _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "camera")),
+             done=_grew(_leaf_count, "camera"), prepare=blooms_tab),
         Stop(tr("Build"), tr("Add your screen"), tr("Try it: press the green + again and pick Display Capture for your screen, "
-             "or Game Capture for a game."), _attr("add_button"), mode="build", done=_grew(_leaf_count, "screen")),
+             "or Game Capture for a game."), _attr("add_button"), mode="build", done=_grew(_leaf_count, "screen"),
+             prepare=blooms_tab),
         Stop(tr("Build"), tr("Your phone"), tr("The green + also has Phone Camera, your phone's camera over Wi-Fi with a code "
              "to scan, and Phone Screen, your phone's screen over USB for mobile games."), _attr("add_button"),
-             mode="build"),
-        Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level, mute and settings."),
-             _attr("sound_strips"), mode="build"),
-        Stop(tr("Build"), tr("Filters"), tr("Pick something on the canvas, then Filters adds looks like a background "
-             "remover, color fixes or mic noise removal."), _attr("prop_filters"), mode="build"),
+             mode="build", prepare=blooms_tab),
+        Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom right here. As you drag, things snap to "
+             "the edges and to each other; hold Ctrl to place freely."), _attr("center"), mode="build",
+             prepare=blooms_tab),
+        Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
+             "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
+             _named("inspectorCard"), mode="build", prepare=blooms_tab),
+        Stop(tr("Build"), tr("Sprigs and plugins"), tr("Every sprig, in folders. Change a sprig once and every bloom using it "
+             "changes too. Plugins live here as well: the + beside Sprigs adds one, like Alerts, a Goal Tracker or Chat "
+             "Walkers, as its own sprig in the Plugins folder."), _tabs_and_add, mode="build", prepare=sprigs_tab),
+        Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level and mute. The gear opens its settings: "
+             "filters, who hears it, and where it goes."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press Ctrl+K."),
              _attr("palette_button"), mode="build"),
+        # Settings
         Stop(tr("Settings"), tr("This PC"), tr("Optimize for this PC picks the settings that fit your PC and your upload. Preview "
-             "while live is here too."),
+             "while live and other ways to save your PC's work are here too."),
              _settings_tab("General"), settings="General/This PC"),
         Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Stream"), settings="Stream"),
@@ -205,13 +240,19 @@ def _stops() -> list[Stop]:
              _settings_tab("Audio"), settings="Audio"),
         Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong PC."),
              _settings_tab("Video"), settings="Video"),
-        # (V1) the garden and path sit in the header's sprig chip; click it to switch
-        Stop(tr("Menus"), tr("Gardens"), tr("A garden is a whole setup: blooms, sounds and places. Yours is named up here; "
-             "click it to switch. Keep one per show or game."), _chip_or_menu(tr("Gardens"))),
-        Stop(tr("Menus"), tr("Paths"), tr("A path is a set of places to stream to, like Weekdays or Events. It's beside your "
-             "garden's name."), _chip_or_menu(tr("Paths"))),
-        Stop(tr("Menus"), tr("Tools"), tr("Get started, the Stream doctor, Hotkeys, the Plugin store, Seeds and Check for "
-             "updates."), _menu(tr("Tools"))),
+        # The header's chip and menu
+        Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
+             "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
+             "switch."), _chip_or_menu(tr("Gardens"))),
+        Stop(tr("Menus"), tr("Tools"), tr("Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. The Plugin store "
+             "adds overlays like Alerts and Critter Catch, and Brand Kit keeps your colors, fonts and pictures so every "
+             "overlay matches."), _menu(tr("Tools"))),
+        Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("Also in Tools. Rewards makes your channel point rewards on Twitch and "
+             "Kick; plugins then pick one from a list. Chat Bot runs your commands, timed messages and points, with its own "
+             "bot account."), _menu(tr("Tools"))),
+        Stop(tr("Menus"), tr("Audio Split"), tr("Also in Tools. Give games, music, Discord and more their own sound channel, then "
+             "pick Stream, Me or Both for each, with a separate headphone level. No extra drivers needed."),
+             _menu(tr("Tools"))),
         Stop(tr("Menus"), tr("Help"), tr("Shortcuts, help on Discord, reporting a problem, and this tour again."), _menu(tr("Help"))),
         Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help → Take the tour "
              "with Pip shows it again."), pip="pip-live"),
@@ -332,6 +373,8 @@ class _Card(QFrame):
         self.next.setStyleSheet(pop_look.GO_PILL + f"QPushButton:disabled {{ background: transparent; color: {theme.LABEL};"
                                 f" border: 1px solid {theme.EDGE_STRONG}; }}")
         for button in (self.end, self.back, self.skip, self.next):
+            # their own width, never squeezed: try-it stops show all four and "End Tour" came out "d To" (2026-12-08)
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
         row.addWidget(self.end)
@@ -419,6 +462,11 @@ class Tour(QObject):
         stop = self.stops[index]
         if stop.mode is not None and getattr(self.window, "mode", None) != stop.mode:
             self.window._set_mode(stop.mode)
+        if stop.prepare is not None:
+            try:
+                stop.prepare(self)
+            except Exception:  # noqa: BLE001 (a part that isn't there: the stop is still said)
+                log.debug("tour: couldn't set up %s", stop.title, exc_info=True)
         if stop.settings is None:
             self._leave_settings()
             self._show(stop)
