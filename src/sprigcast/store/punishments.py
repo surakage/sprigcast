@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 14, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 15, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
@@ -342,8 +342,8 @@ def read_chat(api, settings: dict[str, Any]) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.platform != "twitch" or message.notice:
-            continue
+        if message.platform != "twitch" or message.notice or getattr(message, "ignored", "") not in ("", "own"):
+            continue  # an Ignore List account's commands do nothing (your own still work)
         command(message.text, bool({"moderator", "broadcaster"} & set(message.badges)), settings, api)
     _SEEN[1] = newest
 

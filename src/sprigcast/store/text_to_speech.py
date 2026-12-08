@@ -57,7 +57,7 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 8, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 9, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
@@ -875,7 +875,8 @@ def read_chat(now: float | None = None) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.notice or message.reward:  # a reward's text comes as its event (Reward, below)
+        # A reward's text comes as its event (Reward, below); an Ignore List account's lines aren't read.
+        if message.notice or message.reward or getattr(message, "ignored", ""):
             continue
         for source in sources:
             settings = source.settings
@@ -890,6 +891,10 @@ def read_chat(now: float | None = None) -> None:
 
 
 def _heard(event: StreamEvent) -> None:
+    if not event.test and community.ignored_event(event):  # an Ignore List account: not read, points back
+        if event.kind == "redeem" and event.reward_id and event.reward_id == REWARD.id:
+            REWARD.settle(event.ref, False)
+        return
     heard = taken = False
     for source in list(_SOURCES):
         text = from_event(event, source.settings)

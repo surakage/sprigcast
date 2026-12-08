@@ -47,12 +47,11 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 10, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 11, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "A new alert card: a color per kind, a big critter that jumps out, the number shown big, the viewer's "
-                 "message, a time-left line, and a bigger moment for big raids and gift bombs."}
+          "new": "No alert for accounts on the Ignore List (Tools > Chat Bot)."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -392,7 +391,9 @@ _PAUSED = [False]
 
 
 def _heard(event: StreamEvent) -> None:
-    """Every stream event, on the UI thread: each Alerts leaf on air queues it."""
+    """Every stream event, on the UI thread: each Alerts leaf on air queues it (not one by an Ignore List account)."""
+    if not event.test and community.ignored_event(event):
+        return
     for wall in list(_WALLS):
         wall.offer(event)
 

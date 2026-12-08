@@ -62,7 +62,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 11, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 12, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
@@ -569,7 +569,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.notice or message.platform not in ("twitch", "youtube") or not message.text.startswith("!"):
+        if message.notice or getattr(message, "ignored", "") or message.platform not in ("twitch", "youtube") \
+                or not message.text.startswith("!"):
             continue  # (user 2026-12-08) YouTube throws by chat; Twitch by its rewards (chat only if asked); Kick later
         key = f"{message.platform}:{message.user_id or message.user.lower()}"
         boss = bool({"moderator", "broadcaster"} & set(message.badges))

@@ -3014,6 +3014,94 @@
       "plugin": "Hydration"
     },
     {
+      "name": "ignore.add",
+      "group": "ignore",
+      "about": "Add a name to the Ignore List (place: twitch, youtube or kick; none: every place).",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "string",
+          "type": "string"
+        },
+        {
+          "name": "place",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "id, name or service"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
+      "name": "ignore.get",
+      "group": "ignore",
+      "about": "The Ignore List: known bots on or off, your own account on or off, the names you added and your Chat Bot accounts (always ignored).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
+      "name": "ignore.remove",
+      "group": "ignore",
+      "about": "Take a name off the Ignore List (with the place it was added for).",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "string",
+          "type": "string"
+        },
+        {
+          "name": "place",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "id, name or service"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
+      "name": "ignore.set",
+      "group": "ignore",
+      "about": "Change the Ignore List: knownBots, ownAccount, names (every name, replacing the list). What isn't given stays.",
+      "fields": [
+        {
+          "name": "knownBots",
+          "required": true,
+          "about": "boolean",
+          "type": "boolean"
+        },
+        {
+          "name": "ownAccount",
+          "required": true,
+          "about": "boolean",
+          "type": "boolean"
+        },
+        {
+          "name": "names",
+          "required": true,
+          "about": "array",
+          "type": "array",
+          "items": "object",
+          "keys": [
+            "name",
+            "place"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
       "name": "item.add",
       "group": "item",
       "about": "Put a source in a bloom (in its sprig) or a sprig, on top (a plugin starts readable, in a free corner). Answers the item's id.",
