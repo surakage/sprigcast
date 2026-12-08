@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
@@ -37,6 +37,9 @@ class _NumberBox(QDoubleSpinBox):
     def focusInEvent(self, event) -> None:  # noqa: N802
         super().focusInEvent(event)
         self._light(True)
+        # (user 2026-12-08 "they can be edited properly") clicking in picks the whole number, so typing replaces
+        # it: before, a click put the cursor in it and "1234" became "01234", and Turn's "0.0°45" was thrown away
+        QTimer.singleShot(0, self, self.selectAll)
 
     def focusOutEvent(self, event) -> None:  # noqa: N802
         super().focusOutEvent(event)
@@ -70,7 +73,7 @@ class NumberField(QFrame):
             f"#numField:hover {{ border-color: {theme.EDGE_STRONG}; }}"
             f"#numField[focused=\"true\"] {{ border-color: {theme.ACCENT}; }}")
         inner = QHBoxLayout(self.field)
-        inner.setContentsMargins(3, 0, 6, 0)
+        inner.setContentsMargins(12, 0, 12, 0)  # (user 2026-12-08) numbers never close to the box's edge
         row.addWidget(self.field, 1)
         self.box = _NumberBox()
         self.box.frame = self.field
@@ -82,7 +85,7 @@ class NumberField(QFrame):
         # leaf to 1, 19 and 192 on the way and the box isn't refilled under the cursor while you type.
         self.box.setGroupSeparatorShown(False)
         self.box.setKeyboardTracking(False)
-        self.box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.box.setAlignment(Qt.AlignmentFlag.AlignCenter)  # (user 2026-12-03) the number centred in its box
         if suffix:
             self.box.setSuffix(suffix)
         self.box.setStyleSheet(
