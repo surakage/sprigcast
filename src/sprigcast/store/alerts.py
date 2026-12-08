@@ -40,7 +40,7 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, family, painted
+from sprigcast.core import avatars, cards, family, painted
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
@@ -489,7 +489,7 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
     burst = {"sub": "star", "resub": "star", "gift": "star", "cheer": "fly", "redeem": "fly"}.get(kind, "leaf")
     return family.Alert(accent, TOPS.get(place, {}).get(kind, "Alert"), PLACE_NAMES.get(place, ""),
                         family.PLATFORM.get(place, family.TWITCH), family.critter_for(name), name, line, num, unit,
-                        event.text.strip()[:120], left, enter, burst, flag)
+                        event.text.strip()[:120], left, enter, burst, flag, avatars.ready(event))
 
 
 def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.0, left: float = 1.0,
@@ -720,6 +720,7 @@ class AlertsSource(Source):
         if media and not sound and is_video(media):
             sound = media  # a video with no sound file of its own plays its own sound
         SOUNDS.get(sound)  # start reading it while it waits
+        avatars.want(event)  # and the viewer's profile picture (user 2026-12-08, as Streamer.bot does)
         if media and not is_video(media):
             PICTURES.get(media, self._media_tall(event))
         with self._lock:
@@ -799,7 +800,8 @@ class AlertsSource(Source):
         gone = max(0.0, time.monotonic() - showing.since)
         enter = min(ENTER_STEPS, int(gone / ENTER_S * ENTER_STEPS)) / ENTER_STEPS  # (a few steps, not every frame)
         left = 1 - min(LINE_STEPS, int(gone / lasts * LINE_STEPS)) / LINE_STEPS
-        key = (big, small, cards.look_of(settings).key, self.detail, tag, enter, left)
+        photo = avatars.ready(showing.event)  # (arrives a moment after the alert at the latest: drawn again then)
+        key = (big, small, cards.look_of(settings).key, self.detail, tag, enter, left, photo is not None)
         frame = self._card.picture(key, paint_alert, showing.event, dict(settings), self.detail, left, enter)
         if not showing.media:
             if frame is not None:

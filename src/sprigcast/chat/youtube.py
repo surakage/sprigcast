@@ -226,8 +226,11 @@ def event_from_item(item: dict):
         if not isinstance(body, dict):
             continue
         user = _simple(body.get("authorName")).lstrip("@")
+        photos = (body.get("authorPhoto") or {}).get("thumbnails") or []
+        photo = str((photos[-1] or {}).get("url") or "") if photos and isinstance(photos[-1], dict) else ""
+        photo = "https:" + photo if photo.startswith("//") else photo
         common = {"platform": "youtube", "user": user, "user_id": str(body.get("authorExternalChannelId") or ""),
-                  "id": "yt-" + str(body.get("id") or "")} if body.get("id") else None
+                  "id": "yt-" + str(body.get("id") or ""), "picture": photo} if body.get("id") else None
         if common is None:
             continue
         if kind == "liveChatMembershipItemRenderer":

@@ -645,6 +645,7 @@ class Alert:
     enter: float = 1.0  # 0..1 through its entrance (the critter's jump, the burst)
     burst: str = "leaf"  # leaf, star or fly
     flag: str = ""  # "Big Raid": a big moment
+    photo: object = None  # the viewer's profile picture (QImage), shown in the circle instead of the critter
 
 
 def paint_alert(alert: Alert, look: style.Style, height: float, detail: float = 1.0):
@@ -696,7 +697,20 @@ def _paint_alert(a: Alert, kind: str, height: float, detail: float):
     p.setPen(QPen(_q("#d8b24c" if serif else acc), 3))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawEllipse(QRectF(px + 1.5, py + 1.5, side - 3, side - 3))
-    picture = _art(a.art) if a.art else None
+    picture = _art(a.art) if a.art and a.photo is None else None
+    if a.photo is not None:  # their profile picture, round, in the circle (it grows in as the critter would jump)
+        from PySide6.QtGui import QPainterPath
+
+        p.save()
+        p.setOpacity(jump)
+        clip = QPainterPath()
+        clip.addEllipse(QRectF(px + 3, py + 3, side - 6, side - 6))
+        p.setClipPath(clip)
+        p.drawImage(QRectF(px + 3, py + 3, side - 6, side - 6), a.photo, QRectF(0, 0, a.photo.width(), a.photo.height()))
+        p.restore()
+        p.setPen(QPen(_q("#d8b24c" if serif else acc), 3))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QRectF(px + 1.5, py + 1.5, side - 3, side - 3))
     if picture is not None:
         big = 144.0
         p.save()
