@@ -157,3 +157,16 @@ def test_real_counts_are_asked_for_rarely(gt, monkeypatch):
     gt.ask_real({**settings, "goal_1_real": False}, now=10_000.0)
     assert len(asked) == 2
     gt._ASKED.clear()
+
+
+def test_a_real_count_from_all_places_shows_each_place_under_the_bar(monkeypatch):
+    """User 2026-12-08 ("Please do"): each place's own count under the bar; places that can't tell are left out,
+    and one not read yet shows a dash, so the card keeps its size."""
+    from sprigcast.store import goal_tracker as g
+
+    monkeypatch.setitem(g.READINGS, ("follows", "all"), {"total": 1600, "parts": {"twitch": 1120}, "unread": [],
+                                                         "heard": 0})
+    rows = g.goals({"goal_1": "follows", "goal_1_target": 2500, "goal_1_real": True, "goal_1_from": "all"})
+    assert g.split_places(rows[0]) == [("twitch", "1,120"), ("youtube", "—")]  # Kick shares no follower count
+    rows = g.goals({"goal_1": "follows", "goal_1_target": 2500, "goal_1_real": True, "goal_1_from": "twitch"})
+    assert g.split_places(rows[0]) == []

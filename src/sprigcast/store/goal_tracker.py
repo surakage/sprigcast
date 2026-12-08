@@ -56,7 +56,8 @@ PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 3, "adds": "S
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
           "new": "New card look like the other overlays, and Start From My Real Count: a follows or subs goal starts at "
-                 "your channel's own total, on one place or all of them added together."}
+                 "your channel's own total, on one place or all of them added together, with each place's own count "
+                 "under the bar."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -276,6 +277,17 @@ def card_height(rows: int, look=None) -> int:
     return 2 * PAD + (max(1, rows) - 1) * ROW + LINE + 2 * cards.EDGE
 
 
+def split_places(goal: dict[str, Any]) -> list[tuple[str, str]]:
+    """A real count from all places: each place's own total under the bar (user 2026-12-08, "Please do").
+    Which places show comes from the settings alone, so the card never changes size; one not read yet (or not
+    signed in) shows a dash."""
+    if not goal.get("real") or goal.get("from") != "all":
+        return []
+    parts = goal.get("parts") or {}
+    return [(place, number_text(parts[place]) if place in parts else "—") for place in PLACES
+            if (place, goal.get("tracks")) not in CANT]
+
+
 def family_card(rows: list[dict[str, Any]], look, detail: float = 1.0):
     """The first goal big (count / target, its name, its bar), up to three more as tiles under it."""
     if not rows:
@@ -284,7 +296,10 @@ def family_card(rows: list[dict[str, Any]], look, detail: float = 1.0):
         return family.paint(card, look, cards.H, detail)
     first, more = rows[0], rows[1:4]
     pills = (("Done", ""),) if first.get("done") else ()
-    foot = ("tiles", [(g["name"], line_text(g)) for g in more]) if more else ("bar", float(first.get("share") or 0))
+    places = split_places(first)
+    foot = (("tiles", [(g["name"], line_text(g)) for g in more]) if more
+            else ("split", float(first.get("share") or 0), places) if places
+            else ("bar", float(first.get("share") or 0)))
     tall = 220 if not more else 250  # room for the tiles; as wide on the canvas either way (W)
     card = family.Card(round(W * tall / 220), tall, family.LEAF, "Goals" if more else "Goal", pills, (),
                        line_text(first), False, str(first.get("name") or ""), foot)
@@ -395,6 +410,11 @@ class GoalTrackerSource(Source):
         for n, goal in enumerate(rows):
             goal["count"] = max(goal["count"], round(goal["target"] * (0.64 - 0.2 * n)))
             goal["share"] = min(1.0, goal["count"] / max(1, goal["target"]))
+            places = [place for place, _shown in split_places(goal)]
+            if places and not goal["parts"]:  # a made-up split of the sample count, the first place the most
+                first = round(goal["count"] * 0.7)
+                goal["parts"] = {places[0]: first, **{p: (goal["count"] - first) // (len(places) - 1)
+                                                      for p in places[1:]}}
         return paint(s, rows, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):

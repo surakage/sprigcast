@@ -46,7 +46,7 @@ class Card:
     big: str = ""  # MARK-wrapped parts in the accent
     time: bool = False  # big is a clock: 52 px, even digits
     small: str = ""
-    foot: tuple = ()  # ("bar", share) | ("dex", left, share, right) | ("quote", text) | ("tiles", [(label, value)])
+    foot: tuple = ()  # ("bar", share) | ("split", share, [(place, count text)]) | ("dex", left, share, right) | ("quote", text) | ("tiles", [(label, value)])
     #                   | ("pod", [(place, name, count)], middle index) | ("five", [(place, name, taken)])
     sparks: bool = False
     extra: dict = field(default_factory=dict)
@@ -403,7 +403,7 @@ def _foot_height(foot: tuple) -> float:
     if not foot:
         return 0.0
     kind = foot[0]
-    return {"bar": 8.0, "dex": 22.5, "quote": 9 + 22.5, "tiles": 2 + 12 + 18 + 30, "five": 62.0,
+    return {"bar": 8.0, "split": 8.0 + 12 + 22.5, "dex": 22.5, "quote": 9 + 22.5, "tiles": 2 + 12 + 18 + 30, "five": 62.0,
             "pod": 2 + 32 + 18 + 25.5 + 19.5}.get(kind, 0.0)
 
 
@@ -415,6 +415,24 @@ def _foot(p, card: Card, x: float, y: float, w: float, kind: str) -> None:
     what = foot[0]
     if what == "bar":
         _bar(p, x, y, w, foot[1], acc)
+    elif what == "split":  # the bar, then each place's own count under it (Goal Tracker, user 2026-12-08)
+        _bar(p, x, y, w, foot[1], acc)
+        name_f, count_f = _font(13, 800, 0.08), _font(15, 900)
+        nm, cm = QFontMetricsF(name_f), QFontMetricsF(count_f)
+        base = y + 8 + 12 + (22.5 + cm.capHeight()) / 2
+        tx = x
+        for place, shown in list(foot[2])[:3]:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_q(PLATFORM.get(place, acc)))
+            dot = 8.0
+            spot = QRectF(tx, base - cm.capHeight() / 2 - dot / 2, dot, dot)
+            p.drawRect(spot) if getattr(_NOW, "pixel", False) else p.drawEllipse(spot)  # square in pixel letters
+            tx += dot + 7
+            label = {"twitch": "TWITCH", "youtube": "YOUTUBE", "kick": "KICK"}.get(place, str(place).upper())
+            tx += _text(p, tx, base, label, name_f, _q(MUTE)) + 7
+            tx += _text(p, tx, base, str(shown), count_f, _q(INK)) + 22
+            if tx > x + w:
+                break
     elif what == "dex":
         font = _font(15, 800)
         m = QFontMetricsF(font)
