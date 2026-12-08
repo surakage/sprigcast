@@ -77,3 +77,11 @@ def test_critter_speech_uses_the_walker_pick():
         assert chat._critter_file(1, False).name == "moplet.webp"
     finally:
         chat._PICKS.update(checked=-1e9, stamp=None, rows={})
+
+
+def test_an_empty_ticker_shows_nothing_and_its_corners_are_clear():
+    """(Dew, 0.6 test build 2) no empty CHAT bar on stream, and no square box behind the rounded bar."""
+    box = chat.ChatBox({"chat_look": "ticker", "width": 600, "height": 56, "background": "#101010ff"})
+    assert not box.draw([], 0.0)[..., 3].any() and not box.moving
+    picture = box.draw(_lines(2), 0.0)
+    assert picture[0, 0, 3] == 0 and picture[28, 300, 3] > 0

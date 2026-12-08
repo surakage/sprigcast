@@ -879,7 +879,11 @@ class ChatBox:
         from PIL import Image, ImageChops, ImageDraw
 
         u, w, h = self.u, self.width, self.height
-        bar = Image.new("RGBA", (w, h), self.background)
+        if not any(not line.message.notice or line.message.text for line in lines):  # (Dew, 0.6 test build 2) no
+            self.scene = ("ticker", np.zeros((h, w, 4), np.uint8), np.zeros((1, 1, 4), np.uint8), (0, 0), 0, 1, False)
+            return self.scene[1].copy()  # messages: no empty CHAT bar on stream
+        # the rounded bar alone: the look's box color behind it showed square corners (Dew, 0.6 test build 2)
+        bar = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         self.radius = min(16 * u, h / 2)
         mask = self._shape(w, h)
         label_font = self.small
