@@ -72,7 +72,7 @@ def test_nothing_is_asked_of_kick_without_a_kick_reward(inline, monkeypatch):
     assert asked == []
 
 
-def test_the_reward_is_found_by_name_or_made_and_redemptions_settled(inline, monkeypatch):
+def test_the_picked_reward_is_used_and_redemptions_settled(inline, monkeypatch):
     saved, settled = [], []
     listed = [rewards.Reward(platform="kick", id="k-1", title="Throw a Jar", cost=1000, ours=True)]
     monkeypatch.setattr(rewards, "_kick_list", lambda: listed)
@@ -85,17 +85,19 @@ def test_the_reward_is_found_by_name_or_made_and_redemptions_settled(inline, mon
     monkeypatch.setattr(rewards, "kick_settle", lambda ids, keep: settled.append((ids, keep)))
     jar = community.KickReward("Throw a Jar", 1000, key="critter jar")
     jar.ensure()
-    assert jar.id == "k-1" and saved == []  # found, not made again
-    assert community._remembered("critter jar", account="kick")["id"] == "k-1"
+    assert jar.id == "" and saved == []  # never made (user 2026-12-08: you pick one made in Tools > Rewards)
+    jar.ensure(picked="k-1")
+    assert jar.id == "k-1" and saved == []
     assert "k-1" in community.kick_reward_ids()
     jar.settle("r-9", False)
     assert settled == [(["r-9"], False)]
     jar.ensure(cost=500)  # the cost setting changed: changed on Kick too
     assert saved[-1].id == "k-1" and saved[-1].cost == 500
 
-    spawn = community.KickReward("Spawn a Critter", 300)
-    spawn.ensure()
-    assert spawn.id == "k-new" and saved[-1].title == "Spawn a Critter"
+    community._remember("spawn", "k-old", "Spawn a Critter", account="kick")
+    spawn = community.KickReward("Spawn a Critter", 300, key="spawn")
+    spawn.ensure()  # never picked: the one it made before
+    assert spawn.id == "k-old"
 
 
 def test_pending_list_and_settle_calls(monkeypatch):

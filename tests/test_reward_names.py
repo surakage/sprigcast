@@ -53,56 +53,65 @@ def test_a_new_name_is_made(monkeypatch):
     assert twitch_auth.make_reward("Barrel roll", 300) == "new" and posted[0]["title"] == "Barrel roll"
 
 
-def test_the_plugin_status_names_the_blocked_reward(monkeypatch):
-    _twitch(monkeypatch, [], [{"id": "sb", "title": "Blackout"}, {"id": "sb2", "title": "Pixelate"}])
+def test_a_plugin_never_makes_its_own_reward(monkeypatch):
+    """User 2026-12-08: plugins don't make rewards; you make them in Tools > Rewards and pick one."""
+    posted = _twitch(monkeypatch, [], [])
     monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "me")
     monkeypatch.setattr(community, "twitch_call", lambda job, *a: job(*a))
-    community.TAKEN.clear()
-    rewards = [community.OwnReward("Blackout", 100), community.OwnReward("Pixelate", 100),
-               community.OwnReward("Shake", 100)]
-    for r in rewards:
-        r.ensure()
-    words = community.taken_words(r.title for r in rewards)
-    assert words.startswith('Twitch already has a reward named "Blackout"') and "(1 more like it.)" in words
-    assert rewards[2].id == "new"
-    community.TAKEN.clear()
-    assert community.taken_words(r.title for r in rewards) == ""
+    reward = community.OwnReward("Shake", 100)
+    reward.ensure()
+    assert reward.id == "" and not posted
+    reward.ensure(picked="mine-1")
+    assert reward.id == "mine-1" and not posted
+    reward.ensure(picked="")  # None picked: nothing heard
+    assert reward.id == ""
 
 
 def _ids(monkeypatch, tmp_path):
     monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "me")
+    monkeypatch.setattr(community, "_account", lambda: "me")
     monkeypatch.setattr(community, "twitch_call", lambda job, *a: job(*a))
     community.TAKEN.clear()
 
 
-def test_a_reward_renamed_on_twitch_is_found_by_its_id(monkeypatch, tmp_path):
-    """Dew 2026-12-06: the streamer renamed a SprigCast reward on Twitch; it's still found, not made again."""
+def test_the_reward_a_plugin_made_before_stays_picked(monkeypatch, tmp_path):
+    """An older setup (no reward picked yet) keeps using the reward the plugin made, found by its id."""
     _ids(monkeypatch, tmp_path)
     posted = _twitch(monkeypatch, [], [])
-    first = community.OwnReward("Throw a Jar", 500, key="critter_catch:jar")
-    first.ensure()
-    assert first.id == "new" and len(posted) == 1
-    posted = _twitch(monkeypatch, [{"id": "new", "title": "Jar Toss"}], [{"id": "new", "title": "Jar Toss"}])
-    again = community.OwnReward("Throw a Jar", 500, key="critter_catch:jar")  # the next time SprigCast opens
+    community._remember("critter_catch:jar", "old-1", "Throw a Jar")
+    again = community.OwnReward("Throw a Jar", 500, key="critter_catch:jar")
     again.ensure()
-    assert again.id == "new" and not posted  # found by id, nothing made, the Twitch name left alone
+    assert again.id == "old-1" and not posted
+    again.ensure(picked="")  # the streamer picked None
+    assert again.id == ""
 
 
-def test_the_name_setting_renames_it_on_twitch(monkeypatch, tmp_path):
+def test_a_title_the_plugin_changes_later_goes_to_twitch(monkeypatch, tmp_path):
     _ids(monkeypatch, tmp_path)
     changed = []
     _twitch(monkeypatch, [], [])
     monkeypatch.setattr(twitch_auth, "change_reward", lambda rid, title=None, *a, **k: changed.append((rid, title)))
     reward = community.OwnReward("Throw a Jar", 500, key="critter_catch:jar")
-    reward.ensure("Throw a Jar")
-    reward.ensure("Throw a Jar")
-    assert changed == []
-    reward.ensure("Jar (SprigCast)")
-    assert changed == [("new", "Jar (SprigCast)")]
-    _twitch(monkeypatch, [{"id": "new", "title": "Jar (SprigCast)"}], [])
-    later = community.OwnReward("Throw a Jar", 500, key="critter_catch:jar")  # renamed in settings while closed
-    later.ensure("Moon Toss")
-    assert later.id == "new" and changed[-1] == ("new", "Moon Toss")
+    reward.ensure("Throw a Jar", picked="mine")
+    reward.ensure("Throw a Jar", picked="mine")
+    assert changed == []  # picking never renames your reward
+    reward.ensure("Jar (SprigCast)", picked="mine")
+    assert changed == [("mine", "Jar (SprigCast)")]
+
+
+def test_reward_choices_list_ours(monkeypatch, tmp_path):
+    from sprigcast import rewards
+
+    _ids(monkeypatch, tmp_path)
+    monkeypatch.setattr(community, "_LISTED", {"twitch"})
+    monkeypatch.setitem(rewards.LAST, "twitch", [rewards.Reward("twitch", id="b", title="Banana", ours=True),
+                                                 rewards.Reward("twitch", id="x", title="Theirs", ours=False),
+                                                 rewards.Reward("twitch", id="a", title="Apple", ours=True)])
+    assert community.twitch_reward_choices() == [("", "None"), ("a", "Apple"), ("b", "Banana")]
+    reward = community.OwnReward("Apple", 1)
+    reward.id = "a"
+    assert community.picked_reward({}, "reward_id", reward) == "a"
+    assert community.picked_reward({"reward_id": ""}, "reward_id", reward) == ""
 
 
 def test_critter_catch_has_reward_name_settings():

@@ -57,12 +57,12 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 8, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 9, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Lines and redemptions from accounts on the Ignore List (Tools > Chat Bot) aren't read; points go "
-                 "back."}
+          "new": "Uses a reward you pick (made in Tools > Rewards) instead of making its own; the one it made before "
+                 "stays picked."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -921,7 +921,8 @@ def _keep_reward(now: float | None = None) -> None:
     source = next((s for s in list(_SOURCES) if s.settings.get("reward_on", True)
                    and s.settings.get("make_reward", True)), None)
     if source is not None:
-        REWARD.ensure(reward_title(source.settings), int(_n(source.settings, "reward_cost", 300, 1, 1_000_000)))
+        REWARD.ensure(reward_title(source.settings), int(_n(source.settings, "reward_cost", 300, 1, 1_000_000)),
+                      picked=source.settings.get("reward_id"))  # the reward picked (None: the one made before)
 
 
 def _tick(_api=None) -> None:

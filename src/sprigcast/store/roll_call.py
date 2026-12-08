@@ -36,11 +36,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 10, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 11, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "Accounts on the Ignore List (Tools > Chat Bot) can't check in; their redemptions are refunded."}
+          "new": "Uses a reward you pick (made in Tools > Rewards) instead of making its own; the one it made before "
+                 "stays picked."}
 
 KIND = "roll_call"
 EVENT_READERS.add(KIND)
@@ -164,7 +165,8 @@ def look_now(api) -> None:
         return
     _SETTINGS.update(settings)
     _winner(BOOK.turn_month(time.time(), bool(settings.get("monthly_reset", True))), settings)
-    REWARD.ensure(str(settings.get("title") or TITLE), int(number(settings, "cost", 100, 1, 1_000_000)))
+    REWARD.ensure(str(settings.get("title") or TITLE), int(number(settings, "cost", 100, 1, 1_000_000)),
+                  picked=settings.get("reward_id"))
 
 
 _TIMER = community.every(5000, look_now)

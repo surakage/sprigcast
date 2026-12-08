@@ -51,11 +51,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 14, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 15, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Accounts on the Ignore List (Tools > Chat Bot) can't punish; their redemptions are refunded."}
+          "new": "Each effect and exercise uses a reward you pick (made in Tools > Rewards) instead of making its own; "
+                 "the ones it made before stay picked."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -400,12 +401,16 @@ def look_now(api) -> None:
     if settings is None:
         return
     _SETTINGS.update(settings)
+    picked = settings.get("reward_ids")  # {effect or exercise name: the reward picked for it}; None: the ones made before
+    picked = picked if isinstance(picked, dict) else None
     for effect in parse_effects(settings.get("effects", "")):
         REWARDS.setdefault(effect.name, community.OwnReward(effect.name, effect.cost, "A screen effect"))
-        REWARDS[effect.name].ensure(effect.name, effect.cost)
+        REWARDS[effect.name].ensure(effect.name, effect.cost,
+                                    picked=None if picked is None else str(picked.get(effect.name) or ""))
     for exercise in parse_exercises(settings.get("exercises", "")):
         REWARDS.setdefault(exercise.title, community.OwnReward(exercise.title, exercise.cost, "An exercise"))
-        REWARDS[exercise.title].ensure(exercise.title, exercise.cost)
+        REWARDS[exercise.title].ensure(exercise.title, exercise.cost,
+                                       picked=None if picked is None else str(picked.get(exercise.title) or ""))
     _take_twitch_costs(api, settings)
     tick(api, settings, time.monotonic())
 

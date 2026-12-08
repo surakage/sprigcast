@@ -120,8 +120,8 @@ def test_the_form_shows_only_the_picked_services_key():
     dialog.close()
 
 
-def test_it_makes_its_own_reward_that_asks_for_a_message(monkeypatch):
-    """Dew 2026-12-07: it was the only plugin whose reward the streamer had to make by hand."""
+def test_it_uses_the_picked_reward(monkeypatch):
+    """User 2026-12-08: the reward is picked from the ones made in Tools > Rewards, never made by the plugin."""
     from sprigcast import community
     from sprigcast.output import twitch_auth
 
@@ -136,12 +136,12 @@ def test_it_makes_its_own_reward_that_asks_for_a_message(monkeypatch):
     monkeypatch.setattr(tts, "REWARD", reward)
 
     class Fake:
-        settings = {**DEFAULTS, "reward_cost": 450}
+        settings = {**DEFAULTS, "reward_cost": 450, "reward_id": "tts-1"}
 
     monkeypatch.setattr(tts, "_SOURCES", {Fake()})
     tts._REWARD_LOOK[0] = -1e9
     tts._keep_reward(now=0.0)
-    assert asked == [("Read My Message", 450, True)] and reward.id == "tts-1"
+    assert asked == [] and reward.id == "tts-1"
     # redeemed under any name it has on Twitch now: read, since it's ours by id
     said = StreamEvent("redeem", "twitch", user="Fern", reward="Renamed", reward_id="tts-1", text="hi all")
     assert tts.from_event(said, DEFAULTS) == "hi all"
