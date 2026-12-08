@@ -1,0 +1,1196 @@
+"""Tools → Chat Bot (user 2026-12-08, layout sheet 176): SprigCast's own small chat bot in one V1 window.
+
+Five pages under pill tabs, as Rewards: Bot Account (a second Twitch sign-in for the bot), Commands (a list and the
+picked one's editor, made here only: chat never makes or changes commands), Timed Actions (messages sent while
+live), Points and Leaderboards. Done alone at the bottom. The bot itself is sprigcast/chat_bot.py (Root); this file
+only shows and changes its settings. Sign-in calls run on a worker thread; nothing else runs on a timer.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable
+
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sprigcast.app import platform_logos, theme
+from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, section
+from sprigcast.app.leaf_pops import _number, field_label
+from sprigcast.app.live_stage import Switch
+from sprigcast.app.media_dialog import Choice
+from sprigcast.app.rewards_window import TEXT_BOX, _counted, _Runner, _switch_row, _tile_button
+from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
+
+PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("points", "Points"),
+         ("leaders", "Leaderboards"))
+PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
+WHO = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"), ("moderators", "Moderators"))
+WHERE = (("start", "At the Start"), ("anywhere", "Anywhere"), ("exact", "Whole Line"))
+SEND_AS = (("bot", "Bot"), ("main", "You"))
+LIST_W, EDIT_W = 470, 470
+WIDTH = LIST_W + EDIT_W + 16 + 2 * 24 + 8
+NOTE_CSS = "background: transparent; font-weight: 700;"
+QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;"
+NAME_CSS = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
+# Test (layout sheet 176): violet, apart from Apply's sky blue beside it and Delete's red
+TEST_COLORS = (
+    "QPushButton:enabled { background: " + theme.pearl_fill(theme.mix("#c9a6ff", "#9a6ce8", 0.5), 0.45) + ";"
+    " color: #1d0b36; border: 1px solid #6f45b8; }"
+    "QPushButton:enabled:hover { background: " + theme.pearl_fill(theme.mix("#d4b6ff", "#a67af0", 0.5), 0.5) + ";"
+    " border-color: #6f45b8; }"
+    "QPushButton:enabled:pressed { background: #8c5ddc; }")
+SMALL_PILL = ("QPushButton { border-radius: 16px; padding: 6px 20px; font-size: 14px; font-weight: 800;"
+              " min-height: 18px; }")
+
+
+def _bot():
+    from sprigcast import chat_bot
+
+    return chat_bot
+
+
+def _pill(words: str, colours: str, tip: str = "", small: bool = False) -> QPushButton:
+    button = QPushButton(tt(words))
+    button.setStyleSheet(PRIMARY_PILL + colours + (SMALL_PILL if small else ""))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    if tip:
+        button.setToolTip(tr(tip))
+    return button
+
+
+def _remove_pill(words: str, small: bool = False) -> QPushButton:
+    button = QPushButton(tt(words))
+    from sprigcast.app.card import PILL_SHAPE
+
+    button.setStyleSheet(theme.REMOVE_PILL + (SMALL_PILL if small else PILL_SHAPE))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    return button
+
+
+def _unit(words: str) -> QLabel:
+    label = QLabel(tr(words))
+    label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+    return label
+
+
+def _line(placeholder: str = "", width: int | None = None) -> QLineEdit:
+    edit = QLineEdit()
+    edit.setStyleSheet(FIELD_STYLE)
+    edit.setFixedHeight(36)
+    edit.setPlaceholderText(tr(placeholder))
+    if width:
+        edit.setFixedWidth(width)
+    return edit
+
+
+def _column(label: str, *widgets, unit: str = "", fill: bool = False) -> QVBoxLayout:
+    """A field's name over its box (and a unit beside the box)."""
+    col = QVBoxLayout()
+    col.setSpacing(6)
+    col.addWidget(field_label(label))
+    row = QHBoxLayout()
+    row.setSpacing(6)
+    for widget in widgets:
+        row.addWidget(widget)
+    if unit:
+        row.addWidget(_unit(unit))
+    if not fill:
+        row.addStretch(1)
+    col.addLayout(row)
+    return col
+
+
+class PlaceChips(QWidget):
+    """Twitch, Kick and YouTube as small logo tiles, each on or off (a faded tile is off)."""
+
+    def __init__(self, picked=("twitch",), on_change: Callable[[], None] | None = None, size: int = 24):
+        super().__init__()
+        self.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        self.chips: dict[str, QPushButton] = {}
+        for place, name in PLACES:
+            chip = QPushButton()
+            chip.setCheckable(True)
+            chip.setIcon(QIcon(platform_logos.tile(place, size)))
+            chip.setIconSize(QSize(size, size))
+            chip.setFixedSize(size + 8, size + 8)
+            chip.setToolTip(tr(name))
+            chip.setAccessibleName(tr(name))
+            chip.setAutoDefault(False)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setStyleSheet(
+                "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 8px;"
+                " padding: 0; min-height: 0; min-width: 0; }"
+                f"QPushButton:checked {{ border-color: {theme.EDGE}; background: {theme.CHROME}; }}"
+                f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
+            chip.toggled.connect(lambda _on, c=chip: self._shade(c))
+            if on_change is not None:
+                chip.toggled.connect(lambda _on: on_change())
+            row.addWidget(chip)
+            self.chips[place] = chip
+        self.set_places(picked)
+
+    def _shade(self, chip: QPushButton) -> None:
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+        if chip.isChecked():
+            chip.setGraphicsEffect(None)
+        else:
+            faded = QGraphicsOpacityEffect(chip)
+            faded.setOpacity(0.3)
+            chip.setGraphicsEffect(faded)
+
+    def set_places(self, places) -> None:
+        for place, chip in self.chips.items():
+            chip.blockSignals(True)
+            chip.setChecked(place in (places or ()))
+            chip.blockSignals(False)
+            self._shade(chip)
+
+    def places(self) -> list[str]:
+        return [p for p, chip in self.chips.items() if chip.isChecked()]
+
+
+def _badges(places) -> QWidget:
+    """The places a command or message goes to, as small logo tiles (read only)."""
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    row = QHBoxLayout(holder)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(4)
+    for place, name in PLACES:
+        if place in places:
+            mark = QLabel()
+            mark.setPixmap(platform_logos.tile(place, 18))
+            mark.setToolTip(tr(name))
+            mark.setStyleSheet("background: transparent;")
+            row.addWidget(mark)
+    row.addStretch(1)
+    return holder
+
+
+class CommandRow(QFrame):
+    """One command in the list: its name, places, who, wait and an on/off. A click picks it."""
+
+    COLS = (112, 78, 98, 40)
+
+    def __init__(self, command: dict, window: "ChatBotWindow"):
+        super().__init__()
+        self.command = command
+        self.window_ = window
+        self.setObjectName("commandRow")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(42)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 0, 10, 0)
+        row.setSpacing(8)
+        name = QLabel("!" + command["name"])
+        name.setStyleSheet(f"color: {theme.ACCENT}; font-size: 14px; font-weight: 800; background: transparent;")
+        name.setFixedWidth(self.COLS[0])
+        if command["aliases"]:
+            name.setToolTip(tr("Also: {names}", names=" ".join("!" + a for a in command["aliases"])))
+        row.addWidget(name)
+        places = _badges(command["places"])
+        places.setFixedWidth(self.COLS[1])
+        row.addWidget(places)
+        who = QLabel(tr(dict(WHO)[command["who"]]))
+        who.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        who.setFixedWidth(self.COLS[2])
+        row.addWidget(who)
+        wait = QLabel(f"{command['cooldown_s']} s")
+        wait.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        wait.setFixedWidth(self.COLS[3])
+        row.addWidget(wait)
+        row.addStretch(1)
+        self.on = Switch()
+        self.on.setChecked(command["enabled"])
+        self.on.setToolTip(tr("On: viewers can use it"))
+        self.on.setAccessibleName(tr("On"))
+        self.on.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.on.toggled.connect(lambda on: window.turn_command(command["name"], on))
+        row.addWidget(self.on)
+        self.show_picked(False)
+
+    def show_picked(self, picked: bool) -> None:
+        fill = theme.pick_gray() if picked else theme.CHROME
+        self.setStyleSheet(f"#commandRow {{ background: {fill}; border: 1px solid "
+                           f"{theme.EDGE if not picked else theme.SECTION_EDGE}; border-radius: 10px; }}")
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.window_.pick(self.command["name"])
+        super().mousePressEvent(event)
+
+
+def _list_head(*columns) -> QHBoxLayout:
+    row = QHBoxLayout()
+    row.setContentsMargins(10, 0, 10, 0)
+    row.setSpacing(8)
+    for words, width in columns:
+        label = QLabel(tt(words))
+        label.setStyleSheet(QUIET)
+        if width:
+            label.setFixedWidth(width)
+            row.addWidget(label)
+        else:
+            row.addStretch(1)
+            row.addWidget(label)
+    return row
+
+
+def _scroller(inner: QWidget) -> QScrollArea:
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget > QWidget"
+                       " { background: transparent; }")
+    area.setWidget(inner)
+    return area
+
+
+class ChatBotWindow(CardDialog):
+    """Tools → Chat Bot."""
+
+    def __init__(self, parent: QWidget | None = None, run: Callable | None = None):
+        super().__init__("Chat Bot", parent, width=WIDTH)
+        self.add_close("pack:chat", theme.ACCENT)
+        self.run = run or _Runner(self)
+        self.data: dict[str, Any] = _bot().load()
+        self.picked: str | None = None  # the command in the editor ("" = a new one)
+        self.code = None  # the bot's sign-in code while it waits
+        self._filling = False
+
+        self.tabs = Choice(PAGES, "commands", pill=True, stretch=False)
+        self.tabs.setStyleSheet(
+            f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+            f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px 16px;"
+            f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
+            f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}" + theme.pick_checked("#segmented QPushButton"))
+        self.tabs.layout().setContentsMargins(4, 4, 4, 4)
+        for chip in self.tabs.group.buttons():
+            chip.setMinimumHeight(30)
+        title = self.body.itemAt(0).layout()
+        title.insertSpacing(2, 14)
+        title.insertWidget(3, self.tabs)
+
+        self.pages = QStackedWidget()
+        self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
+        self.pages.addWidget(self._account_page())
+        self.pages.addWidget(self._commands_page())
+        self.pages.addWidget(self._timed_page())
+        self.pages.addWidget(self._points_page())
+        self.pages.addWidget(self._leaders_page())
+        self.body.addWidget(self.pages)
+        self.tabs.group.idClicked.connect(self.show_page)
+
+        self.note = QLabel()
+        self.note.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
+        self.note.hide()
+        self.done_button = self.add_buttons("Done", cancel=None, close=True)
+        self.done_button.setAutoDefault(False)
+        if getattr(self, "_cross", None) is not None:  # Done is the way out: one, not two
+            self._cross.hide()
+        self.button_row.insertWidget(0, self.note, 1)
+
+        self._poll = QTimer(self)
+        self._poll.setSingleShot(True)
+        self._poll.timeout.connect(self._check_sign_in)
+        self._keep_later = QTimer(self)  # Points and timed settings are kept a moment after the last change
+        self._keep_later.setSingleShot(True)
+        self._keep_later.setInterval(500)
+        self._keep_later.timeout.connect(self._keep_settings)
+
+        self.fill_all()
+        self.show_page(1)
+
+    # Pages ------------------------------------------------------------------------------------------------
+
+    def show_page(self, index: int) -> None:
+        self.tabs.group.button(index).setChecked(True)
+        self.pages.setCurrentIndex(index)
+        if PAGES[index][0] == "leaders":
+            self.fill_leaders()
+
+    def _account_page(self) -> QWidget:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tt("Bot Account"), 12)
+        line = QHBoxLayout()
+        line.setSpacing(10)
+        mark = QLabel()
+        mark.setPixmap(platform_logos.tile("twitch", 32))
+        mark.setStyleSheet("background: transparent;")
+        line.addWidget(mark)
+        words = QVBoxLayout()
+        words.setSpacing(0)
+        name = QLabel(tr("Twitch"))
+        name.setStyleSheet(NAME_CSS)
+        words.addWidget(name)
+        self.account = QLabel()
+        self.account.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        words.addWidget(self.account)
+        line.addLayout(words, 1)
+        box.addLayout(line)
+        hint = QLabel(tr("Sign in as your bot account, not your own. Opening the page in a private window keeps "
+                         "you signed in as yourself."))
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(hint)
+        self.code_card = QFrame()
+        self.code_card.setObjectName("codeCard")
+        self.code_card.setStyleSheet(f"#codeCard {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                                     " border-radius: 14px; }")
+        code_box = QVBoxLayout(self.code_card)
+        code_box.setContentsMargins(16, 12, 16, 14)
+        code_box.setSpacing(6)
+        code_box.addWidget(field_label("Your Code"))
+        self.code_words = QLabel()
+        self.code_words.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.code_words.setStyleSheet(f"color: {theme.ACCENT}; font-size: 30px; font-weight: 900;"
+                                      " letter-spacing: 3px; background: transparent;")
+        code_box.addWidget(self.code_words)
+        self.code_hint = QLabel()
+        self.code_hint.setWordWrap(True)
+        self.code_hint.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        code_box.addWidget(self.code_hint)
+        self.code_card.hide()
+        box.addWidget(self.code_card)
+        self.sign_note = QLabel()
+        self.sign_note.setWordWrap(True)
+        self.sign_note.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
+        self.sign_note.hide()
+        box.addWidget(self.sign_note)
+        box.addStretch(1)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        self.sign_out = _remove_pill("Sign Out")
+        self.sign_out.clicked.connect(self._sign_out)
+        buttons.addWidget(self.sign_out)
+        buttons.addStretch(1)
+        self.open_page = _pill("Open Page", theme.APPLY_COLORS, "Open the Twitch sign-in page with the code filled in")
+        self.open_page.clicked.connect(self._open_page)
+        self.open_page.hide()
+        buttons.addWidget(self.open_page)
+        self.sign_in = _pill("Sign In Bot", theme.SAVE_COLORS)
+        self.sign_in.clicked.connect(self._sign_in)
+        buttons.addWidget(self.sign_in)
+        box.addLayout(buttons)
+        row.addWidget(frame, 3)
+
+        frame, box = section(tt("Sending"), 12)
+        self.bot_on = _switch_row(box, "Chat Bot On", "Off: no commands are answered and no timed messages go out")
+        self.bot_on.toggled.connect(self._turn_bot)
+        note = QLabel(tr("With no bot signed in, replies come from your own account. Kick and YouTube replies "
+                         "always come from you for now. Each command picks Bot or You under Answer As."))
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(note)
+        box.addStretch(1)
+        row.addWidget(frame, 2)
+        return page
+
+    def _commands_page(self) -> QWidget:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+
+        frame, box = section("", 10)
+        frame.setFixedWidth(LIST_W)
+        top = QHBoxLayout()
+        title = QLabel(tt("Commands"))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+                            " background: transparent;")
+        top.addWidget(title)
+        top.addStretch(1)
+        self.add_command = _tile_button("add", theme.TOOL_TILES["add"], tr("Add a command"), tt("Add"))
+        self.add_command.clicked.connect(lambda: self.pick(""))
+        top.addWidget(self.add_command)
+        box.addLayout(top)
+        box.addLayout(_list_head(("Command", CommandRow.COLS[0]), ("Places", CommandRow.COLS[1]),
+                                 ("Who", CommandRow.COLS[2]), ("Wait", CommandRow.COLS[3]), ("On", 0)))
+        inner = QWidget()
+        self.command_rows = QVBoxLayout(inner)
+        self.command_rows.setContentsMargins(0, 0, 0, 0)
+        self.command_rows.setSpacing(6)
+        box.addWidget(_scroller(inner), 1)
+        self.no_commands = QLabel(tr("No commands yet. Press + to make your first, like !discord or !lurk."))
+        self.no_commands.setWordWrap(True)
+        self.no_commands.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(self.no_commands)
+        row.addWidget(frame)
+
+        frame, box = section("", 8)
+        frame.setFixedWidth(EDIT_W)
+        self.edit_title = QLabel()
+        self.edit_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 900;"
+                                      " background: transparent;")
+        box.addWidget(self.edit_title)
+        pair = QHBoxLayout()
+        pair.setSpacing(12)
+        self.name = _line("discord")
+        self.name.setMaxLength(25)
+        self.aliases = _line("dc, invite")
+        self.aliases.setToolTip(tr("Other names for the same command, split by commas"))
+        pair.addLayout(_column("Command", self.name, fill=True), 1)
+        pair.addLayout(_column("Also", self.aliases, fill=True), 1)
+        box.addLayout(pair)
+        reply_row, self.reply_count = _counted("Reply")
+        box.addLayout(reply_row)
+        self.reply = QPlainTextEdit()
+        self.reply.setStyleSheet(TEXT_BOX)
+        self.reply.setFixedHeight(70)
+        self.reply.setPlaceholderText(tr("Join us on Discord: …"))
+        self.reply.textChanged.connect(self._reply_changed)
+        box.addWidget(self.reply)
+        fills = QLabel(tr("Fill-ins: {user} {target} {channel} {uptime} {game} {count}"))
+        fills.setStyleSheet(QUIET)
+        fills.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        box.addWidget(fills)
+        three = QHBoxLayout()
+        three.setSpacing(10)
+        self.who = combo(9)
+        for value, words in WHO:
+            self.who.addItem(tr(words), value)
+        self.where = combo(9)
+        for value, words in WHERE:
+            self.where.addItem(tr(words), value)
+        self.where.setToolTip(tr("Where the command counts: the first word, any word, or the whole line"))
+        self.send_as = combo(4)
+        for value, words in SEND_AS:
+            self.send_as.addItem(tr(words), value)
+        self.send_as.setToolTip(tr("Who answers on Twitch: the bot account, or your own"))
+        three.addLayout(_column("Who", self.who, fill=True), 3)
+        three.addLayout(_column("Where in Line", self.where, fill=True), 3)
+        three.addLayout(_column("Answer As", self.send_as, fill=True), 2)
+        box.addLayout(three)
+        four = QHBoxLayout()
+        four.setSpacing(12)
+        self.places = PlaceChips()
+        four.addLayout(_column("Places", self.places))
+        self.wait_all = _number(30, 0, 3600)
+        self.wait_all.setToolTip(tr("Seconds before anyone can use it again"))
+        four.addLayout(_column("Everyone Waits", self.wait_all, unit="sec"))
+        self.wait_one = _number(5, 0, 3600)
+        self.wait_one.setToolTip(tr("Seconds before the same viewer can use it again"))
+        four.addLayout(_column("Each Viewer Waits", self.wait_one, unit="sec"))
+        four.addStretch(1)
+        box.addLayout(four)
+        self.cost_row = QWidget()
+        self.cost_row.setStyleSheet("background: transparent;")
+        cost = QHBoxLayout(self.cost_row)
+        cost.setContentsMargins(0, 0, 0, 0)
+        cost.setSpacing(8)
+        cost.addWidget(field_label("Costs"))
+        self.cost = _number(0, 0, 100000)
+        self.cost.setToolTip(tr("Points a viewer spends to use it (0: free)"))
+        cost.addWidget(self.cost)
+        self.cost_unit = _unit("points")
+        cost.addWidget(self.cost_unit)
+        cost.addStretch(1)
+        box.addWidget(self.cost_row)
+        self.test_out = QPlainTextEdit()
+        self.test_out.setReadOnly(True)
+        self.test_out.setStyleSheet(TEXT_BOX.replace(theme.FIELD + ";", theme.SELECT_BG + ";", 1))
+        self.test_out.setFixedHeight(56)
+        self.test_out.setAccessibleName(tr("Test"))
+        self.test_out.hide()
+        box.addWidget(self.test_out)
+        self.problem = QLabel()
+        self.problem.setWordWrap(True)
+        self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
+        self.problem.hide()
+        box.addWidget(self.problem)
+        box.addStretch(1)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        self.delete_button = _remove_pill("Delete")
+        self.delete_button.clicked.connect(self._delete_command)
+        buttons.addWidget(self.delete_button)
+        buttons.addStretch(1)
+        self.test_button = _pill("Test", TEST_COLORS, "See the reply here. Nothing goes to chat.")
+        self.test_button.clicked.connect(self._test_command)
+        buttons.addWidget(self.test_button)
+        self.apply_button = _pill("Apply", theme.APPLY_COLORS, "Keep this command. The window stays open.")
+        self.apply_button.clicked.connect(self._apply_command)
+        buttons.addWidget(self.apply_button)
+        box.addLayout(buttons)
+        self.editor = frame
+        row.addWidget(frame)
+        return page
+
+    def _timed_page(self) -> QWidget:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section("", 10)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        title = QLabel(tt("Messages"))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+                            " background: transparent;")
+        top.addWidget(title)
+        top.addStretch(1)
+        bring = _pill("Import From StreamBridge", theme.RESET_COLORS,
+                      "Bring in StreamBridge's timed messages (its bridge.local.json file)", small=True)
+        bring.clicked.connect(self._import_streambridge)
+        top.addWidget(bring)
+        add = _tile_button("add", theme.TOOL_TILES["add"], tr("Add a message"), tt("Add"))
+        add.clicked.connect(self._add_timed)
+        top.addWidget(add)
+        box.addLayout(top)
+        inner = QWidget()
+        self.timed_rows = QVBoxLayout(inner)
+        self.timed_rows.setContentsMargins(0, 0, 0, 0)
+        self.timed_rows.setSpacing(6)
+        box.addWidget(_scroller(inner), 1)
+        self.no_timed = QLabel(tr("No messages yet. Press + to add one, or bring yours in from StreamBridge."))
+        self.no_timed.setWordWrap(True)
+        self.no_timed.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(self.no_timed)
+        row.addWidget(frame, 3)
+
+        frame, box = section(tt("When They Send"), 12)
+        self.timed_on = _switch_row(box, "Send Timed Messages", "Off: none go out")
+        self.timed_on.toggled.connect(self._settings_changed)
+        self.every = _number(15, 1, 240)
+        self.every.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Every", self.every, unit="min"))
+        self.min_lines = _number(5, 0, 500)
+        self.min_lines.setToolTip(tr("Chat must be this busy since the last one (0: always send)"))
+        self.min_lines.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("After at Least", self.min_lines, unit="chat lines"))
+        self.shuffle = _switch_row(box, "Random Order", "Never repeats until every message has been sent")
+        self.shuffle.toggled.connect(self._settings_changed)
+        note = QLabel(tr("Only while you're live, and only to chats that are live."))
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(note)
+        box.addStretch(1)
+        row.addWidget(frame, 2)
+        return page
+
+    def _points_page(self) -> QWidget:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tt("Points"), 12)
+        self.points_on = _switch_row(box, "Points On", "Viewers who chat while you're live earn points")
+        self.points_on.toggled.connect(self._settings_changed)
+        self.points_name = _line("Leaves", 180)
+        self.points_name.setMaxLength(20)
+        self.points_name.textChanged.connect(self._settings_changed)
+        box.addLayout(_column("Name", self.points_name))
+        give = QHBoxLayout()
+        give.setSpacing(6)
+        self.amount = _number(10, 0, 100000)
+        self.amount.valueChanged.connect(self._settings_changed)
+        self.give_every = _number(5, 1, 120)
+        self.give_every.valueChanged.connect(self._settings_changed)
+        give.addLayout(_column("Give", self.amount))
+        give.addLayout(_column("Every", self.give_every, unit="min"))
+        give.addStretch(1)
+        box.addLayout(give)
+        self.active = _number(15, 1, 240)
+        self.active.setToolTip(tr("A viewer earns while their last chat line is this recent"))
+        self.active.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Counts as Watching", self.active, unit="min since last chat"))
+        self.per_message = _number(1, 0, 1000)
+        self.per_message.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Per Message", self.per_message, unit="each"))
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+
+        frame, box = section(tt("Chat Words"), 12)
+        self.words: dict[str, QLineEdit] = {}
+        for key, words, hint in (("points_word", "Check Points", "points"), ("top_word", "Top List", "top"),
+                                 ("give_word", "Give to Someone", "givepoints")):
+            edit = _line(hint, 190)
+            edit.setMaxLength(25)
+            edit.textChanged.connect(self._settings_changed)
+            bang = QLabel("!")
+            bang.setStyleSheet(f"color: {theme.ACCENT}; font-size: 16px; font-weight: 900; background: transparent;")
+            box.addLayout(_column(words, bang, edit))
+            self.words[key] = edit
+        self.top_count = _number(5, 1, 10)
+        self.top_count.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Top List Shows", self.top_count, unit="viewers"))
+        tip = QLabel(tr("Give to Someone is for moderators."))
+        tip.setStyleSheet(QUIET)
+        box.addWidget(tip)
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+
+        frame, box = section(tt("Places"), 12)
+        self.point_places: dict[str, Switch] = {}
+        for place, words in PLACES:
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            mark = QLabel()
+            mark.setPixmap(platform_logos.tile(place, 24))
+            mark.setStyleSheet("background: transparent;")
+            line.addWidget(mark)
+            name = QLabel(tr(words))
+            name.setStyleSheet(NAME_CSS)
+            line.addWidget(name, 1)
+            switch = Switch()
+            switch.setAccessibleName(tr(words))
+            switch.setCursor(Qt.CursorShape.PointingHandCursor)
+            switch.toggled.connect(self._settings_changed)
+            line.addWidget(switch)
+            box.addLayout(line)
+            self.point_places[place] = switch
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+        return page
+
+    def _leaders_page(self) -> QWidget:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tt("Top Chatters"), 10)
+        self.period = Choice((("month", "This Month"), ("all", "All Time"), ("points", "Points")), "month",
+                             pill=True, stretch=False)
+        self.period.setStyleSheet(self.period.styleSheet() + theme.pick_checked("#segmented QPushButton"))
+        self.period.group.idClicked.connect(lambda _i: self.fill_leaders())
+        box.addWidget(self.period, 0, Qt.AlignmentFlag.AlignLeft)
+        inner = QWidget()
+        self.leader_rows = QVBoxLayout(inner)
+        self.leader_rows.setContentsMargins(0, 0, 0, 0)
+        self.leader_rows.setSpacing(6)
+        box.addWidget(_scroller(inner), 1)
+        row.addWidget(frame, 3)
+
+        side = QVBoxLayout()
+        side.setSpacing(16)
+        frame, box = section(tt("Change Points"), 10)
+        self.viewer = combo(14)
+        self.viewer.setFixedWidth(260)
+        self.viewer.setEditable(True)
+        self.viewer.lineEdit().setPlaceholderText(tr("Pick from the list or type a name"))
+        box.addLayout(_column("Viewer", self.viewer))
+        self.change = _number(100, 1, 100000)
+        self.change_unit = _unit("points")
+        box.addLayout(_column("Amount", self.change, self.change_unit))
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        give = _pill("Give", theme.SAVE_COLORS, small=True)
+        give.clicked.connect(lambda: self._change_points(1))
+        take = _remove_pill("Take", small=True)
+        take.clicked.connect(lambda: self._change_points(-1))
+        buttons.addWidget(give)
+        buttons.addWidget(take)
+        buttons.addStretch(1)
+        box.addLayout(buttons)
+        side.addWidget(frame)
+        frame, box = section(tt("Start Fresh"), 10)
+        words = QLabel(tr("The monthly list starts fresh on the 1st by itself."))
+        words.setWordWrap(True)
+        words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(words)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        month = _pill("Reset This Month", theme.RESET_COLORS, small=True)
+        month.clicked.connect(lambda: self._reset("month"))
+        everything = _remove_pill("Reset Everything", small=True)
+        everything.clicked.connect(lambda: self._reset("all"))
+        buttons.addWidget(month)
+        buttons.addWidget(everything)
+        buttons.addStretch(1)
+        box.addLayout(buttons)
+        side.addWidget(frame)
+        side.addStretch(1)
+        row.addLayout(side, 2)
+        return page
+
+    # Filling ----------------------------------------------------------------------------------------------
+
+    def fill_all(self) -> None:
+        self._filling = True
+        try:
+            self.bot_on.setChecked(self.data["enabled"])
+            self._show_account()
+            self.fill_commands(self.picked)
+            self.fill_timed()
+            timed = self.data["timed"]
+            self.timed_on.setChecked(timed["enabled"])
+            self.every.setValue(timed["every_min"])
+            self.min_lines.setValue(timed["min_lines"])
+            self.shuffle.setChecked(timed["shuffle"])
+            points = self.data["points"]
+            self.points_on.setChecked(points["enabled"])
+            self.points_name.setText(points["name"])
+            self.amount.setValue(points["amount"])
+            self.give_every.setValue(points["every_min"])
+            self.active.setValue(points["active_min"])
+            self.per_message.setValue(points["per_message"])
+            for key, edit in self.words.items():
+                edit.setText(points[key])
+            self.top_count.setValue(points["top_count"])
+            for place, switch in self.point_places.items():
+                switch.setChecked(place in points["places"])
+            self._name_points()
+        finally:
+            self._filling = False
+
+    def _name_points(self) -> None:
+        name = self.data["points"]["name"]
+        self.period.chip("points").setText(name)
+        from sprigcast.app.segmented import room_for_bold
+
+        room_for_bold(self.period.chip("points"))
+        for label in (self.change_unit, self.cost_unit):
+            label.setText(name.lower())
+        self.cost_row.setVisible(self.data["points"]["enabled"])
+
+    def _show_account(self) -> None:
+        login = _bot().bot_account("twitch")
+        waiting = self.code is not None
+        self.account.setText(tr("Signed in as {name}", name=login) if login
+                             else tr("Waiting for you to sign in…") if waiting else tr("Not signed in"))
+        self.sign_out.setVisible(bool(login))
+        self.sign_in.setVisible(not login)
+        self.sign_in.setEnabled(not waiting)
+        self.open_page.setVisible(waiting)
+        self.code_card.setVisible(waiting)
+
+    def _clear(self, layout: QVBoxLayout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+
+    def fill_commands(self, keep: str | None = None) -> None:
+        self._clear(self.command_rows)
+        self.rows: dict[str, CommandRow] = {}
+        for command in self.data["commands"]:
+            row = CommandRow(command, self)
+            self.command_rows.addWidget(row)
+            self.rows[command["name"]] = row
+        self.command_rows.addStretch(1)
+        self.no_commands.setVisible(not self.data["commands"])
+        names = [c["name"] for c in self.data["commands"]]
+        if keep is None or (keep and keep not in names):
+            keep = names[0] if names else ""
+        self.pick(keep)
+
+    def fill_timed(self) -> None:
+        self._clear(self.timed_rows)
+        for item in self.data["timed"]["items"]:
+            self.timed_rows.addWidget(self._timed_row(item))
+        self.timed_rows.addStretch(1)
+        self.no_timed.setVisible(not self.data["timed"]["items"])
+
+    def _timed_row(self, item: dict) -> QFrame:
+        row = QFrame()
+        row.setObjectName("timedRow")
+        row.setStyleSheet(f"#timedRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                          " border-radius: 10px; }")
+        line = QHBoxLayout(row)
+        line.setContentsMargins(8, 6, 8, 6)
+        line.setSpacing(8)
+        text = QLineEdit(item["text"])
+        text.setStyleSheet(FIELD_STYLE)
+        text.setFixedHeight(34)
+        text.setMaxLength(_bot().REPLY_MAX)
+        text.setPlaceholderText(tr("Stay hydrated!"))
+        text.setCursorPosition(0)
+        line.addWidget(text, 1)
+        chips = PlaceChips(item["places"], size=20)
+        line.addWidget(chips)
+        on = Switch()
+        on.setChecked(item["enabled"])
+        on.setToolTip(tr("On: it's in the round"))
+        on.setAccessibleName(tr("On"))
+        on.setCursor(Qt.CursorShape.PointingHandCursor)
+        line.addWidget(on)
+        drop = QPushButton()
+        theme.make_cross(drop, 26)
+        drop.setToolTip(tr("Remove this message"))
+        drop.setAccessibleName(tr("Remove"))
+        drop.setAutoDefault(False)
+        line.addWidget(drop)
+        key = item["id"]
+
+        def changed() -> None:
+            entry = next((i for i in self.data["timed"]["items"] if i["id"] == key), None)
+            now = {"text": text.text().strip(), "places": chips.places() or ["twitch"], "enabled": on.isChecked()}
+            if entry is None or all(entry.get(k) == v for k, v in now.items()):
+                return  # (focus leaving an unchanged box)
+            entry.update(now)
+            if now["text"]:
+                self._keep_later.start()
+
+        text.editingFinished.connect(changed)
+        for chip in chips.chips.values():
+            chip.toggled.connect(lambda _on: changed())
+        on.toggled.connect(lambda _on: changed())
+        drop.clicked.connect(lambda: self._remove_timed(key))
+        row.text_box = text
+        return row
+
+    def fill_leaders(self) -> None:
+        self._clear(self.leader_rows)
+        period = self.period.value()
+        rows = _bot().leaders(period, 10)
+        for n, entry in enumerate(rows, 1):
+            line = QFrame()
+            line.setObjectName("leaderRow")
+            line.setStyleSheet(f"#leaderRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                               " border-radius: 10px; }")
+            line.setFixedHeight(40)
+            box = QHBoxLayout(line)
+            box.setContentsMargins(12, 0, 14, 0)
+            box.setSpacing(10)
+            rank = QLabel(str(n))
+            rank.setFixedWidth(22)
+            gold = ({1: "#e8c25a", 2: "#c8d0cc", 3: "#d79a62"} if theme.mode_in_use != "light"
+                    else {1: "#a8760a", 2: "#5d6a64", 3: "#9a5424"}).get(n, theme.LABEL)
+            rank.setStyleSheet(f"color: {gold}; font-size: 15px; font-weight: 900; background: transparent;")
+            box.addWidget(rank)
+            name = QLabel(entry["name"])
+            name.setStyleSheet(NAME_CSS)
+            box.addWidget(name, 1)
+            score = QLabel(f"{entry['score']:,}")
+            score.setStyleSheet(f"color: {theme.ACCENT}; font-size: 14px; font-weight: 800; background: transparent;")
+            box.addWidget(score)
+            self.leader_rows.addWidget(line)
+        if not rows:
+            empty = QLabel(tr("No one yet. Viewers show up here once they earn {name} while you're live.",
+                              name=self.data["points"]["name"].lower()))
+            empty.setWordWrap(True)
+            empty.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+            self.leader_rows.addWidget(empty)
+        self.leader_rows.addStretch(1)
+        typed = self.viewer.currentText()
+        self.viewer.clear()
+        for entry in _bot().leaders("points", 200):
+            self.viewer.addItem(entry["name"], entry["key"])
+        self.viewer.setEditText(typed)
+
+    # Commands ---------------------------------------------------------------------------------------------
+
+    def pick(self, name: str) -> None:
+        """Show a command in the editor ("" = a new one)."""
+        self.picked = name
+        for key, row in getattr(self, "rows", {}).items():
+            row.show_picked(key == name)
+        command = next((c for c in self.data["commands"] if c["name"] == name), None)
+        was, self._filling = self._filling, True
+        try:
+            if command is None:
+                self.edit_title.setText(tt("New Command"))
+                command = {"name": "", "aliases": [], "reply": "", "places": ["twitch"], "who": "everyone",
+                           "cooldown_s": 30, "viewer_cooldown_s": 5, "cost": 0, "location": "start",
+                           "send_as": "bot"}
+            else:
+                self.edit_title.setText("!" + command["name"])
+            self.name.setText(command["name"])
+            self.aliases.setText(", ".join(command["aliases"]))
+            self.reply.setPlainText(command["reply"])
+            self.who.setCurrentIndex(max(0, self.who.findData(command["who"])))
+            self.where.setCurrentIndex(max(0, self.where.findData(command["location"])))
+            self.send_as.setCurrentIndex(max(0, self.send_as.findData(command["send_as"])))
+            self.places.set_places(command["places"])
+            self.wait_all.setValue(command["cooldown_s"])
+            self.wait_one.setValue(command["viewer_cooldown_s"])
+            self.cost.setValue(command["cost"])
+        finally:
+            self._filling = was
+        self.delete_button.setVisible(bool(name))
+        self.test_out.hide()
+        self.problem.hide()
+        self._reply_changed()
+
+    def draft(self) -> dict:
+        """The editor's command, as chat_bot keeps one."""
+        old = next((c for c in self.data["commands"] if c["name"] == self.picked), {})
+        return {**old, "name": self.name.text().strip().lstrip("!"),
+                "aliases": [a.strip().lstrip("!") for a in self.aliases.text().split(",") if a.strip()],
+                "reply": self.reply.toPlainText().strip(), "places": self.places.places() or ["twitch"],
+                "who": self.who.currentData(), "location": self.where.currentData(),
+                "send_as": self.send_as.currentData(), "cooldown_s": self.wait_all.value(),
+                "viewer_cooldown_s": self.wait_one.value(), "cost": self.cost.value(),
+                "enabled": old.get("enabled", True), "count": old.get("count", 0)}
+
+    def _reply_changed(self) -> None:
+        self.reply_count.setText(f"{len(self.reply.toPlainText())} / {_bot().REPLY_MAX}")
+
+    def _apply_command(self) -> None:
+        command = self.draft()
+        commands = [c for c in self.data["commands"] if c["name"] != self.picked] + [command]
+        if self._keep({**self.data, "commands": commands}, self.problem):
+            self.fill_commands(command["name"].lower())
+            self._say(tr("Saved !{name}.", name=command["name"].lower()))
+
+    def _delete_command(self) -> None:
+        name = self.picked
+        if not name:
+            return
+        from sprigcast.app.message import confirm
+
+        if not confirm(self, tr("Delete Command"), tr("Delete !{name}? Viewers can't use it any more.", name=name),
+                       tr("Delete"), tr("Keep")):
+            return
+        if self._keep({**self.data, "commands": [c for c in self.data["commands"] if c["name"] != name]}):
+            self.fill_commands()
+            self._say(tr("Deleted !{name}.", name=name))
+
+    def turn_command(self, name: str, on: bool) -> None:
+        commands = [{**c, "enabled": on} if c["name"] == name else c for c in self.data["commands"]]
+        if self._keep({**self.data, "commands": commands}):
+            self._say(tr("!{name} is on.", name=name) if on else tr("!{name} is off.", name=name))
+
+    def _test_command(self) -> None:
+        from sprigcast.chat import ChatMessage
+
+        command = self.draft()
+        if not command["reply"]:
+            self._problem(tr("Write a reply first."))
+            return
+        name = command["name"] or "command"
+        try:
+            words = _bot().fill(command["reply"], ChatMessage(platform=command["places"][0], user="Moplet",
+                                                              text=f"!{name}"), [], command.get("count", 0) + 1)
+        except Exception as exc:  # noqa: BLE001 (shown in the window)
+            self._problem(str(exc))
+            return
+        self.problem.hide()
+        self.test_out.setPlainText(words)
+        self.test_out.show()
+
+    # Timed ------------------------------------------------------------------------------------------------
+
+    def _add_timed(self) -> None:
+        items = self.data["timed"]["items"]
+        key = f"t{len(items) + 1}"
+        while any(i["id"] == key for i in items):
+            key += "x"
+        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": "bot"}
+        items.append(item)
+        row = self._timed_row(item)
+        self.timed_rows.insertWidget(self.timed_rows.count() - 1, row)
+        self.no_timed.hide()
+        row.text_box.setFocus()
+
+    def _remove_timed(self, key: str) -> None:
+        self.data["timed"]["items"] = [i for i in self.data["timed"]["items"] if i["id"] != key]
+        self._keep_settings()
+        self.fill_timed()
+
+    def _import_streambridge(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        path, _ = QFileDialog.getOpenFileName(self, tr("StreamBridge Settings"), "",
+                                              tr("StreamBridge settings (bridge.local.json);;JSON (*.json)"))
+        if not path:
+            return
+        try:
+            brought = _bot().import_streambridge(path)
+        except ValueError as exc:
+            self._say(str(exc), warn=True)
+            return
+        added = len(brought["timed"]["items"]) - len(self.data["timed"]["items"])
+        if self._keep({**self.data, "timed": brought["timed"]}):
+            self.fill_all()
+            self._say(tr("Brought in {n} messages from StreamBridge.", n=added))
+
+    # Settings (Timed, Points, Bot on) ---------------------------------------------------------------------
+
+    def _turn_bot(self, on: bool) -> None:
+        if not self._filling and self._keep({**self.data, "enabled": on}):
+            self._say(tr("The chat bot is on.") if on else tr("The chat bot is off."))
+
+    def _settings_changed(self, *_args) -> None:
+        if not self._filling:
+            self._keep_later.start()
+
+    def _keep_settings(self) -> None:
+        self._keep_later.stop()
+        timed = {**self.data["timed"], "enabled": self.timed_on.isChecked(), "every_min": self.every.value(),
+                 "min_lines": self.min_lines.value(), "shuffle": self.shuffle.isChecked(),
+                 "items": [i for i in self.data["timed"]["items"] if i["text"].strip()]}
+        points = {**self.data["points"], "enabled": self.points_on.isChecked(),
+                  "name": self.points_name.text().strip() or self.data["points"]["name"],
+                  "amount": self.amount.value(), "every_min": self.give_every.value(),
+                  "active_min": self.active.value(), "per_message": self.per_message.value(),
+                  "top_count": self.top_count.value(),
+                  "places": [p for p, s in self.point_places.items() if s.isChecked()],
+                  **{k: e.text().strip().lstrip("!") or self.data["points"][k] for k, e in self.words.items()}}
+        unsaved = [i for i in self.data["timed"]["items"] if not i["text"].strip()]
+        if self._keep({**self.data, "timed": timed, "points": points}):
+            self.data["timed"]["items"] += unsaved  # a new message still being typed stays in the list
+            self._name_points()
+            self._say(tr("Saved."))
+
+    # Points -----------------------------------------------------------------------------------------------
+
+    def _change_points(self, sign: int) -> None:
+        name = self.viewer.currentText().strip().lstrip("@")
+        if not name:
+            self._say(tr("Pick or type a viewer first."), warn=True)
+            return
+        index = self.viewer.findText(name, Qt.MatchFlag.MatchFixedString)
+        key = self.viewer.itemData(index) if index >= 0 else f"twitch:{name.lower()}"
+        left = _bot().add_points(key, sign * self.change.value(), name if index < 0 else "")
+        _bot().save_points()
+        unit = self.data["points"]["name"].lower()
+        self._say(tr("{name} has {n} {unit} now.", name=name, n=f"{left:,}", unit=unit))
+        self.fill_leaders()
+
+    def _reset(self, what: str) -> None:
+        from sprigcast.app.message import confirm
+
+        text = (tr("Start this month's list fresh? Everyone keeps the points they have.") if what == "month"
+                else tr("Take everyone's points away and empty every list? This can't be undone."))
+        if not confirm(self, tr("Start Fresh"), text, tr("Reset"), tr("Keep")):
+            return
+        _bot().reset_points(what)
+        self.fill_leaders()
+        self._say(tr("This month's list starts fresh.") if what == "month" else tr("Everyone starts from zero."))
+
+    # The bot account --------------------------------------------------------------------------------------
+
+    def _sign_in(self) -> None:
+        self.sign_in.setEnabled(False)
+        self._sign_say(tr("Asking Twitch for a code…"))
+
+        def back(code, error) -> None:
+            if error is not None:
+                self.code = None
+                self._show_account()
+                self._sign_say(str(error), warn=True)
+                return
+            self.code = code
+            self.code_words.setText(code.user_code)
+            self.code_hint.setText(tr("Go to twitch.tv/activate, signed in as the bot, and type this code. "
+                                      "SprigCast checks every few seconds."))
+            self._sign_say("")
+            self._show_account()
+            self._poll.start(max(2, int(code.interval)) * 1000)
+
+        self.run(lambda: _bot().sign_in_bot("twitch"), back)
+
+    def _open_page(self) -> None:
+        if self.code is not None:
+            QDesktopServices.openUrl(QUrl(self.code.verification_uri))
+
+    def _check_sign_in(self) -> None:
+        code = self.code
+        if code is None or not self.isVisible():
+            return
+
+        def back(login, error) -> None:
+            if self.code is not code:
+                return
+            if error is not None:
+                from sprigcast.output import twitch_auth
+
+                if isinstance(error, twitch_auth.Pending):
+                    self._poll.start(max(2, int(code.interval)) * 1000)
+                    return
+                self.code = None
+                self._show_account()
+                self._sign_say(str(error), warn=True)
+                return
+            self.code = None
+            self.data = _bot().load()
+            self._show_account()
+            self._sign_say(tr("The bot is signed in. Its replies come from {name} now.", name=login))
+
+        self.run(lambda: _bot().poll_bot(code), back)
+
+    def _sign_out(self) -> None:
+        from sprigcast.app.message import confirm
+
+        if not confirm(self, tr("Sign Out Bot"), tr("Sign the bot out? Replies come from your own account then."),
+                       tr("Sign Out"), tr("Keep")):
+            return
+        _bot().sign_out_bot("twitch")
+        self.data = _bot().load()
+        self._show_account()
+        self._sign_say(tr("The bot is signed out."))
+
+    # Little things ----------------------------------------------------------------------------------------
+
+    def _keep(self, data: dict, problem: QLabel | None = None) -> bool:
+        """Save the bot's settings; a mistake is said in plain words (under the editor, or beside Done)."""
+        try:
+            self.data = _bot().save(data)
+        except ValueError as exc:
+            if problem is not None:
+                self._problem(str(exc))
+            else:
+                self._say(str(exc), warn=True)
+            return False
+        if problem is not None:
+            problem.hide()
+        return True
+
+    def _problem(self, words: str) -> None:
+        self.problem.setText(words)
+        self.problem.show()
+
+    def _sign_say(self, words: str, warn: bool = False) -> None:
+        self.sign_note.setText(words)
+        self.sign_note.setStyleSheet(NOTE_CSS + f"color: {theme.WARN if warn else theme.TEXT};")
+        self.sign_note.setVisible(bool(words))
+
+    def _say(self, words: str, warn: bool = False) -> None:
+        self.note.setText(words)
+        self.note.setStyleSheet(NOTE_CSS + f"color: {theme.WARN if warn else theme.TEXT};")
+        self.note.setVisible(bool(words))
+
+    def done(self, result: int) -> None:  # noqa: D401 (Qt naming)
+        if self._keep_later.isActive():
+            self._keep_settings()
+        self._poll.stop()
+        self.code = None
+        super().done(result)
+
+
+def has_chat_bot() -> bool:
+    """Tools → Chat Bot shows once the bot itself (sprigcast/chat_bot.py) is in this build."""
+    import importlib.util
+
+    return importlib.util.find_spec("sprigcast.chat_bot") is not None
+
+
+def open_chat_bot(window) -> ChatBotWindow:
+    from sprigcast.app.modal import modal
+
+    card = ChatBotWindow(window)
+    modal(card)
+    return card
