@@ -218,11 +218,14 @@ def _eyebrow_width(words: "Words", look: style.Style) -> float:
     return need
 
 
-def steady(words: Words, states: list[Words], own: bool = True) -> list[Words]:
+def steady(words: Words, states: list[Words], own: bool = True, widest: str = "00:00") -> list[Words]:
     """(user 2026-12-08 "break and end guard changes sizes") one card box for every state a card goes through: each
-    state with this moment's clock in it (digits as 0), so a Break card is as wide as its Ending card and the box on
-    the canvas never jumps. A longer state (a raid's channel name) is drawn smaller to fit instead."""
+    state with the widest clock it can show in it (widest, digits as 0: "00:00", or "0:00:00" for a card that can
+    count hours), so a Break card is as wide as its Ending card and the box on the canvas never jumps, not even as
+    the clock goes from 15:00 to 9:59 (Dew, 0.6 test build 2). A longer state (a raid's name) is drawn smaller."""
     clock = re.search(r"\d[\d:]*", words.big) or re.search(r"\d[\d:]*", words.small)
+    if clock is not None and len(clock.group(0)) < len(widest):
+        clock = re.match(r".*", widest)
     shown = ([words] if own else []) + states
     out = []
     for each in shown:

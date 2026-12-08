@@ -82,13 +82,13 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 13, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 14, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "New card look: a header row with a status chip. One card size for Break, Ending and the countdown:"
-                  " it never jumps or squashes. The break and ending cards show for 10 seconds at each quarter of the"
-                  " warning. Switching to your Ending bloom yourself starts the ending now: the ad, the raid, then"
-                  " offline. Chat messages when the ending starts and when the raid goes."}
+          "new": "New card look: a header row with a status chip. One card size for Break, Ending and the whole "
+                  "countdown (15:00 to 9:59 no longer narrows it). The break and ending cards show for 10 seconds at "
+                  "each quarter of the warning. Switching to your Ending bloom yourself starts the ending now: the ad, "
+                  "the raid, then offline. Chat messages when the ending starts and when the raid goes."}
 
 KIND = "break_guard"
 H = cards.H
@@ -376,7 +376,10 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1
         return family.paint(card, look, H, detail)
     # (user 2026-12-08) one box for Break soon, Break, Ending (a raid's name is drawn smaller to fit): it never jumps
     states = [card_words(settings, what, 1.0, 1.0) for what in ("soon", "break", "end")]
-    width = cards.card_width(cards.steady(words, states, own=words.eyebrow != "Raid"), look)
+    shows = [settings.get(k, BreakGuardSource.defaults[k]) for k in ("warn", "end_warn", "break_minutes")]
+    hours = max(float(v or 0) for v in shows) >= 60  # a clock that can read 1:00:00
+    width = cards.card_width(cards.steady(words, states, own=words.eyebrow != "Raid",
+                                          widest="0:00:00" if hours else "00:00"), look)
     return cards.paint(width, words, detail=detail, look=look)
 
 
