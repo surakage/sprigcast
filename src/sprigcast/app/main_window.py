@@ -2029,6 +2029,14 @@ class MainWindow(QMainWindow):
             for key in ("reset", "uncrop"):
                 transform.addAction(tt(acts[key]))
             transform.addSeparator()
+            # (user 2026-12-08) Flip in the Transform menu too, the same switch as Place's Flip buttons
+            for axis, words in (("flip_x", "Flip Horizontal"), ("flip_y", "Flip Vertical")):
+                flip = transform.addAction(tt(words))
+                flip.setCheckable(True)
+                flip.setChecked(bool(item is not None and getattr(item, axis, False)))
+                flip.setEnabled(item is not None)
+                flip.toggled.connect(lambda on, a=axis: self.flip_buttons[a].setChecked(on))
+            transform.addSeparator()
             hint = transform.addAction(tr("Crop: hold Alt and drag a side"))
             hint.setEnabled(False)
             order = menu.addMenu(tt("Order"))
@@ -2767,7 +2775,8 @@ class MainWindow(QMainWindow):
         for key in ("w", "h"):
             self.spin[key].setSpecialValueText("–")  # shown until the source's size is known
         place.addLayout(pair(width, self.keep_shape, height))
-        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True)
+        # (user 2026-12-08 "take it outside the container and just leave it with the dots") no box around it
+        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True, bare=True)
         self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
         turn = QHBoxLayout()
         turn.setSpacing(12)
@@ -2775,7 +2784,7 @@ class MainWindow(QMainWindow):
         pin_label = QLabel(tr("Pin Point"))
         pin_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         turn.addWidget(pin_label)
-        turn.addWidget(field_box(self.pin_grid))
+        turn.addWidget(self.pin_grid, 0, Qt.AlignmentFlag.AlignVCenter)
         place.addLayout(turn)
         # (user 2026-12-06 "transforms should have the option to flip horizontal axis or vertical")
         flip = QHBoxLayout()
@@ -2810,7 +2819,7 @@ class MainWindow(QMainWindow):
                           ("fill_same", "Fill, fit when turned"), ("stretch", "Stretch")):
             self.bounds_mode.addItem(tr(text), key)
         self.bounds_mode.currentIndexChanged.connect(lambda _i: self._on_bounds_mode())
-        self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align), compact=True)
+        self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align), compact=True, bare=True)
         self.bounds_grid.setToolTip(tr("Where it sits in its box"))
         brow = QHBoxLayout()
         brow.setSpacing(12)
@@ -2819,8 +2828,8 @@ class MainWindow(QMainWindow):
         bounds_label.setMinimumWidth(QFontMetrics(bounds_label.font()).horizontalAdvance(tr("Bounds")) + 14)
         brow.addWidget(bounds_label)
         brow.addWidget(self.bounds_mode, 1, Qt.AlignmentFlag.AlignVCenter)
-        self.bounds_box = field_box(self.bounds_grid)
-        brow.addWidget(self.bounds_box)
+        self.bounds_box = self.bounds_grid  # just the dots, like Pin Point (user 2026-12-08)
+        brow.addWidget(self.bounds_box, 0, Qt.AlignmentFlag.AlignVCenter)
         bounds.addLayout(brow)
 
         crop = section(tt("Crop"))

@@ -23,10 +23,14 @@ NAMES = {"top_left": "Top left", "top": "Top", "top_right": "Top right", "left":
 class PinGrid(QWidget):
     STEP, DOT, PAD = 12, 3.6, 4
 
-    def __init__(self, on_pick: Callable[[str], None], parent: QWidget | None = None, compact: bool = False):
+    def __init__(self, on_pick: Callable[[str], None], parent: QWidget | None = None, compact: bool = False,
+                 bare: bool = False):
         super().__init__(parent)
+        self.bare = bare  # just the dots, no card behind them (user 2026-12-08, Place's Pin Point)
         if compact:  # (V1) inside a field's box, the height of the number boxes beside it
             self.STEP, self.DOT, self.PAD = 9, 2.6, 2
+        if bare:  # on its own, as tall as the number boxes beside it
+            self.STEP, self.DOT, self.PAD = 12, 3.2, 3
         self.current = "center"
         self.hover: int | None = None
         self.on_pick = on_pick
@@ -55,8 +59,9 @@ class PinGrid(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.CARD))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
+        if not self.bare:
+            p.setBrush(QColor(theme.CARD))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
         on = ALIGNS.index(self.current)
         for i in range(9):
             c = self._centre(i)
