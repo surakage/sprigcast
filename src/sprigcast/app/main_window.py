@@ -9510,7 +9510,7 @@ class MainWindow(QMainWindow):
         kbps = output.bitrate_kbps if output.ignore_recommendations else min(output.bitrate_kbps, service.max_kbps)
         target = StreamTarget(name, canvas, server, key, kbps, output.size, output.fps,
                               output.bandwidth_test and service.bandwidth_test, output_id=output.id,
-                              auto_bitrate=output.auto_bitrate, max_kbps=service.max_kbps)
+                              auto_bitrate=output.auto_bitrate, max_kbps=service.max_kbps, audio_track=output.audio)
         if (ask or quiet) and output.enhanced and output.service == "twitch":
             return self._enhanced_target(output, target, quiet=quiet), None
         return target, None
@@ -11657,6 +11657,11 @@ class MainWindow(QMainWindow):
             config = next((c for c in self.collection.sources if c.id == source_id), None)
             if config is None:
                 return False
+            if what == "vod":  # VOD-safe on / off: in or out of places set to VOD-safe sound
+                from sprigcast.audio.mixer import is_music
+
+                self._on_audio_changed(source_id, {"vod": not config.settings.get("vod", not is_music(config))})
+                return True
             muted = bool(config.settings.get("muted", False))
             want = {"mute": True, "unmute": False}.get(what, not muted)
             if want != muted:

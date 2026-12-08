@@ -601,3 +601,18 @@ def test_plugins_simulate_finds_the_running_leaf_through_the_host():
     assert shown == ["twitch:follow"]
     assert _fails(api, "plugins.simulate", source="cam", simulation="kick:host") == "bad_request"
     assert _fails(api, "plugins.simulate", source="nope", simulation="twitch:follow") == "not_found"
+
+
+def test_a_sound_goes_in_and_out_of_the_vod_safe_mix():
+    """User 2026-12-08 (Game Awards): one key takes the show's music off places set to VOD-safe sound (YouTube) while
+    Twitch keeps it. sound.vodSafe flips the sound's VOD-safe switch (no on: toggle); place.set audio picks it."""
+    from sprigcast.audio.mixer import source_tracks
+
+    api, host = _api()
+    col = host.collection
+    mic = col.source("mic")
+    assert "vod" in source_tracks(mic)
+    _ok(api, "sound.vodSafe", sound="Mic")
+    assert mic.settings["vod"] is False and "vod" not in source_tracks(mic) and "stream" in source_tracks(mic)
+    _ok(api, "sound.vodSafe", sound="Mic", on=True)
+    assert "vod" in source_tracks(mic)

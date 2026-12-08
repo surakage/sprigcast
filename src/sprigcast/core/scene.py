@@ -415,6 +415,10 @@ class Output(BaseModel):
     enhanced_max_kbps: int = 0  # with enhanced: most bandwidth for all qualities together; 0 = let Twitch decide
     ignore_recommendations: bool = False  # allow a bitrate above what the service accepts
     auto_bitrate: bool = True  # lower the bitrate when the upload struggles, climb back after (not with enhanced)
+    # The sound it sends (user 2026-12-08, Game Awards co-stream): "stream" = everything you hear on stream, "vod" =
+    # VOD-safe (the same less every sound kept out of VODs: Audio > a sound's VOD-safe switch, music by default),
+    # so YouTube's live Content ID never hears the show while Twitch live does.
+    audio: Literal["stream", "vod"] = "stream"
 
 
 class EncoderSettings(BaseModel):

@@ -394,3 +394,24 @@ def test_the_additional_canvas_says_the_size_the_place_sends_it_at(fake_keyring,
     assert d.extra_canvas.itemText(row) == "Vertical (720×1280)"
     d.size.setCurrentIndex(d.size.findData(""))  # the canvas's own size
     assert d.extra_canvas.itemText(row) == "Vertical (1080×1920)"
+
+
+def test_a_place_picks_everything_or_vod_safe_sound(fake_keyring):
+    """(Root PR 1372, Game Awards co-stream) Sound: Everything or VOD-safe per place; hidden with Twitch Enhanced."""
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from sprigcast.app.stream_dialog import StreamPage
+
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+        outputs=[Output(id="yt", type="stream", service="youtube", canvas="horizontal", key_ref="sprigcast/yt"),
+                 Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="sprigcast/tw",
+                        enhanced=True)],
+    )
+    d = StreamPage(col)
+    assert d.audio.currentData() == "stream" and d.audio.currentText() == "Everything"
+    assert d._picture_form.isRowVisible(d._audio_row)
+    d.audio.setCurrentIndex(d.audio.findData("vod"))
+    assert d.apply_to(col) and col.outputs[0].audio == "vod"
+    d.list.setCurrentRow(1)
+    assert not d._picture_form.isRowVisible(d._audio_row)  # Enhanced always sends everything
+    assert col.outputs[1].audio == "stream"

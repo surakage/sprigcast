@@ -1252,6 +1252,17 @@ class NativeApi:
     def sound_toggle(self, data):
         return self.sound_mute({k: v for k, v in data.items() if k != "muted"})
 
+    @action("sound.vodSafe", "Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound "
+                             "(place.set audio vod) hear it only while it's on: mute the show's music on YouTube while "
+                             "Twitch keeps it.", sound="name or id", on="?true or false")
+    def sound_vod_safe(self, data):
+        from sprigcast.audio.mixer import is_music
+
+        source = self._sound(data)
+        on = _get(data, "on", bool, optional=True)
+        now = bool(source.settings.get("vod", not is_music(source)))
+        return self._set_sound(source, {"vod": not now if on is None else on})
+
     @action("sound.volume", "Set a sound's volume in dB, or change it by some dB.", sound="name or id",
             db="?new volume, -100 to 26", change="?dB to add (negative to lower)")
     def sound_volume(self, data):
@@ -1819,6 +1830,7 @@ class NativeApi:
             service = SERVICES.get(o.service or "custom", SERVICES["custom"])
             why = getattr(self.host, "place_problem", lambda _id: None)(o.id)
             place = {"id": o.id, "service": o.service, "shape": o.canvas, "on": o.enabled, "bitrateKbps": o.bitrate_kbps,
+                     "audio": o.audio,
                      "name": service.label, "fullName": names[o.id], "ready": why is None, "problem": why}
             canvas = next((c for c in self.col.canvases if c.id == o.canvas), None)
             size = o.size or ((canvas.width, canvas.height) if canvas is not None else None)
@@ -1834,7 +1846,8 @@ class NativeApi:
     @action("place.set", "Switch a place on or off for the next Go live, and/or its test mode (Twitch: the stream "
             "reaches Twitch but viewers never see it).", place="id from places.list", on="?true or false",
             bandwidth_test="?true or false (only places whose service has a test mode)",
-            bitrateKbps="?500 to 50000: its bitrate for the next Go live")
+            bitrateKbps="?500 to 50000: its bitrate for the next Go live",
+            audio="?stream (everything) or vod (VOD-safe: less the sounds kept out of VODs)")
     def place_set(self, data):
         from sprigcast.output.stream import SERVICES
 
@@ -1842,8 +1855,11 @@ class NativeApi:
         on = _get(data, "on", bool, optional=True)
         test = _get(data, "bandwidth_test", bool, optional=True)
         kbps = _get(data, "bitrateKbps", int, optional=True)
-        if on is None and test is None and kbps is None:
-            raise _bad("Give on, bandwidth_test and/or bitrateKbps.")
+        audio = _get(data, "audio", str, optional=True)
+        if on is None and test is None and kbps is None and audio is None:
+            raise _bad("Give on, bandwidth_test, bitrateKbps and/or audio.")
+        if audio is not None and audio not in ("stream", "vod"):
+            raise _bad("audio must be stream or vod.")
         if kbps is not None and not 500 <= kbps <= 50000:
             raise _bad("bitrateKbps must be 500 to 50000.")
         service = SERVICES.get(output.service or "custom", SERVICES["custom"])
@@ -1860,6 +1876,8 @@ class NativeApi:
             output.bandwidth_test = test
         if kbps is not None:
             output.bitrate_kbps = kbps
+        if audio is not None:
+            output.audio = audio
         self.host.commit("places")
 
     @action("record.status", "Recording or not, for how long, the file, and whether it's paused.")

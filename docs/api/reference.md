@@ -27,7 +27,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **screenshot**: [`screenshot.take`](#screenshottake)
-  - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
+  - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
   - **stream**: [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
@@ -984,6 +984,7 @@ Switch a place on or off for the next Go live, and/or its test mode (Twitch: the
 | `on` | no | boolean | true or false |
 | `bandwidth_test` or `bandwidthTest` | no | boolean | true or false (only places whose service has a test mode) |
 | `bitrateKbps` | no | integer, 500 to 50000 | 500 to 50000: its bitrate for the next Go live |
+| `audio` | no | `stream` \| `vod` | stream (everything) or vod (VOD-safe: less the sounds kept out of VODs) |
 
 ```json
 {"id": "1", "do": "place.set", "place": "Name"}
@@ -1192,6 +1193,19 @@ Mute it if it's on, unmute it if it's muted. *(can be in one_step)*
 
 ```json
 {"id": "1", "do": "sound.toggle", "sound": "Name"}
+```
+
+#### `sound.vodSafe`
+
+Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound (place.set audio vod) hear it only while it's on: mute the show's music on YouTube while Twitch keeps it.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sound` | yes | string | name or id |
+| `on` | no | boolean | true or false |
+
+```json
+{"id": "1", "do": "sound.vodSafe", "sound": "Name"}
 ```
 
 #### `sound.volume`

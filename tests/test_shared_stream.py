@@ -478,3 +478,37 @@ def test_a_place_falling_behind_doesnt_force_keyframes_on_the_others():
     slow._congested = False
     slow.offer(packet)
     assert asked == [True]  # on its own, a keyframe now lets it rejoin soon
+
+
+class _TrackMixer(_Mixer):
+    def __init__(self):
+        super().__init__()
+        self.tracks = {}
+
+    def add_tap(self, f, tracks=("stream",)):
+        super().add_tap(f)
+        self.tracks[f] = tracks
+
+
+@needs_ffmpeg
+def test_a_vod_safe_place_gets_its_own_encoder_and_the_vod_safe_sound():
+    """User 2026-12-08 (Game Awards co-stream): Twitch live hears the show, YouTube gets VOD-safe sound. A place
+    set to VOD-safe never shares the full mix's encoder, and its sound comes from the mixer's "vod" track."""
+    c = _Canvas()
+    targets = [StreamTarget(f"Full {i}", c, "rtmp://127.0.0.1:1/app", "secretkey", 800, output_id=f"o{i}")
+               for i in range(2)]
+    targets.append(StreamTarget("Safe", c, "rtmp://127.0.0.1:1/app", "secretkey", 800, output_id="safe",
+                                audio_track="vod"))
+    engine = _Engine()
+    engine.mixer = _TrackMixer()
+    session = StreamSession.start(engine, targets, "libx264", share_all=True)
+    try:
+        by_name = {getattr(st, "name", ""): st for _, st in session.streamers}
+        assert stream_mod.audio_of(by_name["Full 0"]) == stream_mod.audio_of(by_name["Full 1"]) == "stream"
+        assert stream_mod.audio_of(by_name["Safe"]) == "vod"
+        assert by_name["Safe"].shared is not by_name["Full 0"].shared  # its own encoder
+        assert by_name["Safe"].shared.tracks == ("vod",) and by_name["Full 0"].shared.tracks == ("stream",)
+        heard = {engine.mixer.tracks[st.push_audio] for _, st in session.streamers}
+        assert heard == {("stream",), ("vod",)}
+    finally:
+        session.stop()
