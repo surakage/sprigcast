@@ -82,7 +82,7 @@ class Counter:
                 self.seen_at = newest  # chat from before the counter was added isn't counted
                 return
             for line in lines:
-                if line.at > self.seen_at and not line.message.notice and not line.message.ignored:
+                if line.at > self.seen_at and not line.message.notice and not getattr(line.message, "ignored", ""):
                     self.count += hits(line.message.text, settings)
             self.seen_at = max(self.seen_at, newest)
 

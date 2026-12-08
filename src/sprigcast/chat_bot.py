@@ -960,7 +960,8 @@ def tick(now: float | None = None) -> None:
                     continue
                 newest = max(newest, line.at)
                 RUN.lines += 1
-                ignored = line.message.ignored  # the Ignore List: no points; commands only from your own account
+                # The Ignore List: no points; commands only from your own account.
+                ignored = getattr(line.message, "ignored", "")
                 if not ignored:
                     _chatted(line.message, now)
                 if "!" in line.message.text and ignored in ("", "own"):

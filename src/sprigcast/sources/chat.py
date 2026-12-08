@@ -996,7 +996,7 @@ class ChatSource(Source):
 
     def _shown_lines(self, lines: list[Line], now: float) -> list[Line]:
         hide = float(self.settings.get("hide_after", DEFAULTS["hide_after"]) or 0)
-        lines = [line for line in lines if not line.message.ignored]  # the Ignore List: not on stream
+        lines = [line for line in lines if not getattr(line.message, "ignored", "")]  # Ignore List: not on stream
         return [line for line in lines if now - line.at < hide] if hide else lines
 
     def video_frame(self) -> np.ndarray | None:
