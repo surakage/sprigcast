@@ -51,7 +51,7 @@ class NumberField(QFrame):
     `label_width` lines the boxes of a column up."""
 
     def __init__(self, label: str, low: float, high: float, decimals: int = 0, suffix: str = "",
-                 on_change: Callable[[float], None] | None = None, label_width: int = 0):
+                 on_change: Callable[[float], None] | None = None, label_width: int = 0, widest: str = ""):
         super().__init__()
         self.setObjectName("numRow")
         self.setFixedHeight(FIELD_H)
@@ -94,6 +94,19 @@ class NumberField(QFrame):
             "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {"
             " subcontrol-origin: margin; width: 0px; height: 0px; border: none; }")
         inner.addWidget(self.box, 1)
+        if widest:
+            # (user 2026-12-08 "shrink the box to match the most numbers it can enter") the box is as wide as its
+            # longest number ("0000" for X, "-360.0°" for Turn) plus its side room, never wider
+            from PySide6.QtGui import QFont, QFontMetrics
+
+            self.box.ensurePolished()
+            font = QFont(self.box.font())
+            font.setWeight(QFont.Weight.DemiBold)
+            # the number's own width, the line edit's inner room, and the spin box's frame
+            need = QFontMetrics(font).horizontalAdvance(widest + "0") + 16
+            margins = inner.contentsMargins()
+            self.field.setFixedWidth(need + margins.left() + margins.right() + 2)
+            row.addStretch(1)
         if on_change is not None:
             self.box.valueChanged.connect(on_change)
         self.setCursor(Qt.CursorShape.IBeamCursor)

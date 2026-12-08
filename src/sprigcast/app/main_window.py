@@ -2756,9 +2756,13 @@ class MainWindow(QMainWindow):
 
         self.spin: dict[str, QDoubleSpinBox] = {}
 
+        # (user 2026-12-08) each box snug to the most it can hold: X/Y and W/H four digits, Turn -360.0°
+        widest = {"x": "-0000", "y": "-0000", "w": "0000", "h": "0000", "rotation": "-360.0°"}
+
         def field(key: str, label: str, low: float, high: float, decimals: int = 0, suffix: str = "") -> NumberField:
             made = NumberField(label, low, high, decimals, suffix,
-                               lambda value, k=key: self._on_transform_edited(k, value), label_width=0)
+                               lambda value, k=key: self._on_transform_edited(k, value), label_width=0,
+                               widest=widest.get(key, ""))
             self.spin[key] = made.box
             return made
 
