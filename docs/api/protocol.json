@@ -4579,7 +4579,8 @@
           "name": "queue",
           "required": true,
           "about": "string",
-          "type": "any"
+          "type": "string",
+          "accepts": "queue name"
         }
       ],
       "looksOnly": false,
@@ -4595,7 +4596,8 @@
           "name": "queue",
           "required": true,
           "about": "string",
-          "type": "any"
+          "type": "string",
+          "accepts": "queue name"
         }
       ],
       "looksOnly": false,

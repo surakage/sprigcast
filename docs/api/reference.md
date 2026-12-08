@@ -2774,7 +2774,7 @@ Pause a queue by name (none given: every queue): its redemptions wait.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `queue` | yes | any | string |
+| `queue` | yes | string | string (queue name) |
 
 ```json
 {"id": "1", "do": "queue.pause", "queue": "Name"}
@@ -2786,7 +2786,7 @@ Resume a queue by name (none given: every queue).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `queue` | yes | any | string |
+| `queue` | yes | string | string (queue name) |
 
 ```json
 {"id": "1", "do": "queue.resume", "queue": "Name"}
