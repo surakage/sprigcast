@@ -1,0 +1,158 @@
+"""Tools → Video Requests (user 2026-12-08, mockup "Video Requests"): the list shown and changed from the window, the
+plugin's rules and picked rewards kept on its leaf, and the Tools menu entry the plugin brings."""
+
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from sprigcast import community, plugin_hooks, plugin_store
+from sprigcast.core import painted
+
+pytest.importorskip("PySide6.QtWidgets")
+
+ABOUT = {"ok": True, "title": "Lofi", "channel": "Beats", "seconds": 200, "live": False}
+
+
+@pytest.fixture
+def vr(tmp_path, monkeypatch):
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastVideoRequestsTest")
+    QSettings().clear()
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    monkeypatch.setattr(community, "GATE_ON", False)
+    monkeypatch.setattr(community, "reward_choices",
+                        lambda platform="twitch": [("", "None"), ("R", "Request a Video"), ("X", "Hydrate")])
+    plugin = next(p for p in plugin_store.catalog() if p.id == "video_requests")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    module = sys.modules["sprigcast_plugin_video_requests"]
+    module.QUEUE = module.Queue(tmp_path / "vr.json")
+    module._SETTINGS.clear()
+    module._SETTINGS.update({**module.VideoRequestsSource.defaults, "only_live": False})
+    monkeypatch.setattr(module.REWARD, "settle", lambda ref, keep: None)
+    monkeypatch.setattr(module.KICK_REWARD, "settle", lambda ref, keep: None)
+    monkeypatch.setattr(module, "_reply", lambda platform, text, settings: None)
+    monkeypatch.setattr(module, "look_up", lambda video: ABOUT)
+
+    class Now:  # the helper thread's check, run at once
+        def __init__(self, target, **_):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(module, "_check_thread", Now)
+    yield module
+    module._stop_page()
+    plugin_store.remove(tmp_path / "plugins", "video_requests")
+
+
+def run_later(module):
+    with module._later_lock:
+        jobs = list(module._later)
+        module._later.clear()
+    for job in jobs:
+        job()
+
+
+@pytest.fixture
+def window(vr):
+    from sprigcast.app.video_requests_window import VideoRequestsWindow
+
+    source = SimpleNamespace(id="s1", kind="video_requests", settings={"reward_id": "R", "only_live": False})
+    changed = []
+    host = SimpleNamespace(collection=SimpleNamespace(sources=[source]), _settings_changed=changed.append)
+    w = VideoRequestsWindow(None, host=host, run=lambda job, back: None, vr=vr)
+    w.source, w.changed = source, changed
+    yield w
+    w._timer.stop()
+    w.deleteLater()
+
+
+def add(vr, *videos):
+    for n, video in enumerate(videos):
+        vr.request(video, f"V{n}", "twitch", str(n), f"r{n}")
+        run_later(vr)
+
+
+def test_the_list_and_the_one_playing(vr, window):
+    assert window.now_title.text() == "Nothing Playing" and not window.skip.isEnabled()
+    assert window.area.isHidden() and not window.empty.isHidden()
+    add(vr, "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
+    vr.next_video()
+    window.look()
+    assert window.now_title.text() == "Lofi" and window.now_who.text() == "Requested by V0"
+    assert window.skip.isEnabled() and window.play.mark == "pause"
+    rows = window.rows.rows()
+    assert [r.entry["video"] for r in rows] == ["bbbbbbbbbbb", "ccccccccccc"] and window.count.text() == "2 waiting"
+    window.pause_or_play()
+    assert vr.current()["paused"] and window.play.mark == "play" and window.state.text() == "Paused"
+
+
+def test_buttons_change_the_list(vr, window):
+    add(vr, "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
+    window.look()
+    ids = [r.entry["id"] for r in window.rows.rows()]
+    window.move(ids[2], 0)
+    assert [r.entry["video"] for r in window.rows.rows()] == ["ccccccccccc", "aaaaaaaaaaa", "bbbbbbbbbbb"]
+    window.rows.rows()[1].remove.click()
+    assert [e["video"] for e in vr.queue()] == ["ccccccccccc", "bbbbbbbbbbb"]
+    window.rows.rows()[1].play_now.click()
+    assert vr.current()["video"] == "bbbbbbbbbbb" and len(window.rows.rows()) == 1
+    window.skip_one()
+    assert vr.current()["video"] == "ccccccccccc" and not window.rows.rows()
+
+
+def test_a_dropped_row_lands_where_it_was_let_go(vr, window):
+    add(vr, "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
+    window.look()
+    window.show()
+    window.rows.box.activate()
+    rows = window.rows.rows()
+    assert window.rows.index_at(rows[0].geometry().top() + 1) == 0
+    assert window.rows.index_at(rows[2].geometry().bottom() + 2) == 3
+
+
+def test_you_add_a_link(vr, window):
+    window.link.setText("not a link")
+    assert not window.add.isEnabled()
+    window.link.setText("https://youtu.be/aaaaaaaaaaa")
+    assert window.add.isEnabled()
+    window.add.click()
+    run_later(vr)
+    window.look()
+    assert [e["video"] for e in vr.queue()] == ["aaaaaaaaaaa"] and window.link.text() == ""
+    window.link.setText("https://youtu.be/aaaaaaaaaaa")
+    window.add.click()  # already in the list: said at once
+    assert window.tip.text() == "Not added: it's already in the list."
+
+
+def test_settings_go_on_the_leaf(window):
+    assert not window.only_live.isChecked() and window.no_leaf.isHidden()
+    assert window.rewards["reward_id"].currentData() == "R"
+    window.longest.setValue(5)
+    window.who_skips.group.button(0).click()
+    window.rewards["kick_reward_id"].setCurrentIndex(2)
+    assert window.source.settings["max_minutes"] == 5 and window.source.settings["mods_skip"] is False
+    assert window.source.settings["kick_reward_id"] == "X"
+    assert window.changed and window.changed[-1] == [window.source]
+
+
+def test_without_its_leaf_the_rules_wait(vr):
+    from sprigcast.app.video_requests_window import VideoRequestsWindow
+
+    host = SimpleNamespace(collection=SimpleNamespace(sources=[]))
+    w = VideoRequestsWindow(None, host=host, run=lambda job, back: None, vr=vr)
+    assert not w.no_leaf.isHidden() and not w.longest.isEnabled()
+    w._timer.stop()
+    w.deleteLater()
+
+
+def test_the_plugin_brings_its_tools_entry(vr):
+    from sprigcast.app import video_requests_window
+
+    assert video_requests_window.plugin() is vr
+    assert "Video Requests…" in [label for label, _fn in plugin_hooks.tools()]
