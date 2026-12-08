@@ -796,7 +796,7 @@ class NativeMixer:
         elif getattr(source, "leaves_out_sprigcast", False) and sys.platform != "win32":
             why = "it leaves out SprigCast's own sound"
         elif not getattr(source, "engine_reads_here", True):
-            why = "the engine reads sound devices only on Windows"
+            why = "the engine doesn't read this kind of sound here"
         else:
             try:
                 key = tuple(get())
