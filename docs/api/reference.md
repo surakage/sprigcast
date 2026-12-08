@@ -65,6 +65,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
+  - **[community](#community)**: [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
 - [Other names](#other-names)
 - [Events](#events)
@@ -2755,6 +2756,40 @@ Stop the line being said now.
 
 ```json
 {"id": "1", "do": "tts.skip"}
+```
+
+### community
+
+#### `queue.list`
+
+Every queue: blocking, paused, what's on screen, how many wait. *(looks only)*
+
+```json
+{"id": "1", "do": "queue.list"}
+```
+
+#### `queue.pause`
+
+Pause a queue by name (none given: every queue): its redemptions wait.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `queue` | yes | any | string |
+
+```json
+{"id": "1", "do": "queue.pause", "queue": "Name"}
+```
+
+#### `queue.resume`
+
+Resume a queue by name (none given: every queue).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `queue` | yes | any | string |
+
+```json
+{"id": "1", "do": "queue.resume", "queue": "Name"}
 ```
 
 ### now_playing

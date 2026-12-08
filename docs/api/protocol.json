@@ -4562,6 +4562,47 @@
       "plugin": "Streamer Punishments"
     },
     {
+      "name": "queue.list",
+      "group": "queue",
+      "about": "Every queue: blocking, paused, what's on screen, how many wait.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
+      "name": "queue.pause",
+      "group": "queue",
+      "about": "Pause a queue by name (none given: every queue): its redemptions wait.",
+      "fields": [
+        {
+          "name": "queue",
+          "required": true,
+          "about": "string",
+          "type": "any"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
+      "name": "queue.resume",
+      "group": "queue",
+      "about": "Resume a queue by name (none given: every queue).",
+      "fields": [
+        {
+          "name": "queue",
+          "required": true,
+          "about": "string",
+          "type": "any"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "community"
+    },
+    {
       "name": "record.chapter",
       "group": "record",
       "about": "Add a chapter mark to the recording at this moment (editors and players list them).",
