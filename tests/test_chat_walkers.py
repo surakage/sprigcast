@@ -1,6 +1,8 @@
 """Chat Walkers store plugin (user 2026-12-05): chatters walk the bottom of the stream as Village Critters."""
 
 import random
+
+import numpy as np
 import sys
 from types import SimpleNamespace
 
@@ -324,3 +326,30 @@ def test_bots_and_listed_accounts_never_walk_and_long_lines_walk_quietly(cw):
     assert crowd.walkers["twitch:5"].bubble == "good morning!"
     assert cw.heard(crowd, "twitch:1", "Nightbot", "hi", 3.0, {**s, "hide_bots": False}, rnd) == "chat"
     cw._OWN_BOT.update(name="", at=-1e9)
+
+
+def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
+    """(user 2026-12-08, mockup 173) the pair faces off and lunges, the loser goes gray, points float up."""
+    from sprigcast import walker_arena
+
+    monkeypatch.setattr(cw, "crown_holder", lambda now=None: "")
+    monkeypatch.setattr(drawn, "wanted", lambda: False)
+    s = settings(cw)
+    crowd = cw.Crowd()
+    rnd = random.Random(2)
+    a, b = crowd.come("twitch:1", "Fern", 0.0, s, rnd), crowd.come("twitch:2", "Hoot", 0.0, s, rnd)
+    a.x, b.x = 300.0, 1500.0
+    fight = {"mode": "duel", "phase": "fight", "fighters": ["twitch:1", "twitch:2"], "out": [],
+             "pairs": [["twitch:1", "twitch:2"]], "names": {"twitch:1": "Fern", "twitch:2": "Hoot"}, "winner": "",
+             "round": 1, "pot": 0, "stake": 50, "left_s": 1.0, "phase_s": 1.5, "changes": []}
+    assert cw.face_off(crowd, fight, s) == {"twitch:1", "twitch:2"}
+    assert a.x < b.x and b.x - a.x < 400  # they meet in the middle, facing each other
+    plain = cw.paint_walkers(list(crowd.walkers.values()), s, 10.0, 1920, 1080)
+    drawn_fight = cw.paint_walkers(list(crowd.walkers.values()), s, 10.0, 1920, 1080, 1.0, fight)
+    assert not np.array_equal(plain, drawn_fight)  # the banner and the spark
+    done = {**fight, "phase": "done", "out": ["twitch:2"], "pairs": [], "winner": "twitch:1",
+            "changes": [{"key": "twitch:1", "amount": 50, "age_s": 0.5}, {"key": "twitch:2", "amount": -50, "age_s": 0.5}]}
+    cw.paint_walkers(list(crowd.walkers.values()), s, 11.0, 1920, 1080, 1.0, done)
+    assert "twitch:2" in cw._KNOCKED
+    assert cw.face_off(crowd, {"mode": ""}, s) == set() and not cw._KNOCKED  # over: everyone walks again
+    assert walker_arena.FIGHT_S > 0
