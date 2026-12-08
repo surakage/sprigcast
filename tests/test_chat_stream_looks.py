@@ -85,3 +85,21 @@ def test_an_empty_ticker_shows_nothing_and_its_corners_are_clear():
     assert not box.draw([], 0.0)[..., 3].any() and not box.moving
     picture = box.draw(_lines(2), 0.0)
     assert picture[0, 0, 3] == 0 and picture[28, 300, 3] > 0
+
+
+def test_words_sit_in_the_middle_of_their_line_in_every_look():
+    """(user 2026-12-08, 0.6 test build 2: "make sure they are centered properly in their area") the capitals' middle
+    is the line's middle, give or take a hair, for Nunito, the pixel font and Village Post's names."""
+    for key in ("card", "lines", "critter", "tags", "pixel", "post"):
+        box = chat.ChatBox({"chat_look": key})
+        for font, size in ((box.font, box.text_size), (box.name_font, box.name_size)):
+            top, bottom = font.getbbox("H", anchor="la")[1::2]
+            middle = box._ink_top(font, size) + (top + bottom) / 2
+            assert abs(middle - box.line_h / 2) <= size * 0.06, (key, middle, box.line_h)
+
+
+def test_critter_speech_critters_sit_beside_their_bubbles_middle():
+    box = chat.ChatBox({"chat_look": "critter"})
+    side = box.avatar_side
+    assert box._critter_foot(0, side - 4) == side - 4  # a short bubble: at its foot
+    assert box._critter_foot(0, 200) == 100 + side / 2  # a tall one: its middle
