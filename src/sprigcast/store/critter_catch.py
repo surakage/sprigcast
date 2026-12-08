@@ -62,11 +62,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 10, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 11, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "In Build its sample shows where it sits. A critter now walks in and runs off inside its own spot, so it's never cut off at the edge."}
+          "new": "Accounts on the Ignore List (Tools > Chat Bot) can't throw or catch; their redemptions are refunded."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -568,7 +568,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.notice or message.platform not in ("twitch", "youtube") or not message.text.startswith("!"):
+        if message.notice or message.ignored or message.platform not in ("twitch", "youtube") \
+                or not message.text.startswith("!"):
             continue  # (user 2026-12-08) YouTube throws by chat; Twitch by its rewards (chat only if asked); Kick later
         key = f"{message.platform}:{message.user_id or message.user.lower()}"
         boss = bool({"moderator", "broadcaster"} & set(message.badges))

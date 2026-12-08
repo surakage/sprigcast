@@ -49,11 +49,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 9, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 10, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
+          "new": "Accounts on the Ignore List (Tools > Chat Bot) can't take the crown; their redemptions are refunded."}
 
 KIND = "fan_crown"
 EVENT_READERS.add(KIND)
@@ -176,7 +176,9 @@ class Crown:
         self.save()
 
     def leaders(self, most: int = 10) -> list[dict]:
-        rows = sorted(self.board.values(), key=lambda r: (-r.get("points", 0), -r.get("captures", 0),
+        from sprigcast import ignored
+
+        rows = sorted((r for r in self.board.values() if not ignored.is_ignored("", r.get("name", ""))), key=lambda r: (-r.get("points", 0), -r.get("captures", 0),
                                                           -r.get("longest", 0)))
         return [{"name": r.get("name", ""), "points": r.get("points", 0), "captures": r.get("captures", 0),
                  "longestMinutes": int(r.get("longest", 0)) // 60} for r in rows[:most]]

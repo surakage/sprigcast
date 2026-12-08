@@ -638,9 +638,12 @@ def spend(key: str, amount: int) -> bool:
 def leaders(period: str = "month", count: int = 10) -> list[dict[str, Any]]:
     """The leaderboard: [{"key", "name", "score", "points"}], highest first. period "month" (earned this month),
     "all" (earned all time) or "points" (what they have to spend now)."""
+    from sprigcast import ignored
+
     field = {"month": "month", "all": "earned", "points": "points"}.get(period, "month")
     rows = [{"key": k, "name": v["name"], "score": v[field], "points": v["points"]}
-            for k, v in _ledger()["viewers"].items() if v[field] > 0]
+            for k, v in _ledger()["viewers"].items()
+            if v[field] > 0 and not ignored.is_ignored(k.split(":", 1)[0], v["name"])]  # Ignore List: no place
     rows.sort(key=lambda r: (-r["score"], r["name"].lower()))
     return rows[:max(1, int(count))]
 
@@ -957,8 +960,10 @@ def tick(now: float | None = None) -> None:
                     continue
                 newest = max(newest, line.at)
                 RUN.lines += 1
-                _chatted(line.message, now)
-                if "!" in line.message.text:
+                ignored = line.message.ignored  # the Ignore List: no points; commands only from your own account
+                if not ignored:
+                    _chatted(line.message, now)
+                if "!" in line.message.text and ignored in ("", "own"):
                     taken = plugin_words() if taken is None else taken
                     try:
                         heard(line.message, now, taken)

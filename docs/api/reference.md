@@ -65,7 +65,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
-  - **[community](#community)**: [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
+  - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
 - [Other names](#other-names)
 - [Events](#events)
@@ -2774,6 +2774,54 @@ Stop the line being said now.
 ```
 
 ### community
+
+#### `ignore.add`
+
+Add a name to the Ignore List (place: twitch, youtube or kick; none: every place).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | string |
+| `place` | yes | string | string (id, name or service) |
+
+```json
+{"id": "1", "do": "ignore.add", "name": "Name", "place": "Name"}
+```
+
+#### `ignore.get`
+
+The Ignore List: known bots on or off, your own account on or off, the names you added and your Chat Bot accounts (always ignored). *(looks only)*
+
+```json
+{"id": "1", "do": "ignore.get"}
+```
+
+#### `ignore.remove`
+
+Take a name off the Ignore List (with the place it was added for).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | string |
+| `place` | yes | string | string (id, name or service) |
+
+```json
+{"id": "1", "do": "ignore.remove", "name": "Name", "place": "Name"}
+```
+
+#### `ignore.set`
+
+Change the Ignore List: knownBots, ownAccount, names (every name, replacing the list). What isn't given stays.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `knownBots` | yes | boolean | boolean |
+| `ownAccount` | yes | boolean | boolean |
+| `names` | yes | array | array |
+
+```json
+{"id": "1", "do": "ignore.set", "knownBots": true, "ownAccount": true, "names": []}
+```
 
 #### `queue.list`
 

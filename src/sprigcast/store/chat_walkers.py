@@ -57,12 +57,12 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 13, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 14, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Names step up a row when walkers bunch, so they never overlap. Your chat bot's YouTube and Kick "
-                 "accounts never walk either."}
+          "new": "Uses the one Ignore List (Tools > Chat Bot): bots and accounts on it never walk. Old Also Hide names "
+                 "move there."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -298,13 +298,33 @@ class Crowd:
                 continue
             key = f"{message.platform}:{message.user_id or message.user.lower()}"
             boss = bool(set(getattr(message, "badges", ()) or ()) & {"moderator", "broadcaster", "owner"})
-            heard(self, key, message.user, message.text, now, settings, boss=boss)
+            heard(self, key, message.user, message.text, now, settings, boss=boss,
+                  ignored=getattr(message, "ignored", ""))
         self.seen_at = newest
 
     def tidy(self, settings: dict[str, Any], now: float) -> None:
         idle_s = number(settings, "idle_minutes", 10, 1, 240) * 60
         for key in [k for k, w in self.walkers.items() if now - w.seen > idle_s]:
             del self.walkers[key]
+
+
+_FOLDED: set[str] = set()  # old Also Hide boxes already moved into the Ignore List
+
+
+def fold_hidden(settings: dict[str, Any]) -> None:
+    """A Chat Walkers leaf's old "Also Hide" names move into the one Ignore List (user 2026-12-08), once each."""
+    extra = str(settings.get("hidden_accounts") or "")
+    if not extra.strip() or extra in _FOLDED:
+        return
+    _FOLDED.add(extra)
+    try:
+        from sprigcast import ignored
+
+        for name in extra.replace(";", ",").replace("\n", ",").split(","):
+            if ignored.clean(name):
+                ignored.add(name)
+    except Exception:  # noqa: BLE001
+        log.debug("chat walkers: old hidden names not moved", exc_info=True)
 
 
 def own_bots(now: float) -> frozenset:
@@ -321,7 +341,9 @@ def own_bots(now: float) -> frozenset:
 
 
 def hidden(name: str, settings: dict[str, Any], now: float = 0.0) -> bool:
-    """A bot or an account you listed: it never walks (Hide These Accounts)."""
+    """A bot or an account you listed: it never walks. The Ignore List decides now (the hub notes it on each line);
+    this still honours a leaf's old Hide Chat Bots / Also Hide, whose names fold into the list."""
+    fold_hidden(settings)
     who = name.strip().lstrip("@").lower()
     if not who:
         return True
@@ -332,9 +354,16 @@ def hidden(name: str, settings: dict[str, Any], now: float = 0.0) -> bool:
 
 
 def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: dict[str, Any], rnd=random,
-          boss: bool = False) -> str:
-    """One chat line: a walker comes (or stays), and a command does its thing. What it did, for tests."""
-    if hidden(name, settings, now):
+          boss: bool = False, ignored: str = "") -> str:
+    """One chat line: a walker comes (or stays), and a command does its thing. What it did, for tests.
+    ignored: why the Ignore List leaves this account out (the line's own note). Your own account (My Own Account on)
+    gets no walker, but can still open a Battle Royale."""
+    if ignored or hidden(name, settings, now):
+        words = text.strip()[1:].split() if ignored == "own" and text.strip().startswith("!") else []
+        if words and words[0].lower() == "royale" and settings.get("royale", False) and boss:
+            entry = int(words[1]) if len(words) > 1 and words[1].isdigit() else 0
+            return walker_arena.open_royale(walker_arena.ARENA, entry, now, settings,
+                                            lambda line: _say(settings, line))
         return "hidden"
     w = crowd.come(key, name, now, settings, rnd)
     text = text.strip()
@@ -561,7 +590,6 @@ class ChatWalkersSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
     cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
                            "card_color")),
-             ("Hide These Accounts", ("hide_bots", "hidden_accounts")),
              ("Chat", ("command", "only_caught", "duels", "royale", "duel_max_stake", "royale_join_s", "chat_replies")),
              ("Twitch Extension", ("extension_code",)))
     placeholders = {"extension_code": "The 6-letter code from the extension's setup page",

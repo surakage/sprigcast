@@ -347,8 +347,24 @@ def gate(event, group: str, now: float | None = None) -> str:
     return ""
 
 
+def ignored_event(event) -> bool:
+    """Is this alert or redemption by an account on the Ignore List (sprigcast/ignored.py)? Never raises."""
+    try:
+        from sprigcast import ignored
+
+        return ignored.is_ignored(str(getattr(event, "platform", "") or ""), str(getattr(event, "user", "") or ""),
+                                  str(getattr(event, "user_id", "") or ""))
+    except Exception:  # noqa: BLE001
+        log.debug("ignore list: an event couldn't be checked", exc_info=True)
+        return False
+
+
 def gated(event, group: str, reward: "OwnReward") -> str:
-    """gate(), with a "too fast" redemption refunded: "" means go on, else what to return."""
+    """gate(), with a "too fast" redemption refunded: "" means go on, else what to return. A redemption by an
+    account on the Ignore List is "ignored", refunded too (user 2026-12-08: no First Five spot, no check-in...)."""
+    if not getattr(event, "test", False) and ignored_event(event):
+        reward.settle(getattr(event, "ref", ""), False)
+        return "ignored"
     why = gate(event, group)
     if why == "too fast":
         reward.settle(getattr(event, "ref", ""), False)
@@ -597,6 +613,55 @@ def _listen_redeems() -> None:
                         lambda _api, _data: {"queues": queues()})
     except Exception:  # noqa: BLE001
         log.debug("community: no queue actions", exc_info=True)
+    _ignore_actions()
+
+
+def _ignore_actions() -> None:
+    """ignore.get / ignore.set / ignore.add / ignore.remove: the one Ignore List (sprigcast/ignored.py)."""
+    try:
+        from sprigcast import ignored
+        from sprigcast.control.native import ApiError, register_action
+    except Exception:  # noqa: BLE001
+        log.debug("community: no ignore list actions", exc_info=True)
+        return
+
+    def _list() -> dict:
+        data = ignored.load()
+        return {"knownBots": data["known_bots"], "ownAccount": data["own_account"], "names": data["names"],
+                "yourBots": [{"name": n, "place": p} for p, n in sorted(ignored.bot_names().items())]}
+
+    def _set(_api, data: dict) -> dict:
+        data = data or {}
+        change: dict[str, Any] = {}
+        if "knownBots" in data:
+            change["known_bots"] = bool(data["knownBots"])
+        if "ownAccount" in data:
+            change["own_account"] = bool(data["ownAccount"])
+        if "names" in data:
+            if not isinstance(data["names"], list):
+                raise ApiError("bad_request", "names is a list of {name, place} (or of names)")
+            change["names"] = data["names"]
+        ignored.save(change)
+        return _list()
+
+    def _one(data: dict, adding: bool) -> dict:
+        name, place = str((data or {}).get("name") or ""), str((data or {}).get("place") or "").lower()
+        if not ignored.clean(name):
+            raise ApiError("bad_request", "name is a chat name")
+        if place and place not in ignored.PLACES:
+            raise ApiError("bad_request", "place is twitch, youtube or kick (none: every place)")
+        (ignored.add if adding else ignored.remove)(name, place)
+        return _list()
+
+    register_action("ignore.get", "The Ignore List: known bots on or off, your own account on or off, the names "
+                    "you added and your Chat Bot accounts (always ignored).", {}, lambda _api, _data: _list())
+    register_action("ignore.set", "Change the Ignore List: knownBots, ownAccount, names (every name, replacing "
+                    "the list). What isn't given stays.", {"knownBots": "boolean", "ownAccount": "boolean",
+                                                          "names": "array"}, _set)
+    register_action("ignore.add", "Add a name to the Ignore List (place: twitch, youtube or kick; none: every "
+                    "place).", {"name": "string", "place": "string"}, lambda _api, data: _one(data, True))
+    register_action("ignore.remove", "Take a name off the Ignore List (with the place it was added for).",
+                    {"name": "string", "place": "string"}, lambda _api, data: _one(data, False))
 
 
 _listen_redeems()
