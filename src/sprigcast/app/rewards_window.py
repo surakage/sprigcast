@@ -649,12 +649,12 @@ class RewardsWindow(CardDialog):
         self.rows_box.setSpacing(4)
         self.rows_box.addStretch(1)
         scroll.setWidget(holder)
-        box.addWidget(scroll)
-        self.list_scroll = scroll
-        self.empty = QLabel()
+        self.empty = QLabel()  # under the title, where the rows would start (not at the card's foot)
         self.empty.setWordWrap(True)
         self.empty.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
         box.addWidget(self.empty)
+        box.addWidget(scroll)
+        self.list_scroll = scroll
         return frame
 
     def _form_card(self) -> QFrame:
@@ -670,6 +670,13 @@ class RewardsWindow(CardDialog):
         self.owner.setWordWrap(True)
         self.owner.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; background: transparent;")
         box.addWidget(self.owner)
+        # (Lichen, 0.6 test build 2: with no rewards the form card hid and the other two floated apart) with
+        # nothing picked the card stays, at its full size, with a line on what to do
+        self.form_none = QLabel()
+        self.form_none.setWordWrap(True)
+        self.form_none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        self.form_none.hide()
+        box.addWidget(self.form_none)
         self.fields = QWidget()
         self.fields.setStyleSheet("background: transparent;")
         fields = QVBoxLayout(self.fields)
@@ -786,6 +793,10 @@ class RewardsWindow(CardDialog):
         self.save_button.clicked.connect(self._save)
         buttons.addWidget(self.save_button)
         box.addLayout(buttons)
+        for kept in (self.fields, self.delete_button, self.save_button):
+            policy = kept.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            kept.setSizePolicy(policy)
         return frame
 
     # The list ---------------------------------------------------------------------------------------------
@@ -894,7 +905,7 @@ class RewardsWindow(CardDialog):
             self._add_row(reward, indent=False)
         if others:
             self._add_folder(reward_folders.OTHER, others, own=False)
-        self.empty.setText(tr("No rewards yet. Press + to make one.") if not found else "")
+        self.empty.setText(tr("No rewards yet.") if not found else "")
         self.empty.setVisible(not found)
         wanted = keep or (self.picked.id if self.picked and self.picked.platform == self.place else None)
         listed = [row.reward for row in self.rows]
@@ -1002,10 +1013,18 @@ class RewardsWindow(CardDialog):
         self.picked = reward
         for row in getattr(self, "rows", []):
             row.setChecked(reward is not None and row.reward is reward)
-        self.form_frame.setVisible(reward is not None)
+        self.form_none.setVisible(reward is None)
+        self.fields.setVisible(reward is not None)
         self._filling = True
         try:
             if reward is None:
+                self.form_title.setText(tt("No Reward Picked"))
+                self.form_none.setText(tr("Pick a reward on the left, or press + to make one.")
+                                       if getattr(self, "rows", None) else tr("Press + to make your first reward."))
+                self.owner.hide()
+                self.problem.setText("")
+                self.delete_button.hide()
+                self.save_button.hide()
                 self.viewer.show_reward(None)
                 return
             self.form_title.setText(tr("New Reward") if not reward.id else reward.title or tr("Reward"))

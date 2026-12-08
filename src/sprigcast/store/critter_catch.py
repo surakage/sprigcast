@@ -55,17 +55,18 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, painted
+from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 9, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 10, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "A critter now walks in and runs off inside its own spot, so it's never cut off at the edge."}
+          "new": "In Build its sample shows where it sits. A critter now walks in and runs off inside its own spot, so it's never cut off at the edge."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -1238,6 +1239,12 @@ def call_of(critter: Critter, glimmer: bool = False) -> np.ndarray:
     return sound
 
 
+
+def _editing_picture(cls, settings: dict[str, Any], detail: float):
+    """(Dew, 0.6 test build 2: the plugin's sprig showed nothing in Build) its Preview sample, so the streamer sees
+    where it sits while editing; nothing of it goes out (showing.EDITING is off once a stream or recording runs)."""
+    return cls.sample(settings, detail)
+
 @register(KIND)
 class CritterCatchSource(Source):
     label = "Critter Catch"
@@ -1358,6 +1365,10 @@ class CritterCatchSource(Source):
         self.status = community.taken_words(r.title for r in REWARDS.values()) or (
             f"{visit.critter.name} is here" if visit is not None and visit.status == "wild"
             else "paused" if STATE.paused else "waiting")
+        if not card and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
+            self._hidden = False
+            return self._card.picture(("editing", self.detail), _editing_picture, type(self), dict(self.settings),
+                                      self.detail)
         if not card:
             if self._hidden:
                 return None

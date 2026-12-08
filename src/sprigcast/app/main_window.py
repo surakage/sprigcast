@@ -3106,7 +3106,6 @@ class MainWindow(QMainWindow):
         self._hold_blooms_width()
         self.modes.addWidget(self.live_stage)  # page 1
         self._thumbs_at = 0.0
-        self._thumb_seen: dict[str, str | None] = {}  # Build: the bloom each preview showed at the last look
         self.live_side.set_clip(False, self.collection.recording.replay_seconds)
 
     def _splitter_resized(self) -> None:
@@ -3253,6 +3252,8 @@ class MainWindow(QMainWindow):
         else:
             self._save_replay()
 
+    THUMB_SETTLE_S = 2.0
+
     def _grab_thumbs(self) -> None:
         """Every few seconds, keep a small picture of each bloom: the ones on air in Live, the ones
         you're looking at in Build. Live tiles and Build's library swatches both show them."""
@@ -3271,10 +3272,13 @@ class MainWindow(QMainWindow):
             else:
                 scene = preview.scene
                 scene_id = scene.id if scene is not None and scene.kind == "show" else None
-                if self._thumb_seen.get(canvas_id) != scene_id:  # just switched: the frame may be the old bloom's
-                    self._thumb_seen[canvas_id] = scene_id
-                    continue
             if scene_id is None:
+                continue
+            # (Lichen, 0.6 test build 2: after quick switches "Simple" showed "Starting Soon") only a picture
+            # of a bloom shown for THUMB_SETTLE_S: before that, and through a transition, the frame may be another's.
+            # (Seen at the last look was not enough: a switch away and back between two looks slipped through.)
+            shown = preview.scene.id if getattr(preview, "scene", None) is not None else None
+            if shown != scene_id or now - getattr(preview, "scene_since", 0.0) < self.THUMB_SETTLE_S:
                 continue
             thumb = image.scaled(320, 180, Qt.AspectRatioMode.KeepAspectRatio,
                                  Qt.TransformationMode.SmoothTransformation)
@@ -4680,7 +4684,10 @@ class MainWindow(QMainWindow):
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
                 moved, touched = self.collection.keep_cards_put(event.sizes)  # a clock card's box grew or shrank
-                moved = moved or turned
+                # a plugin card's crop follows its card (#1308; lost when V1 joined main, so boxes kept an old card's
+                # size: user 2026-12-08 "why is the outline longer than the actual overlay")
+                moved = self.collection.hug_cards(event.sizes) or moved or turned
+                moved = self.collection.fit_tickers() or moved  # a Bottom Ticker chat runs the canvas's full width
                 if moved:
                     self._changed()  # its places moved so the card stays put
                 elif touched:
@@ -6281,7 +6288,30 @@ class MainWindow(QMainWindow):
         self._add_item(config)
         canvas = self.collection.canvas(self.collection.shape_for(part, scene.canvas).canvas)
         self._fit_item(size=(canvas.width, canvas.height))  # a horizontal-only part fits a vertical show too
+        self._hug_placed(config, part, scene)
         self._refresh_scenes()
+
+    def _hug_placed(self, config: SourceConfig, part, scene) -> None:
+        """A plugin card's sprig placed by hand starts cropped to its card, as one made by + Add (own_sprig): its
+        box is the card, not the whole canvas (user 2026-12-08 "why is the outline longer than the actual
+        overlay"); the crop then follows the card (hug_cards)."""
+        from sprigcast.core.scene import HUG
+        from sprigcast.core.source import source_class
+
+        item = next((i for i in scene.items if i.source == config.id), None)
+        shape = self.collection.shape_for(part, scene.canvas)
+        kinds = [self.collection.source(i.source) for i in shape.items]
+        if (item is None or not kinds or item.rotation or item.bounded
+                or not all(c is not None and getattr(source_class(c.kind), "own_sprig_corner", None) for c in kinds)):
+            return
+        crop = self.collection.hug_crop(part, scene.canvas, self.source_sizes)
+        if crop is None:
+            return
+        item.x += crop[0] * item.scale
+        item.y += crop[1] * item.sy
+        item.crop = crop
+        config.settings = {**config.settings, HUG: list(crop)}
+        self._changed()
 
     def _copy_bloom(self, scene_id: str) -> None:
         """A second bloom with the same things inside, in the same place and folder (sources are shared)."""
@@ -8328,6 +8358,8 @@ class MainWindow(QMainWindow):
                     leaf_grab.stop()
             old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            if config.kind == "chat":
+                self.collection.fit_tickers()  # Bottom Ticker picked: full width, slim, right away
             if config.name == old_auto:  # the name followed the text, so keep it following
                 config.name = _name_from(config.settings, config.name, config.kind)
         if blank and config.settings != before:
@@ -10032,6 +10064,7 @@ class MainWindow(QMainWindow):
 
             def done() -> None:
                 window.hide()
+                window._drop_loose()  # its never-placed widgets too (they kept it alive)
                 window.deleteLater()
             QTimer.singleShot(self.WARM_SETTINGS_MS, window, done)
         except Exception:  # only a warm-up: Settings still opens as before

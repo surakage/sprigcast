@@ -40,17 +40,19 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, family, painted
+from sprigcast.core import avatars, cards, family, painted
+from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 8, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 10, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "New card look with the redemption queue: a header row with a status chip, viewer names in the accent color, and redemption alerts wait their turn in the Redemptions queue."}
+          "new": "A new alert card: a color per kind, a big critter that jumps out, the number shown big, the viewer's "
+                 "message, a time-left line, and a bigger moment for big raids and gift bombs."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -422,6 +424,84 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
     return cards.paint(cards.house(shown, look, 22, 44), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
+# The alert card (user OK 2026-12-08 "both looks really good", mockup https://claude.ai/artifact/LutrhTTyWLa5AKSAn9jfaG):
+# a colour per kind (the same on every place; the pill says the place), the top line, the critter, the name, what
+# they did, a big number, their message and the time left. Own Look colours still win when picked; the old untouched
+# purple (every alert's saved own look on the user's PC) counts as not picked.
+KIND_COLOURS = {"follow": family.LEAF, "sub": family.TWITCH, "resub": "#c39bff", "gift": family.GOLD,
+                "cheer": family.SKY, "raid": family.CORAL, "redeem": "#3fd6c6"}
+OLD_PURPLE = ("", "#a970ff", "#a970ffff")
+TOPS = {"twitch": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Bits",
+                   "raid": "New Raid", "redeem": "Redeemed"},
+        "youtube": {"follow": "New Subscriber", "sub": "New Member", "resub": "Member Milestone",
+                    "gift": "Gifted Members", "cheer": "Super Chat"},
+        "kick": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Kicks"}}
+LINES = {"twitch": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed", "resub": "Subscribed again",
+                    "gift": "Gifted subs to the community", "cheer": "Cheered Bits",
+                    "raid": "Is raiding with their whole crew!", "redeem": "{reward}"},
+         "youtube": {"follow": "Subscribed on YouTube", "sub": "Joined as a member", "resub": "Has been a member a while",
+                     "gift": "Gifted memberships to chat", "cheer": "Sent a Super Chat"},
+         "kick": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed on Kick",
+                  "resub": "Subscribed again", "gift": "Gifted subs to the community", "cheer": "Sent Kicks"}}
+BIG = {"raid": (50, "Big Raid"), "gift": (10, "Gift Bomb"), "cheer": (1000, "Big Cheer")}  # a big moment: from N
+ENTER_S = 0.6  # the critter's jump and the burst
+ENTER_STEPS, LINE_STEPS = 12, 24  # pictures painted for each: a few dozen an alert, never one a frame
+
+
+def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, enter: float = 1.0):
+    """The family alert card (family.Alert) for one event in these settings (event_settings already applied)."""
+    place = event.platform or "twitch"
+    kind = event.kind
+    own = str(settings.get(place_key(place, kind, "accent_color")) or "").lower() if settings.get(
+        place_key(place, kind, "own_look")) else ""
+    accent = own if own not in OLD_PURPLE else KIND_COLOURS.get(kind, family.TWITCH)
+    name = event.user or "Someone"
+    custom = str(settings.get(place_key(place, kind, "text")) or "")
+    if custom and custom not in (_word(place, kind), WORDS.get(kind, "")):  # (left as it came: the new line)  # their own words: what follows the name
+        line = family.split_name(words(event, settings, mark=True)[0])[1]
+    else:
+        line = LINES.get(place, {}).get(kind, "").format(reward=event.reward or "a reward")
+    money = str(getattr(event, "money", "") or "")
+    amount = int(event.amount or 0)
+    num, unit = "", ""
+    if kind == "sub" and place == "twitch":
+        num, unit = ("Prime" if event.tier == "prime" else f"T{event.tier or 1}"), "Tier"
+    elif kind == "sub" and place == "kick":
+        num, unit = "1", "Month"
+    elif kind == "resub" and amount:
+        num, unit = f"{amount:,}", "Month" if amount == 1 else "Months"
+    elif kind == "gift" and amount:
+        num, unit = f"{amount:,}", "Gift" if amount == 1 else "Gifts"
+    elif kind == "cheer":
+        if place == "twitch":
+            num, unit = f"{amount:,}", "Bits"
+        elif place == "kick":
+            num, unit = (money.split()[0] if money else f"{amount:,}"), "Kicks"
+        else:
+            num, unit = (money or f"{amount:,}"), "Amount"
+    elif kind == "raid":
+        num, unit = f"{amount:,}", "Raider" if amount == 1 else "Raiders"
+    elif kind == "redeem" and amount:
+        num, unit = f"{amount:,}", "Points"
+    flag = ""
+    if kind in BIG and (place == "twitch" or kind != "cheer") and amount >= BIG[kind][0]:
+        flag = BIG[kind][1]
+    burst = {"sub": "star", "resub": "star", "gift": "star", "cheer": "fly", "redeem": "fly"}.get(kind, "leaf")
+    return family.Alert(accent, TOPS.get(place, {}).get(kind, "Alert"), PLACE_NAMES.get(place, ""),
+                        family.PLATFORM.get(place, family.TWITCH), family.critter_for(name), name, line, num, unit,
+                        event.text.strip()[:120], left, enter, burst, flag, avatars.ready(event))
+
+
+def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.0, left: float = 1.0,
+                enter: float = 1.0):
+    """The alert's card: the family card in Night Canopy, Village Post and Pixel; the old words card in other looks."""
+    look = cards.look_of(settings)
+    if family.wanted(look):
+        return family.paint_alert(alert_card(event, settings, left, enter), look, H, detail)
+    big, small = words(event, settings, mark=True)
+    return paint_fitted(big, small, settings, detail, *tag_of(event))
+
+
 # The pop-up (user 2026-12-06 "tab at the top, with the ones that are registered and when you select it shows the
 # others then sound and style is a sub of the event", "look over the net to see best format", "the alerts does not
 # have the custom gif, image or video"): as Streamlabs and StreamElements lay alerts out, the place, then its alert,
@@ -495,6 +575,12 @@ def _tall(settings: dict[str, Any]) -> int:
     return int(_n(settings, "media_size", 360, 80, 1080))
 
 
+
+def _editing_picture(cls, settings: dict[str, Any], detail: float):
+    """(Dew, 0.6 test build 2: the plugin's sprig showed nothing in Build) its Preview sample, so the streamer sees
+    where it sits while editing; nothing of it goes out (showing.EDITING is off once a stream or recording runs)."""
+    return cls.sample(settings, detail)
+
 @register(KIND)
 class AlertsSource(Source):
     label = "Alerts"
@@ -537,9 +623,8 @@ class AlertsSource(Source):
 
         s = {**cls.defaults, **settings}
         event = simulated(simulation) if simulation else made_up("resub")
-        big, small = words(event, s, mark=True)
         s = event_settings(s, event)
-        card = paint_fitted(big, small, s, detail, *tag_of(event))
+        card = paint_alert(event, s, detail, 0.6)
         media = media_of(s, event)
         if not media:
             return card
@@ -635,6 +720,7 @@ class AlertsSource(Source):
         if media and not sound and is_video(media):
             sound = media  # a video with no sound file of its own plays its own sound
         SOUNDS.get(sound)  # start reading it while it waits
+        avatars.want(event)  # and the viewer's profile picture (user 2026-12-08, as Streamer.bot does)
         if media and not is_video(media):
             PICTURES.get(media, self._media_tall(event))
         with self._lock:
@@ -684,6 +770,13 @@ class AlertsSource(Source):
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
         showing = self._next(time.monotonic())
+        if showing is None and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
+            self._hidden_key = None
+            frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
+                                       type(self), dict(settings), self.detail)
+            if frame is not None:
+                self._w, self._h = self._card.width(frame), H
+            return frame
         if showing is None:
             missing = TWITCH_MISSING[0]
             self.status = f"{len(self._waiting)} waiting" if self._waiting else (
@@ -701,10 +794,15 @@ class AlertsSource(Source):
         self._hidden_key = None
         self.status = "showing an alert"
         big, small = words(showing.event, settings, mark=True)
+        lasts = _n(settings, "show_for", 6, 2, 30)
         settings = event_settings(settings, showing.event)
         tag = tag_of(showing.event)
-        key = (big, small, cards.look_of(settings).key, self.detail, tag)
-        frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail, *tag)
+        gone = max(0.0, time.monotonic() - showing.since)
+        enter = min(ENTER_STEPS, int(gone / ENTER_S * ENTER_STEPS)) / ENTER_STEPS  # (a few steps, not every frame)
+        left = 1 - min(LINE_STEPS, int(gone / lasts * LINE_STEPS)) / LINE_STEPS
+        photo = avatars.ready(showing.event)  # (arrives a moment after the alert at the latest: drawn again then)
+        key = (big, small, cards.look_of(settings).key, self.detail, tag, enter, left, photo is not None)
+        frame = self._card.picture(key, paint_alert, showing.event, dict(settings), self.detail, left, enter)
         if not showing.media:
             if frame is not None:
                 self._w, self._h = self._card.width(frame), H

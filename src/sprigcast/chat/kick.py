@@ -114,7 +114,22 @@ def message_from_event(event: str, data: dict) -> ChatMessage | None:
                        count=len(data.get("giftees") or []) if gifts else 1)
 
 
+_WHO = {"channel.followed": "follower", "channel.subscription.new": "subscriber",
+        "channel.subscription.renewal": "subscriber", "channel.subscription.gifts": "gifter", "kicks.gifted": "sender"}
+
+
 def event_from_kick(event: str, data: dict, event_id: str = ""):
+    """event_from_kick_words, with the viewer's profile picture when Kick sent one (alert cards show it)."""
+    import dataclasses
+
+    made = event_from_kick_words(event, data, event_id)
+    person = data.get(_WHO.get(event, ""))
+    picture = str(person.get("profile_picture") or "") if isinstance(person, dict) and not person.get(
+        "is_anonymous") else ""
+    return dataclasses.replace(made, picture=picture) if made is not None and picture else made
+
+
+def event_from_kick_words(event: str, data: dict, event_id: str = ""):
     """A Kick webhook that is a stream event (a follow, a sub, a renewal, gifted subs, Kicks) -> StreamEvent for
     alerts; None for the rest. event_id: Kick's message id, so the same webhook twice shows once."""
     from sprigcast.events import StreamEvent

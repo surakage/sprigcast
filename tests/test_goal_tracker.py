@@ -103,7 +103,8 @@ def test_the_card_grows_with_its_goals_and_stays_small(gt):
     f1, f3 = one.video_frame(), three.video_frame()
     assert f1 is not None and f3 is not None
     assert f1.shape[1] == f3.shape[1] == gt.W
-    assert f1.shape[0] == gt.card_height(1) < f3.shape[0] == gt.card_height(3) <= 280  # three goals: about one clock card and a bit
+    # (Dew, 0.6 test build 2) the overlay family's card: one size, the first goal big and the next ones as tiles
+    assert f1.shape[0] == f3.shape[0] == gt.card_height(3, gt.cards.look_of({})) == gt.cards.H
     assert f3[:, :, 3].any()
     assert three.video_frame() is None  # nothing changed: nothing drawn
 
@@ -156,3 +157,16 @@ def test_real_counts_are_asked_for_rarely(gt, monkeypatch):
     gt.ask_real({**settings, "goal_1_real": False}, now=10_000.0)
     assert len(asked) == 2
     gt._ASKED.clear()
+
+
+def test_a_real_count_from_all_places_shows_each_place_under_the_bar(monkeypatch):
+    """User 2026-12-08 ("Please do"): each place's own count under the bar; places that can't tell are left out,
+    and one not read yet shows a dash, so the card keeps its size."""
+    from sprigcast.store import goal_tracker as g
+
+    monkeypatch.setitem(g.READINGS, ("follows", "all"), {"total": 1600, "parts": {"twitch": 1120}, "unread": [],
+                                                         "heard": 0})
+    rows = g.goals({"goal_1": "follows", "goal_1_target": 2500, "goal_1_real": True, "goal_1_from": "all"})
+    assert g.split_places(rows[0]) == [("twitch", "1,120"), ("youtube", "—")]  # Kick shares no follower count
+    rows = g.goals({"goal_1": "follows", "goal_1_target": 2500, "goal_1_real": True, "goal_1_from": "twitch"})
+    assert g.split_places(rows[0]) == []

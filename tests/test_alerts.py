@@ -271,3 +271,39 @@ def test_a_video_plays_while_its_alert_shows(al, tmp_path):
     player.stop()
     assert player.latest is not None and player.latest.shape == (100, 200, 4) and player.count >= 1
     assert player.latest[50, 100, 2] > 150  # red
+
+
+def test_in_build_with_nothing_going_out_the_sample_shows(al, monkeypatch):
+    """(Dew, 0.6 test build 2) the plugin's sprig showed nothing in Build: its sample shows while editing."""
+    from sprigcast.core import showing
+
+    source = create_source("alerts", "a", {})
+    monkeypatch.setattr(showing, "EDITING", True)
+    frame = source.video_frame()
+    assert frame is not None and frame[..., 3].any()
+    monkeypatch.setattr(showing, "EDITING", False)
+    clear = source.video_frame()
+    assert clear is not None and not clear[..., 3].any()  # on air: hidden till an alert comes
+
+
+def test_the_new_alert_card_kind_colour_number_and_big_moment():
+    """(user OK 2026-12-08) a colour per kind on every place, the number big, a big raid's banner, and the old
+    untouched purple own look counting as not picked."""
+    import dataclasses
+
+    from sprigcast.core import family
+    from sprigcast.events import simulated
+    from sprigcast.store import alerts
+
+    s = dict(alerts.AlertsSource.defaults)
+    raid = simulated("twitch:raid")
+    card = alerts.alert_card(raid, s)
+    assert card.accent == alerts.KIND_COLOURS["raid"] and (card.num, card.unit) == ("24", "Raiders")
+    assert card.top == "New Raid" and card.place == "Twitch" and not card.flag
+    assert alerts.alert_card(dataclasses.replace(raid, amount=300), s).flag == "Big Raid"
+    kick = alerts.alert_card(simulated("kick:gift"), s)
+    assert kick.accent == family.GOLD and kick.place_colour == family.PLATFORM["kick"]
+    old = {**s, "raid_own_look": True, "raid_accent_color": "#a970ff"}
+    assert alerts.alert_card(raid, old).accent == alerts.KIND_COLOURS["raid"]
+    picked = {**s, "raid_own_look": True, "raid_accent_color": "#123456"}
+    assert alerts.alert_card(raid, picked).accent == "#123456"

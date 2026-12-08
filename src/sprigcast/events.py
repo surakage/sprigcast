@@ -46,6 +46,7 @@ class StreamEvent:
     id: str = ""  # the platform's id, so the same event twice (a reconnect) shows once
     ref: str = ""  # the platform's id of the thing itself: a redemption's, to fulfil or refund it
     at: float = 0.0  # time.monotonic() when it arrived here
+    picture: str = ""  # the viewer's profile picture's address, when the platform sent it (YouTube, Kick)
 
     def data(self) -> dict:
         """As apps get it (Control API "alert" group)."""

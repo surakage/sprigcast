@@ -46,17 +46,17 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, family, painted
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 10, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 11, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "Only Counts While Live: it starts 2 seconds after you go live, never before."}
+          "new": "New card look like the other overlays. Only Counts While Live: it starts 2 seconds after you go live, never before."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -64,7 +64,7 @@ KIND = "countdown"
 OLD_KIND = "countdown_timer"
 KINDS = (KIND, OLD_KIND)
 H = cards.H
-W = 483  # how wide the card starts: room for the time and the Done text, so it never changes size
+W = 569  # how wide the card starts (the overlay family card, 440 x 170 drawn 220 tall): it never changes size
 MOST_MINUTES = 24 * 60
 MOST_SECONDS = MOST_MINUTES * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
@@ -213,6 +213,11 @@ def paint_fitted(text: str, label: str, settings: dict[str, Any], counting: bool
     """paint, at the width the words need (card_width): measured on the pictures lane with the painting, not on
     the render thread (the first measure with the card's font cost the stream timer's wake 35 ms on the PC)."""
     look = cards.look_of(settings)
+    if family.wanted(look):  # (Dew, 0.6 test build 2) the overlay family's card, like the others (mockup 173)
+        timed = any(c.isdigit() for c in text)
+        card = family.Card(440, 170, family.LEAF if counting else family.AMBER, label or "Countdown", (), (),
+                           text, timed, foot=("bar", vine) if has_vine and vine is not None else ())
+        return family.paint(card, look, H, detail)
     done_text = str(settings.get("done_text", "") or "").strip()
     width = card_width(longest(settings), cards.even(text), label, has_vine, look, done_text)
     return paint(text, label, settings, counting, vine, detail, width)

@@ -201,3 +201,20 @@ def test_save_keeps_the_list_where_it_was(window):
         QApplication.processEvents()
     assert bar.value() == before and window.picked.id == "8"
     window.close()
+
+
+def test_no_rewards_keeps_three_cards_side_by_side(window):
+    """(Lichen, 0.6 test build 2) with no rewards the editor card hid and the other two floated apart: the editor
+    stays, as tall as with a reward, with a line on what to do."""
+    window.show()
+    tall = window.form_frame.sizeHint().height()
+    window.found["twitch"] = []
+    window.load("twitch")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.processEvents()
+    assert window.form_frame.isVisible() and window.form_none.isVisible() and not window.fields.isVisible()
+    assert "first reward" in window.form_none.text()
+    assert not window.delete_button.isVisible() and not window.save_button.isVisible()
+    assert window.form_frame.sizeHint().height() >= tall
+    window.close()

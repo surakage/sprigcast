@@ -44,17 +44,18 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, family, painted
+from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 12, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 13, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "New card look with queues: a header row with a status chip, and effects and exercises wait their turn in the Redemptions queue (or a queue you make, or None)."}
+          "new": "In Build its sample shows where it sits. New card look with queues: a header row with a status chip, and effects and exercises wait their turn in the Redemptions queue (or a queue you make, or None)."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -479,6 +480,12 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
     return cards.paint(cards.house(shown, look, 18, 24), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
+
+def _editing_picture(cls, settings: dict[str, Any], detail: float):
+    """(Dew, 0.6 test build 2: the plugin's sprig showed nothing in Build) its Preview sample, so the streamer sees
+    where it sits while editing; nothing of it goes out (showing.EDITING is off once a stream or recording runs)."""
+    return cls.sample(settings, detail)
+
 @register(KIND)
 class PunishmentsSource(Source):
     label = "Streamer Punishments"
@@ -582,6 +589,13 @@ class PunishmentsSource(Source):
         big, small = self._trial.now() or TRACK.card
         self.status = community.taken_words(r.title for r in REWARDS.values()) or (
             f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed")
+        if not big and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
+            self._hidden_key = None
+            frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
+                                       type(self), dict(settings), self.detail)
+            if frame is not None:
+                self._w = self._card.width(frame)
+            return frame
         if not big:
             key = ("hidden", self._w)
             if key == self._hidden_key:

@@ -116,6 +116,15 @@ def _frames_faster_than_real_time(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_profile_pictures(monkeypatch):
+    """Alerts ask for viewers' profile pictures over the network; tests/test_avatars.py hands them in itself."""
+    from sprigcast.core import avatars
+
+    monkeypatch.setattr(avatars, "ON", [False])
+    avatars.forget()
+
+
+@pytest.fixture(autouse=True)
 def _reward_spam_gate_off(monkeypatch):
     """Plugin tests redeem one reward again and again with the same redemption id; the spam gate
     (community.gate) has its own tests in tests/test_reward_gate.py."""

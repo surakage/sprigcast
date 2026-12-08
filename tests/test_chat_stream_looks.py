@@ -23,7 +23,7 @@ def test_each_look_draws_its_own_way():
     assert not boxes["outline"].bubble[3] and not boxes["minimal"].bubble[3] and not boxes["lines"].bubble[3]
     assert boxes["big"].size == round(chat.ChatBox({"chat_look": "outline"}).size * 1.5)
     assert boxes["outline"].stroke[0] >= 2 and boxes["card"].stroke[0] == 0
-    assert boxes["outline"].marks and not boxes["minimal"].marks and not boxes["critter"].marks
+    assert boxes["outline"].marks and not boxes["minimal"].marks and boxes["critter"].marks and boxes["post"].marks
     assert boxes["critter"].bubble[:3] == (244, 243, 238)  # the pale speech bubble, dark words
     assert boxes["critter"].colour[:3] == (29, 38, 34)
     pictures = {key: box.draw(_lines(3)) for key, box in boxes.items()}
@@ -77,3 +77,29 @@ def test_critter_speech_uses_the_walker_pick():
         assert chat._critter_file(1, False).name == "moplet.webp"
     finally:
         chat._PICKS.update(checked=-1e9, stamp=None, rows={})
+
+
+def test_an_empty_ticker_shows_nothing_and_its_corners_are_clear():
+    """(Dew, 0.6 test build 2) no empty CHAT bar on stream, and no square box behind the rounded bar."""
+    box = chat.ChatBox({"chat_look": "ticker", "width": 600, "height": 56, "background": "#101010ff"})
+    assert not box.draw([], 0.0)[..., 3].any() and not box.moving
+    picture = box.draw(_lines(2), 0.0)
+    assert picture[0, 0, 3] == 0 and picture[28, 300, 3] > 0
+
+
+def test_words_sit_in_the_middle_of_their_line_in_every_look():
+    """(user 2026-12-08, 0.6 test build 2: "make sure they are centered properly in their area") the capitals' middle
+    is the line's middle, give or take a hair, for Nunito, the pixel font and Village Post's names."""
+    for key in ("card", "lines", "critter", "tags", "pixel", "post"):
+        box = chat.ChatBox({"chat_look": key})
+        for font, size in ((box.font, box.text_size), (box.name_font, box.name_size)):
+            top, bottom = font.getbbox("H", anchor="la")[1::2]
+            middle = box._ink_top(font, size) + (top + bottom) / 2
+            assert abs(middle - box.line_h / 2) <= size * 0.06, (key, middle, box.line_h)
+
+
+def test_critter_speech_critters_sit_beside_their_bubbles_middle():
+    box = chat.ChatBox({"chat_look": "critter"})
+    side = box.avatar_side
+    assert box._critter_foot(0, side - 4) == side - 4  # a short bubble: at its foot
+    assert box._critter_foot(0, 200) == 100 + side / 2  # a tall one: its middle

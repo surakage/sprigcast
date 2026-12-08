@@ -4,8 +4,8 @@
   "4ad0583a5695a87e7b80335978ac50810ecfdbd7d15eec64a3e5f4431ef0b62c"
  ],
  "alerts": [
-  8,
-  "fcdcca06be9f3da617be7324b79696bf5a61970fffd1a59b1078338367aada46"
+  10,
+  "a046989539a0fea150929a631482a21a1d379bc2f684ca7e426f3809ac874b68"
  ],
  "audio_visualizer": [
   4,
@@ -16,28 +16,28 @@
   "fb4c9df0f90e6c9cbf982d80d35cff1fe7106c05607a295eb441d1c5fa8afe39"
  ],
  "break_guard": [
-  13,
-  "64be2d37ee60e101410363b48c55758fb0230ea1ada6f5f1aa700d3742fbd1a3"
+  14,
+  "5de2806eee0f1cfabb1db7a0e99fb94204e0b518d23139ad30c85f7cc8f4619d"
  ],
  "chat_walkers": [
-  12,
-  "40ed2b7f09935f8fd81f3d7d8c70203f211e38e387fc51f6cb62d84402e2a5de"
+  13,
+  "6fdedd18ef87bec39756b0f3ab2932b29cd38b998ddbd7628c3899a3b274ea3d"
  ],
  "clip_player": [
   13,
   "e553ce4bf24ada75f27b0f4363a766a6ec0a56d7a804c53f4e8c4ba697728410"
  ],
  "countdown": [
-  10,
-  "7e0d36813ee9af3b33fa5fc20fb5fa2043ae6d6c224c225c3893a1712b915e2c"
+  11,
+  "64dc6f6b779fc083c7a090f142a9cbc06126c597146cc9319db4cb07ddd9d28e"
  ],
  "cover_art": [
   3,
   "0230da99aa506e5d8cc16e978f926afe3073dffecca6dd518bd95ebdae525371"
  ],
  "critter_catch": [
-  9,
-  "0b4a47cd88f026d648ed704f8d00f67dba03729735826adc9eb9a72784bd9f8e"
+  10,
+  "fbd26ebe747f00daf83d3a799ed72e979bdb19b6a9ff73294a033bb0d8d5010f"
  ],
  "death_count": [
   9,
@@ -64,8 +64,8 @@
   "7709a61e1c0a55cda2786b5f8395acf4fb2cd38b616717d9a18cdd8aad226ae6"
  ],
  "goal_tracker": [
-  2,
-  "f3a56b838119f4da1c08e390deda5a9b289c6300896605bba68f8b3a0b755bad"
+  3,
+  "f279dbce6f720bf06f16e8f115abae62cd7abcdb88f29daa332545d9b9d8b3f5"
  ],
  "gradient": [
   1,
@@ -112,8 +112,8 @@
   "99ad5b2f13a51278d29dbe0e338daf62861bbf029a35eaf337d7ad1b645e09da"
  ],
  "now_playing": [
-  9,
-  "0c5f042dca2a93a733630f297d914038039789a1b2de387905f343c53ab53609"
+  10,
+  "4b3b66a29905aea5db4d02ed5d42d1ca0e5fe9cb6263531a7fc541f866765e24"
  ],
  "pinned": [
   5,
@@ -132,8 +132,8 @@
   "55e2984ffac01b2106ccca9b1861c168c87ec464a85104f68479d537425265eb"
  ],
  "punishments": [
-  12,
-  "e382ce1c990a6886c0239d360a56ba4e426a59eeb714fe974842502716218c4a"
+  13,
+  "40b9f8222bc503c745505192fbd4f8965aa2e4bc985d5849943dad2bbd6a3fa6"
  ],
  "roll_call": [
   9,
@@ -160,8 +160,8 @@
   "f0f6efcdd83ba9664f4c65497b074059cba8ce284d8c409e87b8e0b51b9ca4cf"
  ],
  "text_to_speech": [
-  6,
-  "942e40d009089170d6741fa5aa1becd4a60daf8486d900a314fbd5ee90b79841"
+  7,
+  "096c4d77dee73f6162f6a1c32a67513a8558ddfa045529dec0535bb0257d893b"
  ],
  "ticker": [
   2,

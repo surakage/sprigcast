@@ -1,6 +1,6 @@
 """Tools → Chat Bot (user 2026-12-08, layout sheet 176): SprigCast's own small chat bot in one V1 window.
 
-Five pages under pill tabs, as Rewards: Bot Account (a second Twitch sign-in for the bot), Commands (a list and the
+Five pages under pill tabs, as Rewards: Bot Account (a second sign-in for the bot on Twitch, YouTube and Kick), Commands (a list and the
 picked one's editor, made here only: chat never makes or changes commands), Timed Actions (messages sent while
 live), Points and Leaderboards. Done alone at the bottom. The bot itself is sprigcast/chat_bot.py (Root); this file
 only shows and changes its settings. Sign-in calls run on a worker thread; nothing else runs on a timer.
@@ -9,6 +9,8 @@ only shows and changes its settings. Sign-in calls run on a worker thread; nothi
 from __future__ import annotations
 
 import logging
+import threading
+from types import SimpleNamespace
 from typing import Any, Callable
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
@@ -40,6 +42,7 @@ log = logging.getLogger(__name__)
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("points", "Points"),
          ("leaders", "Leaderboards"))
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
+BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 WHO = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"), ("moderators", "Moderators"))
 WHERE = (("start", "At the Start"), ("anywhere", "Anywhere"), ("exact", "Whole Line"))
 SEND_AS = (("bot", "Bot"), ("main", "You"))
@@ -57,6 +60,13 @@ TEST_COLORS = (
     "QPushButton:enabled:pressed { background: #8c5ddc; }")
 SMALL_PILL = ("QPushButton { border-radius: 16px; padding: 6px 20px; font-size: 14px; font-weight: 800;"
               " min-height: 18px; }")
+
+
+def _cancelled(error: Exception) -> bool:
+    """A browser sign-in stopped by Cancel (or by closing the window): nothing to say."""
+    from sprigcast.output import service_signin
+
+    return isinstance(error, service_signin.Cancelled)
 
 
 def _bot():
@@ -278,7 +288,8 @@ class ChatBotWindow(CardDialog):
         self.run = run or _Runner(self)
         self.data: dict[str, Any] = _bot().load()
         self.picked: str | None = None  # the command in the editor ("" = a new one)
-        self.code = None  # the bot's sign-in code while it waits
+        self.code = None  # the bot's Twitch sign-in code while it waits
+        self.flows: dict[str, tuple[Any, threading.Event]] = {}  # YouTube/Kick browser sign-ins while they wait
         self._filling = False
 
         self.tabs = Choice(PAGES, "commands", pill=True, stretch=False)
@@ -338,28 +349,83 @@ class ChatBotWindow(CardDialog):
         row = QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
-        frame, box = section(tt("Bot Account"), 12)
-        line = QHBoxLayout()
+        frame, box = section(tt("Bot Accounts"), 12)
+        hint = QLabel(tr("Sign each place in as your bot account, not your own. A private browser window keeps "
+                         "you signed in as yourself; Google lets you pick the bot's channel."))
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(hint)
+        self.bot_rows: dict[str, SimpleNamespace] = {}
+        for platform, label in BOT_PLACES:
+            box.addWidget(self._bot_row(platform, label))
+            if platform == "twitch":
+                box.addWidget(self._code_card())
+        self.sign_note = QLabel()
+        self.sign_note.setWordWrap(True)
+        self.sign_note.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
+        self.sign_note.hide()
+        box.addWidget(self.sign_note)
+        box.addStretch(1)
+        twitch = self.bot_rows["twitch"]  # Twitch's own names, kept (its sign-in is by code)
+        self.account, self.sign_in, self.sign_out, self.open_page = (twitch.status, twitch.sign_in, twitch.sign_out,
+                                                                     twitch.open_page)
+        row.addWidget(frame, 3)
+
+        frame, box = section(tt("Sending"), 12)
+        self.bot_on = _switch_row(box, "Chat Bot On", "Off: no commands are answered and no timed messages go out")
+        self.bot_on.toggled.connect(self._turn_bot)
+        note = QLabel(tr("Where no bot is signed in, replies there come from your own account. Each command "
+                         "picks Bot or You under Answer As."))
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(note)
+        box.addStretch(1)
+        row.addWidget(frame, 2)
+        return page
+
+    def _bot_row(self, platform: str, label: str) -> QFrame:
+        """One place's bot: its logo, name and who is signed in, then Sign In (or Sign Out) at the right.
+        While a sign-in waits: Open Page (the browser again) and, for YouTube and Kick, Cancel."""
+        card = QFrame()
+        card.setObjectName("botRow")
+        card.setStyleSheet(f"#botRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                           " border-radius: 14px; }")
+        line = QHBoxLayout(card)
+        line.setContentsMargins(12, 10, 12, 10)
         line.setSpacing(10)
         mark = QLabel()
-        mark.setPixmap(platform_logos.tile("twitch", 32))
+        mark.setPixmap(platform_logos.tile(platform, 32))
         mark.setStyleSheet("background: transparent;")
         line.addWidget(mark)
         words = QVBoxLayout()
         words.setSpacing(0)
-        name = QLabel(tr("Twitch"))
+        name = QLabel(tr(label))
         name.setStyleSheet(NAME_CSS)
         words.addWidget(name)
-        self.account = QLabel()
-        self.account.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-        words.addWidget(self.account)
+        status = QLabel()
+        status.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        words.addWidget(status)
         line.addLayout(words, 1)
-        box.addLayout(line)
-        hint = QLabel(tr("Sign in as your bot account, not your own. Opening the page in a private window keeps "
-                         "you signed in as yourself."))
-        hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
-        box.addWidget(hint)
+        open_page = _pill("Open Page", theme.APPLY_COLORS, f"Open the {label} sign-in page again", small=True)
+        open_page.clicked.connect(lambda: self._open_page(platform))
+        open_page.hide()
+        line.addWidget(open_page)
+        cancel = _pill("Cancel", theme.CANCEL_COLORS, small=True)
+        cancel.clicked.connect(lambda: self._cancel_sign_in(platform))
+        cancel.hide()
+        line.addWidget(cancel)
+        sign_out = _remove_pill("Sign Out", small=True)
+        sign_out.clicked.connect(lambda: self._sign_out(platform))
+        line.addWidget(sign_out)
+        sign_in = _pill("Sign In", theme.SAVE_COLORS, f"Sign the bot in on {label}", small=True)
+        sign_in.clicked.connect(lambda: self._sign_in(platform))
+        line.addWidget(sign_in)
+        self.bot_rows[platform] = SimpleNamespace(status=status, sign_in=sign_in, sign_out=sign_out,
+                                                  open_page=open_page, cancel=cancel)
+        return card
+
+    def _code_card(self) -> QFrame:
+        """Twitch's code, shown under its row while it waits."""
         self.code_card = QFrame()
         self.code_card.setObjectName("codeCard")
         self.code_card.setStyleSheet(f"#codeCard {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
@@ -378,40 +444,7 @@ class ChatBotWindow(CardDialog):
         self.code_hint.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         code_box.addWidget(self.code_hint)
         self.code_card.hide()
-        box.addWidget(self.code_card)
-        self.sign_note = QLabel()
-        self.sign_note.setWordWrap(True)
-        self.sign_note.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
-        self.sign_note.hide()
-        box.addWidget(self.sign_note)
-        box.addStretch(1)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(8)
-        self.sign_out = _remove_pill("Sign Out")
-        self.sign_out.clicked.connect(self._sign_out)
-        buttons.addWidget(self.sign_out)
-        buttons.addStretch(1)
-        self.open_page = _pill("Open Page", theme.APPLY_COLORS, "Open the Twitch sign-in page with the code filled in")
-        self.open_page.clicked.connect(self._open_page)
-        self.open_page.hide()
-        buttons.addWidget(self.open_page)
-        self.sign_in = _pill("Sign In Bot", theme.SAVE_COLORS)
-        self.sign_in.clicked.connect(self._sign_in)
-        buttons.addWidget(self.sign_in)
-        box.addLayout(buttons)
-        row.addWidget(frame, 3)
-
-        frame, box = section(tt("Sending"), 12)
-        self.bot_on = _switch_row(box, "Chat Bot On", "Off: no commands are answered and no timed messages go out")
-        self.bot_on.toggled.connect(self._turn_bot)
-        note = QLabel(tr("With no bot signed in, replies come from your own account. Kick and YouTube replies "
-                         "always come from you for now. Each command picks Bot or You under Answer As."))
-        note.setWordWrap(True)
-        note.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
-        box.addWidget(note)
-        box.addStretch(1)
-        row.addWidget(frame, 2)
-        return page
+        return self.code_card
 
     def _commands_page(self) -> QWidget:
         page = QWidget()
@@ -484,7 +517,7 @@ class ChatBotWindow(CardDialog):
         self.send_as = combo(4)
         for value, words in SEND_AS:
             self.send_as.addItem(tr(words), value)
-        self.send_as.setToolTip(tr("Who answers on Twitch: the bot account, or your own"))
+        self.send_as.setToolTip(tr("Who answers: the bot account, or your own"))
         three.addLayout(_column("Who", self.who, fill=True), 3)
         three.addLayout(_column("Where in Line", self.where, fill=True), 3)
         three.addLayout(_column("Answer As", self.send_as, fill=True), 2)
@@ -775,15 +808,17 @@ class ChatBotWindow(CardDialog):
         self.cost_row.setVisible(self.data["points"]["enabled"])
 
     def _show_account(self) -> None:
-        login = _bot().bot_account("twitch")
-        waiting = self.code is not None
-        self.account.setText(tr("Signed in as {name}", name=login) if login
-                             else tr("Waiting for you to sign in…") if waiting else tr("Not signed in"))
-        self.sign_out.setVisible(bool(login))
-        self.sign_in.setVisible(not login)
-        self.sign_in.setEnabled(not waiting)
-        self.open_page.setVisible(waiting)
-        self.code_card.setVisible(waiting)
+        for platform, row in self.bot_rows.items():
+            login = _bot().bot_account(platform)
+            waiting = self.code is not None if platform == "twitch" else platform in self.flows
+            row.status.setText(tr("Signed in as {name}", name=login) if login
+                               else tr("Waiting for you to sign in…") if waiting else tr("Not signed in"))
+            row.sign_out.setVisible(bool(login))
+            row.sign_in.setVisible(not login and not (waiting and platform != "twitch"))
+            row.sign_in.setEnabled(not waiting)
+            row.open_page.setVisible(waiting)
+            row.cancel.setVisible(waiting and platform != "twitch")
+        self.code_card.setVisible(self.code is not None)
 
     def _clear(self, layout: QVBoxLayout) -> None:
         while layout.count():
@@ -1083,7 +1118,10 @@ class ChatBotWindow(CardDialog):
 
     # The bot account --------------------------------------------------------------------------------------
 
-    def _sign_in(self) -> None:
+    def _sign_in(self, platform: str = "twitch") -> None:
+        if platform != "twitch":
+            self._sign_in_browser(platform)
+            return
         self.sign_in.setEnabled(False)
         self._sign_say(tr("Asking Twitch for a code…"))
 
@@ -1103,9 +1141,49 @@ class ChatBotWindow(CardDialog):
 
         self.run(lambda: _bot().sign_in_bot("twitch"), back)
 
-    def _open_page(self) -> None:
-        if self.code is not None:
-            QDesktopServices.openUrl(QUrl(self.code.verification_uri))
+    def _sign_in_browser(self, platform: str) -> None:
+        """YouTube and Kick: the sign-in page opens in the browser; a worker waits for it to come back."""
+        try:
+            flow = _bot().sign_in_bot(platform)  # the UI thread: settings and the loopback server
+        except Exception as exc:  # noqa: BLE001 (BotError, said in plain words)
+            self._sign_say(str(exc), warn=True)
+            return
+        cancelled = threading.Event()
+        self.flows[platform] = (flow, cancelled)
+        QDesktopServices.openUrl(QUrl(flow.url))
+        self._sign_say(tr("Pick the bot's channel on the Google page that opened. Not there? Press Open Page.")
+                       if platform == "youtube" else
+                       tr("Sign in as the bot on the Kick page that opened. Not there? Press Open Page."))
+        self._show_account()
+
+        def back(login, error) -> None:
+            if self.flows.get(platform, (None,))[0] is not flow:
+                return  # canceled, or the window closed
+            self.flows.pop(platform, None)
+            self.data = _bot().load()
+            self._show_account()
+            if error is None:
+                self._sign_say(tr("The bot is signed in. Its replies come from {name} now.", name=login))
+            elif _cancelled(error):
+                self._sign_say("")
+            else:
+                self._sign_say(str(error), warn=True)
+
+        self.run(lambda: _bot().finish_bot(flow, cancelled), back)
+
+    def _cancel_sign_in(self, platform: str) -> None:
+        waiting = self.flows.pop(platform, None)
+        if waiting is not None:
+            waiting[1].set()
+        self._sign_say("")
+        self._show_account()
+
+    def _open_page(self, platform: str = "twitch") -> None:
+        if platform == "twitch":
+            if self.code is not None:
+                QDesktopServices.openUrl(QUrl(self.code.verification_uri))
+        elif platform in self.flows:
+            QDesktopServices.openUrl(QUrl(self.flows[platform][0].url))
 
     def _check_sign_in(self) -> None:
         code = self.code
@@ -1132,16 +1210,27 @@ class ChatBotWindow(CardDialog):
 
         self.run(lambda: _bot().poll_bot(code), back)
 
-    def _sign_out(self) -> None:
+    def _sign_out(self, platform: str = "twitch") -> None:
         from sprigcast.app.message import confirm
 
         if not confirm(self, tr("Sign Out Bot"), tr("Sign the bot out? Replies come from your own account then."),
                        tr("Sign Out"), tr("Keep")):
             return
-        _bot().sign_out_bot("twitch")
-        self.data = _bot().load()
-        self._show_account()
-        self._sign_say(tr("The bot is signed out."))
+        if platform == "twitch":
+            _bot().sign_out_bot("twitch")
+            self.data = _bot().load()
+            self._show_account()
+            self._sign_say(tr("The bot is signed out."))
+            return
+        self.bot_rows[platform].sign_out.setEnabled(False)
+
+        def back(_result, error) -> None:  # the place is asked to forget it too: a web call
+            self.bot_rows[platform].sign_out.setEnabled(True)
+            self.data = _bot().load()
+            self._show_account()
+            self._sign_say(str(error) if error is not None else tr("The bot is signed out."), warn=error is not None)
+
+        self.run(lambda: _bot().sign_out_bot(platform), back)
 
     # Little things ----------------------------------------------------------------------------------------
 
@@ -1178,6 +1267,9 @@ class ChatBotWindow(CardDialog):
             self._keep_settings()
         self._poll.stop()
         self.code = None
+        for _flow, cancelled in self.flows.values():
+            cancelled.set()
+        self.flows.clear()
         super().done(result)
 
 

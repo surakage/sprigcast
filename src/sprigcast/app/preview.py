@@ -187,6 +187,10 @@ class Preview(QWidget):
         self.update()
 
     def set_scene(self, scene: Scene | None, selected_index: int | None) -> None:
+        if (scene.id if scene is not None else None) != (self.scene.id if getattr(self, "scene", None) else None):
+            import time
+
+            self.scene_since = time.monotonic()  # its frames may be the old bloom's a little longer (thumbs wait)
         self.scene = scene
         self.selected_index = selected_index
         self.update()

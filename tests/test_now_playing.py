@@ -347,7 +347,7 @@ def test_a_long_song_slides_by_so_it_all_shows(np_mod):
         assert np_mod.moving(lay), style  # too long for the card: it slides
         assert lay.card[0] >= 0 and lay.card[0] + lay.card[2] <= np_mod.W and lay.card[1] + lay.card[3] <= np_mod.H
         short = np_mod.look(np_mod.Track("Song", "Band", length=200.0), settings, True, True)
-        assert not np_mod.moving(short) and short.card[2] < lay.card[2], style  # short: the card hugs it, still
+        assert not np_mod.moving(short) and short.card[2] == lay.card[2], style  # short: still, the same card size
         for t in (0.0, 3.0):
             card = np_mod.paint(np_mod.Track(long, "Eminem", art=_png(), length=200.0, position=50.0), settings,
                                 1.5, t, None, np.full(64, 0.5, np.float32))

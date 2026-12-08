@@ -57,11 +57,11 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 6, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 7, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Queue: a message waits its turn in the Redemptions queue (or a queue you make, or None)."}
+          "new": "Its settings open at once, and the Preview's second line fits. Queue: a message waits its turn in the Redemptions queue (or a queue you make, or None)."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -293,18 +293,27 @@ def _run(args: list[str], text: str = "", timeout: float = TIMEOUT_S) -> bytes:
 
 
 _SYSTEM_VOICES: list[tuple[str, str]] | None = None
+_VOICES_LOCK = threading.Lock()
 
 
 def system_voices() -> list[tuple[str, str]]:
     """This computer's own voices: (id, name), A to Z. Read once a run (opening the form again doesn't wait)."""
     global _SYSTEM_VOICES
-    if _SYSTEM_VOICES is None:
-        try:
-            _SYSTEM_VOICES = sorted(_read_system_voices(), key=lambda v: v[1].lower())
-        except Exception as exc:  # noqa: BLE001 (none to list: the default voice still speaks)
-            log.info("text to speech: computer voices not listed (%s)", type(exc).__name__)
-            _SYSTEM_VOICES = []
+    with _VOICES_LOCK:
+        if _SYSTEM_VOICES is None:
+            try:
+                _SYSTEM_VOICES = sorted(_read_system_voices(), key=lambda v: v[1].lower())
+            except Exception as exc:  # noqa: BLE001 (none to list: the default voice still speaks)
+                log.info("text to speech: computer voices not listed (%s)", type(exc).__name__)
+                _SYSTEM_VOICES = []
     return [("", "Default Voice")] + _SYSTEM_VOICES
+
+
+def warm_voices() -> None:
+    """Read the voices on a helper thread as a leaf is made, so its settings open at once (Dew, 0.6 test build 2:
+    1.2 s on Windows, the classic voices are listed by a PowerShell)."""
+    if _SYSTEM_VOICES is None:
+        threading.Thread(target=system_voices, name="tts voices", daemon=True).start()
 
 
 def _read_system_voices() -> list[tuple[str, str]]:
@@ -733,13 +742,15 @@ class TextToSpeechSource(Source):
         command = str(s.get("chat_command") or "!tts").strip()
         line = "Hello chat, the sloths say hi!"
         said = f"{SAMPLE_NAMES[0]} says {line}" if s.get("say_name", True) else line
-        asked = f"{command} {line}" if s.get("chat_mode", "command") == "command" else line
-        shown = cards.Words(said, f"From chat: {asked}  ·  {engine}{f' ({voice})' if voice else ''}")
+        how = f"From chat by {command}" if s.get("chat_mode", "command") == "command" else "From chat"
+        # (Dew, 0.6 test build 2: the second line was cut) the line itself is already on top: how, and which voice
+        shown = cards.Words(said, f"{how}  ·  {engine}{f' ({voice})' if voice else ''}")
         look = cards.look_of({})
-        return cards.paint(cards.house(shown, look, 22, 48), shown, detail=detail, look=look)
+        return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
+        warm_voices()
         self._lock = threading.Lock()
         self._waiting: deque[Line] = deque()
         self._now: Line | None = None

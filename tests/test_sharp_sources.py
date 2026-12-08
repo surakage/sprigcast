@@ -80,7 +80,8 @@ def test_pictures_and_cameras_are_not_sharp():
     assert create_source("text", "t", {}).sharp
 
 
-CARDS = {"local_time": (501, 220), "stream_timer": (314, 220), "countdown": (483, 220), "now_playing": (1100, 200)}
+# (countdown: the family card, 440 x 170 drawn 220 tall)
+CARDS = {"local_time": (501, 220), "stream_timer": (314, 220), "countdown": (569, 220), "now_playing": (1100, 200)}
 KINDS: dict[str, str] = {}  # a store id whose source kind is named differently
 
 

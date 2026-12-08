@@ -80,12 +80,12 @@ class Look:
 LOOKS = {
     "big": Look("Big Text", grow=1.5),
     "card": Look("Leaf Bubbles", edge=True, full=True, fade=True),
-    "critter": Look("Critter Speech", card="light", marks=False, name_line=True, avatar=True, full=True, fade=True),
+    "critter": Look("Critter Speech", card="light", name_line=True, avatar=True, full=True, fade=True),
     "lines": Look("Clean Lines", card="none", name_line=True, divider=True, full=True, fade=True, shade=True),
     "minimal": Look("Minimal", card="none", marks=False),
     "outline": Look("Clean Outline", card="none", outline=True),
     "pixel": Look("Night Canopy Pixel", card="pixel", full=True, fade=True, pixel=True),
-    "post": Look("Village Post", card="post", marks=False, name_line=True, full=True, fade=True),
+    "post": Look("Village Post", card="post", name_line=True, full=True, fade=True),
     "tags": Look("Name Tags", card="tag", full=True, fade=True),
     "ticker": Look("Bottom Ticker", ticker=True),
 }
@@ -554,8 +554,9 @@ class ChatBox:
             return
         image.alpha_composite(_layer(fill, mask), (x0, y0))
         if L.card == "light":  # two little cloud puffs float from the critter up to the bubble
+            foot = round(self._critter_foot(y0, y1))
             for d, dx, dy in ((12, -9, 2), (6, -17, -1)):
-                side, px, py = round(d * u), x0 + round(dx * u), y1 - round(dy * u) - round(d * u)
+                side, px, py = round(d * u), x0 + round(dx * u), foot - round(dy * u) - round(d * u)
                 draw.ellipse((px, py, px + side, py + side), fill=fill)
                 shadow.paste(255, (px, py + round(3 * u), px + side, py + side + round(3 * u)))
             return
@@ -570,6 +571,10 @@ class ChatBox:
             strip = Image.new("L", (w, h), 0)
             ImageDraw.Draw(strip).rectangle((0, 0, self.edge_w - 1, h), fill=255)
             image.alpha_composite(_layer(GOLD if first else platform, ImageChops.multiply(mask, strip)), (x0, y0))
+
+    def _critter_foot(self, top: float, bottom: float) -> float:
+        """Critter Speech: the bottom of a message's critter, beside its bubble's middle (at its foot when short)."""
+        return min(bottom, (top + bottom) / 2 + self.avatar_side / 2)
 
     def _tag(self, image, draw, shadow, x: int, y: int, message: ChatMessage) -> None:
         """Name Tags: the platform-coloured tag with the logo and name, sitting on the card's top edge."""
@@ -707,9 +712,22 @@ class ChatBox:
                 font = self.name_font if kind == "name" else self.font
                 size = self.name_size if kind == "name" else self.text_size
                 width_px, edge = self.stroke
-                draw.text((tx, ty + (self.line_h - size) * 0.35), value, font=font, fill=colour,
+                draw.text((tx, ty + self._ink_top(font, size)), value, font=font, fill=colour,
                           stroke_width=width_px, stroke_fill=edge)
             tx += width
+
+    def _ink_top(self, font, size: int) -> float:
+        """Where in a line its words start so their capitals sit in the line's middle, whatever the font: Nunito
+        sat low and the pixel font high (user 2026-12-08, 0.6 test build 2: "make sure they are centered")."""
+        cache = self.__dict__.setdefault("_ink", {})
+        key = (id(font), size)
+        if key not in cache:
+            try:
+                top, bottom = font.getbbox("H", anchor="la")[1::2]
+                cache[key] = self.line_h / 2 - (top + bottom) / 2 + size * 0.04  # (a hair low for descenders)
+            except Exception:  # noqa: BLE001 (a font Pillow can't measure: the old place)
+                cache[key] = (self.line_h - size) * 0.35
+        return cache[key]
 
     # Drawing --------------------------------------------------------------------------------------
 
@@ -801,7 +819,9 @@ class ChatBox:
                 if cut:
                     break
                 continue
-            lift = self.tag_h // 2 + round(3 * u) if self.tag_h and not message.notice else 0
+            # the tag sits half over the card's top, and the words start under it: room for all of it (Dew, 0.6
+            # test build 2: the words sat on the card's bottom edge)
+            lift = self.tag_h + round(3 * u) if self.tag_h and not message.notice else 0
             h = len(wrapped) * self.line_h + 2 * self.PY + lift
             # The top message that doesn't fit whole is drawn cut at the box's top edge, as chat scrolls (main
             # #1363, user 2026-12-08 "lost its top half mid-stream"); looks that fade at the top fade it as well.
@@ -828,8 +848,11 @@ class ChatBox:
             if L.avatar and not message.notice:
                 side = self.avatar_side
                 ring = parse_color(PLATFORMS.get(message.platform, ("", "#4fd88f"))[1] + "ff")
-                cards.alpha_composite(avatar(message, side, ring, u), (self.PAD, round(y - side)))
-            texts.append((wrapped, x0 + self.PX + self.edge_w, card_top + self.PY + (self.tag_h // 2 if lift else 0)))
+                # beside the bubble's middle (user 2026-12-08: it sat low beside tall bubbles)
+                cards.alpha_composite(avatar(message, side, ring, u), (self.PAD, round(self._critter_foot(top, y)
+                                                                                         - side)))
+            # Name Tags: the words as far under the tag as above the card's bottom (they sat on the edge)
+            texts.append((wrapped, x0 + self.PX + self.edge_w, top + lift + self.PY if lift else card_top + self.PY))
             y = top - self.GAP
             if cut:
                 break
@@ -879,7 +902,11 @@ class ChatBox:
         from PIL import Image, ImageChops, ImageDraw
 
         u, w, h = self.u, self.width, self.height
-        bar = Image.new("RGBA", (w, h), self.background)
+        if not any(not line.message.notice or line.message.text for line in lines):  # (Dew, 0.6 test build 2) no
+            self.scene = ("ticker", np.zeros((h, w, 4), np.uint8), np.zeros((1, 1, 4), np.uint8), (0, 0), 0, 1, False)
+            return self.scene[1].copy()  # messages: no empty CHAT bar on stream
+        # the rounded bar alone: the look's box color behind it showed square corners (Dew, 0.6 test build 2)
+        bar = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         self.radius = min(16 * u, h / 2)
         mask = self._shape(w, h)
         label_font = self.small
