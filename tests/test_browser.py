@@ -484,13 +484,38 @@ def test_page_console_errors_are_logged_a_few_per_load(caplog):
 
     from sprigcast.app import browser_host
 
-    page = SimpleNamespace(id="browser-69", _errors_told=0)
+    page = SimpleNamespace(id="browser-69")
     caplog.set_level(logging.INFO, logger="sprigcast")
     for i in range(6):
         browser_host._Page._console_error(page, f"Error: Firebase:\n  auth failed {i}")
     said = [r.getMessage() for r in caplog.records if "the page says" in r.getMessage()]
     assert len(said) == browser_host.ERRORS_LOGGED
     assert said[0] == "browser source browser-69: the page says: Error: Firebase: auth failed 0"
+
+
+def test_later_console_errors_still_reach_the_log_with_their_reason():
+    """Dew 2026-12-08: a YouTube player stopped 47 s in; its 3 lines were blocked ad requests, each cut off before
+    the reason behind a long address. Later errors now come one every ERRORS_LATER_S, repeats never."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import browser_host
+
+    page = SimpleNamespace(id="browser-watch")
+    ad = ("Access to XMLHttpRequest at 'https://ad.doubleclick.net/" + "x" * 400 + "?id=1' from origin "
+          "'https://www.youtube.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header")
+    words = browser_host.console_words(ad)
+    assert words.startswith("Access to XMLHttpRequest at 'https://ad.doubleclick.net/…' from origin "
+                            "'https://www.youtube.com/…' has been blocked by CORS policy")
+    assert "xxx" not in words and "id=1" not in words
+    ok = [browser_host.later_error_ok(page, w, t) for w, t in
+          [("a", 0.0), ("a", 0.1), ("b", 0.2), ("c", 0.3), ("d", 1.0), ("e", 25.0), ("f", 30.0)]]
+    assert ok == [True, False, True, True, False, True, False]
+    browser_host.forget_errors(page)  # a new load
+    assert browser_host.later_error_ok(page, "a", 31.0)
+    assert browser_host.plain_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like "
+                                    "Gecko) QtWebEngine/6.9.1 Chrome/130.0.6723.192 Safari/537.36") == (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.192 "
+        "Safari/537.36")
 
 
 def test_a_page_that_didnt_load_tries_again_on_its_own(monkeypatch):
