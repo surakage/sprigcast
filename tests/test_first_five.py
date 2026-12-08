@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from sprigcast import community, plugin_store
-from sprigcast.core import painted
+from sprigcast.core import cards, painted
 from sprigcast.core.source import create_source, known_kinds
 from sprigcast.events import StreamEvent
 
@@ -109,7 +109,7 @@ def test_card_and_apps(ff, monkeypatch):
     ff.heard(StreamEvent("online", "twitch"), MAY)
     ff.heard(claim(1), MAY + 1)
     ff.heard(claim(2, "Moss", "2"), MAY + 2)
-    assert ff.card_words() == ("Moss is 2nd!", "1st Fern · 2nd Moss")
+    assert tuple(map(cards.plain, ff.card_words())) == ("Moss is 2nd!", "1st Fern · 2nd Moss")  # (173) marks
     assert source.video_frame()[..., 3].any()
     clock[0] += 16
     assert not source.video_frame()[..., 3].any()

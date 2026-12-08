@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 6, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 7, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "One card size before and during the ad: it never jumps or squashes."}
+          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
 
 KIND = "ad_break"
 H = cards.H
@@ -185,9 +185,9 @@ def card_words(settings: dict[str, Any], what: str, left: float, length: float) 
     share = max(0.0, min(1.0, left / length)) if length > 0 else 0.0
     if what == "during":
         return cards.Words(f"Back in {shown}", str(settings.get("during_text", "") or "").strip(), badge="hourglass",
-                           vine=share, eyebrow="Ad Break", chip="Twitch")
+                           vine=share, eyebrow="Ad Break", chip="Twitch", chip_colour="#a970ff")
     return cards.Words(f"Ads in {shown}", str(settings.get("before_text", "") or "").strip(), badge="hourglass",
-                       vine=share, eyebrow="Ad Break", chip="Twitch")  # (user 2026-12-06, looks redesign) top line
+                       vine=share, eyebrow="Ad Break", chip="Twitch", chip_colour="#a970ff")  # (user 2026-12-06, looks redesign) top line
 
 
 def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detail: float = 1.0):

@@ -9,7 +9,7 @@ import pytest
 from sprigcast import community, plugin_hooks, plugin_store
 from sprigcast.chat import ChatMessage
 from sprigcast.chat.feed import FEED
-from sprigcast.core import painted
+from sprigcast.core import cards, painted
 from sprigcast.core.source import create_source, known_kinds
 from sprigcast.events import StreamEvent
 
@@ -156,7 +156,7 @@ def test_throws_catch_miss_cooldown_and_journal(cc):
     assert cc.throw(s, "kick:9", "Pal", "jar", 63.0, paid=False, rng=Rolls([0.0])) == "caught"
     assert not said(cc)[-1].startswith("Field Journal")  # the entry is said once a visit
     cc.end(s, 64.0)
-    assert cc.card_now(s, 65.0)[2] == "2 Keepers caught Moplet!"
+    assert cards.plain(cc.card_now(s, 65.0)[2]) == "2 Keepers caught Moplet!"  # (173) names carry marks
     assert cc.JOURNAL.top(3)[0]["name"] == "Fern"
     # the journal is kept in its file
     again = cc.Journal(cc.JOURNAL.path)

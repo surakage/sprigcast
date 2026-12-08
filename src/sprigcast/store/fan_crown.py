@@ -49,11 +49,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 8, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 9, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "Same card size every time, so it never looks stretched or squashed. Stay On Screen, or Hide After a few seconds with a fade (shown when placed, then only when set off)."}
+          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
 
 KIND = "fan_crown"
 EVENT_READERS.add(KIND)
@@ -294,7 +294,7 @@ _TIMER = community.every(LOOK_EVERY_MS, look_now)
 
 def card_words(settings: dict[str, Any]) -> tuple[str, str]:
     name = CROWN.holder["name"] if CROWN.holder else ""
-    big = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=name)
+    big = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=cards.marked(name))
     return big, f"Next challenge: {CROWN.price(settings):,} points"
 
 
@@ -303,7 +303,7 @@ EYEBROW = "Fan Crown"  # (user 2026-12-06, plugin looks redesign) the card's top
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small, eyebrow=EYEBROW)
+    shown = cards.Words(big, small, eyebrow=EYEBROW, chip="Holder" if cards.MARK in big else "Up for Grabs")
     return cards.paint(cards.house(shown, look, 24, 30), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
@@ -364,7 +364,7 @@ class FanCrownSource(Source):
     def _sample_words(cls, s: dict[str, Any]) -> tuple[str, str]:
         from sprigcast.community import SAMPLE_NAMES
 
-        big = _words(str(s.get("holder_title") or HOLDER_TITLE), name=SAMPLE_NAMES[0])
+        big = _words(str(s.get("holder_title") or HOLDER_TITLE), name=cards.marked(SAMPLE_NAMES[0]))
         cost = next_cost(int(_n(s, "base_cost", 500, 1, 10_000_000)), s)
         return big, f"Next challenge: {cost:,} points"
 

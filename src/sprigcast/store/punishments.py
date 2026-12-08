@@ -50,12 +50,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 10, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 11, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Same card size every time. Wait for Other Redeems: effects and exercises wait until another redemption"
-                  " on screen is done."}
+          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -381,7 +380,7 @@ def card_words(settings: dict[str, Any], now: float) -> tuple[str, str]:
         if current["phase"] == "grace":
             left = max(0, int(current["at"] - now + 0.999))
             return f"{what} in {left // 60}:{left % 60:02d}", f"from {current['viewer']}"
-        return f"{what}!", f"from {current['viewer']} · a mod types !done"
+        return f"{what}!", f"from {current['viewer']} · a mod types !done"  # (the viewer in the small line)
     if TRACK.owed and settings.get("show_tracker", True):
         return f"Owed: {len(TRACK.owed)}", ", ".join(f"{o['reps']} {o['name']}" for o in TRACK.owed[:4])
     return "", ""
@@ -461,7 +460,8 @@ EYEBROW = "Punishment"  # (user 2026-12-06, plugin looks redesign) the card's to
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small, eyebrow=EYEBROW)
+    waiting = len(TRACK.owed)
+    shown = cards.Words(big, small, eyebrow=EYEBROW, chip=f"{waiting} Waiting" if waiting else "")
     return cards.paint(cards.house(shown, look, 18, 24), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 

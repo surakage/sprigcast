@@ -61,11 +61,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 7, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 8, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points and Twitch chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "Same card size every time, so it never looks stretched or squashed."}
+          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -589,18 +589,18 @@ def card_now(settings: dict[str, Any], now: float) -> tuple:
     shown = ("Glimmer " if visit.glimmer else "") + critter.name
     move = moving(now)
     if move and move[0] in ("caught", "missed", "fled") and move[1] < SHUT_AT:  # the result isn't told yet
-        return critter.art, visit.glimmer, f"A wild {shown}!", visit.thrown_line, None
+        return critter.art, visit.glimmer, f"A wild {cards.marked(shown)}!", visit.thrown_line, None
     if visit.status == "wild":
         small = visit.line if now < visit.line_until else (
             f"{critter.rarity.title()} · {_hint(settings)}")
         share = max(0.0, min(1.0, (visit.ends - now) / STAY_S[critter.rarity]))
-        return critter.art, visit.glimmer, f"A wild {shown}!", small, round(share, 2)
+        return critter.art, visit.glimmer, f"A wild {cards.marked(shown)}!", small, round(share, 2)
     if now - visit.ended >= END_S:
         STATE.visit = None
         return ()
     if visit.caught_by:
         who = visit.caught_by[0] if len(visit.caught_by) == 1 else f"{len(visit.caught_by)} Keepers"
-        return critter.art, visit.glimmer, f"{who} caught {shown}!", f"Field Journal #{critter.number}", None
+        return critter.art, visit.glimmer, f"{cards.marked(who)} caught {shown}!", f"Field Journal #{critter.number}", None
     if visit.status == "fled":  # it ran off (the run is drawn): the card without it
         return "", visit.glimmer, f"{shown} ran off!", visit.line, None
     return "", visit.glimmer, f"{shown} wandered off", "Watch for the next visitor!", None
@@ -798,6 +798,10 @@ def _draw_move(p, picture, move: tuple) -> None:
 _PLATES: dict[tuple, Any] = {}
 
 
+RARITY_COLOURS = {"common": "#4fd88f", "uncommon": "#5ec8f2", "rare": "#c79bff", "guardian": "#f4cc63",
+                  "glimmer": "#f4cc63"}  # (173) the rarity chip's colour
+
+
 def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tuple = ()):
     """The critter's picture over its card, W x TALL box units; move: one frame of a move (moving())."""
     from PySide6.QtCore import QRectF
@@ -807,8 +811,13 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     key = (big, small, vine, look.key, detail)
     held = _PLATES.get(key)  # each frame of a move draws the same card: painted once
     if held is None:
-        shown = cards.Words(big, small, vine=vine)
-        width = min(W, cards.house(shown, look, 18, 30))  # one box size (user 2026-12-08)
+        caught = " caught " in cards.plain(big)
+        critter = next((c for c in village() if c.art == art), None)
+        rarity = critter.rarity if critter is not None else ""
+        chip = "Glimmer" if glimmer else ("" if caught else rarity.title())
+        shown = cards.Words(big, small, vine=vine, eyebrow="Caught" if caught else "Critter Visit", chip=chip,
+                            chip_colour=RARITY_COLOURS.get("glimmer" if glimmer else rarity, ""))  # (173)
+        width = min(W, cards.house(shown, look, 18, 40))  # one box size (user 2026-12-08)
         held = _PLATES[key] = (width, cards.paint(width, shown, detail=detail, look=look))
         while len(_PLATES) > 6:
             _PLATES.pop(next(iter(_PLATES)))
@@ -958,8 +967,8 @@ class CritterCatchSource(Source):
         if critter is None:
             return ()
         if simulation and not simulation.endswith(":visit"):
-            return critter.art, False, f"{SAMPLE_NAMES[1]} caught {critter.name}!", f"Field Journal #{critter.number}", None
-        return critter.art, False, f"A wild {critter.name}!", f"{critter.rarity.title()} · {_hint(s)}", 0.7
+            return critter.art, False, f"{cards.marked(SAMPLE_NAMES[1])} caught {critter.name}!", f"Field Journal #{critter.number}", None
+        return critter.art, False, f"A wild {cards.marked(critter.name)}!", f"{critter.rarity.title()} · {_hint(s)}", 0.7
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

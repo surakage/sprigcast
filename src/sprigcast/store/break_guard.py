@@ -82,12 +82,13 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 12, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 13, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "One card size for Break, Ending and the countdown: it never jumps or squashes. The break and ending cards"
-                  " show for 10 seconds at each quarter of the warning. Switching to your Ending bloom yourself starts"
-                  " the ending now: the ad, the raid, then offline. Chat messages when the ending starts and when the raid goes."}
+          "new": "New card look: a header row with a status chip. One card size for Break, Ending and the countdown:"
+                  " it never jumps or squashes. The break and ending cards show for 10 seconds at each quarter of the"
+                  " warning. Switching to your Ending bloom yourself starts the ending now: the ad, the raid, then"
+                  " offline. Chat messages when the ending starts and when the raid goes."}
 
 KIND = "break_guard"
 H = cards.H
@@ -346,14 +347,15 @@ def card_words(s: dict[str, Any], what: str, left: float, length: float) -> card
         big = f"{str(s.get('text', '') or 'Back in').strip()} {shown}"
         share = left / length if length > 0 else 0.0
         return cards.Words(big, str(s.get("label", "") or "").strip(), badge="cup", vine=max(0.0, min(1.0, share)),
-                           eyebrow="Break")  # (user 2026-12-06, plugin looks redesign) the card's top line
+                           eyebrow="Break", chip="On Break")  # (user 2026-12-06, plugin looks redesign) top line
     if what == "end":
-        return cards.Words(f"Ending in {shown}", "Thanks for hanging out", badge="cup", eyebrow="Ending")
+        return cards.Words(f"Ending in {shown}", "Thanks for hanging out", badge="cup", eyebrow="Ending",
+                           chip="Last Minute" if left <= 60 else "Soon")
     if what == "raid":
         game = GUARD.raiding_game
         return cards.Words(f"Next stop: {GUARD.raiding}", f"{game} · raid in {shown}" if game else f"Raid in {shown}",
-                           badge="cup", eyebrow="Raid")
-    return cards.Words(f"Break in {shown}", "Quick break coming", badge="cup", eyebrow="Break")
+                           badge="cup", eyebrow="Raid", chip="Next Stop")
+    return cards.Words(f"Break in {shown}", "Quick break coming", badge="cup", eyebrow="Break", chip="Soon")
 
 
 def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1.0):

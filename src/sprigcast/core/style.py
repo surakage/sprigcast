@@ -909,7 +909,7 @@ LOOKS: dict[str, dict[str, str]] = {
     # (user 2026-12-06, from StreamBridge's Village noticeboard overlays) brass studs, a double rim, serif words
     "Village Post": {"text_color": "#e0c47e", "card_color": "#101b15f2", "accent_color": "#d8b24c",
                      "font": "", "font_file": "", "corners": "round",
-                     "custom_look": "corners: 8 24 8 24\ngradient: #302719 #101b15 105deg\nborder: 2 #8b713a\n"
+                     "custom_look": "corners: 24\ngradient: #302719 #101b15 105deg\nborder: 2 #8b713a\n"
                                     "inner: 4 #100f0b\nrivets: #d8b24c\nshadow: 0 9 22 #00000066\n"
                                     "label: #f3ead5\neyebrow: #b9a475\nbig-font: Georgia\n"
                                     "digits-shadow: 0 2 2 #050b07\nbar: solid\nbar-color: gradient #7b9b72 #e0c47e\n"

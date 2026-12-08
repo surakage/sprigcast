@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from sprigcast import community, plugin_store
-from sprigcast.core import painted
+from sprigcast.core import cards, painted
 from sprigcast.core.source import create_source, known_kinds
 from sprigcast.events import StreamEvent
 
@@ -88,7 +88,7 @@ def test_card_after_a_check_in(rc, monkeypatch):
     assert not source.video_frame()[..., 3].any()
     rc.heard(checkin("Moss", "2"), DAY1)
     rc.heard(checkin("Fern", "1"), DAY1)
-    assert rc.card_words(rc._SETTINGS) == ("Fern checked in!", "1. Moss 1 · 2. Fern 1")
+    assert tuple(map(cards.plain, rc.card_words(rc._SETTINGS))) == ("Fern checked in!", "1. Moss 1 · 2. Fern 1")  # (173)
     assert source.video_frame()[..., 3].any()
     clock[0] += 21
     assert not source.video_frame()[..., 3].any()
