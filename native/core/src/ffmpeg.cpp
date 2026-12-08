@@ -1,3 +1,6 @@
+// The small helpers behind ffmpeg.h: the one copy of the FFmpeg function table, opening a library and finding
+// a function in it (Windows and Mac/Linux), and FFmpeg's error codes as text. media.cpp's sc_media_ffmpeg_load
+// fills the table from the FFmpeg libraries SprigCast already ships, so the engine links no FFmpeg itself.
 #include "ffmpeg.h"
 
 #include <cstdio>

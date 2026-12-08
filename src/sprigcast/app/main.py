@@ -1,4 +1,8 @@
-"""Entry point: `uv run sprigcast`."""
+"""Entry point: `uv run sprigcast` (and the installed app) starts here, in run().
+
+run() sets up logging and crash reports, picks the engine (native or Python) and the graphics card, loads the
+garden, builds MainWindow (main_window.py) and runs Qt's event loop until the window closes.
+"""
 
 from __future__ import annotations
 
