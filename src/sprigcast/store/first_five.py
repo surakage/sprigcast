@@ -45,11 +45,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 9, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 10, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
+          "new": "Each place uses a reward you pick (made in Tools > Rewards) instead of making its own; the ones it "
+                 "made before stay picked."}
 
 KIND = "first_five"
 EVENT_READERS.add(KIND)
@@ -247,7 +248,7 @@ def look_now(api) -> None:
     count = count_of(settings)
     for i, reward in enumerate(REWARDS[:count]):  # only the places used are made (1 place: 1 reward)
         reward.ensure(community.words(str(settings.get("claim_title") or CLAIM_TITLE), place=PLACES[i]), cost,
-                      also=(_title(settings, i),))
+                      also=(_title(settings, i),), picked=settings.get(f"reward_id_{i + 1}"))
     if all(r.id for r in REWARDS[:count]):
         live = output_since("stream") is not None
         # first look, the stream ended without word from Twitch, or Places changed: titles and what's open again

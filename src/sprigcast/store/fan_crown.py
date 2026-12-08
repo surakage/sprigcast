@@ -49,11 +49,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 9, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 10, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
+          "new": "Uses a reward you pick (made in Tools > Rewards) instead of making its own; the one it made before "
+                 "stays picked."}
 
 KIND = "fan_crown"
 EVENT_READERS.add(KIND)
@@ -284,7 +285,7 @@ def look_now(api) -> None:
     holder_title = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=CROWN.holder["name"]) \
         if CROWN.holder else ""
     REWARD.ensure(str(settings.get("title") or TITLE), CROWN.price(settings),
-                  also=(holder_title,) if holder_title else ())
+                  also=(holder_title,) if holder_title else (), picked=settings.get("reward_id"))
 
 
 _TIMER = community.every(LOOK_EVERY_MS, look_now)

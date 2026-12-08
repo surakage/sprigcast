@@ -62,11 +62,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 10, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 11, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "In Build its sample shows where it sits. A critter now walks in and runs off inside its own spot, so it's never cut off at the edge."}
+          "new": "Jars use rewards you pick (made in Tools > Rewards), on Twitch and Kick. It no longer makes its own; "
+                 "the ones it made before stay picked."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -658,14 +659,16 @@ def look_now(api) -> None:
             first = REWARD_TITLE.format(jar=jar_name)
             title = str(settings.get(f"{jar}_title") or first).strip() or first
             reward = REWARDS.setdefault(jar, community.OwnReward(first, cost, prompt, key=f"critter_catch:{jar}"))
-            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)))
+            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
+                          picked=settings.get(f"{jar}_reward_id"))
     kick_reward = getattr(community, "KickReward", None)  # (Root PR 1367) Kick channel rewards
     if kick_reward is not None and settings.get("kick_jars", True):
         for jar, (jar_name, _bonus, cost, prompt) in JARS.items():
             first = REWARD_TITLE.format(jar=jar_name)
             title = str(settings.get(f"{jar}_title") or first).strip() or first
             reward = KICK_REWARDS.setdefault(jar, kick_reward(first, cost, prompt, key=f"critter_catch:kick:{jar}"))
-            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)))
+            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
+                          picked=settings.get(f"kick_{jar}_reward_id"))
     tick(settings, time.monotonic())
 
 
