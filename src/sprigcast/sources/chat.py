@@ -80,12 +80,12 @@ class Look:
 LOOKS = {
     "big": Look("Big Text", grow=1.5),
     "card": Look("Leaf Bubbles", edge=True, full=True, fade=True),
-    "critter": Look("Critter Speech", card="light", marks=False, name_line=True, avatar=True, full=True, fade=True),
+    "critter": Look("Critter Speech", card="light", name_line=True, avatar=True, full=True, fade=True),
     "lines": Look("Clean Lines", card="none", name_line=True, divider=True, full=True, fade=True, shade=True),
     "minimal": Look("Minimal", card="none", marks=False),
     "outline": Look("Clean Outline", card="none", outline=True),
     "pixel": Look("Night Canopy Pixel", card="pixel", full=True, fade=True, pixel=True),
-    "post": Look("Village Post", card="post", marks=False, name_line=True, full=True, fade=True),
+    "post": Look("Village Post", card="post", name_line=True, full=True, fade=True),
     "tags": Look("Name Tags", card="tag", full=True, fade=True),
     "ticker": Look("Bottom Ticker", ticker=True),
 }
@@ -801,7 +801,9 @@ class ChatBox:
                 if cut:
                     break
                 continue
-            lift = self.tag_h // 2 + round(3 * u) if self.tag_h and not message.notice else 0
+            # the tag sits half over the card's top, and the words start under it: room for all of it (Dew, 0.6
+            # test build 2: the words sat on the card's bottom edge)
+            lift = self.tag_h + round(3 * u) if self.tag_h and not message.notice else 0
             h = len(wrapped) * self.line_h + 2 * self.PY + lift
             # The top message that doesn't fit whole is drawn cut at the box's top edge, as chat scrolls (main
             # #1363, user 2026-12-08 "lost its top half mid-stream"); looks that fade at the top fade it as well.
