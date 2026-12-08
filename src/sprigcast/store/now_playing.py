@@ -45,11 +45,11 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "now_playing", "name": "Now playing", "version": 9, "adds": "Source",
+PLUGIN = {"id": "now_playing", "name": "Now playing", "version": 10, "adds": "Source",
           "works_with": "Spotify, YouTube Music or a browser (Windows only)", "systems": ["win32"],
           "about": "The song you're playing in Spotify, YouTube Music or a browser, with its cover, a time bar and "
                    "sound bars. No keys needed.",
-          "new": "Sound bars move with quiet music too, and Cover glow's dots move at all."}
+          "new": "The card is the same size for every song, so its box on the canvas is the card."}
 
 KIND = "now_playing"
 W, H = 1100, 200  # the card's box (the card hugs the words, from the left); scale it on the canvas like anything else
@@ -434,8 +434,8 @@ def _font(px: int, bold: bool = True):
 
 
 def look(track: Track, settings: dict[str, Any], has_cover: bool, timed: bool) -> Look:
-    """Lay the card out for this song. The card hugs the words up to the box's width; past that the words
-    slide. timed: the app said how long the song is (and Show time is on), so the time bar shows."""
+    """Lay the card out for this song. The card fills its box whatever the song (user 2026-12-08: overlay cards
+    never change size, and a leaf's outline is the card); words longer than the room slide. timed: the app said how long the song is (and Show time is on), so the time bar shows."""
     _look_of(settings)
     style = style_of(settings)
     title, under = lines(track, settings)
@@ -451,7 +451,7 @@ def look(track: Track, settings: dict[str, Any], has_cover: bool, timed: bool) -
         words_w = _text_w(title, 46) + (_text_w(f"  ·  {under}", 34, False) if under else 0.0)
         right = 30 + (_text_w("-0:00:00", 26, False) + 18 if timed else 0)
         room = W - edge - x - right
-        card_w = min(W - 2 * edge, x - edge + min(words_w, room) + right)
+        card_w = W - 2 * edge  # the whole box, whatever the song (overlay cards never change size)
         times = (edge + card_w - right + 12, y0, right - 30, h - 8) if timed else None
         return Look(style, (edge, y0, card_w, h), 30, (16, y0 + 16, 88, 88) if has_cover else None,
                     (x, y0, min(words_w, room), h - 8), 46, None, 34, bars, 5,
@@ -462,8 +462,7 @@ def look(track: Track, settings: dict[str, Any], has_cover: bool, timed: bool) -
         right = 72.0  # the pill's round end
         room = W - edge - x - right
         title_w, under_w = _text_w(title, 46), _text_w(under, 30, False)
-        least = 360.0 if (timed or bars_on) else 0.0
-        content = min(room, max(title_w, under_w, least))
+        content = room  # the whole box, whatever the song: the card never changes size and its box is the card
         card_w = x - edge + content + right
         time_w = _text_w("0:00:00 / 0:00:00", 24, False) if timed else 0.0
         times = (x, 128, time_w, 40) if timed else None
@@ -480,8 +479,7 @@ def look(track: Track, settings: dict[str, Any], has_cover: bool, timed: bool) -
     room = W - edge - x - right
     if style == "glow":  # a label, the words, a row of bars, the time bar with the times at its end
         title_w, under_w = _text_w(title, 40), _text_w(under, 26, False)
-        least = 440.0 if (timed or bars_on) else _text_w("Now playing", 18) + 40
-        content = min(room, max(title_w, under_w, least))
+        content = room  # the whole box, whatever the song: the card never changes size and its box is the card
         card_w = x - edge + content + right
         times_w = _text_w("0:00:00 / 0:00:00", 18, False) if timed else 0.0
         return Look(style, (edge, edge, card_w, h), 36, (20, 20, 156, 156) if has_cover else None,
@@ -492,8 +490,7 @@ def look(track: Track, settings: dict[str, Any], has_cover: bool, timed: bool) -
     # Canopy card: the words, small bars at the end of the artist's line, the time bar with the times under it
     title_w, under_w = _text_w(title, 46), _text_w(under, 30, False)
     bars_w = 118.0 if bars_on else 0.0
-    least = 420.0 if timed else 0.0
-    content = min(room, max(title_w, under_w + (bars_w + 24 if bars_on else 0), least))
+    content = room  # the whole box, whatever the song: the card never changes size and its box is the card
     card_w = x - edge + content + right
     drop = 0 if timed else 34  # no time bar: the words sit in the middle
     under_room = content - (bars_w + 24 if bars_on else 0)
