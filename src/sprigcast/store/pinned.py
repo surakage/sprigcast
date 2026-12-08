@@ -30,11 +30,11 @@ from sprigcast.plugin_hooks import register_chat_menu, register_hotkeys, registe
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pinned", "name": "Pinned message", "version": 4, "adds": "Source",
+PLUGIN = {"id": "pinned", "name": "Pinned message", "version": 5, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat from Twitch, YouTube and Kick",
           "about": "A chat message you pick (right-click it in the Chat panel), on stream until you unpin it.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "Same card size every time, so it never looks stretched or squashed."}
 
 KIND = "pinned"
 H = cards.H
@@ -69,7 +69,7 @@ def showing(settings: dict[str, Any], now: float) -> dict[str, Any] | None:
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, small_on_top=True, badge="pin")
-    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+    return cards.paint(cards.house(shown, look, 22, 48), shown, detail=detail, look=look)
 
 
 @register(KIND)

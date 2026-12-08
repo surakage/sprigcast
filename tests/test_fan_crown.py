@@ -185,3 +185,19 @@ def test_moderators_may_take_it_off_reads_the_mod_list_and_refuses_them(fc, monk
     s["mods_may_take_it"] = True
     fc.look_mods(s, now=2.0)
     assert fc.MODS["ids"] == frozenset()
+
+
+def test_stay_on_screen_shows_an_open_crown_before_any_claim(fc):
+    """(user 2026-12-08) Stay On Screen: the card never goes away; with no holder yet it says the crown is open."""
+    source = create_source("fan_crown", "c", {"on_screen": "stay"})
+    card = source.video_frame()
+    assert card is not None and card[..., 3].any()
+    fc.heard(claim(), MAY)
+    assert source.video_frame()[..., 3].any()
+
+
+def test_every_card_is_the_same_size(fc):
+    """(user 2026-12-08 "warped or squished") a long name is drawn smaller, never a wider card."""
+    short = fc.paint_fitted("Fern holds the Fan Crown", "Next challenge: 750 points", {})
+    long = fc.paint_fitted("Averyveryverylongviewername holds the Fan Crown", "Next challenge: 10,000 points", {})
+    assert (short.width(), short.height()) == (long.width(), long.height())

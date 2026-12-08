@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
@@ -37,6 +37,9 @@ class _NumberBox(QDoubleSpinBox):
     def focusInEvent(self, event) -> None:  # noqa: N802
         super().focusInEvent(event)
         self._light(True)
+        # (user 2026-12-08 "they can be edited properly") clicking in picks the whole number, so typing replaces
+        # it: before, a click put the cursor in it and "1234" became "01234", and Turn's "0.0°45" was thrown away
+        QTimer.singleShot(0, self, self.selectAll)
 
     def focusOutEvent(self, event) -> None:  # noqa: N802
         super().focusOutEvent(event)
@@ -48,7 +51,7 @@ class NumberField(QFrame):
     `label_width` lines the boxes of a column up."""
 
     def __init__(self, label: str, low: float, high: float, decimals: int = 0, suffix: str = "",
-                 on_change: Callable[[float], None] | None = None, label_width: int = 0):
+                 on_change: Callable[[float], None] | None = None, label_width: int = 0, widest: str = ""):
         super().__init__()
         self.setObjectName("numRow")
         self.setFixedHeight(FIELD_H)
@@ -70,7 +73,7 @@ class NumberField(QFrame):
             f"#numField:hover {{ border-color: {theme.EDGE_STRONG}; }}"
             f"#numField[focused=\"true\"] {{ border-color: {theme.ACCENT}; }}")
         inner = QHBoxLayout(self.field)
-        inner.setContentsMargins(3, 0, 6, 0)
+        inner.setContentsMargins(12, 0, 12, 0)  # (user 2026-12-08) numbers never close to the box's edge
         row.addWidget(self.field, 1)
         self.box = _NumberBox()
         self.box.frame = self.field
@@ -82,7 +85,7 @@ class NumberField(QFrame):
         # leaf to 1, 19 and 192 on the way and the box isn't refilled under the cursor while you type.
         self.box.setGroupSeparatorShown(False)
         self.box.setKeyboardTracking(False)
-        self.box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.box.setAlignment(Qt.AlignmentFlag.AlignCenter)  # (user 2026-12-03) the number centred in its box
         if suffix:
             self.box.setSuffix(suffix)
         self.box.setStyleSheet(
@@ -91,6 +94,19 @@ class NumberField(QFrame):
             "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {"
             " subcontrol-origin: margin; width: 0px; height: 0px; border: none; }")
         inner.addWidget(self.box, 1)
+        if widest:
+            # (user 2026-12-08 "shrink the box to match the most numbers it can enter") the box is as wide as its
+            # longest number ("0000" for X, "-360.0°" for Turn) plus its side room, never wider
+            from PySide6.QtGui import QFont, QFontMetrics
+
+            self.box.ensurePolished()
+            font = QFont(self.box.font())
+            font.setWeight(QFont.Weight.DemiBold)
+            # the number's own width, the line edit's inner room, and the spin box's frame
+            need = QFontMetrics(font).horizontalAdvance(widest + "0") + 16
+            margins = inner.contentsMargins()
+            self.field.setFixedWidth(need + margins.left() + margins.right() + 2)
+            row.addStretch(1)
         if on_change is not None:
             self.box.valueChanged.connect(on_change)
         self.setCursor(Qt.CursorShape.IBeamCursor)
@@ -114,18 +130,24 @@ def field_box(widget: QWidget) -> QFrame:
 
 
 def link_button(on: bool, on_toggle: Callable[[bool], None]) -> QPushButton:
-    """The round chain between Width and Height: lit, they keep their shape together."""
+    """The round chain between Width and Height: lit, they keep their shape together.
+
+    (user 2026-12-08 "fix the icon so it pops like the rest of the app") a raised bubble disc like the app's other
+    round buttons: green with a white chain while they keep their shape, slate with a pale chain when free; the chain
+    drawn at its own size on whole pixels, never scaled down (it was blurry)."""
+    from PySide6.QtCore import QSize
+
+    size = 30
     button = QPushButton()
     button.setCheckable(True)
     button.setChecked(on)
-    button.setFixedSize(28, 28)
+    button.setFixedSize(size, size)
+    button.setIconSize(QSize(18, 18))
     button.setCursor(Qt.CursorShape.PointingHandCursor)
-    # Lit: a raised button with a green chain and edge (V1 mockup 10), never a filled disc the chain vanishes on
-    button.setStyleSheet(
-        theme.button_style(13, "0") + f"QPushButton:checked {{ background: {theme.RAISED}; border: 1px solid {theme.ACCENT}; }}")
+    button.setStyleSheet(theme.color_disc(size, "#56635d", checked=theme.ON_GREEN))
 
     def paint(checked: bool) -> None:
-        button.setIcon(icons.icon("link", theme.ACCENT if checked else theme.MUTED, 16))
+        button.setIcon(icons.icon("link", "#ffffff" if checked else "#e6ece8", 18))
         button.setToolTip((tr("Keep shape") if checked else tr("Free shape")))
 
     button.toggled.connect(paint)

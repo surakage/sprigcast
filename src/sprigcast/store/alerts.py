@@ -45,11 +45,11 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 5, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 6, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "New look: a top line saying what the card is, and the Village Post look."}
+          "new": "Same card size every time, so it never looks stretched or squashed."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -409,7 +409,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
                  chip: str = ""):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, eyebrow=eyebrow, chip=chip)
-    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+    return cards.paint(cards.house(shown, look, 22, 44), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
 # The pop-up (user 2026-12-06 "tab at the top, with the ones that are registered and when you select it shows the

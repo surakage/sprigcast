@@ -82,13 +82,12 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 11, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 12, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "The break and ending cards show for 10 seconds at each quarter of the warning, not the whole time."
-                 " Stop on the ending goes back to the bloom you were on. Show Ending Card switch. Switching to your"
-                 " Ending bloom yourself starts the ending now: the ad, the raid, then offline. Chat messages when the ending"
-                 " starts and when the raid goes (Next stop: who, what they play, their link)."}
+          "new": "One card size for Break, Ending and the countdown: it never jumps or squashes. The break and ending cards"
+                  " show for 10 seconds at each quarter of the warning. Switching to your Ending bloom yourself starts"
+                  " the ending now: the ad, the raid, then offline. Chat messages when the ending starts and when the raid goes."}
 
 KIND = "break_guard"
 H = cards.H
@@ -359,8 +358,10 @@ def card_words(s: dict[str, Any], what: str, left: float, length: float) -> card
 
 def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    widest = cards.Words(cards.even(words.big), words.small, vine=words.vine, eyebrow=words.eyebrow)
-    return cards.paint(cards.card_width([widest], look), words, detail=detail, look=look)
+    # (user 2026-12-08) one box for Break soon, Break, Ending (a raid's name is drawn smaller to fit): it never jumps
+    states = [card_words(settings, what, 1.0, 1.0) for what in ("soon", "break", "end")]
+    width = cards.card_width(cards.steady(words, states, own=words.eyebrow != "Raid"), look)
+    return cards.paint(width, words, detail=detail, look=look)
 
 
 @register(KIND)

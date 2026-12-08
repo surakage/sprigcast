@@ -1,32 +1,79 @@
-"""On-stream chat looks: Garden card, Clean outline, Minimal and Big text (user 2026-11-27)."""
+"""On-stream chat looks: the Chat Styles sheet (user 2026-12-08, mockup 174) plus the older Big Text, Clean Outline
+and Minimal (user 2026-11-27)."""
 
 import time
+
+import numpy as np
 
 from sprigcast.chat import ChatMessage
 from sprigcast.chat.feed import Line
 from sprigcast.sources import chat
 
 
-def _lines():
-    return [Line(ChatMessage(platform="twitch", user="Moss", text="hello there garden", color="#9b7bff"),
-                 time.monotonic())]
+def _lines(count: int = 1):
+    words = ("hello there garden", "that jump was clean, how many tries?", "LET'S GOOO")
+    return [Line(ChatMessage(platform=("twitch", "kick", "youtube")[i % 3], user=f"Moss{i}", text=words[i % 3],
+                             color="#9b7bff", badges=("first",) if i == 1 else ()), time.monotonic())
+            for i in range(count)]
 
 
 def test_each_look_draws_its_own_way():
     boxes = {key: chat.ChatBox({"chat_look": key}) for key in chat.LOOKS}
     assert boxes["card"].bubble[3] and boxes["big"].bubble[3]
-    assert not boxes["outline"].bubble[3] and not boxes["minimal"].bubble[3]
-    assert boxes["big"].size == round(boxes["card"].size * 1.5)
+    assert not boxes["outline"].bubble[3] and not boxes["minimal"].bubble[3] and not boxes["lines"].bubble[3]
+    assert boxes["big"].size == round(chat.ChatBox({"chat_look": "outline"}).size * 1.5)
     assert boxes["outline"].stroke[0] >= 2 and boxes["card"].stroke[0] == 0
-    assert boxes["outline"].marks and not boxes["minimal"].marks
-    pictures = {key: box.draw(_lines()) for key, box in boxes.items()}
+    assert boxes["outline"].marks and not boxes["minimal"].marks and not boxes["critter"].marks
+    assert boxes["critter"].bubble[:3] == (244, 243, 238)  # the pale speech bubble, dark words
+    assert boxes["critter"].colour[:3] == (29, 38, 34)
+    pictures = {key: box.draw(_lines(3)) for key, box in boxes.items()}
     assert all(p.shape == (640, 480, 4) and p[..., 3].any() for p in pictures.values())
     assert chat.ChatBox({"chat_look": "nonsense"}).look_key == "card"
+    assert len({p.tobytes() for p in pictures.values()}) == len(pictures)  # no two looks the same
 
 
 def test_the_look_is_a_drop_down_on_the_style_tab():
     from sprigcast.core import style
 
-    assert [label for _key, label in chat.ChatSource.choices["chat_look"]] == \
-        ["Big text", "Clean outline", "Garden card", "Minimal"]
+    labels = [label for _key, label in chat.ChatSource.choices["chat_look"]]
+    assert labels == sorted(labels) and "Leaf Bubbles" in labels and "Bottom Ticker" in labels
     assert style.is_style_key("chat_look") and chat.DEFAULTS["chat_look"] == "card"
+    assert set(chat.TILE_ORDER) == set(chat.LOOKS) - {"big"}
+
+
+def test_new_looks_fade_old_lines_out_at_the_top_instead_of_stopping():
+    lines = _lines(40)  # more than fit
+    full = chat.ChatBox({"chat_look": "card"}).draw(lines)
+    zone = round(640 * chat.FADE_SHARE)
+    assert full[1, :, 3].max() < 30 and full[zone + 20, :, 3].max() > 200  # faint at the very top, solid lower
+    old = chat.ChatBox({"chat_look": "big"}).draw(lines)
+    assert old[:4, :, 3].max() == 0  # the older looks still stop where a whole message won't fit
+
+
+def test_new_looks_are_as_wide_as_the_box():
+    picture = chat.ChatBox({"chat_look": "card"}).draw(_lines(1)[:1])
+    row = np.nonzero(picture[-30, :, 3])[0]
+    assert row.min() < 30 and row.max() > 450  # a short message still gets a whole-width card
+
+
+def test_bottom_ticker_runs_along_and_costs_only_a_copy():
+    box = chat.ChatBox({"chat_look": "ticker", "width": 600, "height": 56})
+    box.draw(_lines(6), 0.0)
+    assert box.moving and box.fps == chat.TICKER_FPS
+    a, b = box.frame(0.0), box.frame(0.5)
+    assert a.shape == (56, 600, 4) and not np.array_equal(a, b)
+    short = chat.ChatBox({"chat_look": "ticker", "width": 1800, "height": 56})
+    short.draw(_lines(1), 0.0)
+    assert not short.moving  # all of it fits: it stays still
+
+
+def test_critter_speech_uses_the_walker_pick():
+    message = ChatMessage(platform="twitch", user="Moplet", text="hi", user_id="42")
+    chat._PICKS.update(checked=time.monotonic() + 60, rows={"twitch:42": {"num": 1, "g": False}})
+    try:
+        assert chat._walker_num(message) == (1, False)
+        other = ChatMessage(platform="kick", user="Someone", text="hi")
+        assert chat._walker_num(other) == chat._walker_num(other) and chat._walker_num(other)[0] > 0
+        assert chat._critter_file(1, False).name == "moplet.webp"
+    finally:
+        chat._PICKS.update(checked=-1e9, stamp=None, rows={})
