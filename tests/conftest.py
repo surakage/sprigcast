@@ -128,6 +128,19 @@ def _reward_spam_gate_off(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _cards_show_at_once(monkeypatch):
+    """Overlay cards fade in and out (core/showing.py) and show for their seconds when placed; tests check what a card
+    shows, so here it is there (or gone) at once and a new leaf starts hidden. Fades have their own tests in
+    tests/test_showing.py."""
+    from sprigcast.core import showing
+
+    monkeypatch.setattr(showing, "FADE_IN", 0.0)
+    monkeypatch.setattr(showing, "FADE_OUT", 0.0)
+    monkeypatch.setattr(showing, "PLACED", False)
+    monkeypatch.setattr(showing, "EDITING", False)  # (a main window in Build sets it; never carried to the next test)
+
+
+@pytest.fixture(autouse=True)
 def _chat_bot_fresh(monkeypatch):
     """The chat bot keeps its settings, bot sign-in and cooldowns in memory: each test starts with none, and no
     file (a test that wants one points chat_bot._path at tmp_path)."""

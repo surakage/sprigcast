@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 PILL_PAD = 6
 STRIP_W = 196  # one channel's strip; the window shows as many as fit and scrolls sideways for the rest
 SLIDER_H = 150
+KNOB = 18  # theme's slider knob
 MEMBERS_H = 104  # the apps and devices list under the sliders, scrolled when longer
 WHERE = (("stream", "Stream"), ("both", "Both"), ("me", "Me"))
 WHERE_TIPS = {"stream": "On the stream and recordings, not your headphones",
@@ -202,6 +203,7 @@ class Strip(QFrame):
         slider.setRange(*span)
         slider.setPageStep(3)
         slider.setFixedHeight(SLIDER_H)
+        slider.setFixedWidth(KNOB + 8)  # the knob is wider than the groove: room for all of it (user: "clipped")
         slider.setValue(round(value))
         slider.setAccessibleName(tr("{label} volume", label=tr(label)))
         box.addWidget(slider, 0, Qt.AlignmentFlag.AlignHCenter)

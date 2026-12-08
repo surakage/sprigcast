@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 5, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 6, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "New look: a top line saying what the card is, and the Village Post look."}
+          "new": "One card size before and during the ad: it never jumps or squashes."}
 
 KIND = "ad_break"
 H = cards.H
@@ -194,8 +194,9 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detai
     if last:
         settings = {**settings, "accent_color": settings.get("last_color") or "#f2b84b"}
     look = cards.look_of(settings)
-    widest = cards.Words(cards.even(words.big), words.small, vine=words.vine, eyebrow=words.eyebrow, chip=words.chip)
-    return cards.paint(cards.card_width([widest], look), words, detail=detail, look=look)
+    # (user 2026-12-08) "Ads in" and "Back in" share one box, so the card never changes size between them
+    states = [card_words(settings, what, 1.0, 1.0) for what in ("before", "during")]
+    return cards.paint(cards.card_width(cards.steady(words, states), look), words, detail=detail, look=look)
 
 
 @register(KIND)

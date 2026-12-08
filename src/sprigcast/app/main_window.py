@@ -2032,6 +2032,14 @@ class MainWindow(QMainWindow):
             for key in ("reset", "uncrop"):
                 transform.addAction(tt(acts[key]))
             transform.addSeparator()
+            # (user 2026-12-08) Flip in the Transform menu too, the same switch as Place's Flip buttons
+            for axis, words in (("flip_x", "Flip Horizontal"), ("flip_y", "Flip Vertical")):
+                flip = transform.addAction(tt(words))
+                flip.setCheckable(True)
+                flip.setChecked(bool(item is not None and getattr(item, axis, False)))
+                flip.setEnabled(item is not None)
+                flip.toggled.connect(lambda on, a=axis: self.flip_buttons[a].setChecked(on))
+            transform.addSeparator()
             hint = transform.addAction(tr("Crop: hold Alt and drag a side"))
             hint.setEnabled(False)
             order = menu.addMenu(tt("Order"))
@@ -2751,9 +2759,13 @@ class MainWindow(QMainWindow):
 
         self.spin: dict[str, QDoubleSpinBox] = {}
 
+        # (user 2026-12-08) each box snug to the most it can hold: X/Y and W/H four digits, Turn -360.0°
+        widest = {"x": "-0000", "y": "-0000", "w": "0000", "h": "0000", "rotation": "-360.0°"}
+
         def field(key: str, label: str, low: float, high: float, decimals: int = 0, suffix: str = "") -> NumberField:
             made = NumberField(label, low, high, decimals, suffix,
-                               lambda value, k=key: self._on_transform_edited(k, value), label_width=0)
+                               lambda value, k=key: self._on_transform_edited(k, value), label_width=0,
+                               widest=widest.get(key, ""))
             self.spin[key] = made.box
             return made
 
@@ -2770,7 +2782,8 @@ class MainWindow(QMainWindow):
         for key in ("w", "h"):
             self.spin[key].setSpecialValueText("–")  # shown until the source's size is known
         place.addLayout(pair(width, self.keep_shape, height))
-        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True)
+        # (user 2026-12-08 "take it outside the container and just leave it with the dots") no box around it
+        self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True, bare=True)
         self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
         turn = QHBoxLayout()
         turn.setSpacing(12)
@@ -2778,7 +2791,7 @@ class MainWindow(QMainWindow):
         pin_label = QLabel(tr("Pin Point"))
         pin_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         turn.addWidget(pin_label)
-        turn.addWidget(field_box(self.pin_grid))
+        turn.addWidget(self.pin_grid, 0, Qt.AlignmentFlag.AlignVCenter)
         place.addLayout(turn)
         # (user 2026-12-06 "transforms should have the option to flip horizontal axis or vertical")
         flip = QHBoxLayout()
@@ -2813,7 +2826,7 @@ class MainWindow(QMainWindow):
                           ("fill_same", "Fill, fit when turned"), ("stretch", "Stretch")):
             self.bounds_mode.addItem(tr(text), key)
         self.bounds_mode.currentIndexChanged.connect(lambda _i: self._on_bounds_mode())
-        self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align), compact=True)
+        self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align), compact=True, bare=True)
         self.bounds_grid.setToolTip(tr("Where it sits in its box"))
         brow = QHBoxLayout()
         brow.setSpacing(12)
@@ -2822,8 +2835,8 @@ class MainWindow(QMainWindow):
         bounds_label.setMinimumWidth(QFontMetrics(bounds_label.font()).horizontalAdvance(tr("Bounds")) + 14)
         brow.addWidget(bounds_label)
         brow.addWidget(self.bounds_mode, 1, Qt.AlignmentFlag.AlignVCenter)
-        self.bounds_box = field_box(self.bounds_grid)
-        brow.addWidget(self.bounds_box)
+        self.bounds_box = self.bounds_grid  # just the dots, like Pin Point (user 2026-12-08)
+        brow.addWidget(self.bounds_box, 0, Qt.AlignmentFlag.AlignVCenter)
         bounds.addLayout(brow)
 
         crop = section(tt("Crop"))
@@ -4574,6 +4587,10 @@ class MainWindow(QMainWindow):
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
             tray.show_state(self.streaming is not None, self.recording is not None)
+        from sprigcast.core import showing
+
+        # Hide After cards stay up in Build so they can be placed and styled; never while anything goes out.
+        showing.EDITING = self.mode == "build" and self.streaming is None and self.recording is None
         for projector in self.projectors:
             if projector.view is not None:
                 projector.take_pending()
@@ -6786,14 +6803,24 @@ class MainWindow(QMainWindow):
             return
         if scene.kind == "show" and config.kind != PART_KIND:  # blooms hold sprigs only: it goes into the bloom's sprig, opened to edit
             scene = self._open_bloom_sprig(scene)
+        if config.kind in self.CANVAS_SIZED_KINDS:  # (user 2026-12-08) a web page overlay lays out for this canvas
+            _k, _vx, _vy, _left, _top, region_w, region_h = self.collection.view_region(scene)
+            plain = {"width": 800, "height": 600}  # the page's own start size: never picked by the user
+            if all(config.settings.get(key, value) == value for key, value in plain.items()):
+                config.settings = {**config.settings, "width": round(region_w), "height": round(region_h)}
         self.collection.sources.append(config)
         scene.items.append(SceneItem(source=config.id))
         if config.kind not in (*self.AUDIO_KINDS, "text"):
-            self._start_sizes[config.id] = scene.id  # 1280 x 720 once its picture's size is known
+            self._start_sizes[config.id] = scene.id  # placed once its picture's size is known (_place_new_sources)
         self._changed()
         self._refresh_sources(keep_row=0)
 
-    START_BOX = (1280, 720)  # every new source but text starts this size on a 1080p canvas (user, 2026-11-19)
+    # (user 2026-12-08 "added to the horizontal gives the horizontal version while on vertical gives the vertical
+    # version ... do not set placement to 1280 x 720") the start box is this share of the canvas (or of the part a
+    # sprig covers) in ITS shape: 1280x720 on 1920x1080, 720x1280 on 1080x1920; a picture drawn for the canvas
+    # (a web page, a plugin that fills it) fills it instead, so it starts at its best size, ready to adjust
+    START_SHARE = 2 / 3
+    CANVAS_SIZED_KINDS = ("browser",)
 
     def _say_share_question(self, statuses: dict) -> None:
         """Wayland: the desktop's "share your screen" question can open behind SprigCast's window (GNOME, Dew row
@@ -6818,8 +6845,9 @@ class MainWindow(QMainWindow):
         return image_size(resolve(path)) if path else None  # no picture yet (or unreadable): wait for one
 
     def _place_new_sources(self, sizes: dict) -> None:
-        """New sources whose size just became known: fitted into START_BOX (scaled with the canvas, kept
-        inside it, or inside the part of the canvas a small sprig covers), centred. Text keeps its own size."""
+        """New sources whose size just became known: fitted into START_SHARE of the canvas in its own shape (or of
+        the part of the canvas a small sprig covers), or filling it when drawn in its shape, centred. Text keeps
+        its own size."""
         for source_id, scene_id in list(self._start_sizes.items()):
             size = self._start_size_of(source_id, sizes.get(source_id))
             if not size or not size[0] or not size[1]:
@@ -6829,13 +6857,15 @@ class MainWindow(QMainWindow):
             item = next((i for i in scene.items if i.source == source_id), None) if scene is not None else None
             if item is None:
                 continue
-            canvas = self.collection.canvas(scene.canvas)
             k, vx, vy, left, top, width, height = self.collection.view_region(scene)
-            share = min(canvas.width, canvas.height) / 1080
-            box_w, box_h = min(self.START_BOX[0] * share, width), min(self.START_BOX[1] * share, height)
             w, h = item.cropped_size(size)
             if not w or not h:
                 continue
+            config = self.collection.source(source_id)
+            fills = self._overlay_kind(config) and abs(w / h - width / height) < 0.02
+            across = (w > h) != (width > height)  # a wide picture on a tall canvas: as wide as it, never past it
+            share = 1.0 if fills or across else self.START_SHARE
+            box_w, box_h = width * share, height * share
             fit = min(box_w / w, box_h / h)
             item.scale, item.scale_y, item.rotation = fit / k, None, 0.0
             item.x = round((left + (width - w * fit) / 2 - vx) / k, 2)
@@ -6843,6 +6873,20 @@ class MainWindow(QMainWindow):
             self._changed()
             if self._item() is item:
                 self._refresh_properties()
+
+    def _overlay_kind(self, config) -> bool:
+        """A web page or a plugin: an overlay drawn for the canvas it's on, which starts filling it."""
+        if config is None:
+            return False
+        if config.kind in self.CANVAS_SIZED_KINDS:
+            return True
+        from sprigcast.app.settings_dialog import _store_plugin
+        from sprigcast.core.source import source_class
+
+        try:
+            return _store_plugin(source_class(config.kind))
+        except Exception:  # noqa: BLE001 (an unknown kind: an ordinary leaf)
+            return False
 
     def _open_bloom_sprig(self, show: Scene) -> Scene:
         """The sprig this bloom shows (made, named after it, if it has none yet), selected for editing."""

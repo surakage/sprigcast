@@ -27,10 +27,10 @@ def segmented_style() -> str:
         f"QFrame#segmented QPushButton {{ background: transparent; color: {words}; border: none;"
         f" border-radius: 9px; padding: 5px {PAD_X}px; min-height: 18px; font-weight: 500; }}"
         f"QFrame#segmented QPushButton:hover {{ color: {t.TEXT_BRIGHT}; background: {t.RAISED}; }}"
-        f"QFrame#segmented QPushButton:checked {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT};"
-        f" font-weight: 600; }}"
-        f"QFrame#segmented QPushButton:disabled {{ color: {off}; }}"
-        + f"QFrame#segmented QPushButton:checked:disabled {{ color: {t.SELECT_TEXT}; }}"
+        # the picked choice is "where you are": the silver pick, like Live | Build (colour sheet, user 2026-12-08)
+        + t.pick_checked("QFrame#segmented QPushButton")
+        + f"QFrame#segmented QPushButton:disabled {{ color: {off}; }}"
+        + f"QFrame#segmented QPushButton:checked:disabled {{ color: {t.PICK_TEXT}; }}"
     )
 
 

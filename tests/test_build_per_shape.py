@@ -309,3 +309,39 @@ def test_a_plugin_added_in_an_open_sprig_goes_on_each_of_its_canvases():
     assert sum(1 for i in frame.items for c in col.sources if c.id == i.source and c.settings.get("scene") == made.id) == 1
     assert sum(1 for i in tall.items for c in col.sources if c.id == i.source and c.settings.get("scene") == made.id) == 1
 
+
+
+def test_new_leaves_start_in_the_canvas_shape_and_pages_fill_it(tmp_path, monkeypatch):
+    """(user 2026-12-08) "added to the horizontal gives the horizontal version while on vertical gives the vertical
+    version ... do not set placement to 1280 x 720 overlays when added should show the best size at start"."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("StartShapeTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    col = SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080), Canvas(id=V, width=1080, height=1920)],
+                          scenes=[Scene(id="b", name="Main", canvas=H), Scene(id="v", name="Tall", canvas=V)])
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        w._pick_bloom("v")
+        w._add_item(SourceConfig(id="page", kind="browser", name="Page", settings={"url": "https://example.com"}))
+        assert (col.source("page").settings["width"], col.source("page").settings["height"]) == (1080, 1920)
+        w._place_new_sources({"page": (1080, 1920)})
+        page = next(i for s in col.scenes for i in s.items if i.source == "page")
+        assert (page.x, page.y, round(1080 * page.scale)) == (0, 0, 1080)  # the whole tall canvas, ready to adjust
+        w._add_item(SourceConfig(id="phone", kind="display_capture", name="Phone"))
+        w._place_new_sources({"phone": (1080, 1920)})
+        phone = next(i for s in col.scenes for i in s.items if i.source == "phone")
+        assert round(1920 * phone.scale) == 1280  # two thirds of the tall canvas, in its shape (720 x 1280)
+        w._pick_bloom("b")
+        w._add_item(SourceConfig(id="mine", kind="browser", name="Mine", settings={"width": 500, "height": 300}))
+        assert col.source("mine").settings["width"] == 500  # a size the user set is kept
+    finally:
+        w.close()
+        QSettings().clear()

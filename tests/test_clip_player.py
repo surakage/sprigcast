@@ -305,3 +305,26 @@ def test_the_cover_can_sit_inside_the_clips_corner(cp):
     assert cp.frame_settings({"cover_place": "inside"})["cover_place"] == "inside"
     assert cp.frame_settings({"cover_place": "nonsense"})["cover_place"] == "outside"
     assert cp.ClipPlayerSource.choices["cover_place"] == cp.COVER_PLACES
+
+
+def test_the_title_sits_on_the_clip_in_each_style():
+    """User 2026-12-08 (mockup 175): the title is drawn by the clip's frame, shown for its seconds, then fades."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.store import clip_player as cp
+
+    title = ("A very long clip title that has to fit somewhere neat on the clip", "Clipped by Moss", False)
+    pictures = {}
+    for style, _name in cp.TITLE_STYLES:
+        look = cp.frame_settings({"title_style": style, "border": False, "cover_at": "off"})
+        image = cp.paint_frame(look, "", 1.0, title)
+        pictures[style] = bytes(image.constBits())
+    assert len(set(pictures.values())) == 4  # each style its own, Off draws nothing
+    now = {"title": "t", "by": "b", "since": 100.0, "seconds": 30.0}
+    look = cp.frame_settings({"title_seconds": 6})
+    assert cp.title_step(now, look, 101.0) == cp.TITLE_STEPS
+    assert 0 < cp.title_step(now, look, 106.3) < cp.TITLE_STEPS  # fading
+    assert cp.title_step(now, look, 107.0) == 0
+    assert cp.title_step(now, cp.frame_settings({"title_style": "off"}), 101.0) == 0

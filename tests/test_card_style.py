@@ -34,6 +34,19 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
+def _show_before_after(form):
+    """Opens the tab (and sub-tab) the Before and After card sits on, as clicking them does."""
+    from sprigcast.app.settings_dialog import _FitTabs
+
+    form._pick_tab(form.tabs.count() - 1)  # Style
+    inner = form.tabs.currentWidget().findChild(_FitTabs)
+    for index in range(inner.count() if inner is not None else 0):
+        form._fit_page(inner, index)
+        if form.extras.after.isVisibleTo(form):
+            break
+    form.extras.refresh()
+
+
 @pytest.fixture
 def form(app, monkeypatch):
     from PySide6.QtCore import QSettings
@@ -61,10 +74,13 @@ def test_a_card_plugin_gets_looks_before_after_and_a_font_file(form):
     assert form.extras.picker.currentData() == "Night Canopy"  # what a new card is
     assert "show_badge" not in form.fields and "font_file" not in form.fields
     assert form.values()["font_file"] == ""
+    assert form.extras.before.pixmap().isNull()  # (2026-12-08) not drawn while its tab isn't shown: opens quicker
+    _show_before_after(form)
     assert not form.extras.before.pixmap().isNull()
 
 
 def test_picking_a_look_fills_the_form_and_redraws_after(form):
+    _show_before_after(form)
     before = form.extras.after.pixmap().cacheKey()
     form.extras._use("Night Canopy Pixel")
     values = form.values()

@@ -17,7 +17,7 @@ import logging
 from typing import Any
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
     QButtonGroup,
@@ -304,6 +304,8 @@ class LookTile(_Tile):
         font = QFont(self.font())
         font.setPixelSize(13)
         font.setWeight(QFont.Weight.Bold)
+        while font.pixelSize() > 9 and QFontMetricsF(font).horizontalAdvance(tt(self.name)) > r.width() - 10:
+            font.setPixelSize(font.pixelSize() - 1)  # a long name gets a little smaller, never cut
         p.setFont(font)
         p.setPen(QColor(theme.TEXT_BRIGHT))
         p.drawText(QRectF(r.left(), well.bottom() + 4, r.width(), r.bottom() - well.bottom() - 6),
@@ -311,40 +313,44 @@ class LookTile(_Tile):
         p.end()
 
 
-def _draw_chat_look(key: str):
-    """The little picture on each chat look tile (mockup 49)."""
-    violet = QColor("#8a55d6")
+_CHAT_TILES: dict[str, QImage] = {}
 
-    def bar(p: QPainter, x: float, y: float, w: float, h: float, color: QColor, outline: bool = False) -> None:
-        if outline:
-            p.setPen(QPen(color, 1.6))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-        else:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(color)
-        p.drawRoundedRect(QRectF(x, y, w, h), h / 2, h / 2)
+
+def _chat_tile_picture(key: str) -> QImage:
+    """A real little chat in the look (sources/chat.py draws it), made once a run: three short lines."""
+    if key not in _CHAT_TILES:
+        import time
+
+        from sprigcast.chat import ChatMessage
+        from sprigcast.chat.feed import Line
+        from sprigcast.sources.chat import ChatBox
+
+        now = time.monotonic()
+        lines = [Line(ChatMessage("twitch", "Moplet", "hi garden!", color="#c9a6ff"), now),
+                 Line(ChatMessage("kick", "Hootlet", "LET'S GO", color="#ffd27f"), now)]
+        ticker = key == "ticker"
+        box = ChatBox({"chat_look": key, "width": 300 if ticker else 180, "height": 34 if ticker else 120,
+                       "size": 13, "hide_after": 0})
+        frame = box.draw(lines, now) if not ticker else box.frame(0.0) if box.draw(lines, 0.0) is not None else None
+        h, w = frame.shape[:2]
+        _CHAT_TILES[key] = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+    return _CHAT_TILES[key]
+
+
+def _draw_chat_look(key: str):
+    """The little picture on each chat look tile: the look itself, shrunk to the tile."""
 
     def draw(p: QPainter, well: QRectF) -> None:
-        x, w = well.left() + 8, well.width() - 16
-        grey = QColor(255, 255, 255, 60)
-        if key == "big":
-            for i, frac in enumerate((0.85, 0.65)):
-                y = well.top() + 14 + i * 14
-                bar(p, x, y, 3, 9, violet)
-                bar(p, x + 6, y, w * frac, 9, grey)
-        elif key == "card":
-            for i, frac in enumerate((0.85, 0.6, 0.72)):
-                y = well.top() + 10 + i * 11
-                bar(p, x, y, 3, 7, violet)
-                bar(p, x + 6, y, w * frac, 7, grey)
-        elif key == "minimal":
-            white = QColor("#f2f7f3")
-            for i, frac in enumerate((0.8, 0.6)):
-                bar(p, x, well.bottom() - 22 + i * 8, w * frac, 4, white)
-        else:  # outline
-            white = QColor("#f2f7f3")
-            for i, frac in enumerate((0.75, 0.55)):
-                bar(p, x, well.bottom() - 26 + i * 11, w * frac, 8, white, outline=True)
+        picture = _chat_tile_picture(key)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.setClipRect(well)
+        scale = min(well.width() / picture.width(), well.height() / picture.height()) if key == "ticker" else \
+            well.width() / picture.width()
+        w, h = picture.width() * scale, picture.height() * scale
+        p.drawImage(QRectF(well.left() + (well.width() - w) / 2, well.bottom() - h - (well.height() - h) / 2
+                           * (key == "ticker"), w, h), picture)
+        p.restore()
 
     return draw
 
@@ -438,7 +444,7 @@ class ChatBoxDialog(CardDialog):
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None, primary: str = "Save"):
         from sprigcast.sources.chat import DEFAULTS, LOOKS
 
-        super().__init__(title, parent, width=440)
+        super().__init__(title, parent, width=500)  # three look tiles a row, whole names
         from sprigcast.app.by_bloom import title_icon
 
         self.add_close(*title_icon("chat"))
@@ -475,14 +481,16 @@ class ChatBoxDialog(CardDialog):
         grid.setSpacing(10)
         self.look_group = QButtonGroup(self)
         self.look_tiles: dict[str, LookTile] = {}
-        order = ("big", "card", "minimal", "outline")  # the mockup's order: A to Z by name
-        for i, key in enumerate(order):
-            tile = LookTile(self.looks[key][0], _draw_chat_look(key), QSize(150, 96), 58)
+        from sprigcast.sources.chat import TILE_ORDER
+
+        self._kept_look = s["chat_look"]  # an older look with no tile (Big Text) stays until another is picked
+        for i, key in enumerate(TILE_ORDER):  # the Chat Styles sheet's order (mockup 174), then the plain two
+            tile = LookTile(self.looks[key].name, _draw_chat_look(key), QSize(118, 104), 66)
             tile.setChecked(key == s["chat_look"])
             self.look_group.addButton(tile)
             self.look_tiles[key] = tile
-            grid.addWidget(tile, i // 2, i % 2)
-        if s["chat_look"] not in self.look_tiles:
+            grid.addWidget(tile, i // 3, i % 3)
+        if s["chat_look"] not in self.looks:
             self.look_tiles["card"].setChecked(True)
         box.addLayout(grid)
         layout.addWidget(card)
@@ -491,6 +499,7 @@ class ChatBoxDialog(CardDialog):
         row = QHBoxLayout()
         row.setSpacing(18)
         size, self.width_box, self.height_box = _size_row(s["width"], s["height"])
+        self.look_tiles["ticker"].toggled.connect(self._ticker_shape)
         row.addLayout(_labelled("Size", layout=size))
         self.hide_after = _number(s["hide_after"], 0, 3600, " s", width=84)
         self.hide_after.setToolTip(tr("Seconds before a message fades away. 0 keeps them up."))
@@ -638,8 +647,19 @@ class ChatBoxDialog(CardDialog):
         at = self.font_box.findText(typed)
         return str(self.font_box.itemData(at)) if at >= 0 else typed
 
+    def _ticker_shape(self, on: bool) -> None:
+        """Bottom Ticker picked on a tall box: it becomes one wide line; picking a box look on a line makes it tall
+        again. A size the streamer set to fit either way stays."""
+        w, h = self.width_box.value(), self.height_box.value()
+        if on and h > 160:
+            self.width_box.setValue(max(w, 1200))
+            self.height_box.setValue(64)
+        elif not on and h < 120:
+            self.width_box.setValue(480)
+            self.height_box.setValue(640)
+
     def values(self) -> dict[str, Any]:
-        look = next((k for k, t in self.look_tiles.items() if t.isChecked()), "card")
+        look = next((k for k, t in self.look_tiles.items() if t.isChecked()), self._kept_look)
         return {
             "width": self.width_box.value(),
             "height": self.height_box.value(),

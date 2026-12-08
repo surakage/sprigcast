@@ -26,7 +26,10 @@ import logging
 import threading
 import time
 import urllib.request
+import zlib
 from collections import OrderedDict
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -54,13 +57,44 @@ DEFAULTS = {
     "chat_look": "card",
     "custom_look": "",
 }
-# On-stream looks (user 2026-11-27): the same chat, four ways. key -> (name, bubbles, marks, size x, outline)
+# On-stream looks (user 2026-11-27, redone 2026-12-08 from the Chat Styles sheet, mockup 174): the same chat, many
+# ways. Each new look keeps the newest line at the bottom and fades old ones out at the top instead of stopping.
+@dataclass(frozen=True)
+class Look:
+    name: str
+    card: str = "dark"  # dark (a soft dark card), none, light (a speech bubble), tag, pixel, post (brass frame)
+    marks: bool = True  # the platform's logo
+    grow: float = 1.0  # text size, times the Size setting
+    outline: bool = False  # a full outline on the words (no card)
+    edge: bool = False  # a platform-coloured edge down the card's left side
+    name_line: bool = False  # the name on its own line, the message under it
+    avatar: bool = False  # the chatter's walker critter beside each message
+    divider: bool = False  # a thin line under each message
+    full: bool = False  # cards as wide as the box (False: as wide as their words)
+    fade: bool = False  # old messages fade out at the top instead of stopping where one won't fit
+    shade: bool = False  # a soft dark fade behind the box, darkest on the left
+    pixel: bool = False  # the pixel font
+    ticker: bool = False  # one line that runs along the box
+
+
 LOOKS = {
-    "big": ("Big text", True, True, 1.5, False),
-    "card": ("Garden card", True, True, 1.0, False),
-    "minimal": ("Minimal", False, False, 1.0, False),
-    "outline": ("Clean outline", False, True, 1.0, True),
+    "big": Look("Big Text", grow=1.5),
+    "card": Look("Leaf Bubbles", edge=True, full=True, fade=True),
+    "critter": Look("Critter Speech", card="light", marks=False, name_line=True, avatar=True, full=True, fade=True),
+    "lines": Look("Clean Lines", card="none", name_line=True, divider=True, full=True, fade=True, shade=True),
+    "minimal": Look("Minimal", card="none", marks=False),
+    "outline": Look("Clean Outline", card="none", outline=True),
+    "pixel": Look("Night Canopy Pixel", card="pixel", full=True, fade=True, pixel=True),
+    "post": Look("Village Post", card="post", marks=False, name_line=True, full=True, fade=True),
+    "tags": Look("Name Tags", card="tag", full=True, fade=True),
+    "ticker": Look("Bottom Ticker", ticker=True),
 }
+TILE_ORDER = ("card", "lines", "critter", "tags", "pixel", "post", "ticker", "outline", "minimal")  # the Chat pop-up
+FADE_SHARE = 0.16  # how much of the box's top the oldest lines fade out over
+TICKER_SPEED = 3.0  # Bottom Ticker: text sizes a second
+TICKER_FPS = 60
+LEAF = (79, 216, 143, 255)
+GOLD = (244, 204, 99, 255)
 _LOGOS: dict[tuple[str, int], Any] = {}
 
 
@@ -240,8 +274,115 @@ def _pieces(message: ChatMessage) -> list[tuple[str, str]]:
     return pieces
 
 
+FONTS_DIR = Path(__file__).resolve().parent.parent / "data" / "fonts"
+SERIF_FONTS = ("georgiab.ttf", "georgia.ttf", "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
+               "/System/Library/Fonts/Supplemental/Georgia.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+               "/usr/share/fonts/TTF/DejaVuSerif-Bold.ttf", "DejaVuSerif-Bold.ttf")
+CRITTERS = Path(__file__).resolve().parent.parent / "store" / "assets" / "critters"
+_AVATARS: OrderedDict[tuple, Any] = OrderedDict()
+_PICKS: dict[str, Any] = {"checked": -1e9, "stamp": None, "rows": {}, "commons": None}
+
+
+def _truetype(files, size: int):
+    from PIL import ImageFont
+
+    for name in files:
+        try:
+            return ImageFont.truetype(str(name), size)
+        except OSError:
+            continue
+    return None
+
+
+def _walker_num(message: ChatMessage) -> tuple[int, bool]:
+    """The critter this chatter walks as in Chat Walkers (their pick), or a steady common one for everyone else."""
+    now = time.monotonic()
+    if now - _PICKS["checked"] > 5.0:  # their file is looked at once every few seconds at most
+        _PICKS["checked"] = now
+        try:
+            from sprigcast import community
+
+            path = community.data_file("chat-walkers.json")
+            stamp = path.stat().st_mtime if path is not None and path.exists() else None
+            if stamp != _PICKS["stamp"]:
+                _PICKS["stamp"], _PICKS["rows"] = stamp, dict(community.load_json(path).get("picks") or {})
+        except Exception:  # noqa: BLE001 (no picks: everyone gets a steady one)
+            log.debug("chat: walker picks not read", exc_info=True)
+    row = _PICKS["rows"].get(f"{message.platform}:{message.user_id or message.user.lower()}")
+    if row:
+        return int(row.get("num", 1) or 1), bool(row.get("g", False))
+    if _PICKS["commons"] is None:
+        import json
+
+        try:
+            rows = json.loads((CRITTERS / "village.json").read_text("utf-8"))
+            _PICKS["commons"] = [(int(r[0]), str(r[1])) for r in rows if r[2] == "common"] or \
+                [(int(r[0]), str(r[1])) for r in rows]
+        except (OSError, ValueError, IndexError):
+            _PICKS["commons"] = []
+    commons = _PICKS["commons"]
+    if not commons:
+        return 0, False
+    return commons[zlib.crc32(message.user.lower().encode()) % len(commons)][0], False
+
+
+def _critter_file(num: int, glimmer: bool) -> Path | None:
+    import json
+
+    if "names" not in _PICKS:
+        try:
+            _PICKS["names"] = {int(r[0]): str(r[1]) for r in json.loads((CRITTERS / "village.json").read_text("utf-8"))}
+        except (OSError, ValueError, IndexError):
+            _PICKS["names"] = {}
+    name = _PICKS["names"].get(num)
+    if not name:
+        return None
+    for path in (CRITTERS / f"{name.lower()}{'-glimmer' if glimmer else ''}.webp", CRITTERS / f"{name.lower()}.webp"):
+        if path.exists():
+            return path
+    return None
+
+
+def avatar(message: ChatMessage, side: int, ring: tuple, u: float):
+    """Critter Speech: the chatter's walker critter in a circle with their platform's colour round it. Kept small."""
+    from PIL import Image, ImageDraw
+
+    num, glimmer = _walker_num(message)
+    key = (num, glimmer, side, ring)
+    if key in _AVATARS:
+        _AVATARS.move_to_end(key)
+        return _AVATARS[key]
+    big = side * 3  # drawn three times the size, then shrunk: smooth edges
+    out = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    disc = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(disc).ellipse((0, 0, big - 1, big - 1), fill=255)
+    out.paste((29, 43, 36, 255), mask=disc)
+    path = _critter_file(num, glimmer)
+    if path is not None:
+        try:
+            art = Image.open(path).convert("RGBA")
+            wide = round(big * 1.2)
+            art = art.resize((wide, wide))
+            layer = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+            layer.alpha_composite(art, (-(wide - big) // 2, -(wide - big) // 2 + round(big * 0.1)))
+            from PIL import ImageChops
+
+            layer.putalpha(ImageChops.multiply(layer.getchannel("A"), disc))
+            out.alpha_composite(layer)
+        except OSError:
+            log.debug("chat: critter art %s not read", path)
+    width = max(3, round(2 * u * 3))
+    ImageDraw.Draw(out).ellipse((width // 2, width // 2, big - 1 - width // 2, big - 1 - width // 2),
+                                outline=ring, width=width)
+    picture = out.resize((side, side), Image.LANCZOS)
+    _AVATARS[key] = picture
+    while len(_AVATARS) > 200:
+        _AVATARS.popitem(last=False)
+    return picture
+
+
 class ChatBox:
-    """Draws chat lines into a width x height RGBA picture, newest at the bottom."""
+    """Draws chat lines into a width x height RGBA picture, newest at the bottom (or along one line: Bottom Ticker)."""
 
     PAD, GAP, PX, PY = 14, 8, 12, 7  # outer padding, space between messages, bubble padding
 
@@ -250,39 +391,110 @@ class ChatBox:
 
         get = lambda key: settings.get(key, DEFAULTS[key])  # noqa: E731
         self.look_key = str(get("chat_look")) if str(get("chat_look")) in LOOKS else "card"
-        _name, bubbles, marks, grow, outline = LOOKS[self.look_key]
-        if not bubbles:  # no card: the lines sit closer, still clear of the box's edges
+        L = self.look = LOOKS[self.look_key]
+        self.new = L.full or L.ticker  # one of the 2026-12-08 looks (Big Text, Minimal, Clean Outline are the old ones)
+        bubbles = L.card != "none"
+        if not bubbles and not self.new:  # no card: the lines sit closer, still clear of the box's edges
             self.GAP, self.PX, self.PY = 4, 4, 2
         self.width = max(120, int(get("width")))
-        self.height = max(80, int(get("height")))
+        self.height = max(24 if L.ticker else 80, int(get("height")))  # a ticker is one short line
         look = style.resolve({"text_color": get("text_color"), "card_color": get("bubble_color"),
                               "corners": get("corners"), "custom_look": get("custom_look")},
                              {"text_color": DEFAULTS["text_color"], "card_color": DEFAULTS["bubble_color"]})
-        self.size = max(10, round(int(get("size")) * look.scale * grow))
+        self.size = max(10, round(int(get("size")) * look.scale * L.grow))
+        u = self.u = self.size / 16  # the mockup's pixels, at this text size
         font_file = str(get("font"))
         if look.font:  # a custom look's font: its Windows file, when it's one SprigCast knows
             font_file = style.FONT_FILES.get(look.font.lower(), font_file) or font_file
-        self.font = load_font(font_file, self.size)
-        bold_name = font_file.replace(".ttf", "b.ttf") if font_file.endswith(".ttf") else ""
-        self.bold = load_font(bold_name, self.size) if bold_name else self.font
+        own_font = font_file != DEFAULTS["font"]
+        self.text_size = self.size
+        if L.pixel and not own_font:
+            self.text_size = max(8, round(self.size * 0.62))
+            self.font = self.bold = load_font(str(FONTS_DIR / "PressStart2P-Regular.ttf"), self.text_size)
+        elif self.new and not own_font:  # the app's own Nunito, the same on all three systems
+            self.font = load_font(str(FONTS_DIR / "Nunito-Bold.ttf"), self.size)
+            self.bold = load_font(str(FONTS_DIR / "Nunito-Black.ttf"), self.size)
+        else:
+            self.font = load_font(font_file, self.size)
+            bold_name = font_file.replace(".ttf", "b.ttf") if font_file.endswith(".ttf") else ""
+            self.bold = load_font(bold_name, self.size) if bold_name else self.font
+        self.name_font, self.name_size = self.bold, self.text_size
+        if L.card == "post" and not own_font:  # Village Post: Georgia names, like the card look
+            self.name_size = round(self.size * 1.06)
+            self.name_font = _truetype(SERIF_FONTS, self.name_size) or self.bold
+        small_size = max(8, round(self.text_size * (0.7 if L.pixel else 0.75)))
+        self.small_size = small_size
+        self.small = load_font(str(FONTS_DIR / ("PressStart2P-Regular.ttf" if L.pixel else "Nunito-Black.ttf")),
+                               small_size) if not own_font else load_font(font_file, small_size)
+        own_text = parse_color(look.text) != parse_color(DEFAULTS["text_color"])
+        own_card = parse_color(look.card) != parse_color(DEFAULTS["bubble_color"])
         self.colour = parse_color(look.text)
+        if not own_text:
+            self.colour = {"light": (29, 38, 34, 255), "pixel": (232, 255, 233, 255),
+                           "post": (239, 231, 210, 255)}.get(L.card, self.colour)
         self.bubble = parse_color(look.card) if bubbles else (0, 0, 0, 0)
+        if self.new and bubbles and not own_card:
+            self.bubble = {"dark": (18, 26, 22, 230), "tag": (18, 26, 22, 235), "light": (244, 243, 238, 255),
+                           "pixel": (11, 20, 16, 255), "post": (24, 33, 23, 242)}[L.card]
         self.background = self._colour(get("background_color"), (0, 0, 0, 0))
-        self.marks = bool(get("platform_marks")) and look.shows("marks") and marks
+        self.marks = bool(get("platform_marks")) and look.shows("marks") and L.marks
+        self.edges = bool(get("platform_marks")) and L.edge  # Platform Colors off: no coloured edge either
         self.animate = bool(get("animate_emotes"))
         self.scene: tuple | None = None  # (the picture without its moving emotes, as an array too, where they go)
         # Without a card the text needs its own edge to read over a game: a full outline, or a soft one
-        self.stroke = (max(2, round(self.size / 11)), (0, 0, 0, 235)) if outline else \
+        self.stroke = (max(2, round(self.size / 11)), (0, 0, 0, 235)) if L.outline else \
             ((max(1, round(self.size / 20)), (0, 0, 0, 150)) if not bubbles else (0, None))
         self.radius = 14.0 if look.corners != "square" else 3.0
+        if self.new:
+            self.radius = {"dark": 14 * u, "tag": 12 * u, "light": 20 * u, "post": 12 * u, "pixel": 0.0}.get(L.card,
+                                                                                                         14 * u)
+            if look.corners == "square" and L.card in ("dark", "tag"):
+                self.radius = 3.0
         if look.radius is not None:
             self.radius = look.radius
         self.leaf = look.corners == "leaf"
         self.border = (round(look.border_width), parse_color(look.border_color)) if look.border_width and bubbles \
             else None
-        self.line_h = round(self.size * 1.32)
-        self.logo_side = max(10, round(self.size * 0.95))
-        self.space = self.font.getlength(" ")
+        self.line_h = round(self.size * 1.32) if not L.pixel else round(self.text_size * 1.9)
+        self.logo_side = max(10, round(self.size * (0.8 if L.pixel else 0.95)))
+        self.space = self.font.getlength(" ") * (0.5 if L.pixel and not own_font else 1)
+        if self.new:  # the mockup's paddings, grown with the text
+            self.PAD = round(14 * u)
+            self.GAP = round(8 * u)
+            self.PX, self.PY = {"dark": (12, 9), "tag": (12, 9), "light": (14, 8), "pixel": (12, 10),
+                                "post": (16, 11), "none": (2, 5)}.get(L.card, (12, 9))
+            self.PX, self.PY = round(self.PX * u), round(self.PY * u)
+        self.tag_h = round(21 * u) if L.card == "tag" else 0
+        self.avatar_side = round(40 * u) if L.avatar else 0
+        self.edge_w = max(2, round(3 * u)) if self.edges else 0
+        self._shade = None
+
+    # Shapes ---------------------------------------------------------------------------------------
+
+    def _shape(self, w: int, h: int):
+        """The card's shape as a mask: round, square or leaf (big top-left and bottom-right corners)."""
+        from PIL import Image, ImageChops, ImageDraw
+
+        r = max(0, min(round(self.radius), h // 2, w // 2))
+        if not self.leaf or r < 2:
+            mask = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, fill=255)
+            return mask
+        big, small = Image.new("L", (w, h), 0), Image.new("L", (w, h), 0)
+        ImageDraw.Draw(big).rounded_rectangle((0, 0, w - 1, h - 1), radius=min(r * 3 // 2, h // 2), fill=255,
+                                              corners=(True, False, True, False))
+        ImageDraw.Draw(small).rounded_rectangle((0, 0, w - 1, h - 1), radius=max(2, r // 4), fill=255,
+                                                corners=(False, True, False, True))
+        return ImageChops.darker(big, small)
+
+    @staticmethod
+    def _ring(mask, width: int):
+        """The inside edge of a shape, `width` pixels thick."""
+        from PIL import ImageChops, ImageFilter, ImageOps
+
+        pad = width + 1  # (the edges of the picture count as outside, so the straight sides get a border too)
+        inner = ImageOps.expand(mask, border=pad, fill=0).filter(ImageFilter.MinFilter(2 * width + 1))
+        return ImageChops.subtract(mask, inner.crop((pad, pad, pad + mask.width, pad + mask.height)))
 
     def _bubble(self, image, draw, box, h: float, fill) -> None:
         """One message's bubble: round, square or leaf (big top-left and bottom-right corners)."""
@@ -291,28 +503,90 @@ class ChatBox:
         if not self.leaf or r < 2:
             draw.rounded_rectangle(box, radius=r, fill=fill if fill[3] else None, outline=colour, width=width)
             return
-        from PIL import Image, ImageDraw, ImageFilter
-
         x0, y0, x1, y1 = (round(v) for v in box)
-        w, hh = max(1, x1 - x0 + 1), max(1, y1 - y0 + 1)
-        from PIL import ImageChops
-
-        # One shape with two corner sizes (where both shapes are), so a see-through fill stays even.
-        big, small = Image.new("L", (w, hh), 0), Image.new("L", (w, hh), 0)
-        ImageDraw.Draw(big).rounded_rectangle((0, 0, w - 1, hh - 1), radius=min(r * 3 // 2, hh // 2), fill=255,
-                                              corners=(True, False, True, False))
-        ImageDraw.Draw(small).rounded_rectangle((0, 0, w - 1, hh - 1), radius=max(2, r // 4), fill=255,
-                                                corners=(False, True, False, True))
-        mask = ImageChops.darker(big, small)
+        mask = self._shape(max(1, x1 - x0 + 1), max(1, y1 - y0 + 1))  # one shape: a see-through fill stays even
         if fill[3]:
             image.alpha_composite(_layer(fill, mask), (x0, y0))
         if width:
-            from PIL import ImageOps
+            image.alpha_composite(_layer(colour, self._ring(mask, width)), (x0, y0))
 
-            pad = width + 1  # (the edges of the picture count as outside, so the straight sides get a border too)
-            inner = ImageOps.expand(mask, border=pad, fill=0).filter(ImageFilter.MinFilter(2 * width + 1))
-            ring = ImageChops.subtract(mask, inner.crop((pad, pad, pad + w, pad + hh)))
-            image.alpha_composite(_layer(colour, ring), (x0, y0))
+    def _card(self, image, draw, shadow, box, message: ChatMessage, first: bool) -> None:
+        """A new look's card for one message, with its edge, frame or puffs."""
+        from PIL import Image, ImageDraw
+
+        L, u = self.look, self.u
+        x0, y0, x1, y1 = (round(v) for v in box)
+        w, h = max(1, x1 - x0), max(1, y1 - y0)
+        platform = parse_color(PLATFORMS.get(message.platform, ("", "#4fd88f"))[1] + "ff")
+        if L.card == "pixel":
+            drop = max(2, round(4 * u))
+            draw.rectangle((x0 + drop, y0 + drop, x1 + drop, y1 + drop), fill=(0, 0, 0, 255))
+            draw.rectangle((x0, y0, x1, y1), fill=self.bubble, outline=(46, 90, 67, 255), width=max(2, round(3 * u)))
+            inset = max(2, round(3 * u)) + max(1, round(2 * u))
+            draw.rectangle((x0 + inset, y0 + inset, x1 - inset, y1 - inset), outline=(79, 216, 143, 85),
+                           width=max(1, round(2 * u)))
+            if first:
+                draw.rectangle((x0, y0, x1, y1), outline=GOLD[:3] + (200,), width=max(2, round(3 * u)))
+            return
+        mask = self._shape(w, h)
+        shadow.paste(255, (x0, y0 + round(4 * u)), mask)
+        fill = self.bubble
+        if first and L.card in ("dark", "tag"):
+            fill = (42, 37, 18, 235)
+        if L.card == "post":  # brass-framed note: warm on the left, canopy green on the right
+            ramp = Image.linear_gradient("L").rotate(90).resize((w, h))
+            warm = Image.new("RGBA", (w, h), (48, 39, 25, 242))
+            card = Image.composite(Image.new("RGBA", (w, h), (16, 27, 21, 242)), warm, ramp)
+            card.putalpha(Image.composite(card.getchannel("A"), Image.new("L", (w, h), 0), mask))
+            image.alpha_composite(card, (x0, y0))
+            brass = (139, 113, 58, 255)
+            image.alpha_composite(_layer(brass, self._ring(mask, max(2, round(2 * u)))), (x0, y0))
+            inset = max(2, round(2 * u)) + max(2, round(3 * u))
+            if w > 2 * inset and h > 2 * inset:
+                inner = Image.new("L", (w - 2 * inset, h - 2 * inset), 0)
+                ImageDraw.Draw(inner).rounded_rectangle((0, 0, inner.width - 1, inner.height - 1),
+                                                        radius=max(1, round(self.radius) - inset), fill=255)
+                image.alpha_composite(_layer((139, 113, 58, 153), self._ring(inner, max(1, round(u)))),
+                                      (x0 + inset, y0 + inset))
+            dot = max(3, round(6 * u))
+            for cx in (x0 + round(8 * u), x1 - round(8 * u) - dot):
+                draw.ellipse((cx, y0 + round(8 * u), cx + dot, y0 + round(8 * u) + dot), fill=(216, 178, 76, 255))
+            return
+        image.alpha_composite(_layer(fill, mask), (x0, y0))
+        if L.card == "light":  # two little cloud puffs float from the critter up to the bubble
+            for d, dx, dy in ((12, -9, 2), (6, -17, -1)):
+                side, px, py = round(d * u), x0 + round(dx * u), y1 - round(dy * u) - round(d * u)
+                draw.ellipse((px, py, px + side, py + side), fill=fill)
+                shadow.paste(255, (px, py + round(3 * u), px + side, py + side + round(3 * u)))
+            return
+        edge = GOLD[:3] + (153,) if first else (255, 255, 255, 23 if L.card == "dark" else 28)
+        if self.border:
+            edge = self.border[1]
+        image.alpha_composite(_layer(edge, self._ring(mask, self.border[0] if self.border else max(1, round(u)))),
+                              (x0, y0))
+        if self.edge_w:
+            from PIL import ImageChops
+
+            strip = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(strip).rectangle((0, 0, self.edge_w - 1, h), fill=255)
+            image.alpha_composite(_layer(GOLD if first else platform, ImageChops.multiply(mask, strip)), (x0, y0))
+
+    def _tag(self, image, draw, shadow, x: int, y: int, message: ChatMessage) -> None:
+        """Name Tags: the platform-coloured tag with the logo and name, sitting on the card's top edge."""
+        u = self.u
+        colour = parse_color(PLATFORMS.get(message.platform, ("", "#4fd88f"))[1] + "ff")
+        text = (7, 19, 13, 255) if message.platform == "kick" else (255, 255, 255, 255)
+        disc = round(17 * u)
+        w = round(3 * u) + disc + round(6 * u) + round(self.small.getlength(message.user)) + round(10 * u)
+        h = self.tag_h
+        shadow.paste(255, (x, y + round(3 * u), x + w, y + h + round(3 * u)))
+        draw.rounded_rectangle((x, y, x + w, y + h), radius=h // 2, fill=colour)
+        dx, dy = x + round(3 * u), y + (h - disc) // 2
+        draw.ellipse((dx, dy, dx + disc, dy + disc), fill=(0, 0, 0, 80))
+        logo = platform_logo(message.platform, max(8, round(disc * 0.7))) if self.marks else None
+        if logo is not None:
+            image.alpha_composite(logo, (dx + (disc - logo.width) // 2, dy + (disc - logo.height) // 2))
+        draw.text((dx + disc + round(6 * u), y + h / 2), message.user, font=self.small, fill=text, anchor="lm")
 
     @staticmethod
     def _colour(value, fallback):
@@ -321,17 +595,30 @@ class ChatBox:
         except ValueError:
             return fallback
 
-    def _wrap(self, message: ChatMessage, inner: float) -> list[list[tuple[str, str, object, float]]]:
-        """Lines of (kind, value, colour/font, width) runs. The name leads the first line."""
+    # Words ----------------------------------------------------------------------------------------
+
+    def _name_colour(self, message: ChatMessage):
+        L = self.look
+        if L.card == "post" and self.new:
+            return (224, 196, 126, 255)
+        if L.card == "light":  # the platform's colour, deep enough to read on the pale bubble
+            r, g, b, _a = parse_color(PLATFORMS.get(message.platform, ("", "#3f8f62"))[1] + "ff")
+            return (round(r * 0.62), round(g * 0.62), round(b * 0.62), 255)
+        return parse_color(readable_colour(message.color, message.user) + "ff")
+
+    def _head(self, message: ChatMessage) -> list[tuple[str, str, object, float]]:
+        """The logo, a First Chat chip and the name."""
         runs: list[tuple[str, str, object, float]] = []
-        if message.notice:
-            colour = NOTICE_TEXT
-        else:
-            name_colour = parse_color(readable_colour(message.color, message.user) + "ff")
-            if self.marks and platform_logo(message.platform, self.logo_side) is not None:
-                runs.append(("logo", message.platform, None, float(self.logo_side)))
-            runs.append(("name", message.user, name_colour, self.bold.getlength(message.user)))
-            colour = name_colour if message.action else self.colour
+        if self.marks and platform_logo(message.platform, self.logo_side) is not None:
+            runs.append(("logo", message.platform, None, float(self.logo_side)))
+        if self.new and "first" in message.badges:
+            runs.append(("chip", "First Chat", None, self.small.getlength("First Chat") + 12 * self.u))
+        runs.append(("name", message.user + (":" if self.look.pixel else ""), self._name_colour(message),
+                     self.name_font.getlength(message.user + (":" if self.look.pixel else ""))))
+        return runs
+
+    def _body(self, message: ChatMessage, colour) -> list[tuple[str, str, object, float]]:
+        runs = []
         wide = {message.images.get(key): ratio for key, ratio in message.ratios.items()}
         for kind, value in _pieces(message):
             if kind == "emote":
@@ -342,11 +629,25 @@ class ChatBox:
                 runs.append(("emote", value, None, float(max(1, round((self.line_h - 2) * ratio)))))
             else:
                 runs.append(("text", value, colour, self.font.getlength(value)))
-        lines: list[list] = [[]]
-        used = 0.0
+        return runs
+
+    def _text_colour(self, message: ChatMessage):
+        if message.notice:
+            return {"none": (191, 216, 203, 255), "light": (244, 243, 238, 255), "pixel": (255, 216, 102, 255),
+                    "post": (224, 196, 126, 255), "tag": (242, 247, 243, 255)}.get(self.look.card, NOTICE_TEXT) \
+                if self.new else NOTICE_TEXT
+        return self._name_colour(message) if message.action else self.colour
+
+    def _gap(self, before) -> float:
+        return self.space * (1.6 if before[0] == "name" else 1)
+
+    def _flow(self, runs: list, inner: float, lines: list[list] | None = None) -> list[list]:
+        """Runs into lines no wider than `inner`."""
+        lines = lines if lines is not None else [[]]
+        used = sum(r[3] for r in lines[-1]) + sum(self._gap(r) for r in lines[-1][:-1])
         for run in runs:
             width = run[3]
-            gap = self.space * (1.6 if lines[-1] and lines[-1][-1][0] == "name" else 1) if lines[-1] else 0
+            gap = self._gap(lines[-1][-1]) if lines[-1] else 0
             if lines[-1] and used + gap + width > inner:
                 lines.append([])
                 used, gap = 0.0, 0
@@ -360,13 +661,83 @@ class ChatBox:
             used += gap + width
         return lines
 
+    def _wrap(self, message: ChatMessage, inner: float) -> list[list[tuple[str, str, object, float]]]:
+        """Lines of (kind, value, colour/font, width) runs. The name leads the first line (or has its own)."""
+        colour = self._text_colour(message)
+        if message.notice:
+            return self._flow(self._body(message, colour), inner)
+        if self.look.card == "tag" and self.new:  # the name is on the tag; a First Chat chip leads the words
+            head = [r for r in self._head(message) if r[0] == "chip"]
+            return self._flow(head + self._body(message, colour), inner)
+        head = self._head(message)
+        if self.look.name_line:
+            return self._flow(self._body(message, colour), inner, [head, []]) if message.text.strip() else [head]
+        return self._flow(head + self._body(message, colour), inner)
+
+    def _runs_at(self, image, draw, ln: list, tx: float, ty: float, placed: list, ticker: bool = False) -> None:
+        """Draws one line of runs from (tx, ty)."""
+        for i, (kind, value, colour, width) in enumerate(ln):
+            if i:
+                tx += self._gap(ln[i - 1])
+            if kind == "logo":
+                logo = platform_logo(value, self.logo_side)
+                if logo is not None:
+                    image.alpha_composite(logo, (round(tx), round(ty + (self.line_h - width) / 2)))
+            elif kind == "chip":
+                u, h = self.u, round(self.small_size * 1.45)
+                y = round(ty + (self.line_h - h) / 2)
+                fill, text = ((244, 204, 99, 255), (58, 42, 0, 255)) if self.look.card == "light" else \
+                    ((244, 204, 99, 60), GOLD)
+                draw.rounded_rectangle((round(tx), y, round(tx + width), y + h),
+                                       radius=0 if self.look.pixel else round(6 * u), fill=fill)
+                draw.text((tx + width / 2, y + h / 2), value, font=self.small, fill=text, anchor="mm")
+            elif kind == "emote":
+                picture = EMOTES.get(value)
+                if picture is not None:
+                    side = self.line_h - 2
+                    width = max(1, round(side * picture.width / max(1, picture.height)))
+                    if isinstance(picture, Moving) and self.animate and not ticker and len(placed) < MOVING_SHOWN:
+                        placed.append((picture, round(tx), round(ty + 1), width, side))  # pasted by frame()
+                    else:
+                        still = picture.frames[0] if isinstance(picture, Moving) else picture
+                        image.alpha_composite(still.resize((width, side)), (round(tx), round(ty + 1)))
+                else:
+                    width = self.line_h
+            else:
+                font = self.name_font if kind == "name" else self.font
+                size = self.name_size if kind == "name" else self.text_size
+                width_px, edge = self.stroke
+                draw.text((tx, ty + (self.line_h - size) * 0.35), value, font=font, fill=colour,
+                          stroke_width=width_px, stroke_fill=edge)
+            tx += width
+
+    # Drawing --------------------------------------------------------------------------------------
+
     @property
     def moving(self) -> bool:
-        """Does the picture drawn last have emotes that move?"""
+        """Does the picture drawn last move (moving emotes, or a ticker with more than fits)?"""
+        if self.scene and self.scene[0] == "ticker":
+            return bool(self.scene[6])
         return bool(self.scene and self.scene[2])
 
+    @property
+    def fps(self) -> float:
+        return TICKER_FPS if self.look.ticker else ANIMATE_PER_S
+
+    def _fade(self, pixels: np.ndarray) -> None:
+        zone = max(1, round(self.height * FADE_SHARE))
+        ramp = np.linspace(0.0, 1.0, zone, dtype=np.float32)[:, None]
+        pixels[:zone, :, 3] = (pixels[:zone, :, 3] * ramp).astype(np.uint8)
+
     def frame(self, now: float) -> np.ndarray:
-        """The picture drawn last, with its moving emotes as they are at `now`: a copy and a few small pastes."""
+        """The picture drawn last, as it is at `now`: its moving emotes moved on, or the ticker run along. A copy and
+        a few small pastes."""
+        if self.scene[0] == "ticker":
+            _kind, bar, band, (x0, y0), win, period, scrolling = self.scene
+            out = bar.copy()
+            at = int(now * TICKER_SPEED * self.size) % period if scrolling else 0
+            out[y0:y0 + band.shape[0], x0:x0 + win] = band[:, at:at + win]
+            return out
         image, pixels, placed = self.scene
         out = pixels.copy()
         for picture, x, y, w, h in placed:
@@ -376,76 +747,179 @@ class ChatBox:
             patch = image.crop((x, y, x + w, y + h))
             patch.alpha_composite(picture.at(now).resize((w, h)))
             out[y:y1, x:x1] = np.asarray(patch, dtype=np.uint8)[:y1 - y, :x1 - x]
+        if self.look.fade and any(y < self.height * FADE_SHARE for _p, _x, y, _w, _h in placed):
+            self._fade(out)
         return out
 
-    def draw(self, lines: list[Line], now: float | None = None) -> np.ndarray:
-        from PIL import Image, ImageDraw
+    def _base(self):
+        from PIL import Image
 
+        if not (self.look.shade and self.background[3] == 0):
+            return Image.new("RGBA", (self.width, self.height), self.background)
+        if self._shade is None:  # Clean Lines: a soft dark fade, darkest on the left, gone on the right
+            x = np.linspace(0.0, 1.0, self.width, dtype=np.float32)
+            alpha = np.where(x < 0.75, 217 - (217 - 128) * x / 0.75, 128 * (1 - (x - 0.75) / 0.25))
+            pixels = np.zeros((self.height, self.width, 4), np.uint8)
+            pixels[..., :3] = (10, 14, 12)
+            pixels[..., 3] = alpha.clip(0, 255).astype(np.uint8)[None, :]
+            self._shade = Image.fromarray(pixels, "RGBA")
+        return self._shade.copy()
+
+    def draw(self, lines: list[Line], now: float | None = None) -> np.ndarray:
+        from PIL import Image, ImageDraw, ImageFilter
+
+        if self.look.ticker:
+            return self._draw_ticker(lines, now)
+        L, u = self.look, self.u
         placed: list[tuple] = []
-        image = Image.new("RGBA", (self.width, self.height), self.background)
+        image = self._base()
         draw = ImageDraw.Draw(image, "RGBA")
-        inner = self.width - 2 * self.PAD - 2 * self.PX - (6 if self.marks else 0)
+        shadow = Image.new("L", (self.width, self.height), 0) if self.new and L.card in ("dark", "tag", "light",
+                                                                                          "post") else None
+        cards = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0)) if shadow is not None else image
+        card_draw = ImageDraw.Draw(cards, "RGBA")
+        left = self.PAD + (self.avatar_side + round(20 * u) if L.avatar else 0) + (6 if self.marks and not self.new
+                                                                                 else 0)
+        right_full = self.width - self.PAD
+        inner = right_full - left - 2 * self.PX - self.edge_w
+        texts: list[tuple] = []  # (runs, x, y, centred width): drawn after every card, over their shadows
         y = self.height - self.PAD
         cut = False
         for line in reversed(lines):
             if y <= self.PAD:
                 break
             message = line.message
-            wrapped = self._wrap(message, inner)
-            h = len(wrapped) * self.line_h + 2 * self.PY
-            # The top message that doesn't fit whole is drawn cut at the box's top edge, as chat scrolls. Leaving it
-            # (and everything older) out emptied the top half of a tall box after one long message (user 2026-12-08:
-            # "lost its top half mid-stream").
+            first = "first" in message.badges and not message.notice
+            wrapped = self._wrap(message, right_full - self.PAD - round(24 * u) if message.notice and self.new
+                                 else inner)
+            if message.notice and self.new:
+                event_h = len(wrapped) * self.line_h + round(8 * u)
+                top = y - event_h
+                cut = top < self.PAD
+                self._event(cards, card_draw, wrapped, top, event_h, texts)
+                y = top - self.GAP
+                if cut:
+                    break
+                continue
+            lift = self.tag_h // 2 + round(3 * u) if self.tag_h and not message.notice else 0
+            h = len(wrapped) * self.line_h + 2 * self.PY + lift
+            # The top message that doesn't fit whole is drawn cut at the box's top edge, as chat scrolls (main
+            # #1363, user 2026-12-08 "lost its top half mid-stream"); looks that fade at the top fade it as well.
             cut = y - h < self.PAD
             top = y - h
-            x0 = self.PAD + (6 if self.marks else 0)
-            widest = max(sum(r[3] for r in ln) + self.space * max(0, len(ln) - 1) * 1.1 for ln in wrapped)
-            right = min(self.width - self.PAD, x0 + widest + 2 * self.PX)
-            bubble = NOTICE_BUBBLE if message.notice and self.bubble[3] else self.bubble
-            if bubble[3] or self.border:
-                self._bubble(image, draw, (x0, top, right, y), h, bubble)
-            logo = platform_logo(message.platform, self.logo_side) if self.marks and not message.notice else None
-            if self.marks and logo is None and message.platform in PLATFORMS:
-                mark = parse_color(PLATFORMS[message.platform][1] + "ff")
-                draw.rounded_rectangle((self.PAD, top + 3, self.PAD + 3, y - 3), radius=2, fill=mark)
-            ty = top + self.PY
-            for ln in wrapped:
-                tx = x0 + self.PX
-                for i, (kind, value, colour, width) in enumerate(ln):
-                    if i:
-                        tx += self.space * (1.6 if ln[i - 1][0] == "name" else 1)
-                    if kind == "logo":
-                        image.alpha_composite(logo, (round(tx), round(ty + (self.line_h - width) / 2)))
-                    elif kind == "emote":
-                        picture = EMOTES.get(value)
-                        if picture is not None:
-                            side = self.line_h - 2
-                            width = max(1, round(side * picture.width / max(1, picture.height)))
-                            if isinstance(picture, Moving) and self.animate and len(placed) < MOVING_SHOWN:
-                                placed.append((picture, round(tx), round(ty + 1), width, side))  # pasted by frame()
-                            else:
-                                still = picture.frames[0] if isinstance(picture, Moving) else picture
-                                image.alpha_composite(still.resize((width, side)), (round(tx), round(ty + 1)))
-                        else:
-                            width = self.line_h
-                    else:
-                        font = self.bold if kind == "name" else self.font
-                        width_px, edge = self.stroke
-                        draw.text((tx, ty + (self.line_h - self.size) * 0.35), value, font=font, fill=colour,
-                                  stroke_width=width_px, stroke_fill=edge)
-                    tx += width
-                ty += self.line_h
+            card_top = top + self.tag_h // 2 if lift else top
+            x0 = left
+            widest = max(sum(r[3] for r in ln) + sum(self._gap(r) for r in ln[:-1]) for ln in wrapped)
+            right = right_full if L.full else min(right_full, x0 + widest + 2 * self.PX)
+            if self.new and L.card != "none":
+                self._card(cards, card_draw, shadow, (x0, card_top, right, y), message, first)
+            elif self.new and L.divider:
+                card_draw.line((x0, y, right, y), fill=(255, 255, 255, 20), width=max(1, round(u)))
+            else:
+                bubble = NOTICE_BUBBLE if message.notice and self.bubble[3] else self.bubble
+                if bubble[3] or self.border:
+                    self._bubble(image, draw, (x0, top, right, y), h, bubble)
+                if self.marks and not message.notice and platform_logo(message.platform, self.logo_side) is None \
+                        and message.platform in PLATFORMS:
+                    mark = parse_color(PLATFORMS[message.platform][1] + "ff")
+                    draw.rounded_rectangle((self.PAD, top + 3, self.PAD + 3, y - 3), radius=2, fill=mark)
+            if self.tag_h and not message.notice:
+                self._tag(cards, card_draw, shadow, x0 + round(12 * u), top + round(3 * u), message)
+            if L.avatar and not message.notice:
+                side = self.avatar_side
+                ring = parse_color(PLATFORMS.get(message.platform, ("", "#4fd88f"))[1] + "ff")
+                cards.alpha_composite(avatar(message, side, ring, u), (self.PAD, round(y - side)))
+            texts.append((wrapped, x0 + self.PX + self.edge_w, card_top + self.PY + (self.tag_h // 2 if lift else 0)))
             y = top - self.GAP
             if cut:
                 break
+        if shadow is not None:
+            soft = shadow.filter(ImageFilter.GaussianBlur(max(2, round(6 * u))))
+            image.alpha_composite(_layer((0, 0, 0, 110), soft))
+            image.alpha_composite(cards)
+        for entry in texts:
+            if len(entry) == 3:
+                wrapped, tx, ty = entry
+                for ln in wrapped:
+                    self._runs_at(image, draw, ln, tx, ty, placed)
+                    ty += self.line_h
+            else:
+                wrapped, ty, centre = entry[0], entry[1], entry[2]
+                for ln in wrapped:
+                    width = sum(r[3] for r in ln) + sum(self._gap(r) for r in ln[:-1])
+                    self._runs_at(image, draw, ln, centre - width / 2, ty, placed)
+                    ty += self.line_h
         if cut:  # the cut message stops at the box's padding, like every other edge
-            from PIL import Image as _Image
-
-            image.paste(_Image.new("RGBA", (self.width, self.PAD), self.background), (0, 0))
+            image.paste(self._base().crop((0, 0, self.width, self.PAD)), (0, 0))
             placed = [p for p in placed if p[2] >= self.PAD]
         pixels = np.asarray(image, dtype=np.uint8).copy()
+        if L.fade:
+            self._fade(pixels)
         self.scene = (image, pixels, placed)
         return self.frame(time.monotonic() if now is None else now) if placed else pixels
+
+    def _event(self, image, draw, wrapped: list, top: int, h: int, texts: list) -> None:
+        """A follow, sub or raid: centred, in the look's own small way."""
+        L, u = self.look, self.u
+        centre = self.width / 2
+        widest = max(sum(r[3] for r in ln) + sum(self._gap(r) for r in ln[:-1]) for ln in wrapped)
+        x0, x1 = round(centre - widest / 2 - 12 * u), round(centre + widest / 2 + 12 * u)
+        if L.card == "dark":
+            draw.rounded_rectangle((x0, top, x1, top + h), radius=h // 2, fill=(15, 26, 20, 230),
+                                   outline=(79, 216, 143, 85), width=max(1, round(u)))
+        elif L.card == "light":
+            draw.rounded_rectangle((x0, top, x1, top + h), radius=h // 2, fill=(0, 0, 0, 102))
+        elif L.card == "pixel":
+            draw.rectangle((x0, top, x1, top + h), fill=self.bubble, outline=(255, 216, 102, 255),
+                           width=max(2, round(2 * u)))
+        texts.append((wrapped, top + round(4 * u), centre, None))
+
+    def _draw_ticker(self, lines: list[Line], now: float | None) -> np.ndarray:
+        """Bottom Ticker: a CHAT tab, then the newest messages one after another, running right to left."""
+        from PIL import Image, ImageChops, ImageDraw
+
+        u, w, h = self.u, self.width, self.height
+        bar = Image.new("RGBA", (w, h), self.background)
+        self.radius = min(16 * u, h / 2)
+        mask = self._shape(w, h)
+        label_font = self.small
+        label_w = round(label_font.getlength("CHAT") + 32 * u)
+        tab = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(tab).rectangle((0, 0, label_w - 1, h), fill=255)
+        bar.alpha_composite(_layer(self.bubble if self.bubble[3] else (18, 26, 22, 240),
+                                   ImageChops.subtract(mask, tab)))
+        bar.alpha_composite(_layer(LEAF, ImageChops.multiply(mask, tab)))
+        bar.alpha_composite(_layer((79, 216, 143, 85), self._ring(mask, max(1, round(u)))))
+        ImageDraw.Draw(bar).text((label_w / 2, h / 2), "CHAT", font=label_font, fill=(7, 19, 13, 255), anchor="mm")
+        border = max(1, round(u))
+        x0, y0 = label_w + round(4 * u), border
+        win = max(1, w - x0 - round(self.radius))
+        band_h = max(1, h - 2 * border)
+        runs: list = []
+        for line in lines[-20:]:
+            message = line.message
+            if runs:
+                runs.append(("space", "", None, 28 * u))
+            if message.notice:
+                runs.extend(self._body(message, self._text_colour(message)))
+            else:
+                runs.extend(self._head(message) + self._body(message, self._text_colour(message)))
+        length = round(sum(r[3] for r in runs) + sum(self._gap(r) for r in runs[:-1])) if runs else 0
+        gap = round(28 * u)
+        scrolling = length > win - round(20 * u)
+        period = length + gap if scrolling else win
+        fill = self.bubble if self.bubble[3] else (18, 26, 22, 240)
+        strip = Image.new("RGBA", (max(1, period + round(20 * u)), band_h), fill)
+        if runs:
+            self._runs_at(strip, ImageDraw.Draw(strip, "RGBA"), runs, round(20 * u),
+                          (band_h - self.line_h) / 2, [], ticker=True)
+        strip = strip.crop((0, 0, period, band_h)) if scrolling else strip.crop((0, 0, win, band_h))
+        band = np.asarray(strip, dtype=np.uint8)
+        if scrolling:
+            band = np.concatenate([band, band], axis=1)
+        pixels = np.asarray(bar, dtype=np.uint8).copy()
+        self.scene = ("ticker", pixels, band, (x0, y0), win, period, scrolling)
+        return self.frame(time.monotonic() if now is None else now)
 
 
 def _layer(colour, mask):
@@ -462,7 +936,7 @@ def _layer(colour, mask):
 class ChatSource(Source):
     label = "Chat"
     defaults = DEFAULTS
-    choices = {"chat_look": tuple((key, LOOKS[key][0]) for key in sorted(LOOKS, key=lambda k: LOOKS[k][0]))}
+    choices = {"chat_look": tuple((key, LOOKS[key].name) for key in sorted(LOOKS, key=lambda k: LOOKS[k].name))}
     sleeps = True  # off screen: no drawing at all
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
@@ -490,7 +964,8 @@ class ChatSource(Source):
     @property
     def size(self) -> tuple[int, int]:
         return (max(120, int(self.settings.get("width", DEFAULTS["width"]))),
-                max(80, int(self.settings.get("height", DEFAULTS["height"]))))
+                max(24 if self.settings.get("chat_look") == "ticker" else 80,
+                    int(self.settings.get("height", DEFAULTS["height"]))))
 
     def _shown_lines(self, lines: list[Line], now: float) -> list[Line]:
         hide = float(self.settings.get("hide_after", DEFAULTS["hide_after"]) or 0)
@@ -501,7 +976,7 @@ class ChatSource(Source):
         frame = self._changed(now)
         box = self._box
         if frame is None and self._aside is None and box is not None and self._frame is not None and box.moving \
-                and now - self._moved >= 1.0 / ANIMATE_PER_S:
+                and now - self._moved >= 1.0 / box.fps:
             frame = self._frame = box.frame(now)  # nothing new in chat: only the moving emotes move on
         if frame is not None:
             self._moved = now

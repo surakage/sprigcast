@@ -29,18 +29,18 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 7, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 8, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "New look: a top line saying what the card is, and the Village Post look."}
+          "new": "Same card size every time, so it never looks stretched or squashed. Stay On Screen, or Hide After a few seconds with a fade (shown when placed, then only when set off)."}
 
 KIND = "roll_call"
 EVENT_READERS.add(KIND)
@@ -183,23 +183,24 @@ EYEBROW = "Roll Call"  # (user 2026-12-06, plugin looks redesign) the card's top
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, eyebrow=EYEBROW)
-    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+    return cards.paint(cards.house(shown, look, 22, 56), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
 @register(KIND)
 class RollCallSource(Source):
     label = "Roll Call"
     defaults = {"monthly_reset": True, "title": TITLE, "cost": 100, "checked_words": CHECKED, "say_already": True, "already_words": ALREADY,
-                "say_winner": True, "winner_words": WINNER, "names_on_card": 5, "card_seconds": 20,
+                "say_winner": True, "winner_words": WINNER, "names_on_card": 5, "on_screen": showing.HIDE, "card_seconds": 20,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#7ed87a", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
+    choices = {"on_screen": showing.CHOICES}
     ranges = {"cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Check-In", ("title", "cost", "names_on_card", "card_seconds", "monthly_reset")),
+        ("Check-In", ("title", "cost", "names_on_card", "on_screen", "card_seconds", "monthly_reset")),
         ("Chat", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")),
     )
-    shows_when = {"already_words": ("say_already", (True,)), "winner_words": ("say_winner", (True,))}
+    shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "already_words": ("say_already", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -242,6 +243,8 @@ class RollCallSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
+        s = {**self.defaults, **settings}
+        self._show = showing.Showing(placed_for=number(s, "card_seconds", 20, 0, 300))
         self._w = W
         self.status = "waiting for check-ins"
 
@@ -253,6 +256,8 @@ class RollCallSource(Source):
         super().update(settings)
         self._hidden_key = None
         self._card.forget()
+        s = {**self.defaults, **settings}
+        self._show.placed(number(s, "card_seconds", 20, 0, 300))  # settings changed: shown so you see it
 
     def sleep(self) -> None:
         self._frame.release()
@@ -262,7 +267,13 @@ class RollCallSource(Source):
         self.status = (f"{len(BOOK.rows)} checked in this month" if REWARD.id
                        else "connect Twitch to make its reward")
         trial = self._trial.now()
-        if trial is None and (not BOOK.last_name or time.monotonic() >= BOOK.shown_until):
+        has = bool(BOOK.last_name)
+        # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
+        want = (trial is not None or showing.stays(settings) or self._show.placing()
+                or (has and time.monotonic() < BOOK.shown_until))
+        self._show.step(want)
+        if self._show.hidden:
+            self._show.gone()
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None
@@ -271,12 +282,12 @@ class RollCallSource(Source):
             self._frame.release()
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
-        big, small = trial or card_words(settings)
+        big, small = trial or (card_words(settings) if has else ("Roll Call is open", card_words(settings)[1] or "Check in with channel points"))
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
             self._w = self._card.width(frame)
-        return frame
+        return self._show.out(frame)
 
 
 def _check(api) -> None:

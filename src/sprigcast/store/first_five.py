@@ -38,18 +38,18 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 7, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 8, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "New look: a top line saying what the card is, and the Village Post look."}
+          "new": "Same card size every time, so it never looks stretched or squashed. Stay On Screen, or Hide After a few seconds with a fade (shown when placed, then only when set off)."}
 
 KIND = "first_five"
 EVENT_READERS.add(KIND)
@@ -273,7 +273,7 @@ EYEBROW = "First Five"  # (user 2026-12-06, plugin looks redesign) the card's to
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, eyebrow=EYEBROW)
-    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+    return cards.paint(cards.house(shown, look, 18, 40), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
 @register(KIND)
@@ -281,17 +281,17 @@ class FirstFiveSource(Source):
     label = "First Five"
     defaults = {"places": 5, "monthly_reset": True, "cost": 100, "claim_title": CLAIM_TITLE, "claimed_title": CLAIMED_TITLE, "claimed_words": CLAIMED,
                 "say_refunds": True, "refund_words": REFUND, "say_winner": True, "winner_words": WINNER,
-                "card_seconds": 15, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#f2b84b",
+                "on_screen": showing.HIDE, "card_seconds": 15, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#f2b84b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"cost": (1, 1_000_000, 25, ""), "card_seconds": (0, 300, 1, "s")}
-    choices = {"places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
+    choices = {"on_screen": showing.CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Claims", ("places", "cost", "monthly_reset")),
-        ("Card", ("claim_title", "claimed_title", "card_seconds")),
+        ("Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
     )
-    shows_when = {"refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
+    shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -333,6 +333,8 @@ class FirstFiveSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
+        s = {**self.defaults, **settings}
+        self._show = showing.Showing(placed_for=number(s, "card_seconds", 15, 0, 300))
         self._w = W
         self.status = "waiting for claims"
 
@@ -344,6 +346,8 @@ class FirstFiveSource(Source):
         super().update(settings)
         self._hidden_key = None
         self._card.forget()
+        s = {**self.defaults, **settings}
+        self._show.placed(number(s, "card_seconds", 15, 0, 300))  # settings changed: shown so you see it
 
     def sleep(self) -> None:
         self._frame.release()
@@ -355,7 +359,13 @@ class FirstFiveSource(Source):
                        if all(r.id for r in REWARDS[:count])
                        else "connect Twitch to make its rewards")
         trial = self._trial.now()
-        if trial is None and (not BOARD.places or time.monotonic() >= BOARD.shown_until):
+        has = bool(BOARD.places)
+        # (user 2026-12-08) Stay On Screen, or Hide After its seconds: shown when placed, then only when set off
+        want = (trial is not None or showing.stays(settings) or self._show.placing()
+                or (has and time.monotonic() < BOARD.shown_until))
+        self._show.step(want)
+        if self._show.hidden:
+            self._show.gone()
             key = ("hidden", self._w)
             if key == self._hidden_key:
                 return None
@@ -364,12 +374,12 @@ class FirstFiveSource(Source):
             self._frame.release()
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
-        big, small = trial or card_words()
+        big, small = trial or (card_words() if has else ("First Five is open", "Claim a place with channel points"))
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
             self._w = self._card.width(frame)
-        return frame
+        return self._show.out(frame)
 
 
 def _settings(api) -> dict[str, Any]:

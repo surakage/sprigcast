@@ -346,12 +346,14 @@ class StyleExtras:
             grid.addWidget(label, 1, col)
             grid.setColumnStretch(col, 1)
         box.addLayout(grid)
-        self.before.setPixmap(self._shot(self.opened))
+        # (Dew 2026-12-08, the user's stream log: a leaf's settings froze the window 357 ms as they opened while
+        # live) the two pictures are drawn the first time the card is seen (Style tab), not as the pop-up opens
+        self._before_drawn = False
         self._timer = QTimer(self.after)
         self._timer.setInterval(250)  # only while the pop-up is open; redrawn only when something changed
         self._timer.timeout.connect(self.refresh)
         self._timer.start()
-        self.refresh()
+        QTimer.singleShot(0, self.after, self.refresh)  # shown at once when the card is on the first tab
         return frame
 
     def _shot(self, settings: dict[str, Any]) -> QPixmap:
@@ -378,6 +380,11 @@ class StyleExtras:
         return picture
 
     def refresh(self) -> None:
+        if not self.after.isVisibleTo(self.form):  # on a tab not shown yet: nothing drawn for it
+            return
+        if not self._before_drawn:
+            self._before_drawn = True
+            self.before.setPixmap(self._shot(self.opened))
         now = self.settings()
         key = (tuple(sorted((k, str(v)) for k, v in now.items())), getattr(self.form, "preview_focus", None))
         if key == self._drawn:

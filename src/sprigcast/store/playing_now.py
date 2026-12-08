@@ -25,11 +25,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 4, "adds": "Source",
+PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 5, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The category (game) you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "Same card size every time, so it never looks stretched or squashed."}
 
 KIND = "playing_now"
 H = cards.H
@@ -142,7 +142,7 @@ def shown_text(settings: dict[str, Any]) -> str:
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, small_on_top=True, badge="gamepad")
-    return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
+    return cards.paint(cards.house(shown, look, 22, 40), shown, detail=detail, look=look)
 
 
 @register(KIND)
