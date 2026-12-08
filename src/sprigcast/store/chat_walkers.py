@@ -11,8 +11,14 @@ A new chatter gets a Common critter of their own (the same one every stream). Ch
     !walker               which critter you are, and how many you can pick from
     !walker Moplet        walk as another critter: with Only caught critters on (the default), one in your Critter
                           Catch Field Journal (a Glimmer only once you caught that Glimmer)
-    !duel @name           a friendly bump: one of you does a victory hop (Duels, off; a minute per viewer)
-Chat bubbles: what a walker says shows over them for a few seconds (Show chat bubbles, on).
+    !duel @name [stake]   a duel: they type !accept, the two bump, one wins. With the chat bot's Points on, the winner
+                          takes the stake from the loser (Duels, off; Most Stake 100; a minute per viewer)
+    !royale [entry]       (you or a mod; Battle Royale, off) viewers type !join, pairs bump round by round, the last
+                          walker standing wins every entry (sprigcast/walker_arena.py)
+Chat bubbles: what a walker says shows over them for a few seconds (Show chat bubbles, on), only for lines up to
+Bubble Limit letters (40): longer ones walk quietly, so the bottom never fills with text.
+Hide These Accounts: bots never walk (Nightbot, StreamElements, Streamlabs, Moobot, Fossabot, Sery_Bot, your own
+SprigCast chat bot), plus any names you add.
 
 The critters are the 151 Village Critters of Critter Catch (the same pictures, shrunk once to walker size). Picks
 are kept in a small file beside your settings (platform ids, names and critter numbers only).
@@ -41,7 +47,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, extension_link
+from sprigcast import community, extension_link, walker_arena
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -51,11 +57,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 9, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 11, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Whoever holds the Fan Crown walks with a crown on their critter."}
+          "new": "Duels with stakes (!duel @name 50, then !accept) and Battle Royale (!royale, then !join), drawn on stream; chat bots never walk, and only short lines get a bubble."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -67,6 +73,10 @@ SPRITE = 72  # walker picture height, canvas pixels (at Size 100%), its see-thro
 FLOOR = 18  # gap under the walkers' feet
 SPEED = 40.0  # canvas pixels a second at a walk
 BUBBLE_S = 5.0
+# (user 2026-12-08, walkers mockup) accounts that never walk: the usual chat bots (your own bot is added by name)
+BOTS = ("nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "sery_bot", "wizebot", "botrix",
+        "soundalerts", "kofistreambot", "pokemoncommunitygame", "commanderroot")
+_OWN_BOT = {"name": "", "at": -1e9}
 DUEL_COOLDOWN_S = 60.0
 MOST_PICKS = 5000
 ASSETS = Path(__file__).resolve().parent / "assets" / "critters"
@@ -75,7 +85,6 @@ PICKED = "{name}, you're walking as {critter} now!"
 NOT_YOURS = "{name}, catch {critter} in Critter Catch first, then it can walk for you."
 WHO = "{name}, you're walking as {critter}. You can pick from {count} critter{s} with !walker <name>."
 NO_SUCH = "{name}, there's no Village Critter called {wanted}."
-DUEL_WON = "{winner} wins the friendly duel against {loser}!"
 
 
 @dataclass(frozen=True)
@@ -287,7 +296,8 @@ class Crowd:
             if message.notice or not live or not message.user:
                 continue
             key = f"{message.platform}:{message.user_id or message.user.lower()}"
-            heard(self, key, message.user, message.text, now, settings)
+            boss = bool(set(getattr(message, "badges", ()) or ()) & {"moderator", "broadcaster", "owner"})
+            heard(self, key, message.user, message.text, now, settings, boss=boss)
         self.seen_at = newest
 
     def tidy(self, settings: dict[str, Any], now: float) -> None:
@@ -296,13 +306,41 @@ class Crowd:
             del self.walkers[key]
 
 
-def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: dict[str, Any], rnd=random) -> str:
+def own_bot(now: float) -> str:
+    """Your SprigCast chat bot's login (lower case), looked up at most once a minute; "" when there is none."""
+    if now - _OWN_BOT["at"] >= 60.0:
+        _OWN_BOT["at"] = now
+        try:
+            from sprigcast import chat_bot
+
+            _OWN_BOT["name"] = str(chat_bot.bot_account() or "").strip().lower()
+        except Exception:  # noqa: BLE001  (no bot, or no chat bot in this copy)
+            _OWN_BOT["name"] = ""
+    return _OWN_BOT["name"]
+
+
+def hidden(name: str, settings: dict[str, Any], now: float = 0.0) -> bool:
+    """A bot or an account you listed: it never walks (Hide These Accounts)."""
+    who = name.strip().lstrip("@").lower()
+    if not who:
+        return True
+    if settings.get("hide_bots", True) and (who in BOTS or who == own_bot(now)):
+        return True
+    extra = str(settings.get("hidden_accounts") or "").replace(";", ",").replace("\n", ",")
+    return who in {n.strip().lstrip("@").lower() for n in extra.split(",") if n.strip()}
+
+
+def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: dict[str, Any], rnd=random,
+          boss: bool = False) -> str:
     """One chat line: a walker comes (or stays), and a command does its thing. What it did, for tests."""
+    if hidden(name, settings, now):
+        return "hidden"
     w = crowd.come(key, name, now, settings, rnd)
     text = text.strip()
     if not text.startswith("!"):
-        if settings.get("bubbles", True):
-            w.bubble, w.bubble_until = text[:60] + ("…" if len(text) > 60 else ""), now + BUBBLE_S
+        limit = int(number(settings, "bubble_letters", 40, 5, 200))
+        if settings.get("bubbles", True) and len(text) <= limit:  # longer lines walk quietly (user 2026-12-08)
+            w.bubble, w.bubble_until = text, now + BUBBLE_S
         return "chat"
     words = text[1:].split()
     command = words[0].lower() if words else ""
@@ -315,9 +353,52 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         return command
     if command == walker_word:
         return pick(w, " ".join(words[1:]), settings)
+    def say(line: str) -> None:
+        _say(settings, line)
+
+    arena = walker_arena.ARENA
     if command == "duel" and settings.get("duels", False) and len(words) > 1:
-        return duel(crowd, w, words[1].lstrip("@"), now, rnd)
+        other = next((o for o in crowd.walkers.values()
+                      if o.name.lower() == words[1].lstrip("@").lower() and o is not w), None)
+        if other is None:
+            return "no duel"
+        stake = int(words[2]) if len(words) > 2 and words[2].isdigit() else 0
+        return walker_arena.challenge(arena, w.key, w.name, other.key, other.name, stake, now, settings, say)
+    if command == "accept" and arena.mode == "duel":
+        done = walker_arena.accept(arena, w.key, now, say)
+        if done == "fight":  # face each other for the bump
+            other = crowd.walkers.get(arena.fighters[0])
+            if other is not None:
+                w.x = max(SPRITE / 2, min(W - SPRITE / 2, other.x + SPRITE * 0.8))
+                other.heading, w.heading = 1.0, -1.0
+        return done
+    if command == "royale" and settings.get("royale", False) and boss:
+        entry = int(words[1]) if len(words) > 1 and words[1].isdigit() else 0
+        return walker_arena.open_royale(arena, entry, now, settings, say)
+    if command == "join" and arena.mode == "royale":
+        return walker_arena.join(arena, w.key, w.name, say)
     return "chat"
+
+
+def arena(now: float | None = None) -> dict[str, Any]:
+    """The duel or Battle Royale running now, for the picture (walker_arena.Arena.state): mode "" when none."""
+    return walker_arena.ARENA.state(time.monotonic() if now is None else now)
+
+
+def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random) -> None:
+    """Move the duel or Battle Royale on, and pose its walkers: the winner hops, the knocked out nap."""
+    before = (walker_arena.ARENA.phase, walker_arena.ARENA.round)
+    walker_arena.tick(walker_arena.ARENA, now, lambda line: _say(settings, line), rnd)
+    a = walker_arena.ARENA
+    if (a.phase, a.round) == before or not a.mode:
+        return
+    for key in a.out:
+        w = crowd.walkers.get(key)
+        if w is not None and w.state != "sleep":
+            w.state, w.started, w.until = "sleep", now, now + walker_arena.DONE_S
+    if a.phase == "done" and a.winner in crowd.walkers:
+        w = crowd.walkers[a.winner]
+        w.state, w.started, w.until = "jump", now, now + 1.4
 
 
 def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
@@ -343,20 +424,6 @@ def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
     return "picked"
 
 
-def duel(crowd: Crowd, w: Walker, other_name: str, now: float, rnd=random) -> str:
-    other = next((o for o in crowd.walkers.values() if o.name.lower() == other_name.lower() and o is not w), None)
-    if other is None or now - w.duel_at < DUEL_COOLDOWN_S:
-        return "no duel"
-    w.duel_at = now
-    w.x = max(SPRITE / 2, min(W - SPRITE / 2, other.x - SPRITE * 0.8))
-    w.heading, other.heading = 1.0, -1.0
-    winner, loser = (w, other) if rnd.random() < 0.5 else (other, w)
-    winner.state, winner.started, winner.until = "jump", now + 0.6, now + 1.4
-    loser.state, loser.started, loser.until = "sleep", now + 0.6, now + 2.5
-    community.say(community.words(DUEL_WON, winner=winner.name, loser=loser.name))
-    return "duel"
-
-
 def _say(settings: dict[str, Any], text: str) -> None:
     if settings.get("chat_replies", True):
         community.say(text)
@@ -370,9 +437,15 @@ class _Pictures:
         self.sprites: dict[tuple, Any] = {}
         self.words: dict[tuple, Any] = {}
 
-    def sprite(self, num: int, glimmer: bool, side: int, right: bool):
-        key = (num, glimmer, side, right)
+    def sprite(self, num: int, glimmer: bool, side: int, right: bool, gray: bool = False):
+        key = (num, glimmer, side, right, gray)
         made = self.sprites.get(key)
+        if made is None and gray:  # knocked out of a duel or royale: gray and dimmed (mockup 173)
+            plain = self.sprite(num, glimmer, side, right)
+            if plain is None:
+                return None
+            made = self.sprites[key] = _grayed(plain)
+            return made
         if made is None:
             from PySide6.QtCore import Qt
             from PySide6.QtGui import QImage
@@ -456,6 +529,22 @@ def _paint_words(text: str, size: int, bubble: bool, colours: tuple[str, str]):
     return image
 
 
+def _grayed(image):
+    """A gray, darker copy of a sprite (the mockup's grayscale(1) brightness(.6))."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    src = image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+    a = np.frombuffer(src.constBits(), np.uint8).reshape(src.height(), src.bytesPerLine())[:, : src.width() * 4]
+    a = a.reshape(src.height(), src.width(), 4).astype(np.float32)
+    y = (a[..., 0] * 0.299 + a[..., 1] * 0.587 + a[..., 2] * 0.114) * 0.6
+    out = np.empty_like(a, dtype=np.uint8)
+    out[..., 0] = out[..., 1] = out[..., 2] = np.clip(y, 0, 255).astype(np.uint8)
+    out[..., 3] = a[..., 3].astype(np.uint8)
+    made = QImage(out.tobytes(), src.width(), src.height(), src.width() * 4, QImage.Format.Format_RGBA8888_Premultiplied)
+    return made.copy()
+
+
 PICTURES = _Pictures()
 _ASKED: list[tuple[str, int]] = []  # ("test", n) / ("clear", 0) from apps, done on the next frame
 _SHOWN: list[dict] = []  # who's walking, for walkers.get (written on the render thread)
@@ -466,12 +555,23 @@ class ChatWalkersSource(Source):
     label = "Chat Walkers"
     defaults = {"most_walkers": 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "duels": False, "chat_replies": True,
+                "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
+                "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
-    cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "text_color", "card_color")),
-             ("Chat", ("command", "only_caught", "duels", "chat_replies")),
+    cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
+                           "card_color")),
+             ("Hide These Accounts", ("hide_bots", "hidden_accounts")),
+             ("Chat", ("command", "only_caught", "duels", "royale", "duel_max_stake", "royale_join_s", "chat_replies")),
              ("Twitch Extension", ("extension_code",)))
-    placeholders = {"extension_code": "The 6-letter code from the extension's setup page"}
-    ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%")}
+    placeholders = {"extension_code": "The 6-letter code from the extension's setup page",
+                    "hidden_accounts": "Names, split by commas"}
+    ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
+              "duel_max_stake": (0, 100000, 10, ""), "royale_join_s": (10, 300, 5, "s"),
+              "bubble_letters": (5, 200, 5, "letters")}
+    labels = {"royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time",
+              "bubble_letters": "Bubble Limit", "hide_bots": "Hide Chat Bots", "hidden_accounts": "Also Hide"}
+    shows_when = {"duel_max_stake": ("duels", (True,)), "royale_join_s": ("royale", (True,)),
+                  "bubble_letters": ("bubbles", (True,))}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin following this one, drawn the canvas's shape
@@ -591,6 +691,7 @@ class ChatWalkersSource(Source):
         self._extension_picks(now)
         live = output_since("stream") is not None
         self.crowd.read_chat(settings, now, live)
+        settle_arena(self.crowd, settings, now)
         self.crowd.tidy(settings, now)
         walkers = list(self.crowd.walkers.values())
         _SHOWN[:] = [{"name": w.name, "critter": (find(str(w.num)).name if find(str(w.num)) else ""),
@@ -603,9 +704,12 @@ class ChatWalkersSource(Source):
             return painted.clear_frame(width, height)
         self._empty_sent = False
         self.status = f"{len(walkers)} walking"
+        fight = arena(now)
+        held = face_off(self.crowd, fight, settings)
         for w in walkers:
-            step(w, now, dt, W)
-        return paint_walkers(walkers, settings, now, width, height, squeeze)
+            if w.key not in held:  # a duel's or round's fighters stand and face each other
+                step(w, now, dt, W)
+        return paint_walkers(walkers, settings, now, width, height, squeeze, fight)
 
     def _follow(self, now: float):
         """A vertical canvas's twin (tall_twin): its leader's walkers, along the bottom of a tall picture, their
@@ -625,7 +729,7 @@ class ChatWalkersSource(Source):
             self._empty_sent = True
             return painted.clear_frame(TALL_W, TALL_H)
         self._empty_sent = False
-        return paint_walkers(walkers, leader.settings, now, TALL_W, TALL_H, TALL_W / W)
+        return paint_walkers(walkers, leader.settings, now, TALL_W, TALL_H, TALL_W / W, arena(now))
 
 
 _CROWN_HOLDER: list = [0.0, -1.0, ""]  # [next look (time.monotonic()), file time, holder key or name]
@@ -689,26 +793,47 @@ def _crown_picture(side: int):
 
 
 def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: int, height: int,
-                  squeeze: float = 1.0):
-    """The walkers on a width x height picture, along its bottom; squeeze maps their x (laid out 1920 wide)."""
+                  squeeze: float = 1.0, fight: dict | None = None):
+    """The walkers on a width x height picture, along its bottom; squeeze maps their x (laid out 1920 wide).
+    fight: arena() while a duel or Battle Royale runs (mockup 173): fighters lunge at each other, a spark where they
+    meet, the knocked out go gray after a poof, points won or lost float up, and a banner says what's on."""
     side = int(SPRITE * number(settings, "size", 100, 40, 250) / 100)
     colours = (str(settings.get("text_color") or "#f2f7f3"), str(settings.get("card_color") or "#151c19e0"))
     floor = height - FLOOR
     d = drawn.Drawn(width, height)
     holder = crown_holder(now)
+    fight = fight if fight and fight.get("mode") else None
+    lunge, knocked = _fight_moves(fight, walkers, now) if fight else ({}, {})
+    spots: dict[str, tuple[float, float]] = {}  # key: (x, top of the name tag), for the points floaters
     for w in sorted(walkers, key=lambda v: v.seen):  # the latest chatter on top
         x = w.x * squeeze
         lift, turn, right = pose(w, now)
-        sprite = PICTURES.sprite(w.num, w.glimmer, side, right)
+        if w.key in lunge:  # (facing, push toward the other one in pixels)
+            right, push = lunge[w.key]
+            x += push * side * (1 if right else -1)
+            lift = 0.0
+        ko = knocked.get(w.key)
+        sprite = PICTURES.sprite(w.num, w.glimmer, side, right, gray=ko is not None)
         if sprite is None:
             continue
         sw, sh = sprite.width(), sprite.height()
         top = floor - sh - lift
+        if ko is not None and ko < POOF_S:  # the poof as they're knocked out (a puff of white that grows and fades)
+            puff = _poof_picture(side)
+            k = 0.6 + 0.8 * ko / POOF_S
+            d.save()
+            d.opacity(0.85 * (1 - ko / POOF_S))
+            d.image(f"walker-poof:{side}", puff, x - puff.width() * k / 2, top + sh / 2 - puff.height() * k / 2,
+                    puff.width() * k, puff.height() * k)
+            d.restore()
         d.save()
         d.translate(x, top + sh / 2)
         if turn:
             d.rotate(turn)
-        d.image(f"walker:{w.num}:{int(w.glimmer)}:{side}:{int(right)}", sprite, -sw / 2, -sh / 2, sw, sh)
+        if ko is not None:
+            d.opacity(0.55)
+        d.image(f"walker:{w.num}:{int(w.glimmer)}:{side}:{int(right)}:{int(ko is not None)}", sprite, -sw / 2,
+                -sh / 2, sw, sh)
         if wears_crown(w, holder):  # (user 2026-12-08) the Fan Crown holder's critter wears a crown
             crown = _crown_picture(side)
             d.image(f"walker-crown:{crown.width()}", crown, -crown.width() / 2, -sh / 2 - crown.height() * 0.55,
@@ -724,7 +849,224 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
             y -= bubble.height() + 4
             bx = max(0.0, min(width - bubble.width(), x - bubble.width() / 2))
             d.image(f"walker-bubble:{w.bubble}:{side}:{colours}", bubble, bx, y, bubble.width(), bubble.height())
+        spots[w.key] = (x, y)
+    if fight:
+        _paint_fight(d, fight, spots, side, floor, width, now)
     return d if drawn.wanted() else d.picture()
+
+
+POOF_S = 1.8  # the knocked-out puff
+_KNOCKED: dict[str, float] = {}  # key: time.monotonic() first seen knocked out, this duel or royale
+
+
+def face_off(crowd: Crowd, fight: dict, settings: dict[str, Any]) -> set[str]:
+    """Bring each pair of this round together (the second walks up beside the first) and say who stands still."""
+    if not fight.get("mode"):
+        _KNOCKED.clear()
+        return set()
+    side = SPRITE * number(settings, "size", 100, 40, 250) / 100
+    held: set[str] = set()
+    for a, b in fight.get("pairs") or ():
+        wa, wb = crowd.walkers.get(a), crowd.walkers.get(b)
+        if wa is None or wb is None:
+            continue
+        gap = side * 2.0  # apart enough for both name tags; the lunge brings them nose to nose
+        mid = max(gap, min(W - gap, (wa.x + wb.x) / 2))
+        wa.x, wb.x = (mid - gap / 2, mid + gap / 2) if wa.x <= wb.x else (mid + gap / 2, mid - gap / 2)
+        held |= {a, b}
+    if fight.get("phase") == "ask":  # a duel waiting for !accept: the challenger stands ready
+        held |= set(fight.get("fighters") or ())
+    return held
+
+
+def _fight_moves(fight: dict, walkers: list, now: float) -> tuple[dict, dict]:
+    """({key: (facing right, push)}, {key: seconds since knocked out}) for this frame."""
+    from sprigcast import walker_arena
+
+    where = {w.key: w.x for w in walkers}
+    lunge: dict[str, tuple[bool, float]] = {}
+    t = float(fight.get("phase_s") or 0.0)
+    if fight.get("phase") == "fight":
+        p = min(1.0, t / walker_arena.FIGHT_S)
+        # back up, rush in, bump at the middle of the round, bounce apart (the mockup's lunge, 2.4 s)
+        push = -0.12 * math.sin(p * math.pi * 2) if p < 0.25 else 0.42 * math.sin((p - 0.25) / 0.75 * math.pi)
+        for a, b in fight.get("pairs") or ():
+            if a in where and b in where:
+                lunge[a] = (where[a] <= where[b], push)
+                lunge[b] = (where[b] < where[a], push)
+    knocked = {}
+    for key in fight.get("out") or ():
+        knocked[key] = now - _KNOCKED.setdefault(key, now)
+    return lunge, knocked
+
+
+def _paint_fight(d, fight: dict, spots: dict, side: int, floor: float, width: int, now: float) -> None:
+    """The spark where each pair meets, the points floaters and the banner."""
+    from sprigcast import walker_arena
+
+    t = float(fight.get("phase_s") or 0.0)
+    if fight.get("phase") == "fight":
+        p = min(1.0, t / walker_arena.FIGHT_S)
+        glow = max(0.0, 1 - abs(p - 0.62) / 0.16)  # flashes as they bump
+        if glow > 0:
+            star = _spark_picture(side)
+            for a, b in fight.get("pairs") or ():
+                if a in spots and b in spots:
+                    k = 0.6 + 0.6 * glow
+                    x = (spots[a][0] + spots[b][0]) / 2
+                    d.save()
+                    d.opacity(glow)
+                    d.image(f"walker-spark:{side}", star, x - star.width() * k / 2,
+                            floor - side * 0.62 - star.height() * k / 2, star.width() * k, star.height() * k)
+                    d.restore()
+    word = _points_word()
+    for change in fight.get("changes") or ():
+        key, amount, age = change["key"], int(change["amount"]), float(change["age_s"])
+        if key not in spots or not amount or age >= walker_arena.CHANGE_S:
+            continue
+        sign = "+" if amount > 0 else "\u2212"  # a real minus sign, as the mockup
+        text = f"{sign}{abs(amount)} {word}"
+        colour = "#4fd88f" if amount > 0 else "#ff6b5b"
+        label = PICTURES.label(text, max(14, side // 4), False, (colour, "#00000000"))
+        rise = min(1.0, age / walker_arena.CHANGE_S)
+        x, y = spots[key]
+        d.save()
+        d.opacity(1.0 if rise < 0.7 else (1 - rise) / 0.3)
+        d.image(f"walker-points:{text}:{colour}:{side}", label, x - label.width() / 2,
+                y - label.height() - 6 - rise * side * 0.6, label.width(), label.height())
+        d.restore()
+    words = _banner_words(fight, word)
+    banner = _banner_picture(*words, max(14, side // 5))
+    top = max(8.0, min(spots.values(), key=lambda s: s[1])[1] - banner.height() - side * 0.6) if spots else 8.0
+    d.image(f"walker-banner:{'|'.join(words)}:{side}", banner, (width - banner.width()) / 2, top, banner.width(),
+            banner.height())
+
+
+def _points_word() -> str:
+    from sprigcast import walker_arena
+
+    return walker_arena._points_word() if walker_arena._bank() is not None else ""
+
+
+def _banner_words(fight: dict, word: str) -> tuple[str, str, str, str]:
+    """(title, accent, middle words, tail) as the mockup's banner: DUEL  Fern vs Hoot · 50 Leaves."""
+    names = fight.get("names") or {}
+    stake, pot = int(fight.get("stake") or 0), int(fight.get("pot") or 0)
+    if fight.get("mode") == "duel":
+        a, b = (list(fight.get("fighters") or []) + ["", ""])[:2]
+        if fight.get("phase") == "done" and fight.get("winner"):
+            return "Duel", "#ff8a5c", f"{names.get(fight['winner'], '')} wins", f"{stake} {word}" if stake and word else ""
+        middle = f"{names.get(a, '')} vs {names.get(b, '')}"
+        tail = "Type !accept" if fight.get("phase") == "ask" else ""
+        return "Duel", "#ff8a5c", middle, " · ".join(x for x in (tail, f"{stake} {word}" if stake and word else "") if x)
+    fighters, out = fight.get("fighters") or [], fight.get("out") or []
+    if fight.get("phase") == "join":
+        secs = int(math.ceil(float(fight.get("left_s") or 0)))
+        return "Battle Royale", "#f4cc63", f"{len(fighters)} joined", f"Type !join · {secs} s"
+    if fight.get("phase") == "done" and fight.get("winner"):
+        return "Battle Royale", "#f4cc63", f"{names.get(fight['winner'], '')} wins", f"Pot {pot} {word}" if pot and word else ""
+    return ("Battle Royale", "#f4cc63", f"{len(fighters)} of {len(fighters) + len(out)} left",
+            f"Pot {pot} {word}" if pot and word else "")
+
+
+_FIGHT_PICTURES: dict = {}
+
+
+def _banner_picture(title: str, accent: str, middle: str, tail: str, size: int):
+    """The mockup's banner: a dark pill with an accent edge, the title in spaced capitals, the names bright."""
+    key = ("banner", title, accent, middle, tail, size)
+    made = _FIGHT_PICTURES.get(key)
+    if made is not None:
+        return made
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen
+
+    head = QFont()
+    head.setPixelSize(size)
+    head.setWeight(QFont.Weight.Black)
+    head.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, size * 0.14)
+    body = QFont(head)
+    body.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0)
+    body.setPixelSize(int(size * 1.08))
+    parts = [(title.upper(), head, QColor(accent)), (middle, body, QColor("#f2f7f3"))]
+    if tail:
+        parts.append((f"· {tail}", body, QColor(accent)))
+    gap, pad_x, h = size * 0.7, size * 1.15, int(size * 2.4)
+    widths = [QFontMetricsF(f).horizontalAdvance(t) for t, f, _ in parts]
+    w = int(sum(widths) + gap * (len(parts) - 1) + pad_x * 2)
+    image = QImage(w, h, QImage.Format.Format_RGBA8888_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    edge = QColor(accent)
+    p.setPen(QPen(edge, max(1.5, size / 10)))
+    p.setBrush(QColor(18, 26, 22, 238))
+    p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), (h - 2) / 2, (h - 2) / 2)
+    x = pad_x
+    for (text, font, colour), tw in zip(parts, widths):
+        p.setFont(font)
+        p.setPen(colour)
+        p.drawText(QRectF(x, 0, tw + 2, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        x += tw + gap
+    p.end()
+    if len(_FIGHT_PICTURES) > 60:
+        _FIGHT_PICTURES.clear()
+    _FIGHT_PICTURES[key] = image
+    return image
+
+
+def _spark_picture(side: int):
+    """The mockup's clash: a ten-point star, white at the middle, gold at the tips."""
+    key = ("spark", side)
+    made = _FIGHT_PICTURES.get(key)
+    if made is not None:
+        return made
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPolygonF, QRadialGradient
+
+    n = max(16, int(side * 0.55))
+    image = QImage(n, n, QImage.Format.Format_RGBA8888_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pts = ((50, 0), (60, 35), (100, 30), (68, 55), (85, 100), (50, 72), (15, 100), (32, 55), (0, 30), (40, 35))
+    shape = QPolygonF([QPointF(x * n / 100, y * n / 100) for x, y in pts])
+    glow = QRadialGradient(n / 2, n / 2, n / 2)
+    glow.setColorAt(0.0, QColor("#ffffff"))
+    glow.setColorAt(0.4, QColor("#ffd36b"))
+    glow.setColorAt(1.0, QColor(255, 211, 107, 0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(glow)
+    p.drawPolygon(shape)
+    p.end()
+    _FIGHT_PICTURES[key] = image
+    return image
+
+
+def _poof_picture(side: int):
+    """The knocked-out puff: a soft white disc fading to nothing."""
+    key = ("poof", side)
+    made = _FIGHT_PICTURES.get(key)
+    if made is not None:
+        return made
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QRadialGradient
+
+    n = max(16, int(side * 0.85))
+    image = QImage(n, n, QImage.Format.Format_RGBA8888_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    glow = QRadialGradient(n / 2, n / 2, n / 2)
+    glow.setColorAt(0.0, QColor(255, 255, 255, 170))
+    glow.setColorAt(0.65, QColor(255, 255, 255, 0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(glow)
+    p.drawEllipse(0, 0, n, n)
+    p.end()
+    _FIGHT_PICTURES[key] = image
+    return image
 
 def _off_air_words() -> str:
     """Off air is normal (V1 build 9 showed it as a problem): say when walkers come, and the Twitch extension's step."""

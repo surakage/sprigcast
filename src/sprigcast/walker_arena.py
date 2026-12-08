@@ -1,0 +1,232 @@
+"""Duels and Battle Royale for Chat Walkers (user 2026-12-08, mockup 173): the rules and what the picture draws.
+
+Duel:    !duel @name [stake]   challenge a walker; they have DUEL_ASK_S to type !accept. With the chat bot's Points
+                               on (Tools > Chat Bot > Points), the winner takes the stake from the loser (at most
+                               Most Stake). Without Points it's a friendly duel: no stake.
+Royale:  !royale [entry]       you or a mod opens it; viewers type !join for Join Time seconds (each pays the entry
+                               when knocked out, if Points are on). Round by round, walkers pair up and bump; one of
+                               each pair is knocked out; the last walker standing wins every entry.
+
+Nothing is held back while it runs: points move only at the end of a duel (loser to winner) and as each walker is
+knocked out (to the pot, paid to the winner), so a viewer who leaves never loses more than they had, and nothing
+needs refunding. Points won count toward the leaderboard as earned.
+
+The picture reads state(now): a plain dict (see Arena.state). Used on the render thread only (chat_walkers reads
+chat there); chat lines go out through community.say on a helper thread.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field
+from typing import Any
+
+DUEL_ASK_S = 30.0  # the challenged walker has this long to !accept
+FIGHT_S = 2.4  # a duel's bump, or one royale round
+DONE_S = 6.0  # the winner's banner stays this long
+COOLDOWN_S = 60.0  # one challenge per viewer this often
+CHANGE_S = 3.0  # +N / -N floaters show this long
+STAKE_DEFAULT = 100  # Most Stake
+JOIN_DEFAULT = 60  # Join Time, seconds
+MOST_FIGHTERS = 32
+
+CHALLENGE = "{a} challenges {b} to a duel{for_stake}! {b}, type !accept within {secs} seconds."
+NO_ANSWER = "{b} didn't answer {a}'s duel."
+DUEL_WON = "{winner} wins the duel against {loser}{took}!"
+ROYALE_OPEN = "Battle Royale! Type !join in the next {secs} seconds to get in{entry}."
+ROYALE_FEW = "Not enough walkers joined the Battle Royale. Next time!"
+ROYALE_START = "{count} walkers enter the Battle Royale. Bump!"
+ROYALE_WON = "{winner} is the last walker standing and wins the Battle Royale{took}!"
+SHORT = "{name}, you need {stake} {points} for that."
+
+
+def _bank():
+    """The chat bot's Points (sprigcast.chat_bot), or None while Points are off."""
+    try:
+        from sprigcast import chat_bot
+
+        return chat_bot if chat_bot.load()["points"]["enabled"] else None
+    except Exception:  # noqa: BLE001 (no chat bot: friendly duels only)
+        return None
+
+
+def _points_word() -> str:
+    try:
+        from sprigcast import chat_bot
+
+        return str(chat_bot.load()["points"]["name"] or "points")
+    except Exception:  # noqa: BLE001
+        return "points"
+
+
+def _take(bank, key: str, amount: int) -> int:
+    """Take up to `amount` from a viewer: what they had, if less. What was taken."""
+    if bank is None or amount <= 0:
+        return 0
+    have = bank.points_of(key)
+    taken = min(have, amount)
+    if taken:
+        bank.add_points(key, -taken)
+    return taken
+
+
+@dataclass
+class Arena:
+    mode: str = ""  # "", "duel" or "royale"
+    phase: str = ""  # duel: ask, fight, done; royale: join, fight, done
+    names: dict[str, str] = field(default_factory=dict)  # key -> shown name, everyone in it
+    fighters: list[str] = field(default_factory=list)  # keys still in (a duel: challenger, challenged)
+    out: list[str] = field(default_factory=list)  # keys knocked out, in order
+    pairs: list[tuple[str, str]] = field(default_factory=list)  # this round's bumps
+    stake: int = 0  # a duel's stake, or a royale's entry
+    pot: int = 0  # points taken so far (royale), paid to the winner
+    round: int = 0
+    winner: str = ""
+    started: float = 0.0  # when this phase began
+    ends_at: float = 0.0  # when this phase ends
+    changes: list[tuple[str, int, float]] = field(default_factory=list)  # (key, +/-points, when): the floaters
+    last_challenge: dict[str, float] = field(default_factory=dict)  # key -> when they last challenged
+
+    def busy(self) -> bool:
+        return bool(self.mode)
+
+    def reset(self) -> None:
+        keep = self.last_challenge
+        self.__init__()
+        self.last_challenge = keep
+
+    def state(self, now: float) -> dict[str, Any]:
+        """What the picture draws: mode ("" when nothing runs), phase, fighters / out / pairs / winner (keys, with
+        names), round, pot, stake, seconds left in this phase, and the +N/-N floaters still showing."""
+        self.changes = [c for c in self.changes if now - c[2] < CHANGE_S]
+        return {"mode": self.mode, "phase": self.phase, "fighters": list(self.fighters), "out": list(self.out),
+                "pairs": [list(p) for p in self.pairs], "names": dict(self.names), "winner": self.winner,
+                "round": self.round, "pot": self.pot, "stake": self.stake,
+                "left_s": max(0.0, self.ends_at - now), "phase_s": max(0.0, now - self.started),
+                "changes": [{"key": k, "amount": a, "age_s": now - at} for k, a, at in self.changes]}
+
+    def _phase(self, phase: str, now: float, seconds: float) -> None:
+        self.phase, self.started, self.ends_at = phase, now, now + seconds
+
+
+ARENA = Arena()
+
+
+def challenge(arena: Arena, key: str, name: str, other_key: str, other_name: str, stake: int, now: float,
+              settings: dict[str, Any], say) -> str:
+    """!duel @name [stake]. What it did, for tests."""
+    if arena.busy() or other_key == key:
+        return "busy" if arena.busy() else "no duel"
+    if now - arena.last_challenge.get(key, -COOLDOWN_S) < COOLDOWN_S:
+        return "too soon"
+    bank = _bank()
+    most = max(0, int(settings.get("duel_max_stake", STAKE_DEFAULT) or 0))
+    stake = max(0, min(int(stake), most)) if bank is not None else 0
+    if stake and bank.points_of(key) < stake:
+        say(SHORT.format(name=name, stake=stake, points=_points_word()))
+        return "short"
+    arena.last_challenge[key] = now
+    arena.mode, arena.stake = "duel", stake
+    arena.names = {key: name, other_key: other_name}
+    arena.fighters = [key, other_key]
+    arena._phase("ask", now, DUEL_ASK_S)
+    say(CHALLENGE.format(a=name, b=other_name, secs=int(DUEL_ASK_S),
+                         for_stake=f" for {stake} {_points_word()}" if stake else ""))
+    return "asked"
+
+
+def accept(arena: Arena, key: str, now: float, say) -> str:
+    """!accept from the challenged walker: the bump starts."""
+    if arena.mode != "duel" or arena.phase != "ask" or key != arena.fighters[1]:
+        return "nothing"
+    bank = _bank()
+    if arena.stake and bank is not None and bank.points_of(key) < arena.stake:
+        say(SHORT.format(name=arena.names[key], stake=arena.stake, points=_points_word()))
+        return "short"
+    arena._phase("fight", now, FIGHT_S)
+    arena.pairs = [(arena.fighters[0], arena.fighters[1])]
+    return "fight"
+
+
+def open_royale(arena: Arena, entry: int, now: float, settings: dict[str, Any], say) -> str:
+    """!royale [entry], from you or a mod."""
+    if arena.busy():
+        return "busy"
+    bank = _bank()
+    most = max(0, int(settings.get("duel_max_stake", STAKE_DEFAULT) or 0))
+    arena.mode, arena.stake = "royale", max(0, min(int(entry), most)) if bank is not None else 0
+    seconds = max(10, min(300, int(settings.get("royale_join_s", JOIN_DEFAULT) or JOIN_DEFAULT)))
+    arena._phase("join", now, seconds)
+    say(ROYALE_OPEN.format(secs=seconds, entry=f" (entry {arena.stake} {_points_word()})" if arena.stake else ""))
+    return "open"
+
+
+def join(arena: Arena, key: str, name: str, say) -> str:
+    """!join while a royale takes walkers."""
+    if arena.mode != "royale" or arena.phase != "join" or key in arena.names or len(arena.fighters) >= MOST_FIGHTERS:
+        return "nothing"
+    bank = _bank()
+    if arena.stake and bank is not None and bank.points_of(key) < arena.stake:
+        say(SHORT.format(name=name, stake=arena.stake, points=_points_word()))
+        return "short"
+    arena.names[key] = name
+    arena.fighters.append(key)
+    return "joined"
+
+
+def tick(arena: Arena, now: float, say, rnd=random) -> None:
+    """Move it on when a phase's time is up (each frame the walkers are drawn)."""
+    if not arena.busy() or now < arena.ends_at:
+        return
+    bank = _bank()
+    if arena.phase == "done":
+        arena.reset()
+    elif arena.mode == "duel" and arena.phase == "ask":
+        a, b = arena.fighters
+        say(NO_ANSWER.format(a=arena.names[a], b=arena.names[b]))
+        arena.reset()
+    elif arena.mode == "duel":  # the bump is over
+        winner, loser = arena.fighters if rnd.random() < 0.5 else arena.fighters[::-1]
+        took = _take(bank, loser, arena.stake)
+        if took:
+            bank.add_points(winner, took, arena.names[winner])
+            arena.changes += [(winner, took, now), (loser, -took, now)]
+        arena.winner, arena.out, arena.pairs = winner, [loser], []
+        arena._phase("done", now, DONE_S)
+        say(DUEL_WON.format(winner=arena.names[winner], loser=arena.names[loser],
+                            took=f" and takes {took} {_points_word()}" if took else ""))
+    elif arena.phase == "join":
+        if len(arena.fighters) < 2:
+            say(ROYALE_FEW)
+            arena.reset()
+            return
+        say(ROYALE_START.format(count=len(arena.fighters)))
+        _next_round(arena, now, rnd)
+    else:  # a royale round is over: one of each pair is out
+        for a, b in arena.pairs:
+            loser = a if rnd.random() < 0.5 else b
+            arena.fighters.remove(loser)
+            arena.out.append(loser)
+            took = _take(bank, loser, arena.stake)
+            arena.pot += took
+            if took:
+                arena.changes.append((loser, -took, now))
+        if len(arena.fighters) > 1:
+            _next_round(arena, now, rnd)
+            return
+        winner = arena.fighters[0]
+        if arena.pot and bank is not None:
+            bank.add_points(winner, arena.pot, arena.names[winner])
+            arena.changes.append((winner, arena.pot, now))
+        arena.winner, arena.pairs = winner, []
+        arena._phase("done", now, DONE_S)
+        say(ROYALE_WON.format(winner=arena.names[winner],
+                              took=f" and {arena.pot} {_points_word()}" if arena.pot else ""))
+
+
+def _next_round(arena: Arena, now: float, rnd) -> None:
+    order = list(arena.fighters)
+    rnd.shuffle(order)
+    arena.pairs = [(order[i], order[i + 1]) for i in range(0, len(order) - 1, 2)]  # an odd one out waits a round
+    arena.round += 1
+    arena._phase("fight", now, FIGHT_S)
