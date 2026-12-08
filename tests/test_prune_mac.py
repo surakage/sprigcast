@@ -132,3 +132,44 @@ def test_the_mac_keeps_the_same_qt_modules_as_windows():
 def test_the_mac_build_runs_it_before_signing():
     script = (ROOT / "packaging" / "build_unix.sh").read_text(encoding="utf-8")
     assert script.index("prune_mac.py") < script.index('"$here/macos_sign.sh" "$app"')
+
+
+def _python_home(tmp_path: Path, python_loads: list[str]) -> Path:
+    home = tmp_path / "python"
+    lib = home / "lib" / "python3.12"
+    write(home / "bin" / "python3.12", macho(APPLE, python_loads))
+    write(home / "bin" / "sprigcast", b"#!/bin/sh\n")
+    write(home / "bin" / "pyside6-designer", b"#!/bin/sh\n")
+    write(home / "lib" / "libpython3.12.dylib", macho(APPLE, ["/usr/lib/libSystem.B.dylib"]))
+    write(lib / "lib2to3" / "main.py", b"")
+    write(lib / "json" / "__init__.py", b"")
+    site = lib / "site-packages"
+    write(site / "cv2" / "cv2.abi3.so", macho(APPLE))
+    write(site / "cv2" / ".dylibs" / "libavcodec.62.dylib", macho(APPLE))
+    write(site / "opencv_python-5.0.0.93.dist-info" / "METADATA", b"")
+    write(site / "PIL" / "_avif.cpython-312-darwin.so", macho(APPLE))
+    write(site / "PIL" / ".dylibs" / "libavif.16.4.2.dylib", macho(APPLE))
+    write(site / "PIL" / "_imaging.cpython-312-darwin.so", macho(APPLE))
+    write(site / "av" / "__init__.py", b"")
+    return home
+
+
+def test_python_drops_opencv_avif_developer_parts_and_unused_libpython(tmp_path):
+    home = _python_home(tmp_path, ["/usr/lib/libSystem.B.dylib"])
+    prune_mac.prune_python(home, "arm64")
+    lib = home / "lib" / "python3.12"
+    site = lib / "site-packages"
+    for gone in (site / "cv2", site / "opencv_python-5.0.0.93.dist-info", site / "PIL" / "_avif.cpython-312-darwin.so",
+                 site / "PIL" / ".dylibs" / "libavif.16.4.2.dylib", lib / "lib2to3",
+                 home / "bin" / "pyside6-designer", home / "lib" / "libpython3.12.dylib"):
+        assert not gone.exists(), gone
+    for kept in (home / "bin" / "python3.12", home / "bin" / "sprigcast", lib / "json" / "__init__.py",
+                 site / "PIL" / "_imaging.cpython-312-darwin.so", site / "av" / "__init__.py"):
+        assert kept.exists(), kept
+
+
+def test_libpython_stays_when_the_python_program_loads_it(tmp_path):
+    home = _python_home(tmp_path, ["@executable_path/../lib/libpython3.12.dylib", "/usr/lib/libSystem.B.dylib"])
+    prune_mac.prune_python(home, "arm64")
+    assert (home / "lib" / "libpython3.12.dylib").exists()
+

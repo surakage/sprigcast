@@ -104,3 +104,50 @@ def test_linux_keeps_the_same_qt_modules_as_windows_and_mac():
     windows = next(ast.literal_eval(n.value) for n in tree.body
                    if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "QT_MODULES")
     assert prune_linux.QT_MODULES == windows
+
+
+def _python_home(tmp_path: Path, python_needs: list[str]) -> Path:
+    home = tmp_path / "python"
+    lib = home / "lib" / "python3.12"
+    write(home / "bin" / "python3.12", elf(python_needs))
+    write(home / "bin" / "sprigcast", b"#!/bin/sh\n")
+    write(home / "bin" / "pyside6-designer", b"#!/bin/sh\n")
+    write(home / "bin" / "idle3.12", b"#!/bin/sh\n")
+    write(home / "lib" / "libpython3.12.so.1.0", elf(["libc.so.6"]))
+    write(lib / "lib2to3" / "main.py", b"")
+    write(lib / "pydoc_data" / "topics.py", b"")
+    write(lib / "config-3.12-x86_64-linux-gnu" / "Makefile", b"")
+    write(lib / "lib-dynload" / "_testcapi.cpython-312-x86_64-linux-gnu.so", elf())
+    write(lib / "lib-dynload" / "_ssl.cpython-312-x86_64-linux-gnu.so", elf())
+    write(lib / "json" / "__init__.py", b"")
+    site = lib / "site-packages"
+    write(site / "PIL" / "_avif.cpython-312-x86_64-linux-gnu.so", elf(["libavif-1.so.16"]))
+    write(site / "PIL" / "_imaging.cpython-312-x86_64-linux-gnu.so", elf())
+    write(site / "pillow.libs" / "libavif-1.so.16", elf())
+    write(site / "pillow.libs" / "libwebp-1.so.7", elf())
+    return home
+
+
+def test_python_keeps_what_runs_and_drops_developer_parts(tmp_path):
+    home = _python_home(tmp_path, ["libc.so.6", "libm.so.6"])
+    prune_linux.prune_python(home)
+    lib = home / "lib" / "python3.12"
+    site = lib / "site-packages"
+    # Gone: developer parts, their programs, AVIF, and the libpython nothing loads.
+    for gone in (lib / "lib2to3", lib / "pydoc_data", lib / "config-3.12-x86_64-linux-gnu",
+                 lib / "lib-dynload" / "_testcapi.cpython-312-x86_64-linux-gnu.so",
+                 home / "bin" / "pyside6-designer", home / "bin" / "idle3.12",
+                 site / "PIL" / "_avif.cpython-312-x86_64-linux-gnu.so", site / "pillow.libs" / "libavif-1.so.16",
+                 home / "lib" / "libpython3.12.so.1.0"):
+        assert not gone.exists(), gone
+    # Kept: Python itself, SprigCast's programs, the standard library and the rest of Pillow.
+    for kept in (home / "bin" / "python3.12", home / "bin" / "sprigcast", lib / "json" / "__init__.py",
+                 lib / "lib-dynload" / "_ssl.cpython-312-x86_64-linux-gnu.so",
+                 site / "PIL" / "_imaging.cpython-312-x86_64-linux-gnu.so", site / "pillow.libs" / "libwebp-1.so.7"):
+        assert kept.exists(), kept
+
+
+def test_libpython_stays_when_something_loads_it(tmp_path):
+    home = _python_home(tmp_path, ["libpython3.12.so.1.0", "libc.so.6"])
+    prune_linux.prune_python(home)
+    assert (home / "lib" / "libpython3.12.so.1.0").exists()

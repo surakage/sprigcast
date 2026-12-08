@@ -1050,13 +1050,15 @@ class _Feed:
     # OpenCV: the fallback --------------------------------------------------------------
 
     def _run_opencv(self, device: CameraDevice) -> bool:
+        if sys.platform == "darwin":
+            # FFmpeg's AVFoundation reads Mac cameras; OpenCV's would ask for the camera a second time. The Mac
+            # download carries no OpenCV at all (pyproject.toml), so this is checked before trying to load it.
+            return False
         try:
             cv2 = _cv2()
         except RuntimeError as exc:
             self.status = str(exc)
             return False
-        if sys.platform == "darwin":
-            return False  # FFmpeg's AVFoundation reads Mac cameras; OpenCV's would ask for the camera a second time
         cap = cv2.VideoCapture(device.index, cv2.CAP_V4L2 if sys.platform.startswith("linux") else cv2.CAP_DSHOW)
         self.backend = "OpenCV"
         if not cap.isOpened():
