@@ -127,6 +127,21 @@ def _reward_spam_gate_off(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _chat_bot_fresh(monkeypatch):
+    """The chat bot keeps its settings, bot sign-in and cooldowns in memory: each test starts with none, and no
+    file (a test that wants one points chat_bot._path at tmp_path)."""
+    from sprigcast import chat_bot
+
+    monkeypatch.setattr(chat_bot, "_path", lambda: None)
+    chat_bot._DATA.clear()
+    chat_bot._BOT_TOKENS[0] = None
+    chat_bot._BROADCASTERS.clear()
+    chat_bot.RUN.reset()
+    chat_bot._LEDGER.clear()
+    monkeypatch.setattr(chat_bot, "_ledger_path", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_engine_lists_left_on():
     """A native bridge a test made and never closed would leave store plugins handing over lists of pictures
     (core/drawn.py ENGINE) in the next test."""
