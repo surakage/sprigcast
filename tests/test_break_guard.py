@@ -179,6 +179,10 @@ def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg
     looked, raided = [], []
     target = {"id": "22", "login": "friendtwo", "name": "FriendTwo", "viewers": 3, "game": "Slime Rancher",
               "list": "raid box"}
+    from sprigcast import community
+
+    said = []
+    monkeypatch.setattr(community, "say", said.append)
     monkeypatch.setattr(twitch_auth, "start_ad", no_ad)
     monkeypatch.setattr(twitch_auth, "find_raid", lambda names, **kw: looked.append(list(names)) or target)
     monkeypatch.setattr(twitch_auth, "start_raid", lambda t: raided.append(t["id"]) or t["name"])
@@ -193,6 +197,8 @@ def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg
     assert shown[0] == "raid"
     words = bg.card_words(settings, *shown, 0.0)
     assert words.big == "Next stop: FriendTwo" and words.small.startswith("Slime Rancher · raid in")
+    # User 2026-12-08: chat hears it, as StreamBridge's raid does
+    assert said == [bg.END_MESSAGE, "Next stop: FriendTwo playing Slime Rancher! Come with us: https://twitch.tv/friendtwo"]
     monkeypatch.setattr(bg, "output_since", lambda what: 0.0)
     bg.go_offline(api)
     assert stopped == [True]
