@@ -107,6 +107,15 @@ def test_a_new_message_is_drawn_on_the_pictures_lane_not_on_the_render_thread(mo
         time.sleep(0.01)
         frame = source.video_frame()
     assert frame is not None and frame.shape[1] == 200
+    drew.clear()
+    source.sleep()  # off screen, then back on a bloom switch: not drawn on the render thread either
+    source.wake()
+    assert source.video_frame() is None
+    frame = None
+    while frame is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+        frame = source.video_frame()
+    assert frame is not None and drew and all(name.startswith("sprigcast-pictures") for name in drew)
     FEED.clear()
 
 
@@ -127,3 +136,19 @@ def test_each_message_starts_with_its_platforms_logo(monkeypatch):
     off = chat_source.ChatBox({"width": 400, "height": 120, "size": 24, "platform_marks": False})
     assert [run[0] for run in off._wrap(feed.snapshot()[1][0].message, 300)[0]][0] == "name"
     assert chat_source.platform_logo("nowhere", 20) is None
+
+
+def test_a_long_message_scrolling_up_is_cut_at_the_top_not_dropped(monkeypatch):
+    """User 2026-12-08: the chat box "lost its top half mid-stream" (Dew: a 500-letter message, then 4 short ones,
+    left 60% of a 448x920 box empty)."""
+    monkeypatch.setattr(chat_source.EMOTES, "get", lambda url: None)
+    for width, height, size, letters, after in ((448, 920, 26, 500, 4), (780, 375, 30, 350, 1)):
+        box = chat_source.ChatBox({"width": width, "height": height, "size": size, "background_color": "#00000000"})
+        feed = Feed()
+        feed.push(ChatMessage("twitch", "fern", ("word " * 200)[:letters]))
+        for n in range(after):
+            feed.push(ChatMessage("twitch", "moss", f"short {n}"))
+        alpha = box.draw(feed.snapshot()[1])[:, :, 3]
+        rows = np.flatnonzero(alpha.any(axis=1))
+        assert rows[0] <= box.PAD + 1  # filled up to the top edge
+        assert not alpha[:box.PAD].any()  # and cut there, inside the box's padding

@@ -386,12 +386,17 @@ class ChatBox:
         draw = ImageDraw.Draw(image, "RGBA")
         inner = self.width - 2 * self.PAD - 2 * self.PX - (6 if self.marks else 0)
         y = self.height - self.PAD
+        cut = False
         for line in reversed(lines):
+            if y <= self.PAD:
+                break
             message = line.message
             wrapped = self._wrap(message, inner)
             h = len(wrapped) * self.line_h + 2 * self.PY
-            if y - h < self.PAD and y < self.height - self.PAD:
-                break  # no room for a whole message: stop rather than cut one in half
+            # The top message that doesn't fit whole is drawn cut at the box's top edge, as chat scrolls. Leaving it
+            # (and everything older) out emptied the top half of a tall box after one long message (user 2026-12-08:
+            # "lost its top half mid-stream").
+            cut = y - h < self.PAD
             top = y - h
             x0 = self.PAD + (6 if self.marks else 0)
             widest = max(sum(r[3] for r in ln) + self.space * max(0, len(ln) - 1) * 1.1 for ln in wrapped)
@@ -431,6 +436,13 @@ class ChatBox:
                     tx += width
                 ty += self.line_h
             y = top - self.GAP
+            if cut:
+                break
+        if cut:  # the cut message stops at the box's padding, like every other edge
+            from PIL import Image as _Image
+
+            image.paste(_Image.new("RGBA", (self.width, self.PAD), self.background), (0, 0))
+            placed = [p for p in placed if p[2] >= self.PAD]
         pixels = np.asarray(image, dtype=np.uint8).copy()
         self.scene = (image, pixels, placed)
         return self.frame(time.monotonic() if now is None else now) if placed else pixels
@@ -461,6 +473,7 @@ class ChatSource(Source):
         self._next = 0.0
         self._aside: tuple | None = None  # (a drawing running on the pictures lane, its box, what it shows)
         self._moved = 0.0  # when its moving emotes last moved on
+        self._woke = False  # it slept since it was last drawn: the next box goes to the pictures lane too
         self.status = "waiting for chat"
 
     def update(self, settings: dict[str, Any]) -> None:
@@ -472,6 +485,7 @@ class ChatSource(Source):
 
     def sleep(self) -> None:
         self._frame = self._aside = None
+        self._woke = self._box is not None
 
     @property
     def size(self) -> tuple[int, int]:
@@ -515,7 +529,10 @@ class ChatSource(Source):
         if self._box is None:
             self._box = ChatBox(self.settings)
         self.status = "ok" if lines else "waiting for chat"
-        if self._frame is not None and painted.DRAW_ASIDE:
+        # Waking on a bloom switch too (Dew 2026-12-08: 31-106 ms live, 291 ms once, drawn on the render thread):
+        # the box appears a frame or two later instead.
+        if (self._frame is not None or self._woke) and painted.DRAW_ASIDE:
+            self._woke = False
             # Drawn on the pictures lane, not here: wrapping and drawing a full box of messages with emotes on
             # the render thread held its tick each time a message arrived. The box shows the one before until
             # this one lands, a frame or two later.
