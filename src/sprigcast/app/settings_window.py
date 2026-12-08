@@ -1123,6 +1123,43 @@ class SettingsWindow(QDialog):
     def done(self, result: int) -> None:  # Save, Cancel, Esc or the window's X
         self._closed = True
         super().done(result)
+        self._drop_loose()
+
+    def _drop_loose(self) -> None:
+        """Widgets this window made but never put inside itself (the other mode's theme tiles, the Recording page
+        whose tabs moved out): parentless, they outlived the window, and their signals kept the whole window alive
+        with them, about 2 MB and 40 widgets each time Settings was opened (Lichen, 0.6 test build 2: memory
+        climbed after Settings, Rewards and Optimize)."""
+        from PySide6.QtWidgets import QWidget
+
+        seen: set[int] = {id(self)}
+        found: list = []
+
+        def walk(value, depth: int) -> None:  # this window's attributes, and its pages' and forms', a few deep
+            if id(value) in seen or depth > 3:
+                return
+            seen.add(id(value))
+            if isinstance(value, QWidget):
+                found.append(value)
+            if isinstance(value, dict):
+                items = list(value.values())
+            elif isinstance(value, (list, tuple)):
+                items = list(value)
+            elif type(value).__module__.startswith("sprigcast"):
+                items = list(getattr(value, "__dict__", {}).values())
+            else:
+                return
+            for item in items:
+                walk(item, depth + 1)
+
+        for value in list(self.__dict__.values()):
+            walk(value, 1)
+        for widget in found:
+            try:
+                if widget.parent() is None and not widget.isVisible():
+                    widget.deleteLater()
+            except RuntimeError:  # already gone
+                pass
 
     def ensure_all(self) -> None:
         for name in TABS:

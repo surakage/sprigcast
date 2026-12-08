@@ -10036,6 +10036,7 @@ class MainWindow(QMainWindow):
 
             def done() -> None:
                 window.hide()
+                window._drop_loose()  # its never-placed widgets too (they kept it alive)
                 window.deleteLater()
             QTimer.singleShot(self.WARM_SETTINGS_MS, window, done)
         except Exception:  # only a warm-up: Settings still opens as before
