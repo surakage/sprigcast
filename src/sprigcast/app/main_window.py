@@ -10154,11 +10154,12 @@ class MainWindow(QMainWindow):
 
         open_rewards(self)
 
-    def open_chat_bot(self) -> None:
-        """Tools → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py)."""
+    def open_chat_bot(self, page: str = "commands") -> None:
+        """Tools → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py).
+        page "ignore": straight to its Ignore List tab."""
         from sprigcast.app.chat_bot_window import open_chat_bot
 
-        open_chat_bot(self)
+        open_chat_bot(self, page=page)
 
     def open_audio_split(self) -> None:
         """Tools → Audio Split (0.6): sound split into channels, each with its own headphone volume."""
