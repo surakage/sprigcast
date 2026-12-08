@@ -51,11 +51,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 8, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 9, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "The Twitch extension's tabs read Break & End Guard and Punishments without starting a second copy of them."}
+          "new": "Whoever holds the Fan Crown walks with a crown on their critter."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -628,6 +628,66 @@ class ChatWalkersSource(Source):
         return paint_walkers(walkers, leader.settings, now, TALL_W, TALL_H, TALL_W / W)
 
 
+_CROWN_HOLDER: list = [0.0, -1.0, ""]  # [next look (time.monotonic()), file time, holder key or name]
+_CROWN_PICTURES: dict = {}
+
+
+def crown_holder(now: float | None = None) -> str:
+    """Who holds the Fan Crown now, as "twitch:<id>" (or "name:<lower name>"), read from Fan Crown's own file every
+    few seconds (user 2026-12-08: the holder's walker wears a crown). "" when nobody holds it or it isn't added."""
+    t = time.monotonic() if now is None else now
+    if t < _CROWN_HOLDER[0]:
+        return _CROWN_HOLDER[2]
+    _CROWN_HOLDER[0] = t + 3.0
+    path = community.data_file("fan_crown.json")
+    try:
+        stamp = path.stat().st_mtime if path is not None and path.exists() else 0.0
+    except OSError:
+        stamp = 0.0
+    if stamp != _CROWN_HOLDER[1]:
+        _CROWN_HOLDER[1] = stamp
+        holder = community.load_json(path).get("holder") or {} if stamp else {}
+        uid, name = str(holder.get("id") or ""), str(holder.get("name") or "")
+        _CROWN_HOLDER[2] = f"twitch:{uid}" if uid else (f"name:{name.lower()}" if name else "")
+    return _CROWN_HOLDER[2]
+
+
+def wears_crown(w, holder: str) -> bool:
+    return bool(holder) and (w.key == holder or holder == f"name:{w.name.lower()}")
+
+
+def _crown_picture(side: int):
+    """A small gold crown (three points, a band, three gems), drawn once per walker size."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
+
+    cw = max(12, round(side * 0.42))
+    if cw in _CROWN_PICTURES:
+        return _CROWN_PICTURES[cw]
+    ch = round(cw * 0.72)
+    image = QImage(cw, ch, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    m = cw * 0.06
+    w, h = cw - 2 * m, ch - 2 * m
+    body = QPolygonF([QPointF(m, m + h), QPointF(m, m + h * 0.3), QPointF(m + w * 0.25, m + h * 0.6),
+                      QPointF(m + w * 0.5, m), QPointF(m + w * 0.75, m + h * 0.6), QPointF(m + w, m + h * 0.3),
+                      QPointF(m + w, m + h)])
+    p.setPen(QPen(QColor("#6b4a12"), max(1.0, cw * 0.05)))
+    p.setBrush(QColor("#f4cc63"))
+    p.drawPolygon(body)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#ffe8a3"))
+    p.drawRect(QRectF(m + w * 0.06, m + h * 0.74, w * 0.88, h * 0.1))
+    for gx, colour in ((0.25, "#ff6b5b"), (0.5, "#5ec8f2"), (0.75, "#4fd88f")):
+        p.setBrush(QColor(colour))
+        p.drawEllipse(QPointF(m + w * gx, m + h * 0.62), cw * 0.06, cw * 0.06)
+    p.end()
+    _CROWN_PICTURES[cw] = image
+    return image
+
+
 def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: int, height: int,
                   squeeze: float = 1.0):
     """The walkers on a width x height picture, along its bottom; squeeze maps their x (laid out 1920 wide)."""
@@ -635,6 +695,7 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
     colours = (str(settings.get("text_color") or "#f2f7f3"), str(settings.get("card_color") or "#151c19e0"))
     floor = height - FLOOR
     d = drawn.Drawn(width, height)
+    holder = crown_holder(now)
     for w in sorted(walkers, key=lambda v: v.seen):  # the latest chatter on top
         x = w.x * squeeze
         lift, turn, right = pose(w, now)
@@ -648,8 +709,12 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
         if turn:
             d.rotate(turn)
         d.image(f"walker:{w.num}:{int(w.glimmer)}:{side}:{int(right)}", sprite, -sw / 2, -sh / 2, sw, sh)
+        if wears_crown(w, holder):  # (user 2026-12-08) the Fan Crown holder's critter wears a crown
+            crown = _crown_picture(side)
+            d.image(f"walker-crown:{crown.width()}", crown, -crown.width() / 2, -sh / 2 - crown.height() * 0.55,
+                    crown.width(), crown.height())
         d.restore()
-        y = top
+        y = top - (_crown_picture(side).height() * 0.55 if wears_crown(w, holder) else 0)
         if settings.get("names", True):
             tag = PICTURES.label(w.name[:25], max(12, side // 5), False, colours)
             y -= tag.height()
