@@ -514,6 +514,10 @@ def _note(api, title: str, detail: str = "", link: str = "", on_click=None, ms: 
 
 
 def _event(api, name: str, data: dict) -> None:
+    if name == "end.changed":  # the window's ending card (Bramble) hears it too, without polling
+        from sprigcast import community
+
+        community.ending_changed(data)
     try:
         send_event(api, name, data)
     except Exception:  # noqa: BLE001
@@ -597,6 +601,7 @@ def begin_ending(api, settings: dict[str, Any]) -> None:
     """At the limit with Go offline on: an ad (or the No-ad wait), a raid, then every place ends."""
     now = time.monotonic()
     _chat(settings, "end_message")
+    _event(api, "end.changed", {"step": "start", "seconds": 0})
     if not settings.get("end_ad", True) or not _twitch_live(api):
         GUARD.finish("wait", no_ad_wait_s(settings), now)
         _event(api, "end.changed", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
@@ -666,9 +671,16 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
                     log.info("break guard: no raid clip: %s", _twitch_reason(exc))
                 if clip:
                     _on_window(lambda: show_raid_clip(api, settings, clip))
+            picture = ""
+            try:
+                picture = str((twitch_auth.twitch_channel(str(target.get("login") or "")) or {})
+                              .get("profile_image_url") or "")
+            except Exception as exc:  # noqa: BLE001 (the card shows without it)
+                log.info("break guard: no picture of the raided channel: %s", _twitch_reason(exc))
             _event(api, "end.changed", {"step": "raid", "seconds": round(RAID_WAIT_S), "raid": went,
                                         "raidLogin": str(target.get("login") or ""),
-                                        "list": str(target.get("list") or "")})
+                                        "list": str(target.get("list") or ""), "game": str(target.get("game") or ""),
+                                        "viewers": int(target.get("viewers") or 0), "picture": picture})
         else:
             log.info("break guard: no raid (nobody live on the raid lists, or Twitch said no)")
             GUARD.finish("offline", 0.0, time.monotonic())

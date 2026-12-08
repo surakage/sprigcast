@@ -183,6 +183,10 @@ def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg
 
     said = []
     monkeypatch.setattr(community, "say", said.append)
+    heard = []
+    monkeypatch.setattr(community, "_ENDING_WATCHERS", [heard.append])
+    monkeypatch.setattr(twitch_auth, "twitch_channel",
+                        lambda login: {"profile_image_url": f"https://pics/{login}.png"})
     monkeypatch.setattr(twitch_auth, "start_ad", no_ad)
     monkeypatch.setattr(twitch_auth, "find_raid", lambda names, **kw: looked.append(list(names)) or target)
     monkeypatch.setattr(twitch_auth, "start_raid", lambda t: raided.append(t["id"]) or t["name"])
@@ -192,7 +196,9 @@ def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg
     bg.begin_raid(api, settings)
     assert looked == [["friendone", "friendtwo"]] and raided == ["22"] and bg.GUARD.finish_step == "raid"
     assert ("end.changed", {"step": "raid", "seconds": 95, "raid": "FriendTwo", "raidLogin": "friendtwo",
-                             "list": "raid box"}) in events
+                             "list": "raid box", "game": "Slime Rancher", "viewers": 3,
+                             "picture": "https://pics/friendtwo.png"}) in events
+    assert [d["step"] for d in heard] == ["start", "wait", "raid"]  # the window's ending card hears each step
     shown = bg.GUARD.card(settings, time.monotonic())
     assert shown[0] == "raid"
     words = bg.card_words(settings, *shown, 0.0)

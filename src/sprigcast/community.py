@@ -310,6 +310,27 @@ def stage_clear() -> None:
     _OTHER_AT[0] = -1e9
 
 
+# The ending (Break & End Guard) ------------------------------------------------------------------------------
+_ENDING_WATCHERS: list[Callable[[dict], None]] = []
+
+
+def on_ending(fn: Callable[[dict], None]) -> None:
+    """fn(data) each time Break & End Guard's ending moves on: data["step"] is "start", "ad", "wait", "raid",
+    "offline" or "stopped", with "seconds" (that step's length) and, for "raid": "raid" (name), "raidLogin", "game",
+    "viewers", "picture" (their profile picture URL, "" if unknown) and "list". It can come from a helper thread:
+    hop to the UI thread before touching widgets."""
+    if fn not in _ENDING_WATCHERS:
+        _ENDING_WATCHERS.append(fn)
+
+
+def ending_changed(data: dict) -> None:
+    for fn in list(_ENDING_WATCHERS):
+        try:
+            fn(dict(data))
+        except Exception:  # noqa: BLE001 (a watcher's mistake never stops the ending)
+            log.debug("community: an ending watcher failed", exc_info=True)
+
+
 def _heard_redeem(event) -> None:
     """Any channel point redemption: one of a reward SprigCast didn't make holds the stage for the waiting plugins."""
     if getattr(event, "kind", "") != "redeem" or getattr(event, "platform", "") != "twitch":
