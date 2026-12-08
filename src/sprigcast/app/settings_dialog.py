@@ -514,6 +514,9 @@ def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
     return box
 
 
+_STEADY_SIZES: dict[str, QSize] = {}  # a tabbed pop-up's pages size, kept for this run (it opens at it next time)
+
+
 class _FitTabs(QTabWidget):
     """The pages with their own bar hidden (the pill above picks): as big as the page shown, not the biggest."""
 
@@ -1348,6 +1351,63 @@ class SettingsDialog(CardDialog):
         if not getattr(self, "_room_made", False):
             self._room_made = True
             self._room_for_tallest_tab()
+            if self.tabs is not None and self.tabs.count() > 1:  # then one steady size for every tab
+                self._steady_queue = list(range(self.tabs.count()))
+                QTimer.singleShot(0, self, self._steady_step)
+
+    def _steady_step(self) -> None:
+        """(Lichen, 0.6 test build 2: Live Captions' pop-up still changed size and moved with each tab) right after
+        it opens, each tab's cards are made, one tab per turn of the event loop so the pop-up stays quick to answer;
+        then the pop-up takes the size of its biggest tab once and keeps it."""
+        queue = getattr(self, "_steady_queue", [])
+        if self.tabs is None or not queue or not self.isVisible():
+            return
+        page = self.tabs.widget(queue.pop(0))
+        self._fill_page(page)
+        for inner in page.findChildren(_FitTabs):  # sub-tabs (Alerts' places) get theirs too
+            for j in range(inner.count()):
+                self._fill_page(inner.widget(j))
+        if queue:
+            QTimer.singleShot(0, self, self._steady_step)
+        else:
+            self._steady_size()
+
+    def _steady_size(self) -> None:
+        from sprigcast.app.card import screen_room
+
+        tabs, shown = self.tabs, self.tabs.currentIndex()
+        top_left = self.pos()
+        self.setUpdatesEnabled(False)  # each tab is laid out once, unseen, to learn the size it needs
+        try:
+            widest = tallest = 0
+            for i in list(range(tabs.count())) + [shown]:
+                for k in range(tabs.count()):
+                    tabs.widget(k).setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+                                                 if k == i else QSizePolicy.Policy.Ignored)
+                tabs.setCurrentIndex(i)
+                tabs.updateGeometry()
+                if self.layout() is not None:
+                    self.layout().activate()
+                hint = tabs.sizeHint()
+                widest, tallest = max(widest, hint.width()), max(tallest, hint.height())
+            room = screen_room(self)
+            self._steady = QSize(widest, tallest).expandedTo(_STEADY_SIZES.get(self._steady_key(), QSize()))
+            tabs.setMinimumSize(self._steady)
+            self.adjustSize()
+            over = self.frameGeometry().height() - room.height() if room is not None else 0
+            if over > 0:  # never taller than the screen
+                self._steady.setHeight(max(0, self._steady.height() - over))
+                tabs.setMinimumSize(self._steady)
+                self.adjustSize()
+            _STEADY_SIZES[self._steady_key()] = self._steady
+            if room is not None and self.frameGeometry().bottom() > room.bottom():  # moved up once, now, if need be
+                top_left.setY(max(room.top(), top_left.y() - (self.frameGeometry().bottom() - room.bottom())))
+            self.move(top_left)
+        finally:
+            self.setUpdatesEnabled(True)
+        from sprigcast.app.card import keep_on_screen
+
+        keep_on_screen(self)
 
     def _room_for_tallest_tab(self) -> None:
         """Placed once, as it opens, so its tallest tab fits on the screen below its top: a taller tab then grows
@@ -1376,6 +1436,13 @@ class SettingsDialog(CardDialog):
         from sprigcast.app.card import keep_on_screen
 
         keep_on_screen(self)  # only if the taller tab would run off the screen
+        if self.tabs is not None and getattr(self, "_steady", None) is not None:  # grown: it stays this big now
+            self._steady = self._steady.expandedTo(self.tabs.size()).expandedTo(self.tabs.sizeHint())
+            self.tabs.setMinimumSize(self._steady)
+            _STEADY_SIZES[self._steady_key()] = self._steady
+
+    def _steady_key(self) -> str:
+        return f"{getattr(self._cls, '__name__', '')}:{self.windowTitle()}"
 
     def _tab_path(self) -> list[str]:
         """The open tabs' names, top first (["YouTube", "Super Chat", "Alert"])."""
