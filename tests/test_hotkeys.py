@@ -146,3 +146,47 @@ def test_new_hotkeys_mute_and_switch_mode(tmp_path, monkeypatch, caplog):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_browser_and_video_sounds_get_sound_keys():
+    """Dew 2026-12-08: a Watch Party Browser's VOD-safe key wasn't listed, so Save in Hotkeys dropped it."""
+    from sprigcast.core.scene import SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=16, height=9)], scenes=[],
+                          sources=[SourceConfig(id="watch", name="Watch Party", kind="browser"),
+                                   SourceConfig(id="quiet", name="Quiet Page", kind="browser", settings={"mute": True}),
+                                   SourceConfig(id="clip", name="Intro", kind="media"),
+                                   SourceConfig(id="cam", name="Camera", kind="camera")])
+    ids = [a for a, _ in actions(col)]
+    assert "sound:watch:vod" in ids and "sound:watch:toggle" in ids and "sound:clip:vod" in ids
+    assert not any(a.startswith(("sound:quiet:", "sound:cam:")) for a in ids)
+
+
+def test_global_hook_hears_pressed_for_you_keys():
+    """pynput 1.8 skips injected presses: a Stream Deck Hotkey button never reached SprigCast (Dew 2026-12-08)."""
+    import types
+
+    from sprigcast.app.hotkeys import _AnyKeys
+
+    class Combo:
+        def __init__(self):
+            self.seen = []
+
+        def press(self, key):
+            self.seen.append(("press", key))
+
+        def release(self, key):
+            self.seen.append(("release", key))
+
+    class Base:
+        def __init__(self, mapping):
+            self._hotkeys = [Combo()]
+
+        def canonical(self, key):
+            return key
+
+    any_keys = _AnyKeys(types.SimpleNamespace(GlobalHotKeys=Base))({})
+    any_keys._on_press("a", True)
+    any_keys._on_release("a", True)
+    any_keys._on_press("b")  # pynput 1.7 sends no injected flag
+    assert any_keys._hotkeys[0].seen == [("press", "a"), ("release", "a"), ("press", "b")]
