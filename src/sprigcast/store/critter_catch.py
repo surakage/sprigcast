@@ -61,11 +61,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 8, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 9, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "Critters walk onto your stream like StreamBridge's, with the Jar throw animation and no card. Chat says how to catch them: Twitch and Kick by Jar rewards, YouTube by typing !catch."}
+          "new": "A critter now walks in and runs off inside its own spot, so it's never cut off at the edge."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -705,6 +705,7 @@ WOBBLE_S, WOBBLE_GAP_S = 0.52, 0.38
 WOBBLES = {"caught": 3, "missed": 2, "fled": 1}
 BANNER_S = 2.6
 FIELD_W = ART * 2.3  # the stage's width in use, from its right edge
+WALK_FROM = FIELD_W / ART - 1.0  # in ART units left of its spot: the field's left edge, still inside the leaf
 JAR_W = ART * 0.26
 JAR_H = JAR_W * 4 / 3
 JAR_LOOK = {"jar": ("#cfeee6", 0.38, "#9a6a3c", "#e8d6b0", "#7bc96f"),
@@ -795,20 +796,23 @@ def _pose(card: tuple, move: tuple) -> _Pose:
         return pose
     kind, at, jar, result, keeper = move
     cx, cy = W - ART / 2, TALL - ART / 2  # the critter's middle
-    if kind == "spawn":  # walks in from the right with small hops, then its plate shows
-        frames = [(0.0, (1.6, 0.0))] + [(i / 6, (1.6 - i * 1.6 / 6, -0.08 if i % 2 else 0.0)) for i in range(1, 6)] \
-            + [(1.0, (0.0, 0.0))]
-        x, y = _keys(frames, at / WALK_S)
-        pose.critter = (x * ART, y * ART, 1.0, 1.0, 0.0, 1.0)
+    if kind == "spawn":  # fades in on the left of the stage, hops over to its spot, then its plate shows
+        # (Dew 2026-12-08: walking in from past the right edge cut it off at the leaf's edge, so it stays inside.)
+        k = at / WALK_S
+        frames = [(0.0, (-WALK_FROM, 0.0))] + [(i / 6, (-WALK_FROM + i * WALK_FROM / 6, -0.08 if i % 2 else 0.0))
+                                                 for i in range(1, 6)] + [(1.0, (0.0, 0.0))]
+        x, y = _keys(frames, k)
+        pose.critter = (x * ART, y * ART, 1.0, 1.0, 0.0, min(1.0, k / 0.25))
         pose.shown = True
         pose.plate = 0.0 if at < WALK_S else min(1.0, (at - WALK_S) / 0.3)
         if card[1] and at >= WALK_S:  # a Glimmer twinkles as it arrives
             pose.sparks.append((cx, cy - ART * 0.1, (at - WALK_S) / 0.9, ART * 0.7,
                                 ("#fff3b0", "#ffd36e", "#ffffff"), 14, 3))
         return pose
-    if kind == "run":  # a little hop back, then off to the right
-        x, y = _keys([(0.0, (0.0, 0.0)), (0.2, (0.2, -0.06)), (1.0, (2.2, 0.0))], at / LEAVE_S, "in")
-        pose.critter = (x * ART, y * ART, 1.0, 1.0, 0.0, 1.0)
+    if kind == "run":  # a little hop back, then off to the left, fading before the stage ends
+        k = at / LEAVE_S
+        x, y = _keys([(0.0, (0.0, 0.0)), (0.2, (0.2, -0.06)), (1.0, (-WALK_FROM, 0.0))], k, "in")
+        pose.critter = (x * ART, y * ART, 1.0, 1.0, 0.0, max(0.0, min(1.0, (1 - k) / 0.4)))
         pose.shown, pose.plate = True, 0.0
         return pose
     # A throw
@@ -924,8 +928,9 @@ def _pose(card: tuple, move: tuple) -> _Pose:
     if fled:
         pose.plate = 0.0
         if t >= 0.5:
-            x, y = _keys([(0, (0, 0)), (0.2, (0.2, -0.06)), (1, (2.2, 0))], (t - 0.5) / 0.8, "in")
-            pose.critter = (x * ART, y * ART, 1, 1, 0, 1)
+            k = (t - 0.5) / 0.8
+            x, y = _keys([(0, (0, 0)), (0.2, (0.2, -0.06)), (1, (-WALK_FROM, 0))], k, "in")
+            pose.critter = (x * ART, y * ART, 1, 1, 0, max(0.0, min(1.0, (1 - k) / 0.4)))
             pose.shown = t < 1.3
     else:
         pose.plate = 0.0 if t < 0.7 else min(1.0, (t - 0.7) / 0.3)
