@@ -4684,7 +4684,9 @@ class MainWindow(QMainWindow):
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
                 moved, touched = self.collection.keep_cards_put(event.sizes)  # a clock card's box grew or shrank
-                moved = moved or turned
+                # a plugin card's crop follows its card (#1308; lost when V1 joined main, so boxes kept an old card's
+                # size: user 2026-12-08 "why is the outline longer than the actual overlay")
+                moved = self.collection.hug_cards(event.sizes) or moved or turned
                 if moved:
                     self._changed()  # its places moved so the card stays put
                 elif touched:
@@ -6285,7 +6287,30 @@ class MainWindow(QMainWindow):
         self._add_item(config)
         canvas = self.collection.canvas(self.collection.shape_for(part, scene.canvas).canvas)
         self._fit_item(size=(canvas.width, canvas.height))  # a horizontal-only part fits a vertical show too
+        self._hug_placed(config, part, scene)
         self._refresh_scenes()
+
+    def _hug_placed(self, config: SourceConfig, part, scene) -> None:
+        """A plugin card's sprig placed by hand starts cropped to its card, as one made by + Add (own_sprig): its
+        box is the card, not the whole canvas (user 2026-12-08 "why is the outline longer than the actual
+        overlay"); the crop then follows the card (hug_cards)."""
+        from sprigcast.core.scene import HUG
+        from sprigcast.core.source import source_class
+
+        item = next((i for i in scene.items if i.source == config.id), None)
+        shape = self.collection.shape_for(part, scene.canvas)
+        kinds = [self.collection.source(i.source) for i in shape.items]
+        if (item is None or not kinds or item.rotation or item.bounded
+                or not all(c is not None and getattr(source_class(c.kind), "own_sprig_corner", None) for c in kinds)):
+            return
+        crop = self.collection.hug_crop(part, scene.canvas, self.source_sizes)
+        if crop is None:
+            return
+        item.x += crop[0] * item.scale
+        item.y += crop[1] * item.sy
+        item.crop = crop
+        config.settings = {**config.settings, HUG: list(crop)}
+        self._changed()
 
     def _copy_bloom(self, scene_id: str) -> None:
         """A second bloom with the same things inside, in the same place and folder (sources are shared)."""
