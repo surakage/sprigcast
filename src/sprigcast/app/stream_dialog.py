@@ -602,6 +602,23 @@ class StreamPage(QWidget):
         bl.addWidget(self.auto_bitrate)
         bl.addStretch(1)
         form.addRow(tt("Bitrate"), bitrate_row)
+        # The sound this place sends (Root PR 1372, Game Awards co-stream): everything, or VOD-safe so YouTube's
+        # live Content ID never hears the show. Hidden with Twitch Enhanced, which always sends everything.
+        self.audio = QComboBox()
+        self.audio.addItem(tt("Everything"), "stream")
+        self.audio.addItem(tt("VOD-safe"), "vod")
+        self.audio.setAccessibleName(tr("Sound"))
+        self.audio.setToolTip(tr("VOD-safe leaves out sounds with VOD-safe off (Audio page), so YouTube never hears the show."))
+        self.audio.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.audio.currentIndexChanged.connect(self._edited)
+        audio_row = QWidget()
+        al = QHBoxLayout(audio_row)
+        al.setContentsMargins(0, 0, 0, 0)
+        al.addWidget(self.audio)
+        al.addStretch(1)
+        audio_row.setToolTip(self.audio.toolTip())
+        form.addRow(tt("Sound"), audio_row)
+        self._audio_row, self._picture_form = audio_row, form
         self.limits = QLabel()  # what the service takes at most (shown with or without Expert settings)
         form.addRow("", self.limits)
         # Ignore the place's limits: an Expert setting (V1; shown anyway while it's on)
@@ -909,6 +926,7 @@ class StreamPage(QWidget):
         self.canvas_seg.pick(self.canvas.currentData())
         self._fill_size_and_fps(output.size, output.fps)
         self.bitrate.setValue(output.bitrate_kbps)
+        self.audio.setCurrentIndex(max(0, self.audio.findData(getattr(output, "audio", "stream"))))
         self.bandwidth_test.setChecked(output.bandwidth_test)
         self.use_account.setChecked(output.twitch_account)
         self.enhanced.setChecked(output.enhanced)
@@ -980,6 +998,7 @@ class StreamPage(QWidget):
         self.twitch_row.setVisible(is_twitch)
         self.account_label.setVisible(is_twitch)
         self.enhanced_box.setVisible(is_twitch and systems.has("enhanced_broadcasting"))  # Twitch: Windows + NVIDIA
+        self._picture_form.setRowVisible(self._audio_row, not (is_twitch and output.enhanced))  # Enhanced: everything
         for widget in (self.enhanced_kbps_auto, self.enhanced_tracks_auto, self.extra_canvas, self.enhanced_note,
                        self.let_twitch):
             widget.setEnabled(output.enhanced)
@@ -1153,6 +1172,7 @@ class StreamPage(QWidget):
         output.size = tuple(int(n) for n in size.split("x")) if size else None
         output.fps = self.fps.currentData() or None
         output.bitrate_kbps = self.bitrate.value()
+        output.audio = self.audio.currentData() or "stream"
         output.bandwidth_test = service.bandwidth_test and self.bandwidth_test.isChecked()
         output.twitch_account = output.service == "twitch" and self.use_account.isChecked()
         was = (output.enhanced, output.enhanced_vertical)
