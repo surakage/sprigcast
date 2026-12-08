@@ -13,7 +13,9 @@ What each platform allows (checked 2026-12-06):
   request queue. No limits, cooldowns or icons. 50 rewards a channel.
 A picture of your own (thumbnail) is kept by SprigCast for its own list, overlays and alerts.
 
-Nothing here runs on a timer: the list is read when asked (the window opening, Refresh), on a worker thread.
+Nothing here runs on a timer: the list is read when asked (the window opening, Refresh), on a worker thread. The one
+exception is Kick redemptions of a plugin's own reward (community.KickReward): Kick lists the waiting ones, and the
+Kick chat reader asks every few seconds while such a reward exists (kick_pending, kick_settle).
 """
 
 from __future__ import annotations
@@ -205,6 +207,35 @@ def _kick_delete(reward_id: str) -> None:
 
     _kick(lambda token: sd._call("DELETE", f"{sd.KICK_API}/channels/rewards/{urllib.parse.quote(reward_id)}",
                                  token, who="Kick"))
+
+
+def kick_pending() -> list[dict]:
+    """Kick redemptions still waiting (pending), oldest first: Kick's own rows (id, user_input, reward{id, title,
+    cost}, redeemer{user_id, username}). Kick lists them to the app that made the reward. Worker thread."""
+    from sprigcast.output import stream_details as sd
+
+    rows = _kick(lambda token: sd._call("GET", f"{sd.KICK_API}/channels/rewards/redemptions?status=pending", token,
+                                        who="Kick").get("data") or [])
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        if isinstance(row.get("redemptions"), list):  # grouped by reward: give each its reward
+            reward = row.get("reward") if isinstance(row.get("reward"), dict) else {}
+            out += [{"reward": reward, **one} for one in row["redemptions"] if isinstance(one, dict)]
+        else:
+            out.append(row)
+    return out
+
+
+def kick_settle(redemption_ids: list[str], keep: bool) -> None:
+    """Accept (keep) or reject (refund) Kick redemptions, up to 25 at once. Worker thread."""
+    from sprigcast.output import stream_details as sd
+
+    ids = [str(i) for i in redemption_ids if i][:25]
+    if ids:
+        _kick(lambda token: sd._call("POST", f"{sd.KICK_API}/channels/rewards/redemptions/"
+                                             f"{'accept' if keep else 'reject'}", token, {"ids": ids}, who="Kick"))
 
 
 # The list -----------------------------------------------------------------------------------------------------

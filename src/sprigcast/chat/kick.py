@@ -36,6 +36,7 @@ BACKOFF = (5, 15, 30, 60, 120, 300)  # seconds between tries after a drop
 QUICK_RETRY = 1  # the first try back after a working link drops
 NOT_FOUND_RETRY = 300  # a name Kick doesn't know: look again now and then (it may be a typo being fixed)
 PING_EVERY = 4 * 60 * 1000
+REDEEMS_EVERY = 3000  # ms between looks for waiting Kick redemptions (only while a plugin has a Kick reward)
 QUIET_LIMIT = 9 * 60 * 1000  # nothing at all (not even a pong) for this long: the link is dead
 _EMOTE = re.compile(r"\[emote:(\d+):([^\]]*)\]")
 _SLUG = re.compile(r"^[A-Za-z0-9_-]{2,30}$")
@@ -138,6 +139,8 @@ def event_from_kick(event: str, data: dict, event_id: str = ""):
         user, uid = who(data.get("gifter"))
         count = len(data.get("giftees") or [])
         return StreamEvent(kind="gift", user=user, user_id=uid, tier="1", amount=max(1, count), **common)
+    if event == "channel.reward.redemption.updated":
+        return redeem_from_kick(data) if str(data.get("status") or "") == "pending" else None
     if event == "kicks.gifted":
         user, uid = who(data.get("sender"))
         gift = data.get("gift") if isinstance(data.get("gift"), dict) else {}
@@ -149,11 +152,28 @@ def event_from_kick(event: str, data: dict, event_id: str = ""):
     return None
 
 
+def redeem_from_kick(row: dict):
+    """A Kick redemption (webhook payload or a row of the pending list) -> StreamEvent(kind="redeem"), or None.
+    Its id is the redemption's, so the same one heard twice (webhook and list) goes out once."""
+    from sprigcast.events import StreamEvent
+
+    rid = str(row.get("id") or "")
+    reward = row.get("reward") if isinstance(row.get("reward"), dict) else {}
+    redeemer = row.get("redeemer") if isinstance(row.get("redeemer"), dict) else {}
+    if not rid or not reward.get("id"):
+        return None
+    return StreamEvent(kind="redeem", platform="kick", user=str(redeemer.get("username") or ""),
+                       user_id=str(redeemer.get("user_id") or ""), amount=int(reward.get("cost") or 0),
+                       text=str(row.get("user_input") or ""), reward=str(reward.get("title") or ""),
+                       reward_id=str(reward["id"]), id=f"kick-redeem-{rid}", ref=rid)
+
+
 class KickChat(QObject):
     message = Signal(object)
     deleted = Signal(str)
     cleared = Signal(str)  # a banned or timed-out user id
     status = Signal(str)
+    _pending = Signal(object)  # waiting redemptions read on a worker, handed back to the UI thread
     platform = "kick"
 
     def __init__(self, parent: QObject | None = None):
@@ -176,16 +196,26 @@ class KickChat(QObject):
         self._quiet.setSingleShot(True)
         self._quiet.setInterval(QUIET_LIMIT)
         self._quiet.timeout.connect(lambda: self._failed("no word from the Kick chat relay"))
+        # Kick redemptions of SprigCast's own rewards: looked for every few seconds, only while a plugin has a Kick
+        # reward and this chat is being read (one small call; nothing at all otherwise)
+        self._redeems = QTimer(self)
+        self._redeems.setInterval(REDEEMS_EVERY)
+        self._redeems.timeout.connect(self._look_for_redeems)
+        self._pending.connect(self._got_redeems)
+        self._looking = False
+        self._heard: list[str] = []  # redemptions already passed on (one left pending is listed again and again)
 
     def start(self, slug: str) -> None:
         if self._wanted and slug == self.channel:
             return
         self.stop()
         self.channel, self._wanted, self._tries, self._why, self.room = slug, True, 0, "", ""
+        self._redeems.start()
         self._open()
 
     def stop(self) -> None:
         self._wanted = False
+        self._redeems.stop()
         self._retry.stop()
         self._close()
 
@@ -277,6 +307,39 @@ class KickChat(QObject):
                     return
                 self._seen = (self._seen + [message.id])[-300:]
             self.message.emit(message)
+
+    def _look_for_redeems(self) -> None:
+        from sprigcast import community
+
+        if self._looking or not community.kick_reward_ids():
+            return
+        self._looking = True
+
+        def read():
+            from sprigcast import rewards
+
+            try:
+                rows = rewards.kick_pending()
+            except Exception as exc:  # noqa: BLE001 (signed out, Kick busy: try again next time)
+                log.debug("kick redemptions: not read (%s)", exc)
+                rows = []
+            self._pending.emit(rows)
+
+        from sprigcast.core import workers
+
+        workers.run(read, name="kick-redeems")
+
+    def _got_redeems(self, rows) -> None:
+        from sprigcast import community
+        from sprigcast.events import EVENTS
+
+        self._looking = False
+        ours = community.kick_reward_ids()
+        for row in rows or []:
+            event = redeem_from_kick(row) if isinstance(row, dict) else None
+            if event is not None and event.reward_id in ours and event.ref not in self._heard:
+                self._heard = (self._heard + [event.ref])[-500:]
+                EVENTS.push(event)
 
     def _failed(self, why: str, wait: int = 0) -> None:
         self._close()
