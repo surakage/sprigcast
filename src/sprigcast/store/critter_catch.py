@@ -568,7 +568,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.notice or message.ignored or message.platform not in ("twitch", "youtube") \
+        if message.notice or getattr(message, "ignored", "") or message.platform not in ("twitch", "youtube") \
                 or not message.text.startswith("!"):
             continue  # (user 2026-12-08) YouTube throws by chat; Twitch by its rewards (chat only if asked); Kick later
         key = f"{message.platform}:{message.user_id or message.user.lower()}"

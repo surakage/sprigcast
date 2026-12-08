@@ -440,7 +440,7 @@ class EmoteWallSource(Source):
         if FEED.version != self._version:
             self._version, lines = FEED.snapshot()
             for line in lines:
-                if line.at <= self._seen_at or line.message.ignored:  # an Ignore List account's emotes don't fly
+                if line.at <= self._seen_at or getattr(line.message, "ignored", ""):  # Ignore List: no emotes
                     continue
                 for url in emote_urls(line.message, self._look):
                     seen(line.message.platform, url)

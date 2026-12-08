@@ -341,7 +341,7 @@ def read_chat(api, settings: dict[str, Any]) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.platform != "twitch" or message.notice or message.ignored not in ("", "own"):
+        if message.platform != "twitch" or message.notice or getattr(message, "ignored", "") not in ("", "own"):
             continue  # an Ignore List account's commands do nothing (your own still work)
         command(message.text, bool({"moderator", "broadcaster"} & set(message.badges)), settings, api)
     _SEEN[1] = newest

@@ -875,7 +875,8 @@ def read_chat(now: float | None = None) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.notice or message.reward or message.ignored:  # a reward's text comes as its event (Reward, below)
+        # A reward's text comes as its event (Reward, below); an Ignore List account's lines aren't read.
+        if message.notice or message.reward or getattr(message, "ignored", ""):
             continue
         for source in sources:
             settings = source.settings
