@@ -19,6 +19,9 @@ With more than one Countdown, those (and the hotkeys) are for the ones on air no
 air; "source": "name" picks one. Each answer says which: "source" (the one the numbers are about) and "sources".
 Apps hear "countdown.changed" after each of those, and "countdown.done" when it reaches 0 on screen.
 
+Only Counts While Live (on, user 2026-12-06): offline it never runs; it waits at its whole Time and starts over
+from it when you go live (and goes back to it when the stream ends). Off, it runs whenever it's shown.
+
 Settings: Time (kept as "seconds"), Label (small words above the time), Done text (shown when it ends), Restart when shown,
 Vine, Hide when stopped, Text colour and Card colour (a colour ending in 00 is see-through).
 
@@ -50,10 +53,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 7, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 8, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "A Preview in its settings."}
+          "new": "Only Counts While Live: it waits at its whole time offline and starts when you go live; the card no longer changes size at 0."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -61,7 +64,7 @@ KIND = "countdown"
 OLD_KIND = "countdown_timer"
 KINDS = (KIND, OLD_KIND)
 H = cards.H
-W = 285  # how wide the card starts (its box follows the length: card_width)
+W = 483  # how wide the card starts: room for the time and the Done text, so it never changes size
 MOST_MINUTES = 24 * 60
 MOST_SECONDS = MOST_MINUTES * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
@@ -181,15 +184,21 @@ def card_words(text: str, label: str, counting: bool, vine: float | None) -> car
     return cards.Words(text, label, small_on_top=True, badge="sprig" if counting else "sprig_quiet", vine=vine)
 
 
-def card_width(longest_text: str, text: str, label: str, vine: bool, look=None) -> int:
-    """The box: the longest time it shows, or what it shows now if that's longer (a Done text may shrink to
-    75% to fit)."""
+DONE_SHRINK = 0.6  # a Done text may be drawn this much smaller than the time, to fit the same box
+
+
+def card_width(longest_text: str, text: str, label: str, vine: bool, look=None, done_text: str = "") -> int:
+    """The box: wide enough for the longest time it shows and its Done text (smaller), from the start, so the card
+    never changes size when it reaches 0 (user 2026-12-06: it grew from 285 to 576 at "Starting now", and its sprig
+    jumped in size when moved)."""
     v = 1.0 if vine else None
     shown = [cards.Words(longest_text, label, vine=v)]
     if any(c.isdigit() for c in text):
         shown.append(cards.Words(cards.even(text), label, vine=v))
-    else:
-        shown.append(cards.Words(text, label, shrink=0.75))  # a Done text: drawn without the vine
+    elif text:
+        done_text = done_text or text
+    if done_text:
+        shown.append(cards.Words(done_text, label, shrink=DONE_SHRINK))  # drawn without the vine
     return cards.card_width(shown, look)
 
 
@@ -204,7 +213,8 @@ def paint_fitted(text: str, label: str, settings: dict[str, Any], counting: bool
     """paint, at the width the words need (card_width): measured on the pictures lane with the painting, not on
     the render thread (the first measure with the card's font cost the stream timer's wake 35 ms on the PC)."""
     look = cards.look_of(settings)
-    width = card_width(longest(settings), cards.even(text), label, has_vine, look)
+    done_text = str(settings.get("done_text", "") or "").strip()
+    width = card_width(longest(settings), cards.even(text), label, has_vine, look, done_text)
     return paint(text, label, settings, counting, vine, detail, width)
 
 
@@ -233,11 +243,22 @@ def _make_ui():
 
         restart = Signal(str)
         finished = Signal(str)
+        stop = Signal(str)
 
         def __init__(self):
             super().__init__()
             self.restart.connect(self.on_restart)
             self.finished.connect(self.on_finished)
+            self.stop.connect(self.on_stop)
+
+        @Slot(str)
+        def on_stop(self, source_id: str) -> None:
+            """Offline (Only While Live): back to its whole Time, waiting for the stream."""
+            api = _window_api()
+            source = next((s for s in api.col.sources if s.id == source_id), None) if api is not None else None
+            if source is not None and source.kind in KINDS and (running(source.settings) or
+                                                                _float(source.settings, "banked")):
+                change(api, [source], reset)
 
         @Slot(str)
         def on_restart(self, source_id: str) -> None:
@@ -310,7 +331,7 @@ except Exception:  # pragma: no cover - no Qt: it still draws, it just can't res
 class CountdownSource(Source):
     label = "Countdown"
     defaults = {"seconds": 300.0, "label": "", "done_text": "Starting now",
-                "restart_on_show": True, "vine": True, "hide_when_stopped": False,
+                "restart_on_show": True, "live_only": True, "vine": True, "hide_when_stopped": False,
                 "at_zero_bloom": "", "at_zero_wait": 0, "at_zero_live_only": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "custom_look": ""}
@@ -319,8 +340,9 @@ class CountdownSource(Source):
     cards = (
         ("Timer", ("seconds", "label", "done_text")),
         ("At Zero", ("at_zero_bloom", "at_zero_wait", "at_zero_live_only")),
-        ("Options", ("restart_on_show", "vine", "hide_when_stopped")),
+        ("Options", ("live_only", "restart_on_show", "vine", "hide_when_stopped")),
     )
+    labels = {"live_only": "Only Counts While Live"}
     bloom_keys = ("at_zero_bloom",)
     shows_when = {"at_zero_wait": ("at_zero_bloom", None), "at_zero_live_only": ("at_zero_bloom", None)}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
@@ -349,6 +371,7 @@ class CountdownSource(Source):
         self._was_done: bool | None = None  # last frame's state, to hear it reach 0
         self._asked_at = 0.0  # when it asked the UI thread to start it over (drawn once that's done)
         self._w = W  # the card on screen (a new width counts once its picture lands)
+        self._live: bool | None = None  # live when last drawn (Only Counts While Live)
         self.status = "ok"
 
     @property
@@ -363,7 +386,11 @@ class CountdownSource(Source):
 
     def _came_on(self) -> None:
         self._was_done = None
+        self._live = None
+        if self._waits_for_live():
+            return  # offline: video_frame holds it at its whole Time
         if self.settings.get("restart_on_show", True) and _UI is not None:
+            self._live = output_since("stream") is not None if self.settings.get("live_only", True) else None
             self._asked_at = time.monotonic()
             _UI.restart.emit(self.id)  # the UI thread starts it over and saves that
 
@@ -376,7 +403,26 @@ class CountdownSource(Source):
     def sleep(self) -> None:
         self._frame.release()  # the texture has the picture
 
+    def _waits_for_live(self) -> bool:
+        return bool(self.settings.get("live_only", True)) and output_since("stream") is None
+
+    def _follow_live(self) -> None:
+        """Only Counts While Live (user 2026-12-06 "it should never start when i am offline only when i am live"):
+        offline it stays at its whole Time; going live starts it over from there."""
+        if not self.settings.get("live_only", True) or _UI is None:
+            return
+        live = output_since("stream") is not None
+        if live == self._live:
+            return
+        was, self._live = self._live, live
+        if not live:
+            _UI.stop.emit(self.id)  # nothing to wait for: a stopped countdown shows its whole Time
+        elif was is False or self.settings.get("restart_on_show", True):  # just went live, or came on while live
+            _UI.restart.emit(self.id)
+            self._asked_at = time.monotonic()
+
     def video_frame(self) -> np.ndarray | None:
+        self._follow_live()
         if self._asked_at and time.monotonic() - self._asked_at < RESTART_WAIT:
             return None  # starting over: wait a moment for it rather than flash the old time
         self._asked_at = 0.0
@@ -418,7 +464,7 @@ class CountdownTimerSource(CountdownSource):
     cards = (
         ("Timer", ("seconds", "label", "done_text")),
         ("At Zero", ("at_zero_bloom", "at_zero_wait", "at_zero_live_only")),
-        ("Options", ("restart_on_show", "vine", "hide_when_stopped")),
+        ("Options", ("live_only", "restart_on_show", "vine", "hide_when_stopped")),
     )
     bloom_keys = ("at_zero_bloom",)
     shows_when = {"at_zero_wait": ("at_zero_bloom", None), "at_zero_live_only": ("at_zero_bloom", None)}

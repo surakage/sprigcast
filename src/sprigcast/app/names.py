@@ -111,10 +111,20 @@ PLUGIN_TROUBLE = ("can't", "couldn't", "isn't", "aren't", "already has", "connec
 
 
 def from_a_plugin(kind: str) -> bool:
-    """A leaf a plugin made (the store's or your own): loaded from the plugins folder (plugins.load_plugin_file)."""
+    """A leaf a plugin made (the store's or your own): anything that isn't one of SprigCast's own kinds. (User's PC,
+    0.6 test build 1: Streamer Punishments' "nothing owed" showed as "Something's wrong with this source", so the
+    check that its class came from the plugins folder by module name didn't hold there; a kind not built in is
+    a plugin's either way, also while its plugin is still loading or was taken out.)"""
     from sprigcast.core.source import source_class
 
-    return getattr(source_class(kind), "__module__", "").startswith("sprigcast_plugin_")
+    if not kind:
+        return False
+    module = str(getattr(source_class(kind), "__module__", "") or "")
+    return not module.startswith("sprigcast.") and kind not in _OWN_KINDS
+
+
+# SprigCast's own kinds that have no source class (a sprig is drawn by the engine itself)
+_OWN_KINDS = {"scene", "part", "show", "group", "folder"}
 
 
 def plugin_trouble(status: str) -> bool:

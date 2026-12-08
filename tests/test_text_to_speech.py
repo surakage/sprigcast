@@ -118,3 +118,33 @@ def test_the_form_shows_only_the_picked_services_key():
     assert {"polly_key_id", "polly_secret", "polly_region", "backup_on"} <= shown
     assert "azure_key" not in shown and dialog.values()["voice"] == "Joanna"
     dialog.close()
+
+
+def test_it_makes_its_own_reward_that_asks_for_a_message(monkeypatch):
+    """Dew 2026-12-07: it was the only plugin whose reward the streamer had to make by hand."""
+    from sprigcast import community
+    from sprigcast.output import twitch_auth
+
+    asked = []
+    monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "me")
+    monkeypatch.setattr(twitch_auth, "make_reward", lambda title, cost, prompt="", **kw: asked.append(
+        (title, cost, kw.get("ask_text"))) or "tts-1")
+    monkeypatch.setattr(community, "twitch_call", lambda job, *a: job(*a))
+    monkeypatch.setattr(community, "_remember", lambda *a: None)
+    monkeypatch.setattr(community, "_remembered", lambda key: {})
+    reward = community.OwnReward(tts.REWARD_TITLE, 300, key="text_to_speech", ask_text=True)
+    monkeypatch.setattr(tts, "REWARD", reward)
+
+    class Fake:
+        settings = {**DEFAULTS, "reward_cost": 450}
+
+    monkeypatch.setattr(tts, "_SOURCES", {Fake()})
+    tts._REWARD_LOOK[0] = -1e9
+    tts._keep_reward(now=0.0)
+    assert asked == [("Read My Message", 450, True)] and reward.id == "tts-1"
+    # redeemed under any name it has on Twitch now: read, since it's ours by id
+    said = StreamEvent("redeem", "twitch", user="Fern", reward="Renamed", reward_id="tts-1", text="hi all")
+    assert tts.from_event(said, DEFAULTS) == "hi all"
+    assert tts.from_event(said, {**DEFAULTS, "reward_on": False}) is None
+    # Make My Reward off: only a reward of the typed name is read
+    assert tts.from_event(said, {**DEFAULTS, "make_reward": False, "reward": "Say It"}) is None

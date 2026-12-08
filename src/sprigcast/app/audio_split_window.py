@@ -10,6 +10,7 @@ once; Done closes. The data side is sprigcast/audio/split.py (Root); nothing her
 from __future__ import annotations
 
 import logging
+import re
 from typing import Callable
 
 from PySide6.QtCore import QSize, Qt
@@ -36,7 +37,7 @@ from sprigcast.sources.app_audio import plain_app
 log = logging.getLogger(__name__)
 
 PILL_PAD = 6
-STRIP_W = 184  # one channel's strip; the window shows as many as fit and scrolls sideways for the rest
+STRIP_W = 196  # one channel's strip; the window shows as many as fit and scrolls sideways for the rest
 SLIDER_H = 150
 MEMBERS_H = 104  # the apps and devices list under the sliders, scrolled when longer
 WHERE = (("stream", "Stream"), ("both", "Both"), ("me", "Me"))
@@ -56,6 +57,59 @@ def app_name(app: str) -> str:
     """An app as a person knows it: "Spotify", not "spotify.exe"."""
     name = app[:-4] if app.lower().endswith(".exe") else app
     return name[:1].upper() + name[1:] if name.islower() else name  # "spotify" (as matched) shows as "Spotify"
+
+
+# What Windows puts before the device's own name: "Microphone (fifine Microphone)" reads as "fifine Microphone"
+_GENERIC = re.compile(r"^\s*(microphone|microphone array|mic|headset microphone|headset|headphones|speakers?|"
+                      r"line in|line|digital audio interface|stereo mix|hdmi|digital output|realtek digital output|"
+                      r"input|output|analog input|capture)\s*\((?P<own>.+)\)\s*$", re.IGNORECASE)
+
+
+def short_device(name: str) -> str:
+    """A device's name short enough for a strip (Dew, 0.6 build 1: names were cut off): Windows' kind of
+    device dropped when its own name follows in brackets; Wave Link channels and the rest as pickers show them."""
+    from sprigcast.sources.audio import device_label
+
+    match = _GENERIC.match(name or "")
+    if match and not match.group("own").lower().startswith(("elgato virtual", "wave link")):
+        return match.group("own").strip()
+    return device_label(name)
+
+
+class FitLabel(QLabel):
+    """One line that fits its width: the words get smaller, down to MIN_PX, before the end is cut with "…" (the
+    whole name is in the tooltip then)."""
+
+    MIN_PX = 10
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.full = text
+        self.setMinimumWidth(10)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._width = -1
+        self._base: QFont | None = None  # its own font (as styled), before any shrinking
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if event.size().width() != self._width:
+            self._width = event.size().width()
+            self._fit()
+
+    def _fit(self) -> None:
+        room = max(10, self._width)
+        if self._base is None:
+            self._base = QFont(self.font())
+        font = QFont(self._base)
+        size = font.pixelSize() if font.pixelSize() > 0 else round(font.pointSizeF() * self.logicalDpiY() / 72)
+        while size > self.MIN_PX and QFontMetrics(font).horizontalAdvance(self.full) > room:
+            size -= 1
+            font.setPixelSize(size)
+        metrics = QFontMetrics(font)
+        shown = metrics.elidedText(self.full, Qt.TextElideMode.ElideRight, room)
+        super().setFont(font)
+        super().setText(shown)
+        self.setToolTip(self.full if shown != self.full else "")
 
 
 class Strip(QFrame):
@@ -183,6 +237,7 @@ class Strip(QFrame):
     def _member(self, text: str, icon: str, app: str | None) -> QWidget:
         row = QWidget()
         row.setObjectName("stripMember")
+        row.setFixedHeight(30)  # every row the same, a shrunk name too
         row.setStyleSheet(f"#stripMember {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
                           " border-radius: 10px; }")
         line = QHBoxLayout(row)
@@ -192,11 +247,8 @@ class Strip(QFrame):
         pic.setPixmap(icons.tile_icon(icon, None, 16).pixmap(QSize(16, 16)))
         pic.setStyleSheet("background: transparent;")
         line.addWidget(pic)
-        words = QLabel(text)
-        words.setToolTip(text)
+        words = FitLabel(text)
         words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
-        words.setMinimumWidth(10)
-        words.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         line.addWidget(words, 1)
         if app is not None:
             out = QPushButton()
@@ -334,9 +386,7 @@ class AudioSplitWindow(CardDialog):
 
     @staticmethod
     def device_name(device: str) -> str:
-        from sprigcast.sources.audio import device_label
-
-        return device_label(device)
+        return short_device(device)
 
     # Changes, each applied at once --------------------------------------------------------------------------
     def set_mode(self, name: str, mode: str) -> None:

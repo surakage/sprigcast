@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPen, QPixmap, QPolygonF, QRegion
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from sprigcast.app import safe_zones, theme
@@ -63,6 +63,29 @@ def show_overflow_setting() -> bool:
     return str(QSettings().value(OVERFLOW_KEY, False)).lower() in ("true", "1")
 
 
+SAMPLES_KEY = "preview/show_samples"  # Settings → Preview: "Plugin samples" (bool, on by default)
+
+
+def show_samples_setting() -> bool:
+    """Build draws a sample where each idle plugin sits. Off (user 2026-12-06 "so it does not actively take up
+    space"): only the picked one's sample shows; the others show only when they really pop up."""
+    from PySide6.QtCore import QSettings
+
+    return str(QSettings().value(SAMPLES_KEY, True)).lower() in ("true", "1")
+
+
+def set_show_samples(on: bool) -> None:
+    """Remember it and redraw every canvas open now."""
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+
+    QSettings().setValue(SAMPLES_KEY, bool(on))
+    for widget in QApplication.allWidgets():
+        if isinstance(widget, Preview) and widget.show_samples != bool(on):
+            widget.show_samples = bool(on)
+            widget.update()
+
+
 class Preview(QWidget):
     # canvas id, item index (-1 = nothing selected)
     selected = Signal(str, int)
@@ -92,6 +115,10 @@ class Preview(QWidget):
         # source id -> (its sample picture or None, its name): plugins with nothing to show now ("idle"), drawn
         # where they sit in Build only, so they can be seen, moved and sized (user 2026-12-05). Viewers see nothing.
         self.samples: dict[str, tuple] = {}
+        # sprig placement source id -> the idle plugin leaves inside that sprig (its layout for this canvas): a plugin
+        # in its own sprig (scene.own_sprig) sits on the bloom as a sprig, so its sample is drawn through the sprig's
+        # place (user 2026-12-06: most plugins showed nothing on the canvas).
+        self.sprig_insides: dict[str, list] = {}
         self.paused = False  # Preview while live: Off (the main window sets it; nothing is copied back meanwhile)
         self.selected_index: int | None = None
         self.transparent = True  # show see-through canvas areas as a checkerboard
@@ -118,6 +145,7 @@ class Preview(QWidget):
         self.hint: tuple[str, str] | None = None  # an empty bloom or sprig: a title and a line, in a card
         self.safe_zones = "Off"  # see safe_zones.CHOICES; only portrait canvases draw them
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
+        self.show_samples = show_samples_setting()  # Build: idle plugins' samples in sprigs (SAMPLES_KEY); off: the picked one
         self.live_safe_zones = "Off"  # Live keeps its own choice (off unless picked on the canvas's right-click)
         self.part_names: dict[str, str] = {}  # placement source id -> part name, for the hover hint  # the part alone, drawn bright over the dimmed show
         self._image: QImage | None = None
@@ -430,6 +458,12 @@ class Preview(QWidget):
             action = menu.addAction(tt("Output ({value} x {value2})", value=out[0], value2=out[1]))
             action.triggered.connect(lambda: (self.set_zoom_locked(False), self.set_pixel_scale(out[0] / aw)))
         menu.addSeparator()
+        samples = menu.addAction(tt("Plugin Samples"))
+        samples.setCheckable(True)
+        samples.setChecked(self.show_samples)
+        samples.setToolTip(tr("Samples in sprigs. Off: a plugin shows only when it pops up, or while picked"))
+        samples.triggered.connect(set_show_samples)
+        menu.addSeparator()
         menu.addAction(tt("Zoom in\tCtrl+=")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(1.25)))
         menu.addAction(tt("Zoom out\tCtrl+-")).triggered.connect(lambda: (self.set_zoom_locked(False), self.zoom_at(0.8)))
         menu.exec(at - QPoint(0, menu.sizeHint().height() + 6) if above else at)
@@ -500,10 +534,20 @@ class Preview(QWidget):
         placed and sized before the page exists. Only here in the editor: viewers see nothing."""
         if not self.editable or self.scene is None or self._image is None:
             return
-        for item in self.scene.items:
+        for index, item in enumerate(self.scene.items):
             status = self.statuses.get(item.source) if item.visible else None
+            # Samples show in sprigs, where plugins are arranged (user 2026-12-06 "should show on sprigs but not on
+            # blooms so i can organize them in my nested scenes"); on a bloom, only the picked one's. Switch off:
+            # only the picked one's anywhere.
+            in_sprig = self.scene.kind == "part"
+            sample = (self.show_samples and in_sprig) or index == self.selected_index
             if status == "idle":
-                self._paint_sample(p, item)
+                if sample:
+                    self._paint_sample(p, item)
+                continue
+            if item.visible and item.source in self.sprig_insides:
+                if sample:
+                    self._paint_sprig_samples(p, item)
                 continue
             if status != "No page set":
                 continue
@@ -538,19 +582,55 @@ class Preview(QWidget):
     def _paint_sample(self, p: QPainter, item) -> None:
         """A plugin with nothing to show right now (no break due, no song): its sample where it sits, a little faded,
         a dashed edge and a "Sample" chip, so it can be moved and sized. Only here in the editor."""
-        picture, name = self.samples.get(item.source, (None, ""))
         size = self.sizes.get(item.source)
         quad = item.quad(size) if size and size[0] and size[1] else None
         if not quad:
             return
         top_left, top_right, bottom_left, bottom_right = (self.to_widget(x, y) for x, y, _u, _v in quad)
-        shape = QPolygonF([top_left, top_right, bottom_right, bottom_left])
+        self._paint_sample_in(p, item.source, QPolygonF([top_left, top_right, bottom_right, bottom_left]))
+
+    def _paint_sprig_samples(self, p: QPainter, placement) -> None:
+        """The idle plugins inside a sprig placed on this bloom: each one's sample where it shows on the canvas (its
+        place in the sprig, then the sprig's place, crop and turn here), cut to the sprig's box."""
+        size = self.sizes.get(placement.source)
+        quad = placement.quad(size) if size and size[0] and size[1] else None
+        if not quad:
+            return
+        (x0, y0, u0, v0), (x1, y1, u1, _), (x2, y2, _, v2), (x3, y3, _, _) = quad
+        if u1 == u0 or v2 == v0:
+            return
+
+        def on_canvas(px: float, py: float) -> QPointF:  # a point of the sprig's picture -> this canvas -> widget
+            a, b = (px / size[0] - u0) / (u1 - u0), (py / size[1] - v0) / (v2 - v0)
+            return self.to_widget(x0 + a * (x1 - x0) + b * (x2 - x0), y0 + a * (y1 - y0) + b * (y2 - y0))
+
+        outer = QPolygonF([self.to_widget(x0, y0), self.to_widget(x1, y1), self.to_widget(x3, y3),
+                           self.to_widget(x2, y2)])
+        for inner in self.sprig_insides.get(placement.source, []):
+            inner_size = self.sizes.get(inner.source)
+            inner_quad = inner.quad(inner_size) if inner.visible and inner_size and inner_size[0] and \
+                inner_size[1] else None
+            if not inner_quad or inner.source not in self.samples:
+                continue
+            tl, tr_, bl, br = (on_canvas(x, y) for x, y, _u, _v in inner_quad)
+            shape = QPolygonF([tl, tr_, br, bl])
+            if not shape.intersected(outer).isEmpty():
+                self._paint_sample_in(p, inner.source, shape, outer)
+
+    def _paint_sample_in(self, p: QPainter, source_id: str, shape: QPolygonF, clip: QPolygonF | None = None) -> None:
+        """One idle plugin's sample (or a plain stand-in) in shape, in widget pixels; clip: kept inside it."""
+        picture, name = self.samples.get(source_id, (None, ""))
         box = shape.boundingRect()
         if box.width() < 6 or box.height() < 6:
             return
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.save()
+        if clip is not None:  # inside a sprig: only what shows through its place
+            path = QPainterPath()
+            path.addPolygon(clip)
+            p.setClipPath(path, Qt.ClipOperation.IntersectClip)
         if picture is not None and not picture.isNull():
             p.setOpacity(0.82)
             k = min(box.width() / picture.width(), box.height() / picture.height())
@@ -565,6 +645,7 @@ class Preview(QWidget):
                 p.setPen(QColor(theme.TEXT))
                 p.drawText(box.adjusted(6, 2, -6, -2), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                            tr("{name}\nShows here when it has something", name=name))
+        p.restore()
         p.setPen(QPen(QColor(theme.ACCENT), 1.2, Qt.PenStyle.DashLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPolygon(shape)

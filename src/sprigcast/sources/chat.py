@@ -14,6 +14,10 @@ chat_look (LOOKS: Garden card = bubbles, Clean outline = outlined text and no bu
 marks and tight lines, Big text = cards at one and a half times the size), font, text_color, bubble_color,
 background_color, corners (the bubbles') and custom_look (text, card = the bubbles, font, size, corners, border;
 hide: marks).
+
+Platform marks (user 2026-12-06, like their StreamBridge chat): each message starts with its platform's official
+logo (Twitch, YouTube, Kick) in its own colour, drawn once per size from app/platform_logos.py's shapes. A platform
+without a logo keeps the coloured bar.
 """
 
 from __future__ import annotations
@@ -44,7 +48,7 @@ DEFAULTS = {
     "bubble_color": "#0e1311c8",  # a soft dark bubble behind each message ("#00000000" = none)
     "background_color": "#00000000",  # the whole box ("#00000000" = see-through)
     "hide_after": 0,  # seconds before a message fades away; 0 keeps them
-    "platform_marks": True,  # a small bar in the platform's colour (Twitch purple, YouTube red)
+    "platform_marks": True,  # the platform's logo before each message (a coloured bar where it has none)
     "animate_emotes": True,  # animated emotes move (off: their first picture)
     "corners": "round",  # the bubbles'
     "chat_look": "card",
@@ -57,6 +61,45 @@ LOOKS = {
     "minimal": ("Minimal", False, False, 1.0, False),
     "outline": ("Clean outline", False, True, 1.0, True),
 }
+_LOGOS: dict[tuple[str, int], Any] = {}
+
+
+def platform_logo(platform: str, side: int):
+    """The platform's official logo in its colour, side x side, as a Pillow picture (None: no logo for it, or no
+    way to draw one here). Drawn once per platform and size."""
+    key = (platform, side)
+    if key in _LOGOS:
+        return _LOGOS[key]
+    logo = None
+    try:
+        from PIL import Image
+        from PySide6.QtCore import QByteArray, QRectF, Qt
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from PySide6.QtSvg import QSvgRenderer
+
+        from sprigcast.app.platform_logos import LOGOS, TILES
+
+        if platform in LOGOS:
+            colour = TILES.get(platform, ("", "#ffffff"))[1]
+            if QColor(colour).lightness() < 40:
+                colour = "#ffffff"
+            image = QImage(side, side, QImage.Format.Format_RGBA8888)
+            image.fill(Qt.GlobalColor.transparent)
+            p = QPainter(image)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if platform == "youtube":  # its play mark is white, not a hole
+                p.fillRect(QRectF(side * 0.36, side * 0.33, side * 0.32, side * 0.34), QColor("#ffffff"))
+            svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+                   f'<path fill="{colour}" d="{LOGOS[platform]}"/></svg>')
+            QSvgRenderer(QByteArray(svg.encode())).render(p, QRectF(0, 0, side, side))
+            p.end()
+            logo = Image.frombytes("RGBA", (side, side), bytes(image.constBits())[: side * side * 4])
+    except Exception:  # noqa: BLE001 (no Qt here: the bar is drawn instead)
+        log.debug("chat: no %s logo", platform, exc_info=True)
+    _LOGOS[key] = logo
+    return logo
+
+
 TWITCH_EMOTE = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/2.0"
 CHECK_EVERY = 0.2  # seconds between looks at the feed
 ANIMATE_PER_S = 15  # how often moving emotes move on
@@ -238,6 +281,7 @@ class ChatBox:
         self.border = (round(look.border_width), parse_color(look.border_color)) if look.border_width and bubbles \
             else None
         self.line_h = round(self.size * 1.32)
+        self.logo_side = max(10, round(self.size * 0.95))
         self.space = self.font.getlength(" ")
 
     def _bubble(self, image, draw, box, h: float, fill) -> None:
@@ -284,6 +328,8 @@ class ChatBox:
             colour = NOTICE_TEXT
         else:
             name_colour = parse_color(readable_colour(message.color, message.user) + "ff")
+            if self.marks and platform_logo(message.platform, self.logo_side) is not None:
+                runs.append(("logo", message.platform, None, float(self.logo_side)))
             runs.append(("name", message.user, name_colour, self.bold.getlength(message.user)))
             colour = name_colour if message.action else self.colour
         wide = {message.images.get(key): ratio for key, ratio in message.ratios.items()}
@@ -353,7 +399,8 @@ class ChatBox:
             bubble = NOTICE_BUBBLE if message.notice and self.bubble[3] else self.bubble
             if bubble[3] or self.border:
                 self._bubble(image, draw, (x0, top, right, y), h, bubble)
-            if self.marks and message.platform in PLATFORMS:
+            logo = platform_logo(message.platform, self.logo_side) if self.marks and not message.notice else None
+            if self.marks and logo is None and message.platform in PLATFORMS:
                 mark = parse_color(PLATFORMS[message.platform][1] + "ff")
                 draw.rounded_rectangle((self.PAD, top + 3, self.PAD + 3, y - 3), radius=2, fill=mark)
             ty = top + self.PY
@@ -362,7 +409,9 @@ class ChatBox:
                 for i, (kind, value, colour, width) in enumerate(ln):
                     if i:
                         tx += self.space * (1.6 if ln[i - 1][0] == "name" else 1)
-                    if kind == "emote":
+                    if kind == "logo":
+                        image.alpha_composite(logo, (round(tx), round(ty + (self.line_h - width) / 2)))
+                    elif kind == "emote":
                         picture = EMOTES.get(value)
                         if picture is not None:
                             side = self.line_h - 2
