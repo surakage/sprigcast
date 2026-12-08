@@ -6574,7 +6574,9 @@ class MainWindow(QMainWindow):
         """A selected part opens in place of the canvases (Build mode only); selecting a show closes it."""
         scene = self._scene()
         if scene is None or scene.kind != "part" or self.mode != "build" or self.in_place is not None:
-            self.engine.editing_part = None
+            # A sprig open in place keeps being read back: this ran again after a leaf's pop-up closed (Save, a
+            # new link) and stopped it, so the open sprig's picture froze on its last frame (Dew 2026-12-08)
+            self.engine.editing_part = self.in_place[3] if self.in_place is not None and self.mode == "build" else None
             self.part_preview.canvas_id = "part:"
             self.center.setCurrentIndex(0)
             return
@@ -6668,6 +6670,10 @@ class MainWindow(QMainWindow):
         if self.collection.active_scenes.get(scene.canvas) == scene.id:
             self._enter_in_place(scene.canvas, scene, item)
             return
+        if self.in_place is not None:
+            # A sprig inside the one open in place: finish in place first, else the canvas kept drawing the old
+            # sprig's last picture over the show, frozen (Dew 2026-12-08, Watch Party Video inside NC Watch Party)
+            self._exit_in_place()
         self.selected_scene_id = self.collection.shape_for(part, scene.canvas).id
         self._refresh_scenes()
         self._refresh_sources()
@@ -7796,8 +7802,13 @@ class MainWindow(QMainWindow):
         return out
 
     def _set_item_visible(self, item: SceneItem, visible: bool) -> None:
-        for each in (item, *self._twin_items(item)):
+        twins = self._twin_items(item)
+        for each in (item, *twins):
             each.visible = visible
+        config = self.collection.source(item.source)
+        # In the log (Dew 2026-12-08: a leaf's show / hide left no trace): which kind of leaf, never its name
+        log.info("leaf %s %s by hand (%s, %d twin%s)", item.source, "shown" if visible else "hidden",
+                 config.kind if config is not None else "?", len(twins), "" if len(twins) == 1 else "s")
 
     def _toggle_item_visible(self) -> None:
         item = self._item()
