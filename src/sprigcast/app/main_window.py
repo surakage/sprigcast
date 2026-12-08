@@ -667,6 +667,8 @@ class MainWindow(QMainWindow):
             preview.zoom_changed.connect(self._zoom_moved)
             preview.selected.connect(self._on_preview_selected)
             preview.edited.connect(self._on_preview_edited)
+            preview.reflows = self._reflows
+            preview.reflowed.connect(self._on_reflowed)
             preview.opened.connect(self._on_preview_opened)
             preview.menu_requested.connect(self._on_preview_menu)
             preview.swap_requested.connect(self._swap_shape)
@@ -684,6 +686,8 @@ class MainWindow(QMainWindow):
         self.part_preview.zoom_changed.connect(self._zoom_moved)
         self.part_preview.selected.connect(self._on_preview_selected)
         self.part_preview.edited.connect(self._on_preview_edited)
+        self.part_preview.reflows = self._reflows
+        self.part_preview.reflowed.connect(self._on_reflowed)
         self.part_preview.sprig_dropped.connect(self._sprig_dropped)
         self.part_preview.menu_requested.connect(self._on_preview_menu)
         # The sprig's canvas gets the whole card: no header, no note (user, 2026-11-20: "the canvas is crowded").
@@ -6109,6 +6113,26 @@ class MainWindow(QMainWindow):
         self._updating = True
         self._show_spin_values(item)
         self._updating = False
+
+    def _reflows(self, source_id: str) -> bool:
+        """(user 2026-12-08 "chat to be resize freely so it can shape to any chat border") a leaf that lays itself out
+        at any size (its class says `reflows = (width key, height key)`): Chat."""
+        from sprigcast.core.source import source_class
+
+        config = self.collection.source_by_id(source_id)
+        return config is not None and bool(getattr(source_class(config.kind), "reflows", None))
+
+    def _on_reflowed(self, canvas_id: str, source_id: str, width: int, height: int) -> None:
+        """Its handles let go: the size it was dragged to becomes its own Width and Height (at 100%), so it draws its
+        lines again at that size, sharp, instead of stretching the old picture."""
+        from sprigcast.core.source import source_class
+
+        config = self.collection.source_by_id(source_id)
+        keys = getattr(source_class(config.kind), "reflows", None) if config is not None else None
+        if not keys:
+            return
+        config.settings[keys[0]], config.settings[keys[1]] = int(width), int(height)
+        self._settings_changed([config])  # (the drag's own edited signal saves the garden and the Place numbers)
 
     def _row_action(self, row: int, action: str) -> None:
         """An icon at the end of a Leaves row: lock, settings (gear) or remove (bin)."""
