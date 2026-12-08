@@ -51,7 +51,9 @@ from sprigcast.core.lang import tr
 LEFT_WIDTH = 290
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the side columns and the gaps give up room,
 # so the canvas and Sound keep theirs. NARROW_UNDER is the stage's width where that starts.
-NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 216, 284, 12
+# NARROW_RIGHT: the Place rows (snug X/Y/W/H boxes, 271) beside the scroll bar and the card's edges (Lichen, 0.6
+# test build 2: 284 cut "Only Here", "Look" and "Vertical" on Ubuntu, beside its dock); the blooms list gives 8 of it
+NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 208, 312, 12
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
 SMALL_UNDER, SMALL_LEFT = 1000, 184
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
