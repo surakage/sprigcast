@@ -58,14 +58,16 @@ def length_words(seconds: int) -> str:
 # Kick --------------------------------------------------------------------------------------------------
 
 
-def _kick(scope: str, call):
-    """call(token) with the Kick sign-in, when it allows `scope`."""
+def _kick(scope: str, call, account: str = "kick"):
+    """call(token) with the Kick sign-in (account "kick-bot": the Chat Bot's own), when it allows `scope`."""
     from sprigcast.output import stream_details as sd
 
     try:
-        if not sd.allowed("kick", scope):
+        if not sd.allowed(account, scope):
+            if account == "kick-bot":
+                raise ModerationError("Sign the Kick bot in again (Tools > Chat Bot).")
             raise NeedsAllow("kick", "Sign in to Kick again once to allow this (Settings → Stream).")
-        return sd._with_token("kick", call)
+        return sd._with_token(account, call)
     except NeedsAllow:
         raise
     except sd.NeedsSignIn as exc:
@@ -95,7 +97,7 @@ def _kick_broadcaster(token: str, channel: str) -> int:
     return user_id
 
 
-def _kick_say(channel: str, text: str) -> None:
+def _kick_say(channel: str, text: str, account: str = "kick") -> None:
     from sprigcast.output import stream_details as sd
 
     def call(token: str) -> None:
@@ -106,7 +108,7 @@ def _kick_say(channel: str, text: str) -> None:
         if sent.get("is_sent") is False:
             raise sd.DetailsError("Kick didn't post it.")
 
-    _kick(KICK_SAY_SCOPE, call)
+    _kick(KICK_SAY_SCOPE, call, account)
 
 
 def _kick_ban(channel: str, user_id: str, seconds: int) -> None:
@@ -131,12 +133,12 @@ def _kick_ban(channel: str, user_id: str, seconds: int) -> None:
 _yt_chats: dict[str, str] = {}  # video id -> its live chat's id (it never changes)
 
 
-def _youtube(call):
-    """call(token) with the YouTube sign-in, worded errors."""
+def _youtube(call, account: str = "youtube"):
+    """call(token) with the YouTube sign-in (account "youtube-bot": the Chat Bot's own), worded errors."""
     from sprigcast.output import stream_details as sd
 
     try:
-        return sd._with_token("youtube", call)
+        return sd._with_token(account, call)
     except sd.DetailsError as exc:
         raise ModerationError(str(exc)) from exc
 
@@ -154,7 +156,7 @@ def _youtube_chat_id(token: str, video: str) -> str:
     return _yt_chats[video]
 
 
-def _youtube_say(video: str, text: str) -> None:
+def _youtube_say(video: str, text: str, account: str = "youtube") -> None:
     """Post `text` in the live video's chat as the YouTube sign-in (liveChatMessages.insert)."""
     from sprigcast.output import stream_details as sd
 
@@ -166,7 +168,7 @@ def _youtube_say(video: str, text: str) -> None:
                    "textMessageDetails": {"messageText": text[:YOUTUBE_TEXT_MAX]}}
         sd._yt(token, "POST", "liveChat/messages?part=snippet", {"snippet": snippet})
 
-    _youtube(call)
+    _youtube(call, account)
 
 
 def _youtube_ban(video: str, user_id: str, seconds: int) -> None:
@@ -217,15 +219,16 @@ def _youtube_delete(video: str, message_id: str, user_id: str, text: str) -> Non
 # Any platform ------------------------------------------------------------------------------------------
 
 
-def say(platform: str, channel: str, text: str) -> None:
+def say(platform: str, channel: str, text: str, as_bot: bool = False) -> None:
     """Say `text` in `channel`'s chat as the signed-in account. Raises ModerationError worded for the person.
-    YouTube: `channel` is the live video's id, as for act()."""
+    YouTube: `channel` is the live video's id, as for act(). as_bot (YouTube, Kick): as the Chat Bot's own
+    account (chat_bot.sign_in_bot), not yours."""
     if platform == "youtube":
-        _youtube_say(channel, text)
-        log.info("youtube chat: message sent")  # no words or names in the logbook
+        _youtube_say(channel, text, "youtube-bot" if as_bot else "youtube")
+        log.info("youtube chat: message sent%s", " as the bot" if as_bot else "")  # no words or names
         return
     if platform == "kick":
-        _kick_say(channel, text)
+        _kick_say(channel, text, "kick-bot" if as_bot else "kick")
         return
     from sprigcast.output import twitch_auth
 

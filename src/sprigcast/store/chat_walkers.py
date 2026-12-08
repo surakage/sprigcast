@@ -57,11 +57,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 11, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 12, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Duels with stakes (!duel @name 50, then !accept) and Battle Royale (!royale, then !join), drawn on stream; chat bots never walk, and only short lines get a bubble."}
+          "new": "Your chat bot's YouTube and Kick accounts never walk either."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -76,7 +76,7 @@ BUBBLE_S = 5.0
 # (user 2026-12-08, walkers mockup) accounts that never walk: the usual chat bots (your own bot is added by name)
 BOTS = ("nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "sery_bot", "wizebot", "botrix",
         "soundalerts", "kofistreambot", "pokemoncommunitygame", "commanderroot")
-_OWN_BOT = {"name": "", "at": -1e9}
+_OWN_BOT = {"names": frozenset(), "at": -1e9}
 DUEL_COOLDOWN_S = 60.0
 MOST_PICKS = 5000
 ASSETS = Path(__file__).resolve().parent / "assets" / "critters"
@@ -306,17 +306,17 @@ class Crowd:
             del self.walkers[key]
 
 
-def own_bot(now: float) -> str:
-    """Your SprigCast chat bot's login (lower case), looked up at most once a minute; "" when there is none."""
+def own_bots(now: float) -> frozenset:
+    """Your SprigCast chat bot's names on Twitch, YouTube and Kick (lower case), looked up at most once a minute."""
     if now - _OWN_BOT["at"] >= 60.0:
         _OWN_BOT["at"] = now
         try:
             from sprigcast import chat_bot
 
-            _OWN_BOT["name"] = str(chat_bot.bot_account() or "").strip().lower()
+            _OWN_BOT["names"] = frozenset(chat_bot.bot_names())
         except Exception:  # noqa: BLE001  (no bot, or no chat bot in this copy)
-            _OWN_BOT["name"] = ""
-    return _OWN_BOT["name"]
+            _OWN_BOT["names"] = frozenset()
+    return _OWN_BOT["names"]
 
 
 def hidden(name: str, settings: dict[str, Any], now: float = 0.0) -> bool:
@@ -324,7 +324,7 @@ def hidden(name: str, settings: dict[str, Any], now: float = 0.0) -> bool:
     who = name.strip().lstrip("@").lower()
     if not who:
         return True
-    if settings.get("hide_bots", True) and (who in BOTS or who == own_bot(now)):
+    if settings.get("hide_bots", True) and (who in BOTS or who in own_bots(now)):
         return True
     extra = str(settings.get("hidden_accounts") or "").replace(";", ",").replace("\n", ",")
     return who in {n.strip().lstrip("@").lower() for n in extra.split(",") if n.strip()}
