@@ -167,6 +167,7 @@ class OwnReward:
         self._cost_given: int | None = None  # the plugin's cost setting last given to ensure() once made or found
         self._tried = -TRY_AGAIN_S
         self._asked = ""  # the name setting last given to ensure() once made or found
+        _REWARDS.append(self)
 
     def ensure(self, title: str | None = None, cost: int | None = None, also: tuple[str, ...] = ()) -> None:
         from sprigcast.output import twitch_auth
@@ -265,6 +266,69 @@ def gated(event, group: str, reward: "OwnReward") -> str:
 def gate_clear() -> None:
     _GATE_REFS.clear()
     _GATE_LAST.clear()
+
+
+# One redemption on screen at a time (user 2026-12-08: "redemptions should wait on each other ... the punishment
+# overlaps with other channel redemptions, add the option to wait until another redeem is done"). A plugin showing or
+# saying something for a redemption holds the stage for as long as it takes; another plugin with "Wait for Other
+# Redeems" on waits until it's free. A redemption of a reward SprigCast didn't make (Streamer.bot, StreamBridge, your
+# own) can't say how long it plays, so it holds the stage for the waiting plugin's "Wait After Other Redeems" seconds.
+_STAGE = {"who": "", "until": 0.0}
+_OTHER_AT = [-1e9]  # when a reward SprigCast didn't make was last redeemed (time.monotonic())
+_REWARDS: list = []  # every OwnReward: their ids are SprigCast's own
+WAIT_KEYS = ("wait_for_redeems", "other_redeem_wait")  # the settings each waiting plugin has
+WAIT_DEFAULTS = {"wait_for_redeems": True, "other_redeem_wait": 10}
+WAIT_RANGES = {"other_redeem_wait": (0, 120, 1, "s")}
+WAIT_LABELS = {"wait_for_redeems": "Wait for Other Redeems", "other_redeem_wait": "Wait After Other Redeems"}
+
+
+def stage_busy(who: str, settings: dict[str, Any], now: float | None = None) -> bool:
+    """True while `who` should wait: its Wait for Other Redeems is on and another plugin holds the stage, or a reward
+    SprigCast didn't make was redeemed less than its Wait After Other Redeems seconds ago."""
+    if not settings.get("wait_for_redeems", True):
+        return False
+    now = time.monotonic() if now is None else now
+    if _STAGE["who"] and _STAGE["who"] != who and now < _STAGE["until"]:
+        return True
+    return now - _OTHER_AT[0] < number(settings, "other_redeem_wait", 10, 0, 120)
+
+
+def stage_hold(who: str, seconds: float, now: float | None = None) -> None:
+    """`who` is showing or saying a redemption for about `seconds`: the others wait."""
+    now = time.monotonic() if now is None else now
+    _STAGE.update(who=who, until=max(_STAGE["until"] if _STAGE["who"] == who else now, now + max(0.0, seconds)))
+
+
+def stage_free(who: str) -> None:
+    if _STAGE["who"] == who:
+        _STAGE.update(who="", until=0.0)
+
+
+def stage_clear() -> None:
+    _STAGE.update(who="", until=0.0)
+    _OTHER_AT[0] = -1e9
+
+
+def _heard_redeem(event) -> None:
+    """Any channel point redemption: one of a reward SprigCast didn't make holds the stage for the waiting plugins."""
+    if getattr(event, "kind", "") != "redeem" or getattr(event, "platform", "") != "twitch":
+        return
+    rid = str(getattr(event, "reward_id", "") or "")
+    if rid and rid in {r.id for r in list(_REWARDS) if r.id}:
+        return
+    _OTHER_AT[0] = time.monotonic()
+
+
+def _listen_redeems() -> None:
+    try:
+        from sprigcast.events import EVENTS
+
+        EVENTS.listen(_heard_redeem)
+    except Exception:  # noqa: BLE001 (no events: nothing to wait on)
+        log.debug("community: not listening for redemptions", exc_info=True)
+
+
+_listen_redeems()
 
 
 def _ids_file() -> Path | None:

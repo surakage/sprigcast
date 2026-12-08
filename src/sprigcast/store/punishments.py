@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 7, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 8, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "Wait for Other Redeems: effects and exercises wait until another redemption on screen is done."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -293,7 +293,8 @@ def _run_effect(api, effect: Effect) -> str:
 def tick(api, settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: effects, the exercise's grace countdown, chat commands, the card."""
     live(output_since("stream") is not None, settings)
-    if TRACK.effects and now >= TRACK.effect_until and api is not None:
+    if TRACK.effects and now >= TRACK.effect_until and api is not None \
+            and not community.stage_busy(KIND, settings, now):  # one redemption on screen at a time
         effect, viewer, ref = TRACK.effects.popleft()
         reward = REWARDS.get(effect.name)
         why = _run_effect(api, effect)
@@ -306,8 +307,10 @@ def tick(api, settings: dict[str, Any], now: float) -> None:
                 reward.settle(ref, True)
             _say(settings, community.words(EFFECT_SAID, viewer=viewer, name=effect.name, seconds=int(effect.seconds)))
             TRACK.effect_until = now + effect.seconds + number(settings, "effect_gap", 1, 0, 60)
+            community.stage_hold(KIND, effect.seconds, now)
     current = TRACK.now
-    if current is not None and current["phase"] == "grace" and now >= current["at"]:
+    if current is not None and current["phase"] == "grace" and now >= current["at"] \
+            and not community.stage_busy(KIND, settings, now):  # the exercise waits for a redemption on screen
         current["phase"] = "doing"
         bloom = str(settings.get("exercise_bloom") or "").strip()
         if bloom and api is not None:
@@ -463,10 +466,11 @@ class PunishmentsSource(Source):
     label = "Streamer Punishments"
     defaults = {"effects": SAMPLE_EFFECTS, "exercises": SAMPLE_EXERCISES, "grace": 30, "exercise_bloom": "",
                 "switch_back": True, "monthly_reset": True, "most_exercises": 5, "waiting_effects": 5, "effect_gap": 1, "chat_replies": True,
-                "show_tracker": True, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#ff7a6b",
+                "show_tracker": True, **community.WAIT_DEFAULTS, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#ff7a6b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
-              "effect_gap": (0, 60, 1, "s")}
+              "effect_gap": (0, 60, 1, "s"), **community.WAIT_RANGES}
+    labels = dict(community.WAIT_LABELS)
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (Dew 2026-12-06, build 48: one-line "Name | effect | leaf | seconds | cost" boxes that wrapped) each list as a
     # table with named columns; the text and its parsing stay as they were
@@ -483,6 +487,7 @@ class PunishmentsSource(Source):
         ("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
         ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
         ("Chat", ("chat_replies", "monthly_reset")),
+        ("Other Redeems", community.WAIT_KEYS),
     )
     bloom_keys = ("exercise_bloom",)
     sleeps = True

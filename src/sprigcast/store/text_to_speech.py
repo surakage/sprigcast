@@ -48,6 +48,7 @@ from typing import Any
 
 import numpy as np
 
+from sprigcast import community
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core.source import Source, register
@@ -56,11 +57,11 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 3, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 4, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Makes its own Read My Message channel point reward on Twitch."}
+          "new": "Wait for Other Redeems: a message waits until another redemption on screen is done."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -676,9 +677,10 @@ class TextToSpeechSource(Source):
         "chat_on": True, "chat_who": "everyone", "chat_mode": "command", "chat_command": "!tts", "say_name": True,
         "reward_on": True, "make_reward": True, "reward": "", "reward_cost": 300, "alerts_on": True, "min_bits": 100,
         "skip_links": True, "max_letters": 200, "viewer_wait": 30, "blocked_words": FILTERS_DEFAULT,
+        **community.WAIT_DEFAULTS,
     }
     ranges = {"speed": (50, 200, 5, " %"), "max_letters": (20, 500, 10, ""), "viewer_wait": (0, 600, 5, " s"),
-              "min_bits": (1, 10000, 1, ""), "reward_cost": (1, 1_000_000, 50, "")}
+              "min_bits": (1, 10000, 1, ""), "reward_cost": (1, 1_000_000, 50, ""), **community.WAIT_RANGES}
     secrets = dict(SECRETS)
     choices = {
         "engine": tuple((key, f"{name}  ·  {group}") for key, (name, group) in ENGINES.items()),
@@ -708,8 +710,9 @@ class TextToSpeechSource(Source):
         ("What Gets Read", ("chat_on", "chat_who", "chat_mode", "chat_command", "say_name", "reward_on", "make_reward",
                             "reward", "reward_cost", "alerts_on", "min_bits")),
         ("Filters", ("skip_links", "max_letters", "viewer_wait", "blocked_words")),
+        ("Other Redeems", community.WAIT_KEYS),
     )
-    labels = {"make_reward": "Make My Reward", "reward_cost": "Reward Cost"}
+    labels = {"make_reward": "Make My Reward", "reward_cost": "Reward Cost", **community.WAIT_LABELS}
     placeholders = {"reward": "Read My Message", "blocked_words": "Words never read, with commas",
                     "watson_url": "https://api.us-south.text-to-speech.watson.cloud.ibm.com/instances/…",
                     "voice": "Pick one, or type a voice id"}
@@ -777,6 +780,7 @@ class TextToSpeechSource(Source):
 
     def skip(self) -> None:
         self._sound = None
+        community.stage_free(KIND)
 
     def clear(self) -> None:
         with self._lock:
@@ -788,6 +792,8 @@ class TextToSpeechSource(Source):
         with self._lock:
             if self._making or self._sound is not None or _PAUSED[0] or not self._waiting:
                 return
+            if community.stage_busy(KIND, self.settings):  # another redemption is on screen: after it
+                return
             line = self._now = self._waiting.popleft()
             self._making = True
         from sprigcast.core import workers
@@ -798,6 +804,7 @@ class TextToSpeechSource(Source):
         try:
             samples, said_by = speak(line.text, settings)
             self.status = "speaking" if said_by in ENGINES else f"speaking with the backup voice ({said_by[8:-1]})"
+            community.stage_hold(KIND, len(samples) / RATE + 0.5)  # others wait while it's said
             self._sound_at, self._sound = 0, samples
         except Exception as exc:  # noqa: BLE001 (no voice at all: said in the status, the next one goes on)
             self.status = f"couldn't speak: {exc}"
