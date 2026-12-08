@@ -15,7 +15,7 @@ def _pixels(image):
     return np.frombuffer(data, np.uint8).reshape(image.height(), image.bytesPerLine())
 
 
-@pytest.mark.parametrize("look_name", ["Night Canopy pixel", "SprigCast leaf", "Neon", "Cozy"])
+@pytest.mark.parametrize("look_name", ["Night Canopy Pixel", "Night Canopy", "Neon", "Cozy"])
 def test_big_words_and_the_bar_stay_inside_the_frame(look_name):
     from PySide6.QtWidgets import QApplication
 

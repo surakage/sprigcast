@@ -36,11 +36,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 6, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 7, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "New look: a top line saying what the card is, and the Village Post look."}
 
 KIND = "roll_call"
 EVENT_READERS.add(KIND)
@@ -177,9 +177,12 @@ def card_words(settings: dict[str, Any]) -> tuple[str, str]:
     return f"{BOOK.last_name} checked in!", top
 
 
+EYEBROW = "Roll Call"  # (user 2026-12-06, plugin looks redesign) the card's top line
+
+
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small)
+    shown = cards.Words(big, small, eyebrow=EYEBROW)
     return cards.paint(cards.card_width([shown], look), shown, detail=detail, look=look)
 
 

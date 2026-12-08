@@ -466,7 +466,7 @@ class NativeMixer:
         self._known: dict[int, _Sound] = {}  # id(source object) -> its sound in the engine
         self._native_taps: dict[tuple, int] = {}  # (callback, tracks) -> the engine's tap
         self._writer_taps: dict[tuple, object] = {}  # keys of _native_taps the engine feeds into this writer itself
-        self._listen_taps: dict[str, int] = {}  # a sound (or listen.MIX) heard by a plugin -> the engine's tap
+        self._listen_taps: dict[str, tuple[int, int]] = {}  # a sound (or listen.MIX) a plugin hears -> (tap, what)
         self._peek_taps: dict[str, tuple[int, int]] = {}  # a sound the Filters window hears -> (tap, its engine id)
         self._ducking_sent: Ducking | None = None
         self._push_wanted: tuple[str, str, int] = ("", "off", 0)  # push to talk: (source id, mode, release ms)
@@ -724,11 +724,12 @@ class NativeMixer:
 
     def _filters(self, source, sound: _Sound, heard: dict) -> None:
         """Built-in filters the engine has (gain, noise gate, compressor, limiter, invert, ducking) run there; a chain
-        with any other filter, or a sound a plugin listens to (it hears the filtered sound), stays in Python."""
+        with any other filter stays in Python. A sound a plugin listens to keeps its filters in the engine: the plugin
+        hears it through an engine tap after them (_sync_listens). Pulling it into Python whenever Live captions
+        listened flipped the mic between the engine and Python every 15-30 s (PC 2026-12-06, 91 times a day)."""
         chain = getattr(source, "audio_chain", None)
         wanted = None
-        if chain is not None and not os.environ.get("SPRIGCAST_NO_NATIVE_FILTERS") \
-                and getattr(source, "id", None) not in heard:
+        if chain is not None and not os.environ.get("SPRIGCAST_NO_NATIVE_FILTERS"):
             try:
                 wanted = engine_filters(chain, self._engine_ids())
             except Exception as exc:  # noqa: BLE001 (Python runs them)
@@ -762,7 +763,7 @@ class NativeMixer:
         """A sound the engine plays itself, with no filters and no plugin listening: straight from its player."""
         player = None
         get = getattr(source, "native_sound", None)
-        if get is not None and _python_chain(source, sound) is None and getattr(source, "id", None) not in heard:
+        if get is not None and _python_chain(source, sound) is None:
             try:
                 player = get()
             except Exception as exc:  # noqa: BLE001 (pushed from Python instead)
@@ -781,8 +782,8 @@ class NativeMixer:
             player.before_close(lambda engine=self._engine, s=sound, p=player: _unlink(engine, s, p))
 
     def _capture(self, source, sound: _Sound, heard: dict) -> None:
-        """A microphone or desktop sound with no Python-only filters and no plugin listening: the engine reads its
-        device. Which one reads it, and why, is logged each time that changes."""
+        """A microphone or desktop sound with no Python-only filters: the engine reads its device (a plugin listening
+        hears it through a tap). Which one reads it, and why, is logged each time that changes."""
         get = getattr(source, "native_capture", None)
         if get is None:
             return
@@ -792,8 +793,6 @@ class NativeMixer:
             why = "SPRIGCAST_NO_NATIVE_CAPTURE is set"
         elif _python_chain(source, sound) is not None:
             why = "it has filters only Python has (" + ", ".join(_python_only(source)) + ")"
-        elif sid in heard:
-            why = "a plugin listens to it"
         elif getattr(source, "leaves_out_sprigcast", False) and sys.platform != "win32":
             why = "it leaves out SprigCast's own sound"
         elif not getattr(source, "engine_reads_here", True):
@@ -946,10 +945,7 @@ class NativeMixer:
             except Exception:
                 log.exception("audio filters on %s failed; turning them off", getattr(source, "id", "?"))
                 source.audio_chain = None
-        if heard and sid in heard:
-            gain = dict(sound.settings or ()).get("gain", 1.0)
-            listen.hand(heard[sid], block * np.float32(gain) if gain != 1.0 else block)
-        self._engine.push(sound.id, block)
+        self._engine.push(sound.id, block)  # (a plugin listening hears it from the engine's tap: _sync_listens)
 
     def _send_push(self, sounds) -> None:
         source_id, mode, release_ms = self._push_wanted
@@ -989,12 +985,25 @@ class NativeMixer:
                     if not visual.closed:
                         self._problem("audio visualizer", exc)
         self._sync_peeks()
-        mix_heard = bool(listen.LISTENERS.get(listen.MIX))
-        tap = self._listen_taps.get(listen.MIX)
-        if mix_heard and tap is None:
-            self._listen_taps[listen.MIX] = self._engine.add_tap([0])
-        elif not mix_heard and tap is not None:
-            self._engine.remove_tap(self._listen_taps.pop(listen.MIX))
+        self._sync_listens()
+
+    def _sync_listens(self) -> None:
+        """An engine tap for each sound a plugin listens to (after its filters and volume, as listen.py says), and for
+        the stream mix. The sound stays where it is (the engine's capture, filters or player) while it's heard."""
+        heard = listen.LISTENERS
+        ids = self._engine_ids()
+        wanted = {key: (0 if key == listen.MIX else sprigcore.MIXER_SOURCE_TAP + ids[key])
+                  for key, fns in heard.items() if fns and (key == listen.MIX or key in ids)}
+        for key, (tap, what) in list(self._listen_taps.items()):
+            if wanted.get(key) != what:
+                del self._listen_taps[key]
+                try:
+                    self._engine.remove_tap(tap)
+                except Exception as exc:  # noqa: BLE001 (its sound is gone: so is the tap)
+                    self._problem("a plugin's listening", exc)
+        for key, what in wanted.items():
+            if key not in self._listen_taps:
+                self._listen_taps[key] = (self._engine.add_tap([what]), what)
 
     def _sync_peeks(self) -> None:
         """A tap of each sound the engine reads itself, before its filters (peek.py), while the window is open. A
@@ -1030,12 +1039,11 @@ class NativeMixer:
                     self._problem("monitoring" if tracks == ("monitor",) else
                                   f"output {getattr(callback, '__qualname__', '?')}", exc)
             self._to_writer(key, tap)
-        tap = self._listen_taps.get(listen.MIX)
-        mix_heard = heard.get(listen.MIX) if heard else None
-        if tap is not None:
+        for key, (tap, _what) in list(self._listen_taps.items()):
+            fns = heard.get(key) if heard else None
             while (got := self._engine.take(tap, 1)) is not None:
-                if mix_heard:
-                    listen.hand(mix_heard, got[1][0])
+                if fns:
+                    listen.hand(fns, got[1][0])
 
     def _to_writer(self, key: tuple, tap: int) -> None:
         """An output written by the engine's writer gets its sound from the engine from here on: the tap's blocks

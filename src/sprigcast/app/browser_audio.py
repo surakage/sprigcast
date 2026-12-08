@@ -30,11 +30,28 @@ CAPTURE_JS = r"""
   if (window.__sprigcastAudio) return;
   window.__sprigcastAudio = true;
   let bridge = null, gaveUp = false;
+  // A frame inside the page (the Raider's clip is Twitch's player in an iframe) has no channel of its own: it hands
+  // its sound to the page on top, which passes it on. Unhooked, its sound went nowhere: the page is silent on the
+  // desktop while its sound goes to the mixer (user 2026-12-07: "raid clip does not play sounds").
+  const inner = window !== window.top;
   const connect = () => {
+    if (inner) {
+      const up = (m) => { try { window.top.postMessage(Object.assign({__sprigcast: 1}, m), "*"); } catch (e) {} };
+      bridge = {audio: (rate, data) => up({audio: data, rate: rate}), desktop: (why) => up({desktop: String(why)})};
+      return;
+    }
     if (typeof QWebChannel === "undefined" || !window.qt || !qt.webChannelTransport) return setTimeout(connect, 50);
     new QWebChannel(qt.webChannelTransport, (ch) => { bridge = ch.objects.sprigcastAudio; });
   };
   connect();
+  if (!inner) {
+    window.addEventListener("message", (e) => {
+      const m = e.data;
+      if (!m || m.__sprigcast !== 1 || !bridge) return;
+      if (typeof m.audio === "string" && !gaveUp) bridge.audio(Number(m.rate) || 48000, m.audio);
+      else if (typeof m.desktop === "string") giveUp(m.desktop);
+    });
+  }
   const giveUp = (why) => {  // the page plays on desktop audio from now on
     if (gaveUp) return;
     gaveUp = true;

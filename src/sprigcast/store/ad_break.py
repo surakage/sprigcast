@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 4, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 5, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "New look: a top line saying what the card is, and the Village Post look."}
 
 KIND = "ad_break"
 H = cards.H
@@ -185,16 +185,16 @@ def card_words(settings: dict[str, Any], what: str, left: float, length: float) 
     share = max(0.0, min(1.0, left / length)) if length > 0 else 0.0
     if what == "during":
         return cards.Words(f"Back in {shown}", str(settings.get("during_text", "") or "").strip(), badge="hourglass",
-                           vine=share)
+                           vine=share, eyebrow="Ad Break", chip="Twitch")
     return cards.Words(f"Ads in {shown}", str(settings.get("before_text", "") or "").strip(), badge="hourglass",
-                       vine=share)
+                       vine=share, eyebrow="Ad Break", chip="Twitch")  # (user 2026-12-06, looks redesign) top line
 
 
 def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detail: float = 1.0):
     if last:
         settings = {**settings, "accent_color": settings.get("last_color") or "#f2b84b"}
     look = cards.look_of(settings)
-    widest = cards.Words(cards.even(words.big), words.small, vine=words.vine)
+    widest = cards.Words(cards.even(words.big), words.small, vine=words.vine, eyebrow=words.eyebrow, chip=words.chip)
     return cards.paint(cards.card_width([widest], look), words, detail=detail, look=look)
 
 

@@ -327,7 +327,7 @@ class PluginStorePage(QWidget):
         row = self.rows[plugin.id]
         row.refresh()
         if error is None:
-            row.say(f"Added. Find it under + → Plugins → {tt(plugin.name)}." if plugin.adds == "Source"
+            row.say("Added. Find it beside Sprigs: + → Plugins." if plugin.adds == "Source"
                     else "Added.")
         self.changed.emit()
 

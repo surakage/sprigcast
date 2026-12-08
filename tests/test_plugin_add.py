@@ -59,8 +59,10 @@ def test_a_slide_show_fills_the_canvas(window, monkeypatch):
 
 def test_the_plugins_menu_is_not_rebuilt_while_it_opens(window):
     w, _col = window
-    w.selected_scene_id = "p"  # editing a sprig
-    w._fill_add_source_menu()  # the + menu, with Plugins filled as it's made
+    from PySide6.QtWidgets import QMenu
+
+    w._plus = QMenu()
+    w._fill_sprig_plus(w._plus)  # + beside Sprigs, with Plugins filled as it's made
     before = list(w.more_menu.actions())
     w.more_menu.aboutToShow.emit()
     assert w.more_menu.actions() == before  # same entries under the pointer: the first click lands
@@ -143,8 +145,10 @@ def test_a_plugin_installed_before_the_add_menu_opened_logs_no_error(window, cap
     if hasattr(w, "more_menu"):
         del w.more_menu
     w._fill_more_menu()  # what an install or update calls
-    w.selected_scene_id = "p"  # editing a sprig
-    w._fill_add_source_menu()  # opening + later builds the Plugins menu, filled
+    from PySide6.QtWidgets import QMenu
+
+    w._plus = QMenu()
+    w._fill_sprig_plus(w._plus)  # opening + beside Sprigs later builds the Plugins menu, filled
     assert any(a.text() == "Slide Show" for a in w.more_menu.actions())
     w._fill_more_menu()
     assert "more_menu" not in caplog.text
@@ -158,8 +162,10 @@ def test_a_plugin_needing_a_sign_in_is_gray_and_opens_stream_settings(window, mo
     from sprigcast.app.menu_look import DIM, NOTE
 
     w, _col = window
-    w.selected_scene_id = "p"  # editing a sprig: the + menu has Plugins
-    w._fill_add_source_menu()
+    from PySide6.QtWidgets import QMenu
+
+    w._plus = QMenu()
+    w._fill_sprig_plus(w._plus)  # + beside Sprigs has Plugins
     need = {"slideshow": "Sign in to Twitch"}
     monkeypatch.setattr(main_window, "kind_needs_sign_in", lambda kind: need.get(kind, ""))
     w.more_menu.aboutToShow.emit()
@@ -167,7 +173,7 @@ def test_a_plugin_needing_a_sign_in_is_gray_and_opens_stream_settings(window, mo
     assert row.property(DIM) and row.property(NOTE) == "Sign In" and row.toolTip() == "Sign in to Twitch"
     opened, added = [], []
     monkeypatch.setattr(w, "_open_settings", lambda tab="General", *a: opened.append(tab))
-    monkeypatch.setattr(w, "_add_from_class", lambda *a: added.append(a))
+    monkeypatch.setattr(w, "_add_from_class", lambda *a, **k: added.append(a))
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
 
@@ -182,3 +188,53 @@ def test_a_plugin_needing_a_sign_in_is_gray_and_opens_stream_settings(window, mo
     w.more_menu.aboutToShow.emit()
     row = next(a for a in w.more_menu.actions() if a.text() == "Slide Show")
     assert not row.property(DIM) and row.isEnabled()
+
+
+def test_plugins_are_added_like_sprigs_not_leaves(window, monkeypatch):
+    """(user 2026-12-06) "plugins are added like sprigs and not leaves": + Add in Build has no Plugins; + beside
+    Sprigs does, and a plugin picked there comes as a sprig of its own in the Plugins folder, in no bloom."""
+    from PySide6.QtWidgets import QMenu
+
+    from sprigcast.app import main_window
+    from sprigcast.core.scene import PART_KIND
+
+    w, col = window
+    w.selected_scene_id = "p"
+    w._fill_add_source_menu()
+    assert "Plugins" not in [a.text() for a in w.add_source_menu.actions()]
+    w._plus = QMenu()
+    w._fill_sprig_plus(w._plus)
+    assert "Plugins" in [a.text() for a in w._plus.actions()]
+
+    class Accept:
+        def __init__(self, _title, values, *_a, **_k):
+            self._values = dict(values)
+
+        def values(self):
+            return self._values
+
+    monkeypatch.setattr(main_window, "SettingsDialog", Accept)
+    monkeypatch.setattr(main_window, "modal", lambda _d: True)
+    placements = sum(1 for s in col.sources if s.kind == PART_KIND)
+    w._add_from_class("slideshow", "Slide show", sprig=True)
+    config = next(s for s in col.sources if s.kind == "slideshow")
+    part = next(s for s in col.scenes if s.kind == "part" and any(i.source == config.id for i in s.items))
+    folder = next(f for f in col.part_folders() if f.id == part.folder)
+    assert folder.name == "Plugins"
+    assert sum(1 for s in col.sources if s.kind == PART_KIND) == placements  # placed in no bloom
+
+
+def test_a_loose_plugin_sprig_has_a_layout_on_each_canvas_and_no_placement():
+    """own_sprig(canvases=...): the + beside Sprigs way, a layout per canvas, placed in no bloom."""
+    from sprigcast.core.scene import PART_KIND, Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080),
+                                    Canvas(id="vertical", width=1080, height=1920)],
+                          scenes=[Scene(id="a", name="A", canvas="horizontal")], active_scenes={"horizontal": "a"})
+    col.sources.append(SourceConfig(id="clock-1", kind="text", name="Clock", settings={}))
+    part = col.own_sprig(Scene(id="", name="", canvas="horizontal"), "clock-1", (400, 120), "Clock", "top_right",
+                         canvases=["horizontal", "vertical"])
+    assert {s.canvas for s in col.shapes(part)} == {"horizontal", "vertical"}
+    assert all(s.items and s.items[0].source == "clock-1" for s in col.shapes(part))
+    assert not any(s.kind == PART_KIND for s in col.sources)
+    assert not col.scene("a").items

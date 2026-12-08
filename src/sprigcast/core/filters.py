@@ -575,6 +575,17 @@ def with_item(base: VideoEffects, item: VideoEffects) -> VideoEffects:
                                tilt=item.tilt if leans(item.tilt) else base.tilt, active=True)
 
 
+def with_flips(fx: VideoEffects, flip_x: bool, flip_y: bool) -> VideoEffects:
+    """An item's Flip (Place: Horizontal, Vertical) on top of its effects, as Hang draws a flip (_hung): a half turn
+    about the upright line mirrors it, a half lean turns it upside down. A Hang or Tilt on it still adds on."""
+    import dataclasses
+
+    if not (flip_x or flip_y):
+        return fx
+    how = "both" if flip_x and flip_y else "sideways" if flip_x else "upside_down"
+    return dataclasses.replace(fx, tilt=_hung(fx.tilt, how), active=True)
+
+
 def active(flt: Filter) -> bool:
     """On, and doing something: a Freeze whose time ran out counts as off (switching it on freezes again)."""
     if not flt.enabled:
