@@ -3106,7 +3106,6 @@ class MainWindow(QMainWindow):
         self._hold_blooms_width()
         self.modes.addWidget(self.live_stage)  # page 1
         self._thumbs_at = 0.0
-        self._thumb_seen: dict[str, str | None] = {}  # Build: the bloom each preview showed at the last look
         self.live_side.set_clip(False, self.collection.recording.replay_seconds)
 
     def _splitter_resized(self) -> None:
@@ -3253,6 +3252,8 @@ class MainWindow(QMainWindow):
         else:
             self._save_replay()
 
+    THUMB_SETTLE_S = 2.0
+
     def _grab_thumbs(self) -> None:
         """Every few seconds, keep a small picture of each bloom: the ones on air in Live, the ones
         you're looking at in Build. Live tiles and Build's library swatches both show them."""
@@ -3271,10 +3272,13 @@ class MainWindow(QMainWindow):
             else:
                 scene = preview.scene
                 scene_id = scene.id if scene is not None and scene.kind == "show" else None
-                if self._thumb_seen.get(canvas_id) != scene_id:  # just switched: the frame may be the old bloom's
-                    self._thumb_seen[canvas_id] = scene_id
-                    continue
             if scene_id is None:
+                continue
+            # (Lichen, 0.6 test build 2: after quick switches "Simple" showed "Starting Soon") only a picture
+            # of a bloom shown for THUMB_SETTLE_S: before that, and through a transition, the frame may be another's.
+            # (Seen at the last look was not enough: a switch away and back between two looks slipped through.)
+            shown = preview.scene.id if getattr(preview, "scene", None) is not None else None
+            if shown != scene_id or now - getattr(preview, "scene_since", 0.0) < self.THUMB_SETTLE_S:
                 continue
             thumb = image.scaled(320, 180, Qt.AspectRatioMode.KeepAspectRatio,
                                  Qt.TransformationMode.SmoothTransformation)
