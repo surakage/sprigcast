@@ -1257,6 +1257,12 @@ class AudioPage(QWidget):
         who_row.addWidget(tag)
         who_row.addStretch(1)
         grid.addWidget(who, at, 0)
+        # (Lichen, 0.6 test build 2, Ubuntu 1280: "Desktop au…") the Sound column keeps room for its names, up to
+        # NAME_ROOM each; the sliders give up the rest (bold names, so measured a little wide)
+        words = round(name.fontMetrics().horizontalAdvance(source.name) * 1.08)
+        room = 8 + 8 + min(self.NAME_ROOM, words) + 8 + tag.sizeHint().width()
+        if room > grid.columnMinimumWidth(0):
+            grid.setColumnMinimumWidth(0, room)
         self.__dict__.setdefault("name_labels", {})[source.id] = name  # renamed in place when its device changes
         volume = DbSlider(float(st.get("volume_db", 0.0) or 0.0))
         grid.addWidget(volume, at, 1)
@@ -1555,6 +1561,7 @@ class AudioPage(QWidget):
 
     # How each view shares the card's width (mockup 31-32): the room goes to the sound's name and the controls, so
     # no empty band opens between the last two columns (user 2026-12-02).
+    NAME_ROOM = 190  # a sound's name shown whole up to this; longer ones end in "…" (the tip has it)
     SPREAD = {"levels": {0: 3, 1: 4, 2: 3, 3: 1, 4: 1}, "routing": {0: 2, 5: 1, 6: 5}}
 
     def _spread_columns(self) -> None:
