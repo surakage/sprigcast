@@ -47,11 +47,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 5, "adds": "Source",
+PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 6, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": "Grayed out in the plugin lists until you sign in to Twitch, YouTube or Kick."}
+          "new": "Emotes from accounts on the Ignore List (Tools > Chat Bot) don't fly."}
 
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does
@@ -440,7 +440,7 @@ class EmoteWallSource(Source):
         if FEED.version != self._version:
             self._version, lines = FEED.snapshot()
             for line in lines:
-                if line.at <= self._seen_at:
+                if line.at <= self._seen_at or getattr(line.message, "ignored", ""):  # Ignore List: no emotes
                     continue
                 for url in emote_urls(line.message, self._look):
                     seen(line.message.platform, url)

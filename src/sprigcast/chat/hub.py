@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QSettings, Signal
 
+from sprigcast import ignored
 from sprigcast.chat import PLATFORMS, ChatMessage, follows, hidden, make_reader, word_filter
 from sprigcast.chat.follows import FollowWatch
 from sprigcast.chat.extra_emotes import EXTRA
@@ -130,6 +131,7 @@ class ChatHub(QObject):
             return
         if not message.at:
             message.at = time.time()
+        ignored.mark(message)  # plugins and chat on stream leave Ignore List accounts out; the panel still shows them
         if message.kind == follows.KIND:
             self.activity.emit(message)
             return

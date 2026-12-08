@@ -79,6 +79,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "outcomes": {"type": "array", "items": "string"},
     "as": {"type": "string", "values": ["me", "bot"], "default": "me"},
     "goal": {"type": "integer", "values": [1, 2, 3], "default": 1},  # Goal tracker: which goal
+    **{name: {"type": "boolean"} for name in ("knownBots", "ownAccount")},  # the Ignore List
+    "names": {"type": "array", "items": "object", "keys": ["name", "place"]},
     "target": {"type": "integer"},
 }
 

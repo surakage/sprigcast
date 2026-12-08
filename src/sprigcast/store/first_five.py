@@ -45,11 +45,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 9, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 10, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
+          "new": "Accounts on the Ignore List (Tools > Chat Bot) get no spot; their redemptions are refunded."}
 
 KIND = "first_five"
 EVENT_READERS.add(KIND)
@@ -132,7 +132,9 @@ class Board:
         return SCORES[place]
 
     def leaders(self, most: int = 10) -> list[dict]:
-        rows = sorted(self.rows.values(), key=lambda r: (-r.get("points", 0), -r.get("firsts", 0), r.get("first", 0)))
+        from sprigcast import ignored
+
+        rows = sorted((r for r in self.rows.values() if not ignored.is_ignored("", r.get("name", ""))), key=lambda r: (-r.get("points", 0), -r.get("firsts", 0), r.get("first", 0)))
         return [{"name": r.get("name", ""), "points": r.get("points", 0), "firsts": r.get("firsts", 0),
                  "claims": r.get("claims", r.get("firsts", 0)), "taken": list(r.get("taken") or [])}
                 for r in rows[:most]]
