@@ -4687,6 +4687,7 @@ class MainWindow(QMainWindow):
                 # a plugin card's crop follows its card (#1308; lost when V1 joined main, so boxes kept an old card's
                 # size: user 2026-12-08 "why is the outline longer than the actual overlay")
                 moved = self.collection.hug_cards(event.sizes) or moved or turned
+                moved = self.collection.fit_tickers() or moved  # a Bottom Ticker chat runs the canvas's full width
                 if moved:
                     self._changed()  # its places moved so the card stays put
                 elif touched:
@@ -8357,6 +8358,8 @@ class MainWindow(QMainWindow):
                     leaf_grab.stop()
             old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            if config.kind == "chat":
+                self.collection.fit_tickers()  # Bottom Ticker picked: full width, slim, right away
             if config.name == old_auto:  # the name followed the text, so keep it following
                 config.name = _name_from(config.settings, config.name, config.kind)
         if blank and config.settings != before:

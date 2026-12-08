@@ -1498,6 +1498,40 @@ class SceneCollection(BaseModel):
                 break
         return changed
 
+    def fit_tickers(self) -> bool:
+        """A chat leaf in the Bottom Ticker look always runs the full width of what shows of its canvas and stays
+        one slim line (user 2026-12-08: "always fill the width of the canvas its added to while keeping the slim
+        look"): its picture is drawn as wide as the widest canvas it's on, so there it sits 1:1 (scaling a narrow
+        ticker up to the width made it tall). A place keeps its bottom edge when it sits in the lower half of the
+        canvas, else its top. Turned or boxed (bounds) places are left as set. Returns whether anything changed."""
+        changed = False
+        for config in self.sources:
+            if config.kind != "chat" or config.settings.get("chat_look") != "ticker":
+                continue
+            places = [(scene, item) for scene in self.scenes for item in scene.items
+                      if item.source == config.id and not item.rotation and not item.bounded]
+            if not places:
+                continue
+            regions = [self.view_region(scene) for scene, _item in places]
+            wide = max(120, round(max(r[5] for r in regions)))
+            if int(config.settings.get("width", 0) or 0) != wide:
+                config.settings = {**config.settings, "width": wide}
+                changed = True
+            tall = max(24, int(config.settings.get("height", 64) or 64))
+            for (_scene, item), (k, vx, vy, left, top, width, height) in zip(places, regions):
+                cl, ct, cr, cb = item.crop
+                shown_w, shown_h = max(1, wide - cl - cr), max(1, tall - ct - cb)
+                scale = width / shown_w / k
+                x = (left - vx) / k
+                old_h = shown_h * item.sy
+                middle = ((top - vy) + height / 2) / k
+                y = item.y + old_h - shown_h * scale if item.y + old_h / 2 > middle else item.y
+                if (abs(item.scale - scale) > 1e-6 or item.scale_y is not None or abs(item.x - x) > 0.01
+                        or abs(item.y - y) > 0.01):
+                    item.scale, item.scale_y, item.x, item.y = scale, None, x, y
+                    changed = True
+        return changed
+
     def _mark_card_box(self, source_id: str, size: tuple[int, int]) -> None:
         """A clock card placed now is laid out for its own_sprig width (see keep_cards_put)."""
         from sprigcast.core.source import source_class
