@@ -336,6 +336,10 @@ _WINDOWS_ONLY = frozenset({
 })
 
 
+# Functions only libsprigcore's OpenGL engine has (macOS and Linux).
+_UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
+
+
 @functools.cache
 def _lib():
     """The loaded DLL with its functions typed, or None (not built, or an older interface). macOS and Linux: the
@@ -403,6 +407,7 @@ def _lib():
         "sc_engine_source_media": (c_int, [vp, ctypes.c_uint64, vp]),
         "sc_engine_source_media_size": (c_int, [vp, ctypes.c_uint64, c_int, c_int]),
         "sc_engine_source_shared": (c_int, [vp, ctypes.c_uint64, ctypes.c_wchar_p]),
+        "sc_engine_source_shared_frame": (c_int, [vp, ctypes.c_uint64, c_int, c_int, c_int, c_int, ctypes.c_uint64]),
         "sc_engine_source_shared_hold": (c_int, [vp, ctypes.c_uint64, c_int]),
         "sc_engine_source_visual": (c_int, [vp, ctypes.c_uint64, vp]),
         "sc_engine_source_capture": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, c_int, c_int]),
@@ -454,6 +459,8 @@ def _lib():
         for name, (restype, argtypes) in sigs.items():
             if unix and name in _WINDOWS_ONLY and not hasattr(lib, name):
                 continue  # Direct3D's own: nothing calls them off Windows
+            if not unix and name in _UNIX_ONLY and not hasattr(lib, name):
+                continue  # OpenGL's own: nothing calls them on Windows
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = restype, argtypes
     except AttributeError as e:
@@ -1199,6 +1206,12 @@ class Engine:
         by app/browser_helper.py FrameSlot): the frame thread copies each new one onto the card itself. None goes
         back to :meth:`upload` (the source keeps the picture it has)."""
         _check(_need().sc_engine_source_shared(self.handle, key(source_id), name or None))
+
+    def shared_frame(self, source_id: str, slot: int, width: int, height: int, stride: int, slot_bytes: int) -> None:
+        """An "fd:" block (a Mac screen helper's file, sources/mac_screen.py): its newest BGRA picture is in ``slot``
+        at that size and row length. Any thread: the frame thread copies it onto the card from the file itself."""
+        _check(_need().sc_engine_source_shared_frame(self.handle, key(source_id), int(slot), int(width), int(height),
+                                                     int(stride), int(slot_bytes)))
 
     def hold_shared(self, source_id: str, held: bool) -> None:
         """Hold a shared source's picture still (a freeze) while the engine keeps taking the page's pictures, so the

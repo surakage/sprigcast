@@ -471,3 +471,59 @@ def test_the_engines_outputs_in_memory_are_the_picture(shape, tmp_path):
         Image.fromarray(planes, "L").save(tmp_path / f"{name}-engine-output.png")
     assert nc.close_enough(stats), f"{name}: {stats} (engine output in {tmp_path})"
 
+
+
+@needs_engine
+@pytest.mark.skipif(sys.platform == "win32", reason="a Mac screen helper's file: the OpenGL engine's")
+def test_the_engine_shows_a_mac_screen_helpers_file_without_python_copying_it(tmp_path):
+    """sources/mac_screen.py Feed: the helper's three BGRA slots (rows padded), mapped by the engine itself; Python
+    only says which slot holds the newest picture."""
+    import os
+
+    w, h, stride = 16, 8, 16 * 4 + 64
+    slot_bytes = stride * h
+    path = tmp_path / "screen"
+    data = np.zeros((3, h, stride), np.uint8)
+    for slot, colour in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255))):  # BGR: blue, green, red
+        rows = data[slot, :, : w * 4].reshape(h, w, 4)
+        rows[..., :3] = colour
+        rows[..., 3] = 255
+    path.write_bytes(data.tobytes())
+    fd = os.open(path, os.O_RDONLY)
+    os.unlink(path)  # as the Mac reader does: the engine maps its own copy of the descriptor
+    scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="screen", align="top_left")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (w, h))], {})
+    try:
+        with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+            eng.set_snapshot(built.struct)
+            eng.set_canvas(0, w, h)
+            eng.show(0, "b")
+            eng.attach_shared("screen", f"fd:{fd}:{os.fstat(fd).st_ino}")
+            for slot, want in ((1, (0, 255, 0)), (2, (0, 0, 255))):
+                eng.shared_frame("screen", slot, w, h, stride, slot_bytes)
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    bgra = np.frombuffer(eng.read_bgra(0), np.uint8).reshape(h, w, 4)
+                    if tuple(bgra[h // 2, w // 2, :3]) == want:
+                        break
+                    time.sleep(0.02)
+                assert tuple(bgra[h // 2, w // 2, :3]) == want, (slot, bgra[h // 2, w // 2])
+            os.close(fd)  # Python's copy gone: the engine still shows what it mapped
+            fd = -1
+            eng.shared_frame("screen", 0, w, h, stride, slot_bytes)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                bgra = np.frombuffer(eng.read_bgra(0), np.uint8).reshape(h, w, 4)
+                if tuple(bgra[h // 2, w // 2, :3]) == (255, 0, 0):
+                    break
+                time.sleep(0.02)
+            assert tuple(bgra[h // 2, w // 2, :3]) == (255, 0, 0)
+            eng.shared_frame("screen", 0, w, h, stride, slot_bytes * 9)  # a place past the file: left out, no fault
+            time.sleep(0.1)
+            assert not eng.stats()["faulted"]
+            eng.attach_shared("screen", f"fd:999999:1")  # no such file: said once, keeps its picture
+            time.sleep(0.1)
+            assert not eng.stats()["faulted"]
+    finally:
+        if fd >= 0:
+            os.close(fd)
