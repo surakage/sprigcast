@@ -511,7 +511,7 @@ class _Page:
             script.setSourceCode(source)
             script.setInjectionPoint(point)
             script.setWorldId(S.ScriptWorldId.MainWorld)
-            script.setRunsOnSubFrames(name == "sprigcast-media")
+            script.setRunsOnSubFrames(name in ("sprigcast-media", "sprigcast-sound"))  # frames hand theirs up
             scripts.insert(script)
 
     # Events ----------------------------------------------------------------------

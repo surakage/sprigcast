@@ -82,10 +82,10 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 8, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 9, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "New look: a top line saying what the card is, and the Village Post look."}
+          "new": "New look with a top line and the Village Post look. After a break it goes back to the bloom you were on."}
 
 KIND = "break_guard"
 H = cards.H
@@ -787,8 +787,12 @@ def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> 
     if bloom is None:
         _note(api, tr("Break started"), "Name your Break bloom in Break & End Guard to switch to it.")
     else:
-        _back.clear()
-        _back.update(api.col.active_scenes)
+        # What to go back to: never the Break bloom itself. A shape already on it keeps what it had before (user
+        # 2026-12-07: "did not go back to the scene it switched from it just switched back to the be right back",
+        # a second start while on the break remembered the break).
+        _back.update({canvas: scene_id for canvas, scene_id in api.col.active_scenes.items() if scene_id != bloom.id})
+        for canvas in [c for c in _back if c not in api.col.active_scenes]:
+            del _back[canvas]
         api.bloom_show({"bloom": bloom.id})
     log.info("break guard: a break started")
     if settings.get("tiktok_breaks", False):
