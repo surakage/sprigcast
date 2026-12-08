@@ -99,6 +99,17 @@ def test_a_break_shows_the_break_bloom_then_puts_things_back(bg, monkeypatch):
     assert not got["onBreak"] and shown[-1] == {"h": "main"}
 
 
+def test_a_second_start_on_the_break_still_goes_back_to_where_you_were(bg, monkeypatch):
+    """User 2026-12-07: "did not go back to the scene it switched from it just switched back to the be right back"."""
+    monkeypatch.setattr(bg, "send_event", lambda *a: None)
+    api, shown = _api(bg, {"h": "main"})
+    bg.begin_break(api, {})
+    bg.begin_break(api, {})  # started again while on the Break bloom
+    assert shown[-1] == {"h": "brb"}
+    bg.finish_break(api, {})
+    assert shown[-1] == {"h": "main"}
+
+
 def test_the_card_counts_down_with_a_vine(bg, monkeypatch):
     clock = [5000.0]
     monkeypatch.setattr(bg.time, "monotonic", lambda: clock[0])
