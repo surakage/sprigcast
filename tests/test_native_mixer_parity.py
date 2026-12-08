@@ -319,3 +319,32 @@ def test_python_sounds_ask_the_engine_for_a_cushion_and_voices_do_not():
     app = nm._Sound(AppSound(), 3)
     mixer._cushion(app.obj, app)
     assert mixer._engine.asked[-1] == (3, nm.PY_CUSHION)
+
+
+@pytest.mark.usefixtures("player_lib")
+def test_a_plugin_hears_one_sound_after_its_volume_and_its_filters_stay_in_the_engine():
+    """PC 2026-12-06: Live captions listening to the mic pulled its filters (and its capture) into Python, and back
+    each time it stopped: 91 flips a day. A heard sound now stays in the engine and is handed on from a tap."""
+    from sprigcast.core.filters import AudioChain
+    from sprigcast.core.scene import Filter
+
+    heard = {"py": [], "nat": []}
+    for name, kind in (("py", Mixer), ("nat", NativeMixer)):
+        mixer = kind(report=lambda levels: None) if kind is Mixer else NativeMixer(lambda levels: None, clocked=False)
+        mic = Fake("mic", 0.2, kind="audio_input", name="Mic", gain=0.5)
+        mic.audio_chain = AudioChain([Filter(id="f-gain", kind="gain", name="Gain", settings={"db": -6.0})])
+        listen.add("mic", heard[name].append)
+        try:
+            mixer.set_sources([Fake("game", 0.1, name="Game"), mic])
+            for _ in range(6):
+                mixer.tick()
+            if kind is NativeMixer:
+                sound = mixer._known[id(mic)]
+                assert sound.filters is not None  # the engine runs its gain filter while it's heard
+        finally:
+            listen.remove("mic", heard[name].append)
+            if kind is NativeMixer:
+                mixer._engine.close()
+    assert heard["nat"] and heard["nat"][-1].shape == (BLOCK, 2)
+    # the tap hands a block a tick later than Python's mixer did: compare the blocks both have
+    same(heard["py"][0], heard["nat"][0], tol=1e-5)

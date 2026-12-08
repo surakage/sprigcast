@@ -123,6 +123,7 @@ def _reward_spam_gate_off(monkeypatch):
 
     monkeypatch.setattr(community, "GATE_ON", False)
     community.gate_clear()
+    community.stage_clear()  # (one redemption on screen at a time: tests/test_reward_stage.py)
 
 
 @pytest.fixture(autouse=True)

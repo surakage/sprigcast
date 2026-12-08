@@ -784,7 +784,10 @@ class ChatBox:
         inner = right_full - left - 2 * self.PX - self.edge_w
         texts: list[tuple] = []  # (runs, x, y, centred width): drawn after every card, over their shadows
         y = self.height - self.PAD
+        cut = False
         for line in reversed(lines):
+            if y <= self.PAD:
+                break
             message = line.message
             first = "first" in message.badges and not message.notice
             wrapped = self._wrap(message, right_full - self.PAD - round(24 * u) if message.notice and self.new
@@ -792,17 +795,17 @@ class ChatBox:
             if message.notice and self.new:
                 event_h = len(wrapped) * self.line_h + round(8 * u)
                 top = y - event_h
-                if top + event_h <= 0 or (top < self.PAD and not L.fade and y < self.height - self.PAD):
-                    break
+                cut = top < self.PAD
                 self._event(cards, card_draw, wrapped, top, event_h, texts)
                 y = top - self.GAP
+                if cut:
+                    break
                 continue
             lift = self.tag_h // 2 + round(3 * u) if self.tag_h and not message.notice else 0
             h = len(wrapped) * self.line_h + 2 * self.PY + lift
-            if y - h < self.PAD and y < self.height - self.PAD and not L.fade:
-                break  # no room for a whole message: stop rather than cut one in half
-            if y <= 0:
-                break
+            # The top message that doesn't fit whole is drawn cut at the box's top edge, as chat scrolls (main
+            # #1363, user 2026-12-08 "lost its top half mid-stream"); looks that fade at the top fade it as well.
+            cut = y - h < self.PAD
             top = y - h
             card_top = top + self.tag_h // 2 if lift else top
             x0 = left
@@ -828,6 +831,8 @@ class ChatBox:
                 cards.alpha_composite(avatar(message, side, ring, u), (self.PAD, round(y - side)))
             texts.append((wrapped, x0 + self.PX + self.edge_w, card_top + self.PY + (self.tag_h // 2 if lift else 0)))
             y = top - self.GAP
+            if cut:
+                break
         if shadow is not None:
             soft = shadow.filter(ImageFilter.GaussianBlur(max(2, round(6 * u))))
             image.alpha_composite(_layer((0, 0, 0, 110), soft))
@@ -844,6 +849,9 @@ class ChatBox:
                     width = sum(r[3] for r in ln) + sum(self._gap(r) for r in ln[:-1])
                     self._runs_at(image, draw, ln, centre - width / 2, ty, placed)
                     ty += self.line_h
+        if cut:  # the cut message stops at the box's padding, like every other edge
+            image.paste(self._base().crop((0, 0, self.width, self.PAD)), (0, 0))
+            placed = [p for p in placed if p[2] >= self.PAD]
         pixels = np.asarray(image, dtype=np.uint8).copy()
         if L.fade:
             self._fade(pixels)
@@ -939,6 +947,7 @@ class ChatSource(Source):
         self._next = 0.0
         self._aside: tuple | None = None  # (a drawing running on the pictures lane, its box, what it shows)
         self._moved = 0.0  # when its moving emotes last moved on
+        self._woke = False  # it slept since it was last drawn: the next box goes to the pictures lane too
         self.status = "waiting for chat"
 
     def update(self, settings: dict[str, Any]) -> None:
@@ -950,6 +959,7 @@ class ChatSource(Source):
 
     def sleep(self) -> None:
         self._frame = self._aside = None
+        self._woke = self._box is not None
 
     @property
     def size(self) -> tuple[int, int]:
@@ -994,7 +1004,10 @@ class ChatSource(Source):
         if self._box is None:
             self._box = ChatBox(self.settings)
         self.status = "ok" if lines else "waiting for chat"
-        if self._frame is not None and painted.DRAW_ASIDE:
+        # Waking on a bloom switch too (Dew 2026-12-08: 31-106 ms live, 291 ms once, drawn on the render thread):
+        # the box appears a frame or two later instead.
+        if (self._frame is not None or self._woke) and painted.DRAW_ASIDE:
+            self._woke = False
             # Drawn on the pictures lane, not here: wrapping and drawing a full box of messages with emotes on
             # the render thread held its tick each time a message arrived. The box shows the one before until
             # this one lands, a frame or two later.
