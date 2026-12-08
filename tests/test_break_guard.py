@@ -373,3 +373,42 @@ def test_an_empty_break_bloom_setting_finds_be_right_back(bg):
     blooms = [SimpleNamespace(name="NC Just Chatting"), SimpleNamespace(name="NC Be Right Back")]
     api = SimpleNamespace(_blooms=lambda: blooms)
     assert bg.find_bloom(api, "", bg.BREAK_WORDS) is blooms[1]
+
+
+def test_the_warning_cards_show_for_ten_seconds_at_each_quarter(bg):
+    """User 2026-12-08: not on screen the whole time; picked exact quarters (15 min: 15:00, 11:15, 7:30, 3:45)."""
+    g, s = bg.GUARD, {"every": 0, "limit": 60, "end_warn": 15}
+    g.tick(s, 0.0, 1)
+    assert kinds(g.tick(s, 0.0, 45 * M)) == ["end_soon"]
+    shown = [t for t in range(45 * 60, 60 * 60) if g.card(s, float(t)) is not None]
+    starts = [t for t in shown if t - 1 not in shown]
+    assert [60 * 60 - t for t in starts] == [15 * 60, 675, 450, 225]  # seconds left when each one starts
+    assert len(shown) == 4 * 10
+    assert g.card({**s, "card_times": "always"}, 50 * M) == ("end", 10 * M)
+    assert g.card({**s, "show_end_in": False}, 45 * M) is None  # its own switch, apart from the break card's
+
+
+def test_a_late_warning_still_shows_first(bg):
+    g, s = bg.GUARD, {"every": 0, "limit": 60, "end_warn": 15}
+    g.tick(s, 0.0, 1)
+    g.tick(s, 0.0, 30 * M)
+    g.end_in(8 * M, 30 * M)  # the limit moved closer: 8 minutes left, between the quarters
+    assert kinds(g.tick(s, 0.0, 30 * M + 1)) == ["end_soon"]
+    assert g.card(s, 30 * M + 5)[0] == "end"
+    assert g.card(s, 30 * M + 60) is None  # (7:30 left is a quarter: it shows again then)
+
+
+def test_stop_on_the_ending_goes_back_to_the_bloom_you_were_on(bg, monkeypatch):
+    monkeypatch.setattr(bg, "send_event", lambda *a: None)
+    monkeypatch.setattr(bg, "_note", lambda *a, **k: None)
+    api, shown = _api(bg, {"h": "main"})
+    ending = SimpleNamespace(id="end", name="Ending", kind="show")
+    api.col.scenes.append(ending)
+    bloom = bg.find_bloom(api, "", ("end", "outro"))
+    assert bloom is ending
+    bg._remember(api, bg._end_back, bloom)
+    api.bloom_show({"bloom": bloom.id})
+    assert shown[-1] == {"h": "end"}
+    bg.GUARD.finish("wait", 90.0, 0.0)
+    bg.stop_ending(api)
+    assert shown[-1] == {"h": "main"} and not bg._end_back
