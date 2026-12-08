@@ -803,6 +803,7 @@ class _Feed:
         watch = self._signal_watch()
         lost = None  # what the engine said when the camera went (the log says when it comes back)
         lost_at = 0.0
+        opened = False  # a Mac camera that never opens is most often one macOS hasn't been allowed to share
         try:
             while not (self._stop.is_set() or self._restart.is_set()):
                 info = player.info()
@@ -812,6 +813,7 @@ class _Feed:
                     break
                 text = info.status_text
                 if text == "ok" and info.width > 0:
+                    opened = True
                     self.status = f"capturing {info.width}x{info.height}"
                     self.picture = (info.width, info.height)
                     given = (getattr(info, "given_width", 0), getattr(info, "given_height", 0))
@@ -837,7 +839,7 @@ class _Feed:
                         log.info("%s: %r is back (%dx%d)", self.id, device.name, info.width, info.height)
                         lost = None
                 elif text not in ("ok", "starting"):
-                    self.status = text
+                    self.status = text if opened or sys.platform != "darwin" else _mac_refused(device.name)
                     if lost is None:
                         log.warning("%s: %r went away: %s", self.id, device.name, text)
                         lost_at = time.monotonic()
@@ -1178,10 +1180,26 @@ def capture_lines() -> list[str]:
     return lines
 
 
+def _mac_refused(name: str) -> str:
+    """What a Mac camera that never opened needs, as the Python reader says it (_Feed._open_avfoundation)."""
+    from sprigcast.sources import avfoundation
+
+    if avfoundation.is_phone_screen(name):
+        return "iPhone not available: plug it in, unlock it and tap Trust This Computer"
+    return "camera not available: allow SprigCast in System Settings, Privacy & Security, Camera"
+
+
 def _engine_choices(feed: _Feed, device: CameraDevice) -> tuple[str, list[tuple[str, dict]]]:
     """The input device and the (name, options) the engine's player tries, best first: the camera's own modes for
     the size and rate asked for, then guesses from strict to loose (as _Feed._open_ffmpeg)."""
     w, h, fps = feed._mode()
+    if sys.platform == "darwin":  # AVFoundation, as Python opened it (sources/avfoundation.py), the sound left out
+        from sprigcast.sources import avfoundation
+
+        modes = (avfoundation.phone_modes(fps) if avfoundation.is_phone_screen(device.name)
+                 else avfoundation.camera_modes(w, h, fps))
+        feed.modes_seen, feed.asked_first, feed.raw_listed = [], [], "not listed on a Mac"
+        return "avfoundation", [(f"{device.name}:none", mode) for mode in modes]
     names = [f"video=@device_pnp_{device.path}"] if device.path.startswith("\\\\?\\") else []
     names.append(f"video={device.name}")
     listed = []

@@ -245,3 +245,52 @@ def test_held_pictures_are_decoded_but_the_one_on_screen_stays(devices):
         for s in (conn, server):
             if s is not None:
                 s.close()
+
+
+# A Mac (2026-12-08): cameras through the engine's player there too (AVFoundation), never decoded in Python.
+
+def test_a_mac_reads_cameras_in_the_engine_and_linux_in_python(monkeypatch):
+    monkeypatch.setattr(sprigcore, "engine_choice", lambda: "native")
+    monkeypatch.setattr(sprigcore, "camera_ready", lambda: True)
+    monkeypatch.delenv("SPRIGCAST_NO_NATIVE_CAMERA", raising=False)
+    for platform, engine in (("darwin", True), ("win32", True), ("linux", False)):  # PyAV's Linux FFmpeg: no V4L2
+        monkeypatch.setattr(sprigcore.sys, "platform", platform)
+        assert sprigcore.use_native_camera() is engine
+    monkeypatch.setattr(sprigcore.sys, "platform", "darwin")
+    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_CAMERA", "1")
+    assert not sprigcore.use_native_camera()
+    monkeypatch.setattr(sprigcore, "engine_choice", lambda: "python")
+    monkeypatch.delenv("SPRIGCAST_NO_NATIVE_CAMERA")
+    assert not sprigcore.use_native_camera()
+
+
+def test_a_mac_camera_is_opened_by_the_engine_as_python_opened_it(monkeypatch):
+    from types import SimpleNamespace
+
+    from sprigcast.sources import avfoundation
+
+    monkeypatch.setattr(camera.sys, "platform", "darwin")
+    feed = camera._Feed("camera-1", {"name": "FaceTime HD Camera", "width": 1280, "height": 720, "fps": 30})
+    fmt, choices = camera._engine_choices(feed, SimpleNamespace(name="FaceTime HD Camera", path=""))
+    assert fmt == "avfoundation"
+    assert [name for name, _m in choices] == ["FaceTime HD Camera:none"] * len(choices)  # no sound from it
+    assert [m for _n, m in choices] == avfoundation.camera_modes(1280, 720, 30)
+    monkeypatch.setattr(avfoundation, "is_phone_screen", lambda name: True)
+    _fmt, choices = camera._engine_choices(feed, SimpleNamespace(name="Sam's iPhone", path=""))
+    assert [m for _n, m in choices] == avfoundation.phone_modes(30)
+    assert "Privacy & Security" not in camera._mac_refused("Sam's iPhone")
+    monkeypatch.setattr(avfoundation, "is_phone_screen", lambda name: False)
+    assert "Privacy & Security, Camera" in camera._mac_refused("FaceTime HD Camera")
+
+
+def test_a_mac_camera_that_never_opens_says_what_to_allow(devices, monkeypatch):
+    monkeypatch.setattr(sprigcore, "use_native_camera", lambda: True)
+    monkeypatch.setattr(camera, "find_camera", lambda name, path: camera.CameraDevice(0, "FaceTime HD Camera", ""))
+    monkeypatch.setattr(camera, "_engine_choices", lambda feed, device: ("lavfi", [("nosuchfilter", "")]))
+    monkeypatch.setattr(camera.sys, "platform", "darwin")
+    src = create_source("camera", "cam", {"name": "FaceTime HD Camera", "width": 64, "height": 48, "fps": 30})
+    src.start()
+    try:
+        assert _wait(lambda: "Privacy & Security" in (src.status or ""), 8.0), src.status
+    finally:
+        src.stop()
