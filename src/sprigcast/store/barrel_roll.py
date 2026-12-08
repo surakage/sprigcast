@@ -1,7 +1,7 @@
 """Barrel Roll: spin a sprig (or anything in a bloom) round and round, then land exactly where it was.
 
 It eases in, spins whole turns and eases out, so it always ends the right way up. Pick how long it
-spins and how many turns in the Barrel roll filter (a source's Filters window), or per trigger:
+spins and how fast (turns a second) in the Barrel roll filter (a source's Filters window), or per trigger:
     {"do": "roll.spin", "sprig": "Cam frame", "seconds": 15}
     {"do": "roll.spin", "source": "Logo", "turns": 3, "seconds": 2, "direction": "anticlockwise"}
 
@@ -17,17 +17,19 @@ from sprigcast.core.filters import Field, register_filter
 from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, on_air, place_on_air, place_targets,
                                     register_hotkeys, target_by_id)
 
-PLUGIN = {"id": "barrel_roll", "name": "Barrel Roll", "version": 6, "adds": "Effect",
+PLUGIN = {"id": "barrel_roll", "name": "Barrel Roll", "version": 7, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
           "about": "Spin a sprig round and round for a few seconds, then it lands back exactly where it was.",
-          "new": "No right-click entry: add Barrel roll as a filter, then spin it with its hotkey or an app."}
+          "new": "Speed: pick how fast it spins (turns a second). It spins gentler by default now."}
 
-TURNS_PER_SECOND = 1.0  # when a trigger gives seconds but no turns
+SPEED = 0.5  # turns a second (user 2026-12-08: one a second "speeds up ridiculous fast"); it eases in and out, so
+# its fastest moment is 1.5 times this
+SPEED_RANGE = (0.1, 3.0)
 ITEM_RUNS = 1_000_000  # an item's own rolls count from here
 
 register_filter("barrel_roll", "Spin", "video", [
     Field("seconds", "Spin for", 3.0, 0.5, 120.0, 0.5, " s"),
-    Field("turns", "Turns", 3, 1, 200, 1),
+    Field("speed", "Speed", SPEED, SPEED_RANGE[0], SPEED_RANGE[1], 0.1, " turns/s"),
     Field("direction", "Direction", "clockwise", choices=(("clockwise", "Clockwise"), ("anticlockwise", "Anticlockwise"))),
 ])(None)
 
@@ -49,7 +51,8 @@ def _placed_in(col, sprig):
     return out
 
 
-def spin(api, sources, seconds: float | None = None, turns: int | None = None, direction: str | None = None) -> dict:
+def spin(api, sources, seconds: float | None = None, turns: int | None = None, direction: str | None = None,
+         speed: float | None = None) -> dict:
     if not sources:
         raise ApiError("not_allowed", "That sprig isn't placed in any bloom yet.")
     done = []
@@ -59,8 +62,10 @@ def spin(api, sources, seconds: float | None = None, turns: int | None = None, d
         secs = float(seconds if seconds is not None else usual.get("seconds", 3.0))
         if not 0 < secs <= 600:
             raise ApiError("bad_request", "seconds must be more than 0 and at most 600.")
-        if turns is None:
-            n = int(usual.get("turns", 3)) if seconds is None else max(1, round(secs * TURNS_PER_SECOND))
+        if turns is None:  # whole turns at the Speed set (so it lands the right way up)
+            rate = float(speed if speed is not None else usual.get("speed", SPEED))
+            rate = max(SPEED_RANGE[0], min(SPEED_RANGE[1], rate))
+            n = max(1, round(secs * rate))
         else:
             n = max(1, int(turns))
         run = int(usual.get("run", 0)) + 1
@@ -75,8 +80,8 @@ def spin(api, sources, seconds: float | None = None, turns: int | None = None, d
 
 
 def _spin_action(api, data):
-    seconds, turns = data.get("seconds"), data.get("turns")
-    for key, value in (("seconds", seconds), ("turns", turns)):
+    seconds, turns, speed = data.get("seconds"), data.get("turns"), data.get("speed")
+    for key, value in (("seconds", seconds), ("turns", turns), ("speed", speed)):
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
             raise ApiError("bad_request", f"{key} must be a number.")
     direction = data.get("direction")
@@ -90,13 +95,15 @@ def _spin_action(api, data):
         sources = [api._source(data, "source")]
     else:
         raise ApiError("bad_request", "Give sprig or source.")
-    return spin(api, sources, seconds, turns, direction)
+    return spin(api, sources, seconds, turns, direction, speed)
 
 
 register_action("roll.spin", "Barrel roll a sprig (every place it's shown) or one thing in a bloom.",
                 {"sprig": "?name or id", "source": "?name or id (instead of sprig)",
                  "in": "?a bloom or sprig: only the one in there", "seconds": "?how long",
-                 "turns": "?whole turns (default: one a second)", "direction": "?clockwise or anticlockwise"},
+                 "turns": "?whole turns (default: from the speed)",
+                 "speed": "?turns a second (default: the filter's Speed, 0.5)",
+                 "direction": "?clockwise or anticlockwise"},
                 _spin_action)
 
 

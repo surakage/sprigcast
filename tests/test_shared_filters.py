@@ -88,7 +88,7 @@ def test_a_barrel_roll_switched_on_rolls_on_both_canvases(tmp_path, app):
         before = video_effects(col.source("frame-v").filters).spin
         api.run("filter.set", {"source": "frame-h", "filter": "barrel_roll", "on": True})
         after = video_effects(col.source("frame-v").filters).spin
-        assert before[0] == 0 and after[0] == 3 and after[2] == before[2] + 1  # a new run: it rolls there too
+        assert before[0] == 0 and after[0] == 2 and after[2] == before[2] + 1  # a new run: 3 s at 0.5 turns a second
     finally:
         plugin_store.remove(plugins, "barrel_roll")
 

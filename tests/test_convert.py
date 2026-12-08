@@ -468,7 +468,7 @@ def test_obs_scene_filters_and_monitoring():
     overlay = next(s for s in col.scenes if s.name == "Overlay")
     item = next(i for i in overlay.items if i.source == page.id)
     roll = next(f for f in item.effects if f.kind == "barrel_roll")  # on that item only, like in OBS
-    assert not roll.enabled and roll.settings == {"seconds": 12.0, "turns": 5, "direction": "clockwise"}
+    assert not roll.enabled and roll.settings == {"seconds": 12.0, "turns": 5, "speed": 0.42, "direction": "clockwise"}
     assert not any(f.kind == "barrel_roll" for f in page.filters)
     assert page.settings["monitor"] is True
     assert "Overlay: the Sparkle filter has no match yet." in notes

@@ -107,9 +107,11 @@ def test_barrel_roll_spins_every_place_a_sprig_is_shown(added):
     added("barrel_roll")
     api = NativeApi(FakeHost(_collection()))
     out = api.run("roll.spin", {"sprig": "Frame", "seconds": 15})
-    assert sorted(out["spinning"]) == ["Frame", "Frame"] and out["turns"] == 15
+    assert sorted(out["spinning"]) == ["Frame", "Frame"] and out["turns"] == 8  # 0.5 turns a second
     fx = video_effects(api.col.source("frame-h").filters)
-    assert fx.spin == (15.0, 15.0, 1)
+    assert fx.spin == (8.0, 15.0, 1)
+    assert api.run("roll.spin", {"sprig": "Frame", "seconds": 4, "speed": 0.25})["turns"] == 1
+    assert api.run("roll.spin", {"sprig": "Frame", "seconds": 4, "speed": 50})["turns"] == 12  # kept to 3 a second
     api.run("roll.spin", {"source": "Cam", "turns": 2, "seconds": 1, "direction": "anticlockwise"})
     assert video_effects(api.col.source("cam").filters).spin == (-2.0, 1.0, 1)
     with pytest.raises(ApiError):
