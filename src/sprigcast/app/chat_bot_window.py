@@ -62,6 +62,13 @@ SMALL_PILL = ("QPushButton { border-radius: 16px; padding: 6px 20px; font-size: 
               " min-height: 18px; }")
 
 
+def _cancelled(error: Exception) -> bool:
+    """A browser sign-in stopped by Cancel (or by closing the window): nothing to say."""
+    from sprigcast.output import service_signin
+
+    return isinstance(error, service_signin.Cancelled)
+
+
 def _bot():
     from sprigcast import chat_bot
 
@@ -1157,7 +1164,7 @@ class ChatBotWindow(CardDialog):
             self._show_account()
             if error is None:
                 self._sign_say(tr("The bot is signed in. Its replies come from {name} now.", name=login))
-            elif type(error).__name__ == "Cancelled":
+            elif _cancelled(error):
                 self._sign_say("")
             else:
                 self._sign_say(str(error), warn=True)
