@@ -10,6 +10,7 @@ A card is laid out in the mockup's own pixels (Card.w x Card.h) and drawn scaled
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,9 +53,12 @@ class Card:
 
 
 def kind_of(look: style.Style) -> str:
-    """"canopy" (Night Canopy, the default), "post" (Village Post) or "" (another look: cards.paint draws it)."""
+    """"canopy" (Night Canopy, the default), "post" (Village Post), "pixel" (Night Canopy Pixel) or "" (another
+    look: cards.paint draws it)."""
     if look.rivets:
         return "post"
+    if look.corners == "pixel":  # (user 2026-12-08, 0.6 test build 2: the pixel cards were long thin strips,
+        return "pixel"          # "stretched and look weird") the family's shapes, in pixel letters and frames
     if look.corners == "leaf" and look.radius is None:
         return "canopy"
     return ""
@@ -87,10 +91,34 @@ def _mix(a: str, share: float, b: str):
                   round(x.blue() * t + y.blue() * (1 - t)))
 
 
-def _font(px: float, weight: int, spacing_em: float = 0.0, serif: bool = False):
+_NOW = threading.local()  # the card being painted: .pixel (Night Canopy Pixel's letters and square corners)
+
+
+def _pixel() -> bool:
+    return bool(getattr(_NOW, "pixel", False))
+
+
+def _r(radius: float) -> float:
+    """A rounding, or none on the pixel card (its boxes are square, like its frame)."""
+    return 0.0 if _pixel() else radius
+
+
+def _font(px: float, weight: int, spacing_em: float = 0.0, serif: bool = False, big: bool = False):
     from PySide6.QtGui import QFont
 
     f = QFont()
+    if _pixel():  # Press Start 2P for the big words (Pixelify's 5 read as an S), Pixelify Sans for the rest
+        name = style.bundled_family("press start 2p" if big else "pixelify sans")
+        f.setFamilies([name or "Pixelify Sans", "Nunito", "sans-serif"])
+        f.setPixelSize(max(1, round(px)))
+        if not big:
+            f.setWeight(QFont.Weight(min(weight, 700)))
+        f.setStyleStrategy(QFont.StyleStrategy.NoAntialias if big and px % 8 == 0 else QFont.StyleStrategy.PreferDefault)
+        if spacing_em and not big:
+            f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, px * spacing_em)
+        if big:
+            f.setWordSpacing(-0.5 * px)  # its space is a whole letter wide (cards._snug)
+        return f
     f.setFamilies(["Georgia", "DejaVu Serif", "serif"] if serif else ["Nunito", "Segoe UI", "sans-serif"])
     f.setPixelSize(max(1, round(px)))
     f.setWeight(QFont.Weight(weight))
@@ -124,7 +152,7 @@ def _fit_px(text: str, px: float, weight: int, room: float, serif: bool, spacing
     """The big words' size: smaller until they fit (a long name is drawn smaller, never cut)."""
     from PySide6.QtGui import QFontMetricsF
 
-    while px > 14 and QFontMetricsF(_font(px, weight, spacing, serif)).horizontalAdvance(text) > room:
+    while px > 14 and QFontMetricsF(_font(px, weight, spacing, serif, True)).horizontalAdvance(text) > room:
         px -= 1
     return px
 
@@ -148,7 +176,7 @@ def _pill(p, right: float, top: float, text: str, colour: str) -> float:
     box = QRectF(right - w, top, w, h)
     p.setPen(QPen(_q(colour, 0.7), 1.0))
     p.setBrush(_q(colour, 0.16))
-    p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), h / 2, h / 2)
+    p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), _r(h / 2), _r(h / 2))
     m = QFontMetricsF(font)
     _text(p, box.left() + 11, top + (h + m.capHeight()) / 2, word, font, _q(colour))
     return box.left()
@@ -160,14 +188,14 @@ def _bar(p, x: float, y: float, w: float, share: float, accent: str, h: float = 
 
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(_q("#ffffff14"))
-    p.drawRoundedRect(QRectF(x, y, w, h), h / 2, h / 2)
+    p.drawRoundedRect(QRectF(x, y, w, h), _r(h / 2), _r(h / 2))
     fill = w * max(0.0, min(1.0, share))
     if fill > 0.5:
         g = QLinearGradient(QPointF(x, 0), QPointF(x + fill, 0))
         g.setColorAt(0, _mix(accent, 0.6, "#000000"))
         g.setColorAt(1, _q(accent))
         p.setBrush(g)
-        p.drawRoundedRect(QRectF(x, y, fill, h), h / 2, h / 2)
+        p.drawRoundedRect(QRectF(x, y, fill, h), _r(h / 2), _r(h / 2))
 
 
 def _ring(p, x: float, y: float, share: float, accent: str, inside: str) -> None:
@@ -293,6 +321,9 @@ def _spark(p, cx: float, cy: float, size: float, colour: str) -> None:
     p.drawPolygon(QPolygonF([QPointF(cx + (a - 50) / 100 * size, cy + (b - 50) / 100 * size) for a, b in pts]))
 
 
+PIXEL_INK = "#ffd866"
+
+
 def _rich(p, x: float, base: float, text: str, font, accent: str, ink: str = INK) -> None:
     for piece, on in _parts(text):
         x += _text(p, x, base, piece, font, _q(accent if on else ink))
@@ -304,6 +335,15 @@ def _frame(p, card: Card, kind: str) -> None:
     from PySide6.QtGui import QLinearGradient, QPainterPath, QPen, QRadialGradient
 
     w, h, acc = card.w, card.h, card.accent
+    if kind == "pixel":  # Night Canopy Pixel's frame: a gold edge with stepped corners, a dark line, the panel
+        p.setPen(Qt.PenStyle.NoPen)
+        for inset, colour in ((0, "#d8b24c"), (6, "#0b1a12"), (9, "#0b1a12e6")):
+            p.setBrush(_q(colour))
+            p.drawPath(style.pixel_path(QRectF(inset, inset, w - 2 * inset, h - 2 * inset), 6))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(_q("#4fc3f7", 0.35), 2))
+        p.drawPath(style.pixel_path(QRectF(10, 10, w - 20, h - 20), 4))
+        return
     radius = 16.0 if kind == "post" else 22.0
     shape = QPainterPath()
     shape.addRoundedRect(QRectF(0, 0, w, h), radius, radius)
@@ -396,7 +436,7 @@ def _foot(p, card: Card, x: float, y: float, w: float, kind: str) -> None:
             tx = x + i * (tw + 8)
             p.setPen(QPen(_q(HAIR), 1))
             p.setBrush(_q("#ffffff0a"))
-            p.drawRoundedRect(QRectF(tx + 0.5, y + 0.5, tw - 1, 61), 12, 12)
+            p.drawRoundedRect(QRectF(tx + 0.5, y + 0.5, tw - 1, 61), _r(12), _r(12))
             _text(p, tx + 10, y + 7 + 13, _elide(str(name).upper(), label, tw - 20), label, _q(MUTE))
             _text(p, tx + 10, y + 7 + 18 + 22, _elide(str(shown), value, tw - 20), value, _q(acc))
     elif what == "pod":
@@ -410,7 +450,7 @@ def _foot(p, card: Card, x: float, y: float, w: float, kind: str) -> None:
             cx, cy = x + i * (cw + 8), y + full - ch
             p.setPen(QPen(_q(acc) if one else _q(HAIR), 1))
             p.setBrush(_q(acc, 0.14) if one else _q("#ffffff0a"))
-            p.drawRoundedRect(QRectF(cx + 0.5, cy + 0.5, cw - 1, ch - 1), 12, 12)
+            p.drawRoundedRect(QRectF(cx + 0.5, cy + 0.5, cw - 1, ch - 1), _r(12), _r(12))
             top = cy + (16 if one else 8)
             for text, font, colour, line in ((place, em, _q(acc), 18.0), (name, name_f, _q(INK), 25.5),
                                              (str(count), count_f, _q(SOFT), 19.5)):
@@ -434,7 +474,7 @@ def _foot(p, card: Card, x: float, y: float, w: float, kind: str) -> None:
                 pen.setStyle(Qt.PenStyle.DashLine)
                 p.setPen(pen)
                 p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(box, 12, 12)
+            p.drawRoundedRect(box, _r(12), _r(12))
             nf = _font(15, 800 if taken else 700)
             name = _elide(str(name), nf, sw - 12)
             m1, m2 = QFontMetricsF(em), QFontMetricsF(nf)
@@ -452,6 +492,18 @@ def paint(card: Card, look: style.Style, height: float, detail: float = 1.0):
     from sprigcast.core import painted
 
     kind = kind_of(look) or "canopy"
+    _NOW.pixel = kind == "pixel"
+    try:
+        return _paint(card, kind, height, detail)
+    finally:
+        _NOW.pixel = False
+
+
+def _paint(card: Card, kind: str, height: float, detail: float):
+    from PySide6.QtGui import QFontMetricsF
+
+    from sprigcast.core import painted
+
     serif = kind == "post"
     k = height / card.h
     image, p = painted.canvas(card.w * k, height, detail)
@@ -483,7 +535,7 @@ def paint(card: Card, look: style.Style, height: float, detail: float = 1.0):
     big_px = 52.0 if card.time else float(card.extra.get("big_px", 34))
     plain = card.big.replace(MARK, "")
     big_px = _fit_px(plain, big_px, 900 if not serif else 700, room, serif, -0.02 if card.time else -0.01)
-    big_font = _font(big_px, 700 if serif else 900, -0.02 if card.time else -0.01, serif)
+    big_font = _font(big_px, 700 if serif else 900, -0.02 if card.time else -0.01, serif, True)
     bm = QFontMetricsF(big_font)
     big_line = big_px * (1.0 if card.time else 1.08)
     small_font = _font(17, 700)
@@ -510,7 +562,12 @@ def paint(card: Card, look: style.Style, height: float, detail: float = 1.0):
         ty = by
     # big words: baseline inside their line box (line-height), the accent on marked names
     base = ty + (big_line - (bm.ascent() + bm.descent())) / 2 + bm.ascent()
-    _rich(p, tx, base, card.big if bm.horizontalAdvance(plain) <= room else _elide(plain, big_font, room), big_font, acc)
+    shown = card.big if bm.horizontalAdvance(plain) <= room else _elide(plain, big_font, room)
+    if kind == "pixel":  # a hard drop under the pixel letters, and their warm yellow (the old pixel card's)
+        _rich(p, tx + 3, base + 3, shown.replace(MARK, ""), big_font, "#0b1a12", "#0b1a12")
+        _rich(p, tx, base, shown, big_font, acc, PIXEL_INK)
+    else:
+        _rich(p, tx, base, shown, big_font, acc)
     if card.small:
         sbase = ty + big_line + 4 + (17 * 1.5 - (sm.ascent() + sm.descent())) / 2 + sm.ascent()
         _text(p, tx, sbase, _elide(card.small, small_font, room), small_font, _q(SOFT))
