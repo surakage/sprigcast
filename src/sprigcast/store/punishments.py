@@ -43,7 +43,7 @@ from sprigcast import community
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, family, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
@@ -461,6 +461,20 @@ EYEBROW = "Punishment"  # (user 2026-12-06, plugin looks redesign) the card's to
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     waiting = len(TRACK.owed)
+    if family.wanted(look):  # (173) the mockup's card: reps in a ring timer, the exercise and its time, who sent it
+        reps, _, what = big.partition(" ")
+        ring = reps if reps.isdigit() else ""
+        current = TRACK.now
+        share = 1.0
+        if current is not None and current.get("phase") == "grace":
+            grace = max(1.0, number(settings, "grace", 30, 0, 600))
+            share = max(0.0, min(1.0, (float(current["at"]) - time.monotonic()) / grace))
+        elif " in " in big and current is None:  # the Preview: part way through
+            share = 0.7
+        card = family.Card(640, 220, family.CORAL, EYEBROW, ((f"{waiting} Waiting", ""),) if waiting else (),
+                           ("ring", share, ring or str(waiting or "")), what if ring else big,
+                           small=small[:1].upper() + small[1:], foot=("bar", share))
+        return family.paint(card, look, H, detail)
     shown = cards.Words(big, small, eyebrow=EYEBROW, chip=f"{waiting} Waiting" if waiting else "")
     return cards.paint(cards.house(shown, look, 18, 24), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 

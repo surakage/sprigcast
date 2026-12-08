@@ -38,7 +38,7 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted, showing
+from sprigcast.core import cards, family, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
@@ -273,6 +273,13 @@ EYEBROW = "First Five"  # (user 2026-12-06, plugin looks redesign) the card's to
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
     taken = small.count(" · ") + 1 if small else 0  # (173) how many places are taken, "3 of 5"
+    if family.wanted(look):  # (173) the mockup's card: who just got a place, then the places filling in
+        names = [part.partition(" ")[2] for part in small.split(" · ")] if small else []
+        slots = [(PLACES[i], names[i] if i < len(names) else "Open", i < len(names)) for i in range(count_of(settings))]
+        card = family.Card(720, 220, family.AMBER, EYEBROW,
+                           ((f"{taken} of {count_of(settings)}", ""),) if taken else (), (), big,
+                           foot=("five", slots))
+        return family.paint(card, look, H, detail)
     shown = cards.Words(big, small, eyebrow=EYEBROW, chip=f"{taken} of {count_of(settings)}" if taken else "")
     return cards.paint(cards.house(shown, look, 18, 40), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 

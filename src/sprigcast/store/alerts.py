@@ -39,7 +39,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, family, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
@@ -409,6 +409,14 @@ def tag_of(event: StreamEvent) -> tuple[str, str]:
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0, eyebrow: str = "",
                  chip: str = ""):
     look = cards.look_of(settings)
+    if family.wanted(look):  # (173) the mockup's card: name on its own line, what they did under it, their message
+        name, rest = family.split_name(big)
+        accent = PLACE_COLOURS.get(chip, family.TWITCH)
+        card = family.Card(720, 240, accent, eyebrow or "Alert", ((chip, ""),) if chip else (),
+                           ("art", family.critter_for(name or "alert")),
+                           family.marked(name) if name else big, small=rest,
+                           foot=("quote", f"\u201c{small}\u201d") if small else ())
+        return family.paint(card, look, H, detail)
     shown = cards.Words(big, small, eyebrow=eyebrow, chip=chip, chip_colour=PLACE_COLOURS.get(chip, ""))
     return cards.paint(cards.house(shown, look, 22, 44), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 

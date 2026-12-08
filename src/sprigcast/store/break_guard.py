@@ -74,7 +74,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action, send_event
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, family, painted
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
@@ -350,16 +350,30 @@ def card_words(s: dict[str, Any], what: str, left: float, length: float) -> card
                            eyebrow="Break", chip="On Break")  # (user 2026-12-06, plugin looks redesign) top line
     if what == "end":
         return cards.Words(f"Ending in {shown}", "Thanks for hanging out", badge="cup", eyebrow="Ending",
-                           chip="Last Minute" if left <= 60 else "Soon")
+                           chip="Last Minute" if left <= 60 else "Soon",
+                           share=max(0.0, min(1.0, left / (60.0 if left <= 60 else 300.0))))
     if what == "raid":
         game = GUARD.raiding_game
         return cards.Words(f"Next stop: {GUARD.raiding}", f"{game} · raid in {shown}" if game else f"Raid in {shown}",
-                           badge="cup", eyebrow="Raid", chip="Next Stop")
-    return cards.Words(f"Break in {shown}", "Quick break coming", badge="cup", eyebrow="Break", chip="Soon")
+                           badge="cup", eyebrow="Raid", chip="Next Stop", mark=GUARD.raiding or "")
+    return cards.Words(f"Break in {shown}", "Quick break coming", badge="cup", eyebrow="Break", chip="Soon",
+                       share=max(0.0, min(1.0, left / 300.0)))
 
 
 def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
+    if family.wanted(look):  # (173) the mockup's card: a ring timer, the time, the line, a bar
+        accent = {"Ending": family.RED, "Raid": family.TWITCH}.get(words.eyebrow, family.AMBER if words.chip == "Soon"
+                                                                     else family.LEAF)
+        share = words.vine if words.vine is not None else words.share if words.share is not None else 1.0
+        head, _, clock = words.big.rpartition(" ")
+        timed = ":" in clock and words.eyebrow != "Raid"
+        small = words.small if words.eyebrow != "Break" or words.chip == "Soon" else (words.small or "Be right back")
+        if timed and words.chip == "Soon":
+            small = f"{head} · {words.small}" if words.small else head
+        card = family.Card(640, 220, accent, words.eyebrow, ((words.chip, ""),) if words.chip else (),
+                           ("ring", share, "hour"), clock if timed else words.big, timed, small, ("bar", share))
+        return family.paint(card, look, H, detail)
     # (user 2026-12-08) one box for Break soon, Break, Ending (a raid's name is drawn smaller to fit): it never jumps
     states = [card_words(settings, what, 1.0, 1.0) for what in ("soon", "break", "end")]
     width = cards.card_width(cards.steady(words, states, own=words.eyebrow != "Raid"), look)

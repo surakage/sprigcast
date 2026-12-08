@@ -131,6 +131,7 @@ class Words:
     # name), and the chip's own colour (a platform's: Twitch violet) instead of the accent
     mark: str = ""
     chip_colour: str = ""
+    share: float | None = None  # (173) the family card's ring and bar: time left, 0..1 (no vine drawn)
 
 
 EYEBROW = 0.7  # the top line's size, a share of the small words'

@@ -32,16 +32,16 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted, showing
+from sprigcast.core import cards, family, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "hydration", "name": "Hydration", "version": 5, "adds": "Source",
+PLUGIN = {"id": "hydration", "name": "Hydration", "version": 6, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A small \"Time for a sip\" card every so often while you're live, with a sip count.",
-          "new": "Stay On Screen, or Hide After a few seconds with a fade (shown when placed, then only when set off)."}
+          "new": "New card look: a header row, a water drop and your reminder line."}
 
 KIND = "hydration"
 H = cards.H
@@ -127,6 +127,14 @@ EYEBROW = "Hydration"  # (user 2026-12-06, plugin looks redesign) the card's top
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
+    if family.wanted(look):  # (173) the mockup's card: a water drop, the reminder, the line; "Sip N" as the pill
+        sip = small if small.startswith("Sip ") else ""
+        line = small if not sip else str(settings.get("label", "") or "").strip()
+        if not line:
+            line = f"Every {round(every_s(settings) / 60)} minutes while live"
+        card = family.Card(520, 200, family.SKY, EYEBROW, ((sip.replace(" this stream", ""), ""),) if sip else (),
+                           ("drop", 0.5), big, small=line)
+        return family.paint(card, look, H, detail)
     shown = cards.Words(big, small, badge="drop", eyebrow=EYEBROW)
     return cards.paint(cards.house(shown, look, 18, 30), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 

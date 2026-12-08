@@ -30,7 +30,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, family, painted
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since
@@ -194,6 +194,13 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detai
     if last:
         settings = {**settings, "accent_color": settings.get("last_color") or "#f2b84b"}
     look = cards.look_of(settings)
+    if family.wanted(look):  # (173) the mockup's card: the time and a bar
+        head, _, clock = words.big.rpartition(" ")
+        accent = str(settings.get("last_color") or family.AMBER) if last else family.AMBER
+        card = family.Card(560, 170, accent, "Ads Soon" if head.startswith("Ads") else "Ad Break",
+                           (("Twitch", family.TWITCH),), (), clock, True,
+                           foot=("bar", words.vine if words.vine is not None else 1.0))
+        return family.paint(card, look, H, detail)
     # (user 2026-12-08) "Ads in" and "Back in" share one box, so the card never changes size between them
     states = [card_words(settings, what, 1.0, 1.0) for what in ("before", "during")]
     return cards.paint(cards.card_width(cards.steady(words, states), look), words, detail=detail, look=look)
