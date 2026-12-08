@@ -80,6 +80,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "as": {"type": "string", "values": ["me", "bot"], "default": "me"},
     "goal": {"type": "integer", "values": [1, 2, 3], "default": 1},  # Goal tracker: which goal
     **{name: {"type": "boolean"} for name in ("knownBots", "ownAccount")},  # the Ignore List
+    "link": {"type": "string", "accepts": "YouTube video link"},  # Video Requests
+    "entry": {"type": "string", "accepts": "request id (from vr.list)"},
     "names": {"type": "array", "items": "object", "keys": ["name", "place"]},
     "target": {"type": "integer"},
 }

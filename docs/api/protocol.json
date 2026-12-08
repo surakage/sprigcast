@@ -6020,6 +6020,131 @@
       "plugin": "Audio visualizer"
     },
     {
+      "name": "vr.add",
+      "group": "vr",
+      "about": "Add a YouTube video to the Video Requests list (checked first).",
+      "fields": [
+        {
+          "name": "link",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "YouTube video link"
+        },
+        {
+          "name": "user",
+          "required": false,
+          "about": "string",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.clear",
+      "group": "vr",
+      "about": "Empty the list (the video playing goes on; points go back).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.list",
+      "group": "vr",
+      "about": "Video Requests: the one playing and the list, next first.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.move",
+      "group": "vr",
+      "about": "Move a request to a place in the list (0 = next).",
+      "fields": [
+        {
+          "name": "entry",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "request id (from vr.list)"
+        },
+        {
+          "name": "index",
+          "required": true,
+          "about": "integer",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.pause",
+      "group": "vr",
+      "about": "Pause Video Requests (the video holds; none starts).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.playNow",
+      "group": "vr",
+      "about": "Play this request now.",
+      "fields": [
+        {
+          "name": "entry",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "request id (from vr.list)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.remove",
+      "group": "vr",
+      "about": "Take a request off the list (its points go back).",
+      "fields": [
+        {
+          "name": "entry",
+          "required": true,
+          "about": "string",
+          "type": "string",
+          "accepts": "request id (from vr.list)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.resume",
+      "group": "vr",
+      "about": "Play Video Requests again.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
+      "name": "vr.skip",
+      "group": "vr",
+      "about": "Skip the video playing; the next one starts.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Video Requests"
+    },
+    {
       "name": "walkers.clear",
       "group": "walker",
       "about": "Every walker walks off.",
