@@ -13,6 +13,7 @@ visibility events they expect.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from typing import Any
 
@@ -120,8 +121,11 @@ MEDIA_JS = """
       const media = el.parentElement;
       if (!(media instanceof HTMLMediaElement)) return;
       if ((el.type && media.canPlayType(el.type) === "") || blame(el.src, el.type) === "h264") tell(blame(el.src, el.type), el.src);
-    } else if (el instanceof HTMLMediaElement && el.error && el.error.code === 4) {
-      tell(blame(el.currentSrc || el.src, ""), el.currentSrc || el.src);
+    } else if (el instanceof HTMLMediaElement && el.error) {
+      // Any video or sound that stops on an error, in the log (code and the engine's words, never the address)
+      const why = "sprigcast: a video stopped: error " + el.error.code + " " + String(el.error.message || "").slice(0, 160);
+      if (!told.has(why)) { told.add(why); console.error(why); }
+      if (el.error.code === 4) tell(blame(el.currentSrc || el.src, ""), el.currentSrc || el.src);
     }
   }, true);
   const MS = window.MediaSource;
@@ -148,7 +152,11 @@ def media_note(message: str) -> tuple[str, str] | None:
     return (note, src) if note else None
 
 
-ERRORS_LOGGED = 3  # a page's console errors logged after each load
+ERRORS_LOGGED = 3  # a page's console errors logged straight after each load
+# Then one more every ERRORS_LATER_S, ERRORS_MOST in all per load, the same words only once: a YouTube player
+# that stopped 47 s in left nothing, its 3 lines taken by blocked ad requests at the start (Dew 2026-12-08).
+ERRORS_LATER_S = 20.0
+ERRORS_MOST = 30
 RENDERER_LIMIT = 2  # Chromium page processes for every browser source and web dock together
 
 
@@ -214,6 +222,14 @@ def css_script(css: str) -> str:
 _profile = None
 
 
+def plain_agent(agent: str) -> str:
+    """The browser's name as Chrome gives it, without Qt's "QtWebEngine/6.x" in it: sites that check for a real
+    browser (YouTube's player stopped ~47 s into a video in a Watch Party page, Dew 2026-12-08) see Chrome."""
+    import re
+
+    return re.sub(r"\s*QtWebEngine/\S+", "", agent or "").strip() or agent
+
+
 def shared_profile():
     global _profile
     if _profile is None:
@@ -226,6 +242,7 @@ def shared_profile():
             _profile.setCachePath(f"{base}/web-sources-cache")
         _profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         _profile.setHttpCacheMaximumSize(64 * 1024 * 1024)
+        _profile.setHttpUserAgent(plain_agent(_profile.httpUserAgent()))
         _turn_on_features(_profile.settings())
         from sprigcast.app import page_video
 
@@ -277,6 +294,37 @@ def _turn_on_features(settings) -> None:
 _ConsolePage = None
 
 
+_ADDRESS = re.compile(r"\b(https?|wss?|blob)://([^/\s\"'<>?#,]+)[^\s\"'<>,)]*", re.I)
+
+
+def console_words(message: str) -> str:
+    """A console line for the log: each address shortened to its site, so the reason after it fits (a CORS
+    refusal's reason was cut off behind a long ad address, Dew 2026-12-08). Paths and queries never go in."""
+    words = _ADDRESS.sub(lambda m: f"{m.group(1)}://{m.group(2)}/…", " ".join(str(message).split()))
+    return words[:300]
+
+
+def forget_errors(page) -> None:
+    """A new load: its console errors are counted afresh."""
+    page._errors_told, page._errors_seen, page._errors_last = 0, set(), -1e9
+
+
+def later_error_ok(page, words: str, now: float) -> bool:
+    """Is this console error worth a log line? The first ERRORS_LOGGED after a load, then one every
+    ERRORS_LATER_S, ERRORS_MOST in all; words already logged since the load never again."""
+    seen = getattr(page, "_errors_seen", None)
+    if seen is None:
+        forget_errors(page)
+        seen = page._errors_seen
+    told = page._errors_told
+    if words in seen or told >= ERRORS_MOST or (told >= ERRORS_LOGGED and now - page._errors_last < ERRORS_LATER_S):
+        return False
+    seen.add(words)
+    page._errors_told = told + 1
+    page._errors_last = now
+    return True
+
+
 def _console_page_class():
     """QWebEnginePage that hands each console line to its `console` callable (MEDIA_JS speaks through it)."""
     global _ConsolePage
@@ -291,7 +339,9 @@ def _console_page_class():
                 if self.console is not None and message.startswith(MEDIA_PREFIX):
                     self.console(message)
                 elif self.console_error is not None and level == QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel:
-                    self.console_error(message)
+                    # a failed request names its address only as the line's source: kept (its host) for the log
+                    self.console_error(f"{message} ({source})" if message.startswith("Failed to load resource")
+                                       else message)
 
             # A page's alert / confirm / prompt / file picker is never shown: Qt would open a box that nobody
             # sees and wait inside it, the page stuck behind it, and taking the source away while it waited
@@ -428,7 +478,7 @@ class _Page:
         self.page = _console_page_class()(shared_profile(), self.view)
         self.page.console = self._console
         self.page.console_error = self._console_error
-        self._errors_told = 0
+        forget_errors(self)
         self._media_noted: set[str] = set()
         self.page.setBackgroundColor(Qt.GlobalColor.transparent)
         if hasattr(self.page, "permissionRequested"):  # Qt 6.8+: camera, mic, notifications... all no
@@ -437,7 +487,7 @@ class _Page:
             self.page.featurePermissionRequested.connect(self._deny)
         self.page.renderProcessTerminated.connect(self._crashed)
         self.page.loadFinished.connect(self._loaded)
-        self.page.loadStarted.connect(lambda: setattr(self, "_errors_told", 0))
+        self.page.loadStarted.connect(lambda: forget_errors(self))
         self.view.setPage(self.page)
         self._Script = QWebEngineScript
         self.interacting: InteractWindow | None = None
@@ -519,10 +569,13 @@ class _Page:
     def _console_error(self, message: str) -> None:
         # A page that fails says why only in its console (Sound Alerts' sign-in, 2026-11-22: nothing in the log).
         # The first ERRORS_LOGGED errors after each load; a page that keeps failing never fills the log.
-        if self._errors_told >= ERRORS_LOGGED:
+        import time
+
+        words = console_words(message)
+        now = time.monotonic()
+        if not later_error_ok(self, words, now):
             return
-        self._errors_told += 1
-        log.info("browser source %s: the page says: %s", self.id, " ".join(str(message).split())[:240])
+        log.info("browser source %s: the page says: %s", self.id, words)
 
     def _console(self, message: str) -> None:
         note = media_note(message)

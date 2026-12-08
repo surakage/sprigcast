@@ -95,7 +95,8 @@ Item {
         onRenderProcessTerminated: function(status, code) { root.crashed(status, code) }
         onJavaScriptConsoleMessage: function(level, message, line, source) {
             if (message.startsWith("sprigcast:media ")) root.mediaNote(message)
-            else if (level === WebEngineView.ErrorMessageLevel) root.consoleError(message)
+            else if (level === WebEngineView.ErrorMessageLevel)
+                root.consoleError(message.startsWith("Failed to load resource") ? message + " (" + source + ")" : message)
         }
     }
 }
@@ -144,6 +145,9 @@ def _shared():
             _profile.setCachePath(f"{base}/web-sources-cache")
         _profile.setPersistentCookiesPolicy(QQuickWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         _profile.setHttpCacheMaximumSize(64 * 1024 * 1024)
+        from sprigcast.app import browser_host
+
+        _profile.httpUserAgent = browser_host.plain_agent(_profile.httpUserAgent)  # a QML property here
         from sprigcast.app import page_video
 
         videos = page_video.install(_profile, base)  # MP4 clips this engine can't play, converted to WebM
@@ -183,9 +187,11 @@ class QuickPage:
         self.root.crashed.connect(self._crashed)
         self._media_noted: set[str] = set()
         self.root.mediaNote.connect(self._media_note)
-        self._errors_told = 0
+        from sprigcast.app.browser_host import forget_errors
+
+        forget_errors(self)
         self.root.consoleError.connect(lambda message: browser_host_console_error(self, message))
-        self.root.loadStarted.connect(lambda: setattr(self, "_errors_told", 0))
+        self.root.loadStarted.connect(lambda: forget_errors(self))
         self._measure_got = None
         self.root.measured.connect(lambda text: self._measure_got and self._measure_got(str(text or "")))
         self.control.sceneChanged.connect(self._changed)
