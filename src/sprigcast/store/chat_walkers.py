@@ -15,7 +15,10 @@ A new chatter gets a Common critter of their own (the same one every stream). Ch
                           takes the stake from the loser (Duels, off; Most Stake 100; a minute per viewer)
     !royale [entry]       (you or a mod; Battle Royale, off) viewers type !join, pairs bump round by round, the last
                           walker standing wins every entry (sprigcast/walker_arena.py)
-Chat bubbles: what a walker says shows over them for a few seconds (Show chat bubbles, on).
+Chat bubbles: what a walker says shows over them for a few seconds (Show chat bubbles, on), only for lines up to
+Bubble Limit letters (40): longer ones walk quietly, so the bottom never fills with text.
+Hide These Accounts: bots never walk (Nightbot, StreamElements, Streamlabs, Moobot, Fossabot, Sery_Bot, your own
+SprigCast chat bot), plus any names you add.
 
 The critters are the 151 Village Critters of Critter Catch (the same pictures, shrunk once to walker size). Picks
 are kept in a small file beside your settings (platform ids, names and critter numbers only).
@@ -54,11 +57,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 10, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 11, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Duels with stakes (!duel @name 50, then !accept) and Battle Royale (!royale, then !join): the winner takes the chat bot's points."}
+          "new": "Duels with stakes (!duel @name 50, then !accept) and Battle Royale (!royale, then !join), drawn on stream; chat bots never walk, and only short lines get a bubble."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -70,6 +73,10 @@ SPRITE = 72  # walker picture height, canvas pixels (at Size 100%), its see-thro
 FLOOR = 18  # gap under the walkers' feet
 SPEED = 40.0  # canvas pixels a second at a walk
 BUBBLE_S = 5.0
+# (user 2026-12-08, walkers mockup) accounts that never walk: the usual chat bots (your own bot is added by name)
+BOTS = ("nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "sery_bot", "wizebot", "botrix",
+        "soundalerts", "kofistreambot", "pokemoncommunitygame", "commanderroot")
+_OWN_BOT = {"name": "", "at": -1e9}
 DUEL_COOLDOWN_S = 60.0
 MOST_PICKS = 5000
 ASSETS = Path(__file__).resolve().parent / "assets" / "critters"
@@ -299,14 +306,41 @@ class Crowd:
             del self.walkers[key]
 
 
+def own_bot(now: float) -> str:
+    """Your SprigCast chat bot's login (lower case), looked up at most once a minute; "" when there is none."""
+    if now - _OWN_BOT["at"] >= 60.0:
+        _OWN_BOT["at"] = now
+        try:
+            from sprigcast import chat_bot
+
+            _OWN_BOT["name"] = str(chat_bot.bot_account() or "").strip().lower()
+        except Exception:  # noqa: BLE001  (no bot, or no chat bot in this copy)
+            _OWN_BOT["name"] = ""
+    return _OWN_BOT["name"]
+
+
+def hidden(name: str, settings: dict[str, Any], now: float = 0.0) -> bool:
+    """A bot or an account you listed: it never walks (Hide These Accounts)."""
+    who = name.strip().lstrip("@").lower()
+    if not who:
+        return True
+    if settings.get("hide_bots", True) and (who in BOTS or who == own_bot(now)):
+        return True
+    extra = str(settings.get("hidden_accounts") or "").replace(";", ",").replace("\n", ",")
+    return who in {n.strip().lstrip("@").lower() for n in extra.split(",") if n.strip()}
+
+
 def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: dict[str, Any], rnd=random,
           boss: bool = False) -> str:
     """One chat line: a walker comes (or stays), and a command does its thing. What it did, for tests."""
+    if hidden(name, settings, now):
+        return "hidden"
     w = crowd.come(key, name, now, settings, rnd)
     text = text.strip()
     if not text.startswith("!"):
-        if settings.get("bubbles", True):
-            w.bubble, w.bubble_until = text[:60] + ("…" if len(text) > 60 else ""), now + BUBBLE_S
+        limit = int(number(settings, "bubble_letters", 40, 5, 200))
+        if settings.get("bubbles", True) and len(text) <= limit:  # longer lines walk quietly (user 2026-12-08)
+            w.bubble, w.bubble_until = text, now + BUBBLE_S
         return "chat"
     words = text[1:].split()
     command = words[0].lower() if words else ""
@@ -500,15 +534,22 @@ class ChatWalkersSource(Source):
     defaults = {"most_walkers": 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "duels": False, "chat_replies": True,
                 "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
+                "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
-    cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "text_color", "card_color")),
+    cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
+                           "card_color")),
+             ("Hide These Accounts", ("hide_bots", "hidden_accounts")),
              ("Chat", ("command", "only_caught", "duels", "royale", "duel_max_stake", "royale_join_s", "chat_replies")),
              ("Twitch Extension", ("extension_code",)))
-    placeholders = {"extension_code": "The 6-letter code from the extension's setup page"}
+    placeholders = {"extension_code": "The 6-letter code from the extension's setup page",
+                    "hidden_accounts": "Names, split by commas"}
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
-              "duel_max_stake": (0, 100000, 10, ""), "royale_join_s": (10, 300, 5, "s")}
-    labels = {"royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time"}
-    shows_when = {"duel_max_stake": ("duels", (True,)), "royale_join_s": ("royale", (True,))}
+              "duel_max_stake": (0, 100000, 10, ""), "royale_join_s": (10, 300, 5, "s"),
+              "bubble_letters": (5, 200, 5, "letters")}
+    labels = {"royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time",
+              "bubble_letters": "Bubble Limit", "hide_bots": "Hide Chat Bots", "hidden_accounts": "Also Hide"}
+    shows_when = {"duel_max_stake": ("duels", (True,)), "royale_join_s": ("royale", (True,)),
+                  "bubble_letters": ("bubbles", (True,))}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin following this one, drawn the canvas's shape
