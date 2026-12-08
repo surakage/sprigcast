@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 7, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 8, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "New look: a top line saying what the card is, and the Village Post look"}
+          "new": "New look: a top line saying what the card is, and the Village Post look."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -573,7 +573,7 @@ class PunishmentsSource(Source):
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
 
 

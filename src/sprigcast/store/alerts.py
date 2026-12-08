@@ -45,11 +45,11 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 4, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 5, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "New look: a top line saying what the card is, and the Village Post look"}
+          "new": "New look: a top line saying what the card is, and the Village Post look."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -691,10 +691,11 @@ class AlertsSource(Source):
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail, *tag)
         if not showing.media:
             if frame is not None:
-                self._w, self._h = int(frame.shape[1]), H
+                self._w, self._h = self._card.width(frame), H
             return frame
         if frame is not None:
             self._card_px = np.array(frame)  # kept: the picture under it changes on its own
+            self._card_k = self._card.detail(frame)  # its pixels per unit: the box is in units
         if self._card_px is None:
             return None
         picture, which = self._picture_now(showing)
@@ -703,7 +704,8 @@ class AlertsSource(Source):
             return None  # nothing new: GIF frame, video picture and words as last time
         self._shown_media = shown
         out = with_picture(self._card_px, picture, str(settings.get("text_at") or "bottom"))
-        self._w, self._h = int(out.shape[1]), int(out.shape[0])
+        k = getattr(self, "_card_k", 1.0) or 1.0
+        self._w, self._h = max(1, round(out.shape[1] / k)), max(1, round(out.shape[0] / k))
         return out
 
     def _picture_now(self, showing: Showing) -> tuple[np.ndarray | None, Any]:

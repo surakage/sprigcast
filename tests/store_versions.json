@@ -1,11 +1,11 @@
 {
  "ad_break": [
-  4,
-  "88d461ebac7caa70dc59035d2af51141334674f4ecf2fc99d038c6c7ca092a01"
+  5,
+  "73fe0ee017141efaf53c934439a1c9a7bd4eec8acf053112415ea4ce0865df2a"
  ],
  "alerts": [
-  4,
-  "13e5e7c502d4d9db3ab7b072d03bd3649e6fe4186a95d7e42ec28ec297e967b7"
+  5,
+  "1c9d8218ec29472c7d49177e80b56c52d1435ab7c58dac9808c71ace75d516b2"
  ],
  "audio_visualizer": [
   4,
@@ -16,20 +16,20 @@
   "e586b7f591143072d85780356137bcab9a4bd8070f17f24ad003e1eb2045b416"
  ],
  "break_guard": [
-  7,
-  "aa8f882d89de345e643867fcba24ec655af70c9abc1e17509bd75128403c0317"
+  8,
+  "fdfef53f95db830b68db435a331bf857307a9e6da457534db1a2dc65a98e72c0"
  ],
  "chat_walkers": [
   7,
   "84b8a526be8bca6e0d67f9c6072e1e4e13bc1087fff04a2b5cb676f97e79aac9"
  ],
  "clip_player": [
-  9,
-  "38d688d4f6c0a157b7fcd5fccd5def555344f263c5492e7c82b2650eabeeafca"
+  10,
+  "9323f6bfff51eef27fd08f4fc48caf9d7265efa28cdd22846bcdc6a005b87004"
  ],
  "countdown": [
-  8,
-  "c9508ee10e7a040f33c85cab60c9e71d895bddd8e03dfb1c7350ee20efff809a"
+  9,
+  "4ff97c684028fd5621145da490c460801d9003368dd638322ff3876531f3275d"
  ],
  "cover_art": [
   3,
@@ -48,12 +48,12 @@
   "8baf2110345d9f1ca263ac0ebf736051cf73fdca4a80f9e3da344cccb77178ea"
  ],
  "fan_crown": [
-  6,
-  "cb4435ded1269f1edaebee56221b468a2925d8537e5846f3748633c91a8dc4c5"
+  7,
+  "e99e4148a01925ee9e2d8dfe66a6ab5cfb4d45e63953e4df3bf08d53e9addd55"
  ],
  "first_five": [
-  6,
-  "414d55434d69974e32cd7894b546057461eefa65e67c244d023fd30930029391"
+  7,
+  "6f8aebeb6266d6f3fcad1d0b088e8ec261fca7f831645bb3565af1a91c505b5f"
  ],
  "freeze": [
   3,
@@ -76,8 +76,8 @@
   "ee27ccb3413c1af953cc4a63413683cad8e6b6e2930a2a9d6b76f8770765b80f"
  ],
  "hydration": [
-  3,
-  "e9101c06a8261c7101d3d346a97547000208d770fb38cac4fdffba3a6e3426af"
+  4,
+  "cf3feb117d2afc4b55260e470fcc8256227592ad4cf849ef903a767b9b0faf3f"
  ],
  "instant_replay": [
   4,
@@ -88,8 +88,8 @@
   "69c9f6acf1c8d92de712f2a6553e6e1472645e424ee645fae418f6738b291dce"
  ],
  "live_count": [
-  2,
-  "be9777fccb7db0d5ca0dfae0745ee079a3e97cc0bdbe5fde5b79c84dd6712640"
+  3,
+  "dd2c3b189fbedb18233b6be53162bc7ad948d727d43166ee7f391e8b4fee38c9"
  ],
  "local_time": [
   5,
@@ -100,24 +100,24 @@
   "7f137060af7c80ecf3a788635ef45e73c9801786e532c5766d32c96173eab742"
  ],
  "name_tag": [
-  2,
-  "21e8079ecb491a0e2d255776db943c2a742f8b4e0badbdb75bec943b4a50cc1b"
+  3,
+  "bdd4c82a7a4963eb4b91ba8149db4900312e091c6d85cf803c938441291ac939"
  ],
  "next_stream": [
-  2,
-  "76bdfae9e202ad85e516399f6261d6d57c6a3bce7e516e2c9bc51a2939ed2d8c"
+  3,
+  "99ad5b2f13a51278d29dbe0e338daf62861bbf029a35eaf337d7ad1b645e09da"
  ],
  "now_playing": [
   9,
   "0c5f042dca2a93a733630f297d914038039789a1b2de387905f343c53ab53609"
  ],
  "pinned": [
-  3,
-  "dd30437f46d601533b96b60a18d557a25ef68eca7f49a808182f25f2fec7f11e"
+  4,
+  "b7fa7668ffcfcea6a1de1d2449ba0e164df28880334cd21298219bd5ba943113"
  ],
  "playing_now": [
-  3,
-  "e181d2d8537259f54761c3a501051da14f2edc9e32eeb2f8f86e4f982a1e4188"
+  4,
+  "306ab419b7c0983cfdd3c1f22677822665881561f0966be5ba9dfeb9aea16066"
  ],
  "pngtuber": [
   7,
@@ -128,12 +128,12 @@
   "55e2984ffac01b2106ccca9b1861c168c87ec464a85104f68479d537425265eb"
  ],
  "punishments": [
-  7,
-  "bf061dde57dca223e097abb7a3dc316f58cd548526be59620f278f6ff8ab81ac"
+  8,
+  "6833fc9c2f448a10e5ad23247e6d295c9f4d399436fcb69b003750333808cf2a"
  ],
  "roll_call": [
-  6,
-  "cd8fb312f834f7fc389d5c82e015eb80a7af237b22911021cda3848b50489b8b"
+  7,
+  "1b6cc044aea12586642f75968c38310e6d46143445c09d0512787fa2b361736e"
  ],
  "slide_show": [
   5,
@@ -144,16 +144,16 @@
   "e335c5c4ecaa91d08e6fd0fb51f41837f44c74fb9c762d5421057600b4838d06"
  ],
  "socials": [
-  2,
-  "4c93bf2b93803d3fb24fd2f13bfb877350135f78fa2c9e6b5519f151880be88b"
+  3,
+  "97c103326d229a98777baec616eefa696ff8bbf6fedec1a55395eb1fe99c69b2"
  ],
  "sponsors": [
   1,
   "e16b10cf1a1d473d969db1f34e4cba4135ae470dbaeb7a6119e9aec0b783e59a"
  ],
  "stream_timer": [
-  5,
-  "56268f94de3189b3b24da3adc003883bbf3e154147a1241f84c37dd9390ca8c4"
+  6,
+  "f0f6efcdd83ba9664f4c65497b074059cba8ce284d8c409e87b8e0b51b9ca4cf"
  ],
  "text_to_speech": [
   3,
@@ -168,7 +168,7 @@
   "182a6a5387654efebd90690e143e52353ec73685f7b6d3fb6a99b15550212b41"
  ],
  "word_count": [
-  3,
-  "da9045427c4bc155ced056359dfde58b912fca55f21b596252cf0cd0639d6af9"
+  4,
+  "6b5c7dbd9a432a7af0dfc89d656fc37e9c702d8550541d144d687e441e0fd0ba"
  ]
 }

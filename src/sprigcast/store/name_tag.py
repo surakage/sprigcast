@@ -30,10 +30,10 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "name_tag", "name": "Name tag", "version": 2, "adds": "Source",
+PLUGIN = {"id": "name_tag", "name": "Name tag", "version": 3, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A lower third with your name and a short line, sliding in when its bloom comes on.",
-          "new": "New: a name tag that slides in."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 KIND = "name_tag"
 H = cards.H
@@ -143,7 +143,7 @@ class NameTagSource(Source):
         key = (name, line, step, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, name, line, dict(settings), step, self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
 
 

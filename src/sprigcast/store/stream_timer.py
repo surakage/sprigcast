@@ -53,10 +53,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "stream_timer", "name": "Stream timer", "version": 5, "adds": "Source",
+PLUGIN = {"id": "stream_timer", "name": "Stream timer", "version": 6, "adds": "Source",
           "works_with": "Works on its own",
           "about": "How long you've been live, a countdown or a stopwatch, in a small card on stream.",
-          "new": "A Style tab: your own colors, font, text size and corners, and a custom look box."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 KIND = "stream_timer"
 H = cards.H
@@ -412,7 +412,7 @@ class StreamTimerSource(Source):
         frame = self._card.picture(key, paint_fitted, read["text"], label, dict(settings), read["counting"],
                                    self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])  # the card's width as the lane painted it
+            self._w = self._card.width(frame)  # the card's width as the lane painted it
         return frame
 
 

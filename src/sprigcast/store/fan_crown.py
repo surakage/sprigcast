@@ -49,11 +49,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 6, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 7, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "New look: a top line saying what the card is, and the Village Post look"}
+          "new": "New look: a top line saying what the card is, and the Village Post look."}
 
 KIND = "fan_crown"
 EVENT_READERS.add(KIND)
@@ -408,7 +408,7 @@ class FanCrownSource(Source):
         key = (big, small, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
 
 

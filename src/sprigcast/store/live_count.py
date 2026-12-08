@@ -42,10 +42,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_count", "name": "Live count", "version": 2, "adds": "Source",
+PLUGIN = {"id": "live_count", "name": "Live count", "version": 3, "adds": "Source",
           "works_with": "YouTube, Twitch, Kick and more",
           "about": "How many are watching right now, across YouTube, Twitch, Kick and more, in a small card.",
-          "new": "New: YouTube, Twitch and Kick by themselves, and any other platform sent in by an app."}
+          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
 
 KIND = "live_count"
 H = cards.H
@@ -255,7 +255,7 @@ class LiveCountSource(Source):
         key = (big, small, count["live"], open_, cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), count["live"], self.detail, open_)
         if frame is not None:
-            self._w = int(frame.shape[1])
+            self._w = self._card.width(frame)
         return frame
 
 
