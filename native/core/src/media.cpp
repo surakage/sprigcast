@@ -1040,9 +1040,16 @@ void Core::open(Held &held, const std::string &file) {
 // SPRIGCAST_CAMERA_READER=ffmpeg reads every camera through FFmpeg's input, as before SprigCast had its own (to
 // compare the two on one PC). Asked at each open.
 bool own_reader_wanted() {
+#ifdef _WIN32
+    char buffer[16] = {};
+    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_CAMERA_READER", buffer, sizeof buffer);
+    if (n == 0 || n >= sizeof buffer) return true;
+    std::string v(buffer);
+#else
     const char *value = std::getenv("SPRIGCAST_CAMERA_READER");
     if (!value) return true;
     std::string v(value);
+#endif
     for (char &c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return v != "ffmpeg";
 }
