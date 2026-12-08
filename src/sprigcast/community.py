@@ -230,6 +230,91 @@ class OwnReward:
             twitch_call(twitch_auth.change_reward, *(args if enabled is None else (*args, enabled)))
 
 
+
+class KickReward:
+    """The Kick twin of OwnReward (user 2026-12-08: Critter Catch on Kick by channel reward): ensure() makes or finds
+    the plugin's reward on Kick (once Kick rewards are turned on in Tools > Rewards), settle() accepts or refunds a
+    redemption, change() renames, re-prices, pauses or turns it off. Its redemptions arrive as StreamEvent(kind=
+    "redeem", platform="kick", reward_id, ref=the redemption's id) on the events bus: the Kick chat reader looks for
+    waiting ones every few seconds while any KickReward has an id (chat/kick.py)."""
+
+    platform = "kick"
+
+    def __init__(self, title: str, cost: int, prompt: str = "", key: str = "", ask_text: bool = False):
+        self.title, self.cost, self.prompt, self.ask_text = title, cost, prompt, ask_text
+        self.key = key or title
+        self.id = ""
+        self._asked = ""
+        self._cost_given: int | None = None
+        self._tried = -TRY_AGAIN_S
+        _REWARDS.append(self)
+
+    def ensure(self, title: str | None = None, cost: int | None = None) -> None:
+        title, cost = (title or self.title)[:50], cost or self.cost
+        if self.id:
+            if (self._asked and title != self._asked) or (self._cost_given is not None and cost != self._cost_given):
+                self._asked, self._cost_given = title, cost
+                self.change(title=title, cost=cost)
+                _remember(self.key, self.id, title, account="kick")
+            return
+        if time.monotonic() - self._tried < TRY_AGAIN_S:
+            return
+        self._tried = time.monotonic()
+
+        def make():
+            from sprigcast import rewards
+
+            held = _remembered(self.key, account="kick")
+            try:
+                mine = [r for r in rewards._kick_list() if r.ours]
+                found = next((r for r in mine if held.get("id") and r.id == held["id"]), None) \
+                    or next((r for r in mine if r.title.strip().lower() == title.strip().lower()), None)
+                if found is None:
+                    found = rewards._kick_save(rewards.Reward(platform="kick", title=title, cost=max(1, int(cost)),
+                                                              prompt=self.prompt, ask_text=self.ask_text))
+            except rewards.RewardError as exc:  # Kick rewards off, or not signed in: quietly later
+                log.debug("community: no Kick reward yet (%s)", exc)
+                return
+            if found.id:
+                _remember(self.key, found.id, title, account="kick")
+                self._asked, self._cost_given, self.id = title, cost, found.id
+
+        twitch_call(make)
+
+    def settle(self, redemption_id: str, keep: bool) -> None:
+        from sprigcast import rewards
+
+        if self.id and redemption_id:
+            twitch_call(rewards.kick_settle, [redemption_id], keep)
+
+    def change(self, title: str | None = None, cost: int | None = None, paused: bool | None = None,
+               enabled: bool | None = None) -> None:
+        from sprigcast import rewards
+
+        if not self.id:
+            return
+
+        def save():
+            now = next((r for r in rewards._kick_list() if r.id == self.id), None)
+            if now is None:
+                return
+            if title is not None:
+                now.title = title[:50]
+            if cost is not None:
+                now.cost = max(1, int(cost))
+            if paused is not None:
+                now.paused = paused
+            if enabled is not None:
+                now.enabled = enabled
+            rewards._kick_save(now)
+
+        twitch_call(save)
+
+
+def kick_reward_ids() -> set[str]:
+    """The ids of the Kick rewards SprigCast's plugins made (empty: nothing to look for)."""
+    return {r.id for r in list(_REWARDS) if getattr(r, "platform", "twitch") == "kick" and r.id}
+
 GATE_ON = True  # tests that redeem the same thing over and over turn it off (tests/conftest.py)
 GATE_S = 5.0  # one redemption per viewer per plugin this often; quicker ones are refunded quietly
 _GATE_REFS: dict[str, float] = {}  # redemption id -> when it was first heard (time.monotonic())
@@ -340,7 +425,7 @@ def ending_changed(data: dict) -> None:
 
 def _heard_redeem(event) -> None:
     """Any channel point redemption: one of a reward SprigCast didn't make holds the stage for the waiting plugins."""
-    if getattr(event, "kind", "") != "redeem" or getattr(event, "platform", "") != "twitch":
+    if getattr(event, "kind", "") != "redeem" or getattr(event, "platform", "") not in ("twitch", "kick"):
         return
     rid = str(getattr(event, "reward_id", "") or "")
     own = next((r for r in list(_REWARDS) if r.id and r.id == rid), None)
@@ -374,14 +459,14 @@ def _account() -> str:
     return str(twitch_auth.remembered_login() or "")
 
 
-def _remembered(key: str) -> dict:
-    held = load_json(_ids_file()).get(_account(), {}).get(key)
+def _remembered(key: str, account: str | None = None) -> dict:
+    held = load_json(_ids_file()).get(_account() if account is None else account, {}).get(key)
     return held if isinstance(held, dict) else {}
 
 
-def _remember(key: str, reward_id: str, title: str) -> None:
+def _remember(key: str, reward_id: str, title: str, account: str | None = None) -> None:
     path = _ids_file()
-    account = _account()
+    account = _account() if account is None else account
     with _SAVING:  # read, change and write as one: several plugins make their rewards at once at start
         data = load_json(path)
         mine = data.setdefault(account, {})
