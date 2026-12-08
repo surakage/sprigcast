@@ -412,3 +412,28 @@ def test_stop_on_the_ending_goes_back_to_the_bloom_you_were_on(bg, monkeypatch):
     bg.GUARD.finish("wait", 90.0, 0.0)
     bg.stop_ending(api)
     assert shown[-1] == {"h": "main"} and not bg._end_back
+
+
+def test_switching_to_the_ending_yourself_starts_the_ending_now(bg, monkeypatch):
+    """User 2026-12-08: "if i decide to end the stream before the timer finishes" the ad, raid and offline still
+    run, as StreamBridge's guard hands off when you open the ending scene yourself."""
+    monkeypatch.setattr(bg, "send_event", lambda *a: None)
+    monkeypatch.setattr(bg, "_note", lambda *a, **k: None)
+    api, shown = _api(bg, {"h": "main"})
+    ending = SimpleNamespace(id="end", name="Ending", kind="show")
+    api.col.scenes.append(ending)
+    s, g = {"every": 0, "limit": 240, "end_warn": 15}, bg.GUARD
+    g.tick(s, 0.0, 1)
+    assert not bg.ending_by_hand(api, s, True, 10 * M)  # Main on air: nothing
+    api.col.active_scenes = {"h": "end"}  # you switch to the Ending at 30 minutes
+    assert bg.ending_by_hand(api, s, True, 30 * M)
+    assert kinds(g.tick(s, 0.0, 30 * M + 1)) == ["end"]  # no "in 0 minutes" warning first
+    assert bg._end_back == {"h": "main"}
+    assert not bg.ending_by_hand(api, s, True, 30 * M + 2)  # still on: once
+    api.col.active_scenes = {"h": "main"}
+    bg.ending_by_hand(api, s, True, 31 * M)
+    api.col.active_scenes = {"h": "end"}
+    assert not bg.ending_by_hand(api, s, True, 32 * M)  # the ending already ran
+    g.tick(s, None, 33 * M)
+    api.col.active_scenes = {"h": "main"}
+    assert not bg.ending_by_hand(api, s, False, 34 * M)  # off air: never

@@ -82,11 +82,12 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 10, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 11, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
           "new": "The break and ending cards show for 10 seconds at each quarter of the warning, not the whole time."
-                 " Stop on the ending goes back to the bloom you were on. Show Ending Card switch."}
+                 " Stop on the ending goes back to the bloom you were on. Show Ending Card switch. Switching to your"
+                 " Ending bloom yourself starts the ending now: the ad, the raid, then offline."}
 
 KIND = "break_guard"
 H = cards.H
@@ -285,6 +286,17 @@ class Guard:
                         self.finish_step = self.finish_at = None
             elif self.next_break is not None:
                 self.next_break, self.warned = max(self.next_break, now) + seconds, False
+
+    def end_by_hand(self, now: float) -> bool:
+        """The Ending bloom went on air by hand before the limit: the ending starts now (the next tick says "end").
+        False when not live, or the ending already started."""
+        with self.lock:
+            if self.stream is None or self.ended or self.finish_step not in (None, "stopped"):
+                return False
+            self.end_at, self.end_warned, self.ended = now, True, False
+            self.finish_step = self.finish_at = None
+            self.break_until = None  # a break running is over: the ending wins
+            return True
 
     def end_in(self, seconds: float, now: float) -> bool:
         """The stream limit moves to `seconds` from now (sooner or later); False while not live."""
@@ -1009,6 +1021,33 @@ def look_tiktok_and_clip(api, settings: dict[str, Any]) -> None:
         hide_raid_clip(api)
 
 
+_before_ending: dict[str, str] = {}  # what was on air at the last look, while the Ending bloom wasn't
+
+
+def ending_by_hand(api, settings: dict[str, Any], live: bool, now: float) -> bool:
+    """Switching to the Ending bloom yourself, live, starts the ending right away: the ad, the raid, then offline
+    (user 2026-12-08 "if i decide to end the stream before the timer finishes"; StreamBridge's guard: "Opening your
+    ending scene yourself also hands off to the ending sequence"). Only the moment it goes on counts."""
+    bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro")) if live else None
+    on_air = dict(api.col.active_scenes)
+    if bloom is None or bloom.id not in on_air.values():
+        _before_ending.clear()
+        if bloom is not None:
+            _before_ending.update(on_air)
+        return False
+    if not _before_ending:  # it was on at the last look too (or SprigCast put it there)
+        return False
+    before = dict(_before_ending)
+    _before_ending.clear()
+    if not GUARD.end_by_hand(now):
+        return False
+    _back.clear()
+    _end_back.clear()
+    _end_back.update({canvas: scene_id for canvas, scene_id in before.items() if scene_id != bloom.id})
+    log.info("break guard: the Ending bloom went on by hand; the ending starts now")
+    return True
+
+
 def look_now(api) -> None:
     if api is None:
         return
@@ -1030,6 +1069,7 @@ def look_now(api) -> None:
         except Exception:  # noqa: BLE001
             log.warning("break guard: a job failed", exc_info=True)
     look_tiktok_and_clip(api, settings)
+    ending_by_hand(api, settings, output_since("stream") is not None, time.monotonic())
     for event in GUARD.tick(settings, output_since("stream"), time.monotonic()):
         what = event[0]
         try:
@@ -1056,7 +1096,7 @@ def look_now(api) -> None:
                 _event(api, "stream.limit", {})
                 bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro")) \
                     if settings.get("auto_end", False) else None
-                if bloom is not None:
+                if bloom is not None and bloom.id not in api.col.active_scenes.values():
                     _end_back.clear()
                     _remember(api, _end_back, bloom)
                     api.bloom_show({"bloom": bloom.id})
