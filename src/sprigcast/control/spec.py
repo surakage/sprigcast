@@ -29,6 +29,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     **{name: {"type": "string", "accepts": "name"} for name in ("garden", "path", "copy")},
     "place": {"type": "string", "accepts": "id, name or service"},
     "hotkey": {"type": "string", "accepts": "hotkey action id"},
+    "audio": {"type": "string", "values": ["stream", "vod"]},
     "queue": {"type": "string", "accepts": "queue name"},
     "name": {"type": "string"},
     "kind": {"type": "string"},

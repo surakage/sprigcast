@@ -9510,7 +9510,7 @@ class MainWindow(QMainWindow):
         kbps = output.bitrate_kbps if output.ignore_recommendations else min(output.bitrate_kbps, service.max_kbps)
         target = StreamTarget(name, canvas, server, key, kbps, output.size, output.fps,
                               output.bandwidth_test and service.bandwidth_test, output_id=output.id,
-                              auto_bitrate=output.auto_bitrate, max_kbps=service.max_kbps)
+                              auto_bitrate=output.auto_bitrate, max_kbps=service.max_kbps, audio_track=output.audio)
         if (ask or quiet) and output.enhanced and output.service == "twitch":
             return self._enhanced_target(output, target, quiet=quiet), None
         return target, None

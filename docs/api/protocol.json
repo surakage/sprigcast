@@ -4270,6 +4270,16 @@
           "type": "integer",
           "min": 500,
           "max": 50000
+        },
+        {
+          "name": "audio",
+          "required": false,
+          "about": "stream (everything) or vod (VOD-safe: less the sounds kept out of VODs)",
+          "type": "string",
+          "values": [
+            "stream",
+            "vod"
+          ]
         }
       ],
       "looksOnly": false,

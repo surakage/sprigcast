@@ -380,6 +380,13 @@ class StreamTarget:
     output_id: str | None = None  # the scene collection Output this target came from
     auto_bitrate: bool = False  # lower the bitrate when the upload struggles (output/autopilot.py)
     max_kbps: int = 0  # the most its service accepts (Service.max_kbps); 0 = no limit
+    audio_track: str = "stream"  # the mixer track it sends: "stream" (everything) or "vod" (VOD-safe, Output.audio)
+
+
+def audio_of(sender) -> str:
+    """The mixer track a stream sender (Streamer, StreamLink, encoder) sends: its encoder's for a link."""
+    enc = getattr(sender, "shared", None)  # a StreamLink's encoder
+    return str(getattr(sender, "audio_track", None) or getattr(enc, "audio_track", None) or "stream")
 
 
 class Streamer(LiveClock, Recorder):
@@ -403,10 +410,13 @@ class Streamer(LiveClock, Recorder):
         bandwidth_test: bool = False,
         encoder=None,
         auto_bitrate: bool = False,
+        audio_track: str = "stream",
     ):
         super().__init__(
-            Path(f"stream {name}"), width, height, fps, bitrate_kbps, codec, start_time, "flv", out_size, encoder
+            Path(f"stream {name}"), width, height, fps, bitrate_kbps, codec, start_time, "flv", out_size, encoder,
+            tracks=(audio_track,),
         )
+        self.audio_track = audio_track
         self.name = name
         self.bandwidth_test = bandwidth_test
         self._url = stream_url(server, key, bandwidth_test)
@@ -885,12 +895,12 @@ class StreamSession:
         pictures: dict[tuple, list[StreamTarget]] = {}
         for t in targets:
             key = share_key(t)
-            if key is not None:
-                pictures.setdefault(key, []).append(t)
+            if key is not None:  # the same sound too: a VOD-safe place never shares the full mix's encoder
+                pictures.setdefault((key, t.audio_track), []).append(t)
         groups: dict[tuple, list[StreamTarget]] = {}
-        for (canvas_id, size, fps), alike in pictures.items():
+        for ((canvas_id, size, fps), track), alike in pictures.items():
             for kbps, auto, members in bitrate_groups(alike):
-                groups[(canvas_id, size, fps, kbps, auto, len(groups))] = members
+                groups[(canvas_id, size, fps, kbps, auto, len(groups), track)] = members
         done: set[int] = set()
         # Twitch Enhanced Broadcasting first: a destination wanting one of its qualities' pictures (YouTube or Kick
         # at the same canvas, size and frame rate) sends that quality's packets, with no encoder of its own.
@@ -905,8 +915,8 @@ class StreamSession:
         qualities = {(tr.canvas.id, (tr.cfg.width, tr.cfg.height), tr.fps): tr.encoder
                      for _, st in enhanced for tr in getattr(st, "tracks", ()) if getattr(st, "native", False)}
         borrowed_encoders: list = []
-        for (canvas_id, size, fps, kbps, auto, _n), group in groups.items():
-            borrowed = qualities.get((canvas_id, size, fps))
+        for (canvas_id, size, fps, kbps, auto, _n, track), group in groups.items():
+            borrowed = qualities.get((canvas_id, size, fps)) if track == "stream" else None
             if borrowed is not None:
                 for t in group:
                     link = StreamLink(t.name, t.server, t.key, borrowed, t.bandwidth_test)
@@ -925,7 +935,8 @@ class StreamSession:
             if len(group) < 2 and not share_all:
                 continue
             c = group[0].canvas
-            enc = SharedStreamEncoder(c, fps, kbps, codec, start_time, group[0].size, encoder, auto_bitrate=auto)
+            enc = SharedStreamEncoder(c, fps, kbps, codec, start_time, group[0].size, encoder, auto_bitrate=auto,
+                                      audio_track=track)
             enc.share_picture = (canvas_id, size, fps)  # a place started later may join it (add)
             for t in group:
                 link = StreamLink(t.name, t.server, t.key, enc, t.bandwidth_test)
@@ -959,9 +970,9 @@ class StreamSession:
         for canvas_id, callback, *size in taps:
             engine.add_frame_tap(canvas_id, callback, *size)
         for _, st in streamers:
-            engine.mixer.add_tap(st.push_audio, ("stream",))
+            engine.mixer.add_tap(st.push_audio, (audio_of(st),))
         for enc in [*shared, *borrowed_encoders]:
-            engine.mixer.add_tap(enc.push_audio, ("stream",))
+            engine.mixer.add_tap(enc.push_audio, (audio_of(enc),))
         mark_same_keys([st for _, st in streamers])
         return session
 
@@ -977,7 +988,7 @@ class StreamSession:
         else:
             fps = min(t.fps or c.fps, c.fps)
             st = Streamer(t.name, t.server, t.key, c.width, c.height, fps, t.bitrate_kbps, codec, start_time,
-                          t.size, t.bandwidth_test, encoder, auto_bitrate=t.auto_bitrate)
+                          t.size, t.bandwidth_test, encoder, auto_bitrate=t.auto_bitrate, audio_track=t.audio_track)
             taps = [(c.id, st.push_frame, st.gpu_size)]
         st.output_id = t.output_id or t.name
         st.delay_s = delay_s
@@ -1016,7 +1027,7 @@ class StreamSession:
             self.streamers.append((target.canvas.id, link))
             return link
 
-        quality = self._twitch_quality(picture)
+        quality = self._twitch_quality(picture) if target.audio_track == "stream" else None
         if quality is not None:
             link = linked(quality)
             link.start()
@@ -1031,6 +1042,7 @@ class StreamSession:
         for enc in getattr(self, "shared", []):
             kbps = int(getattr(enc, "bitrate_kbps", 0))
             if picture is None or getattr(enc, "share_picture", None) != picture or kbps > ceiling or \
+                    audio_of(enc) != target.audio_track or \
                     abs(kbps - int(target.bitrate_kbps)) > SHARE_WITHIN * max(kbps, int(target.bitrate_kbps)):
                 continue
             link = StreamLink(target.name, target.server, target.key, enc, target.bandwidth_test)
@@ -1040,7 +1052,7 @@ class StreamSession:
             self.streamers.append((target.canvas.id, link))
             link.start()
             log.info("stream %s joins the shared encoder at %d kbps (set %d)", target.name, kbps, target.bitrate_kbps)
-            self.engine.mixer.add_tap(link.push_audio, ("stream",))
+            self.engine.mixer.add_tap(link.push_audio, (audio_of(enc),))
             mark_same_keys([st for _, st in self.streamers])
             return link
         if not hasattr(self, "taps"):
@@ -1048,7 +1060,8 @@ class StreamSession:
         if picture is not None and engine_encodes_streams():
             c = target.canvas
             enc = SharedStreamEncoder(c, picture[2], min(int(target.bitrate_kbps), ceiling), codec, time.perf_counter(),
-                                      target.size, encoder, auto_bitrate=target.auto_bitrate)
+                                      target.size, encoder, auto_bitrate=target.auto_bitrate,
+                                      audio_track=target.audio_track)
             enc.share_picture = picture
             link = linked(enc)
             enc.start()
@@ -1058,8 +1071,8 @@ class StreamSession:
             self.__dict__.setdefault("owned", {})[id(enc)] = [tap]
             self.__dict__.setdefault("shared", []).append(enc)
             self.engine.add_frame_tap(*tap)
-            self.engine.mixer.add_tap(link.push_audio, ("stream",))
-            self.engine.mixer.add_tap(enc.push_audio, ("stream",))
+            self.engine.mixer.add_tap(link.push_audio, (audio_of(enc),))
+            self.engine.mixer.add_tap(enc.push_audio, (audio_of(enc),))
             return link
         st, mine = self._one(target, codec, encoder, delay_s, time.perf_counter())
         self.streamers.append((target.canvas.id, st))
@@ -1067,7 +1080,7 @@ class StreamSession:
         self.__dict__.setdefault("owned", {})[id(st)] = mine
         for canvas_id, callback, *size in mine:
             self.engine.add_frame_tap(canvas_id, callback, *size)
-        self.engine.mixer.add_tap(st.push_audio, ("stream",))
+        self.engine.mixer.add_tap(st.push_audio, (audio_of(st),))
         mark_same_keys([st for _, st in self.streamers])
         return st
 

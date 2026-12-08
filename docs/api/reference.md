@@ -984,6 +984,7 @@ Switch a place on or off for the next Go live, and/or its test mode (Twitch: the
 | `on` | no | boolean | true or false |
 | `bandwidth_test` or `bandwidthTest` | no | boolean | true or false (only places whose service has a test mode) |
 | `bitrateKbps` | no | integer, 500 to 50000 | 500 to 50000: its bitrate for the next Go live |
+| `audio` | no | `stream` \| `vod` | stream (everything) or vod (VOD-safe: less the sounds kept out of VODs) |
 
 ```json
 {"id": "1", "do": "place.set", "place": "Name"}

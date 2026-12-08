@@ -137,12 +137,13 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
     eases = False  # a stream steers its bitrate instead (auto-pilot, backlog)
 
     def __init__(self, canvas, fps: int, bitrate_kbps: int, codec: str, start_time: float, out_size=None,
-                 encoder=None, auto_bitrate: bool = False):
+                 encoder=None, auto_bitrate: bool = False, audio_track: str = "stream"):
         from sprigcast.core.scene import EncoderSettings
 
         super().__init__(f"stream-{canvas.id}", canvas.width, canvas.height, fps, bitrate_kbps, codec, start_time,
-                         0.0, "flv", encoder or EncoderSettings(), out_size, tracks=("stream",))
-        self._init_file_tap(("stream",))
+                         0.0, "flv", encoder or EncoderSettings(), out_size, tracks=(audio_track,))
+        self._init_file_tap((audio_track,))
+        self.audio_track = audio_track  # the mixer track it encodes: "stream", or "vod" for VOD-safe places
         # The stream's encoder, not a replay: it keeps no clips unless they borrow it (light-PC test 2026-11-19
         # read "sprigcast-replay-stream-horizontal" as a replay buffer running with clips off).
         self._thread.name = f"sprigcast-encoder-{canvas.id}"
