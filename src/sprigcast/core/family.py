@@ -618,3 +618,202 @@ def split_name(big: str) -> tuple[str, str]:
 
 def marked(name: str) -> str:
     return f"{MARK}{name}{MARK}" if name else ""
+
+
+# The alert card (user OK 2026-12-08, mockup https://claude.ai/artifact/LutrhTTyWLa5AKSAn9jfaG): the same 640 x 260
+# box for every kind, a big critter jumping out of its circle on the left, the top line and the place's pill, the
+# name in the kind's colour, what they did, a big number on the right, their message, and a line draining over the
+# time it shows. Big moments (a big raid, a gift bomb) glow and carry a banner. The entrance burst and the critter's
+# jump are drawn at `enter` 0..1; the rest of the time the card is still but for the line.
+
+ALERT_W, ALERT_H = 640.0, 260.0
+
+
+@dataclass
+class Alert:
+    accent: str
+    top: str  # "New Raid"
+    place: str = ""  # "Twitch": the pill, in the place's colour
+    place_colour: str = TWITCH
+    art: str = ""  # the critter picture
+    name: str = ""
+    line: str = ""
+    num: str = ""  # "24", "T1", "$5.00"
+    unit: str = ""  # "Raiders"
+    say: str = ""  # their own message
+    left: float = 1.0  # the share of its time still to go: the line under it
+    enter: float = 1.0  # 0..1 through its entrance (the critter's jump, the burst)
+    burst: str = "leaf"  # leaf, star or fly
+    flag: str = ""  # "Big Raid": a big moment
+
+
+def paint_alert(alert: Alert, look: style.Style, height: float, detail: float = 1.0):
+    kind = kind_of(look) or "canopy"
+    _NOW.pixel = kind == "pixel"
+    try:
+        return _paint_alert(alert, kind, height, detail)
+    finally:
+        _NOW.pixel = False
+
+
+def _paint_alert(a: Alert, kind: str, height: float, detail: float):
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QFontMetricsF, QPen, QRadialGradient
+
+    from sprigcast.core import painted
+
+    serif = kind == "post"
+    w, h, acc = ALERT_W, ALERT_H, a.accent
+    k = height / h
+    image, p = painted.canvas(w * k, height, detail)
+    p.scale(k, k)
+    _frame(p, Card(w, h, acc, a.top), kind)
+    if a.flag:  # a big moment: the edge lit in its colour
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for width, alpha in ((7.0, 0.18), (3.0, 0.85)):
+            p.setPen(QPen(_q(acc, alpha), width))
+            if kind == "pixel":
+                p.drawPath(style.pixel_path(QRectF(1.5, 1.5, w - 3, h - 3), 6))
+            else:
+                r = 16.0 if kind == "post" else 22.0
+                p.drawRoundedRect(QRectF(1.5, 1.5, w - 3, h - 3), r - 1, r - 1)
+    e = max(0.0, min(1.0, a.enter))
+    jump = 1 - (1 - e) ** 3  # ease out
+    # The critter: its circle, then the picture over it, a little taller than the circle so it pops out
+    side, px, py = 124.0, 24.0, 36.0
+    c = QPointF(px + side / 2, py + side / 2)
+    halo = QRadialGradient(c, side / 2 + 26)
+    halo.setColorAt(side / (side + 52), _q(acc, 0.45))
+    halo.setColorAt(1, _q(acc, 0.0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(halo)
+    p.drawEllipse(c, side / 2 + 26, side / 2 + 26)
+    g = QRadialGradient(QPointF(px + side * 0.35, py + side * 0.3), side * 0.75)
+    g.setColorAt(0, _mix(acc, 0.34, "#1d2b24"))
+    g.setColorAt(1, _q("#0e1512"))
+    p.setBrush(g)
+    p.drawEllipse(QRectF(px, py, side, side))
+    p.setPen(QPen(_q("#d8b24c" if serif else acc), 3))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QRectF(px + 1.5, py + 1.5, side - 3, side - 3))
+    picture = _art(a.art) if a.art else None
+    if picture is not None:
+        big = 144.0
+        p.save()
+        p.setOpacity(jump)
+        rise = 40 * (1 - jump)
+        p.drawImage(QRectF(px - 10, py + side - 4 - big + rise, big, big), picture,
+                    QRectF(0, 0, picture.width(), picture.height()))
+        p.restore()
+    if 0.0 < e < 1.0:  # the burst: bits fly out from the critter and fade
+        count = 20 if a.flag else 12
+        p.setPen(Qt.PenStyle.NoPen)
+        for i in range(count):
+            angle = i / count * math.tau + 0.4
+            reach = (70 + (i * 37) % 50) * jump
+            bx, by = c.x() + math.cos(angle) * reach, c.y() + 20 + math.sin(angle) * reach - 40 * jump
+            p.setOpacity(1 - e)
+            if a.burst == "fly":
+                p.setBrush(_q("#fff6c4"))
+                p.drawEllipse(QPointF(bx, by), 3.5, 3.5)
+            elif a.burst == "star" or i % 2:
+                p.setBrush(_q(acc if a.burst == "star" else GOLD))
+                _star(p, bx, by, 7)
+            else:
+                p.setBrush(_q(LEAF))
+                p.drawEllipse(QPointF(bx, by), 6, 3.5)
+        p.setOpacity(1.0)
+    # Header: top line, pills (place; a big moment's banner first)
+    x0, x1 = 162.0, w - PAD_RIGHT
+    pill_h = 12 * 1.5 + 6 + 2
+    right = x1
+    if a.place:
+        right = _pill(p, right, 20, a.place, a.place_colour) - 6
+    if a.flag:
+        right = _solid_pill(p, right, 20, a.flag, acc) - 6
+    top_font = _font(13, 900, 0.16)
+    tm = QFontMetricsF(top_font)
+    _text(p, x0, 20 + (pill_h + tm.capHeight()) / 2, _elide(a.top.upper(), top_font, right - x0 - 12), top_font,
+          _q(acc))
+    line_y = 20 + pill_h + 8
+    p.fillRect(_rect(x0, line_y, x1 - x0, 1), _q(HAIR))
+    # Foot: their message, then the line draining (from the card's own left padding, under the critter too)
+    bar_y = h - 18 - 6
+    say_font = _font(16, 700)
+    say_font.setItalic(not _pixel())
+    sm = QFontMetricsF(say_font)
+    foot_top = bar_y - (8 + 22.0 if a.say else 0)
+    if a.say:
+        _text(p, PAD_LEFT, foot_top + (22 + sm.capHeight()) / 2, _elide(f"“{a.say}”", say_font, x1 - PAD_LEFT),
+              say_font, _q(SOFT))
+    _bar(p, PAD_LEFT, bar_y, x1 - PAD_LEFT, max(0.0, min(1.0, a.left)), acc, 6.0)
+    # Body: name and what they did, the number on the right, centred between the hairline and the foot
+    body_top, body_bottom = line_y + 1, foot_top - 4
+    num_w = 0.0
+    if a.num:
+        num_px = _fit_px(a.num, 40, 700 if serif else 900, 150, serif)  # "$100.00" smaller, never cut
+        num_font = _font(num_px, 700 if serif else 900, -0.01, serif, True)
+        unit_font = _font(11, 900, 0.12)
+        nm, um = QFontMetricsF(num_font), QFontMetricsF(unit_font)
+        num_text = _elide(a.num, num_font, 180)
+        num_w = max(112.0, nm.horizontalAdvance(num_text) + 28, um.horizontalAdvance(a.unit.upper()) + 28)
+        num_h = 40 + 4 + 14 + 16
+        bx, by = x1 - num_w, body_top + (body_bottom - body_top - num_h) / 2
+        p.setPen(QPen(_q(acc, 0.45), 1))
+        p.setBrush(_q(acc, 0.14))
+        p.drawRoundedRect(QRectF(bx + 0.5, by + 0.5, num_w - 1, num_h - 1), _r(16), _r(16))
+        base = by + 8 + (40 + nm.capHeight()) / 2 - 6
+        if kind == "pixel":
+            _text(p, bx + (num_w - nm.horizontalAdvance(num_text)) / 2 + 3, base + 6 + 3, num_text, num_font,
+                  _q("#0b1a12"))
+        _text(p, bx + (num_w - nm.horizontalAdvance(num_text)) / 2, base + 6, num_text, num_font, _q(acc))
+        unit = a.unit.upper()
+        _text(p, bx + (num_w - um.horizontalAdvance(unit)) / 2, by + num_h - 12, unit, unit_font, _q(SOFT))
+        num_w += 16
+    room = x1 - num_w - x0
+    name_px = _fit_px(a.name, 34, 700 if serif else 900, room, serif)
+    name_font = _font(name_px, 700 if serif else 900, -0.01, serif, True)
+    line_font = _font(18, 800)
+    nm, lm = QFontMetricsF(name_font), QFontMetricsF(line_font)
+    name_line, line_line = name_px * 1.08, (18 * 1.5 if a.line else 0.0)
+    block = name_line + (3 + line_line if a.line else 0)
+    ty = body_top + (body_bottom - body_top - block) / 2
+    base = ty + (name_line - (nm.ascent() + nm.descent())) / 2 + nm.ascent()
+    name = _elide(a.name, name_font, room)
+    if kind == "pixel":
+        _text(p, x0 + 3, base + 3, name, name_font, _q("#0b1a12"))
+    _text(p, x0, base, name, name_font, _q(acc))
+    if a.line:
+        lbase = ty + name_line + 3 + (line_line - (lm.ascent() + lm.descent())) / 2 + lm.ascent()
+        _text(p, x0, lbase, _elide(a.line, line_font, room), line_font, _q(INK))
+    p.end()
+    return image
+
+
+def _star(p, x: float, y: float, r: float) -> None:
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPolygonF
+
+    pts = []
+    for i in range(8):
+        reach = r if i % 2 == 0 else r * 0.35
+        angle = i * math.pi / 4 - math.pi / 2
+        pts.append(QPointF(x + math.cos(angle) * reach, y + math.sin(angle) * reach))
+    p.drawPolygon(QPolygonF(pts))
+
+
+def _solid_pill(p, right: float, top: float, text: str, colour: str) -> float:
+    """A filled pill (a big moment's banner) ending at `right`; returns its left edge."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QFontMetricsF
+
+    font = _font(12, 900, 0.14)
+    word = text.upper()
+    m = QFontMetricsF(font)
+    pw, ph = m.horizontalAdvance(word) + 24, 12 * 1.5 + 6 + 2
+    box = QRectF(right - pw, top, pw, ph)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(_q(colour))
+    p.drawRoundedRect(box, _r(ph / 2), _r(ph / 2))
+    _text(p, box.left() + 12, top + (ph + m.capHeight()) / 2, word, font, _q("#0b0f0d"))
+    return box.left()
