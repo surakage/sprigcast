@@ -276,7 +276,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
     if family.wanted(look):  # (173) the mockup's card: who just got a place, then the places filling in
         names = [part.partition(" ")[2] for part in small.split(" · ")] if small else []
         slots = [(PLACES[i], names[i] if i < len(names) else "Open", i < len(names)) for i in range(count_of(settings))]
-        card = family.Card(720, 220, family.AMBER, EYEBROW,
+        card = family.Card(640, 220, family.AMBER, EYEBROW,
                            ((f"{taken} of {count_of(settings)}", ""),) if taken else (), (), big,
                            foot=("five", slots))
         return family.paint(card, look, H, detail)

@@ -412,7 +412,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
     if family.wanted(look):  # (173) the mockup's card: name on its own line, what they did under it, their message
         name, rest = family.split_name(big)
         accent = PLACE_COLOURS.get(chip, family.TWITCH)
-        card = family.Card(720, 240, accent, eyebrow or "Alert", ((chip, ""),) if chip else (),
+        card = family.Card(600, 240, accent, eyebrow or "Alert", ((chip, ""),) if chip else (),
                            ("art", family.critter_for(name or "alert")),
                            family.marked(name) if name else big, small=rest,
                            foot=("quote", f"\u201c{small}\u201d") if small else ())

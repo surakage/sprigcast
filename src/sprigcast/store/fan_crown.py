@@ -318,7 +318,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
     look = cards.look_of(settings)
     if family.wanted(look):  # (173) the mockup's card: crest, the holder on their own line, three stat tiles
         name, rest = family.split_name(big)
-        card = family.Card(720, 290, family.GOLD, EYEBROW, (("Holder" if name else "Up for Grabs", ""),),
+        card = family.Card(600, 290, family.GOLD, EYEBROW, (("Holder" if name else "Up for Grabs", ""),),
                            ("art", family.critter_for(name or "crown")), family.marked(name) if name else big,
                            small=(rest or "Holds the crown") if name else small, foot=("tiles", tiles(settings, name)))
         return family.paint(card, look, H, detail)

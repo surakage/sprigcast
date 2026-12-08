@@ -371,7 +371,7 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1
         small = words.small if words.eyebrow != "Break" or words.chip == "Soon" else (words.small or "Be right back")
         if timed and words.chip == "Soon":
             small = f"{head} · {words.small}" if words.small else head
-        card = family.Card(640, 220, accent, words.eyebrow, ((words.chip, ""),) if words.chip else (),
+        card = family.Card(540, 220, accent, words.eyebrow, ((words.chip, ""),) if words.chip else (),
                            ("ring", share, "hour"), clock if timed else words.big, timed, small, ("bar", share))
         return family.paint(card, look, H, detail)
     # (user 2026-12-08) one box for Break soon, Break, Ending (a raid's name is drawn smaller to fit): it never jumps

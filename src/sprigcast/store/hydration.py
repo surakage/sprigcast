@@ -132,7 +132,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
         line = small if not sip else str(settings.get("label", "") or "").strip()
         if not line:
             line = f"Every {round(every_s(settings) / 60)} minutes while live"
-        card = family.Card(520, 200, family.SKY, EYEBROW, ((sip.replace(" this stream", ""), ""),) if sip else (),
+        card = family.Card(470, 200, family.SKY, EYEBROW, ((sip.replace(" this stream", ""), ""),) if sip else (),
                            ("drop", 0.5), big, small=line)
         return family.paint(card, look, H, detail)
     shown = cards.Words(big, small, badge="drop", eyebrow=EYEBROW)

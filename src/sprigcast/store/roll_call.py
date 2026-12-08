@@ -196,7 +196,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
         got = rows + [("", "")] * (3 - len(rows))
         pod = [("2nd", got[1][0] or "Open", got[1][1]), ("1st", got[0][0] or "Open", got[0][1]),
                ("3rd", got[2][0] or "Open", got[2][1])]
-        card = family.Card(640, 280, family.LEAF, EYEBROW, ((datetime.now().strftime("%B"), ""),), (),
+        card = family.Card(560, 280, family.LEAF, EYEBROW, ((datetime.now().strftime("%B"), ""),), (),
                            big.replace("!", "") if big.endswith("checked in!") else big, small=line,
                            foot=("pod", pod, 1))
         return family.paint(card, look, H, detail)

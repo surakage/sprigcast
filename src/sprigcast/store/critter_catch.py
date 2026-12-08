@@ -1272,7 +1272,7 @@ class CritterCatchSource(Source):
     sharp = True
     own_sprig = (W, TALL)
     own_sprig_corner = "right"
-    own_sprig_height = 0.32
+    own_sprig_height = 0.26  # (user 2026-12-08) not overbearing
     channel_order = painted.Frame.channel_order
 
     @classmethod

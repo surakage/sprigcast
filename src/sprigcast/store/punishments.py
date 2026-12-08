@@ -471,7 +471,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
             share = max(0.0, min(1.0, (float(current["at"]) - time.monotonic()) / grace))
         elif " in " in big and current is None:  # the Preview: part way through
             share = 0.7
-        card = family.Card(640, 220, family.CORAL, EYEBROW, ((f"{waiting} Waiting", ""),) if waiting else (),
+        card = family.Card(560, 220, family.CORAL, EYEBROW, ((f"{waiting} Waiting", ""),) if waiting else (),
                            ("ring", share, ring or str(waiting or "")), what if ring else big,
                            small=small[:1].upper() + small[1:], foot=("bar", share))
         return family.paint(card, look, H, detail)

@@ -197,7 +197,7 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detai
     if family.wanted(look):  # (173) the mockup's card: the time and a bar
         head, _, clock = words.big.rpartition(" ")
         accent = str(settings.get("last_color") or family.AMBER) if last else family.AMBER
-        card = family.Card(560, 170, accent, "Ads Soon" if head.startswith("Ads") else "Ad Break",
+        card = family.Card(440, 170, accent, "Ads Soon" if head.startswith("Ads") else "Ad Break",
                            (("Twitch", family.TWITCH),), (), clock, True,
                            foot=("bar", words.vine if words.vine is not None else 1.0))
         return family.paint(card, look, H, detail)
