@@ -38,18 +38,18 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted, showing
+from sprigcast.core import cards, family, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 8, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 9, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Same card size every time, so it never looks stretched or squashed. Stay On Screen, or Hide After a few seconds with a fade (shown when placed, then only when set off)."}
+          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
 
 KIND = "first_five"
 EVENT_READERS.add(KIND)
@@ -264,7 +264,7 @@ def card_words() -> tuple[str, str]:
         return "", ""
     last = BOARD.places[-1]
     rest = " · ".join(f"{PLACES[i]} {p['name']}" for i, p in enumerate(BOARD.places))
-    return f"{last['name']} is {PLACES[len(BOARD.places) - 1]}!", rest
+    return f"{cards.marked(last['name'])} is {PLACES[len(BOARD.places) - 1]}!", rest
 
 
 EYEBROW = "First Five"  # (user 2026-12-06, plugin looks redesign) the card's top line
@@ -272,7 +272,15 @@ EYEBROW = "First Five"  # (user 2026-12-06, plugin looks redesign) the card's to
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small, eyebrow=EYEBROW)
+    taken = small.count(" · ") + 1 if small else 0  # (173) how many places are taken, "3 of 5"
+    if family.wanted(look):  # (173) the mockup's card: who just got a place, then the places filling in
+        names = [part.partition(" ")[2] for part in small.split(" · ")] if small else []
+        slots = [(PLACES[i], names[i] if i < len(names) else "Open", i < len(names)) for i in range(count_of(settings))]
+        card = family.Card(640, 220, family.AMBER, EYEBROW,
+                           ((f"{taken} of {count_of(settings)}", ""),) if taken else (), (), big,
+                           foot=("five", slots))
+        return family.paint(card, look, H, detail)
+    shown = cards.Words(big, small, eyebrow=EYEBROW, chip=f"{taken} of {count_of(settings)}" if taken else "")
     return cards.paint(cards.house(shown, look, 18, 40), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
@@ -325,7 +333,7 @@ class FirstFiveSource(Source):
         from sprigcast.community import SAMPLE_NAMES
 
         names = SAMPLE_NAMES[:min(3, count_of(s))] or SAMPLE_NAMES[:1]
-        return f"{names[-1]} is {PLACES[len(names) - 1]}!", " · ".join(f"{PLACES[i]} {n}" for i, n in enumerate(names))
+        return f"{cards.marked(names[-1])} is {PLACES[len(names) - 1]}!", " · ".join(f"{PLACES[i]} {n}" for i, n in enumerate(names))
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

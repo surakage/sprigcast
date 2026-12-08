@@ -127,9 +127,16 @@ class Words:
     # small chip at its right ("TWITCH"). Hidden by "hide: eyebrow" (Just numbers).
     eyebrow: str = ""
     chip: str = ""
+    # (user 2026-12-08, overlay cards redesign 173) the part of the big words drawn in the card's accent (a viewer's
+    # name), and the chip's own colour (a platform's: Twitch violet) instead of the accent
+    mark: str = ""
+    chip_colour: str = ""
+    share: float | None = None  # (173) the family card's ring and bar: time left, 0..1 (no vine drawn)
 
 
 EYEBROW = 0.7  # the top line's size, a share of the small words'
+HEAD_TOP = 26.0  # (173) card top to the header row's words
+HEAD_GAP = 30.0  # the header row's words to the body (the hairline sits 10 above the body)
 EYEBROW_INK = "#8fd9b0"  # Night Canopy's top line: a soft mint
 
 
@@ -157,9 +164,22 @@ def _big_size(words: Words, look: style.Style = PLAIN) -> int:
     return min(size, 130 if (words.small or words.vine is not None) else 150)
 
 
+MARK = "\u2063"  # (173) around a viewer's name in the big words: drawn in the card's accent (marked())
+
+
+def marked(name: str) -> str:
+    """A viewer's name for a card's big words, drawn in the card's accent (user 2026-12-08, mockup 173)."""
+    return f"{MARK}{name}{MARK}" if name else name
+
+
+def plain(text: str) -> str:
+    """Words without the accent marks (for chat, status lines and tooltips)."""
+    return text.replace(MARK, "")
+
+
 def big_text(text: str, look: style.Style) -> str:
-    """The big words as drawn (see _snug for Press Start 2P's wide spaces)."""
-    return cased(text, look.big_case)
+    """The big words as drawn (see _snug for Press Start 2P's wide spaces), without the accent marks."""
+    return cased(plain(text), look.big_case)
 
 
 def _snug(font, look: style.Style):
@@ -239,7 +259,10 @@ def card_width(widest: list[Words], look: style.Style | None = None) -> int:
     big, small = _fonts(look)
     need = 0.0
     for words in widest:
-        big.setPixelSize(max(1, round(_big_size(words, look) * words.shrink)))
+        size = _big_size(words, look) * words.shrink
+        if _eyebrow_shown(words, look):  # (173) a header row: the body's words drawn a step smaller (paint)
+            size = max(40, round(size * 0.84))
+        big.setPixelSize(max(1, round(size)))
         _snug(big, look)
         need = max(need, QFontMetricsF(big).horizontalAdvance(even(big_text(words.big, look))))
         need = max(need, _eyebrow_width(words, look))
@@ -255,9 +278,23 @@ def card_path(x: float, y: float, w: float, h: float, look: style.Style):
 
     if look.corners == "pixel":
         return style.pixel_path(QRectF(x, y, w, h), look.pixel)
-    if look.corners == "leaf" and look.radius is None:
-        return leaf_card_path(x, y, w, h)
+    if family(look):  # (173) one rounded card for the family, its accent stripe down the left
+        from PySide6.QtGui import QPainterPath
+
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(x, y, w, h), FAMILY_RADIUS, FAMILY_RADIUS)
+        return path
     return style.card_path(QRectF(x, y, w, h), h * 0.3, look)
+
+
+FAMILY_RADIUS = 24.0  # the overlay family's corners (mockup 173: 22 on a 240 tall card)
+STRIPE = 8.0  # its accent stripe down the left edge
+
+
+def family(look: style.Style) -> bool:
+    """Night Canopy, the default look: the overlay family's rounded card with an accent stripe (user 2026-12-08 OK'd
+    mockup 173). Other looks keep their own corners and rims."""
+    return look.corners == "leaf" and look.radius is None
 
 
 def leaf_card_path(x: float, y: float, w: float, h: float):
@@ -610,6 +647,8 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
         p.drawPath(shape)
         if look.card_image:
             _card_image(p, shape, QRectF(x, y, w, h), look.card_image, look.card_image_fit, detail)
+    if family(look) and card.alpha():
+        _stripe(p, shape, x, y, h, accent)
     if look.border_width:
         _border(p, x, y, w, h, shape, look)
     elif card.alpha():
@@ -621,6 +660,25 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
     if look.rivets and (card.alpha() or look.card_image):
         _rivets(p, x, y, w, h, look)
     return x, y, w, h, card, ink, look
+
+
+def _stripe(p, shape, x: float, y: float, h: float, accent: str) -> None:
+    """The family's accent stripe down the card's left edge, inside its rounded corners."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QLinearGradient
+
+    p.save()
+    p.setClipPath(shape)
+    top = style.qcolor(accent)
+    foot = QColor(top).lighter(150)
+    foot.setAlpha(top.alpha())
+    fill = QLinearGradient(0, y, 0, y + h)
+    fill.setColorAt(0.0, top)
+    fill.setColorAt(1.0, foot)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(fill)
+    p.drawRect(QRectF(x, y, STRIPE, h))
+    p.restore()
 
 
 def paint(width: int, words: Words, text_colour: str | None = None, card_colour: str | None = None,
@@ -687,30 +745,56 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     eye_font = _eyebrow_font(look) if _eyebrow_shown(words, look) else None
     eye_m = QFontMetricsF(eye_font) if eye_font is not None else None
     eye_h = eye_m.capHeight() if eye_m is not None else 0.0
-    gaps = (1 if line else 0) + (1 if vine_h else 0) + (1 if eye_h else 0)
-    inside = h - 2 * (look.border_width + look.inner_width) - 12  # inside the frame, a little air top and bottom
-    if gaps and eye_h + big_h + small_h + vine_h + gaps * gap > inside:  # too tall for the frame: closer lines
-        gap = max(10.0, (inside - eye_h - big_h - small_h - vine_h) / gaps)  # first,
-    while eye_h + big_h + small_h + vine_h + gaps * gap > inside and big.pixelSize() > 40:  # then the big words
-        big.setPixelSize(max(40, int(big.pixelSize() * 0.94)))  # smaller
+    frame = look.border_width + look.inner_width
+    # (173) the top line is a header row pinned at the top, a hairline under it; the rest is centred below
+    head = (HEAD_TOP + eye_h + HEAD_GAP) if eye_h else 0.0
+    if eye_h:  # (173) with a header row: the body's words a step smaller, closer, with air under them
+        gap = min(gap, 14.0 * max(0.6, min(1.0, look.scale)))
+        big.setPixelSize(max(40, round(big.pixelSize() * 0.84)))
         _snug(big, look)
         big_m = QFontMetricsF(big)
         cap, big_h = big_height()
-    rest = (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0) + (eye_h + gap if eye_h else 0.0)
+    gaps = (1 if line else 0) + (1 if vine_h else 0)
+    air = 12.0 if eye_h else 0.0  # (173) air under the body's words too
+    inside = h - 2 * frame - 12 - head - air  # inside the frame, a little air top and bottom
+    if gaps and big_h + small_h + vine_h + gaps * gap > inside:  # too tall for the frame: closer lines first,
+        gap = max(10.0, (inside - big_h - small_h - vine_h) / gaps)
+    while big_h + small_h + vine_h + gaps * gap > inside and big.pixelSize() > 40:  # then the big words smaller
+        big.setPixelSize(max(40, int(big.pixelSize() * 0.94)))
+        _snug(big, look)
+        big_m = QFontMetricsF(big)
+        cap, big_h = big_height()
+        if line and small.pixelSize() > 18:  # (173) the small line shrinks with them, so it never outgrows the big
+            small.setPixelSize(max(18, int(small.pixelSize() * 0.94)))
+            small_m = QFontMetricsF(small)
+            line = small_m.elidedText(cased(words.small, look.small_case), Qt.TextElideMode.ElideRight, room)
+            small_h = small_m.capHeight()
+    if line and small_m.capHeight() > cap * 0.8 and small.pixelSize() > 18:  # (173) small stays a step under big
+        small.setPixelSize(max(18, int(small.pixelSize() * cap * 0.8 / small_m.capHeight())))
+        small_m = QFontMetricsF(small)
+        line = small_m.elidedText(cased(words.small, look.small_case), Qt.TextElideMode.ElideRight, room)
+        small_h = small_m.capHeight()
+    rest = (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0)
     big_w = big_m.horizontalAdvance(even(text)) if any(c.isdigit() for c in text) else big_m.horizontalAdvance(text)
-    block_w = max(big_w, small_m.horizontalAdvance(line) if line else 0.0, min(room, _eyebrow_width(words, look)))
+    block_w = max(big_w, small_m.horizontalAdvance(line) if line else 0.0)
     spare = max(0.0, room - block_w)
-    left = words_left + (0.0 if look.align == "left" else spare if look.align == "right" else spare / 2)
-    block = big_h + rest
-    top = y + (h - block) / 2
+    left = words_left + (0.0 if look.align == "left" or (eye_h and look.align == "center") else spare if look.align == "right" else spare / 2)
+    block = big_h + rest  # (173: under a header row, the words start on its left edge)
+    below = y + frame + head
+    top = below + max(0.0, (y + h - frame - air - below - block) / 2)
     soft = QColor(SOFT) if look.text == PLAIN.text else QColor(ink)  # their own text colour: the line in it too
     soft.setAlphaF(ink.alphaF())
     if look.label:  # "label: #4fc3f7"
         soft = style.qcolor(look.label)
     bar = QRectF(words_left + 2, 0, room - 2, vine_h)
     if eye_h:
-        _eyebrow(p, words, look, eye_font, QRectF(left + 2, top, max(10.0, block_w - 2), eye_h), soft)
-        top += eye_h + gap
+        eye_top = y + frame + HEAD_TOP
+        _eyebrow(p, words, look, eye_font, QRectF(words_left + 2, eye_top, room - 2, eye_h), soft)
+        hair = QColor(ink)
+        hair.setAlphaF(0.12 * ink.alphaF())
+        p.setPen(QPen(hair, 1.5))
+        line_y = eye_top + eye_h + HEAD_GAP - 10
+        p.drawLine(QPointF(words_left + 2, line_y), QPointF(words_left + room, line_y))
     if vine_h and look.bar_position == "top":
         _vine(p, bar.translated(0, top), words.vine, ink, accent, look)
         top += vine_h + gap
@@ -730,7 +814,20 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
         p.setPen(QPen(_gradient(rect, look.big_gradient[0], look.big_gradient[1], 180.0), 1))
     else:
         p.setPen(ink)
-    p.drawText(at, text)
+    mark = cased(words.mark, look.big_case) if words.mark else ""
+    parts = words.big.split(MARK)
+    if not mark and len(parts) >= 3:  # big words with a marked() name in them
+        mark = cased(parts[1], look.big_case)
+    if mark and mark in text and not look.big_gradient:  # (173) the viewer's name in the card's accent
+        before, after = text.split(mark, 1)
+        p.drawText(at, before)
+        x_mark = at.x() + big_m.horizontalAdvance(before)
+        p.setPen(style.qcolor(look.accent))
+        p.drawText(QPointF(x_mark, at.y()), mark)
+        p.setPen(ink)
+        p.drawText(QPointF(x_mark + big_m.horizontalAdvance(mark), at.y()), after)
+    else:
+        p.drawText(at, text)
     top += big_h + gap
     if line and not on_top:
         p.setFont(small)
@@ -749,6 +846,7 @@ def _eyebrow(p, words: Words, look: style.Style, font, rect, soft) -> None:
     from PySide6.QtGui import QColor, QFontMetricsF, QPen
 
     ink = style.qcolor(look.eyebrow) if look.eyebrow else (
+        style.qcolor(look.accent) if family(look) else
         QColor(EYEBROW_INK) if look.text == PLAIN.text and not look.label else QColor(soft))
     m = QFontMetricsF(font)
     chip_w = 0.0
@@ -759,7 +857,7 @@ def _eyebrow(p, words: Words, look: style.Style, font, rect, soft) -> None:
         chip = words.chip.upper()
         chip_w = cm.horizontalAdvance(chip) + 28
         box = QRectF(rect.right() - chip_w, rect.top() - 9, chip_w, rect.height() + 18)
-        accent = style.qcolor(look.accent)
+        accent = style.qcolor(words.chip_colour or look.accent)
         fill = QColor(accent)
         fill.setAlphaF(0.16 * accent.alphaF())
         edge = QColor(accent)

@@ -4057,6 +4057,10 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
         entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
         entry(tools_menu, "star", tt("Rewards…")).triggered.connect(lambda: self.open_rewards())
+        from sprigcast.app.chat_bot_window import has_chat_bot
+
+        if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
+            entry(tools_menu, "chat", tt("Chat Bot…")).triggered.connect(lambda: self.open_chat_bot())
         entry(tools_menu, "mixer", tt("Audio Split…")).triggered.connect(lambda: self.open_audio_split())
         tools_menu.addSeparator()
         entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
@@ -10116,6 +10120,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.rewards_window import open_rewards
 
         open_rewards(self)
+
+    def open_chat_bot(self) -> None:
+        """Tools → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py)."""
+        from sprigcast.app.chat_bot_window import open_chat_bot
+
+        open_chat_bot(self)
 
     def open_audio_split(self) -> None:
         """Tools → Audio Split (0.6): sound split into channels, each with its own headphone volume."""

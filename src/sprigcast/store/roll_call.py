@@ -29,18 +29,18 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted, showing
+from sprigcast.core import cards, family, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 8, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 9, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "Same card size every time, so it never looks stretched or squashed. Stay On Screen, or Hide After a few seconds with a fade (shown when placed, then only when set off)."}
+          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
 
 KIND = "roll_call"
 EVENT_READERS.add(KIND)
@@ -174,7 +174,7 @@ def card_words(settings: dict[str, Any]) -> tuple[str, str]:
     most = int(number(settings, "names_on_card", 5, 1, 10))
     top = " · ".join(f"{i}. {row.get('name', '')} {row.get('count', 0)}"
                      for i, (_, row) in enumerate(BOOK.ranked()[:most], 1))
-    return f"{BOOK.last_name} checked in!", top
+    return f"{cards.marked(BOOK.last_name)} checked in!", top
 
 
 EYEBROW = "Roll Call"  # (user 2026-12-06, plugin looks redesign) the card's top line
@@ -182,7 +182,26 @@ EYEBROW = "Roll Call"  # (user 2026-12-06, plugin looks redesign) the card's top
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small, eyebrow=EYEBROW)
+    from datetime import datetime
+
+    if family.wanted(look):  # (173) the mockup's card: who checked in, their count, a podium of the top three
+        rows = []  # small is "1. Name 12 · 2. Name 10 · ..."
+        for part in small.split(" · ") if small else []:
+            _, _, rest = part.partition(". ")
+            name, _, count = rest.rpartition(" ")
+            rows.append((name or rest, count))
+        name, _ = family.split_name(big)
+        mine = next((c for n, c in rows if n == name), "")
+        line = f"{mine} check-in{'' if mine == '1' else 's'} this month" if mine else ""
+        got = rows + [("", "")] * (3 - len(rows))
+        pod = [("2nd", got[1][0] or "Open", got[1][1]), ("1st", got[0][0] or "Open", got[0][1]),
+               ("3rd", got[2][0] or "Open", got[2][1])]
+        card = family.Card(560, 280, family.LEAF, EYEBROW, ((datetime.now().strftime("%B"), ""),), (),
+                           big.replace("!", "") if big.endswith("checked in!") else big, small=line,
+                           foot=("pod", pod, 1))
+        return family.paint(card, look, H, detail)
+
+    shown = cards.Words(big, small, eyebrow=EYEBROW, chip=datetime.now().strftime("%B"))  # (173) this month
     return cards.paint(cards.house(shown, look, 22, 56), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
@@ -235,7 +254,7 @@ class RollCallSource(Source):
 
         most = int(number(s, "names_on_card", 5, 1, 10))
         top = " · ".join(f"{i}. {n} {14 - 2 * i}" for i, n in enumerate(SAMPLE_NAMES[:most], 1))
-        return f"{SAMPLE_NAMES[0]} checked in!", top
+        return f"{cards.marked(SAMPLE_NAMES[0])} checked in!", top
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

@@ -61,11 +61,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 7, "adds": "Source",
-          "platforms": ("twitch",),
-          "works_with": "Twitch channel points and Twitch chat",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 8, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick"),
+          "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Jars to fill their Field Journal.",
-          "new": "Same card size every time, so it never looks stretched or squashed."}
+          "new": "Critters walk onto your stream like StreamBridge's, with the Jar throw animation and no card. Chat says how to catch them: Twitch and Kick by Jar rewards, YouTube by typing !catch."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -288,40 +288,59 @@ class State:
     next_at: float | None = None  # time.monotonic() of the next visit (None: not planned)
     paused: bool = False
     live: bool = False
-    card: tuple = ()  # what the card shows now: (art, glimmer, big, small, vine) or ()
-    moment: tuple = ()  # what's moving now: (kind, started (time.monotonic()), jar, result) or ()
+    card: tuple = ()  # what the stage shows now (card_now) or ()
+    moves: list = field(default_factory=list)  # moves to draw: (kind, start (time.monotonic()), jar, result, Keeper)
     call: tuple = ()  # the newest spawn call: (count, sound) — each leaf plays a new one once
 
 
 JOURNAL = Journal(community.data_file("critter-catch.json"))
 STATE = State()
 REWARDS: dict[str, community.OwnReward] = {}  # jar -> its reward
+KICK_REWARDS: dict = {}  # jar -> its Kick reward (community.KickReward, Root PR 1367)
 _OPEN: dict[str, bool] = {}  # jar -> shown to viewers, as last told to Twitch
 _SETTINGS: dict[str, Any] = {}
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
 
 
-def _say(settings: dict[str, Any], text: str) -> None:
-    if settings.get("chat_replies", True):
+def _say(settings: dict[str, Any], text: str, place: str = "twitch") -> None:
+    """A line in chat where it's about: Twitch (as the chat bot when one is signed in), YouTube or Kick."""
+    if not settings.get("chat_replies", True):
+        return
+    if place == "twitch":
         community.say(text)
+    else:
+        from sprigcast import chat_bot
+
+        chat_bot.say(text, (place,))
 
 
-def _how(settings: dict[str, Any]) -> str:
-    typed = settings.get("chat_throws", True)
-    rewards = settings.get("jar_rewards", True)
+def _places(settings: dict[str, Any]) -> list[str]:
+    """Where critters can be caught now (user 2026-12-08): Twitch by its Jar rewards (and !catch only if Twitch
+    Chat Throws Too is on), YouTube by typing !catch."""
+    out = []
+    if _twitch_signed_in() and (settings.get("jar_rewards", True) or settings.get("twitch_typed", False)):
+        out.append("twitch")
+    if settings.get("chat_throws", True) and _youtube_chat():
+        out.append("youtube")
+    if settings.get("kick_jars", True) and any(r.id for r in KICK_REWARDS.values()):
+        out.append("kick")
+    return out
+
+
+def _how(settings: dict[str, Any], place: str = "twitch") -> str:
+    """How to catch it, said in that place's chat when a critter wanders in (no hint on screen)."""
     command = "!" + str(settings.get("command") or "catch").strip().lstrip("!")
-    if typed and rewards:
-        return f"Type {command} or redeem a Jar to throw one."
+    title = str(settings.get("jar_title") or REWARD_TITLE.format(jar="Jar")).strip()
+    if place == "kick":
+        return f"Redeem \"{title}\" in Kick's channel rewards to catch it."
+    if place != "twitch":
+        return f"Type {command} to throw a Jar."
+    rewards = settings.get("jar_rewards", True)
+    if rewards and settings.get("twitch_typed", False):
+        return f"Redeem \"{title}\" with your channel points or type {command} to catch it."
     if rewards:
-        return "Redeem a Jar channel point reward to throw one."
+        return f"Redeem \"{title}\" with your channel points to catch it."
     return f"Type {command} to throw a Jar."
-
-
-def _hint(settings: dict[str, Any]) -> str:
-    typed = settings.get("chat_throws", True)
-    rewards = settings.get("jar_rewards", True)
-    command = "!" + str(settings.get("command") or "catch").strip().lstrip("!")
-    return f"{command} or a Jar reward" if typed and rewards else ("Redeem a Jar" if rewards else f"Type {command}")
 
 
 def plan(settings: dict[str, Any], now: float, rng: random.Random | None = None) -> None:
@@ -342,13 +361,14 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
         JOURNAL.save()
     STATE.visit = Visit(critter, glimmer, now + STAY_S[critter.rarity])
     STATE.next_at = None
-    STATE.moment = ("spawn", time.monotonic(), "", "")
+    _queue("spawn", now=now)
     try:  # made here, not on the mixer thread
         STATE.call = (STATE.call[0] + 1 if STATE.call else 1, call_of(critter, glimmer))
     except Exception:  # noqa: BLE001 (a call that can't be made is only quiet)
         log.debug("critter catch: no call for %s", critter.name, exc_info=True)
-    _say(settings, community.words(GLIMMER_SPAWN if glimmer else SPAWN, critter=critter.name,
-                                   rarity=critter.rarity.title(), how=_how(settings)))
+    for place in _places(settings):
+        _say(settings, community.words(GLIMMER_SPAWN if glimmer else SPAWN, critter=critter.name,
+                                       rarity=critter.rarity.title(), how=_how(settings, place)), place)
     return STATE.visit
 
 
@@ -357,11 +377,12 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
     if visit is None or visit.status != "wild":
         return
     visit.status, visit.ended = status, now
-    if status == "left" and not visit.caught_by and not moving():
-        STATE.moment = ("run", time.monotonic(), "", "")
+    if status == "left" and not visit.caught_by:
+        _queue("run", now=now)
     plan(settings, now)
     if announce and status == "left" and not visit.caught_by:
-        _say(settings, community.words(LEFT, critter=visit.critter.name))
+        for place in _places(settings):
+            _say(settings, community.words(LEFT, critter=visit.critter.name), place)
 
 
 def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, paid: bool,
@@ -369,9 +390,12 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "already", "cooldown")."""
     rng = rng or random
     visit = STATE.visit
+    def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
+        _say(settings, text, key.partition(":")[0] or "twitch")
+
     if visit is None or visit.status != "wild":
         if not paid:
-            _say(settings, community.words(NONE_HERE, name=name))
+            say(community.words(NONE_HERE, name=name))
         return "none"
     if now >= visit.ends:
         end(settings, now)
@@ -379,22 +403,21 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     critter = visit.critter
     if key in visit.keys:
         if not paid:
-            _say(settings, community.words(ALREADY, name=name, critter=critter.name))
+            say(community.words(ALREADY, name=name, critter=critter.name))
         return "already"
     keeper = JOURNAL.keepers.get(key) or {}
     have = _has(keeper.get("v", ""), critter.num) and (not visit.glimmer or _has(keeper.get("g", ""), critter.num))
     if have and not settings.get("catch_again", False):  # in their Field Journal already: said, not thrown
         if not paid:  # a paid Jar is refunded with the reason (heard)
-            _say(settings, community.words(HAVE_IT, name=name, critter=critter.name, number=critter.number))
+            say(community.words(HAVE_IT, name=name, critter=critter.name, number=critter.number))
         return "have it"
     gap = number(settings, "chat_cooldown", 30, 0, 3600)
     last = visit.last_throw.get(key)
     if not paid and last is not None and now - last < gap:
-        _say(settings, community.words(COOLDOWN, name=name, seconds=max(1, int(gap - (now - last) + 0.999))))
+        say(community.words(COOLDOWN, name=name, seconds=max(1, int(gap - (now - last) + 0.999))))
         return "cooldown"
     visit.last_throw[key] = now
     jar_name = JARS.get(jar, JARS["jar"])[0]
-    thrown = time.monotonic()
     visit.thrown_line = f"{name} throws a {jar_name}!"
     words = {"name": name, "critter": critter.name, "jar": jar_name}
     if rng.random() * 100 < chance(critter, jar, visit.glimmer, settings):
@@ -403,52 +426,54 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         visit.keys.add(key)
         visit.line, visit.line_until = f"{name} caught it!", now + RESULT_S
         said = CAUGHT_AGAIN if have else GLIMMER_CAUGHT if visit.glimmer else CAUGHT
-        _say(settings, community.words(said, count=count, total=len(village()), **words))
+        say(community.words(said, count=count, total=len(village()), **words))
         if not have and not visit.entry_said and settings.get("journal_entry", True):  # new to their journal
             visit.entry_said = True
-            _say(settings, community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
-        STATE.moment = ("throw", thrown, jar, "caught")
+            say(community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
+        _queue("throw", jar, "caught", name, now=now)
         if settings.get("first_only", False):
             end(settings, now, "caught")
         return "caught"
     if rng.randrange(100) < FLEE[critter.rarity]:
         visit.line = f"It broke out of {name}'s {jar_name}!"
-        STATE.moment = ("throw", thrown, jar, "fled")
+        _queue("throw", jar, "fled", name, now=now)
         end(settings, now, "fled")
-        _say(settings, community.words(FLED, **words))
+        say(community.words(FLED, **words))
         return "fled"
     visit.line, visit.line_until = f"It broke out of {name}'s {jar_name}!", now + RESULT_S
-    STATE.moment = ("throw", thrown, jar, "missed")
+    _queue("throw", jar, "missed", name, now=now)
     if settings.get("say_misses", False):
-        _say(settings, community.words(MISSED, **words))
+        say(community.words(MISSED, **words))
     return "missed"
 
 
 def heard(event: StreamEvent, now: float | None = None) -> str | None:
     """A Jar reward redeemed: what the throw did (refunded unless thrown). None: not ours."""
     settings = dict(_SETTINGS)
-    if not settings or event.platform != "twitch":
+    if not settings or event.platform not in ("twitch", "kick"):
         return None
     if event.kind in ("online", "offline"):
-        live(event.kind == "online", settings, time.monotonic() if now is None else now)
+        if event.platform == "twitch":
+            live(event.kind == "online", settings, time.monotonic() if now is None else now)
         return None
     if event.kind != "redeem" or not event.reward_id:
         return None
-    jar = next((j for j, reward in REWARDS.items() if reward.id and reward.id == event.reward_id), None)
+    own = KICK_REWARDS if event.platform == "kick" else REWARDS  # (user 2026-12-08) Kick throws by its rewards too
+    jar = next((j for j, reward in own.items() if reward.id and reward.id == event.reward_id), None)
     if jar is None:
         return None
-    if why := community.gated(event, KIND, REWARDS[jar]):
+    if why := community.gated(event, KIND, own[jar]):
         return why
     name = event.user or "Someone"
-    key = f"twitch:{event.user_id or name.lower()}"
+    key = f"{event.platform}:{event.user_id or name.lower()}"
     result = throw(settings, key, name, jar, time.monotonic() if now is None else now, paid=True)
     thrown = result in ("caught", "missed", "fled")
-    REWARDS[jar].settle(event.ref, thrown)
+    own[jar].settle(event.ref, thrown)
     if not thrown:
         reason = {"already": "you caught it already",
                   "have it": f"{STATE.visit.critter.name if STATE.visit else 'it'} is already in your Field Journal"
                   }.get(result, "no critter is here right now")
-        _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason))
+        _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), event.platform)
     return result
 
 
@@ -465,6 +490,9 @@ def live(on: bool, settings: dict[str, Any], now: float) -> None:
 
 def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any], now: float) -> str:
     """A chat line: what it did ("" for nothing)."""
+    def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
+        _say(settings, text, key.partition(":")[0] or "twitch")
+
     words = text.strip().split()
     word = "!" + str(settings.get("command") or "catch").strip().lstrip("!").lower()
     if not words or words[0].lower() != word:
@@ -474,14 +502,14 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         keeper = JOURNAL.keepers.get(key) or {"v": "", "g": "", "month": 0}
         by = {r: f"{sum(_has(keeper.get('v', ''), c.num) for c in village() if c.rarity == r)}/"
                  f"{sum(c.rarity == r for c in village())}" for r in ("common", "uncommon", "rare", "guardian")}
-        _say(settings, community.words(DEX, name=name, count=Journal.count(keeper), total=len(village()),
+        say(community.words(DEX, name=name, count=Journal.count(keeper), total=len(village()),
                                        glimmers=Journal.count(keeper, glimmers=True),
                                        month=int(keeper.get("month", 0)), **by))
         return "journal"
     if sub == "top":
         JOURNAL.turn_month(time.time())
         top = JOURNAL.top(3)
-        _say(settings, community.words(TOP, top=", ".join(f"{k['name']} {k['month']}" for k in top)) if top
+        say(community.words(TOP, top=", ".join(f"{k['name']} {k['month']}" for k in top)) if top
              else NO_CATCHES)
         return "top"
     if sub == "info":
@@ -489,16 +517,17 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         if critter is None:
             return ""
         if not _has((JOURNAL.keepers.get(key) or {}).get("v", ""), critter.num):
-            _say(settings, community.words(NOT_CAUGHT, name=name, critter=critter.name))
+            say(community.words(NOT_CAUGHT, name=name, critter=critter.name))
             return "not caught"
-        _say(settings, community.words(INFO, number=critter.number, critter=critter.name,
+        say(community.words(INFO, number=critter.number, critter=critter.name,
                                        rarity=critter.rarity.title(), type=critter.type, entry=critter.entry))
         return "info"
     if sub in ("spawn", "end", "pause", "resume"):
         if not boss:
             return ""
         return boss_command(sub, " ".join(words[2:]), settings, now)
-    if not settings.get("chat_throws", True):
+    typed = settings.get("twitch_typed", False) if key.startswith("twitch:") else settings.get("chat_throws", True)
+    if not typed:
         return ""
     return throw(settings, key, name, "jar", now, paid=False)
 
@@ -538,8 +567,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
-        if message.notice or message.platform != "twitch" or not message.text.startswith("!"):
-            continue  # Twitch only (user 2026-12-06): YouTube and Kick chat don't throw
+        if message.notice or message.platform not in ("twitch", "youtube") or not message.text.startswith("!"):
+            continue  # (user 2026-12-08) YouTube throws by chat; Twitch by its rewards (chat only if asked); Kick later
         key = f"{message.platform}:{message.user_id or message.user.lower()}"
         boss = bool({"moderator", "broadcaster"} & set(message.badges))
         command(message.text, message.user or "Someone", key, boss, settings, now)
@@ -548,7 +577,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
 
 def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: live or not, visits coming and going, chat, the rewards, the card."""
-    live(output_since("stream") is not None and _twitch_signed_in(), settings, now)
+    live(output_since("stream") is not None and (_twitch_signed_in() or _youtube_chat()), settings, now)
     visit = STATE.visit
     if visit is not None and visit.status == "wild" and now >= visit.ends:
         end(settings, now)
@@ -570,40 +599,44 @@ def _twitch_signed_in() -> bool:
         return False
 
 
+def _youtube_chat() -> bool:
+    """YouTube's live chat is being read (a YouTube stream is on): critters can be caught there."""
+    try:
+        from sprigcast import chat_bot
+
+        return bool(chat_bot._channel("youtube"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def open_rewards(settings: dict[str, Any]) -> None:
     """The Jar rewards show on Twitch only while a critter is on screen (and while they're turned on); with no critter
     they're hidden, not just paused (user 2026-12-06). Twitch is told only when that changes: a visit start or end."""
     wild = STATE.visit is not None and STATE.visit.status == "wild"
-    for jar, reward in REWARDS.items():
-        want = wild and bool(settings.get("jar_rewards", True))
+    for jar, reward in [*REWARDS.items(), *((f"kick:{j}", r) for j, r in KICK_REWARDS.items())]:
+        want = wild and bool(settings.get("kick_jars" if jar.startswith("kick:") else "jar_rewards", True))
         if reward.id and _OPEN.get(jar) != want:
             _OPEN[jar] = want
             reward.change(paused=False, enabled=want)
 
 
 def card_now(settings: dict[str, Any], now: float) -> tuple:
+    """What the stage shows now (user 2026-12-08 "the spawn like streambridge ... instead of a card"): the critter
+    and its name plate, as (art, glimmer, plate name, chip, rarity, time left 0..1, here), or () for nothing.
+    here: still wild (standing on the stage); a visit that ended stays while its last move plays."""
     visit = STATE.visit
     if visit is None:
         return ()
     critter = visit.critter
-    shown = ("Glimmer " if visit.glimmer else "") + critter.name
-    move = moving(now)
-    if move and move[0] in ("caught", "missed", "fled") and move[1] < SHUT_AT:  # the result isn't told yet
-        return critter.art, visit.glimmer, f"A wild {shown}!", visit.thrown_line, None
+    name = f"{'Glimmer' if visit.glimmer else 'A wild'} {critter.name}"
+    chip = f"{'Glimmer' if visit.glimmer else critter.rarity.title()} · {critter.type}"
     if visit.status == "wild":
-        small = visit.line if now < visit.line_until else (
-            f"{critter.rarity.title()} · {_hint(settings)}")
         share = max(0.0, min(1.0, (visit.ends - now) / STAY_S[critter.rarity]))
-        return critter.art, visit.glimmer, f"A wild {shown}!", small, round(share, 2)
-    if now - visit.ended >= END_S:
-        STATE.visit = None
-        return ()
-    if visit.caught_by:
-        who = visit.caught_by[0] if len(visit.caught_by) == 1 else f"{len(visit.caught_by)} Keepers"
-        return critter.art, visit.glimmer, f"{who} caught {shown}!", f"Field Journal #{critter.number}", None
-    if visit.status == "fled":  # it ran off (the run is drawn): the card without it
-        return "", visit.glimmer, f"{shown} ran off!", visit.line, None
-    return "", visit.glimmer, f"{shown} wandered off", "Watch for the next visitor!", None
+        return critter.art, visit.glimmer, name, chip, critter.rarity, round(share, 2), True
+    if moving(now):
+        return critter.art, visit.glimmer, name, chip, critter.rarity, 0.0, False
+    STATE.visit = None
+    return ()
 
 
 def _heard(event: StreamEvent) -> None:
@@ -624,6 +657,13 @@ def look_now(api) -> None:
             first = REWARD_TITLE.format(jar=jar_name)
             title = str(settings.get(f"{jar}_title") or first).strip() or first
             reward = REWARDS.setdefault(jar, community.OwnReward(first, cost, prompt, key=f"critter_catch:{jar}"))
+            reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)))
+    kick_reward = getattr(community, "KickReward", None)  # (Root PR 1367) Kick channel rewards
+    if kick_reward is not None and settings.get("kick_jars", True):
+        for jar, (jar_name, _bonus, cost, prompt) in JARS.items():
+            first = REWARD_TITLE.format(jar=jar_name)
+            title = str(settings.get(f"{jar}_title") or first).strip() or first
+            reward = KICK_REWARDS.setdefault(jar, kick_reward(first, cost, prompt, key=f"critter_catch:kick:{jar}"))
             reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)))
     tick(settings, time.monotonic())
 
@@ -649,177 +689,489 @@ def _picture(art: str, glimmer: bool):
     return _PICTURES[key]
 
 
-# Moves ---------------------------------------------------------------------------------------------------------
+# The stage -----------------------------------------------------------------------------------------------------
+# StreamBridge's Critter Catch overlay, moved here (user 2026-12-08 "with the same animation"): the critter walks in
+# from the side with little hops and its name plate shows above it (name, rarity and type, a time-left bar). A
+# throw: the Keeper's pill shows, the Jar arcs in turning twice, lands with a squash, its lid flips open, the critter
+# swirls in, the lid shuts, the Jar wobbles, then "Caught!" (sparkles, the Jar flies home) or "Broke free!" (the lid
+# pops off, the critter springs back out) or "It ran off!" (then it runs). Throws play one after another. No card.
+# Box units: the stage is W x TALL (the leaf's size never changes), the critter ART square at the bottom right.
 
-MOVE_S = {"spawn": 1.0, "run": 1.1, "caught": 3.3, "missed": 3.0, "fled": 3.9}  # how long each move is drawn
-FPS = 30
-FLY_S, PULL_S, WOBBLE_S = 0.6, 0.35, 1.5  # a throw: the Jar flies in, pulls the critter in, wobbles three times
-SHUT_AT = FLY_S + PULL_S + WOBBLE_S  # then it clicks shut (caught) or pops open (missed, fled)
-JAR_LOOK = {"jar": ("#d8eef5", 95, "#8a5a2b"), "honey": ("#f2b53c", 150, "#c98a1e"), "moon": ("#9fb2ff", 130, "#d9def0")}
+MOVE_FPS = 30
+WALK_S, LEAVE_S = 1.5, 0.9
+SHOW_S, FLY_S, LAND_S, LID_S, SWIRL_S, SHUT_S, REST_S = 0.25, 0.8, 0.22, 0.2, 0.7, 0.16, 0.25
+PRE_S = SHOW_S + FLY_S + LAND_S + LID_S + SWIRL_S + SHUT_S + REST_S  # 2.58 s until the first wobble
+WOBBLE_S, WOBBLE_GAP_S = 0.52, 0.38
+WOBBLES = {"caught": 3, "missed": 2, "fled": 1}
+BANNER_S = 2.6
+FIELD_W = ART * 2.3  # the stage's width in use, from its right edge
+JAR_W = ART * 0.26
+JAR_H = JAR_W * 4 / 3
+JAR_LOOK = {"jar": ("#cfeee6", 0.38, "#9a6a3c", "#e8d6b0", "#7bc96f"),
+            "honey": ("#f4b13a", 0.55, "#e2b23a", "#fff0c2", "#f0a92e"),
+            "moon": ("#a9d4ff", 0.5, "#d9def0", "#2a3a66", "#fff8d6")}
+CHIP_INK = {"common": "#ffffff", "uncommon": "#9fe0a8", "rare": "#8fc6ff", "guardian": "#f2c94c", "glimmer": "#f2c94c"}
+
+
+def _move_length(kind: str, result: str = "") -> float:
+    if kind == "spawn":
+        return WALK_S + 0.9
+    if kind == "run":
+        return LEAVE_S
+    told = PRE_S + WOBBLES.get(result, 2) * (WOBBLE_S + WOBBLE_GAP_S)
+    return told + BANNER_S + (0.0 if result == "caught" else 0.87)
+
+
+def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: float | None = None) -> None:
+    """A move to play: a walk-in plays now; throws and the walk-off wait for the move before them."""
+    now = time.monotonic() if now is None else now  # the caller's clock, so moves and visits keep one time
+    if kind == "spawn":
+        STATE.moves = [(kind, now, jar, result, keeper)]
+        return
+    last = max((m[1] + _move_length(m[0], m[3]) for m in STATE.moves), default=now)
+    STATE.moves = (STATE.moves + [(kind, max(now, last), jar, result, keeper)])[-12:]
 
 
 def moving(now: float | None = None) -> tuple:
-    """The move being drawn now, as (kind, seconds into it, jar), or () when the card is still."""
-    if not STATE.moment:
+    """The move being drawn now, as (kind, seconds into it, jar, result, Keeper), or () when the stage is still."""
+    t = time.monotonic() if now is None else now
+    while STATE.moves and t - STATE.moves[0][1] >= _move_length(STATE.moves[0][0], STATE.moves[0][3]):
+        STATE.moves.pop(0)
+    if not STATE.moves or t < STATE.moves[0][1]:
         return ()
-    kind, started, jar, result = STATE.moment
-    at = (time.monotonic() if now is None else now) - started
-    length = MOVE_S[result if kind == "throw" else kind]
-    if at < 0 or at >= length:
-        return ()
-    return (result if kind == "throw" else kind), at, jar
+    kind, started, jar, result, keeper = STATE.moves[0]
+    return kind, t - started, jar, result, keeper
 
 
-def _ease_out(x: float) -> float:
-    x = max(0.0, min(1.0, x))
-    return 1 - (1 - x) ** 3
+def _bezier(x1: float, y1: float, x2: float, y2: float):
+    def at(x: float) -> float:
+        x = max(0.0, min(1.0, x))
+        lo, hi = 0.0, 1.0
+        for _ in range(24):  # find the curve's t for this x, then its y
+            mid = (lo + hi) / 2
+            bx = 3 * (1 - mid) ** 2 * mid * x1 + 3 * (1 - mid) * mid ** 2 * x2 + mid ** 3
+            lo, hi = (mid, hi) if bx < x else (lo, mid)
+        t = (lo + hi) / 2
+        return 3 * (1 - t) ** 2 * t * y1 + 3 * (1 - t) * t ** 2 * y2 + t ** 3
+    return at
 
 
-def _ease_back(x: float) -> float:  # overshoots a little, then settles: a pop
-    x = max(0.0, min(1.0, x))
-    c = 1.7
-    return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2
+EASE = {"linear": lambda x: max(0.0, min(1.0, x)), "ease": _bezier(.25, .1, .25, 1), "in": _bezier(.42, 0, 1, 1),
+        "out": _bezier(0, 0, .58, 1), "in-out": _bezier(.42, 0, .58, 1), "pop": _bezier(.3, 1.6, .6, 1),
+        "spark": _bezier(.2, .7, .3, 1)}
 
 
-def _jar(p, cx: float, bottom: float, size: float, jar: str, turn: float = 0.0, lid_up: float = 0.0,
-         glow: float = 0.0) -> None:
-    """A glass Jar drawn here (no picture): its body, a shine, and its lid lid_up box units above it."""
-    from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QPen
+def _keys(frames: list, at: float, ease: str = "linear") -> tuple:
+    """CSS keyframes: frames [(offset 0..1, (values...))], at 0..1; the easing runs between each pair."""
+    at = max(0.0, min(1.0, at))
+    for (a, va), (b, vb) in zip(frames, frames[1:]):
+        if at <= b:
+            k = EASE[ease]((at - a) / (b - a) if b > a else 1.0)
+            return tuple(x + (y - x) * k for x, y in zip(va, vb))
+    return frames[-1][1]
 
-    glass, alpha, lid = JAR_LOOK.get(jar, JAR_LOOK["jar"])
-    w, h = size * 0.78, size
+
+class _Pose:
+    """Where everything is in one frame of the stage."""
+
+    def __init__(self):
+        self.critter = (0.0, 0.0, 1.0, 1.0, 0.0, 1.0)  # dx, dy, scale x, scale y, turn, opacity
+        self.shown = True
+        self.plate = 1.0
+        self.keeper = ""
+        self.jar: tuple | None = None  # x, y (top left), turn, scale x, scale y, opacity, lid dx, lid dy, lid turn, glow
+        self.banner: tuple | None = None  # big, small, colour, seconds into it
+        self.sparks: list = []  # (x, y, at 0..1, spread, colours, count, seed)
+
+
+def _pose(card: tuple, move: tuple) -> _Pose:
+    import math
+
+    pose = _Pose()
+    here = card[6] if len(card) > 6 else True
+    pose.shown = here
+    pose.plate = 1.0 if here else 0.0
+    if not move:
+        return pose
+    kind, at, jar, result, keeper = move
+    cx, cy = W - ART / 2, TALL - ART / 2  # the critter's middle
+    if kind == "spawn":  # walks in from the right with small hops, then its plate shows
+        frames = [(0.0, (1.6, 0.0))] + [(i / 6, (1.6 - i * 1.6 / 6, -0.08 if i % 2 else 0.0)) for i in range(1, 6)] \
+            + [(1.0, (0.0, 0.0))]
+        x, y = _keys(frames, at / WALK_S)
+        pose.critter = (x * ART, y * ART, 1.0, 1.0, 0.0, 1.0)
+        pose.shown = True
+        pose.plate = 0.0 if at < WALK_S else min(1.0, (at - WALK_S) / 0.3)
+        if card[1] and at >= WALK_S:  # a Glimmer twinkles as it arrives
+            pose.sparks.append((cx, cy - ART * 0.1, (at - WALK_S) / 0.9, ART * 0.7,
+                                ("#fff3b0", "#ffd36e", "#ffffff"), 14, 3))
+        return pose
+    if kind == "run":  # a little hop back, then off to the right
+        x, y = _keys([(0.0, (0.0, 0.0)), (0.2, (0.2, -0.06)), (1.0, (2.2, 0.0))], at / LEAVE_S, "in")
+        pose.critter = (x * ART, y * ART, 1.0, 1.0, 0.0, 1.0)
+        pose.shown, pose.plate = True, 0.0
+        return pose
+    # A throw
+    pose.shown, pose.plate = True, 1.0
+    glimmer = bool(card[1])
+    pose.keeper = keeper or JARS.get(jar, JARS["jar"])[0]
+    end_x = cx - JAR_W / 2
+    end_y = TALL - ART * 0.1 - JAR_H
+    kx, ky = _keeper_spot(pose.keeper)
+    start_x, start_y = kx - JAR_W / 2, ky - JAR_H * 0.6
+    mouth_x = end_x + JAR_W / 2 - cx
+    mouth_y = end_y + JAR_H * 0.15 - cy
+    t = at - SHOW_S
+    if t < 0:
+        return pose
+    if t < FLY_S:  # the Jar arcs in, turning twice
+        k = t / FLY_S
+        peak = min(start_y, end_y) - ART * 0.6
+        y = (1 - k) ** 2 * start_y + 2 * (1 - k) * k * peak + k * k * end_y
+        pose.jar = (start_x + (end_x - start_x) * k, y, 720 * k, 1, 1, 1, 0, 0, 0, 0)
+        return pose
+    t -= FLY_S
+    jar_at = (end_x, end_y)
+
+    def jar(turn=0.0, sx=1.0, sy=1.0, op=1.0, lid=(0.0, 0.0, 0.0), glow=0.0, x=None, y=None):
+        pose.jar = (jar_at[0] if x is None else x, jar_at[1] if y is None else y, turn, sx, sy, op, *lid, glow)
+
+    lid_open = (-0.3, -0.9, -35.0)
+    if t < LAND_S:  # lands with a squash
+        sx, sy = _keys([(0, (1, 1)), (0.5, (1.12, 0.9)), (1, (1, 1))], t / LAND_S, "ease")
+        jar(sx=sx, sy=sy)
+        return pose
+    t -= LAND_S
+    if t < LID_S:  # the lid flips open
+        jar(lid=_keys([(0, (0, 0, 0)), (1, lid_open)], t / LID_S, "pop"))
+        return pose
+    t -= LID_S
+    if t < SWIRL_S:  # the critter swirls into it
+        k = t / SWIRL_S
+        dx, dy, s, turn, op = _keys([(0, (0, 0, 1, 0, 1)), (0.4, (mouth_x * 0.4, mouth_y * 0.3, 0.7, -120, 1)),
+                                     (1, (mouth_x, mouth_y, 0.05, -540, 0.6))], k, "in")
+        pose.critter = (dx, dy, s, s, turn, op)
+        pose.plate = max(0.0, 1 - k / 0.3)
+        jar(lid=lid_open)
+        pose.sparks.append((end_x + JAR_W / 2, end_y + JAR_H * 0.2, k * SWIRL_S / 1.0, ART * 0.5,
+                            ("#e8fff6", "#b6e37a", "#ffffff"), 10, 5))
+        return pose
+    t -= SWIRL_S
+    pose.shown, pose.plate = False, 0.0
+    swirl_sparks = (end_x + JAR_W / 2, end_y + JAR_H * 0.2, (t + SWIRL_S) / 1.0, ART * 0.5,
+                    ("#e8fff6", "#b6e37a", "#ffffff"), 10, 5)
+    if t < SHUT_S + REST_S:  # the lid shuts, a breath
+        jar(lid=_keys([(0, lid_open), (1, (0, 0, 0))], t / SHUT_S, "in"))
+        pose.sparks.append(swirl_sparks)
+        return pose
+    t -= SHUT_S + REST_S
+    wobbles = WOBBLES.get(result, 2)
+    each = WOBBLE_S + WOBBLE_GAP_S
+    if t < wobbles * each:  # it wobbles
+        n, w = divmod(t, each)
+        turn = _keys([(0, (0,)), (0.3, (-16,)), (0.65, (14,)), (1, (0,))], w / WOBBLE_S, "in-out")[0] \
+            if w < WOBBLE_S else 0.0
+        jar(turn=turn)
+        if w >= WOBBLE_S:
+            pose.sparks.append((end_x + JAR_W / 2, end_y, (w - WOBBLE_S) / 0.9, JAR_W * 0.7, ("#ffffff",), 3,
+                                11 + int(n)))
+        return pose
+    t -= wobbles * each
+    name = next((c.name for c in village() if c.art == card[0]), "")
+    if result == "caught":
+        pose.banner = ("Caught!", f"{keeper} · {name}" if keeper else name, "#f2c94c" if glimmer else "#b6e37a", t)
+        pose.sparks.append((end_x + JAR_W / 2, end_y + JAR_H / 2, t / 1.1, ART * 1.1,
+                            ("#fff3b0", "#ffd36e", "#ffffff", "#f2c94c") if glimmer
+                            else ("#b6e37a", "#7bc96f", "#ffffff", "#f2c94c"), 30 if glimmer else 20, 17))
+        glow = min(1.0, t / 0.4)
+        if t < 0.9:
+            jar(glow=glow)
+            return pose
+        t2 = t - 0.9
+        if t2 < 0.7:  # flies home to the Keeper, smaller and fading
+            hx, hy = kx - JAR_W / 2, ky - JAR_H * 0.5
+            x, y, s, op = _keys([(0, (end_x, end_y, 1, 1)), (0.5, ((end_x + hx) / 2, end_y - ART * 0.4, 0.7, 1)),
+                                 (1, (hx, hy, 0.25, 0))], t2 / 0.7, "in")
+            jar(sx=s, sy=s, op=op, glow=1.0, x=x, y=y)
+            return pose
+        pose.keeper = ""
+        if here:  # still wild: it pops back for the next Keeper
+            k = (t2 - 0.7) / 0.5
+            s, op = _keys([(0, (0.2, 0)), (0.7, (1.06, 1)), (1, (1, 1))], k, "out")
+            pose.shown, pose.critter, pose.plate = True, (0, 0, s, s, 0, op), min(1.0, max(0.0, k))
+        return pose
+    # missed or fled: the lid pops off and the critter springs back out
+    fled = result == "fled"
+    pose.banner = None
+    if t < 0.22:
+        jar(lid=_keys([(0, (0, 0, 0)), (1, (0.4, -1.4, 50))], t / 0.22, "out"))
+        return pose
+    t -= 0.22
+    lid_gone = (0.4, -1.4, 50.0)
+    if t < 0.65:
+        k = t / 0.65
+        dx, dy, sx, sy = _keys([(0, (mouth_x, mouth_y, 0.05, 0.05)), (0.55, (mouth_x * 0.5, mouth_y - ART * 0.3, 0.8, 0.8)),
+                                (0.85, (0, 0, 1.06, 0.94)), (1, (0, 0, 1, 1))], k, "out")
+        pose.shown, pose.critter = True, (dx, dy, sx, sy, 0, 1)
+        op, drop = _keys([(0, (1, 0)), (1, (0, 10))], k / (0.5 / 0.65), "ease")
+        jar(op=op, y=end_y + drop, lid=lid_gone)
+        return pose
+    t -= 0.65
+    pose.keeper = ""
+    pose.shown = True
+    pose.banner = ("It ran off!" if fled else "Broke free!", f"{name} · {keeper}" if keeper and not fled else name,
+                   "#ffd2c8", t)
+    if fled:
+        pose.plate = 0.0
+        if t >= 0.5:
+            x, y = _keys([(0, (0, 0)), (0.2, (0.2, -0.06)), (1, (2.2, 0))], (t - 0.5) / 0.8, "in")
+            pose.critter = (x * ART, y * ART, 1, 1, 0, 1)
+            pose.shown = t < 1.3
+    else:
+        pose.plate = 0.0 if t < 0.7 else min(1.0, (t - 0.7) / 0.3)
+    return pose
+
+
+def _keeper_spot(keeper: str) -> tuple[float, float]:
+    """The Keeper pill's middle (bottom left of the stage)."""
+    return W - FIELD_W + _keeper_width(keeper) / 2, TALL - ART * 0.06 - _KEEPER_H / 2
+
+
+_KEEPER_H = ART * 0.065 * 1.5 + 12
+
+
+def _font(px: float, weight: int, spacing: float = 0.0):
+    from PySide6.QtGui import QFont
+
+    f = QFont()
+    f.setFamilies(["Inter", "Nunito", "Segoe UI", "sans-serif"])
+    f.setPixelSize(max(1, round(px)))
+    f.setWeight(QFont.Weight(weight))
+    if spacing:
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, px * spacing)
+    return f
+
+
+def _keeper_width(keeper: str) -> float:
+    from PySide6.QtGui import QFontMetricsF
+
+    return min(ART * 1.1, QFontMetricsF(_font(ART * 0.065, 800)).horizontalAdvance(keeper) + 28)
+
+
+def _shadowed(p, x: float, base: float, text: str, font, colour: str, drop: float) -> None:
+    """Words with StreamBridge's dark drop under them (text-shadow 0 2px 0 #0b120d)."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor
+
+    p.setFont(font)
+    p.setPen(QColor("#0b120d"))
+    p.drawText(QPointF(x, base + drop), text)
+    p.setPen(QColor(colour))
+    p.drawText(QPointF(x, base), text)
+
+
+def _star(p, cx: float, cy: float, size: float, turn: float, colour: str, alpha: float) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPolygonF
+
+    shade = QColor(colour)
+    shade.setAlphaF(max(0.0, min(1.0, alpha)))
+    pts = ((50, 0), (62, 38), (100, 50), (62, 62), (50, 100), (38, 62), (0, 50), (38, 38))
     p.save()
-    p.translate(cx, bottom)
+    p.translate(cx, cy)
     p.rotate(turn)
-    if glow > 0:
-        halo = QColor("#fff6c9")
-        halo.setAlphaF(min(1.0, glow) * 0.55)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(halo)
-        p.drawEllipse(QPointF(0, -h * 0.5), w * (0.8 + glow * 0.3), h * (0.7 + glow * 0.3))
-    body = QColor(glass)
-    body.setAlpha(alpha)
-    edge = QColor(glass).darker(160)
-    p.setPen(QPen(edge, max(2.0, size * 0.035)))
-    p.setBrush(body)
-    p.drawRoundedRect(QRectF(-w / 2, -h * 0.86, w, h * 0.86), w * 0.22, w * 0.22)
     p.setPen(Qt.PenStyle.NoPen)
-    shine = QColor(255, 255, 255, 120)
-    p.setBrush(shine)
-    p.drawRoundedRect(QRectF(-w * 0.34, -h * 0.74, w * 0.1, h * 0.5), w * 0.05, w * 0.05)
-    p.setBrush(QColor(lid))
-    p.setPen(QPen(QColor(lid).darker(150), max(2.0, size * 0.03)))
-    p.drawRoundedRect(QRectF(-w * 0.42, -h - lid_up, w * 0.84, h * 0.16), w * 0.06, w * 0.06)
+    p.setBrush(shade)
+    p.drawPolygon(QPolygonF([QPointF((a - 50) / 100 * size, (b - 50) / 100 * size) for a, b in pts]))
     p.restore()
 
 
-def _sparks(p, cx: float, cy: float, at: float, reach: float, colour: str, count: int = 8) -> None:
-    """A ring of little stars flying out and fading (at: 0..1)."""
+def _sparkles(p, spark: tuple) -> None:
+    """StreamBridge's sparkles: little four-point stars flying out from a spot and fading (the same every frame)."""
     import math
 
-    from PySide6.QtCore import QPointF, Qt
-    from PySide6.QtGui import QColor
-
-    if not 0 <= at < 1:
+    x, y, at, spread, colours, count, seed = spark
+    if not 0 <= at < 1.2:
         return
-    shade = QColor(colour)
-    shade.setAlphaF(1 - at)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(shade)
-    out = reach * _ease_out(at)
-    dot = max(3.0, reach * 0.07 * (1 - at * 0.6))
+    rng = random.Random(seed)
     for i in range(count):
-        a = math.tau * i / count + 0.3
-        p.drawEllipse(QPointF(cx + math.cos(a) * out, cy + math.sin(a) * out), dot, dot)
+        angle = rng.random() * math.tau
+        reach = spread * (0.4 + rng.random() * 0.6)
+        grow, turn, life = 0.7 + rng.random(), rng.random() * 180, (700 + rng.random() * 500) / 1000
+        k = at / life
+        if k >= 1:
+            continue
+        e = EASE["spark"](k)
+        _star(p, x + math.cos(angle) * reach * e, y + math.sin(angle) * reach * e, ART * 0.045 * (0.2 + (grow - 0.2) * e),
+              turn * e, colours[i % len(colours)], 1 - e)
 
 
-def _draw_move(p, picture, move: tuple) -> None:
-    """One frame of a move above the card: the critter's art box is (W - ART) / 2, 0, ART, ART."""
-    import math
+def _draw_jar(p, jar: str, pose_jar: tuple) -> None:
+    """StreamBridge's Jar (60 x 80 drawing): glass, a shine, a label band with its mark, the lid."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QPainterPath, QPen
 
-    from PySide6.QtCore import QRectF
-
-    kind, at, jar = move
-    cx, cy, floor = W / 2, ART / 2, ART * 0.96
-
-    def critter(scale: float, dx: float = 0.0, dy: float = 0.0, fade: float = 1.0) -> None:
-        if picture is None or scale <= 0.01 or fade <= 0.01:
-            return
-        side = ART * scale
-        p.save()
-        p.setOpacity(max(0.0, min(1.0, fade)))
-        p.drawImage(QRectF(cx + dx - side / 2, floor + dy - side * 0.98, side, side), picture,
-                    QRectF(0, 0, picture.width(), picture.height()))
-        p.restore()
-
-    if kind == "spawn":  # a puff, then it pops up out of it
-        _sparks(p, cx, floor - ART * 0.2, at / 0.8, ART * 0.55, "#e9f7d9", 10)
-        critter(_ease_back(at / 0.55), fade=at / 0.2)
-        return
-    if kind == "run":  # hops off to the left and fades
-        hop = abs(math.sin(at * math.tau * 2.2)) * ART * 0.12
-        critter(1.0, dx=-W * 0.55 * _ease_out(at / MOVE_S["run"]) ** 1.4, dy=-hop, fade=(MOVE_S["run"] - at) / 0.35)
-        return
-    jar_size = ART * 0.42
-    if at < FLY_S:  # the Jar arcs in from the right, turning
-        k = at / FLY_S
-        x = W - 40 + (cx - (W - 40)) * k
-        y = floor - math.sin(k * math.pi) * ART * 0.55 + (1 - k) * -ART * 0.1
-        critter(1.0)
-        _jar(p, x, y, jar_size * (0.8 + 0.2 * k), jar, turn=-360 * k)
-        return
-    if at < FLY_S + PULL_S:  # a flash: the critter shrinks into it
-        k = (at - FLY_S) / PULL_S
-        critter(1 - _ease_out(k), dy=-ART * 0.1 * k, fade=1 - k * 0.6)
-        _sparks(p, cx, floor - jar_size * 0.5, k, ART * 0.3, "#ffffff", 6)
-        _jar(p, cx, floor, jar_size, jar, glow=1 - k)
-        return
-    if at < SHUT_AT:  # three wobbles
-        k = (at - FLY_S - PULL_S) / WOBBLE_S
-        turn = math.sin(k * math.tau * 3) * 14 * (1 - abs(math.sin(k * math.pi * 3)) * 0.3)
-        _jar(p, cx, floor, jar_size, jar, turn=turn)
-        return
-    k = at - SHUT_AT
-    if kind == "caught":  # it clicks shut: stars and a glow
-        _jar(p, cx, floor, jar_size, jar, glow=max(0.0, 1 - k / 0.8))
-        _sparks(p, cx, floor - jar_size * 0.55, k / 0.8, ART * 0.45, "#ffe27a", 12)
-        return
-    # missed or fled: the lid pops and the critter springs back out
-    _jar(p, cx, floor, jar_size, jar, lid_up=ART * 0.35 * _ease_out(k / 0.3), turn=8 * math.sin(k * 30) * max(0, 1 - k * 3))
-    if kind == "missed" or k < 0.5:
-        critter(_ease_back(k / 0.45), fade=k / 0.1)
-    else:  # fled: then off it runs
-        r = k - 0.5
-        hop = abs(math.sin(r * math.tau * 2.2)) * ART * 0.12
-        critter(1.0, dx=-W * 0.55 * _ease_out(r / 0.9) ** 1.4, dy=-hop, fade=(0.9 - r) / 0.3)
-
-
-_PLATES: dict[tuple, Any] = {}
+    x, y, turn, sx, sy, op, lid_dx, lid_dy, lid_turn, glow = pose_jar
+    glass, alpha, lid, band, mark = JAR_LOOK.get(jar, JAR_LOOK["jar"])
+    k = JAR_W / 60
+    p.save()
+    p.setOpacity(max(0.0, min(1.0, op)))
+    p.translate(x + JAR_W / 2, y + JAR_H / 2)
+    p.rotate(turn)
+    p.scale(sx * k, sy * k)
+    p.translate(-30, -40)
+    ink = QColor("#16211a")
+    if glow > 0:
+        halo = QColor("#b6e37a")
+        halo.setAlphaF(0.5 * glow)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(QPointF(30, 46), 30 + 10 * glow, 38 + 10 * glow)
+    body = QPainterPath()
+    body.moveTo(12, 22)
+    body.cubicTo(8, 26, 8, 30, 8, 36)
+    body.lineTo(8, 66)
+    body.cubicTo(8, 74, 14, 78, 22, 78)
+    body.lineTo(38, 78)
+    body.cubicTo(46, 78, 52, 74, 52, 66)
+    body.lineTo(52, 36)
+    body.cubicTo(52, 30, 52, 26, 48, 22)
+    body.closeSubpath()
+    fill = QColor(glass)
+    fill.setAlphaF(alpha)
+    pen = QPen(ink, 3.2)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(fill)
+    p.drawPath(body)
+    shine = QPainterPath()
+    shine.moveTo(15, 30)
+    shine.cubicTo(13, 40, 13, 56, 15, 68)
+    white = QColor(255, 255, 255, 140)
+    sp = QPen(white, 3)
+    sp.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(sp)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(shine)
+    label = QColor(band)
+    label.setAlphaF(0.9)
+    p.setPen(QPen(ink, 2))
+    p.setBrush(label)
+    p.drawRoundedRect(QRectF(16, 30, 28, 22), 4, 4)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(mark))
+    p.drawEllipse(QPointF(30, 41), 6, 4.5)
+    p.save()  # the lid turns about its bottom left corner
+    p.translate(9 + lid_dx * 42, 23 + lid_dy * 13)
+    p.rotate(lid_turn)
+    p.setPen(QPen(ink, 3.2))
+    p.setBrush(QColor(lid))
+    p.drawRoundedRect(QRectF(0, -13, 42, 13), 4, 4)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 77))
+    p.drawRoundedRect(QRectF(3, -10, 36, 3), 1.5, 1.5)
+    p.restore()
+    p.restore()
 
 
 def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tuple = ()):
-    """The critter's picture over its card, W x TALL box units; move: one frame of a move (moving())."""
-    from PySide6.QtCore import QRectF
+    """The stage, W x TALL box units: the critter, its name plate, and one frame of a move (moving())."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFontMetricsF, QPen, QRadialGradient
 
-    art, glimmer, big, small, vine = card
-    look = cards.look_of(settings)
-    key = (big, small, vine, look.key, detail)
-    held = _PLATES.get(key)  # each frame of a move draws the same card: painted once
-    if held is None:
-        shown = cards.Words(big, small, vine=vine)
-        width = min(W, cards.house(shown, look, 18, 30))  # one box size (user 2026-12-08)
-        held = _PLATES[key] = (width, cards.paint(width, shown, detail=detail, look=look))
-        while len(_PLATES) > 6:
-            _PLATES.pop(next(iter(_PLATES)))
-    width, plate = held
     image, p = painted.canvas(W, TALL, detail)
-    picture = _picture(art, glimmer) or (_picture(STATE.visit.critter.art, glimmer) if move and STATE.visit else None)
-    if move:
-        _draw_move(p, picture, move)
-    elif picture is not None:
-        p.drawImage(QRectF((W - ART) / 2, 0, ART, ART), picture, QRectF(0, 0, picture.width(), picture.height()))
-    p.drawImage(QRectF((W - width) / 2, ART, width, H), plate, QRectF(0, 0, plate.width(), plate.height()))
+    if not card:
+        p.end()
+        return image
+    art, glimmer, name, chip, rarity, share = card[:6]
+    pose = _pose(card, move)
+    ax, ay = W - ART, TALL - ART
+    # The name plate above the critter: its name, a chip (rarity and type), the time left
+    if pose.plate > 0.01:
+        p.save()
+        p.setOpacity(pose.plate)
+        mid = W - ART / 2
+        name_font, chip_font = _font(ART * 0.09, 900), _font(ART * 0.05, 800, 0.06)
+        nm, cm = QFontMetricsF(name_font), QFontMetricsF(chip_font)
+        gap = ART * 0.022
+        bar_h = max(5.0, ART * 0.022)
+        chip_text = chip.upper()
+        chip_h = cm.height() + 4
+        bottom = TALL - ART * 0.98
+        bar_top = bottom - bar_h
+        chip_top = bar_top - gap - chip_h
+        name_base = chip_top - gap - nm.descent()
+        _shadowed(p, mid - nm.horizontalAdvance(name) / 2, name_base, name, name_font, "#ffffff", 2)
+        cw = cm.horizontalAdvance(chip_text) + 22
+        box = QRectF(mid - cw / 2, chip_top, cw, chip_h)
+        p.setPen(QPen(QColor(255, 255, 255, 46), 1))
+        p.setBrush(QColor(10, 18, 13, 209))
+        p.drawRoundedRect(box, chip_h / 2, chip_h / 2)
+        p.setFont(chip_font)
+        p.setPen(QColor(CHIP_INK.get("glimmer" if glimmer else rarity, "#ffffff")))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, chip_text)
+        bw = ART * 0.72
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 115))
+        p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw, bar_h), bar_h / 2, bar_h / 2)
+        if share > 0:
+            p.setBrush(QColor("#b6e37a"))
+            p.drawRoundedRect(QRectF(mid - bw / 2, bar_top, bw * share, bar_h), bar_h / 2, bar_h / 2)
+        p.restore()
+    # The Keeper's pill, bottom left, while their Jar is out
+    if pose.keeper:
+        font = _font(ART * 0.065, 800)
+        m = QFontMetricsF(font)
+        kw = _keeper_width(pose.keeper)
+        box = QRectF(W - FIELD_W, TALL - ART * 0.06 - _KEEPER_H, kw, _KEEPER_H)
+        p.setPen(QPen(QColor(255, 255, 255, 46), 1))
+        p.setBrush(QColor(10, 18, 13, 209))
+        p.drawRoundedRect(box, _KEEPER_H / 2, _KEEPER_H / 2)
+        p.setFont(font)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(QPointF(box.left() + 14, box.center().y() + m.capHeight() / 2),
+                   m.elidedText(pose.keeper, Qt.TextElideMode.ElideRight, kw - 28))
+    # The critter
+    picture = _picture(art, glimmer)
+    if pose.shown and picture is not None:
+        dx, dy, sx, sy, turn, op = pose.critter
+        if op > 0.01 and sx > 0.01:
+            p.save()
+            p.setOpacity(min(1.0, op))
+            p.translate(ax + ART / 2 + dx, ay + ART / 2 + dy)
+            p.rotate(turn)
+            p.scale(sx, sy)
+            if glimmer:  # a soft golden glow behind a Glimmer
+                g = QRadialGradient(QPointF(0, 0), ART * 0.45)
+                g.setColorAt(0, QColor(255, 240, 180, 90))
+                g.setColorAt(1, QColor(255, 240, 180, 0))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(g)
+                p.drawEllipse(QPointF(0, 0), ART * 0.45, ART * 0.45)
+            p.drawImage(QRectF(-ART / 2, -ART / 2, ART, ART), picture, QRectF(0, 0, picture.width(), picture.height()))
+            p.restore()
+    if pose.jar is not None:
+        _draw_jar(p, move[2] if move else "jar", pose.jar)
+    for spark in pose.sparks:
+        _sparkles(p, spark)
+    if pose.banner is not None:  # "Caught!" over the stage: pops in, holds, rises away
+        big, small, colour, t = pose.banner
+        k = t / BANNER_S
+        if 0 <= k < 1:
+            s, op, rise = _keys([(0, (0.6, 0, 0)), (0.25, (1.08, 1, 0)), (0.35, (1, 1, 0)), (0.85, (1, 1, 0)),
+                                 (1, (1, 0, -10))], k, "ease")
+            mid = W - FIELD_W / 2
+            big_font, small_font = _font(ART * 0.2, 900), _font(ART * 0.07, 800)
+            bm, sm = QFontMetricsF(big_font), QFontMetricsF(small_font)
+            p.save()
+            p.setOpacity(op)
+            p.translate(mid, rise + bm.ascent())
+            p.scale(s, s)
+            _shadowed(p, -bm.horizontalAdvance(big) / 2, 0, big, big_font, colour, 4)
+            if small:
+                _shadowed(p, -sm.horizontalAdvance(small) / 2, bm.descent() + 2 + sm.ascent(), small, small_font,
+                          "#ffffff", 2)
+            p.restore()
     p.end()
     return image
 
@@ -884,7 +1236,7 @@ def call_of(critter: Critter, glimmer: bool = False) -> np.ndarray:
 @register(KIND)
 class CritterCatchSource(Source):
     label = "Critter Catch"
-    defaults = {"command": "catch", "chat_throws": True, "chat_cooldown": 30, "jar_rewards": True,
+    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "jar_rewards": True,
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Jar",
                 "honey_title": "Throw a Honey Jar", "moon_title": "Throw a Moon Jar", "wait_min": 6, "wait_max": 12,
                 "first_only": False, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
@@ -902,8 +1254,8 @@ class CritterCatchSource(Source):
               "sound_level": (0, 200, 5, "%")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Catching", ("command", "chat_throws", "chat_cooldown", "first_only", "catch_again")),
-        ("Channel Point Jars", ("jar_cost", "honey_cost", "moon_cost")),
+        ("Catching", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_only", "catch_again")),
+        ("Channel Point Jars", ("jar_cost", "honey_cost", "moon_cost", "kick_jars")),
         ("Visits", ("wait_min", "wait_max", "common_share", "uncommon_share", "rare_share", "guardian_share",
                     "guardians_per_month", "glimmer_odds")),
         ("Catch Chance", ("catch_cap", "guardian_cap")),
@@ -911,7 +1263,8 @@ class CritterCatchSource(Source):
         ("Sound", ("spawn_sound", "sound_level")),
     )
     card_switches = {"Channel Point Jars": "jar_rewards"}
-    shows_when = {"chat_cooldown": ("chat_throws", (True,)), "jar_cost": ("jar_rewards", (True,)),
+    labels = {"chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too", "kick_jars": "Kick Jars"}
+    shows_when = {"jar_cost": ("jar_rewards", (True,)),
                   "honey_cost": ("jar_rewards", (True,)), "moon_cost": ("jar_rewards", (True,)),
                   "sound_level": ("spawn_sound", (True,))}
     sleeps = True
@@ -919,14 +1272,21 @@ class CritterCatchSource(Source):
     sharp = True
     own_sprig = (W, TALL)
     own_sprig_corner = "right"
-    own_sprig_height = 0.32
+    own_sprig_height = 0.26  # (user 2026-12-08) not overbearing
     channel_order = painted.Frame.channel_order
 
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
-        """A wild critter's visit, or (a Simulate pick) a catch (the pop-up's Preview): nothing is spawned."""
+        """A wild critter standing on the stage, or (a Simulate pick) its Jar landing: nothing is spawned."""
+        from sprigcast.community import SAMPLE_NAMES
+
         card = cls._sample_card({**cls.defaults, **settings}, simulation)
-        return paint(card, {**cls.defaults, **settings}, detail) if card else None
+        if not card:
+            return None
+        if simulation and not simulation.endswith(":visit"):  # the moment it's caught
+            at = PRE_S + WOBBLES["caught"] * (WOBBLE_S + WOBBLE_GAP_S) + 0.5
+            return paint(card, {**cls.defaults, **settings}, detail, ("throw", at, "jar", "caught", SAMPLE_NAMES[1]))
+        return paint(card, {**cls.defaults, **settings}, detail)
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -935,35 +1295,36 @@ class CritterCatchSource(Source):
         if s.get("jar_rewards", True):
             out.append(("twitch:redeem", "Jar Throw", "twitch"))
         if s.get("chat_throws", True):
-            out += [(f"{p}:chat", f"!{str(s.get('command') or 'catch').lstrip('!')} in Chat", p)
-                    for p in ("twitch", "youtube", "kick")]
+            out.append(("youtube:chat", f"!{str(s.get('command') or 'catch').lstrip('!')} in Chat", "youtube"))
         return out
 
     def simulate(self, simulation: str) -> bool:
-        """The visit or catch on this leaf for a few seconds: nothing spawned, caught, rewarded or said in chat."""
+        """The walk-in or a catch on this leaf for a few seconds: nothing spawned, caught, rewarded or said in chat."""
+        from sprigcast.community import SAMPLE_NAMES
+
         if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
             return False
         card = self._sample_card({**self.defaults, **self.settings}, simulation)
         if not card:
             return False
-        self._trial.show(card, 8)
+        kind = "spawn" if simulation.endswith(":visit") else "throw"
+        self._sim = (time.monotonic(), kind, SAMPLE_NAMES[1])
+        self._trial.show(card, _move_length(kind, "caught") + 1.5)
         self._hidden = False
         return True
 
     @classmethod
     def _sample_card(cls, s: dict[str, Any], simulation: str | None) -> tuple:
-        from sprigcast.community import SAMPLE_NAMES
-
         critter = find("moplet") or next(iter(village()), None)
         if critter is None:
             return ()
-        if simulation and not simulation.endswith(":visit"):
-            return critter.art, False, f"{SAMPLE_NAMES[1]} caught {critter.name}!", f"Field Journal #{critter.number}", None
-        return critter.art, False, f"A wild {critter.name}!", f"{critter.rarity.title()} · {_hint(s)}", 0.7
+        return (critter.art, False, f"A wild {critter.name}", f"{critter.rarity.title()} · {critter.type}",
+                critter.rarity, 0.64, True)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._trial = community.Trial()  # a Simulate moment (simulate)
+        self._sim: tuple = ()  # (started, "spawn" | "throw", Keeper) of a Simulate pick
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden = False
@@ -1000,12 +1361,23 @@ class CritterCatchSource(Source):
             self._frame.release()
             return painted.clear_frame(W, TALL)
         self._hidden = False
-        move = () if self._trial.now() else moving()
-        step = (move[0], int(move[1] * FPS), move[2]) if move else ()  # a new picture 30 times a second
-        key = (card, cards.look_of(self.settings).key, self.detail, step)
+        move = self._sim_move() if self._trial.now() else moving()
+        step = (move[0], int(move[1] * MOVE_FPS), *move[2:]) if move else ()  # a new picture 30 times a second
+        key = (card, self.detail, step)
         if move:
-            move = (move[0], step[1] / FPS, move[2])
+            move = (move[0], step[1] / MOVE_FPS, *move[2:])
         return self._card.picture(key, paint, card, dict(self.settings), self.detail, move)
+
+    def _sim_move(self) -> tuple:
+        """A Simulate pick's move on this leaf only: the walk-in, or a Jar caught."""
+        if not self._sim:
+            return ()
+        started, kind, keeper = self._sim
+        at = time.monotonic() - started
+        length = _move_length(kind, "caught")
+        if at >= length:
+            return ()
+        return (kind, at, "jar", "caught", keeper) if kind == "throw" else (kind, at, "", "", "")
 
     # Sound (mixer thread) -------------------------------------------------------------------------------------
 

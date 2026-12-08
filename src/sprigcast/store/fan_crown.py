@@ -42,18 +42,18 @@ from sprigcast.community import month_name, month_of
 from sprigcast.community import number as _n
 from sprigcast.community import words as _words
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted, showing
+from sprigcast.core import cards, family, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 8, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 9, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "Same card size every time, so it never looks stretched or squashed. Stay On Screen, or Hide After a few seconds with a fade (shown when placed, then only when set off)."}
+          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
 
 KIND = "fan_crown"
 EVENT_READERS.add(KIND)
@@ -294,16 +294,35 @@ _TIMER = community.every(LOOK_EVERY_MS, look_now)
 
 def card_words(settings: dict[str, Any]) -> tuple[str, str]:
     name = CROWN.holder["name"] if CROWN.holder else ""
-    big = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=name)
+    big = _words(str(settings.get("holder_title") or HOLDER_TITLE), name=cards.marked(name))
     return big, f"Next challenge: {CROWN.price(settings):,} points"
 
 
 EYEBROW = "Fan Crown"  # (user 2026-12-06, plugin looks redesign) the card's top line
 
 
+def tiles(settings: dict[str, Any], name: str) -> list[tuple[str, str]]:
+    """(173) the card's three stat tiles: next challenge, the holder's captures, how long they've held it."""
+    price = f"{CROWN.price(settings):,}"
+    if CROWN.holder and CROWN.holder.get("name") == name:
+        row = CROWN.board.get(CROWN.holder.get("id"), {})
+        held = max(0, int((time.time() - float(CROWN.holder.get("since") or time.time())) // 60))
+        return [("Next Challenge", price), ("Captures", str(int(row.get("captures", 1)))),
+                ("Held", f"{held} min" if held < 60 else f"{held // 60} h {held % 60} min")]
+    if name:  # the Preview's stand-in holder
+        return [("Next Challenge", price), ("Captures", "3"), ("Held", "12 min")]
+    return [("Next Challenge", price), ("Captures", "0"), ("Held", "0 min")]
+
+
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small, eyebrow=EYEBROW)
+    if family.wanted(look):  # (173) the mockup's card: crest, the holder on their own line, three stat tiles
+        name, rest = family.split_name(big)
+        card = family.Card(600, 290, family.GOLD, EYEBROW, (("Holder" if name else "Up for Grabs", ""),),
+                           ("art", family.critter_for(name or "crown")), family.marked(name) if name else big,
+                           small=(rest or "Holds the crown") if name else small, foot=("tiles", tiles(settings, name)))
+        return family.paint(card, look, H, detail)
+    shown = cards.Words(big, small, eyebrow=EYEBROW, chip="Holder" if cards.MARK in big else "Up for Grabs")
     return cards.paint(cards.house(shown, look, 24, 30), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
@@ -364,7 +383,7 @@ class FanCrownSource(Source):
     def _sample_words(cls, s: dict[str, Any]) -> tuple[str, str]:
         from sprigcast.community import SAMPLE_NAMES
 
-        big = _words(str(s.get("holder_title") or HOLDER_TITLE), name=SAMPLE_NAMES[0])
+        big = _words(str(s.get("holder_title") or HOLDER_TITLE), name=cards.marked(SAMPLE_NAMES[0]))
         cost = next_cost(int(_n(s, "base_cost", 500, 1, 10_000_000)), s)
         return big, f"Next challenge: {cost:,} points"
 
@@ -415,7 +434,7 @@ class FanCrownSource(Source):
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
         big, small = trial or (card_words(settings) if has else ("The Fan Crown is up for grabs", f"Claim it for {CROWN.price(settings):,} points"))
-        key = (big, small, cards.look_of(settings).key, self.detail)
+        key = (big, small, cards.look_of(settings).key, self.detail, tuple(tiles(settings, holder)))
         frame = self._card.picture(key, paint_fitted, big, small, dict(settings), self.detail)
         if frame is not None:
             self._w = self._card.width(frame)

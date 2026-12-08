@@ -35,8 +35,11 @@ def test_alerts_cards_are_made_when_their_tab_shows_and_save_the_same():
 
 def test_a_wide_card_previews_across_the_top():
     from sprigcast.app.source_preview import SampleGrab, wide_shape
-    from sprigcast.store.alerts import AlertsSource as cls
+    from sprigcast.store.alerts import AlertsSource
+    from sprigcast.store.live_captions import LiveCaptionsSource as cls
 
     QApplication.instance() or QApplication([])
     w, h = wide_shape(SampleGrab(cls), lambda: dict(cls.defaults))
     assert w >= 2.4 * h
+    # (user 2026-12-08 "not overbearing") the Alerts card is snug to its words now: it previews in the column
+    assert wide_shape(SampleGrab(AlertsSource), lambda: dict(AlertsSource.defaults)) is None

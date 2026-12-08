@@ -43,18 +43,18 @@ from sprigcast import community
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, family, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 11, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 12, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Queue: effects and exercises wait their turn in the Redemptions queue (or a queue you make, or None)."}
+          "new": "New card look with queues: a header row with a status chip, and effects and exercises wait their turn in the Redemptions queue (or a queue you make, or None)."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -380,7 +380,7 @@ def card_words(settings: dict[str, Any], now: float) -> tuple[str, str]:
         if current["phase"] == "grace":
             left = max(0, int(current["at"] - now + 0.999))
             return f"{what} in {left // 60}:{left % 60:02d}", f"from {current['viewer']}"
-        return f"{what}!", f"from {current['viewer']} · a mod types !done"
+        return f"{what}!", f"from {current['viewer']} · a mod types !done"  # (the viewer in the small line)
     if TRACK.owed and settings.get("show_tracker", True):
         return f"Owed: {len(TRACK.owed)}", ", ".join(f"{o['reps']} {o['name']}" for o in TRACK.owed[:4])
     return "", ""
@@ -460,7 +460,22 @@ EYEBROW = "Punishment"  # (user 2026-12-06, plugin looks redesign) the card's to
 
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small, eyebrow=EYEBROW)
+    waiting = len(TRACK.owed)
+    if family.wanted(look):  # (173) the mockup's card: reps in a ring timer, the exercise and its time, who sent it
+        reps, _, what = big.partition(" ")
+        ring = reps if reps.isdigit() else ""
+        current = TRACK.now
+        share = 1.0
+        if current is not None and current.get("phase") == "grace":
+            grace = max(1.0, number(settings, "grace", 30, 0, 600))
+            share = max(0.0, min(1.0, (float(current["at"]) - time.monotonic()) / grace))
+        elif " in " in big and current is None:  # the Preview: part way through
+            share = 0.7
+        card = family.Card(560, 220, family.CORAL, EYEBROW, ((f"{waiting} Waiting", ""),) if waiting else (),
+                           ("ring", share, ring or str(waiting or "")), what if ring else big,
+                           small=small[:1].upper() + small[1:], foot=("bar", share))
+        return family.paint(card, look, H, detail)
+    shown = cards.Words(big, small, eyebrow=EYEBROW, chip=f"{waiting} Waiting" if waiting else "")
     return cards.paint(cards.house(shown, look, 18, 24), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 

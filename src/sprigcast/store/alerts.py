@@ -40,17 +40,17 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, family, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 7, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 8, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "Queue (All Alerts): a redemption alert waits its turn in the Redemptions queue with Punishments and Text to Speech, so they never overlap."}
+          "new": "New card look with the redemption queue: a header row with a status chip, viewer names in the accent color, and redemption alerts wait their turn in the Redemptions queue."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -78,6 +78,7 @@ TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
 PLACE_KINDS = {"twitch": KINDS, "youtube": ("follow", "sub", "resub", "gift", "cheer"),
                "kick": ("follow", "sub", "resub", "gift", "cheer")}
 PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+PLACE_COLOURS = {"Twitch": "#a970ff", "YouTube": "#ff4e45", "Kick": "#53fc18"}  # (173) the chip in its place's colour
 PLACE_WORDS = {"youtube": {"follow": "{name} subscribed!", "sub": "{name} became a member!",
                            "resub": "{name} has been a member for {months}!",
                            "gift": "{name} gifted {amount} memberships!",
@@ -119,10 +120,10 @@ def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
     return True
 
 
-def words(event: StreamEvent, settings: dict[str, Any]) -> tuple[str, str]:
-    """(big line, small line) of an event's card."""
+def words(event: StreamEvent, settings: dict[str, Any], mark: bool = False) -> tuple[str, str]:
+    """(big line, small line) of an event's card; mark: the viewer's name marked for the card's accent (173)."""
     template = str(settings.get(place_key(event.platform, event.kind, "text")) or _word(event.platform, event.kind))
-    name = event.user or "Someone"
+    name = cards.marked(event.user or "Someone") if mark else event.user or "Someone"
     money = str(getattr(event, "money", "") or "")  # (#1286) "$5.00" for a Super Chat, "100 Kicks"
     fill = {"name": name, "amount": f"{event.amount:,}", "subs": _plural(event.amount, "sub", "subs"),
             "money": money or f"{event.amount:,}",
@@ -134,7 +135,7 @@ def words(event: StreamEvent, settings: dict[str, Any]) -> tuple[str, str]:
     except (ValueError, IndexError):  # a stray { in their words: show them as typed
         big = template
     small = event.text.strip()
-    return big.strip()[:90], small[:120]
+    return big.strip()[:92], small[:120]
 
 
 class _Missing(dict):
@@ -409,7 +410,15 @@ def tag_of(event: StreamEvent) -> tuple[str, str]:
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0, eyebrow: str = "",
                  chip: str = ""):
     look = cards.look_of(settings)
-    shown = cards.Words(big, small, eyebrow=eyebrow, chip=chip)
+    if family.wanted(look):  # (173) the mockup's card: name on its own line, what they did under it, their message
+        name, rest = family.split_name(big)
+        accent = PLACE_COLOURS.get(chip, family.TWITCH)
+        card = family.Card(600, 240, accent, eyebrow or "Alert", ((chip, ""),) if chip else (),
+                           ("art", family.critter_for(name or "alert")),
+                           family.marked(name) if name else big, small=rest,
+                           foot=("quote", f"\u201c{small}\u201d") if small else ())
+        return family.paint(card, look, H, detail)
+    shown = cards.Words(big, small, eyebrow=eyebrow, chip=chip, chip_colour=PLACE_COLOURS.get(chip, ""))
     return cards.paint(cards.house(shown, look, 22, 44), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
@@ -528,7 +537,7 @@ class AlertsSource(Source):
 
         s = {**cls.defaults, **settings}
         event = simulated(simulation) if simulation else made_up("resub")
-        big, small = words(event, s)
+        big, small = words(event, s, mark=True)
         s = event_settings(s, event)
         card = paint_fitted(big, small, s, detail, *tag_of(event))
         media = media_of(s, event)
@@ -691,7 +700,7 @@ class AlertsSource(Source):
             return painted.clear_frame(self._w, self._h)
         self._hidden_key = None
         self.status = "showing an alert"
-        big, small = words(showing.event, settings)
+        big, small = words(showing.event, settings, mark=True)
         settings = event_settings(settings, showing.event)
         tag = tag_of(showing.event)
         key = (big, small, cards.look_of(settings).key, self.detail, tag)

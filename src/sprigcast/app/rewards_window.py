@@ -546,7 +546,16 @@ class RewardsWindow(CardDialog):
         # on the title's line, after the star: one line less, so all of it fits a 1280 x 800 screen (Lichen)
         title = self.body.itemAt(0).layout()
         title.insertSpacing(2, 14)
-        title.insertWidget(3, self.places)
+        # (user 2026-12-08, layout sheet 176) Rewards | Queues first, then the place (Rewards only)
+        self.views = Choice((("rewards", "Rewards"), ("queues", "Queues")), "rewards", pill=True, stretch=False)
+        self.views.setStyleSheet(self.places.styleSheet())
+        self.views.layout().setContentsMargins(4, 4, 4, 4)
+        for chip in self.views.group.buttons():
+            chip.setMinimumHeight(30)
+        self.views.group.idClicked.connect(lambda i: self.show_view(("rewards", "queues")[i]))
+        title.insertWidget(3, self.views)
+        title.insertSpacing(4, 10)
+        title.insertWidget(5, self.places)
 
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -573,6 +582,12 @@ class RewardsWindow(CardDialog):
         card_box.addStretch(1)
         row.addWidget(card_frame)
         self.body.addWidget(self.main)
+        from sprigcast.app.reward_queues import QueuesPage
+
+        self.queues = QueuesPage(self._say)
+        self.queues.setMinimumHeight(420)
+        self.queues.hide()
+        self.body.addWidget(self.queues)
         # (user 2026-12-06) Cancel and Save along the bottom, as every V1 pop-up: Cancel closes (so no red ×),
         # Save saves the reward shown and keeps the window open for the next
         # (user 2026-12-06 "need a way to save an update without closing the popup") Apply sits under the reward,
@@ -775,6 +790,22 @@ class RewardsWindow(CardDialog):
 
     # The list ---------------------------------------------------------------------------------------------
 
+    def show_view(self, view: str) -> None:
+        """Rewards (the place's rewards) or Queues (which redemptions wait for each other)."""
+        self.views.set_value(view)
+        queues = view == "queues"
+        self.places.setVisible(not queues)
+        self.queues.setVisible(queues)
+        self._say("")
+        if queues:
+            self.main.hide()
+            self.kick_off.hide()
+            self.save_button.hide()
+            self.queues.start()
+        else:
+            self.queues.stop()
+            self.show_place(self.place)
+
     def show_place(self, place: str) -> None:
         self.place = place
         self.places.set_value(place)
@@ -828,6 +859,8 @@ class RewardsWindow(CardDialog):
         from PySide6.QtCore import QEvent
 
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            if getattr(self, "queues", None) is not None and self.queues.isVisible():
+                return
             place = getattr(self, "place", None)
             if (place in self.lists and not self.busy
                     and time.monotonic() - self._loaded_at.get(place, 0.0) >= RELOAD_EVERY_S):

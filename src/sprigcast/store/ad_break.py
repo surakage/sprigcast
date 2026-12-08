@@ -30,18 +30,18 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, family, painted
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 6, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 7, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "One card size before and during the ad: it never jumps or squashes."}
+          "new": "New card look: a header row with a status chip, and viewer names in the accent color."}
 
 KIND = "ad_break"
 H = cards.H
@@ -185,15 +185,22 @@ def card_words(settings: dict[str, Any], what: str, left: float, length: float) 
     share = max(0.0, min(1.0, left / length)) if length > 0 else 0.0
     if what == "during":
         return cards.Words(f"Back in {shown}", str(settings.get("during_text", "") or "").strip(), badge="hourglass",
-                           vine=share, eyebrow="Ad Break", chip="Twitch")
+                           vine=share, eyebrow="Ad Break", chip="Twitch", chip_colour="#a970ff")
     return cards.Words(f"Ads in {shown}", str(settings.get("before_text", "") or "").strip(), badge="hourglass",
-                       vine=share, eyebrow="Ad Break", chip="Twitch")  # (user 2026-12-06, looks redesign) top line
+                       vine=share, eyebrow="Ad Break", chip="Twitch", chip_colour="#a970ff")  # (user 2026-12-06, looks redesign) top line
 
 
 def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detail: float = 1.0):
     if last:
         settings = {**settings, "accent_color": settings.get("last_color") or "#f2b84b"}
     look = cards.look_of(settings)
+    if family.wanted(look):  # (173) the mockup's card: the time and a bar
+        head, _, clock = words.big.rpartition(" ")
+        accent = str(settings.get("last_color") or family.AMBER) if last else family.AMBER
+        card = family.Card(440, 170, accent, "Ads Soon" if head.startswith("Ads") else "Ad Break",
+                           (("Twitch", family.TWITCH),), (), clock, True,
+                           foot=("bar", words.vine if words.vine is not None else 1.0))
+        return family.paint(card, look, H, detail)
     # (user 2026-12-08) "Ads in" and "Back in" share one box, so the card never changes size between them
     states = [card_words(settings, what, 1.0, 1.0) for what in ("before", "during")]
     return cards.paint(cards.card_width(cards.steady(words, states), look), words, detail=detail, look=look)
