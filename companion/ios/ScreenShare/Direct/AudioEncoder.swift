@@ -64,6 +64,12 @@ final class AudioEncoder {
       if at < sentUpTo - 0.005 {
         if !swallowing { ShareLog.write(String(format: "sound: dropped iOS's late burst (%.0f ms behind)", (sentUpTo - at) * 1000)) }
         swallowing = true
+        burstAt = uptime
+        return
+      }
+      // a stray buffer or two still trickles in just after the burst (the app's own fade): part of the stop too
+      if uptime - burstAt < Self.afterBurst {
+        ShareLog.write(String(format: "sound: dropped a stray buffer %.0f ms after the burst", (uptime - burstAt) * 1000))
         return
       }
     }
@@ -144,6 +150,8 @@ final class AudioEncoder {
   static let quietFor = 0.05
   private var lastArrival: TimeInterval = 0
   private var swallowing = false  // dropping a late burst after the filler started
+  private var burstAt: TimeInterval = -10
+  static let afterBurst = 0.5  // buffers this soon after a dropped burst are dropped as well
   static let burstGap = 0.008  // buffers this close together are one burst (the normal pace is ~23 ms)
   private var offClockLogged = 0
 
