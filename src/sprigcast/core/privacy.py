@@ -41,7 +41,8 @@ _KNOWN_KEYS = [
 _USER_FOLDER = re.compile(r"(?i)([A-Z]:[\\/]+(?:Users|Documents and Settings)[\\/]+)([^\\/\s\"'<>|:*?]+)")
 _UNIX_HOME = re.compile(r"(/(?:home|Users)/)([^/\s\"']+)")
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
-_IPV4 = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
+# An address, not a version number: "Chrome/130.0.0.0" (a user agent) stays as it is (Dew 2026-12-09: "Chrome/[ip]")
+_IPV4 = re.compile(r"(?<![A-Za-z]/)(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\w|\.\d)")
 # A device's instance path ("@device_pnp_\\?\usb#vid_0fd9&pid_0078&mi_00#7&2c3e9b1&0&0000#{...}\global"): the part
 # after the vendor and product ids is the device's serial number or where it's plugged in.
 _DEVICE_PATH = re.compile(r"(?i)(\\\\\?\\[a-z]+#(?:vid_[0-9a-f]{4}&pid_[0-9a-f]{4}(?:&mi_[0-9a-f]{2})?)?)[^\s\]\"']*")

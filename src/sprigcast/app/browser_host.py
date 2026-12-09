@@ -25,6 +25,8 @@ from sprigcast.app import theme
 from sprigcast.sources import browser
 from sprigcast.core.lang import tr
 
+from sprigcast.app.page_requests import NET_JS
+
 log = logging.getLogger(__name__)
 
 # Settings that need the page loaded again when they change. Size, fps and mute apply in place.
@@ -561,6 +563,7 @@ class _Page:
             ("sprigcast-obs", shim(), S.InjectionPoint.DocumentCreation),
             ("sprigcast-media", MEDIA_JS, S.InjectionPoint.DocumentCreation),
             ("sprigcast-css", css_script(str(self.settings.get("css", "") or "")), S.InjectionPoint.DocumentReady),
+            ("sprigcast-net", NET_JS, S.InjectionPoint.DocumentCreation),
         ]
         if self.sound is not None:
             from sprigcast.app.browser_audio import CAPTURE_JS, qwebchannel_js

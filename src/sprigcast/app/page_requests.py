@@ -102,3 +102,31 @@ def install(profile, inner=None) -> bool:
     except Exception:  # noqa: BLE001
         log.exception("page sign-in requests: not watched")
         return False
+
+
+# In the page (main world, from document creation): requests the page made that came back refused or broken, and
+# the page's own video failing, said as console errors so the leaf's log line has them (YouTube in a page leaf
+# plays ~40 s and then says "Something went wrong" with nothing in the log: Dew, 0.6 test builds 4-5). Only the
+# status, the host and the kind of request: never a path or query (they hold ids and keys). Resource timing has
+# the status for same-origin and CORS requests (Chromium 109+); the browser notices them anyway, so this costs
+# nothing while a page loads fine.
+NET_JS = r"""
+(() => {
+  if (window.__sprigcastNet) return;
+  window.__sprigcastNet = true;
+  const host = (u) => { try { return new URL(u).host; } catch (e) { return "?"; } };
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        const s = e.responseStatus || 0;
+        if (s >= 400) console.error(`SprigCast: a request came back ${s}: ${host(e.name)} (${e.initiatorType})`);
+      }
+    }).observe({type: "resource", buffered: true});
+  } catch (e) {}
+  document.addEventListener("error", (ev) => {
+    const v = ev.target;
+    if (!(v instanceof HTMLMediaElement) || !v.error) return;
+    console.error(`SprigCast: the page's ${v.tagName.toLowerCase()} failed: code ${v.error.code} ${v.error.message || ""}`);
+  }, true);
+})();
+"""
