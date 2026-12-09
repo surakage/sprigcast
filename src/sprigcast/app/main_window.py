@@ -6189,11 +6189,43 @@ class MainWindow(QMainWindow):
         from sprigcast.app.theme import ui_burst
 
         ui_burst()  # from the start: making the window's widgets hands Python's lock to the renderer quickly too
-        modal(FiltersDialog(self.collection.source(source_id), self._changed, self, media, sounds=sounds,
+        listed = [self._filter_names(source_id)]
+
+        def changed(*args, **kwargs) -> None:  # every edit: the garden; a filter added, removed, turned on or off
+            self._changed(*args, **kwargs)     # or moved: the open sound pop-up's Filters card and Leaves rows too
+            names = self._filter_names(source_id)
+            if names != listed[0]:  # (not on every slider move)
+                listed[0] = names
+                self._show_filters_in_pops(source_id)
+                if self.mode == "build":
+                    self._refresh_sources(keep_row=self.source_list.currentRow())
+
+        modal(FiltersDialog(self.collection.source(source_id), changed, self, media, sounds=sounds,
                             collection=self.collection, grab=grab, hear=hear))
+        self._show_filters_in_pops(source_id)
         if self._has_sound(self.collection.source(source_id)):
             self._refresh_audio_soon()  # the Sound card lists filter names
         self._refresh_sources(keep_row=self.source_list.currentRow())
+
+    def _filter_names(self, source_id: str) -> list[str]:
+        config = next((c for c in self.collection.sources if c.id == source_id), None)
+        return [f.name for f in config.filters if f.enabled] if config is not None else []
+
+    def _show_filters_in_pops(self, source_id: str) -> None:
+        """A sound pop-up open behind the Filters window lists the filters as they are now (user 2026-12-09:
+        "None yet" stayed until Done and opening it again)."""
+        names = self._filter_names(source_id)
+        live = getattr(getattr(self, "live_side", None), "sound", None)
+        for pop in (getattr(self, "_sound_pop", None), getattr(live, "pop", None)):
+            if pop is not None and getattr(pop, "sound", None) is not None and pop.sound.id == source_id:
+                pop.sound.filters = list(names)
+                pop.tune._show_filters(names)
+        tune = getattr(self, "build_tune", None)
+        if tune is not None and getattr(tune, "sound_id", None) == source_id:
+            tune._show_filters(names)
+        sounds = getattr(live, "sounds", None)
+        if isinstance(sounds, dict) and source_id in sounds:
+            sounds[source_id].filters = list(names)
 
     # Preview editing -------------------------------------------------------------
 
