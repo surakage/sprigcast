@@ -51,6 +51,7 @@ from sprigcast.audio.mixer import (
 )
 from sprigcast.core.filters import SOUND_LEVELS
 
+SYSTEM_NAME = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")  # log words per system (Lichen)
 log = logging.getLogger(__name__)
 
 CAPTURE_GIVE_UP_S = 4.0  # a capture that never found its device by then goes back to Python's
@@ -300,7 +301,7 @@ class LevelLog:
                             "Windows' microphone privacy is keeping it from desktop apps: turn on Settings > Privacy "
                             "> Microphone > \"Let desktop apps access your microphone\"" if blocked else
                             "A capture card: is the console sending sound over HDMI (stereo, PCM)? A microphone: "
-                            "is it muted on the device or in Windows?")
+                            f"is it muted on the device or in {SYSTEM_NAME}?")
 
 
 def microphone_blocked() -> bool:
@@ -1171,7 +1172,7 @@ class NativeMixer:
             return f" (engine capture, {rate} Hz {channels} ch)"
         per_s = (frames1 - then[1]) / (t1 - then[0])
         return (f" (engine capture, {rate} Hz {channels} ch: delivered {per_s:,.0f} a second of 48,000,"
-                f" {gaps1 - then[2]} lost by Windows)")
+                f" {gaps1 - then[2]} lost by {SYSTEM_NAME})")
 
     def _let_go_of_players(self) -> None:
         for sound in self._known.values():

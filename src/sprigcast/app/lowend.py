@@ -338,7 +338,16 @@ def older_changes(collection: SceneCollection, apply: bool = False, hdd: bool = 
         rows.append(("Video", f"{count} read at {LIGHT_SHORT_SIDE}p {LIGHT_FPS} fps", "Bigger or faster", cameras_light))
     from sprigcast.sources.media import is_sound_file
 
-    videos = [src for src in collection.sources if older and src.kind == "media" and src.settings.get("path")
+    try:
+        from sprigcast.render import compositor
+
+        no_card = bool(software_drawing(compositor.RENDERER))
+    except Exception:
+        no_card = False
+    # No graphics driver (llvmpipe): there is no card to decode on, so the engine decodes on the CPU anyway
+    # (Lichen's Ubuntu PC, 0.6 build 3: Optimize turned it on, then "vaapi isn't available").
+    videos = [src for src in collection.sources if older and not no_card and src.kind == "media"
+              and src.settings.get("path")
               and not is_sound_file(str(src.settings.get("path"))) and not src.settings.get("hw_decode")]
     if videos:
         # Decoded on the CPU, each picture went up to the graphics card whole: on the tester's Radeon R2 that held

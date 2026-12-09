@@ -396,3 +396,14 @@ def test_apple_encoder_is_tried_at_a_real_stream_size(monkeypatch):
     monkeypatch.setattr(av.CodecContext, "create", staticmethod(lambda *a, **k: Ctx()))
     assert recorder._try_encoder("h264_videotoolbox")
     assert sizes == [1280, (1280, 720)]
+
+
+def test_no_graphics_driver_means_no_decoding_on_the_card(monkeypatch):
+    """Lichen's Ubuntu PC (0.6 build 3, llvmpipe only): Optimize turned on decoding on the graphics card, and the
+    engine said VA-API isn't there and decoded on the CPU anyway. With no card, it isn't offered."""
+    from sprigcast.render import compositor
+
+    monkeypatch.setattr(compositor, "RENDERER", "llvmpipe (LLVM 15.0.7, 256 bits)")
+    col = _collection()
+    col.sources += [SourceConfig(id="v", kind="media", name="Intro", settings={"path": "/clips/intro.mp4"})]
+    assert not [r for r in lowend.older_changes(col) if "graphics card" in r[1]]
