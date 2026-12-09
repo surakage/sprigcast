@@ -46,12 +46,12 @@ class _ChatTabState extends State<ChatTab> {
     final picked = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Canopy.panel,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(14),
               child: Text(
                 'Send To',
@@ -61,13 +61,13 @@ class _ChatTabState extends State<ChatTab> {
             for (final p in ['all', ...m.chatPlatforms])
               ListTile(
                 leading: p == 'all'
-                    ? const Icon(Icons.forum_outlined, color: Canopy.bright)
+                    ? Icon(Icons.forum_outlined, color: Canopy.bright)
                     : _PlatformMark(platform: p, size: 22),
                 title: Text(
                   Canopy.platformName(p),
-                  style: const TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
+                  style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
                 ),
-                trailing: p == sendTo ? const Icon(Icons.check_rounded, color: Canopy.bright) : null,
+                trailing: p == sendTo ? Icon(Icons.check_rounded, color: Canopy.bright) : null,
                 onTap: () => Navigator.pop(context, p),
               ),
           ],
@@ -95,11 +95,11 @@ class _ChatTabState extends State<ChatTab> {
               height: 46,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
                 children: [
                   for (final p in ['all', ...m.chatPlatforms])
                     Padding(
-                      padding: const EdgeInsets.only(right: 7),
+                      padding: EdgeInsets.only(right: 7),
                       child: Chip2(label: Canopy.platformName(p), on: show == p, onTap: () => setState(() => show = p)),
                     ),
                 ],
@@ -107,7 +107,7 @@ class _ChatTabState extends State<ChatTab> {
             ),
             Expanded(
               child: lines.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
                         'Chat shows here as it comes in.',
                         style: TextStyle(color: Canopy.muted, fontSize: 15),
@@ -116,7 +116,7 @@ class _ChatTabState extends State<ChatTab> {
                   : ListView.builder(
                       controller: scroll,
                       reverse: true, // newest at the bottom, and it stays there as lines arrive
-                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+                      padding: EdgeInsets.fromLTRB(14, 6, 14, 8),
                       itemCount: lines.length,
                       itemBuilder: (context, i) {
                         final line = lines[lines.length - 1 - i];
@@ -125,8 +125,8 @@ class _ChatTabState extends State<ChatTab> {
                     ),
             ),
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-              decoration: const BoxDecoration(
+              padding: EdgeInsets.fromLTRB(14, 10, 14, 10),
+              decoration: BoxDecoration(
                 color: Canopy.chrome,
                 border: Border(top: BorderSide(color: Canopy.edge)),
               ),
@@ -135,7 +135,7 @@ class _ChatTabState extends State<ChatTab> {
                   GestureDetector(
                     onTap: _pickTarget,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 11),
                       decoration: BoxDecoration(
                         color: Canopy.button,
                         borderRadius: BorderRadius.circular(12),
@@ -143,11 +143,11 @@ class _ChatTabState extends State<ChatTab> {
                       ),
                       child: Text(
                         '${Canopy.platformName(sendTo)} ▾',
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  SizedBox(width: 8),
                   Expanded(
                     child: TextField(
                       controller: text,
@@ -155,38 +155,38 @@ class _ChatTabState extends State<ChatTab> {
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _send(),
                       maxLength: 500,
-                      style: const TextStyle(color: Canopy.bright, fontSize: 15),
+                      style: TextStyle(color: Canopy.bright, fontSize: 15),
                       decoration: InputDecoration(
                         isDense: true,
                         counterText: '',
                         hintText: 'Say something…',
-                        hintStyle: const TextStyle(color: Canopy.muted),
+                        hintStyle: TextStyle(color: Canopy.muted),
                         filled: true,
                         fillColor: Canopy.chrome,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: Canopy.sectionEdge, width: 1.5),
+                          borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
                         ),
                         disabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: Canopy.edge, width: 1.5),
+                          borderSide: BorderSide(color: Canopy.edge, width: 1.5),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: Canopy.pickEdge, width: 1.5),
+                          borderSide: BorderSide(color: Canopy.pickEdge, width: 1.5),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  SizedBox(width: 8),
                   Material(
                     color: Canopy.accent,
                     borderRadius: BorderRadius.circular(12),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: connected && !sending ? _send : null,
-                      child: const SizedBox(
+                      child: SizedBox(
                         width: 44,
                         height: 44,
                         child: Icon(Icons.send_rounded, color: Canopy.accentText, size: 22),
@@ -210,16 +210,12 @@ class _PlatformMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final kick = platform == 'kick';
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: kick ? Canopy.chrome : Canopy.platform(platform),
-        borderRadius: BorderRadius.circular(6),
-        border: kick ? Border.all(color: Canopy.kick, width: 1.5) : null,
-      ),
-    );
+    const known = {'twitch', 'youtube', 'kick'};
+    if (!known.contains(platform)) {
+      return Icon(Icons.forum_outlined, size: size, color: Canopy.muted);
+    }
+    // Official logos (shapes from Simple Icons, CC0) on their own brand colours: assets/brand/<platform>.png.
+    return Image.asset('assets/brand/$platform.png', width: size, height: size, filterQuality: FilterQuality.medium);
   }
 }
 
@@ -230,19 +226,19 @@ class _Line extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = line.color ?? Canopy.platform(line.platform);
+    final name = readable(line.color ?? Canopy.platform(line.platform), tinted ? Canopy.selectSoft : Canopy.bg);
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: tinted ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6) : EdgeInsets.zero,
+      margin: EdgeInsets.only(bottom: 8),
+      padding: tinted ? EdgeInsets.symmetric(horizontal: 8, vertical: 6) : EdgeInsets.zero,
       decoration: tinted ? BoxDecoration(color: Canopy.selectSoft, borderRadius: BorderRadius.circular(10)) : null,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: EdgeInsets.only(top: 2),
             child: _PlatformMark(platform: line.platform),
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: 8),
           Expanded(
             child: Text.rich(
               TextSpan(
@@ -261,7 +257,7 @@ class _Line extends StatelessWidget {
                   ),
                 ],
               ),
-              style: const TextStyle(fontSize: 15, height: 1.35),
+              style: TextStyle(fontSize: 15, height: 1.35),
             ),
           ),
         ],

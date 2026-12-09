@@ -30,9 +30,7 @@ class _LiveTabState extends State<LiveTab> {
       await m.client.ask(action, data);
     } on ApiError catch (e) {
       if (e.code == 'doctor_warnings' && anyway != null && mounted) {
-        final warnings = ((e.extra['warnings'] as List?) ?? const []).map(
-          (w) => w is Map ? '${w['message'] ?? w}' : '$w',
-        );
+        final warnings = ((e.extra['warnings'] as List?) ?? []).map((w) => w is Map ? '${w['message'] ?? w}' : '$w');
         final go = await _confirm('Before You Start', warnings.isEmpty ? e.message : warnings.join('\n\n'), anyway);
         if (go) {
           await m.client.ask(action, {...data, 'force': true}).catchError((Object e) {
@@ -54,13 +52,13 @@ class _LiveTabState extends State<LiveTab> {
       builder: (context) => AlertDialog(
         title: Text(
           title,
-          style: const TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
+          style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
         ),
-        content: Text(text, style: const TextStyle(color: Canopy.text, height: 1.35)),
+        content: Text(text, style: TextStyle(color: Canopy.text, height: 1.35)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text(
+            child: Text(
               'Cancel',
               style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
             ),
@@ -69,7 +67,7 @@ class _LiveTabState extends State<LiveTab> {
             onPressed: () => Navigator.pop(context, true),
             child: Text(
               yes,
-              style: const TextStyle(color: Canopy.live, fontWeight: FontWeight.w800),
+              style: TextStyle(color: Canopy.live, fontWeight: FontWeight.w800),
             ),
           ),
         ],
@@ -102,7 +100,7 @@ class _LiveTabState extends State<LiveTab> {
         final connected = m.link == Link.connected;
         final places = m.health.places;
         return ListView(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+          padding: EdgeInsets.fromLTRB(14, 12, 14, 20),
           children: [
             Row(
               children: [
@@ -117,7 +115,7 @@ class _LiveTabState extends State<LiveTab> {
                     onTap: connected && !busy ? _streamButton : null,
                   ),
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: 10),
                 Expanded(
                   child: CanopyButton(
                     big: true,
@@ -131,11 +129,11 @@ class _LiveTabState extends State<LiveTab> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: 10),
             _health(),
-            const SizedBox(height: 10),
+            SizedBox(height: 10),
             _blooms(connected),
-            const SizedBox(height: 10),
+            SizedBox(height: 10),
             Section(
               title: 'Quick',
               child: Row(
@@ -150,7 +148,7 @@ class _LiveTabState extends State<LiveTab> {
                           : null,
                     ),
                   ),
-                  const SizedBox(width: 9),
+                  SizedBox(width: 9),
                   Expanded(
                     child: CanopyButton(
                       label: 'Marker',
@@ -172,16 +170,16 @@ class _LiveTabState extends State<LiveTab> {
 
   Widget _health() {
     final places = m.health.places;
-    Widget row(String left, String right, {Color color = Canopy.bright}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+    Widget row(String left, String right, {Color? color}) => Padding(
+      padding: EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
           Expanded(
-            child: Text(left, style: const TextStyle(color: Canopy.muted, fontSize: 14)),
+            child: Text(left, style: TextStyle(color: Canopy.muted, fontSize: 14)),
           ),
           Text(
             right,
-            style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 14),
+            style: TextStyle(color: color ?? Canopy.bright, fontWeight: FontWeight.w800, fontSize: 14),
           ),
         ],
       ),
@@ -228,15 +226,15 @@ class _LiveTabState extends State<LiveTab> {
         children: [
           if (hasBoth) ...[
             _ShapePicker(value: shape, onChanged: (s) => setState(() => shape = s)),
-            const SizedBox(height: 10),
+            SizedBox(height: 10),
           ],
           if (shown.isEmpty)
-            const Text('No blooms yet.', style: TextStyle(color: Canopy.muted))
+            Text('No blooms yet.', style: TextStyle(color: Canopy.muted))
           else
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
+              physics: NeverScrollableScrollPhysics(),
               mainAxisSpacing: 9,
               crossAxisSpacing: 9,
               childAspectRatio: 2.9,
@@ -265,7 +263,7 @@ class _ShapePicker extends StatelessWidget {
   Widget build(BuildContext context) {
     const options = [('both', 'Both'), ('horizontal', 'Horizontal'), ('vertical', 'Vertical')];
     return Container(
-      padding: const EdgeInsets.all(3),
+      padding: EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: Canopy.chrome,
         borderRadius: BorderRadius.circular(12),
@@ -278,7 +276,7 @@ class _ShapePicker extends StatelessWidget {
               child: GestureDetector(
                 onTap: () => onChanged(id),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  padding: EdgeInsets.symmetric(vertical: 7),
                   decoration: BoxDecoration(
                     color: value == id ? Canopy.pick : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),
@@ -325,12 +323,12 @@ class _BloomTile extends StatelessWidget {
               onTap: onTap,
               child: Center(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: EdgeInsets.symmetric(horizontal: 8),
                   child: Text(
                     bloom.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
                   ),
                 ),
               ),
@@ -342,7 +340,7 @@ class _BloomTile extends StatelessWidget {
             top: -8,
             right: 8,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              padding: EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
                 color: live ? Canopy.live : Canopy.pickEdge,
                 borderRadius: BorderRadius.circular(8),

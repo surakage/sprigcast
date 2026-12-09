@@ -49,17 +49,17 @@ class _PairScreenState extends State<PairScreen> {
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+          padding: EdgeInsets.fromLTRB(24, 28, 24, 24),
           children: [
-            Center(child: Image.asset('assets/brand/logo.png', width: 64, height: 64)),
-            const SizedBox(height: 14),
-            const Text(
+            Center(child: Image.asset(Canopy.logo, width: 64, height: 64)),
+            SizedBox(height: 14),
+            Text(
               'Connect To SprigCast',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Canopy.bright),
             ),
-            const SizedBox(height: 8),
-            const Text.rich(
+            SizedBox(height: 8),
+            Text.rich(
               TextSpan(
                 children: [
                   TextSpan(text: 'On your PC, open '),
@@ -73,7 +73,7 @@ class _PairScreenState extends State<PairScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(color: Canopy.muted, fontSize: 15, height: 1.4),
             ),
-            const SizedBox(height: 18),
+            SizedBox(height: 18),
             if (showCamera)
               Center(
                 child: ClipRRect(
@@ -83,9 +83,9 @@ class _PairScreenState extends State<PairScreen> {
               )
             else ...[
               _field(address, 'PC Address', '192.168.1.20', TextInputType.url),
-              const SizedBox(height: 10),
+              SizedBox(height: 10),
               _field(code, '6-Digit Code', '123456', TextInputType.number, digits: true),
-              const SizedBox(height: 14),
+              SizedBox(height: 14),
               CanopyButton(
                 label: 'Connect',
                 onTap: _typed,
@@ -95,24 +95,24 @@ class _PairScreenState extends State<PairScreen> {
               ),
             ],
             if (message != null) ...[
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Canopy.warn, fontSize: 14),
+                style: TextStyle(color: Canopy.warn, fontSize: 14),
               ),
             ],
-            const SizedBox(height: 12),
+            SizedBox(height: 12),
             if (widget.camera && !kIsWeb)
               TextButton(
                 onPressed: () => setState(() => typing = !typing),
                 child: Text(
                   typing ? 'Scan The Code Instead' : 'Type The Code Instead',
-                  style: const TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
                 ),
               ),
-            const SizedBox(height: 6),
-            const Text(
+            SizedBox(height: 6),
+            Text(
               'Home Wi-Fi only. No account, nothing leaves your network.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Canopy.muted, fontSize: 12.5),
@@ -129,28 +129,28 @@ class _PairScreenState extends State<PairScreen> {
       children: [
         Text(
           label,
-          style: const TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright, fontSize: 14),
+          style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright, fontSize: 14),
         ),
-        const SizedBox(height: 6),
+        SizedBox(height: 6),
         TextField(
           controller: c,
           keyboardType: type,
           maxLength: digits ? 6 : null,
           inputFormatters: digits ? [FilteringTextInputFormatter.digitsOnly] : null,
-          style: const TextStyle(color: Canopy.bright, fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(color: Canopy.bright, fontSize: 17, fontWeight: FontWeight.w700),
           decoration: InputDecoration(
             hintText: hint,
             counterText: '',
-            hintStyle: const TextStyle(color: Canopy.muted),
+            hintStyle: TextStyle(color: Canopy.muted),
             filled: true,
             fillColor: Canopy.chrome,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Canopy.sectionEdge, width: 1.5),
+              borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Canopy.pickEdge, width: 1.5),
+              borderSide: BorderSide(color: Canopy.pickEdge, width: 1.5),
             ),
           ),
         ),

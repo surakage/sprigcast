@@ -10,19 +10,58 @@ import 'ui/home.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
 
-void main() => runApp(const CompanionApp());
+void main() => runApp(CompanionApp());
 
-class CompanionApp extends StatelessWidget {
+/// Dark, Light, or follow the phone ("system"). The two looks are the main app's Night Canopy and its Light twin.
+final look = ValueNotifier<String>('system');
+
+class CompanionApp extends StatefulWidget {
   const CompanionApp({super.key, this.store});
   final PairingStore? store;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'SprigCast Companion',
-    debugShowCheckedModeBanner: false,
-    theme: Canopy.theme(),
-    home: Root(store: store ?? SecurePairingStore()),
-  );
+  State<CompanionApp> createState() => _CompanionAppState();
+}
+
+class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver {
+  late final PairingStore store = widget.store ?? SecurePairingStore();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    look.addListener(_changed);
+    store.look().then((saved) => look.value = saved ?? 'system');
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    look.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    store.keepLook(look.value);
+    setState(() {});
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (look.value == 'system') setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final phoneDark = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+    Canopy.use(look.value == 'system' ? phoneDark : look.value == 'dark');
+    return MaterialApp(
+      title: 'SprigCast Companion',
+      debugShowCheckedModeBanner: false,
+      theme: Canopy.theme(),
+      home: Root(store: store),
+    );
+  }
 }
 
 /// Where the phone keeps its pairing: the PC's address and the phone's own key (Keystore / Keychain).
@@ -30,10 +69,12 @@ abstract class PairingStore {
   Future<Pairing?> load();
   Future<void> save(Pairing pairing);
   Future<void> forget();
+  Future<String?> look();
+  Future<void> keepLook(String value);
 }
 
 class SecurePairingStore implements PairingStore {
-  final _s = const FlutterSecureStorage();
+  final _s = FlutterSecureStorage();
 
   @override
   Future<Pairing?> load() async {
@@ -55,7 +96,17 @@ class SecurePairingStore implements PairingStore {
   }
 
   @override
-  Future<void> forget() => _s.deleteAll();
+  Future<void> forget() async {
+    for (final k in ['host', 'port', 'key']) {
+      await _s.delete(key: k);
+    }
+  }
+
+  @override
+  Future<String?> look() => _s.read(key: 'look');
+
+  @override
+  Future<void> keepLook(String value) => _s.write(key: 'look', value: value);
 }
 
 class Root extends StatefulWidget {
@@ -112,7 +163,7 @@ class _RootState extends State<Root> {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Scaffold();
+    if (loading) return Scaffold();
     final m = model;
     if (m == null) {
       return PairScreen(

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
+import '../main.dart' show look;
 import '../api/model.dart';
 import 'chat_tab.dart';
 import 'live_tab.dart';
@@ -36,7 +37,7 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     // The timer pill only needs a repaint once a second, and only while live or recording.
-    tick = Timer.periodic(const Duration(seconds: 1), (_) {
+    tick = Timer.periodic(Duration(seconds: 1), (_) {
       if (widget.model.live || widget.model.recording) setState(() {});
     });
   }
@@ -56,7 +57,7 @@ class _HomeState extends State<Home> {
         filled: false,
       );
     }
-    return const SizedBox.shrink();
+    return SizedBox.shrink();
   }
 
   @override
@@ -70,27 +71,36 @@ class _HomeState extends State<Home> {
           child: Column(
             children: [
               Container(
-                padding: const EdgeInsets.fromLTRB(16, 8, 10, 10),
-                decoration: const BoxDecoration(
+                padding: EdgeInsets.fromLTRB(16, 8, 10, 10),
+                decoration: BoxDecoration(
                   color: Canopy.chrome,
                   border: Border(bottom: BorderSide(color: Canopy.edge)),
                 ),
                 child: Row(
                   children: [
-                    Image.asset('assets/brand/logo.png', width: 30, height: 30),
-                    const SizedBox(width: 10),
+                    Image.asset(Canopy.logo, width: 30, height: 30),
+                    SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         tabs[tab].$1,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
                       ),
                     ),
                     _pill(m),
                     PopupMenuButton<String>(
-                      icon: const Icon(Icons.more_vert_rounded, color: Canopy.muted),
+                      icon: Icon(Icons.more_vert_rounded, color: Canopy.muted),
                       color: Canopy.panel,
-                      onSelected: (_) => widget.onForget(),
-                      itemBuilder: (_) => const [PopupMenuItem(value: 'forget', child: Text('Forget This PC'))],
+                      onSelected: (picked) => picked == 'forget' ? widget.onForget() : look.value = picked,
+                      itemBuilder: (_) => [
+                        for (final (id, label) in const [
+                          ('system', 'Look: Same As Phone'),
+                          ('dark', 'Look: Dark'),
+                          ('light', 'Look: Light'),
+                        ])
+                          CheckedPopupMenuItem(value: id, checked: look.value == id, child: Text(label)),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(value: 'forget', child: Text('Forget This PC')),
+                      ],
                     ),
                   ],
                 ),
@@ -100,14 +110,14 @@ class _HomeState extends State<Home> {
                 child: switch (tab) {
                   0 => LiveTab(model: m),
                   1 => ChatTab(model: m),
-                  2 => const SoonTab(
+                  2 => SoonTab(
                     icon: Icons.videocam_outlined,
                     title: 'Your Phone As A Camera',
                     text:
                         'Send the back or front camera, and the mic, to a Phone Camera leaf in SprigCast. '
                         'Coming in the next companion build.',
                   ),
-                  _ => const SoonTab(
+                  _ => SoonTab(
                     icon: Icons.smartphone_rounded,
                     title: 'Share Your Phone Screen',
                     text:
@@ -120,14 +130,14 @@ class _HomeState extends State<Home> {
           ),
         ),
         bottomNavigationBar: Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: Canopy.chrome,
             border: Border(top: BorderSide(color: Canopy.edge)),
           ),
           child: SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+              padding: EdgeInsets.fromLTRB(8, 8, 8, 8),
               child: Row(
                 children: [
                   for (var i = 0; i < tabs.length; i++)
@@ -136,7 +146,7 @@ class _HomeState extends State<Home> {
                         behavior: HitTestBehavior.opaque,
                         onTap: () => setState(() => tab = i),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          padding: EdgeInsets.symmetric(vertical: 6),
                           decoration: BoxDecoration(
                             color: i == tab ? Canopy.pick : Colors.transparent,
                             borderRadius: BorderRadius.circular(14),
@@ -145,7 +155,7 @@ class _HomeState extends State<Home> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(tabs[i].$2, size: 24, color: i == tab ? Canopy.bright : Canopy.muted),
-                              const SizedBox(height: 2),
+                              SizedBox(height: 2),
                               Text(
                                 tabs[i].$1,
                                 style: TextStyle(
@@ -183,10 +193,10 @@ class _LinkBar extends StatelessWidget {
     return Container(
       width: double.infinity,
       color: Canopy.selectSoft,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Text(
         text,
-        style: const TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 13.5),
+        style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 13.5),
       ),
     );
   }
