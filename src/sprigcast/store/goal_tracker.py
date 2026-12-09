@@ -31,8 +31,11 @@ Reset. Apps:
     {"do": "goal.set", "goal": 2, "count": 40}      (and/or "target": 100)
     {"do": "goal.get"}                              every goal's name, count and target
 
-The Style tab dresses it like the other cards (colors, font, corners, Looks and Brand kit). It's light: the card
-is painted on the pictures lane only when a number changes, and off screen it does nothing.
+The Style tab dresses it like the other cards (colors, font, corners, Looks and Brand kit). Every look draws the
+same card (user 2026-12-09: "i like how the original goal style was"): a line per goal, its name left, count / target
+right, its bar under it. A seasonal or holiday look adds its topper, corner piece and particles; Corners (Round, Leaf,
+Square) shapes it in every look. It's light: the card is painted on the pictures lane only when a number changes,
+and off screen it does nothing.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -47,27 +50,29 @@ import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
 from sprigcast import community
-from sprigcast.core import cards, family, painted, style
+from sprigcast.core import cards, painted, style
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 5, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 6, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "A new card starts at the same base size as the others. Simulate a follow, sub or bits from the Preview, and a goal you pass reads \"5 / 5 +1\" with Done."}
+          "new": "Back to the line-and-bar card in every look, seasonal and holiday ones included, with Round, Leaf or Square corners."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
 MOST = 99_999_999
-FAMILY_H = 220  # cards.H: the family card is drawn this tall
 W = 560  # the card's width (box units); its height grows with the number of goals
 PAD = 30  # the card's edge to the first and after the last line
 ROW = 66  # one goal's line to the next
 LINE = 56  # one goal's words and bar
 BAR = 12
+SPLIT = 30  # room under a goal's bar for each place's own count (Start From My Real Count, All places)
+SPLIT_PX = 20
+START_H = 2 * PAD + ROW + LINE + 2 * cards.EDGE  # a new card: two goals (the defaults)
 NAME_PX, COUNT_PX = 30, 34
 
 TRACKS = [("", "Off"), ("follows", "Follows"), ("subs", "Subs"), ("bits", "Bits"), ("own", "My own")]
@@ -83,6 +88,7 @@ KINDS_OF = {  # what each goal hears: the chat event kinds (chat.ChatMessage.kin
 REAL_TRACKS = ("follows", "subs")  # what a place can tell a total of
 READ_EVERY_S = 600.0  # a real count is read again every 10 minutes while the card is on screen
 PLACES = ("twitch", "youtube", "kick")
+NAMES_OF = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
 CANT = {("kick", "follows"): "Kick doesn't share a follower count",
         ("youtube", "subs"): "YouTube doesn't share a member count"}
 
@@ -277,10 +283,11 @@ def line_text(goal: dict[str, Any]) -> str:
     return f"{number_text(count)} / {number_text(target)}"
 
 
-def card_height(rows: int, look=None) -> int:
-    if look is not None and family.wanted(look):
-        return cards.H  # the family card: one size, the first goal big, the next ones as tiles
-    return 2 * PAD + (max(1, rows) - 1) * ROW + LINE + 2 * cards.EDGE
+def card_height(rows, look=None) -> int:
+    """The card's height: rows is how many goals, or a list of True/False (a goal shows each place's count under its
+    bar). Every look draws the same card, so the look doesn't change it."""
+    splits = [False] * max(1, rows) if isinstance(rows, int) else (list(rows) or [False])
+    return 2 * PAD + (len(splits) - 1) * ROW + LINE + SPLIT * sum(map(bool, splits)) + 2 * cards.EDGE
 
 
 def split_places(goal: dict[str, Any]) -> list[tuple[str, str]]:
@@ -292,24 +299,6 @@ def split_places(goal: dict[str, Any]) -> list[tuple[str, str]]:
     parts = goal.get("parts") or {}
     return [(place, number_text(parts[place]) if place in parts else "—") for place in PLACES
             if (place, goal.get("tracks")) not in CANT]
-
-
-def family_card(rows: list[dict[str, Any]], look, detail: float = 1.0):
-    """The first goal big (count / target, its name, its bar), up to three more as tiles under it."""
-    if not rows:
-        card = family.Card(W, 220, family.LEAF, "Goal", (), (), "0 / 0", False, "Pick a goal in Settings",
-                           ("bar", 0.0))
-        return family.paint(card, look, cards.H, detail)
-    first, more = rows[0], rows[1:4]
-    pills = (("Done", ""),) if first.get("done") else ()
-    places = split_places(first)
-    foot = (("tiles", [(g["name"], line_text(g)) for g in more]) if more
-            else ("split", float(first.get("share") or 0), places) if places
-            else ("bar", float(first.get("share") or 0)))
-    tall = 220 if not more else 250  # room for the tiles; as wide on the canvas either way (W)
-    card = family.Card(round(W * tall / 220), tall, family.LEAF, "Goals" if more else "Goal", pills, (),
-                       line_text(first), False, str(first.get("name") or ""), foot)
-    return family.paint(card, look, cards.H, detail)
 
 
 # Simulate: a made-up event's kind (events.SIMULATED) and which goal kind it counts toward, and by how much
@@ -348,17 +337,30 @@ def simulated_rows(settings: dict[str, Any], simulation: str) -> list[dict[str, 
 # The card -----------------------------------------------------------------------------------------
 
 
+def _fit_count_font(font, look) -> None:
+    """A tall number font (Night Canopy Pixel's Press Start 2P) is made smaller so its numbers stay off the bar
+    above them; letters as tall as Nunito's keep their size."""
+    from PySide6.QtGui import QFontMetricsF
+
+    most = look.px(COUNT_PX) * 0.74  # Nunito's capitals are about this tall
+    cap = QFontMetricsF(font).capHeight()
+    if cap > most:
+        font.setPixelSize(max(8, int(font.pixelSize() * most / cap) // 4 * 4))  # pixel letters stay crisp on 4s
+
+
 def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 1.0):
     """The card: each goal a line (its name left, count / target right) with its bar under it."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QFontMetricsF
 
     look = cards.look_of(settings)
-    if family.wanted(look):  # (Dew, 0.6 test build 2) the overlay family's card, like the others (mockup 173)
-        return family_card(rows, look, detail)
-    height = card_height(len(rows))
+    # (user 2026-12-09) every look draws this card, the overlay family's ones (Night Canopy, Village Post, Pixel)
+    # and the seasonal and holiday ones too: they were all one big-number layout before
+    splits = [bool(split_places(g)) for g in rows]
+    height = card_height(splits)
     image, p = painted.canvas(W, height, detail)
     x, y, w, h, _card, ink, look = cards.body(p, W, height, look, detail)
+    # (a seasonal look's topper, corner piece and particles: cards.body draws them, clipped to the card's shape)
     name_font, count_font = QFont(), QFont()
     name_font.setFamilies(look.families(look.small_font))
     name_font.setWeight(QFont.Weight(look.small_weight) if look.small_weight else QFont.Weight.Bold)
@@ -366,6 +368,7 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
     count_font.setFamilies(look.families(look.big_font))
     count_font.setWeight(QFont.Weight(look.big_weight) if look.big_weight else QFont.Weight.ExtraBold)
     count_font.setPixelSize(look.px(COUNT_PX))
+    _fit_count_font(count_font, look)
     soft = QColor(ink)
     soft.setAlphaF(0.82 * ink.alphaF())
     if look.label:
@@ -373,9 +376,12 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
     left, right = x + 30, x + w - 30
     shown = rows or [{"name": "Pick a goal in Settings", "count": 0, "target": 1, "share": 0.0, "done": False,
                       "empty": True}]
+    place_font = QFont(name_font)
+    place_font.setPixelSize(look.px(SPLIT_PX))
     name_m, count_m = QFontMetricsF(name_font), QFontMetricsF(count_font)
     line = count_m.capHeight() + 18 + BAR  # one goal: its words, then its bar
-    top = y + (h - (len(shown) - 1) * ROW - line) / 2
+    extra = SPLIT * sum(splits)
+    top = y + (h - (len(shown) - 1) * ROW - line - extra) / 2
     for goal in shown:
         base = top + count_m.capHeight()
         number = "" if goal.get("empty") else cards.cased(line_text(goal), look.big_case)
@@ -391,6 +397,14 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
             p.drawText(QPointF(right - number_w, base), number)
         if look.shows("vine"):
             cards._vine(p, QRectF(left, base + 18, right - left - 16, BAR), goal["share"], ink, look.accent, look)
+        places = [] if goal.get("empty") else split_places(goal)
+        if places:  # each place's own count under the bar (user 2026-12-08, "Please do")
+            p.setFont(place_font)
+            p.setPen(soft)
+            words = "   ".join(f"{NAMES_OF.get(place, place)} {count}" for place, count in places)
+            p.drawText(QPointF(left, base + 18 + BAR + SPLIT - 4),
+                       QFontMetricsF(place_font).elidedText(words, Qt.TextElideMode.ElideRight, right - left))
+            top += SPLIT
         top += ROW
     p.end()
     return image
@@ -436,7 +450,7 @@ class GoalTrackerSource(Source):
     sleeps = True  # off screen it does nothing
     keeps_picture = True  # back on screen, drawn again only if a number changed meanwhile
     sharp = True  # drawn at the size it's shown
-    own_sprig = (W, FAMILY_H)  # the family card: W x H
+    own_sprig = (W, START_H)  # the card with its two goals (the defaults)
     own_sprig_corner = "top_right"
     own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape
     channel_order = painted.Frame.channel_order
@@ -496,7 +510,7 @@ class GoalTrackerSource(Source):
         self._trial = community.Trial()  # a Simulate moment (simulate)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)  # painted on the pictures lane, not the render thread
-        self._h = card_height(len(goals(self.settings)))
+        self._h = card_height([bool(split_places(g)) for g in goals(self.settings)])
         self.status = "ok"
 
     @property
@@ -522,10 +536,11 @@ class GoalTrackerSource(Source):
         trial = self._trial.now()
         if trial is not None:
             rows = trial
-        key = (tuple((g["name"], g["count"], g["target"], tuple(sorted(g["parts"].items()))) for g in rows), cards.look_of(settings).key, self.detail)
+        key = (tuple((g["name"], g["count"], g["target"], tuple(sorted(g["parts"].items())), bool(split_places(g)))
+                     for g in rows), cards.look_of(settings).key, self.detail)
         frame = self._card.picture(key, paint, dict(settings), rows, self.detail)
         if frame is not None and self._card.landed:
-            self._h = card_height(len(self._card.landed[0]), cards.look_of(settings))  # the card that landed
+            self._h = card_height([row[4] for row in self._card.landed[0]])  # the card that landed
         return frame
 
 

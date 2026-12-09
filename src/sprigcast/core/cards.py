@@ -650,7 +650,9 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
 
 def _season_touches(p, shape, x: float, y: float, w: float, h: float, look: style.Style) -> None:
     """(user 2026-12-09: every layout the same glass card, "the colors and design different") a seasonal look's
-    own touches inside the card: a few faint particles, and its corner piece tucked in the bottom right."""
+    own touches inside the card: its topper along the top edge (Dew's pass, user "the looks are good"), a few faint
+    particles, and its corner piece tucked in the bottom right. All clipped to the card's shape, so a round card's
+    corners cut the topper on their curve."""
     from sprigcast.core import seasons
 
     season = seasons.resolve(look.season)
@@ -660,6 +662,13 @@ def _season_touches(p, shape, x: float, y: float, w: float, h: float, look: styl
     p.setClipPath(shape)
     for sx, sy, size in seasons.SPOTS:
         seasons.draw(p, f"particle-{season.particle}", x + sx * w, y + sy * h, size * 1.4, 0.18)
+    cap = f"{season.id}-cap"
+    cap_h = 14.0  # thin: it sits above the top line's words
+    one = cap_h * seasons.ratio(cap)
+    count = int(w // one) + 2
+    left = x + (w - count * one) / 2
+    for i in range(count):
+        seasons.draw(p, cap, left + i * one, y, cap_h)
     corner = f"{season.id}-corner"
     ch = max(28.0, min(40.0, 0.2 * h))  # tucked in the bottom right corner
     seasons.draw(p, corner, x + w - ch * seasons.ratio(corner) - 6, y + h - ch - 6, ch, 0.9)
