@@ -65,15 +65,41 @@ def space_warning(free: int | None, kbps: int) -> str:
     return f"Low disk space: room for {time_text(left)} of recording ({size_text(free)} free)."
 
 
-class SpaceWatch:
-    """While recording: warns once under LOW_MINUTES and once more under VERY_LOW_MINUTES."""
+MEASURE_S = 60.0  # seconds of writing before the recording's own rate replaces the settings' bitrate
 
-    def __init__(self, folder: Path, kbps: int, free=free_bytes):
+
+class SpaceWatch:
+    """While recording: warns once under LOW_MINUTES and once more under VERY_LOW_MINUTES.
+
+    Time left goes by what the recording really writes once it has written for MEASURE_S: a quality-based
+    recording (CQP, the PC's H.265 MKVs) writes far more or less than the bitrate in Settings, so the warning came
+    too late or not at all (upgrade list Q3, 2026-12-09)."""
+
+    def __init__(self, folder: Path, kbps: int, free=free_bytes, clock=None):
+        import time
+
         self.folder, self.kbps, self._free = folder, kbps, free
+        self._clock = clock or time.monotonic
+        self._first: tuple[float, int] | None = None  # (when, bytes written) at the first check with a count
+        self.measured = False
         self.warned: set[int] = set()
         self.left: float | None = None  # minutes of recording the drive still holds, at the last check
 
-    def check(self) -> str:
+    def _rate(self, written: int | None) -> None:
+        if written is None:
+            return
+        now = self._clock()
+        if self._first is None or written < self._first[1]:
+            self._first = (now, written)
+            return
+        seconds = now - self._first[0]
+        if seconds >= MEASURE_S and written > self._first[1]:
+            self.kbps = max(1, int((written - self._first[1]) * 8 / 1000 / seconds))
+            self.measured = True
+
+    def check(self, written: int | None = None) -> str:
+        """written: bytes the recording's files hold so far (all of them), when known."""
+        self._rate(written)
         free = self._free(self.folder)
         if free is None:
             return ""

@@ -57,6 +57,35 @@ const androids = <Phone>[
   (name: 'duo-wide', size: Size(1114, 720), safe: EdgeInsets.only(top: 24), platform: TargetPlatform.android),
 ];
 
+// Sideways: phones turned on their side (games, videos). Short and wide: the slim bar and, past 600 wide, two panes.
+const sideways = <Phone>[
+  (name: 'iphone-se-1st-sideways', size: Size(568, 320), safe: EdgeInsets.zero, platform: TargetPlatform.iOS),
+  (
+    name: 'iphone-14-sideways',
+    size: Size(844, 390),
+    safe: EdgeInsets.only(left: 47, right: 47, bottom: 21),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'iphone-17-pro-max-sideways',
+    size: Size(956, 440),
+    safe: EdgeInsets.only(left: 62, right: 62, bottom: 21),
+    platform: TargetPlatform.iOS,
+  ),
+  (
+    name: 'android-small-sideways',
+    size: Size(568, 320),
+    safe: EdgeInsets.only(top: 24),
+    platform: TargetPlatform.android,
+  ),
+  (
+    name: 'galaxy-s25-ultra-sideways',
+    size: Size(892, 412),
+    safe: EdgeInsets.only(left: 32, top: 24),
+    platform: TargetPlatform.android,
+  ),
+];
+
 const tabs = ['Live', 'Chat', 'Camera', 'Screen'];
 const tabIcons = [
   Icons.sensors_rounded,
@@ -145,12 +174,19 @@ void main() {
     await loadFonts();
   });
 
-  for (final phone in [...iPhones, ...androids]) {
+  for (final phone in [...iPhones, ...androids, ...sideways]) {
     for (final dark in [true, false]) {
       for (final textScale in [1.0, 1.5]) {
         // the bigger text size only on the smallest and the most common phone, to keep the run short
         if (textScale > 1 &&
-            !const ['iphone-se-1st', 'iphone-14', 'android-small', 'z-flip-cover'].contains(phone.name)) {
+            !const [
+              'iphone-se-1st',
+              'iphone-14',
+              'android-small',
+              'z-flip-cover',
+              'iphone-se-1st-sideways',
+              'android-small-sideways',
+            ].contains(phone.name)) {
           continue;
         }
         final label = '${phone.name} ${dark ? 'dark' : 'light'} text x$textScale';
@@ -159,7 +195,12 @@ void main() {
           addTearDown(() => debugDefaultTargetPlatformOverride = null);
           tester.view.physicalSize = phone.size * 3;
           tester.view.devicePixelRatio = 3;
-          tester.view.padding = FakeViewPadding(top: phone.safe.top * 3, bottom: phone.safe.bottom * 3);
+          tester.view.padding = FakeViewPadding(
+            left: phone.safe.left * 3,
+            top: phone.safe.top * 3,
+            right: phone.safe.right * 3,
+            bottom: phone.safe.bottom * 3,
+          );
           tester.view.viewPadding = tester.view.padding;
           tester.platformDispatcher.textScaleFactorTestValue = textScale;
           addTearDown(tester.view.reset);

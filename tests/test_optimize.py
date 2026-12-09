@@ -915,3 +915,32 @@ def test_how_busy_result_is_short_enough_to_fit(monkeypatch):
     said = optimize._check_load(p)
     assert said == "CPU 34% · graphics 20% · 4.2 ms a frame · 67% frames on time"
     assert len(said) <= 60
+
+
+def test_an_over_its_limit_pc_with_nothing_to_lower_is_not_told_it_fits(monkeypatch):
+    """Lichen, Ubuntu VM, 0.6 build 5: "over its limit ... expect missed frames" sat above "Everything already fits
+    this PC" when the stream was already at the lightest stage."""
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from sprigcast.app.wizard import OptimizeWizard
+
+    app = QApplication.instance() or QApplication([])
+
+    def fake(p):
+        p.threads, p.memory_gb, p.codec, p.upload_kbps, p.x264_ms_720 = 4, 8.0, "libx264", 40000, 23.0
+        p.extra[optimize.BUSY] = 85.0
+        return "fake"
+
+    monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("all", "Everything", fake)])
+    w = OptimizeWizard(_collection(), run_in_thread=False, one_click=True)
+    w.test_upload.setChecked(False)
+    app.processEvents()
+    pc, _ = optimize.room(w.profile, w.collection, w.plan.quality)
+    assert pc > 100 and tuple(w.plan.quality) == optimize.STAGES[0][1]
+    assert "even at the lightest setting" in w.done_why.text() and "A lower stage" not in w.done_why.text()
+    w.chosen = []  # the stream already at the lightest stage: nothing for Optimize to change
+    w._fill_done()
+    rows = [w.done_rows.itemAt(i).widget() for i in range(w.done_rows.count())]
+    said = " ".join(r.text() for r in rows if isinstance(r, QLabel))
+    assert "already fits" not in said and "Nothing left for Optimize to lower" in said
+    w.reject()

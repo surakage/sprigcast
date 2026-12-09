@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -170,10 +171,11 @@ def taken_by(combo: str) -> str:
     return TAKEN.get(low, "")
 
 
-def native_grabber(bindings):
+def native_grabber(bindings, names: dict[str, str] | None = None):
     """A Mac's or Linux's own global hotkeys for {combo: (on_press, on_release or None)} (app/hotkeys_mac.py,
-    app/hotkeys_x11.py), or None where there are none (Windows uses pynput; Wayland lets no app hear keys meant
-    for another). Raises when the system turns them down."""
+    app/hotkeys_x11.py, and under Wayland the desktop's shortcuts portal, app/hotkeys_portal.py), or None where
+    there are none (Windows uses pynput). `names` are the words the desktop shows beside each combo (Wayland).
+    Raises when the system turns them down."""
     if sys.platform == "darwin":
         from sprigcast.app.hotkeys_mac import Grabber
 
@@ -181,8 +183,34 @@ def native_grabber(bindings):
     if sys.platform.startswith("linux"):
         from sprigcast.app import hotkeys_x11
 
-        return hotkeys_x11.Grabber(bindings) if hotkeys_x11.supported() else None
+        if hotkeys_x11.supported():
+            return hotkeys_x11.Grabber(bindings)
+        from sprigcast.sources import wayland_screen
+
+        if wayland_screen.session():
+            from sprigcast.app import hotkeys_portal
+
+            return hotkeys_portal.Grabber(bindings, names)
     return None
+
+
+def heard_everywhere() -> bool:
+    """Whether hotkeys reach SprigCast while a game or another app is in front on this desktop. Not under Wayland
+    without the desktop's Global Shortcuts portal (GNOME 46 on Ubuntu 24.04, for one): there they work only while
+    SprigCast is focused, and the Hotkeys window says so."""
+    if not sys.platform.startswith("linux"):
+        return True
+    from sprigcast.app import hotkeys_x11
+
+    if hotkeys_x11.supported():
+        return True
+    from sprigcast.sources import wayland_screen
+
+    if not wayland_screen.session():
+        return False
+    from sprigcast.app import hotkeys_portal
+
+    return hotkeys_portal.available()
 
 
 def to_pynput(combo: str) -> str | None:
@@ -222,79 +250,77 @@ class Hotkeys(QObject):
         self.mode = "off"  # "global", "window" (fallback) or "off"
         self._listener = None
         self._shortcuts: list[QShortcut] = []
-        self._made.connect(self._take)  # queued: the worker's emit lands on the window's thread
-
-    _bindings: dict[str, str] | None = None  # what's set up now
-    _generation = 0  # each apply's number: a listener made for an older apply is stopped, not kept
+        self._last_fired = ("", "", 0.0)
 
     def apply(self, hotkeys: dict[str, str]) -> None:
         bindings = {combo: action for action, combo in hotkeys.items() if combo}
-        if bindings == self._bindings and (self._listener is not None or self._shortcuts):
-            return  # the same keys (another garden with the same hotkeys): nothing to set up again
+        if bindings and sys.platform == "win32" and self._swap(bindings):
+            return
         self.stop()
-        self._bindings = bindings
         if not bindings:
             return
         if sys.platform != "win32":
             self._apply_native(bindings)
             return
-        mapping = {}
-        for combo, action in bindings.items():
-            key = to_pynput(combo)
-            if key is None:
-                log.warning("hotkey %r for %s can't be used globally", combo, action)
-                continue
-            # pynput calls these on its own thread; emitting a signal hands them to the UI thread.
-            mapping[key] = lambda a=action: self._fire(a, "global")
-        # Made on a worker: pynput works out the keyboard layout as it's made, and that held the window 0.7-0.9 s
-        # on each garden switch (Dew, 0.6 test build 5). The keys work a moment later instead.
-        self._generation += 1
-        generation = self._generation
-        self.mode = "global"
+        try:
+            from pynput import keyboard
 
-        def make():
-            try:
-                from pynput import keyboard
-
-                listener = _AnyKeys(keyboard)(mapping)
-                listener.daemon = True
-                listener.start()
-            except Exception as exc:  # pynput missing or not supported here: in-app shortcuts instead
-                log.info("global hotkeys unavailable (%s); using window shortcuts", exc)
-                listener = None
-            self._made.emit(generation, listener)
-
-        from sprigcast.core import workers
-
-        workers.run(make, name="hotkeys")
-
-    _made = Signal(int, object)  # (generation, listener or None), from the worker to the window's thread
-
-    def _take(self, generation: int, listener) -> None:
-        if generation != self._generation:  # applied again since: this one is out of date
-            if listener is not None:
-                try:
-                    listener.stop()
-                except Exception:  # noqa: BLE001
-                    pass
-            return
-        if listener is None:
-            self._window_shortcuts(self._bindings or {})
+            mapping = {}
+            for combo, action in bindings.items():
+                key = to_pynput(combo)
+                if key is None:
+                    log.warning("hotkey %r for %s can't be used globally", combo, action)
+                    continue
+                # pynput calls these on its own thread; emitting a signal hands them to the UI thread.
+                mapping[key] = lambda a=action: self._fire(a, "global")
+            self._listener = _AnyKeys(keyboard)(mapping)
+            self._listener.daemon = True
+            self._listener.start()
+            self.mode = "global"
+        except Exception as exc:  # pynput missing or not supported here: fall back to in-app shortcuts
+            log.info("global hotkeys unavailable (%s); using window shortcuts", exc)
+            self._listener = None
+            self._window_shortcuts(bindings)
             self.mode = "window"
-            return
-        self._listener = listener
+
+    def _swap(self, bindings: dict[str, str]) -> bool:
+        """Windows: the running listener takes the new keys in place. A new listener works out the keyboard layout
+        on the window's thread (pynput's win32 _generate_layout): 725 ms of a garden switch (PC, 0.6 build 5).
+        False when there is none running to hand them to."""
+        listener = self._listener
+        if listener is None or not hasattr(listener, "_hotkeys") or not listener.is_alive():
+            return False
+        try:
+            from pynput import keyboard
+
+            fresh = []
+            for combo, action in bindings.items():
+                key = to_pynput(combo)
+                if key is None:
+                    log.warning("hotkey %r for %s can't be used globally", combo, action)
+                    continue
+                fresh.append(keyboard.HotKey(keyboard.HotKey.parse(key), lambda a=action: self._fire(a, "global")))
+        except Exception:  # noqa: BLE001 - a key pynput can't parse: start afresh the usual way
+            return False
+        listener._hotkeys = fresh  # one assignment: its thread sees the old list or the new one, never half
+        return True
 
     def _apply_native(self, bindings: dict[str, str]) -> None:
         """A Mac's or Linux's own global hotkeys; any combo they don't take works while SprigCast is focused."""
         try:
             grabber = native_grabber({combo: (lambda a=action: self._fire(a, "global"), None)
-                                      for combo, action in bindings.items()})
+                                      for combo, action in bindings.items()},
+                                     {combo: f"SprigCast: {action}" for combo, action in bindings.items()})
         except Exception as exc:  # noqa: BLE001 (no X connection, Carbon refused)
             log.info("global hotkeys unavailable (%s); using window shortcuts", exc)
             grabber = None
         self._listener = grabber
         grabbed = set(grabber.grabbed) if grabber is not None else set()
-        self._window_shortcuts({combo: action for combo, action in bindings.items() if combo not in grabbed})
+        # The desktop's portal binds after the person answers (Wayland): until then, or if it never does, the same
+        # combos work while SprigCast is focused (a bound one is the desktop's, so it doesn't reach the window too).
+        window_too = grabber is not None and getattr(grabber, "also_window", False)
+        self._window_shortcuts({combo: action for combo, action in bindings.items()
+                                if window_too or combo not in grabbed})
         self.mode = "global" if grabbed and len(grabbed) == len(bindings) else "window"
         if grabbed:
             log.info("global hotkeys: %d of %d", len(grabbed), len(bindings))
@@ -307,7 +333,13 @@ class Hotkeys(QObject):
             self._shortcuts.append(shortcut)
 
     def _fire(self, action: str, how: str) -> None:
-        """A press (on pynput's or the grabber's thread for a global one): the signals hand it to the UI thread."""
+        """A press (on pynput's or the grabber's thread for a global one): the signals hand it to the UI thread.
+        One press heard both ways at once (the desktop's shortcut and the window's) counts once."""
+        now = time.monotonic()
+        last = self._last_fired
+        if last[0] == action and last[1] != how and now - last[2] < 0.15:
+            return
+        self._last_fired = (action, how, now)
         self.pressed.emit(action, how)
         self.triggered.emit(action)
 
@@ -323,8 +355,6 @@ class Hotkeys(QObject):
             shortcut.deleteLater()
         self._shortcuts = []
         self.mode = "off"
-        self._bindings = None
-        self._generation += 1  # a listener still being made is stopped when it arrives
 
 
 class PushKey:
@@ -391,7 +421,7 @@ class PushKey:
                 self.on_change(down)
 
         try:
-            grabber = native_grabber({combo: (lambda: held(True), lambda: held(False))})
+            grabber = native_grabber({combo: (lambda: held(True), lambda: held(False))}, {combo: "SprigCast: push to talk"})
         except Exception as exc:  # noqa: BLE001
             log.info("push to talk unavailable (%s)", exc)
             grabber = None

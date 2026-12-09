@@ -61,6 +61,7 @@ CAPTURE_GIVE_UP_S = 4.0  # a capture that never found its device by then goes ba
 SLOW_SHARE = 0.9
 SLOW_FOR_S = 10.0
 SLOW_REOPEN_EVERY_S = 60.0  # at most this often for one device
+PAUSE_S = 1.5  # a device that delivered nothing this long paused (a sound server restarting): judged afresh after
 SLOW_REOPENS = 3  # reopened this many times in a row without it helping: left as it is (said once)
 
 
@@ -72,6 +73,8 @@ class SlowDevice:
 
     def __init__(self) -> None:
         self.samples: list[tuple[float, int]] = []
+        self.moved_at: float | None = None  # when its count last went up
+        self.paused_s = 0.0  # the last pause's length (said once it delivers again)
         self.slow_since: float | None = None
         self.reopened_at = float("-inf")
         self.reopens = 0
@@ -81,6 +84,16 @@ class SlowDevice:
     def feed(self, now: float, frames: int, rate: int) -> str | None:
         if self.samples and frames < self.samples[-1][1]:
             self.samples.clear()  # a new capture counts from 0
+        if not self.samples or frames > self.samples[-1][1]:
+            if self.moved_at is not None and now - self.moved_at >= PAUSE_S and self.samples:
+                # Nothing at all for a while, then sound again: a pause (PipeWire restarting took about 2 s), not
+                # choppy sound. Counted into the 10 s it said "delivers only ~38,000 of 48,000 (choppy sound)"
+                # after every restart (Lichen, 0.6 build 5). Judged afresh from here.
+                self.paused_s = now - self.moved_at
+                self.moved_at = now
+                self.samples = [(now, frames)]
+                return "paused"
+            self.moved_at = now
         self.samples.append((now, frames))
         while len(self.samples) > 2 and now - self.samples[1][0] >= SLOW_FOR_S:
             self.samples.pop(0)
@@ -137,8 +150,11 @@ def make_monitor(mixer, device: str | None = None):
 
     from sprigcast.audio import monitor
 
-    # The engine plays sound with WASAPI only: a Mac or Linux plays monitoring in Python (audio/monitor.py).
-    if getattr(mixer, "native", False) and monitor.BACKEND == "wasapi" and not os.environ.get("SPRIGCAST_NO_NATIVE_MONITOR"):
+    # The engine plays sound itself on all three: WASAPI, a Mac's Core Audio (AudioQueue) and Linux's PulseAudio
+    # (PipeWire's pulse server too). Python's monitor fed its device from Python and stuttered when the computer
+    # got busy (Mac 0.6 test build 5). SPRIGCAST_NO_NATIVE_MONITOR=1 keeps Python's.
+    if getattr(mixer, "native", False) and monitor.BACKEND in ("wasapi", "coreaudio", "pulse") and not os.environ.get(
+            "SPRIGCAST_NO_NATIVE_MONITOR"):
         return EngineMonitor(mixer, device)
     return Monitor(device)
 
@@ -177,7 +193,7 @@ class EngineMonitor:
             if self._playback is not None or self._python is not None:
                 return self._playback is not None
             try:
-                self._playback = self._mixer._engine.play(what, self.device or "")
+                self._playback = self._mixer._engine.play(what, self._engine_device())
                 return True
             except Exception as exc:  # noqa: BLE001 (Python plays it)
                 log.warning("monitor: the engine can't play it (%s); Python plays it", exc)
@@ -186,6 +202,18 @@ class EngineMonitor:
                 self._python = Monitor(self.device)
                 self._python.start()
                 return False
+
+    def _engine_device(self) -> str:
+        """The device as the engine finds it: Windows and a Mac by the name shown, Linux by its sink's name."""
+        if not self.device:
+            return ""
+        from sprigcast.audio import monitor
+
+        if monitor.BACKEND == "pulse":
+            from sprigcast.sources import pulse
+
+            return pulse.find_sink(self.device) or self.device
+        return self.device
 
     def detach(self) -> None:
         with self._lock:
@@ -300,6 +328,8 @@ class LevelLog:
                             device or "the default recording device", minutes + 1,
                             "Windows' microphone privacy is keeping it from desktop apps: turn on Settings > Privacy "
                             "> Microphone > \"Let desktop apps access your microphone\"" if blocked else
+                            "NVIDIA Broadcast sends silence while it hears no voice (that's normal)" if
+                            "nvidia broadcast" in (device or "").lower() else
                             "A capture card: is the console sending sound over HDMI (stereo, PCM)? A microphone: "
                             f"is it muted on the device or in {SYSTEM_NAME}?")
 
@@ -797,7 +827,7 @@ class NativeMixer:
             why = "SPRIGCAST_NO_NATIVE_CAPTURE is set"
         elif _python_chain(source, sound) is not None:
             why = "it has filters only Python has (" + ", ".join(_python_only(source)) + ")"
-        elif getattr(source, "leaves_out_sprigcast", False) and sys.platform != "win32":
+        elif getattr(source, "leaves_out_sprigcast", False) and sys.platform not in ("win32", "darwin"):
             why = "it leaves out SprigCast's own sound"
         elif not getattr(source, "engine_reads_here", True):
             why = "the engine doesn't read this kind of sound here"
@@ -843,10 +873,17 @@ class NativeMixer:
     def _open_inputs(self) -> dict[str, str]:
         """Sound id -> device name, for the microphones and capture cards the engine has open (not what plays on
         the PC: silence there is ordinary)."""
+        from sprigcast.audio.mixer import source_gain
+
         out = {}
         for source, sound in list(self._sounds):
             key = sound.capture_key
             if sound.capture is not None and key is not None and not key[1]:
+                try:
+                    if source_gain(source) <= 0:
+                        continue  # muted (or at no volume): its meter reads silence however loud it is (PC 0.6 b5)
+                except Exception:  # noqa: BLE001
+                    pass
                 out[str(getattr(source, "id", ""))] = str(key[0] or "")
         return out
 
@@ -920,6 +957,9 @@ class NativeMixer:
             log.warning("sound %s: %s delivers only %s for %.0f s (choppy sound)", sid, device, delivered, SLOW_FOR_S)
         elif said == "recovered":
             log.info("sound %s: %s delivers its full rate again", sid, device)
+        elif said == "paused":
+            log.info("sound %s: %s gave nothing for %.1f s, then went on (its sound system paused)", sid, device,
+                     watch.paused_s)
         elif said == "gave up":
             log.warning("sound %s: %s still delivers only %s after opening it again %d times; left as it is",
                         sid, device, delivered, SLOW_REOPENS)
