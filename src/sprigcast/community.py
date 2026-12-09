@@ -426,6 +426,7 @@ _QUEUES: dict[str, dict] = {}  # name -> {"blocking": bool, "paused": bool}, in 
 _HOLDS: dict[str, dict] = {}  # queue -> {"who", "until"}: the redemption on screen in it
 _WAITING: dict[str, set] = {}  # queue -> plugins waiting in it (for the counts)
 _DONE: dict[str, int] = {}  # queue -> redemptions shown this session
+_BOOKED: dict[str, list[tuple[float, float, str]]] = {}  # queue -> booked turns (start, end, who): who is on now
 _OTHER_AT = [-1e9]  # when a reward SprigCast didn't make was last redeemed (time.monotonic())
 _REWARDS: list = []  # every OwnReward: their ids are SprigCast's own
 WAIT_KEYS = (QUEUE_KEY, "other_redeem_wait")  # the settings each waiting plugin has
@@ -459,8 +460,9 @@ def queues() -> list[dict[str, Any]]:
     now = time.monotonic()
     out = []
     for name, q in _QUEUES.items():
-        hold = _HOLDS.get(name) or {}
-        on = hold.get("who", "") if now < hold.get("until", 0.0) else ""
+        # The turn on screen now, not the last one booked (Dew, 0.6 build 4: Fan Crown read "on" while it waited
+        # behind Roll Call).
+        on = next((who for start, end, who in _BOOKED.get(name, ()) if start <= now < end), "")
         out.append({"name": name, "blocking": q["blocking"], "paused": q["paused"], "on": on,
                     "waiting": len(_WAITING.get(name, ())), "done": _DONE.get(name, 0),
                     "built_in": name == MAIN_QUEUE})
@@ -560,6 +562,7 @@ def stage_hold(who: str, seconds: float, now: float | None = None, settings: dic
              "Redemptions" if name == MAIN_QUEUE else "of your own")
     hold = _HOLDS.setdefault(name, {"who": "", "until": 0.0})
     hold.update(who=who, until=max(hold["until"] if hold["who"] == who else now, now + max(0.0, seconds)))
+    _BOOKED[name] = [b for b in _BOOKED.get(name, ()) if b[1] > now and b[2] != who][-20:] + [(now, hold["until"], who)]
     _WAITING.setdefault(name, set()).discard(who)
     _DONE[name] = _DONE.get(name, 0) + 1
 
@@ -590,6 +593,7 @@ def take_turn(who: str, seconds: float, settings: dict[str, Any] | None = None,
         start = max(start, _OTHER_AT[0] + other if _OTHER_AT[0] + other > now else now)
     hold = _HOLDS.setdefault(name, {"who": "", "until": 0.0})
     hold.update(who=who, until=start + seconds)
+    _BOOKED[name] = [b for b in _BOOKED.get(name, ()) if b[1] > now][-20:] + [(start, start + seconds, who)]
     if not simulated:
         _WAITING.setdefault(name, set()).discard(who)
         _DONE[name] = _DONE.get(name, 0) + 1
@@ -620,11 +624,15 @@ def stage_free(who: str) -> None:
     for hold in _HOLDS.values():
         if hold.get("who") == who:
             hold.update(who="", until=0.0)
+    now = time.monotonic()
+    for name, booked in _BOOKED.items():  # its turn on screen ends now (later booked ones stay)
+        _BOOKED[name] = [b for b in booked if not (b[2] == who and b[0] <= now < b[1])]
 
 
 def stage_clear() -> None:
     """Tests: no queue holds anyone, and only Redemptions exists (read again from the file next time)."""
     _HOLDS.clear()
+    _BOOKED.clear()
     _WAITING.clear()
     _DONE.clear()
     _QUEUES.clear()

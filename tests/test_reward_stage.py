@@ -168,3 +168,25 @@ def test_simulate_waits_its_turn_in_the_queue(monkeypatch):
     plain.show("goal", 6)  # no queue named: at once
     assert plain.now() == "goal"
     community.stage_clear()
+
+
+def test_the_queue_list_says_who_is_on_screen_now(monkeypatch):
+    """Dew (0.6 build 4): queue.list said Fan Crown was on the whole time it waited behind Roll Call."""
+    community.stage_clear()
+    clock = [1000.0]
+    monkeypatch.setattr(community.time, "monotonic", lambda: clock[0])
+    on = {"other_redeem_wait": 10}
+    roll = community.take_turn("roll_call", 20, on)
+    community.take_turn("fan_crown", 20, on)
+
+    def showing():
+        return next(q["on"] for q in community.queues() if q["built_in"])
+
+    assert showing() == "roll_call"
+    clock[0] = roll[1] + community.TURN_GAP_S / 2
+    assert showing() == ""  # the gap between them
+    clock[0] = roll[1] + community.TURN_GAP_S + 1
+    assert showing() == "fan_crown"
+    community.stage_free("fan_crown")
+    assert showing() == ""
+    community.stage_clear()
