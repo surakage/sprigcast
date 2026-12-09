@@ -111,7 +111,7 @@ class _HomeState extends State<Home> {
                           Icon(
                             tabs[i].$2,
                             size: short ? 22 : 24,
-                            color: i == at ? Canopy.bright : Canopy.muted,
+                            color: i == at ? Canopy.pickText : Canopy.text,
                             semanticLabel: short ? tabs[i].$1 : null,
                           ),
                           if (!short) ...[
@@ -121,7 +121,7 @@ class _HomeState extends State<Home> {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: i == at ? Canopy.bright : Canopy.muted,
+                                color: i == at ? Canopy.pickText : Canopy.text,
                               ),
                             ),
                           ],

@@ -24,6 +24,7 @@ class CanopyColors {
     required this.selectSoft,
     required this.pick,
     required this.pickEdge,
+    required this.pickText,
     required this.button,
     required this.buttonEdge,
     required this.warn,
@@ -31,7 +32,7 @@ class CanopyColors {
   });
   final bool dark;
   final Color bg, chrome, panel, card, section, sectionEdge, edge, text, bright, muted, accent, accentText;
-  final Color selectSoft, pick, pickEdge, button, buttonEdge, warn, bad;
+  final Color selectSoft, pick, pickEdge, pickText, button, buttonEdge, warn, bad;
 }
 
 const nightCanopy = CanopyColors(
@@ -49,8 +50,10 @@ const nightCanopy = CanopyColors(
   accent: Color(0xFF4FD88F),
   accentText: Color(0xFF07130D),
   selectSoft: Color(0xFF3B3B3C),
-  pick: Color(0xFF3B3B3B),
-  pickEdge: Color(0xFF6C6C6C),
+  // "Where you are" (picked tab, Both | Horizontal | Vertical, the bloom on air): the main app's silver, dark words.
+  pick: Color(0xFFE3EBE6),
+  pickEdge: Color(0xFF9AA39E),
+  pickText: Color(0xFF14201A),
   button: Color(0xFF2E3C35),
   buttonEdge: Color(0xFF566860),
   warn: Color(0xFFE6C55A),
@@ -72,8 +75,10 @@ const morningCanopy = CanopyColors(
   accent: Color(0xFF207548),
   accentText: Color(0xFFFFFFFC),
   selectSoft: Color(0xFFD8D6D3),
-  pick: Color(0xFFCECCC8),
-  pickEdge: Color(0xFF7E7970),
+  // Light's "where you are": charcoal with off-white words, like the main app.
+  pick: Color(0xFF3C4A44),
+  pickEdge: Color(0xFF26302B),
+  pickText: Color(0xFFFFFFFB),
   button: Color(0xFFC0CEC7),
   buttonEdge: Color(0xFF8EA098),
   warn: Color(0xFF7B6419),
@@ -101,6 +106,7 @@ class Canopy {
   static Color get selectSoft => c.selectSoft;
   static Color get pick => c.pick;
   static Color get pickEdge => c.pickEdge;
+  static Color get pickText => c.pickText;
   static Color get button => c.button;
   static Color get buttonEdge => c.buttonEdge;
   static Color get warn => c.warn;
@@ -333,7 +339,7 @@ class Chip2 extends StatelessWidget {
         ),
         child: Text(
           label,
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Canopy.bright : Canopy.muted),
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Canopy.pickText : Canopy.text),
         ),
       ),
     );

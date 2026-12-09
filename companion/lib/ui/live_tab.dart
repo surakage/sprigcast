@@ -292,7 +292,7 @@ class _ShapePicker extends StatelessWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 13.5,
-                      color: value == id ? Canopy.bright : Canopy.muted,
+                      color: value == id ? Canopy.pickText : Canopy.bright,
                     ),
                   ),
                 ),
@@ -332,7 +332,11 @@ class _BloomTile extends StatelessWidget {
                     bloom.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      color: onAir ? Canopy.pickText : Canopy.bright,
+                    ),
                   ),
                 ),
               ),
