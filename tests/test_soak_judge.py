@@ -1,0 +1,86 @@
+""".github/sanity/soak.py (S1): what counts as "keeps climbing", and the build-vs-build compare."""
+from __future__ import annotations
+
+import importlib.util
+import random
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("soak", ROOT / ".github" / "sanity" / "soak.py")
+soak = importlib.util.module_from_spec(spec)
+sys.modules["soak"] = soak
+spec.loader.exec_module(soak)
+
+CYCLE_MIN = 2.5
+
+
+def rests(memory, cpu=None, threads=None, helper=None, procs=None):
+    out = []
+    for i, mb in enumerate(memory):
+        roles = {"main": {"memory_mb": mb, "cpu": 0, "threads": 0, "handles": 0, "procs": 1}}
+        if helper is not None:
+            roles["browser_helper"] = {"memory_mb": helper[i], "cpu": 0, "threads": 0, "handles": 0, "procs": 1}
+        out.append({"all": {"memory_mb": mb + (helper[i] if helper else 0), "cpu": cpu[i] if cpu else 20.0,
+                            "threads": threads[i] if threads else 80, "handles": 300,
+                            "procs": procs[i] if procs else 3}, "roles": roles})
+    return out
+
+
+def verdict(checks, name):
+    return next(c for c in checks if c["check"].startswith(name))["climbing"]
+
+
+def test_flat_with_noise_passes():
+    rnd = random.Random(1)
+    checks = soak.judge(rests([700 + rnd.uniform(-25, 25) for _ in range(9)]), CYCLE_MIN)
+    assert not any(c["climbing"] for c in checks)
+
+
+def test_a_steady_climb_fails():
+    checks = soak.judge(rests([700 + 15 * i for i in range(9)]), CYCLE_MIN)  # 6 MB a minute
+    assert verdict(checks, "memory, everything") and verdict(checks, "memory, main")
+
+
+def test_one_step_then_flat_passes():
+    """A cache filling or a helper starting once is a step, not a leak."""
+    checks = soak.judge(rests([700, 700, 702, 790, 791, 789, 790, 792, 790]), CYCLE_MIN)
+    assert not verdict(checks, "memory, everything")
+
+
+def test_a_helper_climbing_alone_fails_even_when_the_total_hides_it():
+    main = [700 - 8 * i for i in range(9)]  # the app gives some back
+    helper = [150 + 8 * i for i in range(9)]  # the helper keeps it
+    checks = soak.judge(rests(main, helper=helper), CYCLE_MIN)
+    assert verdict(checks, "memory, browser_helper") and not verdict(checks, "memory, everything")
+
+
+def test_cpu_threads_and_helpers_climbing_fail():
+    checks = soak.judge(rests([700] * 9, cpu=[10, 11, 14, 18, 22, 25, 30, 33, 36],
+                              threads=[80 + 6 * i for i in range(9)], procs=[3, 3, 4, 4, 5, 5, 6, 6, 7]), CYCLE_MIN)
+    assert verdict(checks, "CPU") and verdict(checks, "threads") and verdict(checks, "helper processes")
+
+
+def test_too_few_cycles_are_not_judged():
+    checks = soak.judge(rests([700, 800, 900]), CYCLE_MIN)
+    assert not verdict(checks, "memory, everything")
+
+
+def test_build_vs_build_flags_only_clear_regressions():
+    before = {"rest_memory_mb": 700, "peak_memory_mb": 900, "rest_cpu": 20, "busy_cpu": 60, "start_s": 8}
+    now = {"rest_memory_mb": 720, "peak_memory_mb": 1200, "rest_cpu": 21, "busy_cpu": 90, "start_s": 8.5}
+    worse = {r["what"] for r in soak.compare(now, before) if r["worse"]}
+    assert worse == {"peak_memory_mb", "busy_cpu"}
+
+
+def test_rest_reading_is_the_mean_of_the_last_samples():
+    samples = [{"all": {"memory_mb": m, "cpu": 0, "threads": 0, "handles": 0, "procs": 1},
+                "roles": {"main": {"memory_mb": m, "cpu": 0, "threads": 0, "handles": 0, "procs": 1}}}
+               for m in (900, 600, 610, 620)]
+    assert soak.rest_reading(samples)["all"]["memory_mb"] == 610
+
+
+def test_helpers_are_named_by_the_module_they_run():
+    code = "import sys; sys.path[:0] = [p for p in sys.argv[1:] if p]; from sprigcast.app.browser_helper import serve"
+    assert soak.role_of("python3.12", ["-I", "-c", code]) == "browser_helper"
+    assert soak.role_of("QtWebEngineProcess", ["--type=renderer"]) == "qtwebengineprocess"
