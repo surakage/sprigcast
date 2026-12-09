@@ -121,6 +121,16 @@ struct DrawList {  // sc_engine_source_draws: count < 0 drops it
 // multiprocessing.shared_memory block (app/browser_helper.py FrameSlot), "/<name>" to shm_open. A 64-byte header,
 // u64 counter then u32 width, height and slot, the size of a slot at byte 32 (u64), and two slots after it. Pictures
 // on the card (slot 2) are Windows' only: none come here.
+//
+// "fd:<descriptor>:<inode>": a Mac screen helper's file (sources/mac_screen.py), already open in this process. It
+// has no header: where each picture is (BGRA, its slot, size and row length) comes from Python's reader of the
+// helper's lines (sc_engine_source_shared_frame), so the 28 MB of a Retina picture never pass through Python.
+struct SharedFrame {
+    uint64_t seq = 0;
+    uint32_t slot = 0, width = 0, height = 0, stride = 0;
+    uint64_t slot_bytes = 0;
+};
+
 struct SharedPictures {
     static constexpr size_t HEADER = 64;
     std::string name;
@@ -144,10 +154,21 @@ struct SharedPictures {
         if (name != want) said = false;
         close();
         name = want;
-        const std::string path = want.empty() || want[0] == '/' ? want : "/" + want;
-        const int fd = shm_open(path.c_str(), O_RDONLY, 0);
+        int fd = -1;
+        if (want.rfind("fd:", 0) == 0) {  // the descriptor Python holds: a copy of it, if it is still that file
+            unsigned long long number = 0, inode = 0;
+            struct stat about {};
+            if (std::sscanf(want.c_str() + 3, "%llu:%llu", &number, &inode) == 2 &&
+                fstat(static_cast<int>(number), &about) == 0 && static_cast<unsigned long long>(about.st_ino) == inode)
+                fd = fcntl(static_cast<int>(number), F_DUPFD_CLOEXEC, 0);
+            else
+                errno = EBADF;
+        } else {
+            const std::string path = want.empty() || want[0] == '/' ? want : "/" + want;
+            fd = shm_open(path.c_str(), O_RDONLY, 0);
+        }
         struct stat about {};
-        if (fd >= 0 && fstat(fd, &about) == 0 && static_cast<size_t>(about.st_size) > HEADER) {
+        if (fd >= 0 && fstat(fd, &about) == 0 && static_cast<size_t>(about.st_size) > (external() ? 0 : HEADER)) {
             void *mapped = mmap(nullptr, static_cast<size_t>(about.st_size), PROT_READ, MAP_SHARED, fd, 0);
             if (mapped != MAP_FAILED) {
                 view = static_cast<const uint8_t *>(mapped);
@@ -165,6 +186,22 @@ struct SharedPictures {
             return false;
         }
         return true;
+    }
+    bool external() const { return name.rfind("fd:", 0) == 0; }
+    // An "fd:" block's newest picture, as Python's reader said where it is; 0 when there is none new.
+    uint64_t newest_said(const SharedFrame &f, const uint8_t **data, sc_upload *how) const {
+        if (!view || !f.seq || f.seq == seen) return 0;
+        const uint64_t end = f.slot_bytes * f.slot + static_cast<uint64_t>(f.stride) * f.height;
+        if (!f.width || !f.height || f.width > 16384 || f.height > 16384 || f.stride < f.width * 4 ||
+            f.stride > 16384 * 4 + 4096 || static_cast<uint64_t>(f.stride) * f.height > f.slot_bytes || end > size)
+            return 0;
+        *data = view + f.slot_bytes * f.slot;
+        *how = sc_upload{};
+        how->format = SC_FMT_BGRA;
+        how->width = static_cast<int>(f.width);
+        how->height = static_cast<int>(f.height);
+        how->stride = static_cast<int>(f.stride);
+        return f.seq;
     }
     uint64_t counter() const {
         const uint64_t value = *reinterpret_cast<const volatile uint64_t *>(view);
@@ -484,6 +521,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, std::pair<int, int>> media_sized;  // frame thread: the size its picture has now
     std::unordered_map<uint64_t, std::string> shareds;           // sources shown from another process's memory
     std::set<uint64_t> shared_held;  // shareds held still (a freeze): their pictures taken, not shown
+    std::unordered_map<uint64_t, SharedFrame> shared_frames;    // "fd:" shareds: where the newest picture is
     std::unordered_map<uint64_t, std::shared_ptr<void>> visuals; // sources an audio visualizer draws (visual.cpp)
     std::unordered_map<uint64_t, DrawList> draws;                // the newest list per source, not yet sent
     std::unordered_map<uint64_t, LookData> looks;
@@ -1039,6 +1077,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     std::vector<std::pair<uint64_t, std::shared_ptr<void>>> visuals;
     std::vector<std::pair<uint64_t, std::string>> shareds;
     std::set<uint64_t> shared_held;
+    std::unordered_map<uint64_t, SharedFrame> shared_frames;
     bool read_asked[SC_ENGINE_CANVASES] = {};
     std::vector<std::pair<uint64_t, HoldWant>> holds;
     std::unordered_set<uint64_t> changed;
@@ -1056,6 +1095,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         visuals.assign(e.visuals.begin(), e.visuals.end());
         shareds.assign(e.shareds.begin(), e.shareds.end());
         shared_held = e.shared_held;
+        shared_frames = e.shared_frames;
         std::copy(std::begin(e.canvases), std::end(e.canvases), canvases);
         std::copy(std::begin(e.transitions), std::end(e.transitions), transitions);
         for (int i = 0; i < SC_ENGINE_CANVASES; ++i) {
@@ -1154,7 +1194,10 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         }
         const uint8_t *data = nullptr;
         sc_upload how{};
-        const uint64_t seq = block.newest(&data, &how);
+        const bool said = block.external();
+        const auto frame = said ? shared_frames.find(id) : shared_frames.end();
+        if (said && frame == shared_frames.end()) continue;
+        const uint64_t seq = said ? block.newest_said(frame->second, &data, &how) : block.newest(&data, &how);
         if (!seq) continue;
         if (shared_held.count(id)) {  // frozen: taken so the page goes on, the picture kept
             block.seen = seq;
@@ -1163,7 +1206,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         e.kept_sources.erase(id);
         check(sc_source_upload(e.dev, id, data, &how));
         changed.insert(id);
-        if (block.counter() <= seq + 1) block.seen = seq;  // else overwritten while copied: taken again next frame
+        if (said || block.counter() <= seq + 1) block.seen = seq;  // else overwritten while copied: again next frame
     }
     std::vector<std::pair<uint64_t, std::vector<uint8_t>>> used;
     for (auto &[id, pic] : uploads) {
@@ -1713,6 +1756,7 @@ SC_API int sc_engine_source_forget(sc_engine *engine, uint64_t id) {
         engine->visuals.erase(id);
         engine->draws.erase(id);
         engine->shareds.erase(id);
+        engine->shared_frames.erase(id);
         engine->shared_held.erase(id);
         engine->holds.erase(id);
         engine->forgets.insert(id);
@@ -1810,7 +1854,25 @@ SC_API int sc_engine_source_shared(sc_engine *engine, uint64_t id, const wchar_t
         } else {
             engine->shareds.erase(id);
             engine->shared_held.erase(id);
+            engine->shared_frames.erase(id);
         }
+        return SC_OK;
+    });
+}
+
+SC_API int sc_engine_source_shared_frame(sc_engine *engine, uint64_t id, int slot, int width, int height, int stride,
+                                         uint64_t slot_bytes) {
+    return engine_call(engine, "sc_engine_source_shared_frame", [&]() -> int {
+        if (!id || slot < 0 || width <= 0 || height <= 0 || stride <= 0 || !slot_bytes)
+            return fail(SC_ERR_ARGUMENT, "sc_engine_source_shared_frame: bad picture");
+        std::lock_guard<std::mutex> lock(engine->state);
+        SharedFrame &f = engine->shared_frames[id];
+        f.seq += 1;
+        f.slot = static_cast<uint32_t>(slot);
+        f.width = static_cast<uint32_t>(width);
+        f.height = static_cast<uint32_t>(height);
+        f.stride = static_cast<uint32_t>(stride);
+        f.slot_bytes = slot_bytes;
         return SC_OK;
     });
 }
