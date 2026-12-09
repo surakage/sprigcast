@@ -562,15 +562,23 @@ class _CaptureSource(Source):
                     if stop.is_set() or self._restart.is_set():
                         return ""
                     log.info("%s: screen share not started (%s)", self.id, exc)
+                    # "refused" with nobody answering: GNOME's share helper crashed (quick bloom switches, Ubuntu
+                    # test PC 0.6-3/0.6-4) and the portal starts a new one, so it's asked once more, kept pick and
+                    # all: a crash dropped the kept answer and the question came back (0.6 test build 4).
+                    again = (str(exc) == "refused" and attempt == 1
+                             and not stop.wait(wayland_screen.REFUSED_AGAIN_SECONDS) and not self._restart.is_set())
+                    if again:
+                        log.info("%s: the desktop refused without an answer (its share helper may have restarted); "
+                                 "asking once more", self.id)
+                        continue
+                    if stop.is_set() or self._restart.is_set():
+                        return ""
                     if token:  # the kept pick no longer works (the window closed): ask again next time
                         wayland_screen.keep_token(self.id, pick, "")
                         return "the kept screen share didn't come back"
                     if str(exc) != "refused":
                         return wayland_screen.CANCELLED  # the person closed the question
-                    if attempt == 2 or stop.wait(wayland_screen.REFUSED_AGAIN_SECONDS) or self._restart.is_set():
-                        return wayland_screen.REFUSED
-                    log.info("%s: the desktop refused without an answer (its share helper may have restarted); "
-                             "asking once more", self.id)
+                    return wayland_screen.REFUSED
                 except Exception as exc:  # noqa: BLE001 (no portal, no session bus)
                     share.close()
                     return f"the screen-share portal can't be reached ({exc})"
@@ -654,6 +662,7 @@ class _CaptureSource(Source):
         fps = max(1, min(60, int(float(self.settings.get("fps_limit", 0) or 0) or self.canvas_fps or 30)))
         own_most = int(self.settings.get("max_height", 0) or 0)
         max_height, grow = mac_shrunk(self._size, self.shrink, own_most)
+        self._mac_grow = grow  # engine_layout: the engine draws the shrunk picture at the screen's own size
         if grow != 1.0:
             log.info("%s: the screen is shown at %g of its size: captured at %d pixels high, not %d",
                      self.id, self.shrink, max_height, self._size[1])
@@ -755,6 +764,15 @@ class DisplayCaptureSource(_CaptureSource):
         """Mac: captured as small as it's shown (mac_shrunk). Screens don't change size while captured, so the
         leaf's size is known from the full-size picture before it's ever shrunk."""
         return mac_screen.here()
+
+    @property
+    def engine_layout(self) -> tuple[int, int] | None:
+        """A Mac screen captured smaller than it is (mac_shrunk) and handed to the engine as it comes: the size the
+        engine draws its pictures at, the screen's own, as Python's compositor does from the layout. Unset, the
+        engine drew the shrunk picture at its own size: a quarter of the leaf (Maple, 0.6 test build 4)."""
+        if getattr(self, "_mac_grow", 1.0) == 1.0 or not self._size[0] or not self._size[1]:
+            return None
+        return (int(self._size[0]), int(self._size[1]))
 
     def update(self, settings: dict[str, Any]) -> None:
         if settings != self.settings and self.shrink != 1.0:

@@ -152,3 +152,14 @@ def test_a_long_message_scrolling_up_is_cut_at_the_top_not_dropped(monkeypatch):
         rows = np.flatnonzero(alpha.any(axis=1))
         assert rows[0] <= box.PAD + 1  # filled up to the top edge
         assert not alpha[:box.PAD].any()  # and cut there, inside the box's padding
+
+
+def test_chat_has_a_sample_for_build():
+    """(Dew, 0.6 test build 4) an empty chat or ticker shows sample lines in Build, top and bottom alike."""
+    from sprigcast.sources.chat import ChatSource
+
+    for settings in ({}, {"chat_look": "ticker", "width": 1920, "height": 64, "ticker_edge": "top"},
+                     {"chat_look": "ticker", "width": 1920, "height": 64}):
+        frame = ChatSource.sample(settings)
+        assert frame.shape[1] == settings.get("width", 480)
+        assert frame[..., 3].any()  # something drawn, not an empty box

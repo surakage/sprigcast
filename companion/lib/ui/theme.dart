@@ -46,7 +46,7 @@ const nightCanopy = CanopyColors(
   edge: Color(0xFF2A3630),
   text: Color(0xFFE6EDE8),
   bright: Color(0xFFF2F7F3),
-  muted: Color(0xFFA2B0A8),
+  muted: Color(0xFFB9C5BE), // one step brighter (iPhone check 2026-12-09: notes didn't pop)
   accent: Color(0xFF4FD88F),
   accentText: Color(0xFF07130D),
   selectSoft: Color(0xFF3B3B3C),
@@ -148,8 +148,15 @@ class Canopy {
         error: bad,
       ),
     );
+    // Body text never in thin Regular: SemiBold at 16 by default, so plain lines pop on a phone (iPhone check
+    // 2026-12-09). Text styles without a weight or size take these.
+    final type = base.textTheme.apply(bodyColor: text, displayColor: bright, fontFamily: 'Nunito');
     return base.copyWith(
-      textTheme: base.textTheme.apply(bodyColor: text, displayColor: bright, fontFamily: 'Nunito'),
+      textTheme: type.copyWith(
+        bodyLarge: type.bodyLarge?.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
+        bodyMedium: type.bodyMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+        bodySmall: type.bodySmall?.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: panel,
         contentTextStyle: TextStyle(color: text),
@@ -186,7 +193,16 @@ class Canopy {
 Widget fitTextToScreen(BuildContext context, Widget? child) {
   final media = MediaQuery.of(context);
   final most = (media.size.width / 300).clamp(1.0, 2.0);
-  return MediaQuery.withClampedTextScaling(maxScaleFactor: most, child: child ?? const SizedBox.shrink());
+  // Same Nunito on both, sized for each: iPhone body text is 17 pt where Android's is 16 dp, and iOS draws Nunito a
+  // little lighter, so every size goes one step up on iPhone (iPhone check 2026-12-09).
+  final apple = Theme.of(context).platform == TargetPlatform.iOS;
+  final fitted = MediaQuery.withClampedTextScaling(maxScaleFactor: most, child: child ?? const SizedBox.shrink());
+  if (!apple) return fitted;
+  // the clamp sits inside, so it limits the stepped-up size too
+  return MediaQuery(
+    data: media.copyWith(textScaler: TextScaler.linear(media.textScaler.scale(1) * 17 / 16)),
+    child: fitted,
+  );
 }
 
 /// Small phones (iPhone SE size, or bigger text on a mid-size phone): tighter padding and smaller big buttons.
@@ -222,14 +238,14 @@ class Section extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 16 : 18, color: Canopy.bright),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 19, color: Canopy.bright),
                 ),
               ),
               if (note != null) ...[
                 SizedBox(width: 8),
                 Text(
                   note!,
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Canopy.muted),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Canopy.muted),
                 ),
               ],
               for (final a in actions) ...[const SizedBox(width: 8), a],
@@ -300,7 +316,7 @@ class CanopyButton extends StatelessWidget {
                     child: Text(
                       label,
                       maxLines: 1,
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: ink),
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: ink),
                     ),
                   )
                 else
@@ -309,14 +325,14 @@ class CanopyButton extends StatelessWidget {
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: ink),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: ink),
                   ),
                 if (sub != null)
                   Text(
                     sub!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: ink.withValues(alpha: 0.85)),
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: ink.withValues(alpha: 0.85)),
                   ),
               ],
             ),
@@ -415,7 +431,7 @@ class OnAirPill extends StatelessWidget {
           SizedBox(width: 6),
           Text(
             label,
-            style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 13),
+            style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 14),
           ),
         ],
       ),
@@ -446,7 +462,7 @@ class Chip2 extends StatelessWidget {
           child: Text(
             label,
             maxLines: 1,
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Canopy.pickText : Canopy.text),
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: on ? Canopy.pickText : Canopy.text),
           ),
         ),
       ),
@@ -473,4 +489,39 @@ Color readable(Color color, Color on, {double least = 4.5}) {
     hsl = hsl.withLightness((hsl.lightness + (darker ? -0.05 : 0.05)).clamp(0.0, 1.0));
   }
   return hsl.toColor();
+}
+
+/// A name on one line, never wrapped (iPhone check 2026-12-09: "Starting / Soon"): shrinks to as little as [least]
+/// of its size to fit, and only past that ends in "…".
+class OneLine extends StatelessWidget {
+  const OneLine(this.text, {super.key, required this.style, this.least = 0.8});
+  final String text;
+  final TextStyle style;
+  final double least;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+        )..layout();
+        final wide = painter.width;
+        painter.dispose();
+        final size = style.fontSize ?? 16;
+        final fit = wide <= box.maxWidth ? 1.0 : (box.maxWidth / wide).clamp(least, 1.0);
+        return Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: style.copyWith(fontSize: size * fit),
+        );
+      },
+    );
+  }
 }

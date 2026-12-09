@@ -275,6 +275,9 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
     return title_case(label or fallback or kind.replace("_", " ").capitalize())
 
 
+THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
+
+
 def sample_image(kind: str, settings: dict):
     """A plugin's sample (Source.sample) as a QImage, or None when it has none or painting it failed."""
     try:
@@ -1081,7 +1084,7 @@ class MainWindow(QMainWindow):
 
         chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
         control = getattr(self, "control", None)
-        if control is not None:  # chat lines to apps that ask for them (the phone chat page, Tools → Phone Chat)
+        if control is not None:  # chat lines to apps that ask for them (the phone chat page, Tools → Phone Companion)
             from sprigcast.chat.to_apps import ChatToApps
 
             self.chat_to_apps = ChatToApps(self.chat_panel.hub, control.native_broadcast)
@@ -3292,8 +3295,46 @@ class MainWindow(QMainWindow):
                 continue
             thumb = image.scaled(320, 180, Qt.AspectRatioMode.KeepAspectRatio,
                                  Qt.TransformationMode.SmoothTransformation)
+            thumb.setText(THUMB_KEY, self._bloom_key(scene_id))
             self.live_panel.set_thumb(scene_id, thumb)
             self.scene_tree.set_thumb(scene_id, thumb)
+
+    def _bloom_key(self, scene_id: str) -> str:
+        """What a bloom's picture is made of: its places (and its sprigs'), and its leaves' settings. Plugins'
+        settings are left out: they change as they run (a timer, a count), not as the bloom is edited."""
+        import zlib
+
+        col = self.collection
+        scenes = {s.id: s for s in col.scenes}
+        seen, stack, parts = {scene_id}, [scenes[scene_id]] if scene_id in scenes else [], []
+        while stack:
+            scene = stack.pop()
+            parts.append(repr(scene.items))
+            for inner in col.inner_shapes(scene):
+                if inner.id not in seen:
+                    seen.add(inner.id)
+                    stack.append(inner)
+        placed = col.placed_under([scene_id])
+        for source in col.sources:
+            if source.id in placed:
+                cls = source_class(source.kind)
+                plugin = cls is not None and str(getattr(cls, "__module__", "")).startswith("sprigcast.store")
+                parts.append(repr((source.id, source.kind, sorted(source.settings.items(), key=lambda kv: kv[0]))
+                                  if not plugin else (source.id, source.kind)))
+                parts.append(repr(source.filters))
+        return f"{zlib.crc32(chr(30).join(parts).encode('utf-8', 'replace')):08x}"
+
+    def _forget_stale_thumbs(self) -> None:
+        """(Maple, 0.6 test build 4: the Ending bloom's tile stayed orange after its canvas went yellow) a bloom
+        changed since its picture was taken: no picture until it's seen again, rather than a wrong one."""
+        shown = {p.scene.id for p in self.previews.values() if getattr(p, "scene", None) is not None}
+        for scene_id, image in list(self.live_panel.thumbs.items()):
+            if scene_id in shown or image is None or image.isNull():
+                continue  # (the bloom on screen gets a fresh picture in a few seconds anyway)
+            kept = image.text(THUMB_KEY)
+            if kept and kept != self._bloom_key(scene_id):
+                self.live_panel.drop_thumb(scene_id)
+                self.scene_tree.set_thumb(scene_id, QImage())
 
     def _thumbs_dir(self) -> Path:
         """Pictures of the blooms: thumbs/ for the first garden, gardens/thumbs/<garden> for the others."""
@@ -3310,8 +3351,9 @@ class MainWindow(QMainWindow):
         for path in folder.glob("*.png"):
             if path.stem in ids:
                 image = QImage(str(path))
-                if not image.isNull():
-                    self.live_panel.thumbs[path.stem] = image
+                kept = image.text(THUMB_KEY) if not image.isNull() else ""
+                if not image.isNull() and (not kept or kept == self._bloom_key(path.stem)):
+                    self.live_panel.thumbs[path.stem] = image  # (a bloom changed since: no picture, not a wrong one)
 
     def _save_thumbs(self) -> None:
         """Once, on close: a small PNG per bloom (old blooms' pictures are cleared out)."""
@@ -4090,7 +4132,7 @@ class MainWindow(QMainWindow):
         entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
         entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
         entry(tools_menu, "star", tt("Rewards…")).triggered.connect(lambda: self.open_rewards())
-        entry(tools_menu, "phone", tt("Phone Chat…")).triggered.connect(lambda: self.open_phone_chat())
+        entry(tools_menu, "phone", tt("Phone Companion…")).triggered.connect(lambda: self.open_phone_chat())
         from sprigcast.app.chat_bot_window import has_chat_bot
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
@@ -4704,7 +4746,9 @@ class MainWindow(QMainWindow):
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
-                self.source_idle = getattr(event, "idle", frozenset())
+                # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
+                self.source_idle = frozenset(getattr(event, "idle", frozenset())) | frozenset(
+                    sid for sid, st in event.statuses.items() if st == "waiting for chat")
                 desk = frozenset(sid for sid, st in event.statuses.items() if st == DESKTOP_SOUND)
                 if desk != getattr(self, "_desktop_sounds", frozenset()):
                     self._desktop_sounds = desk  # a page's sound went to desktop audio: the Sound card says so
@@ -4860,6 +4904,7 @@ class MainWindow(QMainWindow):
             timer.stop()  # this full send carries the drag's end
         self._save_soon()
         self._remember_for_undo()
+        self._stale_thumbs_soon()
         self._send_to_engine()
         self._sync_push_key()
         if getattr(self, "_audio_on_air", None) != self.collection.active_scenes:
@@ -4869,6 +4914,15 @@ class MainWindow(QMainWindow):
         control = getattr(self, "control", None)
         if control is not None:
             control.soon()  # apps connected to the control server hear what changed
+
+    def _stale_thumbs_soon(self) -> None:
+        timer = getattr(self, "_stale_thumbs", None)
+        if timer is None:
+            timer = self._stale_thumbs = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(1500)
+            timer.timeout.connect(self._forget_stale_thumbs)
+        timer.start()
 
     def _settings_changed(self, sources) -> None:
         """Only these sources' settings changed, as a plugin keeps its own state (a stream timer started from a
@@ -6833,11 +6887,20 @@ class MainWindow(QMainWindow):
 
     def _close_part(self) -> None:
         """Back to the bloom you came from (or the one on air)."""
-        canvas_id = self.collection.canvases[0].id
-        back = getattr(self, "last_bloom_id", None)
-        if back not in {s.id for s in self.collection.scenes if s.kind == "show"}:
-            back = self.collection.active_scenes.get(canvas_id)
-        self.selected_scene_id = back
+        # The bloom on the canvas the tabs show (Dew, 0.6 test build 4: after switching Horizontal/Vertical with a
+        # sprig open, Back went to the other canvas's bloom, or to the first canvas's on-air one)
+        canvas_id = self.build_canvas
+        shows = {s.id: s for s in self.collection.scenes if s.kind == "show"}
+        back = shows.get(getattr(self, "last_bloom_id", None) or "")
+        if back is not None and back.canvas != canvas_id:
+            back = next((s for s in self.collection.linked_with(back.id) if s.canvas == canvas_id), None)
+        if back is None:
+            back = self.collection.active_scene(canvas_id)
+        if back is None:
+            back = next((s for s in self.collection.scenes_for(canvas_id)), None)
+        self.selected_scene_id = back.id if back is not None else None
+        if back is not None:
+            self.last_bloom_id = back.id
         self._refresh_scenes()
         self._refresh_sources()
         self._show_part_editor()
@@ -8229,8 +8292,14 @@ class MainWindow(QMainWindow):
                 return False
             config = self.collection.source(item.source)
         if config.kind == PART_KIND:
-            self._open_part_item()
-            return False
+            # a plugin's own sprig (one leaf): its settings, like its row's gear (Dew, 0.6 test build 4: Source
+            # Settings on Alerts in a bloom opened the sprig the first time)
+            scene = self._scene()
+            inner = self._sprig_settings_leaf(config, scene.canvas) if scene is not None else None
+            if inner is None:
+                self._open_part_item()
+                return False
+            config = inner
         blank = config.settings.get("blank") and next((k for k, v in BLANK_NAMES.items() if config.name == k), None)
         before = dict(config.settings)
         if config.kind == "app_audio":
@@ -10185,7 +10254,7 @@ class MainWindow(QMainWindow):
         open_rewards(self)
 
     def open_phone_chat(self) -> None:
-        """Tools → Phone Chat: a QR code that opens chat on a phone on the home Wi-Fi (app/phone_chat_window.py)."""
+        """Tools → Phone Companion: connect the Companion app or a phone's browser, see and remove phones (app/phone_chat_window.py)."""
         from sprigcast.app.phone_chat_window import open_phone_chat
 
         open_phone_chat(self)

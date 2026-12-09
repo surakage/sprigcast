@@ -1247,6 +1247,13 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         if (said && frame == shared_frames.end()) continue;
         const uint64_t seq = said ? block.newest_said(frame->second, &data, &how) : block.newest(&data, &how);
         if (!seq) continue;
+        // A picture captured smaller than its source is laid out (a Mac screen shown small): drawn at the source's
+        // own size, as a video's is (sc_engine_source_media_size). Unset, it filled a quarter of its leaf.
+        const auto sized = media_sizes.find(id);
+        if (sized != media_sizes.end() && sized->second.first > 0 && sized->second.second > 0) {
+            how.layout_width = sized->second.first;
+            how.layout_height = sized->second.second;
+        }
         if (shared_held.count(id)) {  // frozen: taken so the page goes on, the picture kept
             block.seen = seq;
             continue;

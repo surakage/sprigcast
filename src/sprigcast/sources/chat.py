@@ -978,6 +978,14 @@ def _layer(colour, mask):
     return layer
 
 
+SAMPLE_LINES = (  # the sample chat: generic names, one line per main place
+    ("twitch", "Moplet", "hi everyone!", "#c9a6ff"),
+    ("youtube", "Fernbeetle", "just got here, what did I miss?", "#ff8a80"),
+    ("kick", "Hootlet", "LET'S GO", "#ffd27f"),
+    ("twitch", "Budling", "that was a great run", "#7fe0a8"),
+)
+
+
 @register("chat")
 class ChatSource(Source):
     label = "Chat"
@@ -1002,6 +1010,17 @@ class ChatSource(Source):
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
         self._box, self._seen, self._next = None, None, 0.0
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """A few made-up lines in this look, at its size and on its edge (Dew, 0.6 test build 4: an empty chat or
+        ticker showed nothing in Build, so its look and top/bottom flip couldn't be seen off air)."""
+        s = {**DEFAULTS, **settings, "hide_after": 0}
+        now = time.monotonic()
+        lines = [Line(ChatMessage(place, name, text, color=colour), now) for place, name, text, colour in SAMPLE_LINES]
+        box = ChatBox(s)
+        frame = box.draw(lines, now)
+        return box.frame(0.0) if box.look.ticker else frame
 
     def wake(self) -> None:
         self._seen, self._next = None, 0.0

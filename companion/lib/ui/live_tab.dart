@@ -179,12 +179,12 @@ class _LiveTabState extends State<LiveTab> {
           Expanded(
             child: Text(
               left,
-              style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w700),
+              style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ),
           Text(
             right,
-            style: TextStyle(color: color ?? Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
+            style: TextStyle(color: color ?? Canopy.bright, fontWeight: FontWeight.w800, fontSize: 16),
           ),
         ],
       ),
@@ -297,7 +297,7 @@ class _ShapePicker extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
-                        fontSize: 13.5,
+                        fontSize: 14.5,
                         color: value == id ? Canopy.pickText : Canopy.bright,
                       ),
                     ),
@@ -357,11 +357,9 @@ class _BloomTile extends StatelessWidget {
                     ),
                     SizedBox(width: 8),
                     Expanded(
-                      child: Text(
+                      child: OneLine(
                         bloom.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: ink, height: 1.15),
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: ink, height: 1.15),
                       ),
                     ),
                   ],
@@ -408,7 +406,7 @@ class _Badge extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: ink),
+        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: ink),
       ),
     );
   }
@@ -453,7 +451,7 @@ class _OnAirButton extends StatelessWidget {
                 Text(
                   label,
                   maxLines: 1,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.pearlText),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.pearlText),
                 ),
               ],
             ),
@@ -500,7 +498,7 @@ class _PlaceState extends StatelessWidget {
           SizedBox(width: 4),
           Text(
             word,
-            style: TextStyle(color: Canopy.warn, fontWeight: FontWeight.w800, fontSize: 13),
+            style: TextStyle(color: Canopy.warn, fontWeight: FontWeight.w800, fontSize: 14),
           ),
         ],
       ],

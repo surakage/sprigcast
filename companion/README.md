@@ -12,7 +12,7 @@ your home Wi-Fi: no accounts and no outside servers.
 
 ## Pairing
 
-In SprigCast open **Tools → Phone Chat** and scan the QR code (or type the PC address and the 6-digit code it shows).
+In SprigCast open **Tools → Phone Companion** and scan the QR code (or type the PC address and the 6-digit code it shows).
 The code is used once: the phone gets its own key, kept in the phone's secure storage (Android Keystore / iOS
 Keychain), and signs in with it on every connect without ever sending it (the same challenge answer as the Control
 API's password). **Remove** next to the phone in Settings → Connections cuts it off at once; the app then asks to pair

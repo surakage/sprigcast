@@ -2151,7 +2151,8 @@ class SettingsDialog(CardDialog):
                 edit.setPlaceholderText(tr(self.placeholders[key]))
             if key == "custom_look":
                 edit.setTabChangesFocus(True)  # Tab goes on to the next box, as everywhere else in the form
-                edit.setPlaceholderText(tr("text: #fff8e7\ncard: #10201880\ncorners: leaf\nhide: date"))
+                edit.setPlaceholderText(tr("Extra rules on top of the choices above, one per line. For example:\n"
+                                           "glow: 10 pink\nhide: date"))
             self.fields[key] = edit
             return edit
         edit = QLineEdit(str(value))

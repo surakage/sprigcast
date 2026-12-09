@@ -144,7 +144,8 @@ class FileChip(QWidget):
         row.setSpacing(8)
         self.name = QLabel()
         self.name.setObjectName("fileChip")
-        self.name.setStyleSheet(f"#fileChip {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+        # the same see-through field as the pop-up's other boxes (Dew, 0.6 test build 4: "None" sat darker)
+        self.name.setStyleSheet(f"#fileChip {{ background: transparent; border: 1px solid {theme.FIELD_EDGE};"
                                 f" border-radius: 12px; padding: 5px 10px; color: {theme.TEXT_BRIGHT};"
                                 " font-weight: 700; }")
         self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
@@ -446,6 +447,7 @@ class BrandKitCard(CardDialog):
         self.body.addWidget(self.tab_picker)
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
+        self.pages.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.body.addWidget(self.pages)
         self.tab_picker.group.idClicked.connect(self.show_tab)
 
@@ -455,6 +457,7 @@ class BrandKitCard(CardDialog):
             holder.setStyleSheet("background: transparent;")
             lay = QVBoxLayout(holder)
             lay.setContentsMargins(0, 0, 0, 0)
+            frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)  # every tab full width
             lay.addWidget(frame)
             lay.addStretch(1)
             self.pages.addWidget(holder)
@@ -533,11 +536,22 @@ class BrandKitCard(CardDialog):
         self._timer.start()
         self._drawn = None
         self._refresh()
+        self.show_tab(0)
 
     def show_tab(self, index: int) -> None:
-        """Colors, Fonts or Pictures."""
+        """Colors, Fonts or Pictures. The pop-up takes the shown tab's height (Dew, 0.6 test build 4: it stayed
+        as tall as Colors, with a big empty gap under Fonts and Pictures)."""
+        for i in range(self.pages.count()):
+            self.pages.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+                                               if i == index else QSizePolicy.Policy.Ignored)
         self.pages.setCurrentIndex(index)
         self.tab_picker.set_value(index)
+        self.pages.updateGeometry()
+        if self.isVisible():
+            QTimer.singleShot(0, self, self._fit_height)
+
+    def _fit_height(self) -> None:
+        self.resize(self.width(), self.sizeHint().height())
 
     def _colour_pill(self, code: QLineEdit) -> QWidget:
         from sprigcast.app.color_picker import Swatch, color_of, hex_of, pick_color
@@ -592,7 +606,9 @@ class BrandKitCard(CardDialog):
         if key == self._drawn:
             return
         self._drawn = key
-        self.from_logo.setEnabled(bool(self.pictures["logo"].path))
+        # always on (Dew, 0.6 test build 4: greyed out it read as broken): with no logo yet it asks for one
+        self.from_logo.setToolTip(tr("Picks your colors from your logo") if self.pictures["logo"].path
+                                  else tr("Choose your logo, then its colors are picked for you"))
         taken = [name.text().strip() for name, code in self.colour_rows
                  if code.text().strip() and name.text().strip().lower() in style.NAMED]
         if taken:  # a name that's already a colour word (gold, red…) is kept as "<name>-brand": say so
@@ -620,7 +636,10 @@ class BrandKitCard(CardDialog):
     def _colours_from_logo(self) -> None:
         logo = self.pictures["logo"].path
         if not logo:
-            return
+            self.pictures["logo"].pick()
+            logo = self.pictures["logo"].path
+            if not logo:
+                return
         found = style.colours_from_image(logo)
         if not found:
             self._say(tr("Couldn't find colors in that picture."))

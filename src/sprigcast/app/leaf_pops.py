@@ -590,7 +590,10 @@ class ChatBoxDialog(CardDialog):
         self.rules = QPlainTextEdit(str(s["custom_look"]))
         self.rules.setFixedHeight(136)
         self.rules.setTabChangesFocus(True)
-        self.rules.setPlaceholderText(tr("text: #fff8e7;\ncard: #1d2a22d0;\nfont: Nunito;\ncorners: leaf;"))
+        # Only rules the pickers above don't have: example colours and a font here read as the chat's own and
+        # disagreed with the pickers (Dew, 0.6 test build 4)
+        self.rules.setPlaceholderText(tr("Extra rules on top of the choices above, one per line. For example:\n"
+                                         "glow: 10 pink\nshadow: off"))
         self.rules.setStyleSheet(f"QPlainTextEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
                                  f" border-radius: 10px; padding: 8px; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
                                  f" {theme.MONO_CSS} }} QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")

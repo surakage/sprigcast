@@ -55,7 +55,7 @@ class _ChatTabState extends State<ChatTab> {
               padding: EdgeInsets.all(14),
               child: Text(
                 'Send To',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
               ),
             ),
             for (final p in ['all', ...m.chatPlatforms])
@@ -111,7 +111,7 @@ class _ChatTabState extends State<ChatTab> {
                   ? Center(
                       child: Text(
                         'Chat shows here as it comes in.',
-                        style: TextStyle(color: Canopy.muted, fontSize: 15),
+                        style: TextStyle(color: Canopy.muted, fontSize: 16),
                       ),
                     )
                   : ListView.builder(
@@ -144,7 +144,7 @@ class _ChatTabState extends State<ChatTab> {
                       ),
                       child: Text(
                         '${Canopy.platformName(sendTo)} ▾',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
                       ),
                     ),
                   ),
@@ -156,7 +156,7 @@ class _ChatTabState extends State<ChatTab> {
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _send(),
                       maxLength: 500,
-                      style: TextStyle(color: Canopy.bright, fontSize: 15),
+                      style: TextStyle(color: Canopy.bright, fontSize: 16),
                       decoration: InputDecoration(
                         isDense: true,
                         counterText: '',
@@ -250,7 +250,7 @@ class _Line extends StatelessWidget {
                 children: [
                   if (line.user.isNotEmpty)
                     TextSpan(
-                      text: line.action ? '${line.user} ' : '${line.user}  ',
+                      text: line.action ? '${_short(line.user)} ' : '${_short(line.user)}  ',
                       style: TextStyle(fontWeight: FontWeight.w800, color: name),
                     ),
                   TextSpan(
@@ -262,7 +262,7 @@ class _Line extends StatelessWidget {
                   ),
                 ],
               ),
-              style: TextStyle(fontSize: 15, height: 1.35),
+              style: TextStyle(fontSize: 16, height: 1.35),
             ),
           ),
         ],
@@ -270,3 +270,6 @@ class _Line extends StatelessWidget {
     );
   }
 }
+
+/// A very long name is cut with "…" so it never breaks across lines mid-word (iPhone check 2026-12-09).
+String _short(String name) => name.characters.length > 20 ? '${name.characters.take(19)}…' : name;
