@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -433,8 +434,34 @@ class BrandKitCard(CardDialog):
                                    " border-radius: 12px; padding: 10px; }")
         self.preview.setMinimumHeight(76)
         top.addWidget(self.preview)
+        # (user 2026-12-08 "not one long list, utilize tabs") Colors, Fonts and Pictures each on a tab under the
+        # preview, picked by the house's pill; the stack keeps the tallest tab's size so the pop-up never jumps
+        from sprigcast.app.leaf_pops import crisp_pill
+        from sprigcast.app.media_dialog import Choice
+
+        self.tab_names = ("Colors", "Fonts", "Pictures")
+        self.tab_picker = crisp_pill(Choice(tuple(enumerate(self.tab_names)), 0, pill=True))
+        for chip in self.tab_picker.group.buttons():
+            chip.setMinimumHeight(30)
+        self.body.addWidget(self.tab_picker)
+        self.pages = QStackedWidget()
+        self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
+        self.body.addWidget(self.pages)
+        self.tab_picker.group.idClicked.connect(self.show_tab)
+
+        def page(title: str) -> QVBoxLayout:
+            frame, box = section(tr(title), 8)
+            holder = QWidget()
+            holder.setStyleSheet("background: transparent;")
+            lay = QVBoxLayout(holder)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(frame)
+            lay.addStretch(1)
+            self.pages.addWidget(holder)
+            return box
+
         # colours
-        colours = self.section("Colors", 8)
+        colours = page("Colors")
         self.colour_rows: list[tuple[QLineEdit, QLineEdit]] = []
         # (Dew's sweep 47) one line per colour, its colour then its name; an unnamed one shows "Color 1" (kept
         # as brand-1, the name cards use for it), not "brand-1" in the box
@@ -462,7 +489,7 @@ class BrandKitCard(CardDialog):
         self.from_logo = from_logo
         colours.addWidget(from_logo, 0, Qt.AlignmentFlag.AlignLeft)
         # fonts
-        fonts = self.section("Fonts", 8)
+        fonts = page("Fonts")
         self.fonts: dict[str, tuple[QComboBox, FileChip]] = {}
         for key, words in (("title_font", "Title Font"), ("body_font", "Body Font")):
             value = str(kit.get(key) or "")
@@ -483,7 +510,7 @@ class BrandKitCard(CardDialog):
             fonts.addWidget(chip)
             self.fonts[key] = (box, chip)
         # pictures
-        pictures = self.section("Pictures", 8)
+        pictures = page("Pictures")
         self.pictures: dict[str, FileChip] = {}
         for key, words in (("logo", "Logo"), ("frame", "Frame"), ("background", "Background")):
             pictures.addWidget(section_title(tt(words)))
@@ -506,6 +533,11 @@ class BrandKitCard(CardDialog):
         self._timer.start()
         self._drawn = None
         self._refresh()
+
+    def show_tab(self, index: int) -> None:
+        """Colors, Fonts or Pictures."""
+        self.pages.setCurrentIndex(index)
+        self.tab_picker.set_value(index)
 
     def _colour_pill(self, code: QLineEdit) -> QWidget:
         from sprigcast.app.color_picker import Swatch, color_of, hex_of, pick_color
