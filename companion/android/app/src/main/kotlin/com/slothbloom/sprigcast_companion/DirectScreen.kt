@@ -84,6 +84,7 @@ object DirectScreen {
     private var rotation = -1
     private var baseUs = 0L
     private val main = Handler(Looper.getMainLooper())
+    private var quietContext: Context? = null
 
     private fun tell(state: String, note: String) = main.post { onEvent?.invoke(state, note) }
 
@@ -122,7 +123,8 @@ object DirectScreen {
         }
         dm.registerDisplayListener(displayListener, main)
         displays = dm
-        if (sound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startSound(p)
+        quietContext = context.applicationContext
+        if (sound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && startSound(p)) PhoneQuiet.quiet(context)
         startSending(url, key, fingerprint)
         Log.i(TAG, "started ${width}x$height at $fps fps, ${bitrate / 1000} kbps, sound $sound")
         return true
@@ -144,6 +146,7 @@ object DirectScreen {
         try { projection?.stop() } catch (_: Exception) {}
         projection = null
         queue.clear()
+        quietContext?.let { PhoneQuiet.restore(it) }
         Log.i(TAG, "stopped")
     }
 
@@ -282,8 +285,8 @@ object DirectScreen {
     // Sound ----------------------------------------------------------------------------------------------------
 
     @SuppressLint("MissingPermission") // RECORD_AUDIO is asked for with the "Start now" prompt (MainActivity)
-    private fun startSound(p: MediaProjection) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    private fun startSound(p: MediaProjection): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         val rate = 48_000
         val channels = 2
         val record = try {
@@ -302,7 +305,7 @@ object DirectScreen {
                 .build()
         } catch (e: Exception) {
             Log.w(TAG, "phone sound refused: $e")
-            return
+            return false
         }
         val codec = try {
             MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
@@ -319,7 +322,7 @@ object DirectScreen {
         } catch (e: Exception) {
             Log.w(TAG, "no AAC encoder: $e")
             record.release()
-            return
+            return false
         }
         synchronized(muxLock) { mux.hasAudio = true }
         record.startRecording()
@@ -369,6 +372,7 @@ object DirectScreen {
         thread.start()
         audioThread = thread
         Log.i(TAG, "phone sound on (AAC $rate Hz stereo)")
+        return true
     }
 
     // Sending --------------------------------------------------------------------------------------------------
