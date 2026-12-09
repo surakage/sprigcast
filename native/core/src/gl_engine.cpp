@@ -9,8 +9,7 @@
 // What only Windows has stays out (each call says so and Python does that part as before): preview windows the
 // engine shows itself (Python shows the copies), screen and window capture, the virtual camera's block, and frames
 // kept on the card for an encoder. Browser pages and helpers' pictures come from their shared memory (shm_open),
-// as on Windows. Move transitions are drawn here as on Windows (move.cpp); items' own shaders aren't yet (an item
-// with a shader is drawn as it is, as the OpenGL compositor does).
+// as on Windows. Move transitions (move.cpp) and items' own shaders (Prism, as GLSL) are drawn here as on Windows.
 //
 // Crash gates: a fault inside a frame ends that device, not the engine: a new one is made and given everything
 // again from the engine's own copies; more than five in a minute and the engine stops and says so (faulted), and
@@ -528,6 +527,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, DrawList> draws;                // the newest list per source, not yet sent
     std::unordered_map<uint64_t, LookData> looks;
     std::unordered_map<uint64_t, MaskData> masks;
+    std::unordered_map<uint64_t, std::string> shaders;  // items' own shaders (GLSL), "" = forget it
     std::shared_ptr<const SnapData> snapshot;
     bool snapshot_new = false;
     int fault = 0;
@@ -568,6 +568,7 @@ struct sc_engine {
     std::unordered_map<uint64_t, SharedPictures> shared_open;
     std::unordered_map<uint64_t, LookData> kept_looks;
     std::unordered_map<uint64_t, MaskData> kept_masks;
+    std::unordered_map<uint64_t, std::string> kept_shaders;
     std::shared_ptr<const SnapData> kept_snapshot;
     std::deque<int64_t> rebuild_times;
     bool lost = false;
@@ -700,6 +701,7 @@ void give_up(sc_engine &e, const std::string &why) {
     e.kept_draws.clear();
     e.kept_looks.clear();
     e.kept_masks.clear();
+    e.kept_shaders.clear();
     e.kept_snapshot.reset();
     e.dead.store(true);
     {
@@ -709,6 +711,7 @@ void give_up(sc_engine &e, const std::string &why) {
         e.spare.clear();
         e.looks.clear();
         e.masks.clear();
+        e.shaders.clear();
     }
     log_line(SC_LOG_ERROR, "engine: " + why + "; the engine has stopped (SprigCast's own engine takes over)");
     e.changed.notify_all();
@@ -789,6 +792,8 @@ bool build(sc_engine &e) {
         for (auto &[id, look] : e.kept_looks) check(sc_look_set(e.dev, id, look.table.data(), look.n));
         for (auto &[id, m] : e.kept_masks)
             check(sc_mask_set(e.dev, id, m.rgba.data(), m.width, m.height, m.luma ? 1 : 0));
+        for (auto &[id, text] : e.kept_shaders)
+            check(sc_shader_set(e.dev, id, text.data(), static_cast<int>(text.size())));
         if (e.kept_snapshot) {
             sc_snapshot v = view_of(*e.kept_snapshot);
             check(sc_snapshot_set(e.dev, &v));
@@ -1085,6 +1090,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     std::set<uint64_t> forgets;
     std::unordered_map<uint64_t, LookData> looks;
     std::unordered_map<uint64_t, MaskData> masks;
+    std::unordered_map<uint64_t, std::string> shaders;
     std::shared_ptr<const SnapData> snapshot;
     std::vector<std::pair<uint64_t, std::shared_ptr<void>>> medias;
     std::unordered_map<uint64_t, std::pair<int, int>> media_sizes;
@@ -1126,11 +1132,12 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         forgets.swap(e.forgets);
         looks.swap(e.looks);
         masks.swap(e.masks);
+        shaders.swap(e.shaders);
         if (e.snapshot_new) snapshot = e.snapshot;
         e.snapshot_new = false;
     }
 
-    if (!forgets.empty() || !looks.empty() || !masks.empty() || snapshot) all_changed = true;
+    if (!forgets.empty() || !looks.empty() || !masks.empty() || !shaders.empty() || snapshot) all_changed = true;
     for (uint64_t id : forgets) {
         at(e, "letting a source go", id);
         e.kept_sources.erase(id);
@@ -1253,6 +1260,14 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     for (auto &[id, m] : masks) {
         check(sc_mask_set(e.dev, id, m.rgba.data(), m.width, m.height, m.luma ? 1 : 0));
         e.kept_masks[id] = std::move(m);
+    }
+    for (auto &[id, text] : shaders) {  // compiled here (the context is this thread's); one the driver refuses is said
+        const int code = sc_shader_set(e.dev, id, text.data(), static_cast<int>(text.size()));
+        if (code == SC_ERR_SHADER)
+            log_line(SC_LOG_WARNING, std::string("engine: an item's shader isn't drawn: ") + sc_last_error());
+        check(code);
+        if (text.empty() || code != SC_OK) e.kept_shaders.erase(id);
+        else e.kept_shaders[id] = std::move(text);
     }
     at(e, "setting looks, masks and the blooms");
     if (snapshot) {
@@ -1470,7 +1485,8 @@ bool idle(sc_engine &e) {
     std::lock_guard<std::mutex> lock(e.state);
     if (std::any_of(std::begin(e.canvases), std::end(e.canvases), [](const CanvasCfg &c) { return c.width > 0; }))
         return false;
-    return e.uploads.empty() && e.forgets.empty() && e.looks.empty() && e.masks.empty() && !e.snapshot_new &&
+    return e.uploads.empty() && e.forgets.empty() && e.looks.empty() && e.masks.empty() && e.shaders.empty() &&
+           !e.snapshot_new &&
            !e.fault;
 }
 
@@ -2016,12 +2032,14 @@ SC_API int sc_engine_mask_set(sc_engine *engine, uint64_t id, const uint8_t *rgb
     });
 }
 
-// Items' own shaders are HLSL (Prism): not drawn here yet, so an item with one is drawn as it is (as the OpenGL
-// compositor's sc_shader_set does).
+// Items' own shaders (Prism): GLSL from core/shader_files.py glsl_engine, compiled on the frame thread (OpenGL is
+// that thread's). One the driver refuses is logged and its item drawn as it is.
 SC_API int sc_engine_shader_set(sc_engine *engine, uint64_t id, const char *hlsl, int size) {
     return engine_call(engine, "sc_engine_shader_set", [&]() -> int {
         if (!id || size > (1 << 20) || (size > 0 && !hlsl))
             return fail(SC_ERR_ARGUMENT, "sc_engine_shader_set: bad shader");
+        std::lock_guard<std::mutex> lock(engine->state);
+        engine->shaders[id] = size > 0 ? std::string(hlsl, static_cast<size_t>(size)) : std::string();
         return SC_OK;
     });
 }

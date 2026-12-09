@@ -119,16 +119,6 @@ def test_golden_nv12_matches_todays_compositor(python_compositor, shape):
 needs_engine = pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
 # Device and Canvas: the engine on Windows, its OpenGL compositor on macOS and Linux (docs/native-engine.md).
 needs_drawing = pytest.mark.skipif(not sprigcore.drawing_available(), reason="libsprigcore isn't built here")
-# The OpenGL compositor (macOS, Linux; its engine too, with SPRIGCAST_ENGINE=native): Prism's shader files come in a
-# later step.
-GL_ONLY = sys.platform != "win32" and sprigcore.drawing_available()
-
-
-def not_on_gl_yet(case):
-    if GL_ONLY and case.name == "prism":
-        pytest.skip("the OpenGL compositor doesn't draw this yet")
-
-
 @pytest.fixture(scope="module")
 def device():
     with sprigcore.Device(warp=True) as dev:
@@ -138,7 +128,6 @@ def device():
 @needs_drawing
 @pytest.mark.parametrize("case", CASES, ids=IDS)
 def test_native_engine_draws_like_todays_compositor(device, case, tmp_path):
-    not_on_gl_yet(case)
     got = nc.draw_native(device, case)
     stats = nc.compare(got, golden(case))
     if not nc.close_enough(stats):
@@ -158,8 +147,7 @@ def test_native_nv12_is_what_todays_compositor_gives_encoders(device, shape, tmp
     assert nc.close_enough(stats), f"{name}: {stats} (native picture in {tmp_path})"
 
 
-@needs_engine
-@pytest.mark.skipif(GL_ONLY, reason="the OpenGL engine doesn't compile Prism's shader files yet")
+@needs_drawing
 def test_a_shader_file_the_card_wont_take_says_why_and_the_picture_is_drawn_as_it_is(device, tmp_path):
     """The reader passes anything shaped like a shader; the graphics card's compiler has the last word."""
     bad = tmp_path / "bad.shader"
@@ -591,3 +579,43 @@ def test_the_engines_frame_loop_draws_a_move_until_it_ends():
             pass
         assert red_from(eng) == 48
         assert not eng.stats()["faulted"]
+
+
+@needs_drawing
+@pytest.mark.parametrize(("mode", "swapped"), [(0, True), (1, False)])
+def test_a_streamers_shader_file_is_drawn_by_the_engine_with_its_settings(device, tmp_path, mode, swapped):
+    """An item's own shader on every engine (OpenGL too since 2026-12-09): the file's numbers, an int among them,
+    reach the shader through the engine's slots."""
+    from tests.test_shader_files import SWAP
+
+    path = tmp_path / "swap.shader"
+    path.write_text(SWAP)
+    pic = np.zeros((16, 16, 4), np.uint8)
+    pic[...] = (200, 40, 10, 255)
+    device.upload("a", pic, "RGBA", None)
+    scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    fx = VideoEffects(shader=str(path), shader_values=(("strength", (1.0,)), ("mode", (mode,))))
+    resources = native_snapshot.Resources()
+    native_snapshot.hand_over(device, native_snapshot.build([native_snapshot.SceneDraw("h", scene, (16, 16))],
+                                                            {"a": fx}), resources)
+    assert str(path) not in resources.load_errors
+    with sprigcore.Canvas(device, 16, 16) as canvas:
+        canvas.render("h", 0.0)
+        got = np.frombuffer(canvas.read_bgra(), np.uint8).reshape(16, 16, 4)[8, 8, [2, 1, 0]].astype(int)
+    want = (10, 40, 200) if swapped else (200, 40, 10)
+    assert np.abs(got - np.array(want)).max() <= 2, got
+    device.forget("a")
+
+
+@needs_drawing
+@pytest.mark.skipif(sys.platform == "win32", reason="the switch is the OpenGL engine's")
+def test_the_switch_draws_items_with_a_shader_as_they_are(monkeypatch, tmp_path):
+    from tests.test_shader_files import SWAP
+
+    monkeypatch.setenv("SPRIGCAST_NO_NATIVE_PRISM", "1")
+    path = tmp_path / "swap.shader"
+    path.write_text(SWAP)
+    scene = Scene(id="h", name="h", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("h", scene, (16, 16))],
+                                  {"a": VideoEffects(shader=str(path))})
+    assert not built.shaders
