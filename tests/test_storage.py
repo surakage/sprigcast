@@ -90,3 +90,20 @@ def test_space_box_reads_and_saves_the_limits(tmp_path):
     box.keep_clips.setValue(20)
     box.apply_to(col)
     assert col.recording.keep_clips == 20 and col.recording.keep_screenshots == 50
+
+
+def test_time_left_goes_by_what_the_recording_really_writes():
+    """A quality-based recording writes more than the bitrate in Settings: the warning goes by its real rate once
+    it has written for a minute (upgrade list Q3)."""
+    from sprigcast.output import storage
+
+    now = [0.0]
+    free = [storage.FLOOR_BYTES + 60 * 6000 * 1000 // 8 * 60]  # an hour at 6000 kbps
+    from pathlib import Path
+
+    watch = storage.SpaceWatch(Path("."), 6000, free=lambda _f: free[0], clock=lambda: now[0])
+    assert watch.check(0) == "" and 59 < watch.left < 61
+    now[0], written = 60.0, 60 * 24000 * 1000 // 8  # really 24,000 kbps
+    said = watch.check(written)
+    assert watch.measured and 23000 < watch.kbps < 25000
+    assert 14 < watch.left < 16 and "Low disk space" in said

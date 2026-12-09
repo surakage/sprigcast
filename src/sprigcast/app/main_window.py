@@ -9208,7 +9208,8 @@ class MainWindow(QMainWindow):
         if watch is not None:
             if seconds % 15 == 0 and seconds != getattr(self, "_space_checked", -1):  # a disk check every 15 s
                 self._space_checked = seconds
-                space = watch.check()
+                written = sum(int(getattr(rec, "bytes_out", 0) or 0) for _, rec in session.recorders)
+                space = watch.check(written or None)
                 if watch.must_stop():
                     self._stop_for_space()
                     return
