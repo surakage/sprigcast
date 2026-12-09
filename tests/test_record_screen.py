@@ -85,3 +85,36 @@ def test_the_window_starts_it_stops_it_and_gives_the_garden_back(monkeypatch):
     win.recording = None
     win._start_recording = lambda remote=False, force=False: {"problem": "Could not start recording: x"}
     assert "problem" in MainWindow.record_my_screen(win) and col.model_dump() == before  # failed: nothing left
+
+
+def test_the_menu_entry_names_itself_and_says_why_it_cant(monkeypatch):
+    """File → Record My Screen (and the tray's): Stop Recording My Screen while it runs; a problem goes in a note."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from types import SimpleNamespace
+
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    notes, answers = [], [{"started": True}, {"problem": "SprigCast is already recording."}]
+    menu_action, tray_action = QAction("x"), QAction("y")
+    win = SimpleNamespace(_screen_session=None, screen_record_action=menu_action,
+                          tray=SimpleNamespace(screen_action=tray_action),
+                          _saved_note=lambda title, **k: notes.append((title, k)))
+    win._name_screen_record = lambda: MainWindow._name_screen_record(win)
+
+    def record_my_screen():
+        answer = answers.pop(0)
+        win._screen_session = object() if answer.get("started") else None
+        return answer
+
+    win.record_my_screen = record_my_screen
+    MainWindow._record_my_screen_clicked(win)
+    assert menu_action.text() == tray_action.text() == "Stop Recording My Screen" and not notes
+    MainWindow._record_my_screen_clicked(win)
+    assert menu_action.text() == "Record My Screen"
+    assert notes == [("Can't record your screen", {"detail": "SprigCast is already recording.", "kind": "warn"})]

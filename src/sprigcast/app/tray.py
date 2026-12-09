@@ -52,6 +52,7 @@ class Tray:
         self.window = window
         self.icon = None
         self.menu = None
+        self.screen_action = None
         self._make_icon = make_icon
         self._state = (False, False)  # (live, recording), as last shown
 
@@ -75,6 +76,9 @@ class Tray:
             self.menu.addSeparator()
             self.live_action = self.menu.addAction(tt("Go live"), self._live)
             self.record_action = self.menu.addAction(tt("Start recording"), self._record)
+            # (creator list R2) your screen and mic in one click, from the tray too
+            self.screen_action = self.menu.addAction(tt("Record My Screen"), self._record_screen)
+            self.menu.aboutToShow.connect(lambda: getattr(self.window, "_name_screen_record", lambda: None)())
             self.menu.addSeparator()
             self.menu.addAction(tt("Quit"), self.quit)
             self.icon.setContextMenu(self.menu)
@@ -91,6 +95,7 @@ class Tray:
     def remove(self) -> None:
         """Take the icon away (the setting went off, or SprigCast is closing: no ghost icon left by the clock)."""
         icon, menu, self.icon, self.menu = self.icon, self.menu, None, None
+        self.screen_action = None
         if icon is not None:
             icon.hide()
             icon.deleteLater()
@@ -117,6 +122,9 @@ class Tray:
         if getattr(window, "recording", None) is not None:
             self.open()  # stopping may ask first
         window._on_record_clicked()
+
+    def _record_screen(self) -> None:
+        self.window._record_my_screen_clicked()
 
     def _activated(self, reason) -> None:
         from PySide6.QtWidgets import QSystemTrayIcon

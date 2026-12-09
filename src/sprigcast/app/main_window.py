@@ -4084,6 +4084,10 @@ class MainWindow(QMainWindow):
         file_menu.heading(tt("Recordings"))
         entry(file_menu, "folder", tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
         entry(file_menu, "fade", tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
+        # (creator list R2) one click: your screen and mic, with your own recording settings, garden untouched
+        self.screen_record_action = entry(file_menu, "monitor", tt("Record My Screen"))
+        self.screen_record_action.triggered.connect(lambda: self._record_my_screen_clicked())
+        file_menu.aboutToShow.connect(self._name_screen_record)
         file_menu.heading(tt("Settings"))
         entry(file_menu, "out", tt("Export settings…")).triggered.connect(lambda: self.export_settings())
         entry(file_menu, "in", tt("Import settings…")).triggered.connect(lambda: self.import_settings())
@@ -5575,6 +5579,22 @@ class MainWindow(QMainWindow):
         if not answer.get("started"):
             self._end_screen_recording()
         return answer
+
+    def _record_my_screen_clicked(self) -> None:
+        """File → Record My Screen (or the tray's): start or stop it; a reason it can't goes in a note."""
+        answer = self.record_my_screen()
+        if answer.get("problem"):
+            self._saved_note(tr("Can't record your screen"), detail=answer["problem"], kind="warn")
+        self._name_screen_record()
+
+    def _name_screen_record(self) -> None:
+        """Record My Screen, or Stop Recording My Screen while it runs (the menu and the tray say the same)."""
+        on = getattr(self, "_screen_session", None) is not None
+        text = tt("Stop Recording My Screen") if on else tt("Record My Screen")
+        for action in (getattr(self, "screen_record_action", None),
+                       getattr(getattr(self, "tray", None), "screen_action", None)):
+            if action is not None:
+                action.setText(text)
 
     def _end_screen_recording(self) -> None:
         """Record My Screen stopped: its blooms and leaves go, and the blooms on screen before come back."""
