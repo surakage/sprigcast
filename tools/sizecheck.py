@@ -117,7 +117,7 @@ def _watch(args: list[str], env: dict, cwd: Path, log: Path):
             text = log.read_text(encoding="utf-8", errors="replace")
             if len(text) > shown:
                 for line in text[shown:].splitlines():
-                    if line.startswith(("open ", "skip ", "Thread", "  File", "Fatal", "Current thread", "Traceback")):
+                    if line.startswith(("start ", "open ", "skip ", "Thread", "  File", "Fatal", "Current thread", "Traceback")):
                         print(f"  | {line}", file=sys.stderr, flush=True)
                 shown = len(text)
             if code is not None:
@@ -283,6 +283,11 @@ def check(window, screen_name: str) -> list[str]:
 
 
 def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
+    import faulthandler
+
+    # (Windows CI: every screen stopped at 420 s before the first window) the start says where it waits too
+    print(f"start {screen_name}: Qt", file=sys.stderr, flush=True)
+    faulthandler.dump_traceback_later(150, exit=True, file=sys.stderr)
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings, QTimer
     from PySide6.QtGui import QScreen
@@ -305,11 +310,14 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
 
     folder = Path(tempfile.mkdtemp(prefix="sizecheck-garden-"))
     col = load_collection(folder / "scenes.json")
+    print(f"start {screen_name}: main window", file=sys.stderr, flush=True)
     w = MainWindow(col, folder / "scenes.json")
+    print(f"start {screen_name}: shown", file=sys.stderr, flush=True)
     free = _free(screen_name, app.primaryScreen().geometry())
     w.setGeometry(free)
     w.show()
     app.processEvents()
+    faulthandler.cancel_dump_traceback_later()
     results: dict[str, list[str]] = {}
     current = {"name": ""}
 
@@ -375,8 +383,6 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
 
     chosen = [n for n in windows if not names or n in names or any(n.startswith(p.rstrip("*")) for p in names
                                                                     if p.endswith("*"))]
-    import faulthandler
-
     for name in chosen:
         current["name"] = name
         print(f"open {screen_name} {name}", file=sys.stderr, flush=True)
