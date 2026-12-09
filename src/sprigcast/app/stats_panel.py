@@ -58,7 +58,7 @@ class StatsPanel(QWidget):
             rows.append(_row(tr("PC CPU"), tr("{value}%", value=format(psutil.cpu_percent(), '.0f'))))
         try:
             folder = recordings_folder if recordings_folder.exists() else recordings_folder.anchor or Path.home()
-            free = shutil.disk_usage(folder).free / 1e9
+            free = shutil.disk_usage(folder).free / 2**30  # GB as Explorer counts them (GiB)
             rows.append(_row(tr("Free space for recordings"), tr("{free} GB", free=format(free, '.1f')), free < 10))
         except OSError:
             pass

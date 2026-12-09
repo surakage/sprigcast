@@ -183,6 +183,8 @@ def plain_problem(status: str, kind: str) -> tuple[str, str] | None:
     if tag == "lost":
         return f"Lost the {thing} for a moment. SprigCast keeps trying; you can also try now.", "retry"
     if tag == "waiting":
+        if "chat" in kind:  # a chat box or ticker drawn already, with no messages yet (Dew's app sweep, 12-08)
+            return "Waiting for chat.", ""
         return f"Waiting for the {thing} to start.", ""
     if tag == "no video":
         if "h.264" in (status or "").lower():

@@ -69,7 +69,10 @@ class _Runner(QObject):
                 result, error = job(), None
             except Exception as exc:  # noqa: BLE001 (said in plain words in the window)
                 result, error = None, exc
-            self.done.emit(back, result, error)
+            try:
+                self.done.emit(back, result, error)
+            except RuntimeError:  # the window closed while the place was still answering: nobody to tell
+                log.info("rewards: an answer came after the window closed")
 
         threading.Thread(target=work, name="rewards", daemon=True).start()
 

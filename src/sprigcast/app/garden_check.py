@@ -53,7 +53,8 @@ class GardenSnapshot:
     """Everything the pop-up shows. Numbers are None when they can't be read (they show as "–")."""
 
     cpu: float | None = None  # % of the whole PC, SprigCast only
-    ram_mb: float | None = None
+    ram_mb: float | None = None  # with its helpers (page and capture programs)
+    own_ram_mb: float | None = None  # the main program alone: what the log's "Task Manager" figure is
     gpu: float | None = None
     disk_gb: float | None = None  # free space where recordings go
     dropped: int = 0  # frames the streams dropped and the recording is short of, so far
@@ -116,7 +117,7 @@ def recording_hours(free_gb: float | None, kbps: float | None) -> float | None:
     """Hours of recording `free_gb` holds at `kbps` (video and sound), or None when either isn't known."""
     if free_gb is None or not kbps:
         return None
-    return free_gb * 8e6 / kbps / 3600
+    return free_gb * 2**30 * 8 / 1000 / kbps / 3600  # free_gb is GiB (as Explorer counts)
 
 
 def disk_low(free_gb: float | None, hours: float | None) -> bool:
@@ -357,6 +358,12 @@ class GardenCheckPage(QWidget):
 
         put("cpu", f"{s.cpu:.1f}%" if s.cpu is not None else "–")
         put("ram", f"{s.ram_mb:.0f} MB" if s.ram_mb is not None else "–")
+        # (Dew's app sweep 12-08: 1330 MB here, 438 MB in the log) the tile counts the helpers too: said in its tip
+        if s.ram_mb is not None and s.own_ram_mb is not None:
+            tip = tr("SprigCast {own} MB, its helpers (web pages, captures) {helpers} MB",
+                     own=format(s.own_ram_mb, ".0f"), helpers=format(max(0.0, s.ram_mb - s.own_ram_mb), ".0f"))
+            if self.values["ram"].toolTip() != tip:
+                self.values["ram"].setToolTip(tip)
         put("gpu", f"{s.gpu:.0f}%" if s.gpu is not None else "–")
         put("disk", f"{s.disk_gb:.0f} GB" if s.disk_gb is not None else "–",
             "warn" if disk_low(s.disk_gb, s.disk_hours) else "bright")
