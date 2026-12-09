@@ -52,6 +52,7 @@ HANDSHAKE_S = 15.0
 REQUEST_S = 30.0
 TRIES = 5  # wrong pairing codes before a new code is made
 PAUSE_S = 30.0  # and pairing waits this long
+VIEW_QUIET_S = 5.0  # the leaf's page asks every half second: this long without, it isn't running
 WRONG_S = 1.0  # each wrong code is answered this late
 KEYS_KEPT = 8  # phones paired with one leaf
 
@@ -101,6 +102,8 @@ class Session:
         self.report = ""  # what the leaf's page last said it receives (logged when it changes)
         self.video = (0, 0)  # the phone's picture as it arrives, turned the way the phone is held
         self.video_at = 0.0
+        self.view_asked = 0.0  # when the leaf's page last asked for an offer (0: never since the server started)
+        self.unheard_said = False  # "no leaf page is asking" logged for this run of unanswered offers
 
 
 def _plain_ssl_context() -> type:
@@ -472,6 +475,10 @@ def _handler(server: PhoneServer, phone: bool):
                 self._send(200, VIEW_PAGE.encode("utf-8"), "text/html; charset=utf-8")
                 return
             with server.lock:
+                if what == "offer":
+                    if not session.view_asked:
+                        log.info("phone camera: the leaf's page is listening for its phone")
+                    session.view_asked, session.unheard_said = time.monotonic(), False
                 newer = what == "offer" and session.offer_id > after and session.offer
                 body = json.dumps({"id": session.offer_id, "sdp": session.offer}) if newer else ""
             self._send(200, body.encode(), "application/json") if newer else self._send(204)
@@ -530,6 +537,17 @@ def _handler(server: PhoneServer, phone: bool):
                 self._send(200, reply, "application/json")
             if phone and what == "offer":
                 log.info("phone camera: a phone is connecting")
+                with server.lock:
+                    quiet = time.monotonic() - session.view_asked if session.view_asked else None
+                    say = (quiet is None or quiet > VIEW_QUIET_S) and not session.unheard_said
+                    if say:
+                        session.unheard_said = True
+                if say:
+                    # The phone's offers went unanswered for good on a Mac and the log only said "a phone is
+                    # connecting" (Maple, 0.6 build 4): whether the leaf's page was asking at all is now said.
+                    log.warning("phone camera: no leaf page is asking for this phone's offers (%s): is its leaf in "
+                                "the garden and its page running?",
+                                "never since SprigCast started" if quiet is None else f"for {quiet:.0f} s")
 
     return Handler
 

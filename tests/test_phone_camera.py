@@ -493,3 +493,23 @@ def test_a_phone_screen_leaf_is_a_phone_page_marked_screen():
     assert phone_camera.is_phone(SimpleNamespace(kind="browser", settings=screen))
     assert phone_camera.phone_kind({"phone": "x"}) == "camera"  # leaves made before: cameras
     assert phone_camera.leaf_name(screen) == "Phone Screen" and phone_camera.leaf_name(camera) == "Phone Camera"
+
+
+def test_an_offer_nobody_asks_for_is_said(server, caplog):
+    """Maple (Mac, 0.6 build 4): the phone's offers went unanswered for good and the log only said "a phone is
+    connecting". Whether the leaf's page asks for them is now in the log."""
+    import logging
+
+    phone = f"https://127.0.0.1:{server.phone_port}/phone/code1"
+    view = server.view_url("code1")
+    key = _pair(server)
+    with caplog.at_level(logging.INFO):
+        _get(phone + "/offer", b"sdp 1", key)
+        _get(phone + "/offer", b"sdp 2", key)
+    unheard = [r for r in caplog.records if "no leaf page is asking" in r.getMessage()]
+    assert len(unheard) == 1 and "never since SprigCast started" in unheard[0].getMessage()  # said once
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        _get(view + "/offer?after=0")
+        _get(phone + "/offer", b"sdp 3", key)
+    assert "the leaf's page is listening" in caplog.text and "no leaf page is asking" not in caplog.text
