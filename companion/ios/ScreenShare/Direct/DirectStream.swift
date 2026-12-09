@@ -57,8 +57,12 @@ final class DirectStream {
     ShareLog.write("direct stream: starting (H.264 + \(audio == nil ? "no sound" : "AAC sound") in MPEG-TS)")
     upload.start()
     let timer = DispatchSource.makeTimerSource(queue: work)
-    timer.schedule(deadline: .now() + 0.5, repeating: 0.5, leeway: .milliseconds(100))
-    timer.setEventHandler { [weak self] in self?.resendIfStill() }
+    // every 50 ms: silence while iOS sends no sound; every 0.5 s of a still screen: the picture again
+    timer.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
+    timer.setEventHandler { [weak self] in
+      self?.audio?.keepGoing(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
+      self?.resendIfStill()
+    }
     timer.resume()
     idle = timer
   }

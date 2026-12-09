@@ -50,7 +50,27 @@ final class AudioEncoder {
     let copied = CMSampleBufferCopyPCMDataIntoAudioBufferList(
       sample, at: 0, frameCount: Int32(frames), into: input.mutableAudioBufferList)
     guard copied == noErr else { return }
-    if firstTime == nil { firstTime = CMSampleBufferGetPresentationTimeStamp(sample).seconds }
+    let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+    let uptime = ProcessInfo.processInfo.systemUptime
+    let wasQuiet = lastArrival > 0 && uptime - lastArrival > Self.quietFor
+    lastArrival = uptime
+    if firstTime == nil {
+      firstTime = at
+    } else if at - sentUpTo > Self.gapLimit {
+      // a long pause (or a jump): start the clock again at this buffer rather than send seconds of silence
+      ShareLog.write(String(format: "sound: clock restarted after %.1f s without sound", at - sentUpTo))
+      if pending != nil { padSilence(frames: 1024) }
+      firstTime = at
+      packed = 0
+      pending = nil
+    } else if wasQuiet, at - sentUpTo > Self.gapFill {
+      // iOS sent nothing for a moment: fill it with silence so SprigCast's sound never runs dry
+      padSilence(frames: Int((at - sentUpTo) * Double(Self.sampleRate)))
+    }
+    let resuming = silent
+    silent = false
+    // filler may have covered the start of this buffer (it came in late): skip that part, keep the times true
+    let overlap = resuming ? Int((sentUpTo - at) * Double(Self.sampleRate)) : 0
     if resamplerFrom != from {
       resampler = AVAudioConverter(from: from, to: pcm)
       resamplerFrom = from
@@ -81,8 +101,69 @@ final class AudioEncoder {
         peak = max(peak, abs(p[i]))
       }
     }
+    if overlap > 0 {
+      guard overlap < Int(out.frameLength) else { return }
+      let left = Int(out.frameLength) - overlap
+      for ch in 0..<Int(pcm.channelCount) {
+        let p = out.floatChannelData![ch]
+        p.update(from: p + overlap, count: left)
+      }
+      out.frameLength = AVAudioFrameCount(left)
+    }
+    if resuming { fade(out, from: 0, count: Int(out.frameLength), rising: true) }
     append(out)
     pack()
+  }
+
+  // iOS stops handing over sound while nothing plays, mid-wave. Ending the stream there clicked on the Mac, and
+  // the last part-frame sat unsent until sound came back. So while video goes on, silence keeps the sound going.
+  static let gapFill = 0.03  // fill a gap longer than this with silence
+  static let quietFor = 0.12  // iOS counts as quiet once no sound has come for this long (its own delay is less)
+  private var lastArrival: TimeInterval = 0
+  static let gapLimit = 2.0  // after a longer gap the clock starts again instead
+  static let fadeFrames = 240  // 5 ms fades where real sound stops or starts
+  private var silent = false  // the last samples sent were filler
+
+  /// Stream time up to which sound has been handed to the packer.
+  private var sentUpTo: Double {
+    guard let firstTime else { return 0 }
+    return firstTime + Double(packed * 1024 + Int(pending?.frameLength ?? 0)) / Double(Self.sampleRate)
+  }
+
+  /// Called from the stream's timer with the current host time: pads silence when iOS has gone quiet.
+  func keepGoing(now: Double) {
+    guard !failed, firstTime != nil, ProcessInfo.processInfo.systemUptime - lastArrival > Self.quietFor else { return }
+    let behind = now - Self.quietFor - sentUpTo
+    guard behind > Self.gapFill, behind < Self.gapLimit else { return }
+    padSilence(frames: Int(behind * Double(Self.sampleRate)))
+  }
+
+  private func padSilence(frames: Int) {
+    guard frames > 0, let quiet = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: AVAudioFrameCount(frames)) else {
+      return
+    }
+    if !silent, let pending {
+      // real sound stopped: bring its tail down to zero instead of cutting it
+      let n = min(Self.fadeFrames, Int(pending.frameLength))
+      fade(pending, from: Int(pending.frameLength) - n, count: n, rising: false)
+    }
+    for ch in 0..<Int(pcm.channelCount) { quiet.floatChannelData![ch].update(repeating: 0, count: frames) }
+    quiet.frameLength = AVAudioFrameCount(frames)
+    silent = true
+    append(quiet)
+    pack()
+  }
+
+  private func fade(_ buffer: AVAudioPCMBuffer, from start: Int, count: Int, rising: Bool) {
+    let n = min(count, Self.fadeFrames)
+    guard n > 0 else { return }
+    for ch in 0..<Int(pcm.channelCount) {
+      let p = buffer.floatChannelData![ch] + start
+      for i in 0..<n {
+        let g = Float(i + 1) / Float(n)
+        p[rising ? i : n - 1 - i] *= g
+      }
+    }
   }
 
   private func append(_ buffer: AVAudioPCMBuffer) {
