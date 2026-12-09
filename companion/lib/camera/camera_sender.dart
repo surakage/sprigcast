@@ -174,7 +174,9 @@ class CameraSender extends ChangeNotifier {
         final p = sender.parameters;
         // a screen goes at the chosen size (long side 1280 or 1920), not the phone's full resolution
         final longSide = height >= 1080 ? 1920 : 1280;
-        final scale = screen && screenLongSide > longSide ? screenLongSide / longSide : 1.0;
+        // (iPhone: the ScreenShare extension already sends a 1280 long side, inside iOS's extension memory limit, so it
+        // isn't scaled twice; Hawthorn 2026-12-09: 299x647 arrived)
+        final scale = screen && !iPhone && screenLongSide > longSide ? screenLongSide / longSide : 1.0;
         p.encodings = [
           RTCRtpEncoding(
             maxBitrate: height >= 1080 ? 6000000 : 3500000,
