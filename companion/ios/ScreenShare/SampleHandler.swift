@@ -8,6 +8,8 @@
 // Kept light on purpose: extensions are killed above ~50 MB, so frames are scaled down (long side 1280 px),
 // capped at 30 per second, and dropped while the previous one is still being written.
 //
+// Turning the phone: frames are held for half a second until iOS finishes its rotation animation.
+//
 // iOS only hands over a frame when the screen changes. A still screen would send nothing, and SprigCast would
 // think the phone stopped and clear the picture, so the last frame is sent again twice a second while idle.
 import CoreImage
@@ -18,6 +20,7 @@ private let socketName = "rtc_SSFD" // must match flutter_webrtc's kRTCScreensha
 private let longSide: CGFloat = 1280
 private let minGap: TimeInterval = 1.0 / 30.0
 private let idleGap: TimeInterval = 0.5 // resend the last frame this often while the screen stays still
+private let turnSettle: TimeInterval = 0.5 // after the phone turns, wait this long for iOS's rotation to finish
 
 final class SampleHandler: RPBroadcastSampleHandler {
   private var socket: Int32 = -1
@@ -26,6 +29,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
   private let colorSpace = CGColorSpaceCreateDeviceRGB()
   private var busy = false
   private var last: TimeInterval = 0
+  private var orientation: UInt32?
+  private var turnedAt: TimeInterval = -1
   private var lastFrame: Data? // only touched on [queue]
   private var lastSent: TimeInterval = 0 // only touched on [queue]
   private var idle: DispatchSourceTimer?
@@ -72,9 +77,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
     guard sampleBufferType == .video, socket >= 0 else { return }
     let now = ProcessInfo.processInfo.systemUptime
     guard now - last >= minGap, !busy, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+    // While iOS animates a turn, its frames are half-turned and the side they're on flips mid-way. Keep showing
+    // the last upright picture (the idle resend) until the turn has settled, then send the new way up.
+    let orientation = Self.orientation(of: sampleBuffer)
+    if let before = self.orientation, before != orientation { turnedAt = now }
+    self.orientation = orientation
+    if now - turnedAt < turnSettle { return }
     last = now
     busy = true
-    let orientation = Self.orientation(of: sampleBuffer)
     queue.async { [weak self] in
       guard let self else { return }
       defer { self.busy = false }
