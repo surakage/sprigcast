@@ -199,6 +199,7 @@ class Feed(str):
     def link(self, engine, source_id: str = "") -> None:
         self._link = (engine, source_id) if engine is not None else None
         if self._link is not None:
+            log.info("Mac screens: the engine maps the helper's pictures for %s", source_id or "a source")
             self._capture.tell_engine()  # the newest picture at once, not at the helper's next
 
     @property
@@ -287,6 +288,10 @@ class Capture:
                         if engine_feeds():
                             self._fd = os.dup(f.fileno())
                             self.feed = Feed(f"fd:{self._fd}:{os.fstat(self._fd).st_ino}", self)
+                            log.info("Mac screens: the helper's pictures are offered to the engine")
+                        else:
+                            log.info("Mac screens: Python copies the helper's pictures (%s)", "switched off"
+                                     if os.environ.get("SPRIGCAST_NO_NATIVE_SCREEN") else "the Python engine")
                     try:
                         os.unlink(path)  # mapped: the file needn't stay in the folder
                     except OSError:

@@ -666,7 +666,7 @@ class _CaptureSource(Source):
                             self.status = f"capturing {w}x{h} @ {fps}"
                             log.info("%s: the engine takes the Mac screen's pictures itself", self.id)
                         if grab.size[0]:
-                            self._size = grab.size
+                            self._size = _own_size(grab.size, grow)
                         if not grab.alive and grab.exit_code() is not None:
                             code = grab.exit_code()
                             return mac_screen.EXITS.get(code, grab.error or f"the helper ended ({code})")
@@ -681,9 +681,10 @@ class _CaptureSource(Source):
                         self.status = f"capturing {picture.shape[1]}x{picture.shape[0]} @ {fps}"
                     if self._due():
                         self._frames.put(picture)
-                        # Wayland's share is never shrunk here: the picture is the screen's own size. (`grow` from the
-                        # Mac path was named here and ended the capture thread on its first frame, 2026-12-03 CI.)
-                        self._size = (picture.shape[1], picture.shape[0])
+                        # The screen's own size, not the shrunk picture's: the leaf is laid out by it, and the next
+                        # shrink is worked out from it. The shrunk size here made each shrink shrink again (768x480,
+                        # 192x120, 48x30) and the leaf shrink with it (2018 MacBook Pro, 0.6 test build 3).
+                        self._size = _own_size((picture.shape[1], picture.shape[0]), grow)
                 elif not grab.alive and grab.exit_code() is not None:
                     code = grab.exit_code()
                     return mac_screen.EXITS.get(code, grab.error or f"the helper ended ({code})")
@@ -695,6 +696,13 @@ class _CaptureSource(Source):
             if grab.feed is not None and self._feed is grab.feed:
                 self._feed = None  # the render thread lets the engine's copy go
             grab.close()
+
+
+def _own_size(captured: tuple[int, int], grow: float) -> tuple[int, int]:
+    """A Mac screen captured small (mac_shrunk's `grow`): the screen's own size."""
+    if grow == 1.0:
+        return captured
+    return (round(captured[0] * grow), round(captured[1] * grow))
 
 
 def mac_shrunk(size: tuple[int, int], shrink: float, own_most: int = 0) -> tuple[int, int]:
