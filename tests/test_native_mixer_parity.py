@@ -11,7 +11,7 @@ from test_native_media import (
 
 from sprigcast.audio import listen
 from sprigcast.audio.mixer import BLOCK, Ducking, Mixer
-from sprigcast.audio.native_mixer import NativeMixer
+from sprigcast.audio.native_mixer import SYSTEM_NAME, NativeMixer
 
 
 class Fake:
@@ -282,7 +282,7 @@ def test_sounds_that_ran_dry_are_summed_up_in_the_log(caplog):
     mixer._capture_now = {"Elgato sound": (100.0, 48_000 * 100, 2, 48000, 2)}
     mixer._capture_then = {"Elgato sound": (70.0, 48_000 * 70, 0, 48000, 2)}
     assert mixer._capture_note("Elgato sound") == (" (engine capture, 48000 Hz 2 ch: delivered 48,000 a second"
-                                                   " of 48,000, 2 lost by Windows)")
+                                                   f" of 48,000, 2 lost by {SYSTEM_NAME})")
     assert mixer._capture_note("Mic") == ""
 
 
