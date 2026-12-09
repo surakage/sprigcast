@@ -492,3 +492,41 @@ def test_a_share_asked_at_start_up_waits_for_sprigcasts_window(monkeypatch):
     stop = threading.Event()
     stop.set()
     assert wayland_screen.wait_for_parent(stop) == ""  # a leaf hidden meanwhile doesn't wait the full 10 s
+
+
+def test_a_refused_question_is_asked_once_more_by_itself(wayland, monkeypatch):
+    """GNOME's share helper crashed during quick bloom switches and the portal answered "refused" with no answer
+    from the person (Ubuntu test PC, 0.6 test build 3): asked once more, then a note that says what happened."""
+    monkeypatch.setattr(wayland_screen, "REFUSED_AGAIN_SECONDS", 0.05)
+    answers = [2, 0]
+    portals = []
+
+    def connect():
+        portals.append(FakePortal(answer=answers[min(len(portals), 1)]))
+        return portals[-1]
+
+    real = wayland_screen.Share
+    monkeypatch.setattr(wayland_screen, "Share", lambda kind, cursor, token="": real(kind, cursor, token, connect))
+    source = _source("display")
+    source.start()
+    try:
+        deadline = time.monotonic() + 5
+        while not source.status.startswith("capturing") and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert source.status.startswith("capturing") and len(portals) == 2
+    finally:
+        source.stop()
+
+
+def test_refused_twice_says_the_desktop_stopped_it(wayland, monkeypatch):
+    monkeypatch.setattr(wayland_screen, "REFUSED_AGAIN_SECONDS", 0.05)
+    made = []
+
+    def refuse(kind, cursor, token=""):
+        made.append(token)
+        return _Refuse(token)
+
+    monkeypatch.setattr(wayland_screen, "Share", refuse)
+    source = _source("display")
+    said = source._grab_wayland({"wayland": wayland_screen.MONITOR}, threading.Event())
+    assert said == wayland_screen.REFUSED and len(made) == 2
