@@ -25,7 +25,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **layout**: [`layout.get`](#layoutget)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras)
+  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
@@ -1041,6 +1041,23 @@ The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where
 
 ```json
 {"id": "1", "do": "phone.cameras"}
+```
+
+#### `phone.log`
+
+Save the companion app's log lines on this PC (one rolling file per paired device, about 1 MB, in SprigCast's logs folder), so they go into reports and opt-in log sharing with the PC's logs. Lines are cleaned again with the PC's privacy rules.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `lines` | yes | array | up to 500 lines, each up to 2000 characters |
+| `all` | no | boolean | true: a whole Send Logs Now batch (lines may repeat) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `saved` | integer | how many lines were kept |
+
+```json
+{"id": "1", "do": "phone.log", "lines": []}
 ```
 
 ### place

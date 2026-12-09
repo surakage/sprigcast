@@ -232,7 +232,7 @@ class _CameraTabState extends State<CameraTab> {
                       ? "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. "
                             "Apple Music can't be shared."
                       : 'Phone sound comes in a later build. Stop any time from the red sign at the top of your iPhone.')
-                : "The phone's sound goes too (Android 10 or later). Android shows a notification while you share.",
+                : "The phone's sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.",
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 13.5),
           ),

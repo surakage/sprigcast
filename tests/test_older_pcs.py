@@ -186,7 +186,10 @@ def test_engine_reports_graphics_trouble_as_a_graphics_error(monkeypatch):
     assert isinstance(event, EngineError) and event.graphics and "OpenGL 3.3" in event.message
 
 
-def test_older_pc_decodes_videos_on_the_graphics_card():
+def test_older_pc_decodes_videos_on_the_graphics_card(monkeypatch):
+    # A real graphics card: an earlier test in the same run may have drawn with llvmpipe (compositor.RENDERER),
+    # which rightly turns the suggestion off (#1431) and made this depend on which tests ran first.
+    monkeypatch.setattr(compositor, "RENDERER", "NVIDIA GeForce GTX 1070/PCIe/SSE2")
     col = _collection()
     col.sources += [SourceConfig(id="v", kind="media", name="Intro", settings={"path": "C:/clips/intro.mp4"}),
                     SourceConfig(id="s", kind="media", name="Ding", settings={"path": "C:/sounds/ding.mp3"})]
