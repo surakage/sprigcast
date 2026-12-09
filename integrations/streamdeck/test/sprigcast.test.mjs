@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { AUTO_PORTS, EVENTS, SprigCast, TOGGLES, addSeconds, authAnswer, clockText, countdownText, infoFile, placeState, placeTitle, timerText } from "../src/sprigcast.js";
-import { filterOwner } from "../src/items.js";
+import { filterOwner, goalAmount, goalNumber } from "../src/items.js";
 
 test("password answer matches SprigCast's (obs-websocket 5 scheme)", () => {
 	assert.equal(authAnswer("leafy", "salt1", "chal2"), "0CjBF+kyqOBOjAwldo0zscggufE/eEKk/jy6hl6VImM=" /* sprigcast.control.protocol.auth_string */);
@@ -480,7 +480,8 @@ test("a Filter key works on the source, or on a sprig's placements when a canvas
 test("pictures for the jobs a key can switch to (Monitor, Ducking, Check for updates, Move) in every style", async () => {
 	const { existsSync } = await import("node:fs");
 	const root = new URL("../com.slothbloom.sprigcast.sdPlugin/", import.meta.url);
-	for (const [variant, states] of [["monitor", 2], ["ducking", 2], ["updates", 1], ["move", 2]]) {
+	for (const [variant, states] of [["monitor", 2], ["ducking", 2], ["updates", 1], ["move", 2], ["vodsafe", 2], ["hang", 1], ["hide", 1], ["break", 1],
+		["end", 1], ["alerts", 1], ["tts", 1], ["hydrate", 1], ["clipnext", 1], ["nametag", 1], ["emotes", 1], ["goal", 1], ["chat", 1], ["reward", 1]]) {
 		assert.ok(existsSync(new URL(`imgs/offline/${variant}.png`, root)), `offline ${variant}`);
 		for (let n = 0; n < states; n++) {
 			assert.ok(existsSync(new URL(`imgs/actions/${variant}/key${n}@2x.png`, root)), `${variant} ${n}`);
@@ -502,4 +503,28 @@ test("Move keys follow move.changed: where a camera box went, by the bloom or sp
 	assert.equal(sc.state.moves["Live/Camera Box"], "moved");
 	assert.equal(sc.state.moves["Frame/Cam"], "home");
 	sc.want(false);
+});
+
+test("VOD-safe: caught up from sounds.list and kept by sound.changed", async () => {
+	FakeSocket.all = [];
+	const saved = { ...ANSWERS };
+	ANSWERS["sounds.list"] = { sounds: [{ name: "Music", muted: false, volumeDb: 0, vodSafe: false }] };
+	const sc = new SprigCast({ port: 4456, WebSocketClass: FakeSocket, info: "" });
+	sc.want(true);
+	const socket = FakeSocket.last;
+	await welcome(socket);
+	assert.equal(sc.state.vodSafe.Music, false);
+	socket.say({ event: "sound.changed", name: "Music", muted: false, volumeDb: 0, vodSafe: true });
+	assert.equal(sc.state.vodSafe.Music, true);
+	sc.want(false);
+	Object.assign(ANSWERS, saved);
+});
+
+test("a Goal key adds 1 to goal 1 unless set", () => {
+	assert.equal(goalNumber({}), 1);
+	assert.equal(goalNumber({ goal: "3" }), 3);
+	assert.equal(goalNumber({ goal: "7" }), 1);
+	assert.equal(goalAmount({}), 1);
+	assert.equal(goalAmount({ amount: "-1" }), -1);
+	assert.equal(goalAmount({ amount: "abc" }), 1);
 });

@@ -9,7 +9,7 @@ bloom is on air, a sound key shows when it's muted, and Go live and Record turn 
 | Show or hide | toggles, shows or hides an item in a bloom, or a leaf inside one of its sprigs (picked as "Sprig › Leaf"), on both canvases or only one (Shape); or "Go there or come back" plays its Move filter (Move plugin; any flip is in the filter) | while hidden (Move: lit while moved) | Source Visibility |
 | Garden | switches garden | while in use | Scene Collection |
 | Path | switches path | while in use | Profile |
-| Sound | mutes or unmutes a sound; or who hears it (Monitor: next, Off, On or Only); or Ducking (others dip while your mic talks: on, off or toggle) | muted: dims; Monitor and Ducking: lit while on, Monitor says Off, On or Only | Audio Mixer, Audio Monitor |
+| Sound | mutes or unmutes a sound; or who hears it (Monitor: next, Off, On or Only); or Ducking (others dip while your mic talks: on, off or toggle); or VOD-safe (keep a sound in or out of VODs) | muted: dims; Monitor, Ducking and VOD-safe: lit while on, Monitor says Off, On or Only | Audio Mixer, Audio Monitor |
 | Sound volume | changes or sets a sound's volume; on a Stream Deck + dial, turn for volume and press to mute | dial shows the level | Audio Mixer |
 | Go live | starts or stops the stream; if SprigCast's stream check warns, it flashes "Check SprigCast" (or, set to Go live anyway, goes past the warnings) | pink while live | Stream |
 | Destination | while live: starts or stops sending to one destination (toggle, start or stop); the others carry on | pink while it's live, "Retrying" while it has lost its connection | |
@@ -25,14 +25,14 @@ bloom is on air, a sound key shows when it's muted, and Go live and Record turn 
 | Transition | picks the transition, its length and/or its easing (Smooth, Ease out, Ease in, Linear, Spring) | while it's in use | Transition |
 | Sprig state | switches a sprig to one of its Live states | ✓ on success | |
 | Death count | add, remove, reset or show (Death count plugin) | the count as its title | |
-| Stream timer | starts or pauses the countdown or stopwatch (Stream timer plugin) | while going, the time as its title | |
+| Stream timer | starts or pauses the countdown or stopwatch, or only starts or only pauses (Stream timer plugin) | while going, the time as its title | |
 | Reset timer | puts the Stream timer back to the start, stopped | ✓ on success | |
 | Add time | adds a minute to the Stream timer (or the seconds you set; below 0 takes time off) | its amount as its title | |
-| Instant replay | plays the last seconds back on stream (Instant replay plugin) | ✓ on success | |
-| Freeze | freezes a sprig or source (for its usual time or the seconds you set), toggles, or lets it go (Freeze plugin) | ✓ and Frozen or Moving | |
+| Instant replay | plays the last seconds back on stream, or stops a replay (Instant replay plugin) | ✓ on success | |
+| Freeze, Hang or Hide | freezes a sprig or source (for its usual time or the seconds you set), toggles, or lets it go (Freeze plugin); flips it or back (Hang plugin); pixelates or blacks out a source or shows it again (Hide it plugin) | ✓ and Frozen, Moving, Flipped, Back, Hidden or Shown | |
 | PNGtuber | shows an expression (for some seconds, or until changed), the next one, or default (PNGtuber plugin) | ✓ and the expression's name | |
 | Countdown | start or pause, start, pause, reset, or add time (Countdown plugin) | while counting, the time as its title (H:MM:SS from an hour on) | |
-| SprigCast | Optimize for this PC, or Check for updates (SprigCast shows its own pop-up) | ✓ and "Up to date" or the new version | |
+| SprigCast | Optimize for this PC, or Check for updates (SprigCast shows its own pop-up); or a plugin's job: break start or end, stay live or end later (Break & End Guard), alerts hold, let through or skip, Text to Speech skip or clear, hydration show or snooze, next random clip, name tag, clear the emote wall, add to goal 1-3, send a chat message, pause or resume a reward | ✓ and "Up to date" or the new version | |
 | Run action | any SprigCast action with JSON fields | ✓ on success | |
 | Teleprompter | the THSV Teleprompter app: play or pause, start, pause, reset, next, previous, faster, slower, bigger or smaller text, mirror, repeat section (GET `/control/<command>` on its port, 8765 unless changed) | ✓ on success; works without SprigCast | the command |
 
