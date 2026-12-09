@@ -2076,10 +2076,12 @@ class SettingsDialog(CardDialog):
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(12)
             layout.addWidget(slider, 1)
+            box_w, unit_w = self._slider_widths()
+            box.setFixedWidth(max(box.width(), box_w))  # (Dew's sweep 48) every slider's box one width, in line
             layout.addWidget(box)
             unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line
             unit.setStyleSheet(NAME_CSS.replace("font-weight: 800", "font-weight: 700"))
-            unit.setMinimumWidth(22)
+            unit.setFixedWidth(unit_w)  # the widest unit's room on every row ("min" beside "%" or none)
             layout.addWidget(unit)
             return row
         if isinstance(default, int):
@@ -2141,6 +2143,25 @@ class SettingsDialog(CardDialog):
         button.clicked.connect(slot)
         layout.addWidget(button)
         return row
+
+    def _slider_widths(self) -> tuple[int, int]:
+        """(box width, unit width) shared by every slider row of this pop-up, so the boxes stand in one column."""
+        if getattr(self, "_slider_w", None) is None:
+            from PySide6.QtGui import QFont, QFontMetrics
+
+            sliders = [r for k, r in self.ranges.items() if isinstance(self.defaults.get(k), int)
+                       and not isinstance(self.defaults.get(k), bool)]
+            widest = 0
+            for least, most, _step, _suffix in sliders:
+                probe = _number(int(least), int(least), int(most))
+                widest = max(widest, probe.width())
+                probe.deleteLater()
+            font = QFont(self.font())
+            font.setWeight(QFont.Weight.Bold)
+            metrics = QFontMetrics(font)
+            units = [metrics.horizontalAdvance(tr(r[3].strip())) for r in sliders if r[3].strip()]
+            self._slider_w = (widest, max([22, *units]) + 2)
+        return self._slider_w
 
     def _color_row(self, edit: QLineEdit, optional: bool = False) -> QWidget:
         """(mockup 54) a colour as a raised pill: its round dot (click to pick) and its code to type or paste. One that
