@@ -45,3 +45,29 @@ def test_an_open_input_that_gives_only_silence_is_said_once(caplog):
     assert len(said) == 1 and said[0].startswith(
         "sound sound-1: only silence from Digital Audio Interface (fifine Audio Capture) for 3 min")
     assert "console" in said[0]
+
+
+def test_nvidia_broadcast_silence_is_said_as_normal(caplog):
+    log = LevelLog(now=0.0, inputs=lambda: {"mic-1": "Microphone (NVIDIA Broadcast)"})
+    with caplog.at_level("WARNING"):
+        for minute in range(1, 5):
+            log.feed({"mic-1": (-60.0, -60.0)}, now=minute * 60.0 - 1)
+            log.feed({}, now=minute * 60.0 + 1)
+    said = [r.getMessage() for r in caplog.records]
+    assert len(said) == 1 and "hears no voice" in said[0]
+
+
+def test_a_muted_input_is_not_an_open_input_giving_silence():
+    """PC, 0.6 build 5: a muted mic's meter reads silence, and the log said "only silence ... though the device is
+    open" twice. Muted sounds aren't checked."""
+    import types
+
+    from sprigcast.audio.native_mixer import NativeMixer
+
+    def sound(key):
+        return types.SimpleNamespace(capture=object(), capture_key=(key, False))
+
+    muted = types.SimpleNamespace(id="mic-1", gain=0.0, settings={"muted": True})
+    open_mic = types.SimpleNamespace(id="mic-2", gain=1.0, settings={})
+    fake = types.SimpleNamespace(_sounds=[(muted, sound("Mic A")), (open_mic, sound("Mic B"))])
+    assert NativeMixer._open_inputs(fake) == {"mic-2": "Mic B"}

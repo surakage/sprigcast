@@ -68,9 +68,9 @@ CHANNEL_NAMES = (("Stable versions", update.STABLE), ("Test builds", update.TEST
 
 
 def channel_choice_shown() -> bool:
-    """The channel choice joins Settings → Updates with Version 1 (user, 2026-11-27)."""
-    parsed = update.parse_version(__version__)
-    return parsed is not None and parsed[0] >= 1
+    """Settings → Updates offers Stable or Test builds (A5, user 2026-12-09), except on a private build, which is
+    never offered anything it can't place (update.private_copy)."""
+    return not update.private_copy()
 
 
 def this_build() -> str:
@@ -311,6 +311,11 @@ class Updater(QObject):
         report = update.helper_report(downloads_dir())
         if report:  # how the last update went, in this run's log (the helper can't write ours)
             log.info("update: last update's helper said:\n%s", report)
+        from sprigcast import go_back
+
+        back = go_back.report()
+        if back:  # how going back to the previous version went (S3)
+            log.info("update: going back's helper said:\n%s", back)
         QTimer.singleShot(FIRST_CHECK_MS, lambda: self.check(manual=False))
 
     # Checking --------------------------------------------------------------------

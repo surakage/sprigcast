@@ -602,11 +602,13 @@ def _lighter_hint(collection) -> str:
 
 
 MUSIC_KBPS = 320  # a recording's sound while any sound is in Music Mode (M1)
-MIC_QUIET_S = 120.0  # Garden check: a mic quiet this long while live or recording is worth a look
+MIC_QUIET_S = 120.0  # Garden check: a sound quiet this long is quiet (mics: app/ready.py QUIET_S, the same)
 
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
+    _marker_problem = Signal(str)  # a Twitch stream marker failed (from the worker that asked)
+    muted_talk_heard = Signal(str)  # a muted mic heard talking while on air: its name (the Live screen's amber note)
 
     def __init__(self, collection: SceneCollection, scenes_path: Path, plugins_dir: Path | None = None,
                  shelf=None):
@@ -4743,9 +4745,9 @@ class MainWindow(QMainWindow):
                 heard = self.__dict__.setdefault("_heard_at", {})
                 now = time.monotonic()
                 self._last_levels = (now, event.levels)  # Settings → Audio → Devices shows them
-                for source_id, (_peak, rms) in event.levels.items():
-                    if rms > -50:  # above the hiss: something was heard
-                        heard[source_id] = now
+                from sprigcast.app import ready
+
+                ready.note_levels(heard, event.levels, now)  # above the hiss: something was heard
                 if theme.bursting():
                     pass  # a pop-up opening: the meters skip a few beats (moving them was 69 ms of its build)
                 elif self.mode == "live":
@@ -4814,8 +4816,28 @@ class MainWindow(QMainWindow):
             self._refresh_recording_status()
         if self.streaming is not None:
             self._refresh_stream_status()
+        self._muted_talk_tick()
         awake.hold(self.recording is not None or self.streaming is not None)
         self._grab_thumbs()
+
+    def _muted_talk_tick(self) -> None:
+        """Twice a second: a muted mic that hears you talk while live or recording says "You're muted" (Q1)."""
+        now = time.monotonic()
+        if now - getattr(self, "_muted_talk_at", 0.0) < 0.5:
+            return
+        self._muted_talk_at = now
+        talk = getattr(self, "muted_talk", None)
+        on_air = self.recording is not None or self.streaming is not None
+        if talk is None:
+            if not on_air:
+                return
+            from sprigcast.audio.muted_talk import MutedTalk
+
+            talk = self.muted_talk = MutedTalk()
+        for name in talk.sync(self.collection.sources, on_air):
+            log.info("sound: %s is muted but hears talking", name)
+            self.muted_talk_heard.emit(name)
+            self._warn_note(tr("You're muted. {name} hears you talking but is muted.", name=name), 8000)
 
     def _send_whole(self) -> None:
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
@@ -8807,6 +8829,8 @@ class MainWindow(QMainWindow):
         comes back in the answer ({"problem"} / {"warnings"}), and force records anyway."""
         self._wait_for_stopped_recording()
         settings = self.collection.recording
+        if settings.sound_only != "off":
+            return self._start_sound_recording(remote)
         canvases = [c for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
         if not canvases:
             if not remote:
@@ -8863,6 +8887,31 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(tr(space), 20000)
         self._remind_pending_video("recording")
         return {"started": True, "warnings": warnings}
+
+    def _start_sound_recording(self, remote: bool = False) -> dict:
+        """Sound only (P1): the stream's sound to WAV, FLAC or MP3, no picture and no video encoder."""
+        from sprigcast.output.sound_record import SoundRecording
+
+        settings = self.collection.recording
+        self._say(tr("Starting the recording…"))
+        self._wake_up()
+        try:
+            self.recording = SoundRecording.start(self.engine.mixer, self._recordings_folder(), settings.sound_only)
+        except Exception as exc:
+            self.recording = None
+            if not remote:
+                msgbox.critical(self, tr("SprigCast"), tr("Could not start recording:\n{exc}", exc=exc))
+            return {"problem": f"Could not start recording: {exc}"}
+        from sprigcast.output import storage
+
+        self._space_watch = storage.SpaceWatch(self._recordings_folder(), 1411 if settings.sound_only == "wav" else 320)
+        plugin_hooks.output_changed("record", self.recording.started_at, self.recording)
+        log.info("recording started (%s): sound only, %s", "from an app" if remote else self._from(),
+                 settings.sound_only.upper())
+        self._chapters_marked = 0
+        self.live_side.set_recording(True)
+        self._refresh_recording_status()
+        return {"started": True, "warnings": []}
 
     # Replay buffer ---------------------------------------------------------------------
 
@@ -9185,7 +9234,8 @@ class MainWindow(QMainWindow):
             return
         seconds = int(session.elapsed)
         clock = f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
-        codec = codec_short(session.recorders[0][1].codec) if session.recorders else codec_short(pick_codec())
+        codec = session.label if getattr(session, "sound_only", False) else \
+            codec_short(session.recorders[0][1].codec) if session.recorders else codec_short(pick_codec())
         dropped = session.dropped
         text = f"{'❚❚ PAUSED' if getattr(session, 'paused', False) else '● REC'} {clock}  ·  {codec}"
         short = dropped  # with what was left out on purpose once that is more than a moment's worth
@@ -9214,7 +9264,8 @@ class MainWindow(QMainWindow):
         if watch is not None:
             if seconds % 15 == 0 and seconds != getattr(self, "_space_checked", -1):  # a disk check every 15 s
                 self._space_checked = seconds
-                written = sum(int(getattr(rec, "bytes_out", 0) or 0) for _, rec in session.recorders)
+                written = sum(int(getattr(rec, "bytes_out", 0) or 0) for _, rec in session.recorders) \
+                    + int(getattr(session, "bytes_out", 0) or 0)  # a sound-only recording counts its own
                 space = watch.check(written or None)
                 if watch.must_stop():
                     self._stop_for_space()
@@ -9255,15 +9306,41 @@ class MainWindow(QMainWindow):
         """A chapter mark in the recording at this moment (hotkey, Stream Deck, API). Editors and players
         list them, so a long VOD can jump straight to the good parts. Returns a problem, or None."""
         session = self.recording
-        if session is None:
+        on_twitch = self.streaming is not None and getattr(self, "_live_on_twitch", False)
+        if session is None and not on_twitch:
             return "Not recording."
         self._chapters_marked = getattr(self, "_chapters_marked", 0) + 1
         name = (name or "").strip()[:80] or f"Chapter {self._chapters_marked}"
-        if not getattr(session, "mark_chapter", lambda _n: False)(name):
-            return "The recording hasn't started writing yet."
-        log.info("chapter mark %r at %.0f s", name, session.elapsed)
+        if session is not None:
+            if not getattr(session, "mark_chapter", lambda _n: False)(name):
+                if not on_twitch:
+                    return "The recording hasn't started writing yet."
+            else:
+                log.info("chapter mark %r at %.0f s", name, session.elapsed)
+        if on_twitch:
+            self._twitch_marker(name)  # the same moment marked on the Twitch VOD (upgrade list Q5)
         self._say(tr("Marked: {name}", name=name))
         return None
+
+    def _twitch_marker(self, name: str) -> None:
+        """A Twitch stream marker, on a worker (a web call). A problem is said once, plainly."""
+        from sprigcast.core import workers
+        from sprigcast.output import stream_details
+
+        def run() -> None:
+            try:
+                at = stream_details.twitch_marker(name)
+                log.info("twitch: stream marker %r at %s s", name, at)
+            except Exception as exc:  # noqa: BLE001 - not live yet on Twitch, no permission, the network
+                log.info("twitch: no stream marker (%s)", exc)
+                if not getattr(self, "_marker_said", False):
+                    self._marker_said = True  # once a run: the chapter key still marks the recording
+                    self._marker_problem.emit(f"No Twitch stream marker: {exc}")
+
+        if not getattr(self, "_marker_connected", False):
+            self._marker_connected = True
+            self._marker_problem.connect(lambda text: self.statusBar().showMessage(tr(text), 10000))
+        workers.run(run, name="twitch-marker")
 
     def _side_status(self, kind: str, seconds: int | None, details: str = "", warn: bool = False) -> None:
         """The header's one clock while live or recording (whichever has run longest, no label: the pink
@@ -9654,6 +9731,9 @@ class MainWindow(QMainWindow):
         from sprigcast.app.health import SessionHealth
 
         self._health = SessionHealth(self.streaming)
+        services = {o.id: o for o in self.collection.outputs}
+        self._live_on_twitch = any(getattr(services.get(t.output_id), "service", "") == "twitch" and
+                                   getattr(services.get(t.output_id), "twitch_account", False) for t in targets)
         self._stream_status_at = 0.0
         self._refresh_stream_status()
         self._record_with_stream()
@@ -11285,7 +11365,8 @@ class MainWindow(QMainWindow):
         if self.recording is not None:
             seconds = int(self.recording.elapsed)
             snap.recording = f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
-            codec = codec_short(self.recording.recorders[0][1].codec) if self.recording.recorders else ""
+            codec = self.recording.label if getattr(self.recording, "sound_only", False) else \
+                codec_short(self.recording.recorders[0][1].codec) if self.recording.recorders else ""
             level, word, detail = recording_row(self.recording)
             snap.rows.append(("Recording", "  ·  ".join(filter(None, [codec, detail])), level, word))
         snap.checks = self._garden_checks(snap)
@@ -11431,6 +11512,8 @@ class MainWindow(QMainWindow):
 
     def _garden_checks(self, snap) -> list[tuple[str, bool, str]]:
         """Quick yes/no checks, only for things this setup has (no camera: no camera check)."""
+        from sprigcast.app import ready
+
         now = time.monotonic()
         heard = getattr(self, "_heard_at", {})
         checks = []
@@ -11439,12 +11522,20 @@ class MainWindow(QMainWindow):
                  "No sound from your mic in the last two minutes: is it unplugged, or turned down?"),
                 ("audio_output", "Desktop sound", "Desktop sound is coming through",
                  "No desktop sound in the last two minutes (fine if nothing is playing)")):
-            # A capture card's own sound is an audio input too, but not a mic: it said "Mic heard" from the game
-            # while Stream Doctor (which leaves those out) heard nothing from the mic (Dew's app sweep, 12-08).
-            sources = [s for s in self.collection.sources if s.kind == kind
-                       and not (kind == "audio_input" and s.settings.get("capture_of"))]
-            if sources:
+            # Mics: the same answer Stream doctor gives (app/ready.py), so the two never disagree (sweep #25). A
+            # capture card's own sound is an audio input too, but not a mic.
+            if kind == "audio_input":
+                watch = getattr(self, "peak_watch", None)
+                states = ready.mic_states(self.collection.sources, heard, now, watch.loudest() if watch else None)
+                sources = [s for s, _state in states]
+                ok = any(state == ready.HEARD for _s, state in states)
+                quiet = [s.name for s, state in states if state == ready.QUIET] if ok else []
+                if quiet:
+                    ok_tip = f"{ok_tip}; {', '.join(quiet)} heard nothing in the last two minutes"
+            else:
+                sources = [s for s in self.collection.sources if s.kind == kind]
                 ok = any(now - heard.get(s.id, -1e9) < MIC_QUIET_S for s in sources)
+            if sources:
                 if not ok and all(s.settings.get("muted") for s in sources):
                     # Muted by the streamer on purpose: said as it is, never a bump (user 2026-12-03, "A few bumps"
                     # on a recording going fine).
@@ -11939,6 +12030,7 @@ class MainWindow(QMainWindow):
             render_ms=drawing[1] if drawing else None,
             gpu_pct=doctor.gpu_load(),
             loudest=self.peak_watch.loudest(),
+            heard_at=dict(getattr(self, "_heard_at", {})),
             statuses=dict(self.source_statuses),
             last_streams=doctor.load_last_streams(QSettings()),
             free_gb=doctor.free_space_gb(self._recordings_folder()),

@@ -302,6 +302,9 @@ class RemoteHost:
             again = bool(self._wanted) and not self._shut
         if again:
             log.warning("browser helper stopped (code %s): starting it again", proc.returncode)
+            from sprigcast.core import helper_health
+
+            helper_health.note_restart("page helper", f"code {proc.returncode}")
             time.sleep(RESTART_AFTER_S)
             with self._lock:
                 pages = list(self._wanted.items())

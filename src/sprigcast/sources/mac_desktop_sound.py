@@ -80,6 +80,57 @@ def parse_format(line: str) -> int | None:
     return None
 
 
+ENGINE_OFF = "SPRIGCAST_NO_NATIVE_MAC_DESKTOP"  # =1: Python runs the helper and reads its sound, as before
+
+
+class EngineDevice:
+    """What the engine runs for a Mac's desktop sound (sc_capture_open's "helper" device, capture.cpp): the helper
+    and its --exclude-pid list, tab-separated. The engine runs it and its sound goes straight into the mix; Python
+    copied every 21 ms piece through a reader thread, numpy and soxr. Asked for every mix block, so the list of
+    programs SprigCast started is looked at on a thread of its own every LOOK_S; one seen on two looks in a row
+    joins it, and the new text makes the engine start the helper again with it left out."""
+
+    def __init__(self):
+        self._pids = left_out()
+        self._seen: set[int] = set()
+        self._looked = time.monotonic()
+        self._looking = False
+
+    def text(self, helper: Path) -> str:
+        now = time.monotonic()
+        if not self._looking and now - self._looked >= LOOK_S:
+            self._looking, self._looked = True, now
+            threading.Thread(target=self._look, name="desktop-sound-look", daemon=True).start()
+        args = ["helper", str(helper)]
+        for pid in self._pids:
+            args += ["--exclude-pid", str(pid)]
+        return "\t".join(args)
+
+    def _look(self) -> None:
+        try:
+            now = set(left_out())
+            new, self._seen = (now - set(self._pids)) & self._seen, now - set(self._pids)
+            if new:
+                log.info("desktop sound: SprigCast started %d more program(s), leaving their sound out too", len(new))
+                self._pids = sorted(set(self._pids) | new)
+        finally:
+            self._looking = False
+
+
+def engine_device(source) -> str:
+    """The engine's device text for this source's desktop sound; RuntimeError when the engine shouldn't run it
+    (switched off, or no helper in this build: Python says why)."""
+    if os.environ.get(ENGINE_OFF):
+        raise RuntimeError(f"{ENGINE_OFF} is set")
+    helper = helper_path()
+    if helper is None:
+        raise RuntimeError(f"{HELPER} not found in the app")
+    found = source.__dict__.get("_engine_device")
+    if found is None:
+        found = source.__dict__["_engine_device"] = EngineDevice()
+    return found.text(helper)
+
+
 def run(source) -> None:
     """Capture until the source stops: start the helper, feed its sound to source.ring, start it again if it
     ends. Problems are logged once each, not every retry."""
@@ -94,6 +145,8 @@ def run(source) -> None:
 
     while not source._stop.is_set():
         source._restart.clear()
+        if getattr(source, "_engine_has_it", False):
+            return  # the engine runs the helper now (engine_device)
         helper = helper_path()
         if helper is None:
             source.status = "desktop sound helper missing from this build"

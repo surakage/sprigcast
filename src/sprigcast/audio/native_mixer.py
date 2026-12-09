@@ -329,6 +329,8 @@ class LevelLog:
                             device or "the default recording device", minutes + 1,
                             "Windows' microphone privacy is keeping it from desktop apps: turn on Settings > Privacy "
                             "> Microphone > \"Let desktop apps access your microphone\"" if blocked else
+                            "NVIDIA Broadcast sends silence while it hears no voice (that's normal)" if
+                            "nvidia broadcast" in (device or "").lower() else
                             "A capture card: is the console sending sound over HDMI (stereo, PCM)? A microphone: "
                             f"is it muted on the device or in {SYSTEM_NAME}?")
 
@@ -826,7 +828,7 @@ class NativeMixer:
             why = "SPRIGCAST_NO_NATIVE_CAPTURE is set"
         elif _python_chain(source, sound) is not None:
             why = "it has filters only Python has (" + ", ".join(_python_only(source)) + ")"
-        elif getattr(source, "leaves_out_sprigcast", False) and sys.platform != "win32":
+        elif getattr(source, "leaves_out_sprigcast", False) and sys.platform not in ("win32", "darwin"):
             why = "it leaves out SprigCast's own sound"
         elif not getattr(source, "engine_reads_here", True):
             why = "the engine doesn't read this kind of sound here"
@@ -872,10 +874,17 @@ class NativeMixer:
     def _open_inputs(self) -> dict[str, str]:
         """Sound id -> device name, for the microphones and capture cards the engine has open (not what plays on
         the PC: silence there is ordinary)."""
+        from sprigcast.audio.mixer import source_gain
+
         out = {}
         for source, sound in list(self._sounds):
             key = sound.capture_key
             if sound.capture is not None and key is not None and not key[1]:
+                try:
+                    if source_gain(source) <= 0:
+                        continue  # muted (or at no volume): its meter reads silence however loud it is (PC 0.6 b5)
+                except Exception:  # noqa: BLE001
+                    pass
                 out[str(getattr(source, "id", ""))] = str(key[0] or "")
         return out
 

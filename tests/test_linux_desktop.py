@@ -61,7 +61,7 @@ def test_the_app_names_its_entry_and_the_launcher_says_where_it_is(monkeypatch):
     finally:
         QGuiApplication.setDesktopFileName(before)
     script = open(os.path.join(os.path.dirname(__file__), "..", "packaging", "build_unix.sh")).read()
-    assert f'{linux_desktop.LAUNCHER_ENV}="$here/SprigCast" exec' in script
+    assert f'{linux_desktop.LAUNCHER_ENV}="${{APPIMAGE:-$here/SprigCast}}" exec' in script
 
 
 def test_cpu_drawing_leaves_a_core_for_the_window(monkeypatch):
@@ -106,3 +106,20 @@ def test_wayland_desktops_run_sprigcasts_windows_through_xwayland(monkeypatch):
     assert not linux_desktop.prefer_xwayland(env) and "QT_QPA_PLATFORM" not in env
     monkeypatch.setattr(systems, "is_linux", lambda: False)
     assert not linux_desktop.prefer_xwayland({"WAYLAND_DISPLAY": "w", "DISPLAY": ":0"})
+
+
+def test_an_appimage_keeps_its_logo_outside_its_moving_mount(tmp_path, monkeypatch):
+    """A1 (2026-12-09): an AppImage's files sit under /tmp/.mount_... which changes each run, so the launcher
+    entry points at a logo copied into the desktop's own icons folder, by its theme name."""
+    monkeypatch.setattr(systems, "is_linux", lambda: True)
+    logo = tmp_path / "mount" / "logo.svg"
+    logo.parent.mkdir()
+    logo.write_text("<svg/>")
+    env = _env(tmp_path)
+    env["APPIMAGE"] = env[linux_desktop.LAUNCHER_ENV]
+    path = linux_desktop.keep_entry(str(logo), env)
+    assert f"Icon={linux_desktop.APP_ID}\n" in path.read_text()
+    kept = tmp_path / ".local/share/icons/hicolor/scalable/apps" / f"{linux_desktop.APP_ID}.svg"
+    assert kept.read_text() == "<svg/>"
+    logo.unlink()  # the next run's mount is somewhere else; a missing logo leaves the kept one alone
+    assert linux_desktop.keep_entry(str(logo), env) is None and kept.read_text() == "<svg/>"

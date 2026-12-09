@@ -63,7 +63,7 @@ def test_build_shows_sound_strips_under_the_canvas(tmp_path, monkeypatch):
         strips["desk"].name.click()  # a click on the name only picks it; the gear opens its pop-up (mockup 41)
         assert w.selected_sound_id == "desk" and w.build_stage.right_stack.currentIndex() == 0
         w.sound_strips.set_open(False)
-        assert not w.sound_strips.scroll.isVisibleTo(w) and not QSettings().value("build/sound_strips_open", type=bool)
+        assert not w.sound_strips.scroller.isVisibleTo(w) and not QSettings().value("build/sound_strips_open", type=bool)
     finally:
         w.close()
         QSettings().clear()
@@ -289,5 +289,5 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
     strips.show_sound([], {})  # no sounds at all
     app.processEvents()
     # no sounds at all: the strips' room without their scroll bar's (so a 1024x768 window still fits)
-    assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip - (strips.scroll.height() - STRIP_H)
+    assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip - (strips.scroller.height() - STRIP_H)
     strips.deleteLater()

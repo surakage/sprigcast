@@ -369,6 +369,9 @@ class PluginHost:
                 source.status = "plugin helper stopped, starting it again"
         if again:
             log.warning("plugin helper stopped (code %s): starting it again", proc.returncode)
+            from sprigcast.core import helper_health
+
+            helper_health.note_restart("plugin helper", f"code {proc.returncode}")
             time.sleep(RESTART_AFTER_S)
             with self._lock:
                 sources = list(self._sources.values())

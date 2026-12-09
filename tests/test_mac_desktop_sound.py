@@ -8,6 +8,7 @@ import sys
 import time
 
 import numpy as np
+import pytest
 
 from sprigcast.core import systems
 from sprigcast.sources import audio, mac_desktop_sound
@@ -187,3 +188,53 @@ def test_a_program_sprigcast_starts_later_is_left_out_too(tmp_path, monkeypatch)
         assert _wait(lambda: seen.read_text() == " ".join(f"--exclude-pid {p}" for p in sorted([own, 4242])), 5)
     finally:
         source.stop()
+
+
+def test_the_engine_is_handed_the_helper_and_its_left_out_list(tmp_path, monkeypatch):
+    """Engine list item 6: the engine runs the helper (capture.cpp "helper" device) and its sound goes straight into
+    the mix. Asked every mix block, so programs SprigCast starts later are looked for on a thread of their own and
+    join the list once seen twice (the engine then starts the helper again with them left out)."""
+    from sprigcast.sprigcore import OTHERS
+
+    _helper(tmp_path, monkeypatch)
+    own = os.getpid()
+    pids = [[own]]
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: pids[0])
+    monkeypatch.setattr(mac_desktop_sound, "LOOK_S", 0.05)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    source = audio.DesktopAudioSource("desk", {"device": "default"})
+    assert source.engine_reads_here
+    device, kind = source.native_capture()
+    helper = os.environ[mac_desktop_sound.ENV]
+    assert kind == OTHERS and device == f"helper\t{helper}\t--exclude-pid\t{own}"
+    pids[0] = [own, 4242]
+    assert _wait(lambda: "4242" in source.native_capture()[0], 3)
+    assert source.native_capture()[0].endswith("\t".join(f"--exclude-pid\t{p}" for p in sorted([own, 4242])))
+    monkeypatch.setenv(mac_desktop_sound.ENGINE_OFF, "1")
+    with pytest.raises(RuntimeError):
+        source.native_capture()  # Python runs the helper, as before
+    assert not audio.DesktopAudioSource("desk", {"device": "BlackHole 2ch"}).engine_reads_here
+
+
+def test_pythons_helper_closes_when_the_engine_takes_it(tmp_path, monkeypatch):
+    seen = _helper(tmp_path, monkeypatch)
+    monkeypatch.setattr(mac_desktop_sound, "left_out", lambda: [os.getpid()])
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(audio, "ENGINE_FIRST_WAIT", 0.0, raising=False)
+    source = audio.DesktopAudioSource("desk", {"device": "default"})
+    source.start()
+    try:
+        assert _wait(lambda: len(source.ring) >= 4000), source.status
+        source.engine_captures(True)
+        assert _wait(lambda: not _helper_running(seen), 5)
+        source.engine_captures(False)
+        assert _wait(lambda: source.status == "capturing everything but SprigCast")
+    finally:
+        source.stop()
+
+
+def _helper_running(seen) -> bool:
+    import subprocess
+
+    out = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
+    return any("SprigCastDesktopAudio" in line and "python" in line for line in out.splitlines())

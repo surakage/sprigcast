@@ -1,0 +1,77 @@
+// The Menu sheet: Dark Mode is one toggle, logs and Forget sit in brand cards. SHOTS=dir saves pictures.
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/main.dart' show look;
+import 'package:sprigcast_companion/ui/menu_sheet.dart';
+import 'package:sprigcast_companion/ui/theme.dart';
+
+import 'fake_sprigcast.dart';
+import 'fit_test.dart' show loadFonts;
+
+void main() {
+  setUpAll(() async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await loadFonts();
+  });
+
+  for (final (name, size) in [('iphone-se', const Size(320, 568)), ('s25', const Size(412, 892))]) {
+    for (final dark in [true, false]) {
+      testWidgets('menu sheet fits and toggles: $name ${dark ? 'dark' : 'light'}', (tester) async {
+        tester.view.physicalSize = size * 3;
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        look.value = dark ? 'dark' : 'light';
+        Canopy.use(dark);
+        final model = CompanionModel(
+          SprigCastClient(
+            host: 'pc',
+            port: 4455,
+            key: 'k',
+            events: CompanionModel.wanted,
+            socket: FakeSprigCast().connect,
+          ),
+        );
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('shot'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: Canopy.theme(),
+              builder: fitTextToScreen,
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => Center(
+                    child: TextButton(onPressed: () => showMenuSheet(context, model, () {}), child: const Text('open')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dark Mode'), findsOneWidget);
+        expect(find.text('Forget This PC'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        final shots = Platform.environment['SHOTS'];
+        if (shots != null) {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+          await tester.runAsync(() async {
+            final png = await (await boundary.toImage(pixelRatio: 2)).toByteData(format: ui.ImageByteFormat.png);
+            await File('$shots/menu-$name-${dark ? 'dark' : 'light'}.png').writeAsBytes(png!.buffer.asUint8List());
+          });
+        }
+        await tester.tap(find.text('Dark Mode'));
+        await tester.pump();
+        expect(look.value, dark ? 'light' : 'dark');
+      });
+    }
+  }
+}

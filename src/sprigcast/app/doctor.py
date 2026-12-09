@@ -99,6 +99,8 @@ class Checkup:
     render_ms: float | None = None
     gpu_pct: float | None = None  # None when nvidia-smi isn't there
     loudest: dict[str, float] = field(default_factory=dict)  # audio source id -> loudest peak (dBFS) heard
+    heard_at: dict[str, float] = field(default_factory=dict)  # audio source id -> when it was last heard (monotonic)
+    now: float | None = None  # monotonic time of heard_at (None: now)
     statuses: dict[str, str] = field(default_factory=dict)  # source id -> engine status line
     last_streams: dict[str, LastStream] = field(default_factory=dict)  # output id -> previous stream
     free_gb: float | None = None  # in the recordings folder
@@ -310,7 +312,9 @@ def _encoder(c: Checkup) -> list[Finding]:
 def _audio(c: Checkup) -> list[Finding]:
     found = []
     sources = [s for s in c.collection.sources if s.kind in ("audio_input", "audio_output", "app_audio")]
-    mics = [s for s in sources if s.kind == "audio_input" and not s.settings.get("capture_of")]  # not a card's sound
+    from sprigcast.app import ready
+
+    mics = ready.mics(sources)  # not a capture card's own sound
     if not mics:
         found.append(Finding("info", tr("Audio"), tr("No microphone added: add one with + in the Audio Mixer if you talk.")))
     for s in sources:
@@ -323,8 +327,9 @@ def _audio(c: Checkup) -> list[Finding]:
             continue
         if peak >= CLIPPING_DB:
             found.append(Finding("warning", tr("Audio"), tr(systems.on_windows("{name} is clipping: lower its fader or the gain in Windows.", "{name} is clipping: lower its fader or the gain in the system's sound settings."), name=s.name)))
-        elif s in mics and peak < SILENT_DB:
-            found.append(Finding("warning", tr("Audio"), tr(systems.on_windows("{name} heard nothing while the doctor listened: check it's the right device and not muted in Windows.", "{name} heard nothing while the doctor listened: check it's the right device and not muted in the system's sound settings."), name=s.name)))
+        elif s in mics and ready.mic_state(s, c.heard_at, c.now or time.monotonic(), c.loudest) == ready.QUIET:
+            # Not "heard nothing" while Garden check says "Mic heard": both ask ready.mic_state (sweep #25).
+            found.append(Finding("warning", tr("Audio"), tr(systems.on_windows("{name} hasn't heard anything in the last two minutes: check it's the right device and not muted in Windows.", "{name} hasn't heard anything in the last two minutes: check it's the right device and not muted in the system's sound settings."), name=s.name)))
     return found
 
 
@@ -481,6 +486,16 @@ def _nvml_load() -> float | None:
 
 
 _MAC_BUSY = re.compile(r'"(?:Device Utilization %|GPU Activity\(%\))"\s*=\s*(\d+)')
+_MAC_UTIL = re.compile(r'"Device Utilization %"\s*=\s*(\d+)')
+
+
+def _mac_chip_busy(text: str) -> list[int]:
+    """A chip's "Device Utilization %" when it has one (what Activity Monitor's GPU History shows, smoothed by
+    macOS); "GPU Activity(%)" only when it doesn't. On a 2018 MacBook Pro's AMD 555X, GPU Activity jumps between 0
+    and 100 within seconds whatever is drawn while Device Utilization sits at 13-19%: SprigCast said "graphics card
+    at 98%" and cut the previews to 15 a second on a card doing a fifth of that (Maple and Oak, 0.6 build 5)."""
+    util = _MAC_UTIL.findall(text)
+    return [int(v) for v in (util or _MAC_BUSY.findall(text))]
 
 
 def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
@@ -510,11 +525,11 @@ def mac_card_loads(ioreg_text: str) -> list[tuple[str, int]]:
     out: list[tuple[str, int]] = []
     for block in re.split(r"(?m)^[ |]*\+-o ", ioreg_text)[1:]:
         name = block.split(None, 1)[0] if block.strip() else "?"
-        found = [int(v) for v in _MAC_BUSY.findall(block)]
+        found = _mac_chip_busy(block)
         if found:
             out.append((name.removesuffix("Accelerator") or name, min(100, max(found))))
     if not out:  # not ioreg's tree shape: just the figures
-        out = [("graphics", min(100, int(v))) for v in _MAC_BUSY.findall(ioreg_text)]
+        out = [("graphics", min(100, v)) for v in _mac_chip_busy(ioreg_text)]
     return out
 
 
@@ -599,6 +614,10 @@ SUBTITLES = {
     "warning": "You can go live, but these may cause trouble.",
     "good": "Keys, upload, GPU, audio and sources all look good.",
     "checking": "Say something into your mic so the doctor can hear it.",
+}
+ONE_SUBTITLE = {
+    "bad": "Fix this before you go live.",
+    "warning": "You can go live, but this may cause trouble.",
 }
 # (V1 pass, user 2026-12-03) the same sizes as every V1 pop-up, in px: the verdict 22 px and heavy, names 14 px
 # bold, the fix under each in the label colour (never the faded grey), and an area chip that reads.
@@ -696,7 +715,10 @@ class DoctorDialog(CardWindow):
         )
         self.headline.setText(tr(title))
         self.headline.setStyleSheet(f"color: {colour if level != 'checking' else theme.TEXT_BRIGHT}")
-        self.subtitle.setText(tr(SUBTITLES[level]))
+        sub = SUBTITLES[level]
+        if level in ("bad", "warning") and sum(f.level == level for f in self.findings) == 1:
+            sub = ONE_SUBTITLE[level]  # "1 thing to check" over "these may cause trouble" read wrong (sweep #25)
+        self.subtitle.setText(tr(sub))
         self.busy.setVisible(level == "checking")
         self.sloth.setVisible(level in ("bad", "warning", "good"))
         if level in ("bad", "warning", "good"):
