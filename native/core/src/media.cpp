@@ -38,6 +38,7 @@ extern "C" {
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -151,6 +152,16 @@ AVBufferRef *hw_device_ref(AVHWDeviceType &type) {
     type = hw_type;
     return hw_device ? ff.av_buffer_ref(hw_device) : nullptr;
 }
+
+// Mac cameras through FFmpeg's AVFoundation input: an open waits for the camera's first picture in a loop that
+// never ends and spins a core when none comes (Maple's Mac, 2026-12-09: the FaceTime camera, two stuck opens at
+// 100% each after two garden switches). An open of a camera still stuck in one is not started again: one stuck
+// thread at most, and the leaf says the camera isn't answering. Cleared when (if ever) that open returns.
+std::mutex stuck_lock;
+std::map<std::string, double> opening_cameras;  // "format\nname" -> when its open began (now_s())
+constexpr double STUCK_OPEN_S = 4.0;
+constexpr const char *CAMERA_NOT_ANSWERING =
+    "the camera isn't answering: another app may be using it, or it was just switched off";
 
 // The decoder's choice of picture format: the graphics card's when it offers it, else the first the CPU makes.
 AVPixelFormat pick_format(AVCodecContext *ctx, const AVPixelFormat *offered) {
@@ -874,12 +885,27 @@ void Core::open(Held &held, const std::string &file) {
         }
         if (first_try)
             sc::log_line(SC_LOG_INFO, "media: opening a camera, " + std::to_string(choices.size()) + " modes to try");
+        const bool guarded = format == "avfoundation";
         for (const auto &[name, options] : choices) {
+            const std::string key = format + "\n" + name;
+            if (guarded) {
+                std::lock_guard<std::mutex> stuck(stuck_lock);
+                const auto was = opening_cameras.find(key);
+                if (was != opening_cameras.end() && now_s() - was->second > STUCK_OPEN_S) {
+                    // Not another open: it would get stuck the same way. Tried again in 2 s, as an unplugged one.
+                    throw Error(CAMERA_NOT_ANSWERING);
+                }
+                opening_cameras[key] = now_s();
+            }
             AVDictionary *opts = nullptr;
             if (!options.empty()) ff.av_dict_parse_string(&opts, options.c_str(), "=", ":", 0);
             ff.av_dict_set(&opts, "rtbufsize", rtbuf_size(options).c_str(), 0);
             r = ff.avformat_open_input(&held.fmt, name.c_str(), input, &opts);
             ff.av_dict_free(&opts);
+            if (guarded) {
+                std::lock_guard<std::mutex> stuck(stuck_lock);
+                opening_cameras.erase(key);
+            }
             if (r < 0 && refused.size() < 240)  // (the mode only: a device's name can hold its path)
                 refused += (refused.empty() ? "" : "; ") + (options.empty() ? std::string("its own mode") : options) +
                            ": " + av_text(r);
