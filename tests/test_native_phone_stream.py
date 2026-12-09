@@ -1,0 +1,100 @@
+"""A phone's own stream into the engine (/mnt/project-files/oak/phone-direct-stream.md): hardware H.264 and AAC in
+MPEG-TS, relayed by phone_server to a loopback socket the engine's player opens as a live input. A turn sends a new
+size inside the same stream (Hawthorn, Briar 2026-12-09): the player takes it without opening again."""
+
+from __future__ import annotations
+
+import io
+import socket
+import time
+from fractions import Fraction
+
+import numpy as np
+import pytest
+from test_native_media import (
+    player_lib,  # noqa: F401 (builds or finds the engine's media library)
+)
+
+from sprigcast import sprigcore
+
+PHONE_OPTIONS = "analyzeduration=0:probesize=32768:fflags=nobuffer"
+
+
+def _wait(check, seconds=8.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.02)
+    return check()
+
+
+@pytest.fixture
+def devices(player_lib):  # noqa: F811
+    if not sprigcore.camera_ready():
+        pytest.skip("FFmpeg's input devices (libavdevice) aren't here")
+    return True
+
+
+def _ts(w: int, h: int, count: int, level: int, sound: bool = True, start: int = 0) -> bytes:
+    """MPEG-TS as a phone sends it: H.264 with no B-frames, SPS/PPS before each keyframe, AAC 48 kHz."""
+    import av
+
+    out = io.BytesIO()
+    box = av.open(out, "w", format="mpegts")
+    video = box.add_stream("libx264", rate=30)
+    video.width, video.height, video.pix_fmt = w, h, "yuv420p"
+    video.options = {"preset": "ultrafast", "tune": "zerolatency", "bframes": "0",
+                     "x264-params": "keyint=15:repeat-headers=1"}
+    audio = box.add_stream("aac", rate=48000) if sound else None
+    for i in range(count):
+        img = np.full((h, w, 3), level, np.uint8)
+        frame = av.VideoFrame.from_ndarray(img, format="rgb24").reformat(format="yuv420p")
+        frame.pts = start + i
+        frame.time_base = Fraction(1, 30)
+        for packet in video.encode(frame):
+            box.mux(packet)
+        if audio is not None:
+            samples = np.zeros((1, 1600 * 2), np.float32)
+            a = av.AudioFrame.from_ndarray(samples, format="flt", layout="stereo")
+            a.sample_rate, a.pts, a.time_base = 48000, (start + i) * 1600, Fraction(1, 48000)
+            for packet in audio.encode(a):
+                box.mux(packet)
+    for packet in video.encode(None):
+        box.mux(packet)
+    if audio is not None:
+        for packet in audio.encode(None):
+            box.mux(packet)
+    box.close()
+    return out.getvalue()
+
+
+def _open(player):
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(2)
+    server.settimeout(5)
+    player.set_device("mpegts", [(f"tcp://127.0.0.1:{server.getsockname()[1]}", PHONE_OPTIONS)])
+    conn, _addr = server.accept()
+    return server, conn
+
+
+def test_a_phone_stream_shows_and_takes_a_turn_without_opening_again(devices):
+    player = sprigcore.MediaPlayer(playing=True)
+    player.set_decode(True)  # asked to decode on the card: falls back to the CPU where there is none
+    server = conn = None
+    try:
+        server, conn = _open(player)
+        conn.sendall(_ts(320, 176, 30, 200))
+        assert _wait(lambda: (player.info().width, player.info().height) == (320, 176)), player.info()
+        before = player.info().decoded
+        conn.sendall(_ts(176, 320, 30, 60, start=30))  # turned: a new size, same stream
+        assert _wait(lambda: (player.info().width, player.info().height) == (176, 320)), player.info()
+        info = player.info()
+        assert not info.faulted and info.status_text == "ok", info.status_text
+        assert info.decoded > before  # the same reader carried on
+    finally:
+        player.close()
+        for s in (conn, server):
+            if s is not None:
+                s.close()

@@ -133,6 +133,8 @@ AVBufferRef *hw_device_ref(AVHWDeviceType &type) {
         hw_tried = true;
 #ifdef _WIN32
         const char *name = "d3d11va";
+#elif defined(__APPLE__)
+        const char *name = "videotoolbox";  // a Mac's own decoder (H.264, HEVC; not on the CPU)
 #else
         const char *name = "vaapi";
 #endif
@@ -990,7 +992,11 @@ void Core::open(Held &held, const std::string &file) {
                 }
                 ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
                 AVHWDeviceType type = AV_HWDEVICE_TYPE_NONE;
-                AVBufferRef *device = hardware.load() && !camera ? hw_device_ref(type) : nullptr;
+                // A live input asked to (a phone's H.264 or HEVC, sources/phone*.py) decodes on the card too: a
+                // phone's screen in software cost a 2018 MacBook Pro most of a core. A camera's MJPEG stays on the CPU.
+                const bool live_card = camera && (s->codecpar->codec_id == AV_CODEC_ID_H264 ||
+                                                  s->codecpar->codec_id == AV_CODEC_ID_HEVC);
+                AVBufferRef *device = hardware.load() && (!camera || live_card) ? hw_device_ref(type) : nullptr;
                 AVPixelFormat hw_format = AV_PIX_FMT_NONE;
                 for (int i = 0; device; ++i) {  // libvpx (see-through WebM) has none: it stays on the CPU
                     const AVCodecHWConfig *config = ff.avcodec_get_hw_config(codec, i);
