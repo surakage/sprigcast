@@ -138,7 +138,9 @@ final class DirectStream {
     let span = now - summaryAt
     let peak = audio?.peak ?? 0
     audio?.peak = 0
-    let level = peak > 0 ? String(format: "%.0f dBFS", 20 * log10(Double(peak))) : "silent"
+    let level =
+      (peak > 0 ? String(format: "%.0f dBFS", 20 * log10(Double(peak))) : "silent")
+      + String(format: " (phone volume %.0f%%)", Double(audio?.volume ?? 1) * 100)
     ShareLog.write(
       String(
         format: "direct stream: %.1f fps, %d frames skipped (Wi-Fi or encoder behind), %.0f kbps, %d sound frames, sound peak %@",

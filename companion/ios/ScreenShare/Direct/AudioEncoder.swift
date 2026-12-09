@@ -73,17 +73,36 @@ final class AudioEncoder {
       return input
     }
     if error != nil || out.frameLength == 0 { return }
-    // 3 dB under full: a loud phone at full volume clipped SprigCast's meter (+1 dB)
+    // iOS lowers the apps' sound it hands a broadcast along with the phone's volume (measured: about 33 dB down
+    // at volume 0). Streamers keep the phone silent so their mic doesn't pick it up, so the sound is lifted back
+    // by what the volume took, then sent 3 dB under full (full volume clipped SprigCast's meter at +1 dB).
+    let gain = Self.headroom * volumeLift()
     for ch in 0..<Int(pcm.channelCount) {
       let p = out.floatChannelData![ch]
       for i in 0..<Int(out.frameLength) {
-        p[i] = max(-1, min(1, p[i] * Self.headroom))
+        p[i] = max(-1, min(1, p[i] * gain))
         peak = max(peak, abs(p[i]))
       }
     }
     append(out)
     pack()
   }
+
+  /// The phone's volume (0...1) as last read, for the log.
+  private(set) var volume: Float = 1
+  private var volumeReadAt: TimeInterval = 0
+
+  /// Gain that undoes the phone volume's cut: linear in dB, 0 dB at full, +33 dB at volume 0.
+  private func volumeLift() -> Float {
+    let now = ProcessInfo.processInfo.systemUptime
+    if now - volumeReadAt > 0.5 {
+      volume = AVAudioSession.sharedInstance().outputVolume
+      volumeReadAt = now
+    }
+    return powf(10, Self.volumeRangeDB * (1 - volume) / 20)
+  }
+
+  static let volumeRangeDB: Float = 33
 
   private func append(_ buffer: AVAudioPCMBuffer) {
     let have = pending?.frameLength ?? 0
