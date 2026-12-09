@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 13, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 14, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
+          "new": "A new card starts at the same base size as the others. Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

@@ -52,11 +52,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 15, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 16, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Each effect and exercise uses a reward you pick (made in Tools > Rewards) instead of making its own; "
+          "new": "A new card starts at the same base size as the others. Each effect and exercise uses a reward you pick (made in Tools > Rewards) instead of making its own; "
                  "the ones it made before stay picked."}
 
 KIND = "punishments"

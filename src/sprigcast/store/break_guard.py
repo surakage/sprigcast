@@ -83,10 +83,10 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 14, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 15, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "New card look: a header row with a status chip. One card size for Break, Ending and the whole "
+          "new": "A new card starts at the same base size as the others. New card look: a header row with a status chip. One card size for Break, Ending and the whole "
                   "countdown (15:00 to 9:59 no longer narrows it). The break and ending cards show for 10 seconds at "
                   "each quarter of the warning. Switching to your Ending bloom yourself starts the ending now: the ad, "
                   "the raid, then offline. Chat messages when the ending starts and when the raid goes."}

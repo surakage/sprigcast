@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 13, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 14, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
+          "new": "A new card starts at the same base size as the others. Its card waits its turn in the Queue (Redemptions by default): one redemption card on screen at a time, with a short gap between."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

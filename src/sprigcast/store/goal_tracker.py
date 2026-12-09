@@ -54,10 +54,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 4, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 5, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "Simulate a follow, sub or bits from the Preview, and a goal you pass reads \"5 / 5 +1\" with Done."}
+          "new": "A new card starts at the same base size as the others. Simulate a follow, sub or bits from the Preview, and a goal you pass reads \"5 / 5 +1\" with Done."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)

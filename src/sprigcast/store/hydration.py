@@ -39,10 +39,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "hydration", "name": "Hydration", "version": 6, "adds": "Source",
+PLUGIN = {"id": "hydration", "name": "Hydration", "version": 7, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A small \"Time for a sip\" card every so often while you're live, with a sip count.",
-          "new": "New card look: a header row, a water drop and your reminder line."}
+          "new": "A new card starts at the same base size as the others. New card look: a header row, a water drop and your reminder line."}
 
 KIND = "hydration"
 H = cards.H
