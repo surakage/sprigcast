@@ -609,4 +609,19 @@ def test_the_card_pages_profile_is_set_up_to_the_end(monkeypatch):
     monkeypatch.setattr(browser_quick, "_engine", None)
     engine, component, profile = browser_quick._shared()
     assert done == ["videos", "requests"] and profile is not None
+    # (0.6 test build 4) YouTube said "Something went wrong" after 40-60 s on a card page: it now says Chrome
+    agent = profile.httpUserAgent()
+    assert "Chrome/" in agent and "QtWebEngine" not in agent
     monkeypatch.setattr(browser_quick, "_engine", None)
+
+
+def test_the_plain_agent_never_stops_a_profile_set_up():
+    from sprigcast.app import browser_host
+
+    assert browser_host.plain_agent("Mozilla/5.0 (X11) QtWebEngine/6.10.0 Chrome/134.0 Safari/537.36") == \
+        "Mozilla/5.0 (X11) Chrome/134.0 Safari/537.36"
+
+    class Broken:
+        httpUserAgent = "a property read as a value"  # not callable: logged, not raised
+
+    browser_host.set_plain_agent(Broken())

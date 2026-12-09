@@ -234,7 +234,7 @@ def shared_profile():
             _profile.setCachePath(f"{base}/web-sources-cache")
         _profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         _profile.setHttpCacheMaximumSize(64 * 1024 * 1024)
-        # Qt's own user agent (with QtWebEngine in it) as in 0.6 test build 2: see browser_quick._shared
+        set_plain_agent(_profile)
         _turn_on_features(_profile.settings())
         from sprigcast.app import page_video
 
@@ -315,6 +315,26 @@ def later_error_ok(page, words: str, now: float) -> bool:
     page._errors_told = told + 1
     page._errors_last = now
     return True
+
+
+def plain_agent(agent: str) -> str:
+    """Chrome's own user agent without "QtWebEngine/6.x". YouTube played for 40-60 s and then said "Something went
+    wrong" in a page leaf (Dew, 0.6 test builds 2-4); sites that check for a real browser look at this."""
+    return re.sub(r"\s*QtWebEngine/\S+", "", agent or "").strip() or agent
+
+
+def set_plain_agent(profile) -> None:
+    """On either kind of profile. PySide gives Qt properties as getter methods: httpUserAgent() is read by calling
+    it and changed with setHttpUserAgent (0.6 test build 3 assigned to the getter, and the TypeError stopped the
+    card pages' profile set-up halfway). Never stops the set-up."""
+    try:
+        agent = profile.httpUserAgent()
+        plain = plain_agent(agent)
+        if plain != agent:
+            profile.setHttpUserAgent(plain)
+        log.info("web pages say they are: %s", plain)
+    except Exception:  # noqa: BLE001
+        log.exception("web pages: user agent left as it was")
 
 
 def _console_page_class():
