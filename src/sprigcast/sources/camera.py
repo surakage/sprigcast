@@ -847,7 +847,10 @@ class _Feed:
                         log.info("%s: the engine couldn't open %r (%s); Python reads it", self.id, device.name, text)
                         self._engine_refused = True
                         break
-                    self.status = text if opened or sys.platform != "darwin" else _mac_refused(device.name)
+                    # A camera the engine says isn't answering (an open stuck in macOS) keeps that text; "allow the camera" would
+                    # send the streamer to the wrong place.
+                    answering = "isn't answering" in text
+                    self.status = text if opened or answering or sys.platform != "darwin" else _mac_refused(device.name)
                     if lost is None:
                         log.warning("%s: %r went away: %s", self.id, device.name, text)
                         lost_at = time.monotonic()
