@@ -56,6 +56,7 @@ class CameraSender extends ChangeNotifier {
     _again?.cancel();
     await _set(Sending.starting, screen ? 'Starting the screen share…' : 'Starting the camera…');
     if (screen && iPhone && await _iPhoneDirect()) return;
+    if (screen && !iPhone && await _androidDirect()) return;
     try {
       await _stopMedia();
       _stream = screen ? await _shareScreen() : await _openCamera();
@@ -166,6 +167,63 @@ class CameraSender extends ChangeNotifier {
         await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
       }
     } catch (_) {}
+  }
+
+  static const _direct = MethodChannel('sprigcast/direct');
+
+  /// Android screen straight to SprigCast's engine (DirectScreen.kt: hardware H.264 + the phone's sound as AAC in
+  /// MPEG-TS, one long POST), when the leaf's /caps offers it. Lighter on the PC than WebRTC. Older PCs keep WebRTC.
+  bool androidDirect = false;
+
+  Future<bool> _androidDirect() async {
+    androidDirect = false;
+    final caps = await signal.caps();
+    if (!((caps?['stream'] as List?) ?? const []).contains('mpegts-h264')) return false;
+    try {
+      _direct.setMethodCallHandler(_onDirect);
+      if (await _direct.invokeMethod<bool>('consent', {'sound': mic}) != true) {
+        throw StateError('screen capture refused');
+      }
+      if (!await _background(true)) throw StateError('no foreground service');
+      final started = await _direct.invokeMethod<bool>('start', {
+        'url': signal.link.url.toString(),
+        'key': signal.link.key,
+        'fingerprint': signal.link.fingerprint,
+        'sound': mic,
+        'maxLongSide': (caps!['maxLongSide'] as num?)?.toInt() ?? 1920,
+        'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
+      });
+      if (started != true) throw StateError('direct share did not start');
+    } on MissingPluginException {
+      return false;
+    } catch (e) {
+      debugPrint('CameraSender: direct Android share did not start: $e');
+      _running = false;
+      await _background(false);
+      await _set(Sending.failed, "Screen sharing didn't start. Press Start Now when Android asks.");
+      return true;
+    }
+    androidDirect = true;
+    phoneSound = mic;
+    await _set(Sending.waiting, 'Waiting for SprigCast…');
+    return true;
+  }
+
+  Future<void> _onDirect(MethodCall call) async {
+    if (call.method != 'event' || !androidDirect) return;
+    final args = (call.arguments as Map).cast<String, dynamic>();
+    final note = '${args['note'] ?? ''}';
+    switch (args['state']) {
+      case 'live':
+        await _set(Sending.live, 'Live in SprigCast');
+      case 'retrying':
+        await _set(Sending.retrying, note);
+      case 'ended':
+        androidDirect = false;
+        _running = false;
+        await _background(false);
+        await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+    }
   }
 
   static const _sound = MethodChannel('sprigcast/screen_sound');
@@ -306,6 +364,14 @@ class CameraSender extends ChangeNotifier {
   }
 
   Future<void> stop({bool quiet = false}) async {
+    if (androidDirect) {
+      androidDirect = false;
+      _running = false;
+      await _direct.invokeMethod('stop').catchError((_) => null);
+      await _background(false);
+      await _set(Sending.off, 'Not sending');
+      return;
+    }
     if (direct) {
       _watch?.cancel();
       direct = false;
@@ -337,6 +403,7 @@ class CameraSender extends ChangeNotifier {
   @override
   void dispose() {
     _watch?.cancel();
+    if (androidDirect) _direct.invokeMethod('stop').catchError((_) => null);
     _running = false;
     _again?.cancel();
     _stopMedia();
