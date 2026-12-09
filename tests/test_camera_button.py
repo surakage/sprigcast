@@ -40,7 +40,7 @@ def test_shows_picks_a_canvas_bloom_or_source_and_saves_the_shared_setting(app):
     picker = CameraPicker(_collection())
     picker.show()
     labels = [picker.shows.itemText(i) for i in range(picker.shows.count())]
-    assert labels == ["Live output", "Horizontal", "Vertical", "A bloom", "A source"]
+    assert labels == ["Live Output", "Horizontal", "Vertical", "A bloom", "A source"]
     assert picker.choice() == "auto" and not picker.which.isVisible()  # no second drop-down yet
 
     picker.shows.setCurrentIndex(picker.shows.findData("bloom"))

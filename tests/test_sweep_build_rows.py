@@ -1,5 +1,14 @@
 """Dew's app sweep 2026-12-08: Build's Leaves rows and an open sprig's Back."""
+import pytest
+
 from sprigcast.core.scene import SceneItem, SourceConfig
+
+
+@pytest.fixture
+def qapp():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
 
 
 def _window(qapp, tmp_path, monkeypatch, name):
