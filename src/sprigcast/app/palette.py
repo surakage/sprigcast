@@ -32,6 +32,7 @@ RECENT_KEY = "palette/recent"
 RECENT_MAX = 8
 RECENT_ROLE = Qt.ItemDataRole.UserRole + 1
 ROW_HEIGHT = 38
+GROUP_WORDS = {"Scene": "Bloom", "Dock": "Panel"}  # what the chips say: SprigCast's words for them
 GROUP_ICONS = {"Scene": "bloom", "Action": "bolt", "Settings": "gear", "Dock": "panel", "Add": "plus", "Sprig": "sprig",
                "Mode": "compass", "File": "folder"}  # drawn by app/icons.py
 
@@ -75,7 +76,11 @@ def rank(commands: list[Command], query: str, recent: list[str] | None = None) -
     recent = recent or []
     if not query.strip():
         order = {key: i for i, key in enumerate(recent)}
-        return sorted(commands, key=lambda c: order.get(c.key, len(order)))
+        groups: dict[str, int] = {}
+        for c in commands:
+            groups.setdefault(c.group, len(groups))
+        # recent first, then each group in its place, A-Z inside it (Dew's sweep 38: blooms came in garden order)
+        return sorted(commands, key=lambda c: (order.get(c.key, len(order)), groups[c.group], c.title.lower()))
     scored = []
     for i, c in enumerate(commands):
         s = score(f"{c.group} {c.title}", query)
@@ -134,7 +139,7 @@ class CommandPalette(QDialog):
         layout.setSpacing(8)
         self.search = QLineEdit()
         self.search.setObjectName("paletteSearch")
-        self.search.setPlaceholderText(tr("Type a command, scene or setting…"))
+        self.search.setPlaceholderText(tr("Type a command, bloom or setting…"))
         self.search.textChanged.connect(self._filter)
         self.search.installEventFilter(self)
         layout.addWidget(self.search)
@@ -255,11 +260,9 @@ class _RowPainter(QStyledItemDelegate):
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         if selected or hovered:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(79, 216, 143, 34) if selected else QColor(255, 255, 255, 13))
+            # (Dew's sweep 38) the house's gray pick, not green: green is for go and add
+            painter.setBrush(QColor(theme.pick_gray()) if selected else QColor(255, 255, 255, 13))
             painter.drawRoundedRect(QRectF(rect), 9, 9)
-        if selected:
-            painter.setBrush(QColor(theme.ACCENT))
-            painter.drawRoundedRect(QRectF(rect.left(), rect.top() + 8, 3, rect.height() - 16), 1.5, 1.5)
         font = QFont(option.font)
         if command is None:
             painter.setPen(QColor(theme.MUTED))
@@ -276,7 +279,8 @@ class _RowPainter(QStyledItemDelegate):
         right = rect.right() - 10
         small = QFont(font)
         small.setPointSizeF(max(7.0, font.pointSizeF() * 0.8))
-        right = self._pill(painter, small, command.group, right, rect, QColor(255, 255, 255, 18), QColor(theme.MUTED))
+        right = self._pill(painter, small, tr(GROUP_WORDS.get(command.group, command.group)), right, rect,
+                           QColor(255, 255, 255, 18), QColor(theme.MUTED))
         if command.shortcut:
             right = self._pill(painter, small, command.shortcut, right - 6, rect, QColor(0, 0, 0, 0),
                                QColor(theme.TEXT), QColor(255, 255, 255, 50))

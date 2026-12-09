@@ -100,7 +100,8 @@ def test_every_place_has_a_tile_and_get_started_offers_the_top_five():
     assert set(stream.SERVICES) - {"custom"} <= set(platform_logos.TILES)
     assert getting_started.PLACES == stream.TOP_SERVICES
     assert set(getting_started.PLACES) <= set(platform_logos.LOGOS)  # every everyday place has its logo
-    assert [k for k, _ in live_stage.SERVICE_CHOICES] == [*stream.TOP_SERVICES, "custom"]
+    keys = [k for k, _ in live_stage.SERVICE_CHOICES]  # the + Add menu: the top five A-Z, then Custom RTMP
+    assert keys == [*sorted(stream.TOP_SERVICES), "custom"]
 
 
 def test_settings_drop_downs_carry_the_drawn_chevron():

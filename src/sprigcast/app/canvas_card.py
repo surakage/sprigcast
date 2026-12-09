@@ -132,7 +132,7 @@ class CanvasCard(QFrame):
             choices, current, pick = zones
             body.addWidget(_divider())
             body.addSpacing(4)
-            row, _line = _label_row("panel", tr("Safe zones"))
+            row, _line = _label_row("panel", tt("Safe zones"))
             row.setToolTip(tr("Where TikTok, Shorts and Reels draw over your stream (only you see these)"))
             body.addWidget(row)
             holder = QWidget()

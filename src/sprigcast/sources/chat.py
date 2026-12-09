@@ -82,7 +82,7 @@ LOOKS = {
     "card": Look("Leaf Bubbles", edge=True, full=True, fade=True),
     "critter": Look("Critter Speech", card="light", name_line=True, avatar=True, full=True, fade=True),
     "lines": Look("Clean Lines", card="none", name_line=True, divider=True, full=True, fade=True, shade=True),
-    "minimal": Look("Minimal", card="none", marks=False),
+    "minimal": Look("Minimal", card="none"),  # logos too (Dew's sweep 35; the Platform Logos switch still hides them)
     "outline": Look("Clean Outline", card="none", outline=True),
     "pixel": Look("Night Canopy Pixel", card="pixel", full=True, fade=True, pixel=True),
     "post": Look("Village Post", card="post", name_line=True, full=True, fade=True),
@@ -411,7 +411,7 @@ class ChatBox:
         if L.pixel and not own_font:
             self.text_size = max(8, round(self.size * 0.62))
             self.font = self.bold = load_font(str(FONTS_DIR / "PressStart2P-Regular.ttf"), self.text_size)
-        elif self.new and not own_font:  # the app's own Nunito, the same on all three systems
+        elif not own_font:  # the app's own Nunito, the same on all three systems (every look: Dew's sweep 36)
             self.font = load_font(str(FONTS_DIR / "Nunito-Bold.ttf"), self.size)
             self.bold = load_font(str(FONTS_DIR / "Nunito-Black.ttf"), self.size)
         else:
@@ -773,7 +773,16 @@ class ChatBox:
         from PIL import Image
 
         if not (self.look.shade and self.background[3] == 0):
-            return Image.new("RGBA", (self.width, self.height), self.background)
+            if self.background[3] == 0 or self.look.pixel or self.radius <= 3.0:
+                return Image.new("RGBA", (self.width, self.height), self.background)
+            # (Dew's sweep 51) the plate behind the box rounded like the cards on it, not a hard-edged block
+            from PIL import ImageDraw
+
+            plate = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0))
+            r = max(1, min(round(self.radius * 1.2), self.width // 2, self.height // 2))
+            ImageDraw.Draw(plate).rounded_rectangle((0, 0, self.width - 1, self.height - 1), radius=r,
+                                                    fill=tuple(self.background))
+            return plate
         if self._shade is None:  # Clean Lines: a soft dark fade, darkest on the left, gone on the right
             x = np.linspace(0.0, 1.0, self.width, dtype=np.float32)
             alpha = np.where(x < 0.75, 217 - (217 - 128) * x / 0.75, 128 * (1 - (x - 0.75) / 0.25))

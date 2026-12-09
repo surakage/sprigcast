@@ -548,14 +548,14 @@ def test_projector_shows_a_canvas_full_size(app, tmp_path, monkeypatch):
         menu = w._preview_menu("vertical", -1)
         full = next(a for a in menu.actions() if a.text() == "Projector").menu()
         labels = [a.text() for a in full.actions() if a.text()]
-        assert labels[0].startswith("Full screen on Screen 1") and "In a window" in labels
+        assert labels[0].startswith("Full screen on Screen 1") and "In a Window" in labels
         texts = [a.text() for a in menu.actions() if a.text()]  # Live: this canvas only, no editing items
-        assert texts == ["Projector", "Safe zones", "Preview", "Canvas…"]
-        zones = next(a for a in menu.actions() if a.text() == "Safe zones").menu()
+        assert texts == ["Projector", "Safe Zones", "Preview", "Canvas…"]
+        zones = next(a for a in menu.actions() if a.text() == "Safe Zones").menu()
         next(a for a in zones.actions() if a.text() == "TikTok").trigger()
         assert w.previews["vertical"].live_safe_zones == "TikTok" and w.previews["vertical"].safe_zones == "All platforms"
         wide = [a.text() for a in w._preview_menu("horizontal", -1).actions() if a.text()]
-        assert "Safe zones" not in wide  # only tall canvases get the apps' overlays
+        assert "Safe Zones" not in wide  # only tall canvases get the apps' overlays
         shots = []
         w._screenshot = lambda *a, **k: shots.append(a)  # the header's round button takes it instead
         w._set_mode("build")  # Build's top bar has the round button; Live has Screenshot under its canvases
@@ -604,12 +604,12 @@ def test_projector_shows_a_bloom_or_a_source_from_its_right_click_menu(app, tmp_
         w._set_mode("live")
         menu = w.live_panel.scene_menu("h2")  # a bloom tile that isn't on air
         texts = [a.text() for a in menu.actions() if a.text()]
-        assert texts == ["Comes in with", "Save screenshot", "Projector", "Link With", "Rename…", "Set a key…"]  # a click puts it on air; Link With (Dew V1 check)
-        into = next(a for a in menu.actions() if a.text() == "Comes in with").menu()
+        assert texts == ["Comes in With", "Save Screenshot", "Projector", "Link With", "Rename…", "Set a key…"]  # a click puts it on air; Link With (Dew V1 check)
+        into = next(a for a in menu.actions() if a.text() == "Comes in With").menu()
         next(a for a in into.actions() if a.text() == "Leaf").trigger()
         rule = w.collection.transition_rules[-1]
         assert (rule.from_scene, rule.to_scene, rule.transition.kind) == ("", "h2", "leaf")
-        into = next(a for a in w.live_panel.scene_menu("h2").actions() if a.text() == "Comes in with").menu()
+        into = next(a for a in w.live_panel.scene_menu("h2").actions() if a.text() == "Comes in With").menu()
         assert next(a for a in into.actions() if a.text() == "Leaf").isChecked()
         next(a for a in into.actions() if a.text().startswith("Usual")).trigger()
         assert w.collection.transition_rules == []
@@ -618,7 +618,7 @@ def test_projector_shows_a_bloom_or_a_source_from_its_right_click_menu(app, tmp_
         w._bloom_screenshot("h2")  # drawn through a view for that moment only
         assert shots == [{"screenshot": ("horizontal", "bloom", "h2")}] and "screenshot" not in w.engine.views
         full = next(a for a in menu.actions() if a.text() == "Projector").menu()
-        next(a for a in full.actions() if a.text() == "In a window").trigger()
+        next(a for a in full.actions() if a.text() == "In a Window").trigger()
         bloom = w.projectors[-1]
         assert bloom.view and w.engine.views[bloom.view] == ("horizontal", "bloom", "h2")
         assert "BRB" in bloom.windowTitle() and bloom.view not in w._watched_previews()
@@ -1138,7 +1138,7 @@ def test_a_tall_canvas_card_has_safe_zones(app, tmp_path, monkeypatch):
         w.show()
         w._set_mode("live")
         card = w._live_canvas_card("vertical")
-        assert "Safe zones" in card.texts() and card.zone_buttons["Off"].isChecked()
+        assert "Safe Zones" in card.texts() and card.zone_buttons["Off"].isChecked()
         card.zone_buttons["TikTok"].click()
         assert w.previews["vertical"].live_safe_zones == "TikTok"
         assert w._live_canvas_card("vertical").zone_buttons["TikTok"].isChecked()

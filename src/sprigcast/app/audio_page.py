@@ -827,7 +827,7 @@ class AudioPage(QWidget):
         box.setContentsMargins(0, 0, 0, 0)  # the card's own padding (settings_window style) is enough
         box.setSpacing(12)
         c = self.collection
-        self.global_on = QCheckBox(tr("Use the same mic and desktop sound in every bloom"))
+        self.global_on = QCheckBox(tt("Use the same mic and desktop sound in every bloom"))
         self.global_on.setToolTip(tr("Off: they stay closed and leave the Sound list; add your own in Build → + Add"))
         self.global_on.setChecked(c.audio.global_devices)
         box.addWidget(self.global_on)
@@ -891,7 +891,7 @@ class AudioPage(QWidget):
         self.listen_through.setFixedWidth(device_box_width(self.listen_through))
         form.addRow(tt("Listen through"), self.listen_through)
         box.addLayout(form)
-        self.windows_ducking_off = QCheckBox(tr("Stop Windows turning other apps down when a mic opens"))
+        self.windows_ducking_off = QCheckBox(tt("Stop Windows turning other apps down when a mic opens"))
         self.windows_ducking_off.setChecked(audio.windows_ducking_off)
         box.addWidget(self.windows_ducking_off)
         if not systems.is_windows():

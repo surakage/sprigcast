@@ -45,7 +45,7 @@ from sprigcast.app.sound_card import (  # the garden's sound types: these change
 from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
-STRIP_W, STRIP_H = 104, 220
+STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
 STRIPS_AT_ONCE = 4  # new strips made in one turn of the event loop (a garden switch makes them all)
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
 FOLD_KEY = "build/sound_strips_open"
@@ -343,7 +343,7 @@ class Strip(QFrame):
         self._shown = shown
         self.full_name = sound.name
         metrics = QFontMetrics(_bold(self.name.font()))
-        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 48))
+        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 16 - 14 - 8))
         self.name.setToolTip(tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group))))  # the type in words too
         if self.fader.db != sound.volume_db:
             self.fader.db = sound.volume_db

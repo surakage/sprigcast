@@ -82,6 +82,7 @@ class FitLabel(QLabel):
     whole name is in the tooltip then)."""
 
     MIN_PX = 10
+    SHRINK = False
 
     def __init__(self, text: str):
         super().__init__(text)
@@ -103,7 +104,9 @@ class FitLabel(QLabel):
             self._base = QFont(self.font())
         font = QFont(self._base)
         size = font.pixelSize() if font.pixelSize() > 0 else round(font.pointSizeF() * self.logicalDpiY() / 72)
-        while size > self.MIN_PX and QFontMetrics(font).horizontalAdvance(self.full) > room:
+        # (Dew's sweep 44) every chip at one size, a long name ending in "…": shrinking made chips side by side
+        # read in different sizes
+        while self.SHRINK and size > self.MIN_PX and QFontMetrics(font).horizontalAdvance(self.full) > room:
             size -= 1
             font.setPixelSize(size)
         metrics = QFontMetrics(font)

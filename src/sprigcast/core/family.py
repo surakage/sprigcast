@@ -182,6 +182,39 @@ def _pill(p, right: float, top: float, text: str, colour: str) -> float:
     return box.left()
 
 
+def _logo_pill(p, right: float, top: float, place: str, colour: str) -> float | None:
+    """The place as its official logo on a pill in its colour (house rule: platform logos, not their names;
+    Dew's sweep 34: Raid said "TWITCH"). None when there's no logo for it: the word pill then."""
+    from PySide6.QtCore import QByteArray, QRectF
+    from PySide6.QtGui import QPen
+    from PySide6.QtSvg import QSvgRenderer
+
+    try:
+        from sprigcast.app.platform_logos import LOGOS
+    except Exception:  # noqa: BLE001  (drawn without the app: the word pill)
+        return None
+    key = place.strip().lower()
+    if key not in LOGOS:
+        return None
+    h = 12 * 1.5 + 6 + 2
+    w = h * 1.7
+    box = QRectF(right - w, top, w, h)
+    p.setPen(QPen(_q(colour, 0.7), 1.0))
+    p.setBrush(_q(colour, 0.16))
+    p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), _r(h / 2), _r(h / 2))
+    side = h - 8
+    ink = "#ffffff" if key == "tiktok" else colour
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="{ink}" '
+           f'd="{LOGOS[key]}"/></svg>')
+    logo = QRectF(box.center().x() - side / 2, top + 4, side, side)
+    if key == "youtube":  # its play mark is white, not a hole
+        p.setPen(QPen(_q("#ffffff"), 0))
+        p.setBrush(_q("#ffffff"))
+        p.drawRect(QRectF(logo.x() + side * 0.36, logo.y() + side * 0.33, side * 0.32, side * 0.34))
+    QSvgRenderer(QByteArray(svg.encode())).render(p, logo)
+    return box.left()
+
+
 def _bar(p, x: float, y: float, w: float, share: float, accent: str, h: float = 8.0) -> None:
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QLinearGradient
@@ -760,7 +793,8 @@ def _paint_alert(a: Alert, kind: str, height: float, detail: float):
     pill_h = 12 * 1.5 + 6 + 2
     right = x1
     if a.place:
-        right = _pill(p, right, 20, a.place, a.place_colour) - 6
+        left = _logo_pill(p, right, 20, a.place, a.place_colour)
+        right = (left if left is not None else _pill(p, right, 20, a.place, a.place_colour)) - 6
     if a.flag:
         right = _solid_pill(p, right, 20, a.flag, acc) - 6
     top_font = _font(13, 900, 0.16)

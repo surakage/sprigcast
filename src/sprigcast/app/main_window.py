@@ -1630,7 +1630,7 @@ class MainWindow(QMainWindow):
             menu.addAction(tt("Fit to view  (Ctrl+0)")).triggered.connect(preview.fit_view)
         if canvas is not None and canvas.height > canvas.width:  # the vertical apps' buttons and captions
             menu.addSeparator()
-            zones = menu.addMenu(icons.icon("panel", theme.MUTED), tr("Safe zones"))
+            zones = menu.addMenu(icons.icon("panel", theme.MUTED), tt("Safe zones"))
             zones.setToolTip(tr("Where TikTok, Shorts and Reels draw over your stream (only you see these)"))
             current = QSettings().value("live/safe_zones", "Off")
             for choice in safe_zones.CHOICES:
@@ -1703,7 +1703,7 @@ class MainWindow(QMainWindow):
             act = menu.addAction(icons.icon("monitor", theme.MUTED), screen_label(i, screen))
             act.setToolTip(tr("Fills that screen. Press Esc to close it."))
             act.triggered.connect(lambda _=False, sc=screen: self.open_projector(canvas_id, sc, kind, ref))
-        menu.addAction(icons.icon("panel", theme.MUTED), tr("In a window")).triggered.connect(
+        menu.addAction(icons.icon("panel", theme.MUTED), tt("In a window")).triggered.connect(
             lambda: self.open_projector(canvas_id, None, kind, ref))
         if any(p.target == target for p in self.projectors):
             menu.addSeparator()
@@ -1719,7 +1719,7 @@ class MainWindow(QMainWindow):
         scene = next((sc for sc in self.collection.scenes if sc.id == scene_id), None)
         if scene is None:
             return
-        into = menu.addMenu(icons.icon("leaf", theme.MUTED), tr("Comes in with"))
+        into = menu.addMenu(icons.icon("leaf", theme.MUTED), tt("Comes in with"))
         into.setToolTipsVisible(True)
         rule = next((r for r in self.collection.transition_rules
                      if r.from_scene == ANY and r.to_scene == scene_id), None)
@@ -1740,7 +1740,7 @@ class MainWindow(QMainWindow):
         more = getattr(self, "live_transitions", None)
         if more is not None:
             into.addAction(tt("More, like a stinger…")).triggered.connect(more.open_rules)
-        shot = menu.addAction(icons.icon("camera", theme.MUTED), tr("Save screenshot"))
+        shot = menu.addAction(icons.icon("camera", theme.MUTED), tt("Save screenshot"))
         shot.setToolTip(tr("A PNG of this bloom, on air or not, in your Screenshots folder"))
         shot.triggered.connect(lambda: self._bloom_screenshot(scene_id))
         self._projector_menu(menu, "bloom", scene_id)
@@ -1749,7 +1749,7 @@ class MainWindow(QMainWindow):
             self._fill_link_menu(link, scene)
         menu.addSeparator()
         menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
-        menu.addAction(icons.icon("key", theme.MUTED), tr("Set a key…")).triggered.connect(
+        menu.addAction(icons.icon("key", theme.MUTED), tt("Set a key…")).triggered.connect(
             lambda: self.open_hotkeys())
 
     def _bloom_transition(self, scene_id: str, kind: str | None) -> None:
@@ -2014,7 +2014,7 @@ class MainWindow(QMainWindow):
             item = self._item()
             if item is not None and self.collection.source(item.source).kind == PART_KIND:
                 menu.addAction(tt("Open {PART}", PART=PART)).triggered.connect(self._open_part_item)
-                self._fill_tweaks_menu(menu.addMenu("Just in this " + SHOW), item.source)
+                self._fill_tweaks_menu(menu.addMenu(tt("Just in this " + SHOW)), item.source)
             if item is not None and self.collection.source(item.source).kind in CAPTURE_KINDS:
                 self._fill_capture_sound_menu(menu.addMenu(tt("Sound")), item.source)
             if item is not None and self.collection.source(item.source).kind == "camera":
@@ -9312,8 +9312,8 @@ class MainWindow(QMainWindow):
 
     def _set_safe_zones_text(self) -> None:
         choice = getattr(self, "_safe_zones_choice", "")
-        self.safe_zone_button.setText(tr("Safe zones") if getattr(self, "_tools_level", 0) >= 1 or not choice
-                                      else tr("Safe zones: {choice}", choice=choice))
+        self.safe_zone_button.setText(tt("Safe zones") if getattr(self, "_tools_level", 0) >= 1 or not choice
+                                      else tt("Safe zones: {choice}", choice=choice))
 
     def _fit_tools(self) -> None:
         """Fit Build's row over the canvas to the canvas's width, a step at a time (see _tools_step)."""

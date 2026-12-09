@@ -1817,9 +1817,19 @@ class ChatPanel(QWidget):
         self.words_field.setPlaceholderText(tr("One word a line (spam* catches spammer)"))
         self.words_field.setStyleSheet(FIELD_STYLE.replace("QLineEdit", "QPlainTextEdit"))
         layout.addWidget(self.words_field, 1)
-        self.hide_links_box = QCheckBox(tt("Hide lines with links"))
-        self.hide_links_box.setStyleSheet(f"color: {theme.TEXT}")
-        layout.addWidget(self.hide_links_box)
+        from sprigcast.app.live_stage import Switch
+
+        # (Dew's sweep 39) a switch, as on/off is everywhere else, its words beside it
+        self.hide_links_box = Switch()
+        self.hide_links_box.setCursor(Qt.CursorShape.PointingHandCursor)
+        links_row = QHBoxLayout()
+        links_row.setSpacing(10)
+        links_row.addWidget(self.hide_links_box)
+        links_words = QLabel(tt("Hide lines with links"))
+        links_words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 700;")
+        links_row.addWidget(links_words)
+        links_row.addStretch(1)
+        layout.addLayout(links_row)
         layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Save", GO_STYLE + theme.SAVE_COLORS, self._use_words)))
         return page
 

@@ -732,8 +732,9 @@ def _sentence(note: str) -> str:
 SWITCH_TIP = "On: Go live sends here. Off: skipped."
 SWITCH_TIP_LIVE = "Off: end the stream to this place only. On: start it again."
 # + Add: the five everyday places and Custom RTMP; every other place is behind "Show all…" (app/place_picker.py).
-SERVICE_CHOICES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"), ("tiktok", "TikTok"),
-                   ("facebook", "Facebook"), ("custom", "Custom RTMP"))
+# A-Z, as every list is (Dew's sweep 50); Custom RTMP last, as it isn't a place of its own
+SERVICE_CHOICES = (("facebook", "Facebook"), ("kick", "Kick"), ("tiktok", "TikTok"), ("twitch", "Twitch"),
+                   ("youtube", "YouTube"), ("custom", "Custom RTMP"))
 # V1 Edit: tools sit bare inside a dark rounded group; the picked shape is the selected colour.
 SEG_TOOL_STYLE = (
     "QPushButton { background: transparent; border: none; border-radius: 9px; padding: 0;"

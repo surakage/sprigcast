@@ -579,7 +579,6 @@ class StreamPage(QWidget):
         self.bitrate = QSpinBox()
         self.bitrate.setRange(500, 50000)
         self.bitrate.setSingleStep(500)
-        self.bitrate.setSuffix(" kbps")
         self.bitrate.setGroupSeparatorShown(False)  # (user 2026-12-04) one plain number: 4500, not "4,500"
         self.bitrate.valueChanged.connect(self._edited)
         self.video_note = QLabel(tr("Encoder and quality are on the Quality tab."))
@@ -595,6 +594,10 @@ class StreamPage(QWidget):
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(10)
         bl.addWidget(self.bitrate, 3)
+        kbps = QLabel(tr("kbps"))  # brand: units sit outside the box
+        kbps.setStyleSheet("font-weight: 600;")
+        bl.addWidget(kbps)
+        bl.addSpacing(8)
         pilot = QLabel(tr("Auto-pilot"))
         pilot.setToolTip(self.auto_bitrate.toolTip())
         pilot.setStyleSheet("font-weight: 600;")
