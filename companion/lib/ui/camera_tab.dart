@@ -223,6 +223,14 @@ class _CameraTabState extends State<CameraTab> {
               ),
               const SizedBox(width: 7),
             ],
+            if (screen && !s.iPhone) ...[
+              Chip2(
+                label: s.mic ? 'Phone Sound On' : 'Phone Sound Off',
+                on: s.mic,
+                onTap: sending ? () {} : () => setState(() => s.mic = !s.mic),
+              ),
+              const SizedBox(width: 7),
+            ],
             Chip2(
               label: s.height >= 1080 ? '1080p' : '720p',
               on: true,
@@ -232,7 +240,9 @@ class _CameraTabState extends State<CameraTab> {
         ),
         const SizedBox(height: 10),
         Text(
-          s.note,
+          screen && s.phoneSound == false && sending && s.mic
+              ? '${s.note}\nPhone sound didn't start (it needs Android 10 or later).'
+              : s.note,
           textAlign: TextAlign.center,
           style: TextStyle(
             color: s.state == Sending.failed ? Canopy.warn : Canopy.muted,

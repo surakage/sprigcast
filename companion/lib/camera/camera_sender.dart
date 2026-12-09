@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_background/flutter_background.dart';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -98,7 +99,37 @@ class CameraSender extends ChangeNotifier {
       });
     }
     if (!await _background(true)) throw StateError('no foreground service');
-    return navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+    final display = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+    if (mic) await _addPhoneSound(display);
+    return display;
+  }
+
+  static const _sound = MethodChannel('sprigcast/screen_sound');
+
+  /// Whether the phone's own sound goes with the screen (Android 10+, see ScreenSound.kt). null: not tried.
+  bool? phoneSound;
+
+  /// The phone's sound with the screen: one audio track whose blocks ScreenSound.kt swaps for the phone's playback
+  /// sound. If the swap can't start, the track is dropped at once, so the mic is never sent in its place.
+  Future<void> _addPhoneSound(MediaStream display) async {
+    phoneSound = false;
+    try {
+      if (await _sound.invokeMethod<bool>('supported') != true) return;
+      final audio = await navigator.mediaDevices.getUserMedia({
+        'audio': {'echoCancellation': false, 'noiseSuppression': false, 'autoGainControl': false},
+        'video': false,
+      });
+      final track = audio.getAudioTracks().first;
+      if (await _sound.invokeMethod<bool>('start') == true) {
+        await display.addTrack(track);
+        phoneSound = true;
+      } else {
+        await track.stop();
+        await audio.dispose();
+      }
+    } catch (_) {
+      phoneSound = false;
+    }
   }
 
   bool _backgroundReady = false;
@@ -195,6 +226,8 @@ class CameraSender extends ChangeNotifier {
   }
 
   Future<void> _stopMedia() async {
+    if (phoneSound == true) await _sound.invokeMethod('stop').catchError((_) => null);
+    phoneSound = null;
     await _pc?.close();
     _pc = null;
     for (final t in _stream?.getTracks() ?? <MediaStreamTrack>[]) {
