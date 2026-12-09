@@ -395,7 +395,8 @@ def _stops() -> list[Stop]:
              "switch. Made a change you regret? Gardens > Restore Earlier Version puts back an earlier save."),
              _chip_or_menu(tr("Gardens"))),
         Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. "
-             "The Plugin store adds overlays like Alerts and Critter Catch, and Brand Kit keeps your colors, fonts and "
+             "The Plugin store adds overlays like Alerts and Critter Catch: search it or browse by category, and click a "
+             "card to see everything about it. Brand Kit keeps your colors, fonts and "
              "pictures so every overlay matches.", where=_menus_at()), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
         Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("{where} Tools also has these. Rewards makes your channel point rewards on Twitch and "
